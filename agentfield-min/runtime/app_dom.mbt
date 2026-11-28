@@ -93,6 +93,14 @@ extern "js" fn canvas_rect(canvas : JsObject) -> JsObject =
   #| }
 
 ///|
+extern "js" fn canvas_replace(canvas : JsObject) -> JsObject =
+  #| (canvas) => {
+  #|   const fresh = canvas.cloneNode(false);
+  #|   canvas.replaceWith(fresh);
+  #|   return fresh;
+  #| }
+
+///|
 extern "js" fn window_set_agentfield(value : JsValue) -> Unit =
   #| (value) => { window.agentfield = value; }
 

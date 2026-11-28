@@ -1,6 +1,6 @@
 ///|
 priv struct AppState {
-  canvas : JsObject
+  mut canvas : JsObject
   backend : JsObject
   render_state : JsObject
   observation : JsObject
@@ -19,6 +19,7 @@ priv struct AppState {
   mut pointer : JsValue
   mut webgpu_error : JsValue
   mut recovering : Bool
+  mut canvas_tainted : Bool
   mut render_graph : JsValue
   mut diffusion_result : JsValue
 }
@@ -1360,7 +1361,10 @@ fn recover_webgpu(state : AppState, info : JsValue) -> Unit {
       fn(renderer : JsValue) -> JsValue {
         if js_is_null(renderer) || js_is_undefined(renderer) {
           state.recovering = false
-          dom_set_text(state.render_state, "GPU recovery failed: no adapter")
+          state.webgpu_error = js_error(
+            "WebGPU device lost: \{js_string(info, "message")} · no adapter",
+          )
+          fallback_to_webgl2(state)
           js_undefined()
         } else {
           state.renderer = renderer
@@ -1372,15 +1376,19 @@ fn recover_webgpu(state : AppState, info : JsValue) -> Unit {
       },
       fn(error : JsValue) -> JsValue {
         state.recovering = false
-        dom_set_text(
-          state.render_state,
-          "GPU recovery failed: \{js_error_message(error)}",
-        )
-        console_error(error)
+        state.webgpu_error = error
+        fallback_to_webgl2(state)
         js_undefined()
       },
     ),
   )
+}
+
+///|
+fn fallback_to_webgl2(state : AppState) -> Unit {
+  state.canvas_tainted = true
+  state.renderer = js_null()
+  finish_setup(state)
 }
 
 ///|
@@ -1404,8 +1412,18 @@ fn context_restored(state : AppState) -> Unit {
 }
 
 ///|
+fn use_fresh_canvas(state : AppState) -> Unit {
+  state.canvas = canvas_replace(state.canvas)
+  state.canvas_tainted = false
+  setup_canvas_events(state)
+}
+
+///|
 fn finish_setup(state : AppState) -> Unit {
   if js_is_null(state.renderer) || js_is_undefined(state.renderer) {
+    if state.canvas_tainted {
+      use_fresh_canvas(state)
+    }
     state.renderer = create_webgl2_renderer(to_js(state.canvas))
   }
   if js_is_null(state.renderer) || js_is_undefined(state.renderer) {
@@ -1523,6 +1541,7 @@ fn create_app_state() -> AppState {
     pointer: js_null(),
     webgpu_error: js_null(),
     recovering: false,
+    canvas_tainted: false,
     render_graph: js_null(),
     diffusion_result: js_null(),
   }
@@ -1530,6 +1549,12 @@ fn create_app_state() -> AppState {
 
 ///|
 fn setup_events(state : AppState) -> Unit {
+  setup_canvas_events(state)
+  setup_button_events(state)
+}
+
+///|
+fn setup_canvas_events(state : AppState) -> Unit {
   dom_on(state.canvas, "pointerdown", fn(event : JsValue) -> Unit {
     pointer_down(state, event)
   })
@@ -1554,6 +1579,10 @@ fn setup_events(state : AppState) -> Unit {
   dom_on(state.canvas, "webglcontextrestored", fn(_ : JsValue) -> Unit {
     context_restored(state)
   })
+}
+
+///|
+fn setup_button_events(state : AppState) -> Unit {
   dom_on(document_query("#rebuild"), "click", fn(_ : JsValue) -> Unit {
     restart(state)
   })
@@ -1616,6 +1645,7 @@ pub fn start_agentfield_app() -> Unit {
     },
     fn(error : JsValue) -> JsValue {
       state.webgpu_error = error
+      state.canvas_tainted = true
       finish_setup(state)
       js_undefined()
     },

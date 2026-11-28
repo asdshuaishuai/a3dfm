@@ -1,3 +1,4 @@
+///|
 fn mesh_vertices(mesh : JsValue, source_stride : Int32) -> JsFloat32Array {
   let value = js_get(mesh, "vertices")
   let source_length = js_array_length(value)
@@ -7,12 +8,20 @@ fn mesh_vertices(mesh : JsValue, source_stride : Int32) -> JsFloat32Array {
     let source = vertex * source_stride
     let target = vertex * 8
     for component in 0..<6 {
-      let number : Float = if js_is_array(value) { from_js(js_array_get(value, source + component)) } else { float_get(from_js(value), source + component) }
+      let number : Float = if js_is_array(value) {
+        from_js(js_array_get(value, source + component))
+      } else {
+        float_get(from_js(value), source + component)
+      }
       float_set(output, target + component, number)
     }
     if source_stride >= 8 {
       for component in 0..<2 {
-        let number : Float = if js_is_array(value) { from_js(js_array_get(value, source + 6 + component)) } else { float_get(from_js(value), source + 6 + component) }
+        let number : Float = if js_is_array(value) {
+          from_js(js_array_get(value, source + 6 + component))
+        } else {
+          float_get(from_js(value), source + 6 + component)
+        }
         float_set(output, target + 6 + component, number)
       }
     } else {
@@ -40,6 +49,7 @@ fn mesh_vertices(mesh : JsValue, source_stride : Int32) -> JsFloat32Array {
   output
 }
 
+///|
 fn mesh_indices(mesh : JsValue) -> JsUint32Array {
   let value = js_get(mesh, "indices")
   if js_is_array(value) {
@@ -54,6 +64,7 @@ fn mesh_indices(mesh : JsValue) -> JsUint32Array {
   }
 }
 
+///|
 fn add_face(
   vertices : Array[Float],
   indices : Array[UInt32],
@@ -77,35 +88,94 @@ fn add_face(
   indices.push((offset + 3).reinterpret_as_uint())
 }
 
+///|
 fn cube_mesh() -> JsObject {
   let vertices : Array[Float] = []
   let indices : Array[UInt32] = []
-  add_face(vertices, indices, [0.0F, 0.0F, 1.0F], [[-1.0F, -1.0F, 1.0F], [1.0F, -1.0F, 1.0F], [1.0F, 1.0F, 1.0F], [-1.0F, 1.0F, 1.0F]])
-  add_face(vertices, indices, [0.0F, 0.0F, -1.0F], [[1.0F, -1.0F, -1.0F], [-1.0F, -1.0F, -1.0F], [-1.0F, 1.0F, -1.0F], [1.0F, 1.0F, -1.0F]])
-  add_face(vertices, indices, [1.0F, 0.0F, 0.0F], [[1.0F, -1.0F, 1.0F], [1.0F, -1.0F, -1.0F], [1.0F, 1.0F, -1.0F], [1.0F, 1.0F, 1.0F]])
-  add_face(vertices, indices, [-1.0F, 0.0F, 0.0F], [[-1.0F, -1.0F, -1.0F], [-1.0F, -1.0F, 1.0F], [-1.0F, 1.0F, 1.0F], [-1.0F, 1.0F, -1.0F]])
-  add_face(vertices, indices, [0.0F, 1.0F, 0.0F], [[-1.0F, 1.0F, 1.0F], [1.0F, 1.0F, 1.0F], [1.0F, 1.0F, -1.0F], [-1.0F, 1.0F, -1.0F]])
-  add_face(vertices, indices, [0.0F, -1.0F, 0.0F], [[-1.0F, -1.0F, -1.0F], [1.0F, -1.0F, -1.0F], [1.0F, -1.0F, 1.0F], [-1.0F, -1.0F, 1.0F]])
+  add_face(vertices, indices, [0.0F, 0.0F, 1.0F], [
+    [-1.0F, -1.0F, 1.0F],
+    [1.0F, -1.0F, 1.0F],
+    [1.0F, 1.0F, 1.0F],
+    [-1.0F, 1.0F, 1.0F],
+  ])
+  add_face(vertices, indices, [0.0F, 0.0F, -1.0F], [
+    [1.0F, -1.0F, -1.0F],
+    [-1.0F, -1.0F, -1.0F],
+    [-1.0F, 1.0F, -1.0F],
+    [1.0F, 1.0F, -1.0F],
+  ])
+  add_face(vertices, indices, [1.0F, 0.0F, 0.0F], [
+    [1.0F, -1.0F, 1.0F],
+    [1.0F, -1.0F, -1.0F],
+    [1.0F, 1.0F, -1.0F],
+    [1.0F, 1.0F, 1.0F],
+  ])
+  add_face(vertices, indices, [-1.0F, 0.0F, 0.0F], [
+    [-1.0F, -1.0F, -1.0F],
+    [-1.0F, -1.0F, 1.0F],
+    [-1.0F, 1.0F, 1.0F],
+    [-1.0F, 1.0F, -1.0F],
+  ])
+  add_face(vertices, indices, [0.0F, 1.0F, 0.0F], [
+    [-1.0F, 1.0F, 1.0F],
+    [1.0F, 1.0F, 1.0F],
+    [1.0F, 1.0F, -1.0F],
+    [-1.0F, 1.0F, -1.0F],
+  ])
+  add_face(vertices, indices, [0.0F, -1.0F, 0.0F], [
+    [-1.0F, -1.0F, -1.0F],
+    [1.0F, -1.0F, -1.0F],
+    [1.0F, -1.0F, 1.0F],
+    [-1.0F, -1.0F, 1.0F],
+  ])
   mesh_object(vertices, indices)
 }
 
+///|
 fn orb_mesh() -> JsObject {
   let t = (1.0F + 5.0F.sqrt()) / 2.0F
   let raw : Array[Array[Float]] = [
-    [-1.0F, t, 0.0F], [1.0F, t, 0.0F], [-1.0F, -t, 0.0F], [1.0F, -t, 0.0F],
-    [0.0F, -1.0F, t], [0.0F, 1.0F, t], [0.0F, -1.0F, -t], [0.0F, 1.0F, -t],
-    [t, 0.0F, -1.0F], [t, 0.0F, 1.0F], [-t, 0.0F, -1.0F], [-t, 0.0F, 1.0F],
+    [-1.0F, t, 0.0F],
+    [1.0F, t, 0.0F],
+    [-1.0F, -t, 0.0F],
+    [1.0F, -t, 0.0F],
+    [0.0F, -1.0F, t],
+    [0.0F, 1.0F, t],
+    [0.0F, -1.0F, -t],
+    [0.0F, 1.0F, -t],
+    [t, 0.0F, -1.0F],
+    [t, 0.0F, 1.0F],
+    [-t, 0.0F, -1.0F],
+    [-t, 0.0F, 1.0F],
   ]
   let faces : Array[Array[Int32]] = [
-    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
-    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
-    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+    [0, 11, 5],
+    [0, 5, 1],
+    [0, 1, 7],
+    [0, 7, 10],
+    [0, 10, 11],
+    [1, 5, 9],
+    [5, 11, 4],
+    [11, 10, 2],
+    [10, 7, 6],
+    [7, 1, 8],
+    [3, 9, 4],
+    [3, 4, 2],
+    [3, 2, 6],
+    [3, 6, 8],
+    [3, 8, 9],
+    [4, 9, 5],
+    [2, 4, 11],
+    [6, 2, 10],
+    [8, 6, 7],
+    [9, 8, 1],
   ]
   let vertices : Array[Float] = []
   let indices : Array[UInt32] = []
   for position in raw {
-    let length = (position[0] * position[0] + position[1] * position[1] + position[2] * position[2]).sqrt()
+    let length = (position[0] * position[0] +
+    position[1] * position[1] +
+    position[2] * position[2]).sqrt()
     let x = position[0] / length
     let y = position[1] / length
     let z = position[2] / length
@@ -124,6 +194,7 @@ fn orb_mesh() -> JsObject {
   mesh_object(vertices, indices)
 }
 
+///|
 fn torus_mesh() -> JsObject {
   let major_segments = 32
   let minor_segments = 12
@@ -167,6 +238,7 @@ fn torus_mesh() -> JsObject {
   mesh_object(vertices, indices)
 }
 
+///|
 fn cylinder_mesh() -> JsObject {
   let segments = 32
   let vertices : Array[Float] = []
@@ -249,6 +321,7 @@ fn cylinder_mesh() -> JsObject {
   mesh_object(vertices, indices)
 }
 
+///|
 fn js_u32_array(values : Array[UInt32]) -> JsUint32Array {
   let output = js_u32_array_new(values.length())
   for index in 0..<values.length() {
@@ -257,6 +330,7 @@ fn js_u32_array(values : Array[UInt32]) -> JsUint32Array {
   output
 }
 
+///|
 fn mesh_object(vertices : Array[Float], indices : Array[UInt32]) -> JsObject {
   let mesh = js_object_new()
   js_set(mesh, "vertices", to_js(js_f32_array(vertices)))

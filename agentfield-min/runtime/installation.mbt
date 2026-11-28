@@ -1,24 +1,35 @@
+///|
 const INSTALLATION_CACHE_LIMIT : Int32 = 8
 
+///|
 extern "js" fn js_delete(object : JsObject, key : String) -> Unit =
   #| (object, key) => { delete object[key]; }
 
+///|
 extern "js" fn js_promise_resolve(value : JsValue) -> JsPromise[JsValue] =
   #| (value) => Promise.resolve(value)
 
+///|
 extern "js" fn js_promise_reject(error : JsValue) -> JsPromise[JsValue] =
   #| (error) => Promise.reject(error)
 
+///|
 priv struct InstallationCache {
   entries : JsObject
   order : Array[String]
   mut current : JsValue
 }
 
+///|
 fn InstallationCache::new() -> InstallationCache {
-  InstallationCache::{ entries: js_object_new(), order: [], current: js_null() }
+  InstallationCache::{
+    entries: js_object_new(),
+    order: [],
+    current: js_null(),
+  }
 }
 
+///|
 fn cache_ensure(
   cache : InstallationCache,
   manifest : JsValue,
@@ -52,27 +63,37 @@ fn cache_ensure(
   installation
 }
 
+///|
 fn cache_prepare(
   cache : InstallationCache,
   manifest : JsValue,
   backend : String,
   capacity : Int32,
 ) -> JsPromise[JsValue] {
-  match (try Ok(cache_ensure(cache, manifest, backend, capacity)) catch { error => Err(error) }) {
+  match
+    (Ok(cache_ensure(cache, manifest, backend, capacity)) catch {
+      error => Err(error)
+    }) {
     Ok(installation) => js_promise_resolve(to_js(installation))
     Err(error) => js_promise_reject(js_error(error.to_string()))
   }
 }
 
+///|
 fn cache_publish(
   cache : InstallationCache,
   manifest : JsValue,
   backend : String,
   capacity : Int32,
 ) -> JsValue {
-  js_result(try Ok(cache_ensure(cache, manifest, backend, capacity)) catch { error => Err(error) })
+  js_result(
+    Ok(cache_ensure(cache, manifest, backend, capacity)) catch {
+      error => Err(error)
+    },
+  )
 }
 
+///|
 fn cache_retire(cache : InstallationCache, hash : String) -> JsPromise[JsValue] {
   if !js_is_null(cache.current) && js_string(cache.current, "hash") == hash {
     return js_promise_reject(js_error("Cannot retire the active installation"))
@@ -89,10 +110,19 @@ fn cache_retire(cache : InstallationCache, hash : String) -> JsPromise[JsValue] 
   js_promise_resolve(to_js(existed))
 }
 
+///|
 fn cache_stats(cache : InstallationCache) -> JsObject {
   let stats = js_object_new()
   js_set(stats, "size", to_js(cache.order.length()))
   js_set(stats, "limit", to_js(INSTALLATION_CACHE_LIMIT))
-  js_set(stats, "currentHash", if js_is_null(cache.current) { js_null() } else { to_js(js_string(cache.current, "hash")) })
+  js_set(
+    stats,
+    "currentHash",
+    if js_is_null(cache.current) {
+      js_null()
+    } else {
+      to_js(js_string(cache.current, "hash"))
+    },
+  )
   stats
 }

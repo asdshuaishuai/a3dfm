@@ -1,6 +1,13 @@
+///|
 pub const ONE : Int32 = 65_536
+
+///|
 pub const PI : Int32 = 205_887
+
+///|
 pub const TAU : Int32 = 411_775
+
+///|
 pub const MAX_COORD : Int32 = 1_048_576
 
 ///|

@@ -1,42 +1,82 @@
+///|
 pub const PROTOCOL_VERSION : Int32 = 22
+
+///|
 pub const PLAN_VERSION : Int32 = 23
+
+///|
 pub const FRAME_WIDTH : Int32 = 768
+
+///|
 pub const FRAME_HEIGHT : Int32 = 480
+
+///|
 pub const MAX_COMMAND_BYTES : Int32 = 4_096
+
+///|
 const INPUT_ADDRESS : Int32 = 524_288
+
+///|
 const PLAN_ADDRESS : Int32 = 1_048_576
+
+///|
 const INSTALL_ADDRESS : Int32 = 1_720_000
+
+///|
 const REQUEST_HEADER_WORDS : Int32 = 38
+
+///|
 const INSTALL_HEADER_WORDS : Int32 = 26
+
+///|
 const ENTITY_WORDS : Int32 = 57
+
+///|
 const PLAN_MAGIC : Int32 = 0x31524641
+
+///|
 const INSTALL_MAGIC : Int32 = 0x31494641
+
+///|
 const ML_INPUT_ADDRESS : Int32 = 1_572_864
+
+///|
 const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+
+///|
 const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+
+///|
 const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+
+///|
 const MESH_INPUT_ADDRESS : Int32 = 2_500_000
+
+///|
 const TEXTURE_INPUT_ADDRESS : Int32 = 3_000_000
+
+///|
 const MAX_DIFFUSION_VALUES : Int32 = 4_096
 
 ///|
 extern "wasm" fn memory_load_u8(address : Int32) -> Int32 =
-#|(func (param i32) (result i32) local.get 0 i32.load8_u)
+  #|(func (param i32) (result i32) local.get 0 i32.load8_u)
 
 ///|
 extern "wasm" fn memory_store_i32(address : Int32, value : Int32) -> Unit =
-#|(func (param i32 i32) local.get 0 local.get 1 i32.store)
+  #|(func (param i32 i32) local.get 0 local.get 1 i32.store)
 
 ///|
 extern "wasm" fn memory_load_f32(address : Int32) -> Float =
-#|(func (param i32) (result f32) local.get 0 f32.load)
+  #|(func (param i32) (result f32) local.get 0 f32.load)
 
 ///|
 extern "wasm" fn memory_load_u32(address : Int32) -> UInt32 =
-#|(func (param i32) (result i32) local.get 0 i32.load)
+  #|(func (param i32) (result i32) local.get 0 i32.load)
 
+///|
 extern "wasm" fn memory_store_f32(address : Int32, value : Float) -> Unit =
-#|(func (param i32 f32) local.get 0 local.get 1 f32.store)
+  #|(func (param i32 f32) local.get 0 local.get 1 f32.store)
 
 ///|
 fn host_metric(field : Int32, value : Int32) -> Unit = "agentfield" "metric"
@@ -137,13 +177,14 @@ fn hash_float_array(hash : UInt64, values : FixedArray[Float]) -> UInt64 {
   result
 }
 
+///|
 fn hash_lo(hash : UInt64) -> Int32 {
-  ((hash.reinterpret_as_int64() & 0xFFFF_FFFFL).to_int())
+  (hash.reinterpret_as_int64() & 0xFFFF_FFFFL).to_int()
 }
 
 ///|
 fn hash_hi(hash : UInt64) -> Int32 {
-  (((hash.reinterpret_as_int64() >> 32) & 0xFFFF_FFFFL).to_int())
+  ((hash.reinterpret_as_int64() >> 32) & 0xFFFF_FFFFL).to_int()
 }
 
 ///|
@@ -284,48 +325,42 @@ pub fn apply(length : Int32) -> Int32 {
     Err(code) => record_failure(code)
     Ok(command) => {
       let code = match command {
-        @core.Command::SpawnMesh(mesh_id, _, _, _, _) => {
+        @core.Command::SpawnMesh(mesh_id, _, _, _, _) =>
           if runtime.meshes.get(mesh_id) is None {
             @core.ERR_NOT_FOUND
           } else {
             @core.apply(candidate, command)
           }
-        }
-        @core.Command::Texture(_, texture_id) => {
+        @core.Command::Texture(_, texture_id) =>
           if texture_id > 0 && runtime.textures.get(texture_id) is None {
             @core.ERR_NOT_FOUND
           } else {
             @core.apply(candidate, command)
           }
-        }
-        @core.Command::NormalTexture(_, texture_id) => {
+        @core.Command::NormalTexture(_, texture_id) =>
           if texture_id > 0 && runtime.textures.get(texture_id) is None {
             @core.ERR_NOT_FOUND
           } else {
             @core.apply(candidate, command)
           }
-        }
-        @core.Command::RoughnessTexture(_, texture_id) => {
+        @core.Command::RoughnessTexture(_, texture_id) =>
           if texture_id > 0 && runtime.textures.get(texture_id) is None {
             @core.ERR_NOT_FOUND
           } else {
             @core.apply(candidate, command)
           }
-        }
-        @core.Command::EmissiveTexture(_, texture_id) => {
+        @core.Command::EmissiveTexture(_, texture_id) =>
           if texture_id > 0 && runtime.textures.get(texture_id) is None {
             @core.ERR_NOT_FOUND
           } else {
             @core.apply(candidate, command)
           }
-        }
-        @core.Command::MetallicTexture(_, texture_id) => {
+        @core.Command::MetallicTexture(_, texture_id) =>
           if texture_id > 0 && runtime.textures.get(texture_id) is None {
             @core.ERR_NOT_FOUND
           } else {
             @core.apply(candidate, command)
           }
-        }
         _ => @core.apply(candidate, command)
       }
       if code < 0 {
@@ -445,8 +480,22 @@ pub fn observe_active() -> Int32 {
 #export_name("query")
 pub fn query(pixel_x : Int32, pixel_y : Int32) -> Int32 {
   match runtime.candidate {
-    Some(world) => world.query_meshes(runtime.meshes, pixel_x, pixel_y, FRAME_WIDTH, FRAME_HEIGHT)
-    None => runtime.world.query_meshes(runtime.meshes, pixel_x, pixel_y, FRAME_WIDTH, FRAME_HEIGHT)
+    Some(world) =>
+      world.query_meshes(
+        runtime.meshes,
+        pixel_x,
+        pixel_y,
+        FRAME_WIDTH,
+        FRAME_HEIGHT,
+      )
+    None =>
+      runtime.world.query_meshes(
+        runtime.meshes,
+        pixel_x,
+        pixel_y,
+        FRAME_WIDTH,
+        FRAME_HEIGHT,
+      )
   }
 }
 
@@ -657,10 +706,16 @@ fn emit_install() -> UInt64 {
       let model = world.world_matrix(i)
       let normal_matrix = model.normal_matrix()
       for index in 0..<16 {
-        write_install_word(cursor + 24 + index, model.values[index].reinterpret_as_int())
+        write_install_word(
+          cursor + 24 + index,
+          model.values[index].reinterpret_as_int(),
+        )
       }
       for index in 0..<9 {
-        write_install_word(cursor + 40 + index, normal_matrix[index].reinterpret_as_int())
+        write_install_word(
+          cursor + 40 + index,
+          normal_matrix[index].reinterpret_as_int(),
+        )
       }
       write_install_word(cursor + 49, entity.uv_scale_x())
       write_install_word(cursor + 50, entity.uv_scale_y())
@@ -896,10 +951,16 @@ pub fn render() -> Int32 {
       let model = world.world_matrix(i)
       let normal_matrix = model.normal_matrix()
       for index in 0..<16 {
-        write_word(cursor + 24 + index, model.values[index].reinterpret_as_int())
+        write_word(
+          cursor + 24 + index,
+          model.values[index].reinterpret_as_int(),
+        )
       }
       for index in 0..<9 {
-        write_word(cursor + 40 + index, normal_matrix[index].reinterpret_as_int())
+        write_word(
+          cursor + 40 + index,
+          normal_matrix[index].reinterpret_as_int(),
+        )
       }
       write_word(cursor + 49, entity.uv_scale_x())
       write_word(cursor + 50, entity.uv_scale_y())
@@ -926,8 +987,11 @@ pub fn mesh_address() -> Int32 {
 ///|
 #export_name("mesh_upload")
 pub fn mesh_upload(vertex_count : Int32, index_count : Int32) -> Int32 {
-  if vertex_count < 3 || vertex_count > @core.MAX_MESH_VERTICES ||
-    index_count < 3 || index_count > @core.MAX_MESH_INDICES || index_count % 3 != 0 {
+  if vertex_count < 3 ||
+    vertex_count > @core.MAX_MESH_VERTICES ||
+    index_count < 3 ||
+    index_count > @core.MAX_MESH_INDICES ||
+    index_count % 3 != 0 {
     return @core.ERR_INVALID_VALUE
   }
   let float_count = vertex_count * @core.MESH_VERTEX_FLOATS
@@ -982,8 +1046,12 @@ pub fn texture_upload(
   filter : Int32,
   byte_count : Int32,
 ) -> Int32 {
-  if width < 1 || width > @core.MAX_TEXTURE_DIMENSION || height < 1 || height > @core.MAX_TEXTURE_DIMENSION ||
-    byte_count != width * height * 4 || byte_count > @core.MAX_TEXTURE_BYTES {
+  if width < 1 ||
+    width > @core.MAX_TEXTURE_DIMENSION ||
+    height < 1 ||
+    height > @core.MAX_TEXTURE_DIMENSION ||
+    byte_count != width * height * 4 ||
+    byte_count > @core.MAX_TEXTURE_BYTES {
     return @core.ERR_INVALID_VALUE
   }
   let pixels = FixedArray::make(byte_count, b'\x00')
@@ -1032,6 +1100,7 @@ fn read_ml_field(length : Int32) -> FixedArray[Float] {
   field
 }
 
+///|
 fn read_ml_reference(length : Int32) -> FixedArray[Float] {
   let field = FixedArray::make(length, 0.0F)
   for i in 0..<length {
@@ -1050,7 +1119,9 @@ fn write_ml_field(field : FixedArray[Float]) -> Unit {
 ///|
 #export_name("diffusion_reset")
 pub fn diffusion_reset(seed : Int32) -> Int32 {
-  runtime.diffusion_network = @core.DiffusionNetwork::new(seed.reinterpret_as_uint())
+  runtime.diffusion_network = @core.DiffusionNetwork::new(
+    seed.reinterpret_as_uint(),
+  )
   runtime.diffusion_loss = 0.0F
   runtime.diffusion_initial_loss = 0.0F
   runtime.diffusion_best_loss = 0.0F
@@ -1157,14 +1228,23 @@ pub fn diffusion_learn(
   epochs : Int32,
   seed : Int32,
 ) -> Int32 {
-  if length < 1 || length > MAX_DIFFUSION_VALUES || width <= 0 || height <= 0 || width * height != length || epochs < 1 || epochs > 4_096 {
+  if length < 1 ||
+    length > MAX_DIFFUSION_VALUES ||
+    width <= 0 ||
+    height <= 0 ||
+    width * height != length ||
+    epochs < 1 ||
+    epochs > 4_096 {
     return @core.ERR_INVALID_VALUE
   }
   let clean = read_ml_field(length)
   let checker = @core.diffusion_field_checker(clean, width, height, 4)
   let stripes = @core.diffusion_field_stripes(clean, width, height, 3)
-  let targets : FixedArray[FixedArray[Float]] = [clean, clean, clean, clean, clean, clean, checker, stripes]
-  let noise_levels = ([0.0F, 0.12F, 0.24F, 0.35F, 0.18F, 0.35F, 0.25F, 0.2F] : FixedArray[Float])
+  let targets : FixedArray[FixedArray[Float]] = [
+    clean, clean, clean, clean, clean, clean, checker, stripes,
+  ]
+  let noise_levels = (
+    [0.0F, 0.12F, 0.24F, 0.35F, 0.18F, 0.35F, 0.25F, 0.2F] : FixedArray[Float])
   let mut total = 0.0F
   let mut initial_loss = 0.0F
   let mut best_loss = -1.0F
@@ -1172,14 +1252,23 @@ pub fn diffusion_learn(
   for epoch in 0..<epochs {
     let mut epoch_total = 0.0F
     for sample in 0..<8 {
-      let sample_seed = seed.reinterpret_as_uint() + (epoch * 8 + sample).reinterpret_as_uint() * 2_654_435_761U
+      let sample_seed = seed.reinterpret_as_uint() +
+        (epoch * 8 + sample).reinterpret_as_uint() * 2_654_435_761U
       let target = targets[sample]
       let noisy = if sample == 4 || sample == 5 || sample == 6 {
-        @core.diffusion_noise_correlated(target, width, height, sample_seed, noise_levels[sample])
+        @core.diffusion_noise_correlated(
+          target,
+          width,
+          height,
+          sample_seed,
+          noise_levels[sample],
+        )
       } else {
         @core.diffusion_noise(target, sample_seed, noise_levels[sample])
       }
-      epoch_total += runtime.diffusion_network.train_field(noisy, target, width, height, 0.002F)
+      epoch_total += runtime.diffusion_network.train_field(
+        noisy, target, width, height, 0.002F,
+      )
     }
     final_loss = epoch_total / 8.0F
     if epoch == 0 {
@@ -1206,12 +1295,27 @@ pub fn diffusion_denoise(
   passes : Int32,
   strength : Int32,
 ) -> Int32 {
-  if length < 1 || length > MAX_DIFFUSION_VALUES || width <= 0 || height <= 0 || width * height != length || passes < 1 || passes > 32 || strength < 0 || strength > 65_536 {
+  if length < 1 ||
+    length > MAX_DIFFUSION_VALUES ||
+    width <= 0 ||
+    height <= 0 ||
+    width * height != length ||
+    passes < 1 ||
+    passes > 32 ||
+    strength < 0 ||
+    strength > 65_536 {
     return @core.ERR_INVALID_VALUE
   }
   let field = read_ml_field(length)
   let strengthFloat = Float::from_int(strength) / 65_536.0F
-  let output = @core.diffusion_denoise(field, width, height, runtime.diffusion_network, passes, strengthFloat)
+  let output = @core.diffusion_denoise(
+    field,
+    width,
+    height,
+    runtime.diffusion_network,
+    passes,
+    strengthFloat,
+  )
   write_ml_field(output)
   0
 }

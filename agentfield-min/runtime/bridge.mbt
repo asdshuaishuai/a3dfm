@@ -1,9 +1,11 @@
+///|
 priv struct TxState {
   mut result : JsValue
   mut error : JsValue
   mut failed : Bool
 }
 
+///|
 fn[T] js_result(result : Result[T, Error]) -> JsValue {
   match result {
     Ok(value) => to_js(value)
@@ -14,8 +16,14 @@ fn[T] js_result(result : Result[T, Error]) -> JsValue {
   }
 }
 
+///|
 fn create_state(bytes : Bytes) -> EngineState {
-  let host = HostState::{ metrics: FixedArray::make(39, 0), entities: [], meshes: [], textures: [] }
+  let host = HostState::{
+    metrics: FixedArray::make(39, 0),
+    entities: [],
+    meshes: [],
+    textures: [],
+  }
   let wasm_module_value = wasm_module(bytes)
   let instance = wasm_instance(
     wasm_module_value,
@@ -57,9 +65,21 @@ fn create_state(bytes : Bytes) -> EngineState {
       host.entities.push(Entity::{
         id,
         shape,
-        position: Vec3F::{ x: fixed_point(x), y: fixed_point(y), z: fixed_point(z) },
-        scale: Vec3F::{ x: fixed_point(sx), y: fixed_point(sy), z: fixed_point(sz) },
-        rotation: Vec3F::{ x: fixed_point(rx), y: fixed_point(ry), z: fixed_point(rz) },
+        position: Vec3F::{
+          x: fixed_point(x),
+          y: fixed_point(y),
+          z: fixed_point(z),
+        },
+        scale: Vec3F::{
+          x: fixed_point(sx),
+          y: fixed_point(sy),
+          z: fixed_point(sz),
+        },
+        rotation: Vec3F::{
+          x: fixed_point(rx),
+          y: fixed_point(ry),
+          z: fixed_point(rz),
+        },
         color: color_hex(color),
         metallic: fixed_point(metallic),
         roughness: fixed_point(roughness),
@@ -79,8 +99,16 @@ fn create_state(bytes : Bytes) -> EngineState {
         parentId: parent_id,
         model: js_array_new(),
         normalMatrix: js_array_new(),
-        uvScale: Vec3F::{ x: fixed_point(uv_scale_x), y: fixed_point(uv_scale_y), z: 0.0F },
-        uvOffset: Vec3F::{ x: fixed_point(uv_offset_x), y: fixed_point(uv_offset_y), z: 0.0F },
+        uvScale: Vec3F::{
+          x: fixed_point(uv_scale_x),
+          y: fixed_point(uv_scale_y),
+          z: 0.0F,
+        },
+        uvOffset: Vec3F::{
+          x: fixed_point(uv_offset_x),
+          y: fixed_point(uv_offset_y),
+          z: 0.0F,
+        },
       })
     },
   )
@@ -94,21 +122,28 @@ fn create_state(bytes : Bytes) -> EngineState {
   }
 }
 
+///|
 fn sync_last_code(api : JsObject, state : EngineState) -> Unit {
   js_set(api, "lastCode", to_js(state.last_code))
 }
 
+///|
 fn write_command(state : EngineState, command : FixedArray[Byte]) -> Unit {
   let input = memory_bytes(state.memory, INPUT_ADDRESS, command.length())
   bytes_set(input, command)
 }
 
-fn execute_command(state : EngineState, command : FixedArray[Byte]) -> Observation {
+///|
+fn execute_command(
+  state : EngineState,
+  command : FixedArray[Byte],
+) -> Observation {
   write_command(state, command)
   state.last_code = wasm_apply(state.exports, command.length())
   observe_state(state, true)
 }
 
+///|
 fn observe_state(state : EngineState, active : Bool) -> Observation {
   for index in 0..<35 {
     state.host.metrics[index] = 0
@@ -138,19 +173,43 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
     planLength: metrics[11],
     queryId: metrics[12],
     camera: Camera::{
-      position: Vec3F::{ x: fixed_point(metrics[13]), y: fixed_point(metrics[14]), z: fixed_point(metrics[15]) },
-      target: Vec3F::{ x: fixed_point(metrics[16]), y: fixed_point(metrics[17]), z: fixed_point(metrics[18]) },
+      position: Vec3F::{
+        x: fixed_point(metrics[13]),
+        y: fixed_point(metrics[14]),
+        z: fixed_point(metrics[15]),
+      },
+      target: Vec3F::{
+        x: fixed_point(metrics[16]),
+        y: fixed_point(metrics[17]),
+        z: fixed_point(metrics[18]),
+      },
     },
     resolution: js_array_from([metrics[19], metrics[20]]),
     staged: metrics[21] == 1,
     installHash: install_hash,
     installHashHex: hash_hex(install_hash),
     installRevision: metrics[24],
-    environment: Environment::{ exposure: fixed_point(metrics[25]), ambientColor: color_hex(metrics[26]), ambientIntensity: fixed_point(metrics[27]), aoStrength: fixed_point(metrics[28]), aoRadius: fixed_point(metrics[29]), bloomStrength: fixed_point(metrics[30]), bloomThreshold: fixed_point(metrics[31]), gradeSaturation: fixed_point(metrics[32]), gradeContrast: fixed_point(metrics[33]), gradeVignette: fixed_point(metrics[34]), gradeLift: fixed_point(metrics[35]), gradeGamma: fixed_point(metrics[36]), gradeGain: fixed_point(metrics[37]), gradeTone: fixed_point(metrics[38]) },
+    environment: Environment::{
+      exposure: fixed_point(metrics[25]),
+      ambientColor: color_hex(metrics[26]),
+      ambientIntensity: fixed_point(metrics[27]),
+      aoStrength: fixed_point(metrics[28]),
+      aoRadius: fixed_point(metrics[29]),
+      bloomStrength: fixed_point(metrics[30]),
+      bloomThreshold: fixed_point(metrics[31]),
+      gradeSaturation: fixed_point(metrics[32]),
+      gradeContrast: fixed_point(metrics[33]),
+      gradeVignette: fixed_point(metrics[34]),
+      gradeLift: fixed_point(metrics[35]),
+      gradeGamma: fixed_point(metrics[36]),
+      gradeGain: fixed_point(metrics[37]),
+      gradeTone: fixed_point(metrics[38]),
+    },
     entities: js_array_from(state.host.entities),
   }
 }
 
+///|
 fn install_manifest(state : EngineState) -> InstallManifest raise {
   wasm_install(state.exports)
   let address = wasm_install_address(state.exports)
@@ -165,7 +224,9 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
   let count = word(view, 3)
   let expected = (INSTALL_HEADER_WORDS + count * ENTITY_WORDS) * 4
   if length != expected {
-    raise BridgeError("Invalid install manifest length: \{length} != \{expected}")
+    raise BridgeError(
+      "Invalid install manifest length: \{length} != \{expected}",
+    )
   }
   let entities : Array[Entity] = []
   let mut cursor = INSTALL_HEADER_WORDS
@@ -176,13 +237,21 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
   let hash = hash_u64(word(view, 4), word(view, 5))
   let meshes : Array[MeshResource] = []
   for mesh in state.host.meshes {
-    if entities.any(fn(entity : Entity) -> Bool { entity.shape == @core.SHAPE_MESH && entity.meshId == mesh.id }) {
+    if entities.any(fn(entity : Entity) -> Bool {
+        entity.shape == @core.SHAPE_MESH && entity.meshId == mesh.id
+      }) {
       meshes.push(mesh)
     }
   }
   let textures : Array[TextureResource] = []
   for texture in state.host.textures {
-    if entities.any(fn(entity : Entity) -> Bool { entity.textureId == texture.id || entity.normalTextureId == texture.id || entity.roughnessTextureId == texture.id || entity.emissiveTextureId == texture.id || entity.metallicTextureId == texture.id }) {
+    if entities.any(fn(entity : Entity) -> Bool {
+        entity.textureId == texture.id ||
+        entity.normalTextureId == texture.id ||
+        entity.roughnessTextureId == texture.id ||
+        entity.emissiveTextureId == texture.id ||
+        entity.metallicTextureId == texture.id
+      }) {
       textures.push(texture)
     }
   }
@@ -192,8 +261,26 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
     entityCount: count,
     triangles: word(view, 7),
     staged: word(view, 6) == 1,
-    light: Light::{ position: fixed_vec3(view, 8), color: color_hex(word(view, 11)) },
-    environment: Environment::{ exposure: fixed_point(word(view, 12)), ambientColor: color_hex(word(view, 13)), ambientIntensity: fixed_point(word(view, 14)), aoStrength: fixed_point(word(view, 15)), aoRadius: fixed_point(word(view, 16)), bloomStrength: fixed_point(word(view, 17)), bloomThreshold: fixed_point(word(view, 18)), gradeSaturation: fixed_point(word(view, 19)), gradeContrast: fixed_point(word(view, 20)), gradeVignette: fixed_point(word(view, 21)), gradeLift: fixed_point(word(view, 22)), gradeGamma: fixed_point(word(view, 23)), gradeGain: fixed_point(word(view, 24)), gradeTone: fixed_point(word(view, 25)) },
+    light: Light::{
+      position: fixed_vec3(view, 8),
+      color: color_hex(word(view, 11)),
+    },
+    environment: Environment::{
+      exposure: fixed_point(word(view, 12)),
+      ambientColor: color_hex(word(view, 13)),
+      ambientIntensity: fixed_point(word(view, 14)),
+      aoStrength: fixed_point(word(view, 15)),
+      aoRadius: fixed_point(word(view, 16)),
+      bloomStrength: fixed_point(word(view, 17)),
+      bloomThreshold: fixed_point(word(view, 18)),
+      gradeSaturation: fixed_point(word(view, 19)),
+      gradeContrast: fixed_point(word(view, 20)),
+      gradeVignette: fixed_point(word(view, 21)),
+      gradeLift: fixed_point(word(view, 22)),
+      gradeGamma: fixed_point(word(view, 23)),
+      gradeGain: fixed_point(word(view, 24)),
+      gradeTone: fixed_point(word(view, 25)),
+    },
     hash,
     hashHex: hash_hex(hash),
     meshes: js_array_from(meshes),
@@ -202,7 +289,11 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
   }
 }
 
-fn ensure_installation(state : EngineState, manifest : InstallManifest) -> Installation {
+///|
+fn ensure_installation(
+  state : EngineState,
+  manifest : InstallManifest,
+) -> Installation {
   if js_is_undefined(state.renderer) || js_is_null(state.renderer) {
     Installation::{
       id: "wasm-\{manifest.revision}-\{manifest.hashHex}",
@@ -218,6 +309,7 @@ fn ensure_installation(state : EngineState, manifest : InstallManifest) -> Insta
   }
 }
 
+///|
 fn render_plan(state : EngineState) -> RenderPlan raise {
   let manifest = install_manifest(state)
   let installation = ensure_installation(state, manifest)
@@ -257,9 +349,30 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
     height: word(view, 6),
     selectedId: word(view, 7),
     staged: word(view, 8) == 1,
-    camera: Camera::{ position: fixed_vec3(view, 9), target: fixed_vec3(view, 12) },
-    light: Light::{ position: fixed_vec3(view, 15), color: color_hex(word(view, 18)) },
-    environment: Environment::{ exposure: fixed_point(word(view, 24)), ambientColor: color_hex(word(view, 25)), ambientIntensity: fixed_point(word(view, 26)), aoStrength: fixed_point(word(view, 27)), aoRadius: fixed_point(word(view, 28)), bloomStrength: fixed_point(word(view, 29)), bloomThreshold: fixed_point(word(view, 30)), gradeSaturation: fixed_point(word(view, 31)), gradeContrast: fixed_point(word(view, 32)), gradeVignette: fixed_point(word(view, 33)), gradeLift: fixed_point(word(view, 34)), gradeGamma: fixed_point(word(view, 35)), gradeGain: fixed_point(word(view, 36)), gradeTone: fixed_point(word(view, 37)) },
+    camera: Camera::{
+      position: fixed_vec3(view, 9),
+      target: fixed_vec3(view, 12),
+    },
+    light: Light::{
+      position: fixed_vec3(view, 15),
+      color: color_hex(word(view, 18)),
+    },
+    environment: Environment::{
+      exposure: fixed_point(word(view, 24)),
+      ambientColor: color_hex(word(view, 25)),
+      ambientIntensity: fixed_point(word(view, 26)),
+      aoStrength: fixed_point(word(view, 27)),
+      aoRadius: fixed_point(word(view, 28)),
+      bloomStrength: fixed_point(word(view, 29)),
+      bloomThreshold: fixed_point(word(view, 30)),
+      gradeSaturation: fixed_point(word(view, 31)),
+      gradeContrast: fixed_point(word(view, 32)),
+      gradeVignette: fixed_point(word(view, 33)),
+      gradeLift: fixed_point(word(view, 34)),
+      gradeGamma: fixed_point(word(view, 35)),
+      gradeGain: fixed_point(word(view, 36)),
+      gradeTone: fixed_point(word(view, 37)),
+    },
     entityCount: count,
     triangles: word(view, 20),
     hash,
@@ -268,6 +381,7 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
   }
 }
 
+///|
 fn reset_command(seed : Int32) -> FixedArray[Byte] {
   let command = command_buffer(5)
   put_u8(command, 0, @core.CMD_RESET)
@@ -275,12 +389,14 @@ fn reset_command(seed : Int32) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn ping_command() -> FixedArray[Byte] {
   let command = command_buffer(1)
   put_u8(command, 0, @core.CMD_PING)
   command
 }
 
+///|
 fn spawn_command(
   shape : Int32,
   position : Vec3F,
@@ -298,6 +414,7 @@ fn spawn_command(
   command
 }
 
+///|
 fn spawn_mesh_command(
   mesh_id : Int32,
   position : Vec3F,
@@ -315,7 +432,12 @@ fn spawn_mesh_command(
   command
 }
 
-fn transform_command(opcode : Int32, id : Int32, value : Vec3F) -> FixedArray[Byte] {
+///|
+fn transform_command(
+  opcode : Int32,
+  id : Int32,
+  value : Vec3F,
+) -> FixedArray[Byte] {
   let command = command_buffer(17)
   put_u8(command, 0, opcode)
   put_i32(command, 1, id)
@@ -323,6 +445,7 @@ fn transform_command(opcode : Int32, id : Int32, value : Vec3F) -> FixedArray[By
   command
 }
 
+///|
 fn color_command(id : Int32, color : Int32) -> FixedArray[Byte] {
   let command = command_buffer(8)
   put_u8(command, 0, @core.CMD_COLOR)
@@ -331,6 +454,7 @@ fn color_command(id : Int32, color : Int32) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn delete_command(id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(5)
   put_u8(command, 0, @core.CMD_DELETE)
@@ -338,6 +462,7 @@ fn delete_command(id : Int32) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn camera_command(position : Vec3F, target : Vec3F) -> FixedArray[Byte] {
   let command = command_buffer(25)
   put_u8(command, 0, @core.CMD_CAMERA)
@@ -346,6 +471,7 @@ fn camera_command(position : Vec3F, target : Vec3F) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn light_command(position : Vec3F, color : Int32) -> FixedArray[Byte] {
   let command = command_buffer(16)
   put_u8(command, 0, @core.CMD_LIGHT)
@@ -354,6 +480,7 @@ fn light_command(position : Vec3F, color : Int32) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn material_command(
   id : Int32,
   metallic : Float,
@@ -375,6 +502,7 @@ fn material_command(
   command
 }
 
+///|
 fn environment_command(
   exposure : Float,
   ambient_color : Int32,
@@ -410,6 +538,7 @@ fn environment_command(
   command
 }
 
+///|
 fn texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_TEXTURE)
@@ -418,6 +547,7 @@ fn texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn normal_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_NORMAL_TEXTURE)
@@ -426,6 +556,7 @@ fn normal_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn parent_command(id : Int32, parent_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_PARENT)
@@ -434,7 +565,11 @@ fn parent_command(id : Int32, parent_id : Int32) -> FixedArray[Byte] {
   command
 }
 
-fn roughness_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
+///|
+fn roughness_texture_command(
+  id : Int32,
+  texture_id : Int32,
+) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_ROUGHNESS_TEXTURE)
   put_i32(command, 1, id)
@@ -442,6 +577,7 @@ fn roughness_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte]
   command
 }
 
+///|
 fn emissive_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_EMISSIVE_TEXTURE)
@@ -450,6 +586,7 @@ fn emissive_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] 
   command
 }
 
+///|
 fn metallic_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_METALLIC_TEXTURE)
@@ -458,6 +595,7 @@ fn metallic_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] 
   command
 }
 
+///|
 fn opacity_command(id : Int32, opacity : Float) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_OPACITY)
@@ -466,6 +604,7 @@ fn opacity_command(id : Int32, opacity : Float) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn transmission_command(id : Int32, transmission : Float) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_TRANSMISSION)
@@ -474,6 +613,7 @@ fn transmission_command(id : Int32, transmission : Float) -> FixedArray[Byte] {
   command
 }
 
+///|
 fn absorption_command(id : Int32, absorption : Float) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_ABSORPTION)
@@ -482,7 +622,12 @@ fn absorption_command(id : Int32, absorption : Float) -> FixedArray[Byte] {
   command
 }
 
-fn uv_transform_command(id : Int32, scale : Vec3F, offset : Vec3F) -> FixedArray[Byte] {
+///|
+fn uv_transform_command(
+  id : Int32,
+  scale : Vec3F,
+  offset : Vec3F,
+) -> FixedArray[Byte] {
   let command = command_buffer(21)
   put_u8(command, 0, @core.CMD_UV_TRANSFORM)
   put_i32(command, 1, id)
@@ -493,25 +638,39 @@ fn uv_transform_command(id : Int32, scale : Vec3F, offset : Vec3F) -> FixedArray
   command
 }
 
+///|
 fn mesh_hash_hex(state : EngineState, id : Int32) -> String {
   if id < 1 {
     "0000000000000000"
   } else {
-    hash_hex(hash_u64(wasm_mesh_hash_low(state.exports, id), wasm_mesh_hash_high(state.exports, id)))
+    hash_hex(
+      hash_u64(
+        wasm_mesh_hash_low(state.exports, id),
+        wasm_mesh_hash_high(state.exports, id),
+      ),
+    )
   }
 }
 
+///|
 fn mesh_upload_state(
   state : EngineState,
   vertices : Array[Float],
   indices : Array[Float],
 ) -> MeshUploadResult {
   let vertex_count = vertices.length() / 8
-  if vertices.length() < 24 || vertices.length() % 8 != 0 ||
-    vertex_count > MAX_MESH_VERTICES || indices.length() < 3 ||
-    indices.length() % 3 != 0 || indices.length() > MAX_MESH_INDICES {
+  if vertices.length() < 24 ||
+    vertices.length() % 8 != 0 ||
+    vertex_count > MAX_MESH_VERTICES ||
+    indices.length() < 3 ||
+    indices.length() % 3 != 0 ||
+    indices.length() > MAX_MESH_INDICES {
     state.last_code = @core.ERR_INVALID_VALUE
-    return MeshUploadResult::{ code: state.last_code, id: 0, hashHex: "0000000000000000" }
+    return MeshUploadResult::{
+      code: state.last_code,
+      id: 0,
+      hashHex: "0000000000000000",
+    }
   }
   let address = wasm_mesh_address(state.exports)
   let vertex_view = memory_floats(state.memory, address, vertices.length())
@@ -523,11 +682,23 @@ fn mesh_upload_state(
   for index in 0..<indices.length() {
     u32_set(index_view, index, indices[index].to_int().reinterpret_as_uint())
   }
-  state.last_code = wasm_mesh_upload(state.exports, vertex_count, indices.length())
+  state.last_code = wasm_mesh_upload(
+    state.exports,
+    vertex_count,
+    indices.length(),
+  )
   if state.last_code < 0 {
-    MeshUploadResult::{ code: state.last_code, id: 0, hashHex: "0000000000000000" }
+    MeshUploadResult::{
+      code: state.last_code,
+      id: 0,
+      hashHex: "0000000000000000",
+    }
   } else {
-    let result = MeshUploadResult::{ code: 0, id: state.last_code, hashHex: mesh_hash_hex(state, state.last_code) }
+    let result = MeshUploadResult::{
+      code: 0,
+      id: state.last_code,
+      hashHex: mesh_hash_hex(state, state.last_code),
+    }
     state.host.meshes.push(MeshResource::{
       id: result.id,
       hashHex: result.hashHex,
@@ -538,14 +709,21 @@ fn mesh_upload_state(
   }
 }
 
+///|
 fn texture_hash_hex(state : EngineState, id : Int32) -> String {
   if id < 1 {
     "0000000000000000"
   } else {
-    hash_hex(hash_u64(wasm_texture_hash_low(state.exports, id), wasm_texture_hash_high(state.exports, id)))
+    hash_hex(
+      hash_u64(
+        wasm_texture_hash_low(state.exports, id),
+        wasm_texture_hash_high(state.exports, id),
+      ),
+    )
   }
 }
 
+///|
 fn texture_upload_state(
   state : EngineState,
   width : Int32,
@@ -555,17 +733,36 @@ fn texture_upload_state(
   pixels : Array[Int32],
 ) -> TextureUploadResult {
   let byte_count = width * height * 4
-  if width < 1 || width > @core.MAX_TEXTURE_DIMENSION || height < 1 || height > @core.MAX_TEXTURE_DIMENSION ||
+  if width < 1 ||
+    width > @core.MAX_TEXTURE_DIMENSION ||
+    height < 1 ||
+    height > @core.MAX_TEXTURE_DIMENSION ||
     (wrap != @core.TEXTURE_WRAP_REPEAT && wrap != @core.TEXTURE_WRAP_CLAMP) ||
-    (filter != @core.TEXTURE_FILTER_NEAREST && filter != @core.TEXTURE_FILTER_LINEAR) ||
-    pixels.length() != byte_count || byte_count > @core.MAX_TEXTURE_BYTES {
+    (
+      filter != @core.TEXTURE_FILTER_NEAREST &&
+      filter != @core.TEXTURE_FILTER_LINEAR
+    ) ||
+    pixels.length() != byte_count ||
+    byte_count > @core.MAX_TEXTURE_BYTES {
     state.last_code = @core.ERR_INVALID_VALUE
-    return TextureUploadResult::{ code: state.last_code, id: 0, hashHex: "0000000000000000", width: 0, height: 0 }
+    return TextureUploadResult::{
+      code: state.last_code,
+      id: 0,
+      hashHex: "0000000000000000",
+      width: 0,
+      height: 0,
+    }
   }
   for pixel in pixels {
     if pixel < 0 || pixel > 255 {
       state.last_code = @core.ERR_INVALID_VALUE
-      return TextureUploadResult::{ code: state.last_code, id: 0, hashHex: "0000000000000000", width: 0, height: 0 }
+      return TextureUploadResult::{
+        code: state.last_code,
+        id: 0,
+        hashHex: "0000000000000000",
+        width: 0,
+        height: 0,
+      }
     }
   }
   let address = wasm_texture_address(state.exports)
@@ -573,9 +770,22 @@ fn texture_upload_state(
   for index in 0..<byte_count {
     u8_set(view, index, pixels[index])
   }
-  state.last_code = wasm_texture_upload(state.exports, width, height, wrap, filter, byte_count)
+  state.last_code = wasm_texture_upload(
+    state.exports,
+    width,
+    height,
+    wrap,
+    filter,
+    byte_count,
+  )
   if state.last_code < 0 {
-    TextureUploadResult::{ code: state.last_code, id: 0, hashHex: "0000000000000000", width: 0, height: 0 }
+    TextureUploadResult::{
+      code: state.last_code,
+      id: 0,
+      hashHex: "0000000000000000",
+      width: 0,
+      height: 0,
+    }
   } else {
     let result = TextureUploadResult::{
       code: 0,
@@ -597,11 +807,17 @@ fn texture_upload_state(
   }
 }
 
+///|
 fn query_state(state : EngineState, x : Float, y : Float) -> QueryResult {
-  let id = wasm_query(state.exports, @math.round(x.to_double()).to_int(), @math.round(y.to_double()).to_int())
-  QueryResult::{ id, observation: observe_state(state, true) }
+  let id = wasm_query(
+    state.exports,
+    @math.round(x.to_double()).to_int(),
+    @math.round(y.to_double()).to_int(),
+  )
+  QueryResult::{ id, observation: observe_state(state, true), }
 }
 
+///|
 fn write_float_field(state : EngineState, values : Array[Float]) -> Unit {
   let input = memory_floats(state.memory, ML_INPUT_ADDRESS, values.length())
   for index in 0..<values.length() {
@@ -609,17 +825,29 @@ fn write_float_field(state : EngineState, values : Array[Float]) -> Unit {
   }
 }
 
+///|
 fn write_reference_field(state : EngineState, values : Array[Float]) -> Unit {
-  let reference = memory_floats(state.memory, ML_REFERENCE_ADDRESS, values.length())
+  let reference = memory_floats(
+    state.memory,
+    ML_REFERENCE_ADDRESS,
+    values.length(),
+  )
   for index in 0..<values.length() {
     float_set(reference, index, values[index])
   }
 }
 
+///|
 fn diffusion_hash_hex(state : EngineState) -> String {
-  hash_hex(hash_u64(wasm_diffusion_hash_low(state.exports), wasm_diffusion_hash_high(state.exports)))
+  hash_hex(
+    hash_u64(
+      wasm_diffusion_hash_low(state.exports),
+      wasm_diffusion_hash_high(state.exports),
+    ),
+  )
 }
 
+///|
 fn diffusion_checkpoint_state(state : EngineState) -> JsArray {
   let length = wasm_diffusion_checkpoint(state.exports)
   let checkpoint = memory_floats(state.memory, ML_CHECKPOINT_ADDRESS, length)
@@ -630,6 +858,7 @@ fn diffusion_checkpoint_state(state : EngineState) -> JsArray {
   js_array_from(values)
 }
 
+///|
 fn diffusion_restore_state(state : EngineState, values : Array[Float]) -> Int32 {
   if values.length() != DIFFUSION_PARAMETERS {
     state.last_code = @core.ERR_INVALID_VALUE
@@ -640,6 +869,7 @@ fn diffusion_restore_state(state : EngineState, values : Array[Float]) -> Int32 
   state.last_code
 }
 
+///|
 fn diffusion_learn_state(
   state : EngineState,
   values : Array[Float],
@@ -649,7 +879,14 @@ fn diffusion_learn_state(
   seed : Int32,
 ) -> DiffusionResult {
   write_float_field(state, values)
-  state.last_code = wasm_diffusion_learn(state.exports, values.length(), width, height, epochs, seed)
+  state.last_code = wasm_diffusion_learn(
+    state.exports,
+    values.length(),
+    width,
+    height,
+    epochs,
+    seed,
+  )
   DiffusionResult::{
     code: state.last_code,
     loss: wasm_diffusion_loss(state.exports),
@@ -661,6 +898,7 @@ fn diffusion_learn_state(
   }
 }
 
+///|
 fn find_texture(state : EngineState, id : Int32) -> TextureResource? {
   for texture in state.host.textures {
     if texture.id == id {
@@ -670,6 +908,7 @@ fn find_texture(state : EngineState, id : Int32) -> TextureResource? {
   None
 }
 
+///|
 fn texture_luminance_field(texture : TextureResource) -> Array[Float] {
   let pixels = js_ints(to_js(texture.pixels))
   let field : Array[Float] = []
@@ -683,7 +922,11 @@ fn texture_luminance_field(texture : TextureResource) -> Array[Float] {
   field
 }
 
-fn texture_channel_field(texture : TextureResource, channel : Int32) -> Array[Float]? {
+///|
+fn texture_channel_field(
+  texture : TextureResource,
+  channel : Int32,
+) -> Array[Float]? {
   if channel < 0 || channel > 4 {
     return None
   }
@@ -704,7 +947,11 @@ fn texture_channel_field(texture : TextureResource, channel : Int32) -> Array[Fl
   Some(field)
 }
 
-fn diffusion_texture_result(state : EngineState, code : Int32) -> DiffusionResult {
+///|
+fn diffusion_texture_result(
+  state : EngineState,
+  code : Int32,
+) -> DiffusionResult {
   DiffusionResult::{
     code,
     loss: 0.0F,
@@ -716,6 +963,7 @@ fn diffusion_texture_result(state : EngineState, code : Int32) -> DiffusionResul
   }
 }
 
+///|
 fn diffusion_learn_texture_state(
   state : EngineState,
   texture_id : Int32,
@@ -724,21 +972,27 @@ fn diffusion_learn_texture_state(
   channel : Int32,
 ) -> DiffusionResult {
   match find_texture(state, texture_id) {
-    Some(texture) => {
+    Some(texture) =>
       match texture_channel_field(texture, channel) {
         Some(field) =>
           if field.length() > MAX_DIFFUSION_VALUES {
             state.last_code = @core.ERR_INVALID_VALUE
             diffusion_texture_result(state, state.last_code)
           } else {
-            diffusion_learn_state(state, field, texture.width, texture.height, epochs, seed)
+            diffusion_learn_state(
+              state,
+              field,
+              texture.width,
+              texture.height,
+              epochs,
+              seed,
+            )
           }
         None => {
           state.last_code = @core.ERR_INVALID_VALUE
           diffusion_texture_result(state, state.last_code)
         }
       }
-    }
     None => {
       state.last_code = @core.ERR_NOT_FOUND
       diffusion_texture_result(state, state.last_code)
@@ -746,6 +1000,7 @@ fn diffusion_learn_texture_state(
   }
 }
 
+///|
 fn diffusion_learn_textures_state(
   state : EngineState,
   texture_ids : Array[Int32],
@@ -816,6 +1071,7 @@ fn diffusion_learn_textures_state(
   }
 }
 
+///|
 fn diffusion_denoise_state(
   state : EngineState,
   values : Array[Float],
@@ -825,28 +1081,41 @@ fn diffusion_denoise_state(
   strength : Float,
 ) -> DenoiseResult {
   write_float_field(state, values)
-  state.last_code = wasm_diffusion_denoise(state.exports, values.length(), width, height, passes, fixed(strength))
+  state.last_code = wasm_diffusion_denoise(
+    state.exports,
+    values.length(),
+    width,
+    height,
+    passes,
+    fixed(strength),
+  )
   let output = memory_floats(state.memory, ML_OUTPUT_ADDRESS, values.length())
   let denoised : Array[Float] = []
   for index in 0..<values.length() {
     denoised.push(float_get(output, index))
   }
-  DenoiseResult::{ code: state.last_code, values: js_array_from(denoised) }
+  DenoiseResult::{ code: state.last_code, values: js_array_from(denoised), }
 }
 
+///|
 fn diffusion_evaluate_state(
   state : EngineState,
   values : Array[Float],
   reference : Array[Float],
 ) -> DiffusionEvaluation {
-  if values.length() < 1 || values.length() > MAX_DIFFUSION_VALUES || values.length() != reference.length() {
+  if values.length() < 1 ||
+    values.length() > MAX_DIFFUSION_VALUES ||
+    values.length() != reference.length() {
     state.last_code = @core.ERR_INVALID_VALUE
-    DiffusionEvaluation::{ code: state.last_code, mse: 1.0F }
+    DiffusionEvaluation::{ code: state.last_code, mse: 1.0F, }
   } else {
     write_float_field(state, values)
     write_reference_field(state, reference)
     state.last_code = 0
-    DiffusionEvaluation::{ code: 0, mse: wasm_diffusion_evaluate(state.exports, values.length()) }
+    DiffusionEvaluation::{
+      code: 0,
+      mse: wasm_diffusion_evaluate(state.exports, values.length()),
+    }
   }
 }
 
@@ -857,376 +1126,706 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   let api = js_object_new()
   js_set(api, "exports", to_js(state.exports))
   js_set(api, "lastCode", to_js(0))
-  js_set(api, "execute", to_js(fn(command : Bytes) -> Observation {
-    let fixed_command : FixedArray[Byte] = from_js(to_js(command))
-    let observation = execute_command(state, fixed_command)
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "reset", to_js(fn(seed : JsValue) -> Observation {
-    let value = js_int_or(seed, 1)
-    let observation = execute_command(state, reset_command(value))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "ping", to_js(fn() -> Observation {
-    let observation = execute_command(state, ping_command())
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "spawn", to_js(fn(value : JsValue) -> Observation {
-    let config = config_object(value)
-    let shape_name = js_string_or(js_get(to_js(config), "shape"), "cube")
-    let shape = match shape_name {
-      "orb" => @core.SHAPE_ORB
-      "torus" => @core.SHAPE_TORUS
-      "cylinder" => @core.SHAPE_CYLINDER
-      _ => @core.SHAPE_CUBE
-    }
-    let position = config_vec3(config, "position", Vec3F::zero())
-    let scale = config_vec3(config, "scale", Vec3F::one())
-    let rotation = config_vec3(config, "rotation", Vec3F::zero())
-    let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
-    let observation = execute_command(state, spawn_command(shape, position, scale, rotation, color))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "spawnMesh", to_js(fn(value : JsValue) -> Observation {
-    let config = config_object(value)
-    let mesh_id = js_int_or(js_get(to_js(config), "meshId"), 0)
-    let position = config_vec3(config, "position", Vec3F::zero())
-    let scale = config_vec3(config, "scale", Vec3F::one())
-    let rotation = config_vec3(config, "rotation", Vec3F::zero())
-    let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
-    let observation = execute_command(state, spawn_mesh_command(mesh_id, position, scale, rotation, color))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "move", to_js(fn(id : Int32, position : JsValue) -> Observation {
-    let observation = execute_command(state, transform_command(@core.CMD_MOVE, id, js_vec3(position)))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "scale", to_js(fn(id : Int32, value : JsValue) -> Observation {
-    let observation = execute_command(state, transform_command(@core.CMD_SCALE, id, js_vec3(value)))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "rotate", to_js(fn(id : Int32, value : JsValue) -> Observation {
-    let observation = execute_command(state, transform_command(@core.CMD_ROTATE, id, js_vec3(value)))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "material", to_js(fn(id : Int32, value : JsValue) -> Observation {
-    let config = config_object(value)
-    let metallic = js_float_or(js_get(to_js(config), "metallic"), 0.0F)
-    let roughness = js_float_or(js_get(to_js(config), "roughness"), 0.5F)
-    let emissive = js_float_or(js_get(to_js(config), "emissive"), 0.0F)
-    let pattern = js_int_or(js_get(to_js(config), "pattern"), @core.PATTERN_SOLID)
-    let pattern_scale = js_float_or(js_get(to_js(config), "patternScale"), 1.0F)
-    let clearcoat = js_float_or(js_get(to_js(config), "clearcoat"), 0.0F)
-    let observation = execute_command(state, material_command(id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "color", to_js(fn(id : Int32, color : Int32) -> Observation {
-    let observation = execute_command(state, color_command(id, color))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "delete", to_js(fn(id : Int32) -> Observation {
-    let observation = execute_command(state, delete_command(id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "camera", to_js(fn(position : JsValue, target : JsValue) -> Observation {
-    let observation = execute_command(state, camera_command(js_vec3(position), js_vec3(target)))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "light", to_js(fn(position : JsValue, color : Int32) -> Observation {
-    let observation = execute_command(state, light_command(js_vec3(position), color))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "texture", to_js(fn(id : Int32, texture_id : Int32) -> Observation {
-    let observation = execute_command(state, texture_command(id, texture_id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "normalTexture", to_js(fn(id : Int32, texture_id : Int32) -> Observation {
-    let observation = execute_command(state, normal_texture_command(id, texture_id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "parent", to_js(fn(id : Int32, parent_id : Int32) -> Observation {
-    let observation = execute_command(state, parent_command(id, parent_id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "roughnessTexture", to_js(fn(id : Int32, texture_id : Int32) -> Observation {
-    let observation = execute_command(state, roughness_texture_command(id, texture_id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "emissiveTexture", to_js(fn(id : Int32, texture_id : Int32) -> Observation {
-    let observation = execute_command(state, emissive_texture_command(id, texture_id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "metallicTexture", to_js(fn(id : Int32, texture_id : Int32) -> Observation {
-    let observation = execute_command(state, metallic_texture_command(id, texture_id))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "opacity", to_js(fn(id : Int32, value : Float) -> Observation {
-    let observation = execute_command(state, opacity_command(id, value))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "transmission", to_js(fn(id : Int32, value : Float) -> Observation {
-    let observation = execute_command(state, transmission_command(id, value))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "absorption", to_js(fn(id : Int32, value : Float) -> Observation {
-    let observation = execute_command(state, absorption_command(id, value))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "uvTransform", to_js(fn(id : Int32, value : JsValue) -> Observation {
-    let config = config_object(value)
-    let scale = js_vec2(js_get(to_js(config), "scale"))
-    let offset = js_vec2(js_get(to_js(config), "offset"))
-    let observation = execute_command(state, uv_transform_command(id, scale, offset))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "query", to_js(fn(x : Float, y : Float) -> QueryResult {
-    query_state(state, x, y)
-  }))
-  js_set(api, "observe", to_js(fn() -> Observation { observe_state(state, false) }))
-  js_set(api, "observeActive", to_js(fn() -> Observation { observe_state(state, true) }))
-  js_set(api, "beginRevision", to_js(fn() -> Int32 {
-    state.last_code = wasm_begin_revision(state.exports)
-    sync_last_code(api, state)
-    state.last_code
-  }))
-  js_set(api, "commitRevision", to_js(fn() -> JsValue {
-    state.last_code = wasm_commit_revision(state.exports)
-    sync_last_code(api, state)
-    if state.last_code == 0 { to_js(observe_state(state, false)) } else { to_js(state.last_code) }
-  }))
-  js_set(api, "rollbackRevision", to_js(fn() -> Int32 {
-    state.last_code = wasm_rollback_revision(state.exports)
-    sync_last_code(api, state)
-    state.last_code
-  }))
-  js_set(api, "transact", to_js(fn(action : JsValue) -> JsValue {
-    let begin = wasm_begin_revision(state.exports)
-    state.last_code = begin
-    sync_last_code(api, state)
-    if begin != 0 {
-      js_throw(js_error("revision already active"))
-      ignore(js_undefined())
-    }
-    let transaction = TxState::{ result: js_undefined(), error: js_undefined(), failed: false }
-    js_try(
-      action,
-      fn(value : JsValue) -> Unit { transaction.result = value },
-      fn(error : JsValue) -> Unit {
-        transaction.error = error
-        transaction.failed = true
-      },
-    )
-    if transaction.failed {
-      let _ = wasm_rollback_revision(state.exports)
-      state.last_code = 0
+  js_set(
+    api,
+    "execute",
+    to_js(fn(command : Bytes) -> Observation {
+      let fixed_command : FixedArray[Byte] = from_js(to_js(command))
+      let observation = execute_command(state, fixed_command)
       sync_last_code(api, state)
-      js_throw(transaction.error)
-      ignore(js_undefined())
-    }
-    if state.last_code < 0 {
-      let _ = wasm_rollback_revision(state.exports)
-      state.last_code = 0
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "reset",
+    to_js(fn(seed : JsValue) -> Observation {
+      let value = js_int_or(seed, 1)
+      let observation = execute_command(state, reset_command(value))
       sync_last_code(api, state)
-      js_throw(js_error("command failed"))
-      ignore(js_undefined())
-    }
-    state.last_code = wasm_commit_revision(state.exports)
-    sync_last_code(api, state)
-    to_js(TransactionResult::{ result: transaction.result, state: observe_state(state, false) })
-  }))
-  js_set(api, "installManifest", to_js(fn() -> JsValue {
-    js_result(try Ok(install_manifest(state)) catch { error => Err(error) })
-  }))
-  js_set(api, "ensureInstallation", to_js(fn(value : JsValue) -> Installation {
-    let manifest : InstallManifest = from_js(value)
-    ensure_installation(state, manifest)
-  }))
-  js_set(api, "renderPlan", to_js(fn() -> JsValue {
-    js_result(try Ok(render_plan(state)) catch { error => Err(error) })
-  }))
-  js_set(api, "setRenderer", to_js(fn(renderer : JsValue) -> Unit { state.renderer = renderer }))
-  js_set(api, "environment", to_js(fn(value : JsValue) -> Observation {
-    let config = config_object(value)
-    let exposure = js_float_or(js_get(to_js(config), "exposure"), 1.0F)
-    let ambient_color = js_int_or(js_get(to_js(config), "ambientColor"), 0xFFFFFF)
-    let ambient_intensity = js_float_or(js_get(to_js(config), "ambientIntensity"), 1.0F)
-    let ao_strength = js_float_or(js_get(to_js(config), "aoStrength"), 0.0F)
-    let ao_radius = js_float_or(js_get(to_js(config), "aoRadius"), 0.5F)
-    let bloom_strength = js_float_or(js_get(to_js(config), "bloomStrength"), 0.0F)
-    let bloom_threshold = js_float_or(js_get(to_js(config), "bloomThreshold"), 0.75F)
-    let grade_saturation = js_float_or(js_get(to_js(config), "gradeSaturation"), 1.0F)
-    let grade_contrast = js_float_or(js_get(to_js(config), "gradeContrast"), 1.0F)
-    let grade_vignette = js_float_or(js_get(to_js(config), "gradeVignette"), 0.0F)
-    let grade_lift = js_float_or(js_get(to_js(config), "gradeLift"), 0.0F)
-    let grade_gamma = js_float_or(js_get(to_js(config), "gradeGamma"), 1.0F)
-    let grade_gain = js_float_or(js_get(to_js(config), "gradeGain"), 1.0F)
-    let grade_tone = js_float_or(js_get(to_js(config), "gradeTone"), 0.0F)
-    let observation = execute_command(state, environment_command(exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength, bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift, grade_gamma, grade_gain, grade_tone))
-    sync_last_code(api, state)
-    observation
-  }))
-  js_set(api, "uploadMesh", to_js(fn(vertices : JsValue, indices : JsValue) -> MeshUploadResult {
-    let result = mesh_upload_state(state, js_numbers(vertices), js_numbers(indices))
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "meshCount", to_js(fn() -> Int32 { wasm_mesh_count(state.exports) }))
-  js_set(api, "meshHash", to_js(fn(id : Int32) -> String { mesh_hash_hex(state, id) }))
-  js_set(api, "uploadTexture", to_js(fn(value : JsValue) -> TextureUploadResult {
-    let config = config_object(value)
-    let width = js_int_or(js_get(to_js(config), "width"), 0)
-    let height = js_int_or(js_get(to_js(config), "height"), 0)
-    let wrap = js_int_or(js_get(to_js(config), "wrap"), @core.TEXTURE_WRAP_REPEAT)
-    let filter = js_int_or(js_get(to_js(config), "filter"), @core.TEXTURE_FILTER_LINEAR)
-    let result = texture_upload_state(state, width, height, wrap, filter, js_ints(js_get(to_js(config), "pixels")))
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "textureCount", to_js(fn() -> Int32 { wasm_texture_count(state.exports) }))
-  js_set(api, "textureTotalBytes", to_js(fn() -> Int32 { wasm_texture_total_bytes(state.exports) }))
-  js_set(api, "textureHash", to_js(fn(id : Int32) -> String { texture_hash_hex(state, id) }))
-  js_set(api, "diffusionReset", to_js(fn(seed : JsValue) -> Int32 {
-    state.last_code = wasm_diffusion_reset(state.exports, js_int_or(seed, 1))
-    sync_last_code(api, state)
-    state.last_code
-  }))
-  js_set(api, "diffusionLoss", to_js(fn() -> Float { wasm_diffusion_loss(state.exports) }))
-  js_set(api, "diffusionInitialLoss", to_js(fn() -> Float { wasm_diffusion_initial_loss(state.exports) }))
-  js_set(api, "diffusionBestLoss", to_js(fn() -> Float { wasm_diffusion_best_loss(state.exports) }))
-  js_set(api, "diffusionFinalLoss", to_js(fn() -> Float { wasm_diffusion_final_loss(state.exports) }))
-  js_set(api, "diffusionEvaluate", to_js(fn(values : JsValue, reference : JsValue) -> DiffusionEvaluation {
-    let result = diffusion_evaluate_state(state, js_numbers(values), js_numbers(reference))
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "diffusionHash", to_js(fn() -> UInt64 { wasm_diffusion_hash(state.exports) }))
-  js_set(api, "diffusionHashHex", to_js(fn() -> String { diffusion_hash_hex(state) }))
-  js_set(api, "diffusionCheckpoint", to_js(fn() -> JsArray { diffusion_checkpoint_state(state) }))
-  js_set(api, "diffusionRestore", to_js(fn(values : JsValue) -> Int32 {
-    let code = diffusion_restore_state(state, js_numbers(values))
-    sync_last_code(api, state)
-    code
-  }))
-  js_set(api, "diffusionLearn", to_js(fn(
-    values : JsValue,
-    width : Int32,
-    height : Int32,
-    epochs : JsValue,
-    seed : JsValue,
-  ) -> DiffusionResult {
-    let numbers = js_numbers(values)
-    let result = diffusion_learn_state(
-      state,
-      numbers,
-      width,
-      height,
-      js_int_or(epochs, 128),
-      js_int_or(seed, 99),
-    )
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "diffusionDenoise", to_js(fn(
-    values : JsValue,
-    width : Int32,
-    height : Int32,
-    passes : JsValue,
-    strength : JsValue,
-  ) -> DenoiseResult {
-    let numbers = js_numbers(values)
-    let result = diffusion_denoise_state(
-      state,
-      numbers,
-      width,
-      height,
-      js_int_or(passes, 2),
-      js_float_or(strength, 0.65F),
-    )
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "diffusionTextureField", to_js(fn(
-    texture_id : Int32,
-    channel : JsValue,
-  ) -> JsArray {
-    let selected = js_int_or(channel, 0)
-    let result = match find_texture(state, texture_id) {
-      Some(texture) =>
-        match texture_channel_field(texture, selected) {
-          Some(field) =>
-            if field.length() > MAX_DIFFUSION_VALUES {
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "ping",
+    to_js(fn() -> Observation {
+      let observation = execute_command(state, ping_command())
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "spawn",
+    to_js(fn(value : JsValue) -> Observation {
+      let config = config_object(value)
+      let shape_name = js_string_or(js_get(to_js(config), "shape"), "cube")
+      let shape = match shape_name {
+        "orb" => @core.SHAPE_ORB
+        "torus" => @core.SHAPE_TORUS
+        "cylinder" => @core.SHAPE_CYLINDER
+        _ => @core.SHAPE_CUBE
+      }
+      let position = config_vec3(config, "position", Vec3F::zero())
+      let scale = config_vec3(config, "scale", Vec3F::one())
+      let rotation = config_vec3(config, "rotation", Vec3F::zero())
+      let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
+      let observation = execute_command(
+        state,
+        spawn_command(shape, position, scale, rotation, color),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "spawnMesh",
+    to_js(fn(value : JsValue) -> Observation {
+      let config = config_object(value)
+      let mesh_id = js_int_or(js_get(to_js(config), "meshId"), 0)
+      let position = config_vec3(config, "position", Vec3F::zero())
+      let scale = config_vec3(config, "scale", Vec3F::one())
+      let rotation = config_vec3(config, "rotation", Vec3F::zero())
+      let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
+      let observation = execute_command(
+        state,
+        spawn_mesh_command(mesh_id, position, scale, rotation, color),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "move",
+    to_js(fn(id : Int32, position : JsValue) -> Observation {
+      let observation = execute_command(
+        state,
+        transform_command(@core.CMD_MOVE, id, js_vec3(position)),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "scale",
+    to_js(fn(id : Int32, value : JsValue) -> Observation {
+      let observation = execute_command(
+        state,
+        transform_command(@core.CMD_SCALE, id, js_vec3(value)),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "rotate",
+    to_js(fn(id : Int32, value : JsValue) -> Observation {
+      let observation = execute_command(
+        state,
+        transform_command(@core.CMD_ROTATE, id, js_vec3(value)),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "material",
+    to_js(fn(id : Int32, value : JsValue) -> Observation {
+      let config = config_object(value)
+      let metallic = js_float_or(js_get(to_js(config), "metallic"), 0.0F)
+      let roughness = js_float_or(js_get(to_js(config), "roughness"), 0.5F)
+      let emissive = js_float_or(js_get(to_js(config), "emissive"), 0.0F)
+      let pattern = js_int_or(
+        js_get(to_js(config), "pattern"),
+        @core.PATTERN_SOLID,
+      )
+      let pattern_scale = js_float_or(
+        js_get(to_js(config), "patternScale"),
+        1.0F,
+      )
+      let clearcoat = js_float_or(js_get(to_js(config), "clearcoat"), 0.0F)
+      let observation = execute_command(
+        state,
+        material_command(
+          id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat,
+        ),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "color",
+    to_js(fn(id : Int32, color : Int32) -> Observation {
+      let observation = execute_command(state, color_command(id, color))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "delete",
+    to_js(fn(id : Int32) -> Observation {
+      let observation = execute_command(state, delete_command(id))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "camera",
+    to_js(fn(position : JsValue, target : JsValue) -> Observation {
+      let observation = execute_command(
+        state,
+        camera_command(js_vec3(position), js_vec3(target)),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "light",
+    to_js(fn(position : JsValue, color : Int32) -> Observation {
+      let observation = execute_command(
+        state,
+        light_command(js_vec3(position), color),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "texture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      let observation = execute_command(state, texture_command(id, texture_id))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "normalTexture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      let observation = execute_command(
+        state,
+        normal_texture_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "parent",
+    to_js(fn(id : Int32, parent_id : Int32) -> Observation {
+      let observation = execute_command(state, parent_command(id, parent_id))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "roughnessTexture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      let observation = execute_command(
+        state,
+        roughness_texture_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "emissiveTexture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      let observation = execute_command(
+        state,
+        emissive_texture_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "metallicTexture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      let observation = execute_command(
+        state,
+        metallic_texture_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "opacity",
+    to_js(fn(id : Int32, value : Float) -> Observation {
+      let observation = execute_command(state, opacity_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "transmission",
+    to_js(fn(id : Int32, value : Float) -> Observation {
+      let observation = execute_command(state, transmission_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "absorption",
+    to_js(fn(id : Int32, value : Float) -> Observation {
+      let observation = execute_command(state, absorption_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "uvTransform",
+    to_js(fn(id : Int32, value : JsValue) -> Observation {
+      let config = config_object(value)
+      let scale = js_vec2(js_get(to_js(config), "scale"))
+      let offset = js_vec2(js_get(to_js(config), "offset"))
+      let observation = execute_command(
+        state,
+        uv_transform_command(id, scale, offset),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "query",
+    to_js(fn(x : Float, y : Float) -> QueryResult { query_state(state, x, y) }),
+  )
+  js_set(
+    api,
+    "observe",
+    to_js(fn() -> Observation { observe_state(state, false) }),
+  )
+  js_set(
+    api,
+    "observeActive",
+    to_js(fn() -> Observation { observe_state(state, true) }),
+  )
+  js_set(
+    api,
+    "beginRevision",
+    to_js(fn() -> Int32 {
+      state.last_code = wasm_begin_revision(state.exports)
+      sync_last_code(api, state)
+      state.last_code
+    }),
+  )
+  js_set(
+    api,
+    "commitRevision",
+    to_js(fn() -> JsValue {
+      state.last_code = wasm_commit_revision(state.exports)
+      sync_last_code(api, state)
+      if state.last_code == 0 {
+        to_js(observe_state(state, false))
+      } else {
+        to_js(state.last_code)
+      }
+    }),
+  )
+  js_set(
+    api,
+    "rollbackRevision",
+    to_js(fn() -> Int32 {
+      state.last_code = wasm_rollback_revision(state.exports)
+      sync_last_code(api, state)
+      state.last_code
+    }),
+  )
+  js_set(
+    api,
+    "transact",
+    to_js(fn(action : JsValue) -> JsValue {
+      let begin = wasm_begin_revision(state.exports)
+      state.last_code = begin
+      sync_last_code(api, state)
+      if begin != 0 {
+        js_throw(js_error("revision already active"))
+        ignore(js_undefined())
+      }
+      let transaction = TxState::{
+        result: js_undefined(),
+        error: js_undefined(),
+        failed: false,
+      }
+      js_try(
+        action,
+        fn(value : JsValue) -> Unit { transaction.result = value },
+        fn(error : JsValue) -> Unit {
+          transaction.error = error
+          transaction.failed = true
+        },
+      )
+      if transaction.failed {
+        let _ = wasm_rollback_revision(state.exports)
+        state.last_code = 0
+        sync_last_code(api, state)
+        js_throw(transaction.error)
+        ignore(js_undefined())
+      }
+      if state.last_code < 0 {
+        let _ = wasm_rollback_revision(state.exports)
+        state.last_code = 0
+        sync_last_code(api, state)
+        js_throw(js_error("command failed"))
+        ignore(js_undefined())
+      }
+      state.last_code = wasm_commit_revision(state.exports)
+      sync_last_code(api, state)
+      to_js(TransactionResult::{
+        result: transaction.result,
+        state: observe_state(state, false),
+      })
+    }),
+  )
+  js_set(
+    api,
+    "installManifest",
+    to_js(fn() -> JsValue {
+      js_result(Ok(install_manifest(state)) catch { error => Err(error) })
+    }),
+  )
+  js_set(
+    api,
+    "ensureInstallation",
+    to_js(fn(value : JsValue) -> Installation {
+      let manifest : InstallManifest = from_js(value)
+      ensure_installation(state, manifest)
+    }),
+  )
+  js_set(
+    api,
+    "renderPlan",
+    to_js(fn() -> JsValue {
+      js_result(Ok(render_plan(state)) catch { error => Err(error) })
+    }),
+  )
+  js_set(
+    api,
+    "setRenderer",
+    to_js(fn(renderer : JsValue) -> Unit { state.renderer = renderer }),
+  )
+  js_set(
+    api,
+    "environment",
+    to_js(fn(value : JsValue) -> Observation {
+      let config = config_object(value)
+      let exposure = js_float_or(js_get(to_js(config), "exposure"), 1.0F)
+      let ambient_color = js_int_or(
+        js_get(to_js(config), "ambientColor"),
+        0xFFFFFF,
+      )
+      let ambient_intensity = js_float_or(
+        js_get(to_js(config), "ambientIntensity"),
+        1.0F,
+      )
+      let ao_strength = js_float_or(js_get(to_js(config), "aoStrength"), 0.0F)
+      let ao_radius = js_float_or(js_get(to_js(config), "aoRadius"), 0.5F)
+      let bloom_strength = js_float_or(
+        js_get(to_js(config), "bloomStrength"),
+        0.0F,
+      )
+      let bloom_threshold = js_float_or(
+        js_get(to_js(config), "bloomThreshold"),
+        0.75F,
+      )
+      let grade_saturation = js_float_or(
+        js_get(to_js(config), "gradeSaturation"),
+        1.0F,
+      )
+      let grade_contrast = js_float_or(
+        js_get(to_js(config), "gradeContrast"),
+        1.0F,
+      )
+      let grade_vignette = js_float_or(
+        js_get(to_js(config), "gradeVignette"),
+        0.0F,
+      )
+      let grade_lift = js_float_or(js_get(to_js(config), "gradeLift"), 0.0F)
+      let grade_gamma = js_float_or(js_get(to_js(config), "gradeGamma"), 1.0F)
+      let grade_gain = js_float_or(js_get(to_js(config), "gradeGain"), 1.0F)
+      let grade_tone = js_float_or(js_get(to_js(config), "gradeTone"), 0.0F)
+      let observation = execute_command(
+        state,
+        environment_command(
+          exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength,
+          bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
+          grade_gamma, grade_gain, grade_tone,
+        ),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "uploadMesh",
+    to_js(fn(vertices : JsValue, indices : JsValue) -> MeshUploadResult {
+      let result = mesh_upload_state(
+        state,
+        js_numbers(vertices),
+        js_numbers(indices),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "meshCount",
+    to_js(fn() -> Int32 { wasm_mesh_count(state.exports) }),
+  )
+  js_set(
+    api,
+    "meshHash",
+    to_js(fn(id : Int32) -> String { mesh_hash_hex(state, id) }),
+  )
+  js_set(
+    api,
+    "uploadTexture",
+    to_js(fn(value : JsValue) -> TextureUploadResult {
+      let config = config_object(value)
+      let width = js_int_or(js_get(to_js(config), "width"), 0)
+      let height = js_int_or(js_get(to_js(config), "height"), 0)
+      let wrap = js_int_or(
+        js_get(to_js(config), "wrap"),
+        @core.TEXTURE_WRAP_REPEAT,
+      )
+      let filter = js_int_or(
+        js_get(to_js(config), "filter"),
+        @core.TEXTURE_FILTER_LINEAR,
+      )
+      let result = texture_upload_state(
+        state,
+        width,
+        height,
+        wrap,
+        filter,
+        js_ints(js_get(to_js(config), "pixels")),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "textureCount",
+    to_js(fn() -> Int32 { wasm_texture_count(state.exports) }),
+  )
+  js_set(
+    api,
+    "textureTotalBytes",
+    to_js(fn() -> Int32 { wasm_texture_total_bytes(state.exports) }),
+  )
+  js_set(
+    api,
+    "textureHash",
+    to_js(fn(id : Int32) -> String { texture_hash_hex(state, id) }),
+  )
+  js_set(
+    api,
+    "diffusionReset",
+    to_js(fn(seed : JsValue) -> Int32 {
+      state.last_code = wasm_diffusion_reset(state.exports, js_int_or(seed, 1))
+      sync_last_code(api, state)
+      state.last_code
+    }),
+  )
+  js_set(
+    api,
+    "diffusionLoss",
+    to_js(fn() -> Float { wasm_diffusion_loss(state.exports) }),
+  )
+  js_set(
+    api,
+    "diffusionInitialLoss",
+    to_js(fn() -> Float { wasm_diffusion_initial_loss(state.exports) }),
+  )
+  js_set(
+    api,
+    "diffusionBestLoss",
+    to_js(fn() -> Float { wasm_diffusion_best_loss(state.exports) }),
+  )
+  js_set(
+    api,
+    "diffusionFinalLoss",
+    to_js(fn() -> Float { wasm_diffusion_final_loss(state.exports) }),
+  )
+  js_set(
+    api,
+    "diffusionEvaluate",
+    to_js(fn(values : JsValue, reference : JsValue) -> DiffusionEvaluation {
+      let result = diffusion_evaluate_state(
+        state,
+        js_numbers(values),
+        js_numbers(reference),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "diffusionHash",
+    to_js(fn() -> UInt64 { wasm_diffusion_hash(state.exports) }),
+  )
+  js_set(
+    api,
+    "diffusionHashHex",
+    to_js(fn() -> String { diffusion_hash_hex(state) }),
+  )
+  js_set(
+    api,
+    "diffusionCheckpoint",
+    to_js(fn() -> JsArray { diffusion_checkpoint_state(state) }),
+  )
+  js_set(
+    api,
+    "diffusionRestore",
+    to_js(fn(values : JsValue) -> Int32 {
+      let code = diffusion_restore_state(state, js_numbers(values))
+      sync_last_code(api, state)
+      code
+    }),
+  )
+  js_set(
+    api,
+    "diffusionLearn",
+    to_js(fn(
+      values : JsValue,
+      width : Int32,
+      height : Int32,
+      epochs : JsValue,
+      seed : JsValue,
+    ) -> DiffusionResult {
+      let numbers = js_numbers(values)
+      let result = diffusion_learn_state(
+        state,
+        numbers,
+        width,
+        height,
+        js_int_or(epochs, 128),
+        js_int_or(seed, 99),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "diffusionDenoise",
+    to_js(fn(
+      values : JsValue,
+      width : Int32,
+      height : Int32,
+      passes : JsValue,
+      strength : JsValue,
+    ) -> DenoiseResult {
+      let numbers = js_numbers(values)
+      let result = diffusion_denoise_state(
+        state,
+        numbers,
+        width,
+        height,
+        js_int_or(passes, 2),
+        js_float_or(strength, 0.65F),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "diffusionTextureField",
+    to_js(fn(texture_id : Int32, channel : JsValue) -> JsArray {
+      let selected = js_int_or(channel, 0)
+      let result = match find_texture(state, texture_id) {
+        Some(texture) =>
+          match texture_channel_field(texture, selected) {
+            Some(field) =>
+              if field.length() > MAX_DIFFUSION_VALUES {
+                state.last_code = @core.ERR_INVALID_VALUE
+                js_array_new()
+              } else {
+                state.last_code = 0
+                js_array_from(field)
+              }
+            None => {
               state.last_code = @core.ERR_INVALID_VALUE
               js_array_new()
-            } else {
-              state.last_code = 0
-              js_array_from(field)
             }
-          None => {
-            state.last_code = @core.ERR_INVALID_VALUE
-            js_array_new()
           }
+        None => {
+          state.last_code = @core.ERR_NOT_FOUND
+          js_array_new()
         }
-      None => {
-        state.last_code = @core.ERR_NOT_FOUND
-        js_array_new()
       }
-    }
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "diffusionLearnTexture", to_js(fn(
-    texture_id : Int32,
-    epochs : JsValue,
-    seed : JsValue,
-    channel : JsValue,
-  ) -> DiffusionResult {
-    let result = diffusion_learn_texture_state(
-      state,
-      texture_id,
-      js_int_or(epochs, 128),
-      js_int_or(seed, 99),
-      js_int_or(channel, 0),
-    )
-    sync_last_code(api, state)
-    result
-  }))
-  js_set(api, "diffusionLearnTextures", to_js(fn(
-    texture_ids : JsValue,
-    epochs : JsValue,
-    seed : JsValue,
-  ) -> DiffusionResult {
-    let result = diffusion_learn_textures_state(
-      state,
-      js_ints(texture_ids),
-      js_int_or(epochs, 64),
-      js_int_or(seed, 99),
-    )
-    sync_last_code(api, state)
-    result
-  }))
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "diffusionLearnTexture",
+    to_js(fn(
+      texture_id : Int32,
+      epochs : JsValue,
+      seed : JsValue,
+      channel : JsValue,
+    ) -> DiffusionResult {
+      let result = diffusion_learn_texture_state(
+        state,
+        texture_id,
+        js_int_or(epochs, 128),
+        js_int_or(seed, 99),
+        js_int_or(channel, 0),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "diffusionLearnTextures",
+    to_js(fn(
+      texture_ids : JsValue,
+      epochs : JsValue,
+      seed : JsValue,
+    ) -> DiffusionResult {
+      let result = diffusion_learn_textures_state(
+        state,
+        js_ints(texture_ids),
+        js_int_or(epochs, 64),
+        js_int_or(seed, 99),
+      )
+      sync_last_code(api, state)
+      result
+    }),
+  )
   api
 }
 

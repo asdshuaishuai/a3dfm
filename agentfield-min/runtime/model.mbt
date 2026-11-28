@@ -1,36 +1,71 @@
+///|
 const ONE : Float = 65_536.0F
+
+///|
 const INPUT_ADDRESS : Int32 = 524_288
+
+///|
 const ML_INPUT_ADDRESS : Int32 = 1_572_864
+
+///|
 const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+
+///|
 const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+
+///|
 const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+
+///|
 const MAX_MESH_VERTICES : Int32 = 4_096
+
+///|
 const MAX_MESH_INDICES : Int32 = 12_288
+
+///|
 const DIFFUSION_PARAMETERS : Int32 = @core.DIFFUSION_PARAMETERS
+
+///|
 const INSTALL_MAGIC : Int32 = 0x31494641
+
+///|
 const PLAN_MAGIC : Int32 = 0x31524641
+
+///|
 const INSTALL_HEADER_WORDS : Int32 = 26
+
+///|
 const REQUEST_HEADER_WORDS : Int32 = 38
+
+///|
 const ENTITY_WORDS : Int32 = 57
+
+///|
 const MAX_DIFFUSION_VALUES : Int32 = 4_096
+
+///|
 const MAX_TEXTURE_SET : Int32 = 8
 
+///|
 priv suberror BridgeError {
   BridgeError(String)
 }
 
-impl Show for BridgeError with output(self, logger) {
+///|
+impl Show for BridgeError with fn output(self, logger) {
   match self {
     BridgeError(message) => logger.write_string(message)
   }
 }
 
+///|
 priv struct Vec3F {
   x : Float
   y : Float
   z : Float
 }
 
+///|
 priv struct Entity {
   id : Int32
   shape : Int32
@@ -60,6 +95,7 @@ priv struct Entity {
   uvOffset : Vec3F
 }
 
+///|
 priv struct MeshResource {
   id : Int32
   hashHex : String
@@ -67,6 +103,7 @@ priv struct MeshResource {
   indices : JsArray
 }
 
+///|
 priv struct TextureResource {
   id : Int32
   hashHex : String
@@ -77,6 +114,7 @@ priv struct TextureResource {
   pixels : JsArray
 }
 
+///|
 priv struct Observation {
   protocol : Int32
   sequence : Int32
@@ -101,16 +139,19 @@ priv struct Observation {
   entities : JsArray
 }
 
+///|
 priv struct Camera {
   position : Vec3F
   target : Vec3F
 }
 
+///|
 priv struct Light {
   position : Vec3F
   color : String
 }
 
+///|
 priv struct Environment {
   exposure : Float
   ambientColor : String
@@ -128,6 +169,7 @@ priv struct Environment {
   gradeTone : Float
 }
 
+///|
 priv struct InstallManifest {
   version : Int32
   revision : Int32
@@ -143,6 +185,7 @@ priv struct InstallManifest {
   entities : JsArray
 }
 
+///|
 priv struct Installation {
   id : String
   revision : Int32
@@ -150,6 +193,7 @@ priv struct Installation {
   capacity : Int32
 }
 
+///|
 priv struct RenderPlan {
   version : Int32
   revision : Int32
@@ -170,11 +214,13 @@ priv struct RenderPlan {
   draws : JsArray
 }
 
+///|
 priv struct QueryResult {
   id : Int32
   observation : Observation
 }
 
+///|
 priv struct DiffusionResult {
   code : Int32
   loss : Float
@@ -185,17 +231,20 @@ priv struct DiffusionResult {
   parameterHashHex : String
 }
 
+///|
 priv struct DiffusionEvaluation {
   code : Int32
   mse : Float
 }
 
+///|
 priv struct MeshUploadResult {
   code : Int32
   id : Int32
   hashHex : String
 }
 
+///|
 priv struct TextureUploadResult {
   code : Int32
   id : Int32
@@ -204,16 +253,19 @@ priv struct TextureUploadResult {
   height : Int32
 }
 
+///|
 priv struct DenoiseResult {
   code : Int32
   values : JsArray
 }
 
+///|
 priv struct TransactionResult {
   result : JsValue
   state : Observation
 }
 
+///|
 priv struct HostState {
   metrics : FixedArray[Int32]
   mut entities : Array[Entity]
@@ -221,6 +273,7 @@ priv struct HostState {
   textures : Array[TextureResource]
 }
 
+///|
 priv struct EngineState {
   host : HostState
   exports : JsObject
@@ -229,22 +282,27 @@ priv struct EngineState {
   mut renderer : JsValue
 }
 
+///|
 fn Vec3F::zero() -> Vec3F {
-  Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F }
+  Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
 }
 
+///|
 fn Vec3F::one() -> Vec3F {
-  Vec3F::{ x: 1.0F, y: 1.0F, z: 1.0F }
+  Vec3F::{ x: 1.0F, y: 1.0F, z: 1.0F, }
 }
 
+///|
 fn fixed(value : Float) -> Int32 {
   @math.round(value.to_double() * 65_536.0).to_int()
 }
 
+///|
 fn fixed_point(value : Int32) -> Float {
   Float::from_int(value) / ONE
 }
 
+///|
 fn pad_left(value : String, width : Int32, fill : String) -> String {
   let mut result = value
   while result.length() < width {
@@ -253,43 +311,53 @@ fn pad_left(value : String, width : Int32, fill : String) -> String {
   result
 }
 
+///|
 fn color_hex(value : Int32) -> String {
   "#" + pad_left((value & 0xFFFFFF).to_string(radix=16), 6, "0")
 }
 
+///|
 fn hash_u64(low : Int32, high : Int32) -> UInt64 {
-  (high.reinterpret_as_uint().to_uint64() << 32) | low.reinterpret_as_uint().to_uint64()
+  (high.reinterpret_as_uint().to_uint64() << 32) |
+  low.reinterpret_as_uint().to_uint64()
 }
 
+///|
 fn hash_hex(value : UInt64) -> String {
   pad_left(value.to_string(radix=16), 16, "0")
 }
 
+///|
 fn error_message(code : Int32) -> String? {
   if code == @core.ERR_NONE {
     None
   } else {
-    Some(match code {
-      @core.ERR_MALFORMED => "malformed command"
-      @core.ERR_UNKNOWN_COMMAND => "unknown command"
-      @core.ERR_CAPACITY => "entity capacity reached"
-      @core.ERR_NOT_FOUND => "entity not found"
-      @core.ERR_INVALID_VALUE => "invalid value"
-      @core.ERR_CAMERA => "invalid camera"
-      @core.ERR_BUSY => "revision already active"
-      _ => "unknown error"
-    })
+    Some(
+      match code {
+        @core.ERR_MALFORMED => "malformed command"
+        @core.ERR_UNKNOWN_COMMAND => "unknown command"
+        @core.ERR_CAPACITY => "entity capacity reached"
+        @core.ERR_NOT_FOUND => "entity not found"
+        @core.ERR_INVALID_VALUE => "invalid value"
+        @core.ERR_CAMERA => "invalid camera"
+        @core.ERR_BUSY => "revision already active"
+        _ => "unknown error"
+      },
+    )
   }
 }
 
+///|
 fn command_buffer(size : Int32) -> FixedArray[Byte] {
   FixedArray::make(size, b'\x00')
 }
 
+///|
 fn put_u8(buffer : FixedArray[Byte], index : Int32, value : Int32) -> Unit {
   buffer[index] = (value & 0xFF).to_byte()
 }
 
+///|
 fn put_u32(buffer : FixedArray[Byte], index : Int32, value : UInt32) -> Unit {
   put_u8(buffer, index, value.reinterpret_as_int())
   put_u8(buffer, index + 1, (value >> 8).reinterpret_as_int())
@@ -297,30 +365,36 @@ fn put_u32(buffer : FixedArray[Byte], index : Int32, value : UInt32) -> Unit {
   put_u8(buffer, index + 3, (value >> 24).reinterpret_as_int())
 }
 
+///|
 fn put_i32(buffer : FixedArray[Byte], index : Int32, value : Int32) -> Unit {
   put_u32(buffer, index, value.reinterpret_as_uint())
 }
 
+///|
 fn put_vec3(buffer : FixedArray[Byte], index : Int32, value : Vec3F) -> Unit {
   put_i32(buffer, index, fixed(value.x))
   put_i32(buffer, index + 4, fixed(value.y))
   put_i32(buffer, index + 8, fixed(value.z))
 }
 
+///|
 fn put_color(buffer : FixedArray[Byte], index : Int32, value : Int32) -> Unit {
   put_u8(buffer, index, (value >> 16) & 0xFF)
   put_u8(buffer, index + 1, (value >> 8) & 0xFF)
   put_u8(buffer, index + 2, value & 0xFF)
 }
 
+///|
 fn word(view : JsDataView, index : Int32) -> Int32 {
   view_i32(view, index * 4)
 }
 
+///|
 fn float_word(view : JsDataView, index : Int32) -> Float {
   view_f32(view, index * 4)
 }
 
+///|
 fn render_vec3(view : JsDataView, index : Int32) -> Vec3F {
   Vec3F::{
     x: float_word(view, index),
@@ -329,6 +403,7 @@ fn render_vec3(view : JsDataView, index : Int32) -> Vec3F {
   }
 }
 
+///|
 fn fixed_vec3(view : JsDataView, index : Int32) -> Vec3F {
   Vec3F::{
     x: fixed_point(word(view, index)),
@@ -337,6 +412,7 @@ fn fixed_vec3(view : JsDataView, index : Int32) -> Vec3F {
   }
 }
 
+///|
 fn read_entity(view : JsDataView, cursor : Int32) -> Entity {
   let model_values : Array[Float] = []
   let normal_values : Array[Float] = []
@@ -367,8 +443,16 @@ fn read_entity(view : JsDataView, cursor : Int32) -> Entity {
     parentId: word(view, cursor + 23),
     model: js_array_from(model_values),
     normalMatrix: js_array_from(normal_values),
-    uvScale: Vec3F::{ x: fixed_point(word(view, cursor + 49)), y: fixed_point(word(view, cursor + 50)), z: 0.0F },
-    uvOffset: Vec3F::{ x: fixed_point(word(view, cursor + 51)), y: fixed_point(word(view, cursor + 52)), z: 0.0F },
+    uvScale: Vec3F::{
+      x: fixed_point(word(view, cursor + 49)),
+      y: fixed_point(word(view, cursor + 50)),
+      z: 0.0F,
+    },
+    uvOffset: Vec3F::{
+      x: fixed_point(word(view, cursor + 51)),
+      y: fixed_point(word(view, cursor + 52)),
+      z: 0.0F,
+    },
     metallicTextureId: word(view, cursor + 53),
     opacity: float_word(view, cursor + 54),
     transmission: float_word(view, cursor + 55),
@@ -376,22 +460,43 @@ fn read_entity(view : JsDataView, cursor : Int32) -> Entity {
   }
 }
 
+///|
 fn js_int_or(value : JsValue, default : Int32) -> Int32 {
-  if js_is_undefined(value) { default } else { from_js(value) }
+  if js_is_undefined(value) {
+    default
+  } else {
+    from_js(value)
+  }
 }
 
+///|
 fn js_float_or(value : JsValue, default : Float) -> Float {
-  if js_is_undefined(value) { default } else { from_js(value) }
+  if js_is_undefined(value) {
+    default
+  } else {
+    from_js(value)
+  }
 }
 
+///|
 fn js_string_or(value : JsValue, default : String) -> String {
-  if js_is_undefined(value) { default } else { from_js(value) }
+  if js_is_undefined(value) {
+    default
+  } else {
+    from_js(value)
+  }
 }
 
+///|
 fn config_object(value : JsValue) -> JsObject {
-  if js_is_undefined(value) { js_object_new() } else { from_js(value) }
+  if js_is_undefined(value) {
+    js_object_new()
+  } else {
+    from_js(value)
+  }
 }
 
+///|
 fn config_vec3(config : JsObject, key : String, default : Vec3F) -> Vec3F {
   let value = js_get(to_js(config), key)
   if js_is_undefined(value) {
@@ -401,6 +506,7 @@ fn config_vec3(config : JsObject, key : String, default : Vec3F) -> Vec3F {
   }
 }
 
+///|
 fn js_ints(value : JsValue) -> Array[Int32] {
   let result : Array[Int32] = []
   for index in 0..<js_array_length(value) {
@@ -409,6 +515,7 @@ fn js_ints(value : JsValue) -> Array[Int32] {
   result
 }
 
+///|
 fn js_numbers(value : JsValue) -> Array[Float] {
   let result : Array[Float] = []
   for index in 0..<js_array_length(value) {
@@ -417,18 +524,28 @@ fn js_numbers(value : JsValue) -> Array[Float] {
   result
 }
 
+///|
 fn js_vec2(value : JsValue) -> Vec3F {
   if js_is_array(value) {
-    Vec3F::{ x: from_js(js_array_get(value, 0)), y: from_js(js_array_get(value, 1)), z: 0.0F }
+    Vec3F::{
+      x: from_js(js_array_get(value, 0)),
+      y: from_js(js_array_get(value, 1)),
+      z: 0.0F,
+    }
   } else {
-    Vec3F::{ x: from_js(js_get(value, "x")), y: from_js(js_get(value, "y")), z: 0.0F }
+    Vec3F::{
+      x: from_js(js_get(value, "x")),
+      y: from_js(js_get(value, "y")),
+      z: 0.0F,
+    }
   }
 }
 
+///|
 fn js_vec3(value : JsValue) -> Vec3F {
   if js_is_array(value) {
     let array = js_numbers(value)
-    Vec3F::{ x: array[0], y: array[1], z: array[2] }
+    Vec3F::{ x: array[0], y: array[1], z: array[2], }
   } else {
     Vec3F::{
       x: from_js(js_get(value, "x")),
@@ -438,6 +555,7 @@ fn js_vec3(value : JsValue) -> Vec3F {
   }
 }
 
+///|
 fn[T] js_array_from(values : Array[T]) -> JsArray {
   let result = js_array_new()
   for value in values {

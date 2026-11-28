@@ -1,19 +1,52 @@
+///|
 pub const MAX_ENTITIES : Int32 = 64
+
+///|
 pub const SHAPE_CUBE : Int32 = 0
+
+///|
 pub const SHAPE_ORB : Int32 = 1
+
+///|
 pub const SHAPE_TORUS : Int32 = 2
+
+///|
 pub const SHAPE_CYLINDER : Int32 = 3
+
+///|
 pub const SHAPE_MESH : Int32 = 4
+
+///|
 pub const PATTERN_SOLID : Int32 = 0
+
+///|
 pub const PATTERN_CHECKER : Int32 = 1
+
+///|
 pub const PATTERN_GRID : Int32 = 2
+
+///|
 pub const ERR_NONE : Int32 = 0
+
+///|
 pub const ERR_MALFORMED : Int32 = -1
+
+///|
 pub const ERR_UNKNOWN_COMMAND : Int32 = -2
+
+///|
 pub const ERR_CAPACITY : Int32 = -3
+
+///|
 pub const ERR_NOT_FOUND : Int32 = -4
+
+///|
 pub const ERR_INVALID_VALUE : Int32 = -5
+
+///|
 pub const ERR_CAMERA : Int32 = -6
+
+///|
 pub const ERR_BUSY : Int32 = -7
 
 ///|
@@ -60,7 +93,7 @@ pub fn Entity::empty() -> Entity {
     alive: false,
     shape: SHAPE_CUBE,
     position: Vec3::zero(),
-    scale: Vec3::{ x: ONE, y: ONE, z: ONE },
+    scale: Vec3::{ x: ONE, y: ONE, z: ONE, },
     rotation: Vec3::zero(),
     color: 0xFFFFFF,
     metallic: 0,
@@ -122,10 +155,10 @@ pub fn World::new() -> World {
     seed: 0U,
     sequence: 0,
     camera: Camera::{
-      position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE },
+      position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE, },
       target: Vec3::zero(),
     },
-    light_position: Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE },
+    light_position: Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, },
     light_color: 0xFFF1D6,
     exposure: ONE,
     ambient_color: 0xFFFFFF,
@@ -154,10 +187,10 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.seed = seed
   self.sequence = 0
   self.camera = Camera::{
-    position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE },
+    position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE, },
     target: Vec3::zero(),
   }
-  self.light_position = Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE }
+  self.light_position = Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, }
   self.light_color = 0xFFF1D6
   self.exposure = ONE
   self.ambient_color = 0xFFFFFF
@@ -518,8 +551,12 @@ fn World::free_index(self : World) -> Int32 {
 
 ///|
 fn valid_scale(scale : Vec3) -> Bool {
-  scale.x > 0 && scale.y > 0 && scale.z > 0 &&
-  scale.x <= 16 * ONE && scale.y <= 16 * ONE && scale.z <= 16 * ONE
+  scale.x > 0 &&
+  scale.y > 0 &&
+  scale.z > 0 &&
+  scale.x <= 16 * ONE &&
+  scale.y <= 16 * ONE &&
+  scale.z <= 16 * ONE
 }
 
 ///|
@@ -541,7 +578,11 @@ pub fn World::spawn(
   rotation : Vec3,
   color : Int32,
 ) -> Int32 {
-  if shape != SHAPE_CUBE && shape != SHAPE_ORB && shape != SHAPE_TORUS && shape != SHAPE_CYLINDER && shape != SHAPE_MESH {
+  if shape != SHAPE_CUBE &&
+    shape != SHAPE_ORB &&
+    shape != SHAPE_TORUS &&
+    shape != SHAPE_CYLINDER &&
+    shape != SHAPE_MESH {
     return self.fail(ERR_INVALID_VALUE)
   }
   if !position.valid() || !valid_scale(scale) {
@@ -649,7 +690,7 @@ pub fn World::move_entity(self : World, id : Int32, position : Vec3) -> Int32 {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, position }
+  self.entities[index] = Entity::{ ..entity, position, }
   self.succeed()
   ERR_NONE
 }
@@ -664,7 +705,7 @@ pub fn World::set_scale(self : World, id : Int32, scale : Vec3) -> Int32 {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, scale }
+  self.entities[index] = Entity::{ ..entity, scale, }
   self.succeed()
   ERR_NONE
 }
@@ -679,7 +720,7 @@ pub fn World::set_rotation(self : World, id : Int32, rotation : Vec3) -> Int32 {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, rotation }
+  self.entities[index] = Entity::{ ..entity, rotation, }
   self.succeed()
   ERR_NONE
 }
@@ -699,11 +740,30 @@ pub fn World::set_material(
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if metallic < 0 || metallic > ONE || roughness < 0 || roughness > ONE || emissive < 0 || emissive > 4 * ONE || pattern < PATTERN_SOLID || pattern > PATTERN_GRID || pattern_scale <= 0 || pattern_scale > 16 * ONE || clearcoat < 0 || clearcoat > ONE {
+  if metallic < 0 ||
+    metallic > ONE ||
+    roughness < 0 ||
+    roughness > ONE ||
+    emissive < 0 ||
+    emissive > 4 * ONE ||
+    pattern < PATTERN_SOLID ||
+    pattern > PATTERN_GRID ||
+    pattern_scale <= 0 ||
+    pattern_scale > 16 * ONE ||
+    clearcoat < 0 ||
+    clearcoat > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, metallic, roughness, emissive, pattern, pattern_scale, clearcoat }
+  self.entities[index] = Entity::{
+    ..entity,
+    metallic,
+    roughness,
+    emissive,
+    pattern,
+    pattern_scale,
+    clearcoat,
+  }
   self.succeed()
   ERR_NONE
 }
@@ -715,13 +775,17 @@ pub fn World::set_color(self : World, id : Int32, color : Int32) -> Int32 {
     return self.fail(ERR_NOT_FOUND)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, color: color & 0xFFFFFF }
+  self.entities[index] = Entity::{ ..entity, color: color & 0xFFFFFF, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_texture(self : World, id : Int32, texture_id : Int32) -> Int32 {
+pub fn World::set_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -730,13 +794,17 @@ pub fn World::set_texture(self : World, id : Int32, texture_id : Int32) -> Int32
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, texture_id }
+  self.entities[index] = Entity::{ ..entity, texture_id, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_normal_texture(self : World, id : Int32, texture_id : Int32) -> Int32 {
+pub fn World::set_normal_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -745,13 +813,17 @@ pub fn World::set_normal_texture(self : World, id : Int32, texture_id : Int32) -
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, normal_texture_id: texture_id }
+  self.entities[index] = Entity::{ ..entity, normal_texture_id: texture_id, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_roughness_texture(self : World, id : Int32, texture_id : Int32) -> Int32 {
+pub fn World::set_roughness_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -760,13 +832,17 @@ pub fn World::set_roughness_texture(self : World, id : Int32, texture_id : Int32
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, roughness_texture_id: texture_id }
+  self.entities[index] = Entity::{ ..entity, roughness_texture_id: texture_id, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_emissive_texture(self : World, id : Int32, texture_id : Int32) -> Int32 {
+pub fn World::set_emissive_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -775,13 +851,17 @@ pub fn World::set_emissive_texture(self : World, id : Int32, texture_id : Int32)
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, emissive_texture_id: texture_id }
+  self.entities[index] = Entity::{ ..entity, emissive_texture_id: texture_id, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_metallic_texture(self : World, id : Int32, texture_id : Int32) -> Int32 {
+pub fn World::set_metallic_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -790,7 +870,7 @@ pub fn World::set_metallic_texture(self : World, id : Int32, texture_id : Int32)
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, metallic_texture_id: texture_id }
+  self.entities[index] = Entity::{ ..entity, metallic_texture_id: texture_id, }
   self.succeed()
   ERR_NONE
 }
@@ -805,13 +885,17 @@ pub fn World::set_opacity(self : World, id : Int32, opacity : Int32) -> Int32 {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, opacity }
+  self.entities[index] = Entity::{ ..entity, opacity, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_transmission(self : World, id : Int32, transmission : Int32) -> Int32 {
+pub fn World::set_transmission(
+  self : World,
+  id : Int32,
+  transmission : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -820,13 +904,17 @@ pub fn World::set_transmission(self : World, id : Int32, transmission : Int32) -
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, transmission }
+  self.entities[index] = Entity::{ ..entity, transmission, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
-pub fn World::set_absorption(self : World, id : Int32, absorption : Int32) -> Int32 {
+pub fn World::set_absorption(
+  self : World,
+  id : Int32,
+  absorption : Int32,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -835,7 +923,7 @@ pub fn World::set_absorption(self : World, id : Int32, absorption : Int32) -> In
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, absorption }
+  self.entities[index] = Entity::{ ..entity, absorption, }
   self.succeed()
   ERR_NONE
 }
@@ -864,7 +952,7 @@ pub fn World::set_parent(self : World, id : Int32, parent_id : Int32) -> Int32 {
     ancestor = self.entities[ancestor_index].parent_id
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, parent_id }
+  self.entities[index] = Entity::{ ..entity, parent_id, }
   self.succeed()
   ERR_NONE
 }
@@ -875,7 +963,9 @@ pub fn World::delete_entity(self : World, id : Int32) -> Int32 {
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if self.entities.any(fn(entity : Entity) -> Bool { entity.alive && entity.parent_id == id }) {
+  if self.entities.any(fn(entity : Entity) -> Bool {
+      entity.alive && entity.parent_id == id
+    }) {
     return self.fail(ERR_BUSY)
   }
   self.entities[index] = Entity::empty()
@@ -896,22 +986,36 @@ pub fn World::set_uv_transform(
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if scale_x <= 0 || scale_x > 16 * ONE || scale_y <= 0 || scale_y > 16 * ONE ||
-    offset_x < -16 * ONE || offset_x > 16 * ONE || offset_y < -16 * ONE || offset_y > 16 * ONE {
+  if scale_x <= 0 ||
+    scale_x > 16 * ONE ||
+    scale_y <= 0 ||
+    scale_y > 16 * ONE ||
+    offset_x < -16 * ONE ||
+    offset_x > 16 * ONE ||
+    offset_y < -16 * ONE ||
+    offset_y > 16 * ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, uv_scale_x: scale_x, uv_scale_y: scale_y, uv_offset_x: offset_x, uv_offset_y: offset_y }
+  self.entities[index] = Entity::{
+    ..entity,
+    uv_scale_x: scale_x,
+    uv_scale_y: scale_y,
+    uv_offset_x: offset_x,
+    uv_offset_y: offset_y,
+  }
   self.succeed()
   ERR_NONE
 }
 
 ///|
 pub fn World::set_camera(self : World, position : Vec3, target : Vec3) -> Int32 {
-  if !position.valid() || !target.valid() || position.sub(target).length_squared() == 0 {
+  if !position.valid() ||
+    !target.valid() ||
+    position.sub(target).length_squared() == 0 {
     return self.fail(ERR_CAMERA)
   }
-  self.camera = Camera::{ position, target }
+  self.camera = Camera::{ position, target, }
   self.succeed()
   ERR_NONE
 }
@@ -999,7 +1103,10 @@ fn hash_u64(hash : UInt64, value : UInt64) -> UInt64 {
 ///|
 fn hash_vec(hash : UInt64, value : Vec3) -> UInt64 {
   hash_u64(
-    hash_u64(hash_u64(hash, value.x.reinterpret_as_uint().to_uint64()), value.y.reinterpret_as_uint().to_uint64()),
+    hash_u64(
+      hash_u64(hash, value.x.reinterpret_as_uint().to_uint64()),
+      value.y.reinterpret_as_uint().to_uint64(),
+    ),
     value.z.reinterpret_as_uint().to_uint64(),
   )
 }
@@ -1015,7 +1122,10 @@ pub fn World::state_hash(self : World) -> UInt64 {
   hash = hash_u64(hash, self.light_color.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.exposure.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.ambient_color.reinterpret_as_uint().to_uint64())
-  hash = hash_u64(hash, self.ambient_intensity.reinterpret_as_uint().to_uint64())
+  hash = hash_u64(
+    hash,
+    self.ambient_intensity.reinterpret_as_uint().to_uint64(),
+  )
   hash = hash_u64(hash, self.ao_strength.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.ao_radius.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.bloom_strength.reinterpret_as_uint().to_uint64())
@@ -1039,22 +1149,46 @@ pub fn World::state_hash(self : World) -> UInt64 {
       hash = hash_u64(hash, entity.roughness.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.emissive.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.opacity.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.transmission.reinterpret_as_uint().to_uint64())
+      hash = hash_u64(
+        hash,
+        entity.transmission.reinterpret_as_uint().to_uint64(),
+      )
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.pattern_scale.reinterpret_as_uint().to_uint64())
+      hash = hash_u64(
+        hash,
+        entity.pattern_scale.reinterpret_as_uint().to_uint64(),
+      )
       hash = hash_u64(hash, entity.clearcoat.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.mesh_id.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.texture_id.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.normal_texture_id.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.roughness_texture_id.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.emissive_texture_id.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.metallic_texture_id.reinterpret_as_uint().to_uint64())
+      hash = hash_u64(
+        hash,
+        entity.normal_texture_id.reinterpret_as_uint().to_uint64(),
+      )
+      hash = hash_u64(
+        hash,
+        entity.roughness_texture_id.reinterpret_as_uint().to_uint64(),
+      )
+      hash = hash_u64(
+        hash,
+        entity.emissive_texture_id.reinterpret_as_uint().to_uint64(),
+      )
+      hash = hash_u64(
+        hash,
+        entity.metallic_texture_id.reinterpret_as_uint().to_uint64(),
+      )
       hash = hash_u64(hash, entity.parent_id.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.uv_scale_x.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.uv_scale_y.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.uv_offset_x.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.uv_offset_y.reinterpret_as_uint().to_uint64())
+      hash = hash_u64(
+        hash,
+        entity.uv_offset_x.reinterpret_as_uint().to_uint64(),
+      )
+      hash = hash_u64(
+        hash,
+        entity.uv_offset_y.reinterpret_as_uint().to_uint64(),
+      )
     }
   }
   hash
@@ -1064,9 +1198,15 @@ pub fn World::state_hash(self : World) -> UInt64 {
 test "static world is deterministic and copyable" {
   let world = World::new()
   world.reset(7U)
-  let id = world.spawn(SHAPE_ORB, Vec3::{ x: ONE, y: ONE, z: 0 }, Vec3::{ x: ONE, y: ONE, z: ONE }, Vec3::zero(), 0x336699)
+  let id = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: ONE, y: ONE, z: 0, },
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x336699,
+  )
   assert_eq(id, 1)
-  let _ = world.move_entity(id, Vec3::{ x: 2 * ONE, y: ONE, z: 0 })
+  let _ = world.move_entity(id, Vec3::{ x: 2 * ONE, y: ONE, z: 0, })
   let hash = world.state_hash()
   let copy = world.copy()
   assert_eq(copy.state_hash(), hash)

@@ -1,7 +1,11 @@
+///|
 fn parse_hex(hex : String) -> Int32 {
-  try @string.parse_int(hex[1:], radix=16) catch { _ => 0 }
+  @string.parse_int(hex[1:], radix=16) catch {
+    _ => 0
+  }
 }
 
+///|
 fn linear_color_values(hex : String) -> Array[Float] {
   let value = parse_hex(hex)
   let red = Float::from_int((value >> 16) & 0xFF) / 255.0F
@@ -29,14 +33,17 @@ pub fn draw_base_color(draw : JsValue, plan : JsValue) -> JsArray {
   }
 }
 
+///|
 fn subtract(a : Array[Float], b : Array[Float]) -> Array[Float] {
   [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+///|
 fn dot(a : Array[Float], b : Array[Float]) -> Float {
   a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+///|
 fn cross(a : Array[Float], b : Array[Float]) -> Array[Float] {
   [
     a[1] * b[2] - a[2] * b[1],
@@ -45,29 +52,64 @@ fn cross(a : Array[Float], b : Array[Float]) -> Array[Float] {
   ]
 }
 
+///|
 fn normalize(value : Array[Float]) -> Array[Float] {
   let length = (value[0] * value[0] + value[1] * value[1] + value[2] * value[2]).sqrt()
   let divisor = if length == 0.0F { 1.0F } else { length }
   [value[0] / divisor, value[1] / divisor, value[2] / divisor]
 }
 
-fn look_at(eye : Array[Float], target : Array[Float], up : Array[Float]) -> Array[Float] {
+///|
+fn look_at(
+  eye : Array[Float],
+  target : Array[Float],
+  up : Array[Float],
+) -> Array[Float] {
   let z = normalize(subtract(eye, target))
   let x = normalize(cross(up, z))
   let y = cross(z, x)
   [
-    x[0], y[0], z[0], 0.0F,
-    x[1], y[1], z[1], 0.0F,
-    x[2], y[2], z[2], 0.0F,
-    -dot(x, eye), -dot(y, eye), -dot(z, eye), 1.0F,
+    x[0],
+    y[0],
+    z[0],
+    0.0F,
+    x[1],
+    y[1],
+    z[1],
+    0.0F,
+    x[2],
+    y[2],
+    z[2],
+    0.0F,
+    -dot(x, eye),
+    -dot(y, eye),
+    -dot(z, eye),
+    1.0F,
   ]
 }
 
-fn ortho(left : Float, right : Float, bottom : Float, top : Float, near : Float, far : Float) -> Array[Float] {
+///|
+fn ortho(
+  left : Float,
+  right : Float,
+  bottom : Float,
+  top : Float,
+  near : Float,
+  far : Float,
+) -> Array[Float] {
   [
-    2.0F / (right - left), 0.0F, 0.0F, 0.0F,
-    0.0F, 2.0F / (top - bottom), 0.0F, 0.0F,
-    0.0F, 0.0F, -2.0F / (far - near), 0.0F,
+    2.0F / (right - left),
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    2.0F / (top - bottom),
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    -2.0F / (far - near),
+    0.0F,
     -(right + left) / (right - left),
     -(top + bottom) / (top - bottom),
     -(far + near) / (far - near),
@@ -75,6 +117,7 @@ fn ortho(left : Float, right : Float, bottom : Float, top : Float, near : Float,
   ]
 }
 
+///|
 fn multiply(a : Array[Float], b : Array[Float]) -> Array[Float] {
   let output = FixedArray::make(16, 0.0F)
   for column in 0..<4 {
@@ -89,6 +132,7 @@ fn multiply(a : Array[Float], b : Array[Float]) -> Array[Float] {
   Array::from_fixed_array(output)
 }
 
+///|
 fn js_f32_array(values : Array[Float]) -> JsFloat32Array {
   let output = js_f32_array_new(values.length())
   for index in 0..<values.length() {

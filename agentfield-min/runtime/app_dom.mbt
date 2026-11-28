@@ -1,6 +1,12 @@
-extern "js" fn js_apply(callback : JsValue, receiver : JsValue, args : JsArray) -> JsValue =
+///|
+extern "js" fn js_apply(
+  callback : JsValue,
+  receiver : JsValue,
+  args : JsArray,
+) -> JsValue =
   #| (callback, receiver, args) => callback.apply(receiver, args)
 
+///|
 extern "js" fn js_promise_then(
   promise : JsValue,
   on_success : (JsValue) -> JsValue,
@@ -8,73 +14,113 @@ extern "js" fn js_promise_then(
 ) -> JsPromise[JsValue] =
   #| (promise, onSuccess, onError) => promise.then(onSuccess, onError)
 
+///|
 extern "js" fn document_query(selector : String) -> JsObject =
   #| (selector) => document.querySelector(selector)
 
+///|
 extern "js" fn dom_set_text(element : JsObject, value : String) -> Unit =
   #| (element, value) => { element.textContent = value; }
 
-extern "js" fn dom_set_dataset(element : JsObject, key : String, value : String) -> Unit =
+///|
+extern "js" fn dom_set_dataset(
+  element : JsObject,
+  key : String,
+  value : String,
+) -> Unit =
   #| (element, key, value) => { element.dataset[key] = value; }
 
-extern "js" fn dom_on(element : JsObject, name : String, callback : (JsValue) -> Unit) -> Unit =
+///|
+extern "js" fn dom_on(
+  element : JsObject,
+  name : String,
+  callback : (JsValue) -> Unit,
+) -> Unit =
   #| (element, name, callback) => element.addEventListener(name, callback)
 
-extern "js" fn dom_on_passive_false(element : JsObject, name : String, callback : (JsValue) -> Unit) -> Unit =
+///|
+extern "js" fn dom_on_passive_false(
+  element : JsObject,
+  name : String,
+  callback : (JsValue) -> Unit,
+) -> Unit =
   #| (element, name, callback) => element.addEventListener(name, callback, { passive: false })
 
+///|
 extern "js" fn event_prevent_default(event : JsValue) -> Unit =
   #| (event) => event.preventDefault()
 
+///|
 extern "js" fn event_button(event : JsValue) -> Int32 =
   #| (event) => event.button
 
+///|
 extern "js" fn event_client_x(event : JsValue) -> Float =
   #| (event) => event.clientX
 
+///|
 extern "js" fn event_client_y(event : JsValue) -> Float =
   #| (event) => event.clientY
 
+///|
 extern "js" fn event_alt_key(event : JsValue) -> Bool =
   #| (event) => event.altKey
 
+///|
 extern "js" fn event_shift_key(event : JsValue) -> Bool =
   #| (event) => event.shiftKey
 
+///|
 extern "js" fn event_delta_y(event : JsValue) -> Float =
   #| (event) => event.deltaY
 
+///|
 extern "js" fn event_pointer_id(event : JsValue) -> Int32 =
   #| (event) => event.pointerId
 
-extern "js" fn canvas_set_pointer_capture(canvas : JsObject, pointer_id : Int32) -> Unit =
+///|
+extern "js" fn canvas_set_pointer_capture(
+  canvas : JsObject,
+  pointer_id : Int32,
+) -> Unit =
   #| (canvas, pointerId) => canvas.setPointerCapture(pointerId)
 
+///|
 extern "js" fn canvas_rect(canvas : JsObject) -> JsObject =
   #| (canvas) => {
   #|   const rect = canvas.getBoundingClientRect();
   #|   return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   #| }
 
+///|
 extern "js" fn window_set_agentfield(value : JsValue) -> Unit =
   #| (value) => { window.agentfield = value; }
 
+///|
 extern "js" fn console_error(value : JsValue) -> Unit =
   #| (value) => console.error(value)
 
+///|
 extern "js" fn js_error_message(value : JsValue) -> String =
   #| (value) => value instanceof Error ? value.message : String(value)
 
+///|
 extern "js" fn json_stringify(value : JsValue) -> String =
   #| (value) => JSON.stringify(value, null, 2)
 
+///|
 extern "js" fn js_clone_object(value : JsValue) -> JsObject =
   #| (value) => ({ ...value })
 
+///|
 extern "js" fn fixed2(value : Float) -> String =
   #| (value) => value.toFixed(2)
 
-extern "js" fn png_delivery_ffi(canvas : JsObject, complete : (JsObject) -> JsValue) -> JsPromise[JsValue] =
+///|
+extern "js" fn png_delivery_ffi(
+  canvas : JsObject,
+  complete : (JsObject) -> JsValue,
+) -> JsPromise[JsValue] =
   #| async (canvas, complete) => {
   #|   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   #|   if (!blob) throw new Error("PNG encoding failed");
@@ -84,6 +130,7 @@ extern "js" fn png_delivery_ffi(canvas : JsObject, complete : (JsObject) -> JsVa
   #|   return complete({ blob, bytes, mime: blob.type, sha256 });
   #| }
 
+///|
 extern "js" fn download_file(blob : JsValue, filename : String) -> Unit =
   #| (blob, filename) => {
   #|   const url = URL.createObjectURL(blob);

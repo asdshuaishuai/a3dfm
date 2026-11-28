@@ -1,3 +1,4 @@
+///|
 pub struct Vec3 {
   x : Int32
   y : Int32
@@ -6,17 +7,17 @@ pub struct Vec3 {
 
 ///|
 pub fn Vec3::zero() -> Vec3 {
-  Vec3::{ x: 0, y: 0, z: 0 }
+  Vec3::{ x: 0, y: 0, z: 0, }
 }
 
 ///|
 pub fn Vec3::add(self : Vec3, other : Vec3) -> Vec3 {
-  Vec3::{ x: self.x + other.x, y: self.y + other.y, z: self.z + other.z }
+  Vec3::{ x: self.x + other.x, y: self.y + other.y, z: self.z + other.z, }
 }
 
 ///|
 pub fn Vec3::sub(self : Vec3, other : Vec3) -> Vec3 {
-  Vec3::{ x: self.x - other.x, y: self.y - other.y, z: self.z - other.z }
+  Vec3::{ x: self.x - other.x, y: self.y - other.y, z: self.z - other.z, }
 }
 
 ///|
@@ -68,10 +69,10 @@ pub fn Vec3::rotate(self : Vec3, rotation : Vec3) -> Vec3 {
 
 ///|
 pub fn Vec3::inverse_rotate(self : Vec3, rotation : Vec3) -> Vec3 {
-  let x_axis = Vec3::{ x: ONE, y: 0, z: 0 }.rotate(rotation)
-  let y_axis = Vec3::{ x: 0, y: ONE, z: 0 }.rotate(rotation)
-  let z_axis = Vec3::{ x: 0, y: 0, z: ONE }.rotate(rotation)
-  Vec3::{ x: self.dot(x_axis), y: self.dot(y_axis), z: self.dot(z_axis) }
+  let x_axis = Vec3::{ x: ONE, y: 0, z: 0, }.rotate(rotation)
+  let y_axis = Vec3::{ x: 0, y: ONE, z: 0, }.rotate(rotation)
+  let z_axis = Vec3::{ x: 0, y: 0, z: ONE, }.rotate(rotation)
+  Vec3::{ x: self.dot(x_axis), y: self.dot(y_axis), z: self.dot(z_axis), }
 }
 
 ///|
@@ -81,32 +82,41 @@ pub fn Vec3::length_squared(self : Vec3) -> Int32 {
 
 ///|
 pub fn Vec3::normalize(self : Vec3) -> Vec3 {
-  let length = isqrt(
-    self.length_squared().to_int64() * ONE.to_int64(),
-  ).to_int()
+  let length = isqrt(self.length_squared().to_int64() * ONE.to_int64()).to_int()
   if length == 0 {
     Vec3::zero()
   } else {
-    Vec3::{ x: div(self.x, length), y: div(self.y, length), z: div(self.z, length) }
+    Vec3::{
+      x: div(self.x, length),
+      y: div(self.y, length),
+      z: div(self.z, length),
+    }
   }
 }
 
 ///|
 pub fn Vec3::valid(self : Vec3) -> Bool {
-  self.x >= -MAX_COORD && self.x <= MAX_COORD &&
-  self.y >= -MAX_COORD && self.y <= MAX_COORD &&
-  self.z >= -MAX_COORD && self.z <= MAX_COORD
+  self.x >= -MAX_COORD &&
+  self.x <= MAX_COORD &&
+  self.y >= -MAX_COORD &&
+  self.y <= MAX_COORD &&
+  self.z >= -MAX_COORD &&
+  self.z <= MAX_COORD
 }
 
 ///|
 test "vector math" {
-  let x = Vec3::{ x: ONE, y: 0, z: 0 }
-  let y = Vec3::{ x: 0, y: ONE, z: 0 }
+  let x = Vec3::{ x: ONE, y: 0, z: 0, }
+  let y = Vec3::{ x: 0, y: ONE, z: 0, }
   assert_eq(x.dot(y), 0)
   assert_eq(x.cross(y).z, ONE)
-  assert_eq(Vec3::{ x: 3 * ONE, y: 4 * ONE, z: 0 }.normalize().x, 3 * ONE / 5)
-  let rotated = Vec3::{ x: ONE, y: 0, z: 0 }.rotate(Vec3::{ x: 0, y: PI / 2, z: 0 })
+  assert_eq(Vec3::{ x: 3 * ONE, y: 4 * ONE, z: 0, }.normalize().x, 3 * ONE / 5)
+  let rotated = Vec3::{ x: ONE, y: 0, z: 0, }.rotate(Vec3::{
+    x: 0,
+    y: PI / 2,
+    z: 0,
+  })
   assert_true(rotated.x < 100 && rotated.z > ONE - 100)
-  let restored = rotated.inverse_rotate(Vec3::{ x: 0, y: PI / 2, z: 0 })
+  let restored = rotated.inverse_rotate(Vec3::{ x: 0, y: PI / 2, z: 0, })
   assert_true(restored.x > ONE - 100 && restored.y < 100 && restored.z < 100)
 }

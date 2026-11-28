@@ -1,9 +1,12 @@
+///|
 const RENDER_GRAPH_VERSION : Int32 = 1
 
+///|
 fn graph_mix(hash : UInt64, value : UInt64) -> UInt64 {
   (hash ^ value) * 10_995_951_162_821UL
 }
 
+///|
 fn graph_pass(
   name : String,
   kind : String,
@@ -52,9 +55,17 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
   js_set(graph, "selectedId", to_js(selected_id))
   js_set(graph, "drawCount", to_js(draw_count))
   js_set(graph, "hashHex", to_js(hash_hex(hash)))
-  js_set(graph, "passes", to_js(js_array_from([
-    graph_pass("shadow", "shadow", draw_count, 1, "clear", "store", "depth"),
-    graph_pass("color", "color", draw_count, 4, "clear", "discard", "color+depth"),
-  ])))
+  js_set(
+    graph,
+    "passes",
+    to_js(
+      js_array_from([
+        graph_pass("shadow", "shadow", draw_count, 1, "clear", "store", "depth"),
+        graph_pass(
+          "color", "color", draw_count, 4, "clear", "discard", "color+depth",
+        ),
+      ]),
+    ),
+  )
   graph
 }

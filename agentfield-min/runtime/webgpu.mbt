@@ -1,42 +1,56 @@
+///|
 #external
 priv type GpuDevice
 
+///|
 #external
 priv type GpuContext
 
+///|
 #external
 priv type GpuTexture
 
+///|
 #external
 priv type GpuTextureView
 
+///|
 #external
 priv type GpuSampler
 
+///|
 #external
 priv type GpuShaderModule
 
+///|
 #external
 priv type GpuRenderPipeline
 
+///|
 #external
 priv type GpuBindGroupLayout
 
+///|
 #external
 priv type GpuBuffer
 
+///|
 #external
 priv type GpuBindGroup
 
+///|
 #external
 priv type GpuCommandEncoder
 
+///|
 #external
 priv type GpuCommandBuffer
 
+///|
 #external
 priv type GpuRenderPassEncoder
 
+///|
 const SHADER : String =
   #|
   #|struct Uniforms {
@@ -302,6 +316,7 @@ const SHADER : String =
   #|}
   #|
 
+///|
 const SHADOW_SHADER : String =
   #|
   #|struct ShadowUniforms {
@@ -333,6 +348,7 @@ const SHADOW_SHADER : String =
   #|}
   #|
 
+///|
 extern "js" fn webgpu_create_ffi(
   canvas : JsValue,
   build : (JsValue, JsValue, JsValue) -> JsValue,
@@ -358,27 +374,56 @@ extern "js" fn webgpu_create_ffi(
   #|   }
   #| }
 
+///|
 extern "js" fn gpu_canvas_context(canvas : JsValue) -> JsValue =
   #| (canvas) => canvas.getContext("webgpu")
 
+///|
 extern "js" fn gpu_preferred_format() -> String =
   #| () => navigator.gpu.getPreferredCanvasFormat()
 
-extern "js" fn gpu_configure(context : GpuContext, device : GpuDevice, format : String) -> Unit =
+///|
+extern "js" fn gpu_configure(
+  context : GpuContext,
+  device : GpuDevice,
+  format : String,
+) -> Unit =
   #| (context, device, format) => context.configure({ device, format, alphaMode: "opaque", usage: 0x10 | 0x02 })
 
-extern "js" fn gpu_create_shader_module(device : GpuDevice, code : String) -> GpuShaderModule =
+///|
+extern "js" fn gpu_create_shader_module(
+  device : GpuDevice,
+  code : String,
+) -> GpuShaderModule =
   #| (device, code) => device.createShaderModule({ code })
 
-extern "js" fn gpu_create_buffer(device : GpuDevice, size : Int32, usage : Int32) -> GpuBuffer =
+///|
+extern "js" fn gpu_create_buffer(
+  device : GpuDevice,
+  size : Int32,
+  usage : Int32,
+) -> GpuBuffer =
   #| (device, size, usage) => device.createBuffer({ size, usage })
 
-extern "js" fn gpu_queue_write_buffer_float(device : GpuDevice, buffer : GpuBuffer, offset : Int32, data : JsFloat32Array) -> Unit =
+///|
+extern "js" fn gpu_queue_write_buffer_float(
+  device : GpuDevice,
+  buffer : GpuBuffer,
+  offset : Int32,
+  data : JsFloat32Array,
+) -> Unit =
   #| (device, buffer, offset, data) => device.queue.writeBuffer(buffer, offset, data)
 
-extern "js" fn gpu_queue_write_buffer_u32(device : GpuDevice, buffer : GpuBuffer, offset : Int32, data : JsUint32Array) -> Unit =
+///|
+extern "js" fn gpu_queue_write_buffer_u32(
+  device : GpuDevice,
+  buffer : GpuBuffer,
+  offset : Int32,
+  data : JsUint32Array,
+) -> Unit =
   #| (device, buffer, offset, data) => device.queue.writeBuffer(buffer, offset, data)
 
+///|
 extern "js" fn gpu_create_texture(
   device : GpuDevice,
   width : Int32,
@@ -394,15 +439,19 @@ extern "js" fn gpu_create_texture(
   #|   return device.createTexture(descriptor);
   #| }
 
+///|
 extern "js" fn gpu_texture_view(texture : GpuTexture) -> GpuTextureView =
   #| (texture) => texture.createView()
 
+///|
 extern "js" fn gpu_texture_destroy(texture : GpuTexture) -> Unit =
   #| (texture) => texture.destroy()
 
+///|
 extern "js" fn gpu_create_sampler(device : GpuDevice) -> GpuSampler =
   #| (device) => device.createSampler({ compare: "less-equal", magFilter: "nearest", minFilter: "nearest" })
 
+///|
 extern "js" fn gpu_queue_write_texture(
   device : GpuDevice,
   texture : GpuTexture,
@@ -412,54 +461,110 @@ extern "js" fn gpu_queue_write_texture(
 ) -> Unit =
   #| (device, texture, width, height, pixels) => device.queue.writeTexture({ texture }, pixels, { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1])
 
-extern "js" fn gpu_create_sampler_filtered(device : GpuDevice, wrap : Int32, filter : Int32) -> GpuSampler =
+///|
+extern "js" fn gpu_create_sampler_filtered(
+  device : GpuDevice,
+  wrap : Int32,
+  filter : Int32,
+) -> GpuSampler =
   #| (device, wrap, filter) => device.createSampler({ addressModeU: wrap === 1 ? "clamp-to-edge" : "repeat", addressModeV: wrap === 1 ? "clamp-to-edge" : "repeat", magFilter: filter === 0 ? "nearest" : "linear", minFilter: filter === 0 ? "nearest" : "linear" })
 
-extern "js" fn gpu_create_render_pipeline(device : GpuDevice, descriptor : JsObject) -> GpuRenderPipeline =
+///|
+extern "js" fn gpu_create_render_pipeline(
+  device : GpuDevice,
+  descriptor : JsObject,
+) -> GpuRenderPipeline =
   #| (device, descriptor) => device.createRenderPipeline(descriptor)
 
-extern "js" fn gpu_pipeline_bind_group_layout(pipeline : GpuRenderPipeline, index : Int32) -> GpuBindGroupLayout =
+///|
+extern "js" fn gpu_pipeline_bind_group_layout(
+  pipeline : GpuRenderPipeline,
+  index : Int32,
+) -> GpuBindGroupLayout =
   #| (pipeline, index) => pipeline.getBindGroupLayout(index)
 
-extern "js" fn gpu_create_bind_group(device : GpuDevice, descriptor : JsObject) -> GpuBindGroup =
+///|
+extern "js" fn gpu_create_bind_group(
+  device : GpuDevice,
+  descriptor : JsObject,
+) -> GpuBindGroup =
   #| (device, descriptor) => device.createBindGroup(descriptor)
 
-extern "js" fn gpu_create_command_encoder(device : GpuDevice) -> GpuCommandEncoder =
+///|
+extern "js" fn gpu_create_command_encoder(
+  device : GpuDevice,
+) -> GpuCommandEncoder =
   #| (device) => device.createCommandEncoder()
 
-extern "js" fn gpu_encoder_finish(encoder : GpuCommandEncoder) -> GpuCommandBuffer =
+///|
+extern "js" fn gpu_encoder_finish(
+  encoder : GpuCommandEncoder,
+) -> GpuCommandBuffer =
   #| (encoder) => encoder.finish()
 
-extern "js" fn gpu_begin_render_pass(encoder : GpuCommandEncoder, descriptor : JsObject) -> GpuRenderPassEncoder =
+///|
+extern "js" fn gpu_begin_render_pass(
+  encoder : GpuCommandEncoder,
+  descriptor : JsObject,
+) -> GpuRenderPassEncoder =
   #| (encoder, descriptor) => encoder.beginRenderPass(descriptor)
 
-extern "js" fn gpu_pass_set_pipeline(pass : GpuRenderPassEncoder, pipeline : GpuRenderPipeline) -> Unit =
+///|
+extern "js" fn gpu_pass_set_pipeline(
+  pass : GpuRenderPassEncoder,
+  pipeline : GpuRenderPipeline,
+) -> Unit =
   #| (pass, pipeline) => pass.setPipeline(pipeline)
 
-extern "js" fn gpu_pass_set_bind_group(pass : GpuRenderPassEncoder, index : Int32, group : GpuBindGroup) -> Unit =
+///|
+extern "js" fn gpu_pass_set_bind_group(
+  pass : GpuRenderPassEncoder,
+  index : Int32,
+  group : GpuBindGroup,
+) -> Unit =
   #| (pass, index, group) => pass.setBindGroup(index, group)
 
-extern "js" fn gpu_pass_set_vertex_buffer(pass : GpuRenderPassEncoder, slot : Int32, buffer : GpuBuffer) -> Unit =
+///|
+extern "js" fn gpu_pass_set_vertex_buffer(
+  pass : GpuRenderPassEncoder,
+  slot : Int32,
+  buffer : GpuBuffer,
+) -> Unit =
   #| (pass, slot, buffer) => pass.setVertexBuffer(slot, buffer)
 
-extern "js" fn gpu_pass_set_index_buffer(pass : GpuRenderPassEncoder, buffer : GpuBuffer, format : String) -> Unit =
+///|
+extern "js" fn gpu_pass_set_index_buffer(
+  pass : GpuRenderPassEncoder,
+  buffer : GpuBuffer,
+  format : String,
+) -> Unit =
   #| (pass, buffer, format) => pass.setIndexBuffer(buffer, format)
 
-extern "js" fn gpu_pass_draw_indexed_instanced(pass : GpuRenderPassEncoder, count : Int32, instance_count : Int32) -> Unit =
+///|
+extern "js" fn gpu_pass_draw_indexed_instanced(
+  pass : GpuRenderPassEncoder,
+  count : Int32,
+  instance_count : Int32,
+) -> Unit =
   #| (pass, count, instanceCount) => pass.drawIndexed(count, instanceCount)
 
+///|
 extern "js" fn gpu_buffer_destroy(buffer : GpuBuffer) -> Unit =
   #| (buffer) => buffer.destroy()
 
+///|
 extern "js" fn gpu_pass_end(pass : GpuRenderPassEncoder) -> Unit =
   #| (pass) => pass.end()
 
+///|
 extern "js" fn gpu_current_texture_view(context : GpuContext) -> GpuTextureView =
   #| (context) => context.getCurrentTexture().createView()
 
+///|
 extern "js" fn gpu_current_texture(context : GpuContext) -> GpuTexture =
   #| (context) => context.getCurrentTexture()
 
+///|
 extern "js" fn gpu_copy_texture_to_texture(
   encoder : GpuCommandEncoder,
   source : GpuTexture,
@@ -469,18 +574,22 @@ extern "js" fn gpu_copy_texture_to_texture(
 ) -> Unit =
   #| (encoder, source, target, width, height) => encoder.copyTextureToTexture({ texture: source }, { texture: target }, [width, height, 1])
 
+///|
 extern "js" fn gpu_queue_submit(device : GpuDevice, buffers : JsArray) -> Unit =
   #| (device, buffers) => device.queue.submit(buffers)
 
+///|
 extern "js" fn gpu_queue_done(device : GpuDevice) -> JsPromise[JsValue] =
   #| (device) => device.queue.onSubmittedWorkDone()
 
+///|
 priv struct WebGpuMesh {
   vertex_buffer : GpuBuffer
   index_buffer : GpuBuffer
   index_count : Int32
 }
 
+///|
 priv struct WebGpuTexture {
   id : Int32
   texture : GpuTexture
@@ -488,11 +597,13 @@ priv struct WebGpuTexture {
   sampler : GpuSampler
 }
 
+///|
 priv struct WebGpuInstance {
   buffer : GpuBuffer
   count : Int32
 }
 
+///|
 priv struct GpuSlot {
   buffer : GpuBuffer
   shadow_bind_group : GpuBindGroup
@@ -506,6 +617,7 @@ priv struct GpuSlot {
   mut scene_key : String
 }
 
+///|
 priv struct GpuRenderer {
   canvas : JsObject
   device : GpuDevice
@@ -539,18 +651,40 @@ priv struct GpuRenderer {
   instance_order : Array[String]
 }
 
-fn vertex_attribute(location : Int32, offset : Int32, components : Int32) -> JsObject {
+///|
+fn vertex_attribute(
+  location : Int32,
+  offset : Int32,
+  components : Int32,
+) -> JsObject {
   let attribute = js_object_new()
   js_set(attribute, "shaderLocation", to_js(location))
   js_set(attribute, "offset", to_js(offset))
-  js_set(attribute, "format", to_js(if components == 4 { "float32x4" } else if components == 2 { "float32x2" } else { "float32x3" }))
+  js_set(
+    attribute,
+    "format",
+    to_js(
+      if components == 4 {
+        "float32x4"
+      } else if components == 2 {
+        "float32x2"
+      } else {
+        "float32x3"
+      },
+    ),
+  )
   attribute
 }
 
+///|
 fn vertex_buffer_descriptor(normals : Bool) -> JsObject {
   let buffer = js_object_new()
   let attributes = if normals {
-    js_array_from([vertex_attribute(0, 0, 3), vertex_attribute(1, 12, 3), vertex_attribute(2, 24, 2)])
+    js_array_from([
+      vertex_attribute(0, 0, 3),
+      vertex_attribute(1, 12, 3),
+      vertex_attribute(2, 24, 2),
+    ])
   } else {
     js_array_from([vertex_attribute(0, 0, 3)])
   }
@@ -559,11 +693,24 @@ fn vertex_buffer_descriptor(normals : Bool) -> JsObject {
   buffer
 }
 
+///|
 fn instance_buffer_descriptor(normals : Bool) -> JsObject {
   let buffer = js_object_new()
-  let model = [vertex_attribute(3, 0, 4), vertex_attribute(4, 16, 4), vertex_attribute(5, 32, 4), vertex_attribute(6, 48, 4)]
+  let model = [
+    vertex_attribute(3, 0, 4),
+    vertex_attribute(4, 16, 4),
+    vertex_attribute(5, 32, 4),
+    vertex_attribute(6, 48, 4),
+  ]
   let attributes = if normals {
-    js_array_from(model + [vertex_attribute(7, 64, 3), vertex_attribute(8, 76, 3), vertex_attribute(9, 88, 3)])
+    js_array_from(
+      model +
+      [
+        vertex_attribute(7, 64, 3),
+        vertex_attribute(8, 76, 3),
+        vertex_attribute(9, 88, 3),
+      ],
+    )
   } else {
     js_array_from(model)
   }
@@ -573,6 +720,7 @@ fn instance_buffer_descriptor(normals : Bool) -> JsObject {
   buffer
 }
 
+///|
 fn primitive_descriptor() -> JsObject {
   let primitive = js_object_new()
   js_set(primitive, "topology", to_js("triangle-list"))
@@ -580,6 +728,7 @@ fn primitive_descriptor() -> JsObject {
   primitive
 }
 
+///|
 fn depth_stencil_descriptor() -> JsObject {
   let depth = js_object_new()
   js_set(depth, "format", to_js("depth24plus"))
@@ -588,11 +737,24 @@ fn depth_stencil_descriptor() -> JsObject {
   depth
 }
 
-fn create_shadow_pipeline(device : GpuDevice, shader_module : GpuShaderModule) -> GpuRenderPipeline {
+///|
+fn create_shadow_pipeline(
+  device : GpuDevice,
+  shader_module : GpuShaderModule,
+) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
   js_set(vertex, "entryPoint", to_js("shadowMain"))
-  js_set(vertex, "buffers", to_js(js_array_from([vertex_buffer_descriptor(false), instance_buffer_descriptor(false)])))
+  js_set(
+    vertex,
+    "buffers",
+    to_js(
+      js_array_from([
+        vertex_buffer_descriptor(false),
+        instance_buffer_descriptor(false),
+      ]),
+    ),
+  )
   let descriptor = js_object_new()
   js_set(descriptor, "layout", to_js("auto"))
   js_set(descriptor, "vertex", to_js(vertex))
@@ -601,11 +763,27 @@ fn create_shadow_pipeline(device : GpuDevice, shader_module : GpuShaderModule) -
   gpu_create_render_pipeline(device, descriptor)
 }
 
-fn create_color_pipeline(device : GpuDevice, shader_module : GpuShaderModule, format : String, blended : Bool, sample_count : Int32) -> GpuRenderPipeline {
+///|
+fn create_color_pipeline(
+  device : GpuDevice,
+  shader_module : GpuShaderModule,
+  format : String,
+  blended : Bool,
+  sample_count : Int32,
+) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
   js_set(vertex, "entryPoint", to_js("vertexMain"))
-  js_set(vertex, "buffers", to_js(js_array_from([vertex_buffer_descriptor(true), instance_buffer_descriptor(true)])))
+  js_set(
+    vertex,
+    "buffers",
+    to_js(
+      js_array_from([
+        vertex_buffer_descriptor(true),
+        instance_buffer_descriptor(true),
+      ]),
+    ),
+  )
   let target = js_object_new()
   js_set(target, "format", to_js(format))
   let depth = depth_stencil_descriptor()
@@ -640,12 +818,14 @@ fn create_color_pipeline(device : GpuDevice, shader_module : GpuShaderModule, fo
   gpu_create_render_pipeline(device, descriptor)
 }
 
+///|
 fn buffer_resource(buffer : GpuBuffer) -> JsObject {
   let resource = js_object_new()
   js_set(resource, "buffer", to_js(buffer))
   resource
 }
 
+///|
 fn bind_group_entry(binding : Int32, resource : JsValue) -> JsObject {
   let entry = js_object_new()
   js_set(entry, "binding", to_js(binding))
@@ -653,42 +833,96 @@ fn bind_group_entry(binding : Int32, resource : JsValue) -> JsObject {
   entry
 }
 
+///|
 fn create_slot(
   device : GpuDevice,
   shadow_pipeline : GpuRenderPipeline,
 ) -> GpuSlot {
   let buffer = gpu_create_buffer(device, 448, 0x40 | 0x8)
   let shadow_descriptor = js_object_new()
-  js_set(shadow_descriptor, "layout", to_js(gpu_pipeline_bind_group_layout(shadow_pipeline, 0)))
-  js_set(shadow_descriptor, "entries", to_js(js_array_from([bind_group_entry(0, to_js(buffer_resource(buffer)))])))
+  js_set(
+    shadow_descriptor,
+    "layout",
+    to_js(gpu_pipeline_bind_group_layout(shadow_pipeline, 0)),
+  )
+  js_set(
+    shadow_descriptor,
+    "entries",
+    to_js(js_array_from([bind_group_entry(0, to_js(buffer_resource(buffer)))])),
+  )
   let shadow_bind_group = gpu_create_bind_group(device, shadow_descriptor)
-  GpuSlot::{ buffer, shadow_bind_group, data: js_f32_array_new(112), texture_id: -1, normal_texture_id: -1, roughness_texture_id: -1, emissive_texture_id: -1, metallic_texture_id: -1, texture_bind_group: js_null(), scene_key: "" }
+  GpuSlot::{
+    buffer,
+    shadow_bind_group,
+    data: js_f32_array_new(112),
+    texture_id: -1,
+    normal_texture_id: -1,
+    roughness_texture_id: -1,
+    emissive_texture_id: -1,
+    metallic_texture_id: -1,
+    texture_bind_group: js_null(),
+    scene_key: "",
+  }
 }
 
-fn create_webgpu_mesh(device : GpuDevice, mesh : JsValue, source_stride : Int32) -> WebGpuMesh {
+///|
+fn create_webgpu_mesh(
+  device : GpuDevice,
+  mesh : JsValue,
+  source_stride : Int32,
+) -> WebGpuMesh {
   let vertices = mesh_vertices(mesh, source_stride)
   let indices = mesh_indices(mesh)
-  let vertex_buffer = gpu_create_buffer(device, js_array_length(to_js(vertices)) * 4, 0x20 | 0x8)
-  let index_buffer = gpu_create_buffer(device, js_array_length(to_js(indices)) * 4, 0x10 | 0x8)
+  let vertex_buffer = gpu_create_buffer(
+    device,
+    js_array_length(to_js(vertices)) * 4,
+    0x20 | 0x8,
+  )
+  let index_buffer = gpu_create_buffer(
+    device,
+    js_array_length(to_js(indices)) * 4,
+    0x10 | 0x8,
+  )
   gpu_queue_write_buffer_float(device, vertex_buffer, 0, vertices)
   gpu_queue_write_buffer_u32(device, index_buffer, 0, indices)
-  WebGpuMesh::{ vertex_buffer, index_buffer, index_count: js_array_length(to_js(indices)) }
+  WebGpuMesh::{
+    vertex_buffer,
+    index_buffer,
+    index_count: js_array_length(to_js(indices)),
+  }
 }
 
-fn create_webgpu_texture(device : GpuDevice, resource : JsValue, id : Int32) -> WebGpuTexture {
+///|
+fn create_webgpu_texture(
+  device : GpuDevice,
+  resource : JsValue,
+  id : Int32,
+) -> WebGpuTexture {
   let width = js_int(resource, "width")
   let height = js_int(resource, "height")
-  let texture = gpu_create_texture(device, width, height, "rgba8unorm", 1, 0x04 | 0x02)
+  let texture = gpu_create_texture(
+    device,
+    width,
+    height,
+    "rgba8unorm",
+    1,
+    0x04 | 0x02,
+  )
   let pixels = rgba_pixels(js_get(resource, "pixels"))
   gpu_queue_write_texture(device, texture, width, height, pixels)
   WebGpuTexture::{
     id,
     texture,
     view: gpu_texture_view(texture),
-    sampler: gpu_create_sampler_filtered(device, js_int(resource, "wrap"), js_int(resource, "filter")),
+    sampler: gpu_create_sampler_filtered(
+      device,
+      js_int(resource, "wrap"),
+      js_int(resource, "filter"),
+    ),
   }
 }
 
+///|
 fn create_gpu_white_texture(device : GpuDevice) -> WebGpuTexture {
   let resource = js_object_new()
   js_set(resource, "width", to_js(1))
@@ -699,6 +933,7 @@ fn create_gpu_white_texture(device : GpuDevice) -> WebGpuTexture {
   create_webgpu_texture(device, to_js(resource), 0)
 }
 
+///|
 fn create_gpu_flat_normal_texture(device : GpuDevice) -> WebGpuTexture {
   let resource = js_object_new()
   js_set(resource, "width", to_js(1))
@@ -709,14 +944,27 @@ fn create_gpu_flat_normal_texture(device : GpuDevice) -> WebGpuTexture {
   create_webgpu_texture(device, to_js(resource), 0)
 }
 
-fn create_gpu_instance(renderer : GpuRenderer, group : DrawGroup) -> WebGpuInstance {
+///|
+fn create_gpu_instance(
+  renderer : GpuRenderer,
+  group : DrawGroup,
+) -> WebGpuInstance {
   let values = js_f32_array(instance_matrices(group))
-  let buffer = gpu_create_buffer(renderer.device, js_array_length(to_js(values)) * 4, 0x20 | 0x8)
+  let buffer = gpu_create_buffer(
+    renderer.device,
+    js_array_length(to_js(values)) * 4,
+    0x20 | 0x8,
+  )
   gpu_queue_write_buffer_float(renderer.device, buffer, 0, values)
-  WebGpuInstance::{ buffer, count: group.draws.length() }
+  WebGpuInstance::{ buffer, count: group.draws.length(), }
 }
 
-fn ensure_gpu_instance(renderer : GpuRenderer, plan : JsValue, group : DrawGroup) -> WebGpuInstance {
+///|
+fn ensure_gpu_instance(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  group : DrawGroup,
+) -> WebGpuInstance {
   let key = "\{js_string(plan, "installHashHex")}|\{group.key}"
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
@@ -745,7 +993,11 @@ fn ensure_gpu_instance(renderer : GpuRenderer, plan : JsValue, group : DrawGroup
   instance
 }
 
-fn sync_gpu_custom_meshes(renderer : GpuRenderer, manifest : JsValue) -> Unit raise {
+///|
+fn sync_gpu_custom_meshes(
+  renderer : GpuRenderer,
+  manifest : JsValue,
+) -> Unit raise {
   let resources = js_get(manifest, "meshes")
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
@@ -763,7 +1015,9 @@ fn sync_gpu_custom_meshes(renderer : GpuRenderer, manifest : JsValue) -> Unit ra
     for resource_index in 0..<js_array_length(resources) {
       let resource = js_array_get(resources, resource_index)
       if js_int(resource, "id") == id {
-        renderer.custom_meshes[id] = Some(create_webgpu_mesh(renderer.device, resource, 8))
+        renderer.custom_meshes[id] = Some(
+          create_webgpu_mesh(renderer.device, resource, 8),
+        )
         break
       }
     }
@@ -773,7 +1027,11 @@ fn sync_gpu_custom_meshes(renderer : GpuRenderer, manifest : JsValue) -> Unit ra
   }
 }
 
-fn gpu_renderer_mesh(renderer : GpuRenderer, draw : JsValue) -> WebGpuMesh raise {
+///|
+fn gpu_renderer_mesh(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuMesh raise {
   let shape : Int32 = from_js(js_get(draw, "shape"))
   if shape != @core.SHAPE_MESH {
     return renderer.gpu_meshes[shape]
@@ -788,13 +1046,27 @@ fn gpu_renderer_mesh(renderer : GpuRenderer, draw : JsValue) -> WebGpuMesh raise
   }
 }
 
-fn sync_gpu_custom_textures(renderer : GpuRenderer, manifest : JsValue) -> Unit raise {
+///|
+fn sync_gpu_custom_textures(
+  renderer : GpuRenderer,
+  manifest : JsValue,
+) -> Unit raise {
   let resources = js_get(manifest, "textures")
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
     for slot in 0..<5 {
-      let id = if slot == 0 { js_int(entity, "textureId") } else if slot == 1 { js_int(entity, "normalTextureId") } else if slot == 2 { js_int(entity, "roughnessTextureId") } else if slot == 3 { js_int(entity, "emissiveTextureId") } else { js_int(entity, "metallicTextureId") }
+      let id = if slot == 0 {
+        js_int(entity, "textureId")
+      } else if slot == 1 {
+        js_int(entity, "normalTextureId")
+      } else if slot == 2 {
+        js_int(entity, "roughnessTextureId")
+      } else if slot == 3 {
+        js_int(entity, "emissiveTextureId")
+      } else {
+        js_int(entity, "metallicTextureId")
+      }
       if id == 0 {
         continue
       }
@@ -807,7 +1079,9 @@ fn sync_gpu_custom_textures(renderer : GpuRenderer, manifest : JsValue) -> Unit 
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
-          renderer.custom_textures[id] = Some(create_webgpu_texture(renderer.device, resource, id))
+          renderer.custom_textures[id] = Some(
+            create_webgpu_texture(renderer.device, resource, id),
+          )
           break
         }
       }
@@ -818,7 +1092,11 @@ fn sync_gpu_custom_textures(renderer : GpuRenderer, manifest : JsValue) -> Unit 
   }
 }
 
-fn gpu_renderer_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpuTexture raise {
+///|
+fn gpu_renderer_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
   let id = js_int(draw, "textureId")
   if id == 0 {
     return renderer.white_texture
@@ -832,7 +1110,11 @@ fn gpu_renderer_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpuTexture
   }
 }
 
-fn gpu_renderer_normal_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpuTexture raise {
+///|
+fn gpu_renderer_normal_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
   let id = js_int(draw, "normalTextureId")
   if id == 0 {
     return renderer.flat_normal_texture
@@ -846,7 +1128,11 @@ fn gpu_renderer_normal_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpu
   }
 }
 
-fn gpu_renderer_roughness_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpuTexture raise {
+///|
+fn gpu_renderer_roughness_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
   let id = js_int(draw, "roughnessTextureId")
   if id == 0 {
     return renderer.white_texture
@@ -860,7 +1146,11 @@ fn gpu_renderer_roughness_texture(renderer : GpuRenderer, draw : JsValue) -> Web
   }
 }
 
-fn gpu_renderer_emissive_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpuTexture raise {
+///|
+fn gpu_renderer_emissive_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
   let id = js_int(draw, "emissiveTextureId")
   if id == 0 {
     return renderer.white_texture
@@ -874,7 +1164,11 @@ fn gpu_renderer_emissive_texture(renderer : GpuRenderer, draw : JsValue) -> WebG
   }
 }
 
-fn gpu_renderer_metallic_texture(renderer : GpuRenderer, draw : JsValue) -> WebGpuTexture raise {
+///|
+fn gpu_renderer_metallic_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
   let id = js_int(draw, "metallicTextureId")
   if id == 0 {
     return renderer.white_texture
@@ -888,29 +1182,57 @@ fn gpu_renderer_metallic_texture(renderer : GpuRenderer, draw : JsValue) -> WebG
   }
 }
 
-fn slot_texture_bind_group(renderer : GpuRenderer, slot : GpuSlot, texture : WebGpuTexture, normal : WebGpuTexture, roughness : WebGpuTexture, emissive : WebGpuTexture, metallic : WebGpuTexture, scene_key : String, scene_view : JsValue, scene_sampler : GpuSampler) -> GpuBindGroup {
-  if slot.texture_id == texture.id && slot.normal_texture_id == normal.id && slot.roughness_texture_id == roughness.id && slot.emissive_texture_id == emissive.id && slot.metallic_texture_id == metallic.id && slot.scene_key == scene_key && !js_is_null(slot.texture_bind_group) {
+///|
+fn slot_texture_bind_group(
+  renderer : GpuRenderer,
+  slot : GpuSlot,
+  texture : WebGpuTexture,
+  normal : WebGpuTexture,
+  roughness : WebGpuTexture,
+  emissive : WebGpuTexture,
+  metallic : WebGpuTexture,
+  scene_key : String,
+  scene_view : JsValue,
+  scene_sampler : GpuSampler,
+) -> GpuBindGroup {
+  if slot.texture_id == texture.id &&
+    slot.normal_texture_id == normal.id &&
+    slot.roughness_texture_id == roughness.id &&
+    slot.emissive_texture_id == emissive.id &&
+    slot.metallic_texture_id == metallic.id &&
+    slot.scene_key == scene_key &&
+    !js_is_null(slot.texture_bind_group) {
     return from_js(slot.texture_bind_group)
   }
   let descriptor = js_object_new()
-  js_set(descriptor, "layout", to_js(gpu_pipeline_bind_group_layout(renderer.pipeline, 0)))
-  js_set(descriptor, "entries", to_js(js_array_from([
-    bind_group_entry(0, to_js(buffer_resource(slot.buffer))),
-    bind_group_entry(1, to_js(renderer.shadow_view)),
-    bind_group_entry(2, to_js(renderer.shadow_sampler)),
-    bind_group_entry(3, to_js(texture.view)),
-    bind_group_entry(4, to_js(texture.sampler)),
-    bind_group_entry(5, to_js(normal.view)),
-    bind_group_entry(6, to_js(normal.sampler)),
-    bind_group_entry(7, to_js(roughness.view)),
-    bind_group_entry(8, to_js(roughness.sampler)),
-    bind_group_entry(9, to_js(emissive.view)),
-    bind_group_entry(10, to_js(emissive.sampler)),
-    bind_group_entry(11, to_js(metallic.view)),
-    bind_group_entry(12, to_js(metallic.sampler)),
-    bind_group_entry(13, to_js(scene_view)),
-    bind_group_entry(14, to_js(scene_sampler)),
-  ])))
+  js_set(
+    descriptor,
+    "layout",
+    to_js(gpu_pipeline_bind_group_layout(renderer.pipeline, 0)),
+  )
+  js_set(
+    descriptor,
+    "entries",
+    to_js(
+      js_array_from([
+        bind_group_entry(0, to_js(buffer_resource(slot.buffer))),
+        bind_group_entry(1, to_js(renderer.shadow_view)),
+        bind_group_entry(2, to_js(renderer.shadow_sampler)),
+        bind_group_entry(3, to_js(texture.view)),
+        bind_group_entry(4, to_js(texture.sampler)),
+        bind_group_entry(5, to_js(normal.view)),
+        bind_group_entry(6, to_js(normal.sampler)),
+        bind_group_entry(7, to_js(roughness.view)),
+        bind_group_entry(8, to_js(roughness.sampler)),
+        bind_group_entry(9, to_js(emissive.view)),
+        bind_group_entry(10, to_js(emissive.sampler)),
+        bind_group_entry(11, to_js(metallic.view)),
+        bind_group_entry(12, to_js(metallic.sampler)),
+        bind_group_entry(13, to_js(scene_view)),
+        bind_group_entry(14, to_js(scene_sampler)),
+      ]),
+    ),
+  )
   let bind_group = gpu_create_bind_group(renderer.device, descriptor)
   slot.texture_id = texture.id
   slot.normal_texture_id = normal.id
@@ -922,13 +1244,32 @@ fn slot_texture_bind_group(renderer : GpuRenderer, slot : GpuSlot, texture : Web
   bind_group
 }
 
-fn prepare_gpu_installation(renderer : GpuRenderer, manifest : JsValue) -> JsPromise[JsValue] {
-  match (try Ok({ sync_gpu_custom_meshes(renderer, manifest); sync_gpu_custom_textures(renderer, manifest) }) catch { error => Err(error) }) {
-    Ok(_) => cache_prepare(renderer.installation_cache, manifest, "webgpu", renderer.slots.length())
+///|
+fn prepare_gpu_installation(
+  renderer : GpuRenderer,
+  manifest : JsValue,
+) -> JsPromise[JsValue] {
+  match
+    (Ok(
+      {
+        sync_gpu_custom_meshes(renderer, manifest)
+        sync_gpu_custom_textures(renderer, manifest)
+      },
+    ) catch {
+      error => Err(error)
+    }) {
+    Ok(_) =>
+      cache_prepare(
+        renderer.installation_cache,
+        manifest,
+        "webgpu",
+        renderer.slots.length(),
+      )
     Err(error) => js_promise_reject(js_error(error.to_string()))
   }
 }
 
+///|
 fn webgpu_adapter_info(adapter : JsValue) -> JsObject {
   let info = js_object_new()
   let adapter_info_value = js_get(adapter, "info")
@@ -936,13 +1277,26 @@ fn webgpu_adapter_info(adapter : JsValue) -> JsObject {
     info
   } else {
     js_set(info, "vendor", to_js(js_get(adapter_info_value, "vendor")))
-    js_set(info, "architecture", to_js(js_get(adapter_info_value, "architecture")))
-    js_set(info, "description", to_js(js_get(adapter_info_value, "description")))
+    js_set(
+      info,
+      "architecture",
+      to_js(js_get(adapter_info_value, "architecture")),
+    )
+    js_set(
+      info,
+      "description",
+      to_js(js_get(adapter_info_value, "description")),
+    )
     info
   }
 }
 
-fn create_webgpu_renderer_state(canvas : JsValue, adapter_value : JsValue, device_value : JsValue) -> JsValue {
+///|
+fn create_webgpu_renderer_state(
+  canvas : JsValue,
+  adapter_value : JsValue,
+  device_value : JsValue,
+) -> JsValue {
   let context_value = gpu_canvas_context(canvas)
   if js_is_null(context_value) || js_is_undefined(context_value) {
     return js_null()
@@ -951,20 +1305,33 @@ fn create_webgpu_renderer_state(canvas : JsValue, adapter_value : JsValue, devic
   let context : GpuContext = from_js(context_value)
   let format = gpu_preferred_format()
   gpu_configure(context, device, format)
-  let shadow_texture = gpu_create_texture(device, 1024, 1024, "depth24plus", 1, 0x10 | 0x04)
+  let shadow_texture = gpu_create_texture(
+    device,
+    1024,
+    1024,
+    "depth24plus",
+    1,
+    0x10 | 0x04,
+  )
   let shadow_view = gpu_texture_view(shadow_texture)
   let shadow_sampler = gpu_create_sampler(device)
   let shadow_module = gpu_create_shader_module(device, SHADOW_SHADER)
   let shadow_pipeline = create_shadow_pipeline(device, shadow_module)
   let shader_module = gpu_create_shader_module(device, SHADER)
   let pipeline = create_color_pipeline(device, shader_module, format, false, 4)
-  let alpha_pipeline = create_color_pipeline(device, shader_module, format, true, 4)
-  let alpha_pipeline_single = create_color_pipeline(device, shader_module, format, true, 1)
+  let alpha_pipeline = create_color_pipeline(
+    device, shader_module, format, true, 4,
+  )
+  let alpha_pipeline_single = create_color_pipeline(
+    device, shader_module, format, true, 1,
+  )
   let scene_sampler = gpu_create_sampler_filtered(device, 1, 1)
   let gpu_meshes : Array[WebGpuMesh] = []
   let meshes = create_meshes()
   for index in 0..<js_array_length(to_js(meshes)) {
-    gpu_meshes.push(create_webgpu_mesh(device, js_array_get(to_js(meshes), index), 6))
+    gpu_meshes.push(
+      create_webgpu_mesh(device, js_array_get(to_js(meshes), index), 6),
+    )
   }
   let slots : Array[GpuSlot] = []
   let white_texture = create_gpu_white_texture(device)
@@ -1025,55 +1392,124 @@ fn create_webgpu_renderer_state(canvas : JsValue, adapter_value : JsValue, devic
   js_set(api, "device", to_js(device))
   js_set(api, "context", to_js(context))
   js_set(api, "installation", to_js(js_null()))
-  js_set(api, "ensureInstallation", to_js(fn(manifest : JsValue) -> JsValue {
-    let installation = js_result(try Ok({
-      sync_gpu_custom_meshes(renderer, manifest)
-      sync_gpu_custom_textures(renderer, manifest)
-      cache_ensure(renderer.installation_cache, manifest, "webgpu", renderer.slots.length())
-    }) catch { error => Err(error) })
-    js_set(api, "installation", installation)
-    installation
-  }))
-  js_set(api, "prepareInstallation", to_js(fn(manifest : JsValue) -> JsPromise[JsValue] {
-    let pending = prepare_gpu_installation(renderer, manifest)
-    js_promise_then(to_js(pending), fn(installation : JsValue) -> JsValue {
+  js_set(
+    api,
+    "ensureInstallation",
+    to_js(fn(manifest : JsValue) -> JsValue {
+      let installation = js_result(
+        Ok(
+          {
+            sync_gpu_custom_meshes(renderer, manifest)
+            sync_gpu_custom_textures(renderer, manifest)
+            cache_ensure(
+              renderer.installation_cache,
+              manifest,
+              "webgpu",
+              renderer.slots.length(),
+            )
+          },
+        ) catch {
+          error => Err(error)
+        },
+      )
       js_set(api, "installation", installation)
       installation
-    }, fn(error : JsValue) -> JsValue {
-      js_throw(error)
-      js_undefined()
-    })
-  }))
-  js_set(api, "publishInstallation", to_js(fn(manifest : JsValue) -> JsValue {
-    let installation = js_result(try Ok({
-      sync_gpu_custom_meshes(renderer, manifest)
-      sync_gpu_custom_textures(renderer, manifest)
-      cache_publish(renderer.installation_cache, manifest, "webgpu", renderer.slots.length())
-    }) catch { error => Err(error) })
-    js_set(api, "installation", installation)
-    installation
-  }))
-  js_set(api, "retireInstallation", to_js(fn(hash : String) -> JsPromise[JsValue] {
-    cache_retire(renderer.installation_cache, hash)
-  }))
-  js_set(api, "installationStats", to_js(fn() -> JsObject { cache_stats(renderer.installation_cache) }))
-  js_set(api, "instanceStats", to_js(fn() -> JsObject {
-    let stats = js_object_new()
-    js_set(stats, "size", to_js(renderer.instance_order.length()))
-    js_set(stats, "limit", to_js(INSTANCE_CACHE_LIMIT))
-    stats
-  }))
+    }),
+  )
+  js_set(
+    api,
+    "prepareInstallation",
+    to_js(fn(manifest : JsValue) -> JsPromise[JsValue] {
+      let pending = prepare_gpu_installation(renderer, manifest)
+      js_promise_then(
+        to_js(pending),
+        fn(installation : JsValue) -> JsValue {
+          js_set(api, "installation", installation)
+          installation
+        },
+        fn(error : JsValue) -> JsValue {
+          js_throw(error)
+          js_undefined()
+        },
+      )
+    }),
+  )
+  js_set(
+    api,
+    "publishInstallation",
+    to_js(fn(manifest : JsValue) -> JsValue {
+      let installation = js_result(
+        Ok(
+          {
+            sync_gpu_custom_meshes(renderer, manifest)
+            sync_gpu_custom_textures(renderer, manifest)
+            cache_publish(
+              renderer.installation_cache,
+              manifest,
+              "webgpu",
+              renderer.slots.length(),
+            )
+          },
+        ) catch {
+          error => Err(error)
+        },
+      )
+      js_set(api, "installation", installation)
+      installation
+    }),
+  )
+  js_set(
+    api,
+    "retireInstallation",
+    to_js(fn(hash : String) -> JsPromise[JsValue] {
+      cache_retire(renderer.installation_cache, hash)
+    }),
+  )
+  js_set(
+    api,
+    "installationStats",
+    to_js(fn() -> JsObject { cache_stats(renderer.installation_cache) }),
+  )
+  js_set(
+    api,
+    "instanceStats",
+    to_js(fn() -> JsObject {
+      let stats = js_object_new()
+      js_set(stats, "size", to_js(renderer.instance_order.length()))
+      js_set(stats, "limit", to_js(INSTANCE_CACHE_LIMIT))
+      stats
+    }),
+  )
   js_set(api, "lastGraph", to_js(js_null()))
-  js_set(api, "render", to_js(fn(plan : JsValue, graph : JsValue) -> Unit {
-    let resolved = if js_is_undefined(graph) { build_render_graph(plan) } else { from_js(graph) }
-    js_set(api, "lastGraph", to_js(resolved))
-    try render_webgpu_plan(renderer, plan, resolved) catch { error => js_throw(js_error(error.to_string())) }
-  }))
-  js_set(api, "finish", to_js(fn() -> JsPromise[JsValue] { gpu_queue_done(renderer.device) }))
+  js_set(
+    api,
+    "render",
+    to_js(fn(plan : JsValue, graph : JsValue) -> Unit {
+      let resolved = if js_is_undefined(graph) {
+        build_render_graph(plan)
+      } else {
+        from_js(graph)
+      }
+      js_set(api, "lastGraph", to_js(resolved))
+      render_webgpu_plan(renderer, plan, resolved) catch {
+        error => js_throw(js_error(error.to_string()))
+      }
+    }),
+  )
+  js_set(
+    api,
+    "finish",
+    to_js(fn() -> JsPromise[JsValue] { gpu_queue_done(renderer.device) }),
+  )
   to_js(api)
 }
 
-fn resize_renderer(renderer : GpuRenderer, width : Int32, height : Int32) -> Unit {
+///|
+fn resize_renderer(
+  renderer : GpuRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit {
   if width == renderer.width && height == renderer.height {
     return
   }
@@ -1093,9 +1529,30 @@ fn resize_renderer(renderer : GpuRenderer, width : Int32, height : Int32) -> Uni
     let texture : GpuTexture = from_js(renderer.scene_texture)
     gpu_texture_destroy(texture)
   }
-  let depth_texture = gpu_create_texture(renderer.device, width, height, "depth24plus", 4, 0x10)
-  let color_texture = gpu_create_texture(renderer.device, width, height, renderer.format, 4, 0x10)
-  let scene_texture = gpu_create_texture(renderer.device, width, height, renderer.format, 1, 0x10 | 0x04 | 0x01)
+  let depth_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "depth24plus",
+    4,
+    0x10,
+  )
+  let color_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    renderer.format,
+    4,
+    0x10,
+  )
+  let scene_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    renderer.format,
+    1,
+    0x10 | 0x04 | 0x01,
+  )
   renderer.depth_texture = to_js(depth_texture)
   renderer.color_texture = to_js(color_texture)
   renderer.scene_texture = to_js(scene_texture)
@@ -1105,19 +1562,39 @@ fn resize_renderer(renderer : GpuRenderer, width : Int32, height : Int32) -> Uni
   renderer.scene_version = renderer.scene_version + 1
 }
 
-fn set_vec4(data : JsFloat32Array, offset : Int32, x : Float, y : Float, z : Float, w : Float) -> Unit {
+///|
+fn set_vec4(
+  data : JsFloat32Array,
+  offset : Int32,
+  x : Float,
+  y : Float,
+  z : Float,
+  w : Float,
+) -> Unit {
   float_set(data, offset, x)
   float_set(data, offset + 1, y)
   float_set(data, offset + 2, z)
   float_set(data, offset + 3, w)
 }
 
-fn set_js_vec3(data : JsFloat32Array, offset : Int32, value : JsValue, w : Float) -> Unit {
+///|
+fn set_js_vec3(
+  data : JsFloat32Array,
+  offset : Int32,
+  value : JsValue,
+  w : Float,
+) -> Unit {
   let vector = js_vec3(value)
   set_vec4(data, offset, vector.x, vector.y, vector.z, w)
 }
 
-fn set_js_color(data : JsFloat32Array, offset : Int32, color : JsArray, w : Float) -> Unit {
+///|
+fn set_js_color(
+  data : JsFloat32Array,
+  offset : Int32,
+  color : JsArray,
+  w : Float,
+) -> Unit {
   set_vec4(
     data,
     offset,
@@ -1128,14 +1605,28 @@ fn set_js_color(data : JsFloat32Array, offset : Int32, color : JsArray, w : Floa
   )
 }
 
-fn set_js_matrix(data : JsFloat32Array, offset : Int32, value : JsValue, count : Int32) -> Unit {
+///|
+fn set_js_matrix(
+  data : JsFloat32Array,
+  offset : Int32,
+  value : JsValue,
+  count : Int32,
+) -> Unit {
   let values = js_numbers(value)
   for index in 0..<count {
     float_set(data, offset + index, values[index])
   }
 }
 
-fn write_uniform(renderer : GpuRenderer, slot : GpuSlot, draw : JsValue, plan : JsValue, light : JsArray, light_vp : JsFloat32Array) -> Unit {
+///|
+fn write_uniform(
+  renderer : GpuRenderer,
+  slot : GpuSlot,
+  draw : JsValue,
+  plan : JsValue,
+  light : JsArray,
+  light_vp : JsFloat32Array,
+) -> Unit {
   let data = slot.data
   let camera = js_get(plan, "camera")
   let light_position = js_get(plan, "light")
@@ -1150,7 +1641,14 @@ fn write_uniform(renderer : GpuRenderer, slot : GpuSlot, draw : JsValue, plan : 
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
   let environment = js_get(plan, "environment")
-  set_vec4(data, 32, Float::from_int(width), Float::from_int(height), 0.0F, js_float(environment, "exposure"))
+  set_vec4(
+    data,
+    32,
+    Float::from_int(width),
+    Float::from_int(height),
+    0.0F,
+    js_float(environment, "exposure"),
+  )
   let metallic : Float = from_js(js_get(draw, "metallic"))
   let roughness : Float = from_js(js_get(draw, "roughness"))
   let emissive : Float = from_js(js_get(draw, "emissive"))
@@ -1160,25 +1658,83 @@ fn write_uniform(renderer : GpuRenderer, slot : GpuSlot, draw : JsValue, plan : 
   let pattern_scale : Float = from_js(js_get(draw, "patternScale"))
   set_vec4(data, 40, Float::from_int(pattern), pattern_scale, 0.0F, 0.0F)
   let ambient_color = linear_color(js_string(environment, "ambientColor"))
-  set_vec4(data, 44, from_js(js_array_get(to_js(ambient_color), 0)), from_js(js_array_get(to_js(ambient_color), 1)), from_js(js_array_get(to_js(ambient_color), 2)), js_float(environment, "ambientIntensity"))
+  set_vec4(
+    data,
+    44,
+    from_js(js_array_get(to_js(ambient_color), 0)),
+    from_js(js_array_get(to_js(ambient_color), 1)),
+    from_js(js_array_get(to_js(ambient_color), 2)),
+    js_float(environment, "ambientIntensity"),
+  )
   for index in 0..<16 {
     float_set(data, 48 + index, float_get(light_vp, index))
   }
-  set_vec4(data, 64, if js_int(draw, "textureId") > 0 { 1.0F } else { 0.0F }, if js_int(draw, "normalTextureId") > 0 { 1.0F } else { 0.0F }, if js_int(draw, "roughnessTextureId") > 0 { 1.0F } else { 0.0F }, if js_int(draw, "emissiveTextureId") > 0 { 1.0F } else { 0.0F })
+  set_vec4(
+    data,
+    64,
+    if js_int(draw, "textureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+    if js_int(draw, "normalTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+    if js_int(draw, "roughnessTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+    if js_int(draw, "emissiveTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   let uv_scale = js_vec2(js_get(draw, "uvScale"))
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
   set_vec4(data, 68, uv_scale.x, uv_scale.y, uv_offset.x, uv_offset.y)
-  float_set(data, 72, if js_int(draw, "metallicTextureId") > 0 { 1.0F } else { 0.0F })
+  float_set(
+    data,
+    72,
+    if js_int(draw, "metallicTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   float_set(data, 73, from_js(js_get(draw, "opacity")))
   float_set(data, 74, from_js(js_get(draw, "transmission")))
   set_js_matrix(data, 76, js_get(draw, "model"), 16)
   set_js_matrix(data, 92, js_get(draw, "normalMatrix"), 9)
-  set_vec4(data, 104, js_float(environment, "gradeSaturation"), js_float(environment, "gradeContrast"), js_float(environment, "gradeVignette"), 0.0F)
-  set_vec4(data, 108, js_float(environment, "gradeLift"), js_float(environment, "gradeGamma"), js_float(environment, "gradeGain"), js_float(environment, "gradeTone"))
+  set_vec4(
+    data,
+    104,
+    js_float(environment, "gradeSaturation"),
+    js_float(environment, "gradeContrast"),
+    js_float(environment, "gradeVignette"),
+    0.0F,
+  )
+  set_vec4(
+    data,
+    108,
+    js_float(environment, "gradeLift"),
+    js_float(environment, "gradeGamma"),
+    js_float(environment, "gradeGain"),
+    js_float(environment, "gradeTone"),
+  )
   gpu_queue_write_buffer_float(renderer.device, slot.buffer, 0, data)
 }
 
-fn write_shadow_uniform(renderer : GpuRenderer, slot : GpuSlot, draw : JsValue, light_vp : JsFloat32Array) -> Unit {
+///|
+fn write_shadow_uniform(
+  renderer : GpuRenderer,
+  slot : GpuSlot,
+  draw : JsValue,
+  light_vp : JsFloat32Array,
+) -> Unit {
   let data = slot.data
   set_js_matrix(data, 0, js_get(draw, "model"), 16)
   for index in 0..<16 {
@@ -1187,6 +1743,7 @@ fn write_shadow_uniform(renderer : GpuRenderer, slot : GpuSlot, draw : JsValue, 
   gpu_queue_write_buffer_float(renderer.device, slot.buffer, 0, data)
 }
 
+///|
 fn depth_attachment(view : JsValue, store_op : String) -> JsObject {
   let attachment = js_object_new()
   js_set(attachment, "view", to_js(view))
@@ -1196,6 +1753,7 @@ fn depth_attachment(view : JsValue, store_op : String) -> JsObject {
   attachment
 }
 
+///|
 fn render_webgpu_shadow(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
@@ -1204,7 +1762,13 @@ fn render_webgpu_shadow(
   pass : JsValue,
 ) -> Unit raise {
   let descriptor = js_object_new()
-  js_set(descriptor, "depthStencilAttachment", to_js(depth_attachment(to_js(renderer.shadow_view), js_string(pass, "storeOp"))))
+  js_set(
+    descriptor,
+    "depthStencilAttachment",
+    to_js(
+      depth_attachment(to_js(renderer.shadow_view), js_string(pass, "storeOp")),
+    ),
+  )
   let render_pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(render_pass, renderer.shadow_pipeline)
   let groups = group_draws(plan)
@@ -1219,12 +1783,23 @@ fn render_webgpu_shadow(
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
-    gpu_pass_draw_indexed_instanced(render_pass, mesh.index_count, instance.count)
+    gpu_pass_draw_indexed_instanced(
+      render_pass,
+      mesh.index_count,
+      instance.count,
+    )
   }
   gpu_pass_end(render_pass)
 }
 
-fn color_attachment(view : JsValue, resolve : JsValue, clear : JsObject, load_op : String, store_op : String) -> JsObject {
+///|
+fn color_attachment(
+  view : JsValue,
+  resolve : JsValue,
+  clear : JsObject,
+  load_op : String,
+  store_op : String,
+) -> JsObject {
   let attachment = js_object_new()
   js_set(attachment, "view", to_js(view))
   if !js_is_null(resolve) {
@@ -1236,6 +1811,7 @@ fn color_attachment(view : JsValue, resolve : JsValue, clear : JsObject, load_op
   attachment
 }
 
+///|
 fn draw_color_range(
   renderer : GpuRenderer,
   render_pass : GpuRenderPassEncoder,
@@ -1268,14 +1844,34 @@ fn draw_color_range(
     let roughness = gpu_renderer_roughness_texture(renderer, draw)
     let emissive = gpu_renderer_emissive_texture(renderer, draw)
     let metallic = gpu_renderer_metallic_texture(renderer, draw)
-    gpu_pass_set_bind_group(render_pass, 0, slot_texture_bind_group(renderer, slot, texture, normal, roughness, emissive, metallic, scene_key, scene_view, renderer.scene_sampler))
+    gpu_pass_set_bind_group(
+      render_pass,
+      0,
+      slot_texture_bind_group(
+        renderer,
+        slot,
+        texture,
+        normal,
+        roughness,
+        emissive,
+        metallic,
+        scene_key,
+        scene_view,
+        renderer.scene_sampler,
+      ),
+    )
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
-    gpu_pass_draw_indexed_instanced(render_pass, mesh.index_count, instance.count)
+    gpu_pass_draw_indexed_instanced(
+      render_pass,
+      mesh.index_count,
+      instance.count,
+    )
   }
 }
 
+///|
 fn render_webgpu_color(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
@@ -1308,33 +1904,114 @@ fn render_webgpu_color(
     }
   }
   if !has_transmission {
-    let attachment = color_attachment(renderer.color_view, to_js(gpu_current_texture_view(renderer.context)), clear, load_op, store_op)
+    let attachment = color_attachment(
+      renderer.color_view,
+      to_js(gpu_current_texture_view(renderer.context)),
+      clear,
+      load_op,
+      store_op,
+    )
     let descriptor = js_object_new()
     js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
-    js_set(descriptor, "depthStencilAttachment", to_js(depth_attachment(to_js(renderer.depth_view), store_op)))
+    js_set(
+      descriptor,
+      "depthStencilAttachment",
+      to_js(depth_attachment(to_js(renderer.depth_view), store_op)),
+    )
     let render_pass = gpu_begin_render_pass(encoder, descriptor)
-    draw_color_range(renderer, render_pass, plan, light, light_vp, groups, 0, groups.length(), false, "fallback", to_js(renderer.white_texture.view))
+    draw_color_range(
+      renderer,
+      render_pass,
+      plan,
+      light,
+      light_vp,
+      groups,
+      0,
+      groups.length(),
+      false,
+      "fallback",
+      to_js(renderer.white_texture.view),
+    )
     gpu_pass_end(render_pass)
   } else {
     let scene_key = "scene-\{renderer.scene_version}"
-    let scene_attachment = color_attachment(renderer.color_view, renderer.scene_view, clear, "clear", store_op)
+    let scene_attachment = color_attachment(
+      renderer.color_view,
+      renderer.scene_view,
+      clear,
+      "clear",
+      store_op,
+    )
     let scene_descriptor = js_object_new()
-    js_set(scene_descriptor, "colorAttachments", to_js(js_array_from([scene_attachment])))
-    js_set(scene_descriptor, "depthStencilAttachment", to_js(depth_attachment(to_js(renderer.depth_view), store_op)))
+    js_set(
+      scene_descriptor,
+      "colorAttachments",
+      to_js(js_array_from([scene_attachment])),
+    )
+    js_set(
+      scene_descriptor,
+      "depthStencilAttachment",
+      to_js(depth_attachment(to_js(renderer.depth_view), store_op)),
+    )
     let opaque_pass = gpu_begin_render_pass(encoder, scene_descriptor)
-    draw_color_range(renderer, opaque_pass, plan, light, light_vp, groups, 0, opaque_count, false, scene_key, renderer.scene_view)
+    draw_color_range(
+      renderer,
+      opaque_pass,
+      plan,
+      light,
+      light_vp,
+      groups,
+      0,
+      opaque_count,
+      false,
+      scene_key,
+      renderer.scene_view,
+    )
     gpu_pass_end(opaque_pass)
-    gpu_copy_texture_to_texture(encoder, from_js(renderer.scene_texture), gpu_current_texture(renderer.context), width, height)
-    let composite_attachment = color_attachment(to_js(gpu_current_texture_view(renderer.context)), js_null(), clear, "load", store_op)
+    gpu_copy_texture_to_texture(
+      encoder,
+      from_js(renderer.scene_texture),
+      gpu_current_texture(renderer.context),
+      width,
+      height,
+    )
+    let composite_attachment = color_attachment(
+      to_js(gpu_current_texture_view(renderer.context)),
+      js_null(),
+      clear,
+      "load",
+      store_op,
+    )
     let composite_descriptor = js_object_new()
-    js_set(composite_descriptor, "colorAttachments", to_js(js_array_from([composite_attachment])))
+    js_set(
+      composite_descriptor,
+      "colorAttachments",
+      to_js(js_array_from([composite_attachment])),
+    )
     let transparent_pass = gpu_begin_render_pass(encoder, composite_descriptor)
-    draw_color_range(renderer, transparent_pass, plan, light, light_vp, groups, opaque_count, groups.length(), true, scene_key, renderer.scene_view)
+    draw_color_range(
+      renderer,
+      transparent_pass,
+      plan,
+      light,
+      light_vp,
+      groups,
+      opaque_count,
+      groups.length(),
+      true,
+      scene_key,
+      renderer.scene_view,
+    )
     gpu_pass_end(transparent_pass)
   }
 }
 
-fn render_webgpu_plan(renderer : GpuRenderer, plan : JsValue, graph : JsObject) -> Unit raise {
+///|
+fn render_webgpu_plan(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  graph : JsObject,
+) -> Unit raise {
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
   resize_renderer(renderer, width, height)
@@ -1351,13 +2028,20 @@ fn render_webgpu_plan(renderer : GpuRenderer, plan : JsValue, graph : JsObject) 
       render_webgpu_color(renderer, encoder, plan, light, light_vp, pass)
     }
   }
-  gpu_queue_submit(renderer.device, js_array_from([to_js(gpu_encoder_finish(encoder))]))
+  gpu_queue_submit(
+    renderer.device,
+    js_array_from([to_js(gpu_encoder_finish(encoder))]),
+  )
 }
 
 ///|
 #export_name("create_webgpu_renderer")
 pub fn create_webgpu_renderer(canvas : JsValue) -> JsPromise[JsValue] {
-  webgpu_create_ffi(canvas, fn(canvas_value : JsValue, adapter_value : JsValue, device_value : JsValue) -> JsValue {
+  webgpu_create_ffi(canvas, fn(
+    canvas_value : JsValue,
+    adapter_value : JsValue,
+    device_value : JsValue,
+  ) -> JsValue {
     create_webgpu_renderer_state(canvas_value, adapter_value, device_value)
   })
 }

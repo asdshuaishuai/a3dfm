@@ -1,3 +1,4 @@
+///|
 fn rgba_pixels(value : JsValue) -> JsUint8Array {
   if js_is_array(value) {
     let output = js_u8_array_new(js_array_length(value))

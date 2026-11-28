@@ -1,9 +1,22 @@
+///|
 pub const MAX_TEXTURES : Int32 = 32
+
+///|
 pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
+
+///|
 pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
+
+///|
 pub const TEXTURE_WRAP_REPEAT : Int32 = 0
+
+///|
 pub const TEXTURE_WRAP_CLAMP : Int32 = 1
+
+///|
 pub const TEXTURE_FILTER_NEAREST : Int32 = 0
+
+///|
 pub const TEXTURE_FILTER_LINEAR : Int32 = 1
 
 ///|
@@ -68,7 +81,10 @@ pub fn TextureStore::upload(
   filter : Int32,
   pixels : FixedArray[Byte],
 ) -> Int32 {
-  if width < 1 || width > MAX_TEXTURE_DIMENSION || height < 1 || height > MAX_TEXTURE_DIMENSION ||
+  if width < 1 ||
+    width > MAX_TEXTURE_DIMENSION ||
+    height < 1 ||
+    height > MAX_TEXTURE_DIMENSION ||
     (wrap != TEXTURE_WRAP_REPEAT && wrap != TEXTURE_WRAP_CLAMP) ||
     (filter != TEXTURE_FILTER_NEAREST && filter != TEXTURE_FILTER_LINEAR) {
     return ERR_INVALID_VALUE
@@ -77,7 +93,8 @@ pub fn TextureStore::upload(
   if pixels.length() != byte_count {
     return ERR_INVALID_VALUE
   }
-  if self.count >= MAX_TEXTURES || self.total_bytes + byte_count > MAX_TEXTURE_BYTES {
+  if self.count >= MAX_TEXTURES ||
+    self.total_bytes + byte_count > MAX_TEXTURE_BYTES {
     return ERR_CAPACITY
   }
   let id = self.next_id
@@ -123,9 +140,23 @@ pub fn Texture::parameter_hash(self : Texture) -> UInt64 {
 ///|
 test "texture upload assigns stable deterministic identities" {
   let store = TextureStore::new()
-  let pixels = ([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255] : FixedArray[Byte])
-  let first = store.upload(2, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, pixels)
-  let second = store.upload(2, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, pixels)
+  let pixels = (
+    [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255] :
+    FixedArray[Byte])
+  let first = store.upload(
+    2,
+    2,
+    TEXTURE_WRAP_REPEAT,
+    TEXTURE_FILTER_LINEAR,
+    pixels,
+  )
+  let second = store.upload(
+    2,
+    2,
+    TEXTURE_WRAP_REPEAT,
+    TEXTURE_FILTER_LINEAR,
+    pixels,
+  )
   assert_eq(first, 1)
   assert_eq(second, 2)
   assert_eq(store.count(), 2)
@@ -145,10 +176,31 @@ test "texture upload assigns stable deterministic identities" {
 test "texture upload validates dimensions sampling and byte count" {
   let store = TextureStore::new()
   let pixels = FixedArray::make(16, b'\xff')
-  assert_eq(store.upload(2, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, pixels), 1)
-  assert_eq(store.upload(0, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, pixels), ERR_INVALID_VALUE)
-  assert_eq(store.upload(2, 2, 2, TEXTURE_FILTER_LINEAR, pixels), ERR_INVALID_VALUE)
-  assert_eq(store.upload(2, 2, TEXTURE_WRAP_REPEAT, 2, pixels), ERR_INVALID_VALUE)
-  assert_eq(store.upload(2, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, FixedArray::make(15, 0)), ERR_INVALID_VALUE)
+  assert_eq(
+    store.upload(2, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, pixels),
+    1,
+  )
+  assert_eq(
+    store.upload(0, 2, TEXTURE_WRAP_REPEAT, TEXTURE_FILTER_LINEAR, pixels),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    store.upload(2, 2, 2, TEXTURE_FILTER_LINEAR, pixels),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    store.upload(2, 2, TEXTURE_WRAP_REPEAT, 2, pixels),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    store.upload(
+      2,
+      2,
+      TEXTURE_WRAP_REPEAT,
+      TEXTURE_FILTER_LINEAR,
+      FixedArray::make(15, 0),
+    ),
+    ERR_INVALID_VALUE,
+  )
   assert_eq(store.count(), 1)
 }

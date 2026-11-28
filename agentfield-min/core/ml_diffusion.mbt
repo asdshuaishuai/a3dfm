@@ -1,19 +1,50 @@
+///|
 pub const CONV_CHANNELS : Int32 = 6
-pub const CONV_TAPS : Int32 = 9
-pub const CONV3_DILATION : Int32 = 2
-pub const DIFFUSION_CHECKPOINT_VERSION : Int32 = 3
-pub const DIFFUSION_PARAMETERS : Int32 = CONV_CHANNELS * CONV_TAPS + CONV_CHANNELS +
-  CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS + CONV_CHANNELS +
-  CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS + CONV_CHANNELS + CONV_CHANNELS + 1
 
-const CONV1_WEIGHTS_OFFSET : Int = 0
-const CONV1_BIAS_OFFSET : Int = CONV_CHANNELS * CONV_TAPS
-const CONV2_WEIGHTS_OFFSET : Int = CONV1_BIAS_OFFSET + CONV_CHANNELS
-const CONV2_BIAS_OFFSET : Int = CONV2_WEIGHTS_OFFSET + CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS
-const CONV3_WEIGHTS_OFFSET : Int = CONV2_BIAS_OFFSET + CONV_CHANNELS
-const CONV3_BIAS_OFFSET : Int = CONV3_WEIGHTS_OFFSET + CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS
-const OUT_WEIGHTS_OFFSET : Int = CONV3_BIAS_OFFSET + CONV_CHANNELS
-const OUT_BIAS_OFFSET : Int = OUT_WEIGHTS_OFFSET + CONV_CHANNELS
+///|
+pub const CONV_TAPS : Int32 = 9
+
+///|
+pub const CONV3_DILATION : Int32 = 2
+
+///|
+pub const DIFFUSION_CHECKPOINT_VERSION : Int32 = 3
+
+///|
+pub const DIFFUSION_PARAMETERS : Int32 = CONV_CHANNELS * CONV_TAPS +
+  CONV_CHANNELS +
+  CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS +
+  CONV_CHANNELS +
+  CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS +
+  CONV_CHANNELS +
+  CONV_CHANNELS +
+  1
+
+///|
+const CONV1_WEIGHTS_OFFSET : Int32 = 0
+
+///|
+const CONV1_BIAS_OFFSET : Int32 = CONV_CHANNELS * CONV_TAPS
+
+///|
+const CONV2_WEIGHTS_OFFSET : Int32 = CONV1_BIAS_OFFSET + CONV_CHANNELS
+
+///|
+const CONV2_BIAS_OFFSET : Int32 = CONV2_WEIGHTS_OFFSET +
+  CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS
+
+///|
+const CONV3_WEIGHTS_OFFSET : Int32 = CONV2_BIAS_OFFSET + CONV_CHANNELS
+
+///|
+const CONV3_BIAS_OFFSET : Int32 = CONV3_WEIGHTS_OFFSET +
+  CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS
+
+///|
+const OUT_WEIGHTS_OFFSET : Int32 = CONV3_BIAS_OFFSET + CONV_CHANNELS
+
+///|
+const OUT_BIAS_OFFSET : Int32 = OUT_WEIGHTS_OFFSET + CONV_CHANNELS
 
 ///|
 /// Self-developed convolutional residual denoiser: 3x3 conv (1->6, tanh),
@@ -64,7 +95,11 @@ fn random_signed(state : UInt32) -> (UInt32, Float) {
 }
 
 ///|
-fn fill_random(values : FixedArray[Float], state : UInt32, scale : Float) -> UInt32 {
+fn fill_random(
+  values : FixedArray[Float],
+  state : UInt32,
+  scale : Float,
+) -> UInt32 {
   let mut current = state
   for index in 0..<values.length() {
     let (next, value) = random_signed(current)
@@ -78,9 +113,15 @@ fn fill_random(values : FixedArray[Float], state : UInt32, scale : Float) -> UIn
 pub fn DiffusionNetwork::new(seed : UInt32) -> DiffusionNetwork {
   let conv1_weights = FixedArray::make(CONV_CHANNELS * CONV_TAPS, 0.0F)
   let conv1_bias = FixedArray::make(CONV_CHANNELS, 0.0F)
-  let conv2_weights = FixedArray::make(CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS, 0.0F)
+  let conv2_weights = FixedArray::make(
+    CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS,
+    0.0F,
+  )
   let conv2_bias = FixedArray::make(CONV_CHANNELS, 0.0F)
-  let conv3_weights = FixedArray::make(CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS, 0.0F)
+  let conv3_weights = FixedArray::make(
+    CONV_CHANNELS * CONV_CHANNELS * CONV_TAPS,
+    0.0F,
+  )
   let conv3_bias = FixedArray::make(CONV_CHANNELS, 0.0F)
   let out_weights = FixedArray::make(CONV_CHANNELS, 0.0F)
   let mut state = seed | 1U
@@ -122,7 +163,10 @@ pub fn DiffusionNetwork::new(seed : UInt32) -> DiffusionNetwork {
 }
 
 ///|
-fn zero_moments(momentum : FixedArray[Float], velocity : FixedArray[Float]) -> Unit {
+fn zero_moments(
+  momentum : FixedArray[Float],
+  velocity : FixedArray[Float],
+) -> Unit {
   for index in 0..<momentum.length() {
     momentum[index] = 0.0F
     velocity[index] = 0.0F
@@ -208,7 +252,9 @@ pub fn DiffusionNetwork::parameter_hash(self : DiffusionNetwork) -> UInt64 {
 }
 
 ///|
-pub fn DiffusionNetwork::export_parameters(self : DiffusionNetwork) -> FixedArray[Float] {
+pub fn DiffusionNetwork::export_parameters(
+  self : DiffusionNetwork,
+) -> FixedArray[Float] {
   let output = FixedArray::make(DIFFUSION_PARAMETERS, 0.0F)
   let mut cursor = 0
   for value in self.conv1_weights {
@@ -244,7 +290,10 @@ pub fn DiffusionNetwork::export_parameters(self : DiffusionNetwork) -> FixedArra
 }
 
 ///|
-pub fn DiffusionNetwork::restore_parameters(self : DiffusionNetwork, values : FixedArray[Float]) -> Bool {
+pub fn DiffusionNetwork::restore_parameters(
+  self : DiffusionNetwork,
+  values : FixedArray[Float],
+) -> Bool {
   if values.length() != DIFFUSION_PARAMETERS {
     return false
   }
@@ -288,7 +337,11 @@ pub fn DiffusionNetwork::restore_parameters(self : DiffusionNetwork, values : Fi
 }
 
 ///|
-fn valid_field(field : FixedArray[Float], width : Int32, height : Int32) -> Bool {
+fn valid_field(
+  field : FixedArray[Float],
+  width : Int32,
+  height : Int32,
+) -> Bool {
   width > 0 && height > 0 && field.length() == width * height
 }
 
@@ -310,7 +363,8 @@ fn DiffusionNetwork::activations(
           let dx = tap % 3 - 1
           let sy = field_clamp(y + dy, height)
           let sx = field_clamp(x + dx, width)
-          sum += self.conv1_weights[channel * CONV_TAPS + tap] * input[sy * width + sx]
+          sum += self.conv1_weights[channel * CONV_TAPS + tap] *
+            input[sy * width + sx]
         }
         first[channel * pixels + y * width + x] = @math.tanhf(sum)
       }
@@ -328,7 +382,8 @@ fn DiffusionNetwork::activations(
             let sy = field_clamp(y + dy, height)
             let sx = field_clamp(x + dx, width)
             let index = (channel * CONV_CHANNELS + source) * CONV_TAPS + tap
-            sum += self.conv2_weights[index] * first[source * pixels + sy * width + sx]
+            sum += self.conv2_weights[index] *
+              first[source * pixels + sy * width + sx]
           }
         }
         second[channel * pixels + y * width + x] = @math.tanhf(sum)
@@ -347,7 +402,8 @@ fn DiffusionNetwork::activations(
             let sy = field_clamp(y + dy, height)
             let sx = field_clamp(x + dx, width)
             let index = (channel * CONV_CHANNELS + source) * CONV_TAPS + tap
-            sum += self.conv3_weights[index] * second[source * pixels + sy * width + sx]
+            sum += self.conv3_weights[index] *
+              second[source * pixels + sy * width + sx]
           }
         }
         third[channel * pixels + y * width + x] = @math.tanhf(sum)
@@ -449,9 +505,12 @@ pub fn DiffusionNetwork::field_gradients(
     }
     gradients[OUT_BIAS_OFFSET] += gradient
     for channel in 0..<CONV_CHANNELS {
-      gradients[OUT_WEIGHTS_OFFSET + channel] += gradient * third[channel * pixels + pixel]
+      gradients[OUT_WEIGHTS_OFFSET + channel] += gradient *
+        third[channel * pixels + pixel]
       let activation = third[channel * pixels + pixel]
-      deltas3[channel * pixels + pixel] = gradient * self.out_weights[channel] * (1.0F - activation * activation)
+      deltas3[channel * pixels + pixel] = gradient *
+        self.out_weights[channel] *
+        (1.0F - activation * activation)
     }
   }
   loss = loss / Float::from_int(pixels)
@@ -470,8 +529,10 @@ pub fn DiffusionNetwork::field_gradients(
               let sy = field_clamp(y + dy, height)
               let sx = field_clamp(x + dx, width)
               let index = (channel * CONV_CHANNELS + source) * CONV_TAPS + tap
-              gradients[CONV3_WEIGHTS_OFFSET + index] += delta * second[source * pixels + sy * width + sx]
-              incoming3[source * pixels + sy * width + sx] += delta * self.conv3_weights[index]
+              gradients[CONV3_WEIGHTS_OFFSET + index] += delta *
+                second[source * pixels + sy * width + sx]
+              incoming3[source * pixels + sy * width + sx] += delta *
+                self.conv3_weights[index]
             }
           }
         }
@@ -484,7 +545,8 @@ pub fn DiffusionNetwork::field_gradients(
       for x in 0..<width {
         let pixel = y * width + x
         let activation = second[channel * pixels + pixel]
-        let delta = incoming3[channel * pixels + pixel] * (1.0F - activation * activation)
+        let delta = incoming3[channel * pixels + pixel] *
+          (1.0F - activation * activation)
         if delta != 0.0F {
           gradients[CONV2_BIAS_OFFSET + channel] += delta
           for source in 0..<CONV_CHANNELS {
@@ -494,8 +556,10 @@ pub fn DiffusionNetwork::field_gradients(
               let sy = field_clamp(y + dy, height)
               let sx = field_clamp(x + dx, width)
               let index = (channel * CONV_CHANNELS + source) * CONV_TAPS + tap
-              gradients[CONV2_WEIGHTS_OFFSET + index] += delta * first[source * pixels + sy * width + sx]
-              incoming2[source * pixels + sy * width + sx] += delta * self.conv2_weights[index]
+              gradients[CONV2_WEIGHTS_OFFSET + index] += delta *
+                first[source * pixels + sy * width + sx]
+              incoming2[source * pixels + sy * width + sx] += delta *
+                self.conv2_weights[index]
             }
           }
         }
@@ -507,7 +571,8 @@ pub fn DiffusionNetwork::field_gradients(
       for x in 0..<width {
         let pixel = y * width + x
         let activation = first[channel * pixels + pixel]
-        let delta = incoming2[channel * pixels + pixel] * (1.0F - activation * activation)
+        let delta = incoming2[channel * pixels + pixel] *
+          (1.0F - activation * activation)
         if delta != 0.0F {
           gradients[CONV1_BIAS_OFFSET + channel] += delta
           for tap in 0..<CONV_TAPS {
@@ -515,7 +580,8 @@ pub fn DiffusionNetwork::field_gradients(
             let dx = tap % 3 - 1
             let sy = field_clamp(y + dy, height)
             let sx = field_clamp(x + dx, width)
-            gradients[CONV1_WEIGHTS_OFFSET + channel * CONV_TAPS + tap] += delta * input[sy * width + sx]
+            gradients[CONV1_WEIGHTS_OFFSET + channel * CONV_TAPS + tap] += delta *
+              input[sy * width + sx]
           }
         }
       }
@@ -530,7 +596,7 @@ fn adam_apply(
   momentum : FixedArray[Float],
   velocity : FixedArray[Float],
   gradients : FixedArray[Float],
-  offset : Int,
+  offset : Int32,
   rate : Float,
   correction1 : Float,
   correction2 : Float,
@@ -541,7 +607,9 @@ fn adam_apply(
     let v = velocity[index] * 0.999F + gradient * gradient * 0.001F
     momentum[index] = m
     velocity[index] = v
-    weights[index] -= rate * (m / correction1) / ((v / correction2).sqrt() + 0.00000001F)
+    weights[index] -= rate *
+      (m / correction1) /
+      ((v / correction2).sqrt() + 0.00000001F)
   }
 }
 
@@ -562,19 +630,84 @@ pub fn DiffusionNetwork::train_field(
   self.adam_bias2_power *= 0.999F
   let correction1 = 1.0F - self.adam_bias1_power
   let correction2 = 1.0F - self.adam_bias2_power
-  adam_apply(self.conv1_weights, self.conv1_weights_m, self.conv1_weights_v, gradients, CONV1_WEIGHTS_OFFSET, rate, correction1, correction2)
-  adam_apply(self.conv1_bias, self.conv1_bias_m, self.conv1_bias_v, gradients, CONV1_BIAS_OFFSET, rate, correction1, correction2)
-  adam_apply(self.conv2_weights, self.conv2_weights_m, self.conv2_weights_v, gradients, CONV2_WEIGHTS_OFFSET, rate, correction1, correction2)
-  adam_apply(self.conv2_bias, self.conv2_bias_m, self.conv2_bias_v, gradients, CONV2_BIAS_OFFSET, rate, correction1, correction2)
-  adam_apply(self.conv3_weights, self.conv3_weights_m, self.conv3_weights_v, gradients, CONV3_WEIGHTS_OFFSET, rate, correction1, correction2)
-  adam_apply(self.conv3_bias, self.conv3_bias_m, self.conv3_bias_v, gradients, CONV3_BIAS_OFFSET, rate, correction1, correction2)
-  adam_apply(self.out_weights, self.out_weights_m, self.out_weights_v, gradients, OUT_WEIGHTS_OFFSET, rate, correction1, correction2)
+  adam_apply(
+    self.conv1_weights,
+    self.conv1_weights_m,
+    self.conv1_weights_v,
+    gradients,
+    CONV1_WEIGHTS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
+  adam_apply(
+    self.conv1_bias,
+    self.conv1_bias_m,
+    self.conv1_bias_v,
+    gradients,
+    CONV1_BIAS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
+  adam_apply(
+    self.conv2_weights,
+    self.conv2_weights_m,
+    self.conv2_weights_v,
+    gradients,
+    CONV2_WEIGHTS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
+  adam_apply(
+    self.conv2_bias,
+    self.conv2_bias_m,
+    self.conv2_bias_v,
+    gradients,
+    CONV2_BIAS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
+  adam_apply(
+    self.conv3_weights,
+    self.conv3_weights_m,
+    self.conv3_weights_v,
+    gradients,
+    CONV3_WEIGHTS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
+  adam_apply(
+    self.conv3_bias,
+    self.conv3_bias_m,
+    self.conv3_bias_v,
+    gradients,
+    CONV3_BIAS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
+  adam_apply(
+    self.out_weights,
+    self.out_weights_m,
+    self.out_weights_v,
+    gradients,
+    OUT_WEIGHTS_OFFSET,
+    rate,
+    correction1,
+    correction2,
+  )
   let gradient = gradients[OUT_BIAS_OFFSET]
   let m = self.out_bias_m * 0.9F + gradient * 0.1F
   let v = self.out_bias_v * 0.999F + gradient * gradient * 0.001F
   self.out_bias_m = m
   self.out_bias_v = v
-  self.out_bias -= rate * (m / correction1) / ((v / correction2).sqrt() + 0.00000001F)
+  self.out_bias -= rate *
+    (m / correction1) /
+    ((v / correction2).sqrt() + 0.00000001F)
   loss
 }
 
@@ -595,7 +728,11 @@ pub fn diffusion_denoise(
     let prediction = network.predict_field(current, width, height)
     let next = FixedArray::make(current.length(), 0.0F)
     for index in 0..<current.length() {
-      next[index] = clamp_float(current[index] * (1.0F - strength) + prediction[index] * strength, -1.0F, 1.0F)
+      next[index] = clamp_float(
+        current[index] * (1.0F - strength) + prediction[index] * strength,
+        -1.0F,
+        1.0F,
+      )
     }
     current = next
   }
@@ -603,7 +740,11 @@ pub fn diffusion_denoise(
 }
 
 ///|
-pub fn diffusion_noise(field : FixedArray[Float], seed : UInt32, amount : Float) -> FixedArray[Float] {
+pub fn diffusion_noise(
+  field : FixedArray[Float],
+  seed : UInt32,
+  amount : Float,
+) -> FixedArray[Float] {
   let output = FixedArray::make(field.length(), 0.0F)
   let mut state = seed | 1U
   for i in 0..<field.length() {
@@ -654,7 +795,11 @@ pub fn diffusion_noise_correlated(
       let top = top_left + (top_right - top_left) * fx
       let bottom = bottom_left + (bottom_right - bottom_left) * fx
       let value = top + (bottom - top) * fy
-      output[y * width + x] = clamp_float(field[y * width + x] + value * amount, -1.0F, 1.0F)
+      output[y * width + x] = clamp_float(
+        field[y * width + x] + value * amount,
+        -1.0F,
+        1.0F,
+      )
     }
   }
   output
@@ -681,7 +826,11 @@ pub fn diffusion_field_checker(
       } else {
         -0.3F
       }
-      output[y * width + x] = clamp_float(field[y * width + x] * 0.8F + texture, -1.0F, 1.0F)
+      output[y * width + x] = clamp_float(
+        field[y * width + x] * 0.8F + texture,
+        -1.0F,
+        1.0F,
+      )
     }
   }
   output
@@ -702,8 +851,15 @@ pub fn diffusion_field_stripes(
   let frequency = 3.141592653589793 / Float::from_int(period).to_double()
   for y in 0..<height {
     for x in 0..<width {
-      let wave = Float::from_double(@math.sin(Float::from_int(x).to_double() * frequency)) * 0.3F
-      output[y * width + x] = clamp_float(field[y * width + x] * 0.8F + wave, -1.0F, 1.0F)
+      let wave = Float::from_double(
+          @math.sin(Float::from_int(x).to_double() * frequency),
+        ) *
+        0.3F
+      output[y * width + x] = clamp_float(
+        field[y * width + x] * 0.8F + wave,
+        -1.0F,
+        1.0F,
+      )
     }
   }
   output
@@ -724,8 +880,10 @@ fn rippled_field(width : Int32, height : Int32) -> FixedArray[Float] {
     for x in 0..<width {
       let fx = Float::from_int(x) * 0.3F
       let fy = Float::from_int(y) * 0.21F
-      field[y * width + x] = Float::from_double(@math.sin(fx.to_double())) * 0.4F +
-        Float::from_double(@math.cos(fy.to_double())) * 0.2F - 0.05F
+      field[y * width + x] = Float::from_double(@math.sin(fx.to_double())) *
+        0.4F +
+        Float::from_double(@math.cos(fy.to_double())) * 0.2F -
+        0.05F
     }
   }
   field
@@ -742,10 +900,19 @@ test "diffusion checkpoint round trip preserves parameters and hash" {
   let second = DiffusionNetwork::new(99U)
   assert_true(second.restore_parameters(checkpoint))
   assert_eq(second.parameter_hash(), first.parameter_hash())
-  assert_eq(diffusion_mse(second.predict_field(noisy, 4, 4), first.predict_field(noisy, 4, 4)), 0.0F)
-  assert_true(!second.restore_parameters(FixedArray::make(DIFFUSION_PARAMETERS - 1, 0.0F)))
+  assert_eq(
+    diffusion_mse(
+      second.predict_field(noisy, 4, 4),
+      first.predict_field(noisy, 4, 4),
+    ),
+    0.0F,
+  )
+  assert_true(
+    !second.restore_parameters(FixedArray::make(DIFFUSION_PARAMETERS - 1, 0.0F)),
+  )
 }
 
+///|
 test "diffusion PRNG produces normalized uniform samples" {
   let mut state = 7U
   let mut minimum = 1.0F
@@ -754,8 +921,12 @@ test "diffusion PRNG produces normalized uniform samples" {
   for _ in 0..<4_096 {
     let (next, value) = random_unit(state)
     state = next
-    if value < minimum { minimum = value }
-    if value > maximum { maximum = value }
+    if value < minimum {
+      minimum = value
+    }
+    if value > maximum {
+      maximum = value
+    }
     total += value
   }
   let mean = total / 4_096.0F
@@ -764,6 +935,7 @@ test "diffusion PRNG produces normalized uniform samples" {
   assert_true(mean > 0.48F && mean < 0.52F)
 }
 
+///|
 test "diffusion parameter hash is deterministic and training-sensitive" {
   let first = DiffusionNetwork::new(7U)
   let second = DiffusionNetwork::new(7U)
@@ -775,11 +947,18 @@ test "diffusion parameter hash is deterministic and training-sensitive" {
   assert_true(first.parameter_hash() != before)
 }
 
+///|
 test "diffusion network initialization is deterministic" {
   let first = DiffusionNetwork::new(7U)
   let second = DiffusionNetwork::new(7U)
   let field = rippled_field(5, 3)
-  assert_eq(diffusion_mse(first.predict_field(field, 5, 3), second.predict_field(field, 5, 3)), 0.0F)
+  assert_eq(
+    diffusion_mse(
+      first.predict_field(field, 5, 3),
+      second.predict_field(field, 5, 3),
+    ),
+    0.0F,
+  )
 }
 
 ///|
@@ -790,7 +969,7 @@ test "convolution gradients match finite differences" {
   let (gradients, _) = network.field_gradients(noisy, clean, 3, 3)
   let checkpoint = network.export_parameters()
   let epsilon = 0.01F
-  let probes : FixedArray[Int] = [0, 21, 63, 200, 390, 500, 714, 720, 726]
+  let probes : FixedArray[Int32] = [0, 21, 63, 200, 390, 500, 714, 720, 726]
   for index in probes {
     let plus = checkpoint.copy()
     let minus = checkpoint.copy()
@@ -803,7 +982,9 @@ test "convolution gradients match finite differences" {
     let minus_error = probe.field_error(noisy, clean, 3, 3)
     let numeric = (plus_error - minus_error) / (2.0F * epsilon)
     let analytic = gradients[index]
-    assert_true(abs_value(numeric - analytic) < 0.02F + 0.05F * abs_value(analytic))
+    assert_true(
+      abs_value(numeric - analytic) < 0.02F + 0.05F * abs_value(analytic),
+    )
   }
 }
 
@@ -850,7 +1031,9 @@ test "dilated third convolution reaches four pixels" {
   let after = network.predict_field(impulse, width, height)
   let center = 8 * width + 8
   assert_true(abs_value(after[center] - before[center]) > 0.1F)
-  assert_true(abs_value(after[8 * width + 7] - before[8 * width + 7]) < 0.000001F)
+  assert_true(
+    abs_value(after[8 * width + 7] - before[8 * width + 7]) < 0.000001F,
+  )
 }
 
 ///|
@@ -886,7 +1069,10 @@ test "restored optimizer state replays training deterministically" {
   }
   assert_eq(first.parameter_hash(), second.parameter_hash())
   assert_true(first.parameter_hash() != source.parameter_hash())
-  assert_eq(first.field_error(noisy, clean, 4, 4), second.field_error(noisy, clean, 4, 4))
+  assert_eq(
+    first.field_error(noisy, clean, 4, 4),
+    second.field_error(noisy, clean, 4, 4),
+  )
 }
 
 ///|
@@ -915,7 +1101,9 @@ test "learned operator reconstructs procedural checker texture" {
     let _ = network.train_field(noisy, clean, width, height, 0.005F)
   }
   let denoised = diffusion_denoise(noisy, width, height, network, 2, 0.7F)
-  assert_true(diffusion_mse(denoised, clean) < diffusion_mse(noisy, clean) * 0.5F)
+  assert_true(
+    diffusion_mse(denoised, clean) < diffusion_mse(noisy, clean) * 0.5F,
+  )
 }
 
 ///|
@@ -929,8 +1117,12 @@ test "correlated noise is smoother than independent noise" {
   let mut independent_tv = 0.0F
   for y in 0..<height {
     for x in 0..<(width - 1) {
-      correlated_tv += abs_value(correlated[y * width + x] - correlated[y * width + x + 1])
-      independent_tv += abs_value(independent[y * width + x] - independent[y * width + x + 1])
+      correlated_tv += abs_value(
+        correlated[y * width + x] - correlated[y * width + x + 1],
+      )
+      independent_tv += abs_value(
+        independent[y * width + x] - independent[y * width + x + 1],
+      )
     }
   }
   assert_true(correlated_tv < independent_tv * 0.6F)

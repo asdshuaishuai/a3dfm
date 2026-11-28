@@ -1,19 +1,17 @@
 import {
-  "local/agentfield_min/core" @core,
-  "moonbitlang/core/math" @math,
-  "moonbitlang/core/string" @string,
+  "local/agentfield_min/core",
+  "moonbitlang/core/math",
+  "moonbitlang/core/string",
 }
 
 pkgtype(kind: "foreign_library")
+
 supported_targets = "js"
 
 // JS-facing record fields are consumed by generated JavaScript callers.
+
 warnings = "-unused_field"
 
 options(
-  link: {
-    "js": {
-      "format": "esm",
-    },
-  },
+  link: { "js": { "format": "esm" } },
 )

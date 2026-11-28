@@ -1,24 +1,32 @@
+///|
 #external
 priv type Gl
 
+///|
 #external
 priv type GlShader
 
+///|
 #external
 priv type GlProgram
 
+///|
 #external
 priv type GlBuffer
 
+///|
 #external
 priv type GlVao
 
+///|
 #external
 priv type GlTexture
 
+///|
 #external
 priv type GlFramebuffer
 
+///|
 const VERTEX_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -72,6 +80,7 @@ const VERTEX_SOURCE : String =
   #|  vShadowCoord = uLightVP * vec4(world, 1.0);
   #|}
 
+///|
 const FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -247,6 +256,7 @@ const FRAGMENT_SOURCE : String =
   #|  outColor = vec4(surface, uOpacity);
   #|}
 
+///|
 const PRESENT_VERTEX_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -257,6 +267,7 @@ const PRESENT_VERTEX_SOURCE : String =
   #|  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
   #|}
 
+///|
 const PRESENT_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -304,6 +315,7 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|  outColor = vec4(graded, 1.0);
   #|}
 
+///|
 const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -319,6 +331,7 @@ const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|  outColor = vec4(color * (excess / max(luminance, 0.0001)), 1.0);
   #|}
 
+///|
 const BLOOM_BLUR_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -340,6 +353,7 @@ const BLOOM_BLUR_FRAGMENT_SOURCE : String =
   #|  outColor = vec4(sum, 1.0);
   #|}
 
+///|
 const BLOOM_DOWNSAMPLE_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -357,6 +371,7 @@ const BLOOM_DOWNSAMPLE_FRAGMENT_SOURCE : String =
   #|  outColor = vec4(sum * 0.25, 1.0);
   #|}
 
+///|
 const AO_BLUR_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -378,6 +393,7 @@ const AO_BLUR_FRAGMENT_SOURCE : String =
   #|  outColor = vec4(vec3(sum), 1.0);
   #|}
 
+///|
 const AO_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -464,6 +480,7 @@ const AO_FRAGMENT_SOURCE : String =
   #|  outColor = vec4(vec3(ao), 1.0);
   #|}
 
+///|
 const SHADOW_VERTEX_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -488,77 +505,135 @@ const SHADOW_VERTEX_SOURCE : String =
   #|  gl_Position = uLightVP * vec4(world, 1.0);
   #|}
 
+///|
 const SHADOW_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
   #|void main() {}
 
+///|
 extern "js" fn webgl2_context(canvas : JsValue) -> JsValue =
   #| (canvas) => canvas.getContext("webgl2", { alpha: false, antialias: true, preserveDrawingBuffer: false, powerPreference: "high-performance" })
 
+///|
 extern "js" fn webgl2_finish_async(canvas : JsObject) -> JsPromise[JsValue] =
   #| (canvas) => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
 
+///|
 extern "js" fn gl_const(gl : Gl, name : String) -> Int32 =
   #| (gl, name) => gl[name]
 
+///|
 extern "js" fn gl_create_shader(gl : Gl, shader_type : Int32) -> GlShader =
   #| (gl, shaderType) => gl.createShader(shaderType)
 
-extern "js" fn gl_shader_source(gl : Gl, shader : GlShader, source : String) -> Unit =
+///|
+extern "js" fn gl_shader_source(
+  gl : Gl,
+  shader : GlShader,
+  source : String,
+) -> Unit =
   #| (gl, shader, source) => gl.shaderSource(shader, source)
 
+///|
 extern "js" fn gl_compile_shader(gl : Gl, shader : GlShader) -> Unit =
   #| (gl, shader) => gl.compileShader(shader)
 
-extern "js" fn gl_get_shader_parameter(gl : Gl, shader : GlShader, parameter : Int32) -> Bool =
+///|
+extern "js" fn gl_get_shader_parameter(
+  gl : Gl,
+  shader : GlShader,
+  parameter : Int32,
+) -> Bool =
   #| (gl, shader, parameter) => gl.getShaderParameter(shader, parameter)
 
+///|
 extern "js" fn gl_get_shader_info_log(gl : Gl, shader : GlShader) -> String =
   #| (gl, shader) => gl.getShaderInfoLog(shader)
 
+///|
 extern "js" fn gl_delete_shader(gl : Gl, shader : GlShader) -> Unit =
   #| (gl, shader) => gl.deleteShader(shader)
 
+///|
 extern "js" fn gl_create_program(gl : Gl) -> GlProgram =
   #| (gl) => gl.createProgram()
 
-extern "js" fn gl_attach_shader(gl : Gl, program : GlProgram, shader : GlShader) -> Unit =
+///|
+extern "js" fn gl_attach_shader(
+  gl : Gl,
+  program : GlProgram,
+  shader : GlShader,
+) -> Unit =
   #| (gl, program, shader) => gl.attachShader(program, shader)
 
+///|
 extern "js" fn gl_link_program(gl : Gl, program : GlProgram) -> Unit =
   #| (gl, program) => gl.linkProgram(program)
 
-extern "js" fn gl_get_program_parameter(gl : Gl, program : GlProgram, parameter : Int32) -> Bool =
+///|
+extern "js" fn gl_get_program_parameter(
+  gl : Gl,
+  program : GlProgram,
+  parameter : Int32,
+) -> Bool =
   #| (gl, program, parameter) => gl.getProgramParameter(program, parameter)
 
+///|
 extern "js" fn gl_get_program_info_log(gl : Gl, program : GlProgram) -> String =
   #| (gl, program) => gl.getProgramInfoLog(program)
 
-extern "js" fn gl_get_uniform_location(gl : Gl, program : GlProgram, name : String) -> JsValue =
+///|
+extern "js" fn gl_get_uniform_location(
+  gl : Gl,
+  program : GlProgram,
+  name : String,
+) -> JsValue =
   #| (gl, program, name) => gl.getUniformLocation(program, name)
 
+///|
 extern "js" fn gl_create_vao(gl : Gl) -> GlVao =
   #| (gl) => gl.createVertexArray()
 
+///|
 extern "js" fn gl_bind_vao(gl : Gl, vao : JsValue) -> Unit =
   #| (gl, vao) => gl.bindVertexArray(vao)
 
+///|
 extern "js" fn gl_create_buffer(gl : Gl) -> GlBuffer =
   #| (gl) => gl.createBuffer()
 
-extern "js" fn gl_bind_buffer(gl : Gl, target : Int32, buffer : JsValue) -> Unit =
+///|
+extern "js" fn gl_bind_buffer(
+  gl : Gl,
+  target : Int32,
+  buffer : JsValue,
+) -> Unit =
   #| (gl, target, buffer) => gl.bindBuffer(target, buffer)
 
-extern "js" fn gl_buffer_data_float(gl : Gl, target : Int32, data : JsFloat32Array, usage : Int32) -> Unit =
+///|
+extern "js" fn gl_buffer_data_float(
+  gl : Gl,
+  target : Int32,
+  data : JsFloat32Array,
+  usage : Int32,
+) -> Unit =
   #| (gl, target, data, usage) => gl.bufferData(target, data, usage)
 
-extern "js" fn gl_buffer_data_u32(gl : Gl, target : Int32, data : JsUint32Array, usage : Int32) -> Unit =
+///|
+extern "js" fn gl_buffer_data_u32(
+  gl : Gl,
+  target : Int32,
+  data : JsUint32Array,
+  usage : Int32,
+) -> Unit =
   #| (gl, target, data, usage) => gl.bufferData(target, data, usage)
 
+///|
 extern "js" fn gl_enable_vertex_attrib_array(gl : Gl, index : Int32) -> Unit =
   #| (gl, index) => gl.enableVertexAttribArray(index)
 
+///|
 extern "js" fn gl_vertex_attrib_pointer(
   gl : Gl,
   index : Int32,
@@ -570,15 +645,23 @@ extern "js" fn gl_vertex_attrib_pointer(
 ) -> Unit =
   #| (gl, index, size, valueType, normalized, stride, offset) => gl.vertexAttribPointer(index, size, valueType, normalized, stride, offset)
 
+///|
 extern "js" fn gl_create_texture(gl : Gl) -> GlTexture =
   #| (gl) => gl.createTexture()
 
+///|
 extern "js" fn gl_active_texture(gl : Gl, texture : Int32) -> Unit =
   #| (gl, texture) => gl.activeTexture(texture)
 
-extern "js" fn gl_bind_texture(gl : Gl, target : Int32, texture : JsValue) -> Unit =
+///|
+extern "js" fn gl_bind_texture(
+  gl : Gl,
+  target : Int32,
+  texture : JsValue,
+) -> Unit =
   #| (gl, target, texture) => gl.bindTexture(target, texture)
 
+///|
 extern "js" fn gl_tex_image_2d_depth(
   gl : Gl,
   target : Int32,
@@ -592,6 +675,7 @@ extern "js" fn gl_tex_image_2d_depth(
 ) -> Unit =
   #| (gl, target, level, internalFormat, width, height, border, format, pixelType) => gl.texImage2D(target, level, internalFormat, width, height, border, format, pixelType, null)
 
+///|
 extern "js" fn gl_tex_image_2d_rgba(
   gl : Gl,
   target : Int32,
@@ -606,9 +690,16 @@ extern "js" fn gl_tex_image_2d_rgba(
 ) -> Unit =
   #| (gl, target, level, internalFormat, width, height, border, format, pixelType, pixels) => gl.texImage2D(target, level, internalFormat, width, height, border, format, pixelType, pixels)
 
-extern "js" fn gl_tex_parameteri(gl : Gl, target : Int32, parameter : Int32, value : Int32) -> Unit =
+///|
+extern "js" fn gl_tex_parameteri(
+  gl : Gl,
+  target : Int32,
+  parameter : Int32,
+  value : Int32,
+) -> Unit =
   #| (gl, target, parameter, value) => gl.texParameteri(target, parameter, value)
 
+///|
 extern "js" fn gl_blit_framebuffer(
   gl : Gl,
   src_x0 : Int32,
@@ -624,12 +715,19 @@ extern "js" fn gl_blit_framebuffer(
 ) -> Unit =
   #| (gl, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter) => gl.blitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter)
 
+///|
 extern "js" fn gl_create_framebuffer(gl : Gl) -> GlFramebuffer =
   #| (gl) => gl.createFramebuffer()
 
-extern "js" fn gl_bind_framebuffer(gl : Gl, target : Int32, framebuffer : JsValue) -> Unit =
+///|
+extern "js" fn gl_bind_framebuffer(
+  gl : Gl,
+  target : Int32,
+  framebuffer : JsValue,
+) -> Unit =
   #| (gl, target, framebuffer) => gl.bindFramebuffer(target, framebuffer)
 
+///|
 extern "js" fn gl_framebuffer_texture_2d(
   gl : Gl,
   target : Int32,
@@ -640,21 +738,31 @@ extern "js" fn gl_framebuffer_texture_2d(
 ) -> Unit =
   #| (gl, target, attachment, textarget, texture, level) => gl.framebufferTexture2D(target, attachment, textarget, texture, level)
 
+///|
 extern "js" fn gl_draw_buffers(gl : Gl, buffers : JsArray) -> Unit =
   #| (gl, buffers) => gl.drawBuffers(buffers)
 
+///|
 extern "js" fn gl_read_buffer(gl : Gl, mode : Int32) -> Unit =
   #| (gl, mode) => gl.readBuffer(mode)
 
+///|
 extern "js" fn gl_check_framebuffer_status(gl : Gl, target : Int32) -> Int32 =
   #| (gl, target) => gl.checkFramebufferStatus(target)
 
+///|
 extern "js" fn gl_create_renderbuffer(gl : Gl) -> JsValue =
   #| (gl) => gl.createRenderbuffer()
 
-extern "js" fn gl_bind_renderbuffer(gl : Gl, target : Int32, renderbuffer : JsValue) -> Unit =
+///|
+extern "js" fn gl_bind_renderbuffer(
+  gl : Gl,
+  target : Int32,
+  renderbuffer : JsValue,
+) -> Unit =
   #| (gl, target, renderbuffer) => gl.bindRenderbuffer(target, renderbuffer)
 
+///|
 extern "js" fn gl_renderbuffer_storage_multisample(
   gl : Gl,
   target : Int32,
@@ -665,6 +773,7 @@ extern "js" fn gl_renderbuffer_storage_multisample(
 ) -> Unit =
   #| (gl, target, samples, internalFormat, width, height) => gl.renderbufferStorageMultisample(target, samples, internalFormat, width, height)
 
+///|
 extern "js" fn gl_framebuffer_renderbuffer(
   gl : Gl,
   target : Int32,
@@ -674,78 +783,160 @@ extern "js" fn gl_framebuffer_renderbuffer(
 ) -> Unit =
   #| (gl, target, attachment, renderbufferTarget, renderbuffer) => gl.framebufferRenderbuffer(target, attachment, renderbufferTarget, renderbuffer)
 
-extern "js" fn gl_draw_arrays(gl : Gl, mode : Int32, first : Int32, count : Int32) -> Unit =
+///|
+extern "js" fn gl_draw_arrays(
+  gl : Gl,
+  mode : Int32,
+  first : Int32,
+  count : Int32,
+) -> Unit =
   #| (gl, mode, first, count) => gl.drawArrays(mode, first, count)
 
+///|
 extern "js" fn gl_get_extension(gl : Gl, name : String) -> JsValue =
   #| (gl, name) => gl.getExtension(name)
 
+///|
 extern "js" fn gl_get_parameter(gl : Gl, parameter : Int32) -> JsValue =
   #| (gl, parameter) => gl.getParameter(parameter)
 
+///|
 extern "js" fn gl_enable(gl : Gl, capability : Int32) -> Unit =
   #| (gl, capability) => gl.enable(capability)
 
+///|
 extern "js" fn gl_disable(gl : Gl, capability : Int32) -> Unit =
   #| (gl, capability) => gl.disable(capability)
 
+///|
 extern "js" fn gl_depth_func(gl : Gl, comparator : Int32) -> Unit =
   #| (gl, comparator) => gl.depthFunc(comparator)
 
-extern "js" fn gl_clear_color(gl : Gl, red : Float, green : Float, blue : Float, alpha : Float) -> Unit =
+///|
+extern "js" fn gl_clear_color(
+  gl : Gl,
+  red : Float,
+  green : Float,
+  blue : Float,
+  alpha : Float,
+) -> Unit =
   #| (gl, red, green, blue, alpha) => gl.clearColor(red, green, blue, alpha)
 
-extern "js" fn gl_viewport(gl : Gl, x : Int32, y : Int32, width : Int32, height : Int32) -> Unit =
+///|
+extern "js" fn gl_viewport(
+  gl : Gl,
+  x : Int32,
+  y : Int32,
+  width : Int32,
+  height : Int32,
+) -> Unit =
   #| (gl, x, y, width, height) => gl.viewport(x, y, width, height)
 
+///|
 extern "js" fn gl_clear(gl : Gl, mask : Int32) -> Unit =
   #| (gl, mask) => gl.clear(mask)
 
+///|
 extern "js" fn gl_use_program(gl : Gl, program : GlProgram) -> Unit =
   #| (gl, program) => gl.useProgram(program)
 
-extern "js" fn gl_uniform_matrix4fv(gl : Gl, location : JsValue, transpose : Bool, value : JsFloat32Array) -> Unit =
+///|
+extern "js" fn gl_uniform_matrix4fv(
+  gl : Gl,
+  location : JsValue,
+  transpose : Bool,
+  value : JsFloat32Array,
+) -> Unit =
   #| (gl, location, transpose, value) => gl.uniformMatrix4fv(location, transpose, value)
 
-extern "js" fn gl_uniform3fv(gl : Gl, location : JsValue, value : JsValue) -> Unit =
+///|
+extern "js" fn gl_uniform3fv(
+  gl : Gl,
+  location : JsValue,
+  value : JsValue,
+) -> Unit =
   #| (gl, location, value) => gl.uniform3fv(location, value)
 
-extern "js" fn gl_uniform4f(gl : Gl, location : JsValue, x : Float, y : Float, z : Float, w : Float) -> Unit =
+///|
+extern "js" fn gl_uniform4f(
+  gl : Gl,
+  location : JsValue,
+  x : Float,
+  y : Float,
+  z : Float,
+  w : Float,
+) -> Unit =
   #| (gl, location, x, y, z, w) => gl.uniform4f(location, x, y, z, w)
 
-extern "js" fn gl_uniform2f(gl : Gl, location : JsValue, x : Float, y : Float) -> Unit =
+///|
+extern "js" fn gl_uniform2f(
+  gl : Gl,
+  location : JsValue,
+  x : Float,
+  y : Float,
+) -> Unit =
   #| (gl, location, x, y) => gl.uniform2f(location, x, y)
 
+///|
 extern "js" fn gl_uniform1f(gl : Gl, location : JsValue, value : Float) -> Unit =
   #| (gl, location, value) => gl.uniform1f(location, value)
 
+///|
 extern "js" fn gl_uniform1i(gl : Gl, location : JsValue, value : Int32) -> Unit =
   #| (gl, location, value) => gl.uniform1i(location, value)
 
+///|
 extern "js" fn gl_depth_mask(gl : Gl, flag : Bool) -> Unit =
   #| (gl, flag) => gl.depthMask(flag)
 
-extern "js" fn gl_blend_func(gl : Gl, source : Int32, destination : Int32) -> Unit =
+///|
+extern "js" fn gl_blend_func(
+  gl : Gl,
+  source : Int32,
+  destination : Int32,
+) -> Unit =
   #| (gl, source, destination) => gl.blendFunc(source, destination)
 
-extern "js" fn gl_polygon_offset(gl : Gl, factor : Float, units : Float) -> Unit =
+///|
+extern "js" fn gl_polygon_offset(
+  gl : Gl,
+  factor : Float,
+  units : Float,
+) -> Unit =
   #| (gl, factor, units) => gl.polygonOffset(factor, units)
 
-extern "js" fn gl_vertex_attrib_divisor(gl : Gl, index : Int32, divisor : Int32) -> Unit =
+///|
+extern "js" fn gl_vertex_attrib_divisor(
+  gl : Gl,
+  index : Int32,
+  divisor : Int32,
+) -> Unit =
   #| (gl, index, divisor) => gl.vertexAttribDivisor(index, divisor)
 
-extern "js" fn gl_draw_elements_instanced(gl : Gl, mode : Int32, count : Int32, element_type : Int32, offset : Int32, instance_count : Int32) -> Unit =
+///|
+extern "js" fn gl_draw_elements_instanced(
+  gl : Gl,
+  mode : Int32,
+  count : Int32,
+  element_type : Int32,
+  offset : Int32,
+  instance_count : Int32,
+) -> Unit =
   #| (gl, mode, count, elementType, offset, instanceCount) => gl.drawElementsInstanced(mode, count, elementType, offset, instanceCount)
 
+///|
 extern "js" fn gl_delete_vertex_array(gl : Gl, vao : GlVao) -> Unit =
   #| (gl, vao) => gl.deleteVertexArray(vao)
 
+///|
 extern "js" fn gl_delete_buffer(gl : Gl, buffer : GlBuffer) -> Unit =
   #| (gl, buffer) => gl.deleteBuffer(buffer)
 
+///|
 extern "js" fn gl_get_error(gl : Gl) -> Int32 =
   #| (gl) => gl.getError()
 
+///|
 priv struct GpuMesh {
   vao : GlVao
   vertex_buffer : GlBuffer
@@ -760,6 +951,7 @@ priv struct GlInstance {
   count : Int32
 }
 
+///|
 priv struct GlRenderer {
   canvas : JsObject
   gl : Gl
@@ -826,7 +1018,12 @@ priv struct GlRenderer {
   instance_order : Array[String]
 }
 
-fn compile_shader(gl : Gl, shader_type : Int32, source : String) -> GlShader raise {
+///|
+fn compile_shader(
+  gl : Gl,
+  shader_type : Int32,
+  source : String,
+) -> GlShader raise {
   let shader = gl_create_shader(gl, shader_type)
   gl_shader_source(gl, shader, source)
   gl_compile_shader(gl, shader)
@@ -838,9 +1035,18 @@ fn compile_shader(gl : Gl, shader_type : Int32, source : String) -> GlShader rai
   shader
 }
 
-fn create_program(gl : Gl, vertex : String, fragment : String) -> GlProgram raise {
+///|
+fn create_program(
+  gl : Gl,
+  vertex : String,
+  fragment : String,
+) -> GlProgram raise {
   let vertex_shader = compile_shader(gl, gl_const(gl, "VERTEX_SHADER"), vertex)
-  let fragment_shader = compile_shader(gl, gl_const(gl, "FRAGMENT_SHADER"), fragment)
+  let fragment_shader = compile_shader(
+    gl,
+    gl_const(gl, "FRAGMENT_SHADER"),
+    fragment,
+  )
   let program = gl_create_program(gl)
   gl_attach_shader(gl, program, vertex_shader)
   gl_attach_shader(gl, program, fragment_shader)
@@ -854,6 +1060,7 @@ fn create_program(gl : Gl, vertex : String, fragment : String) -> GlProgram rais
   program
 }
 
+///|
 fn uniform_map(gl : Gl, program : GlProgram, names : Array[String]) -> JsObject {
   let uniforms = js_object_new()
   for name in names {
@@ -862,6 +1069,7 @@ fn uniform_map(gl : Gl, program : GlProgram, names : Array[String]) -> JsObject 
   uniforms
 }
 
+///|
 fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
   let vao = gl_create_vao(gl)
   gl_bind_vao(gl, to_js(vao))
@@ -869,7 +1077,12 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
   let indices = mesh_indices(mesh)
   let vertex_buffer = gl_create_buffer(gl)
   gl_bind_buffer(gl, gl_const(gl, "ARRAY_BUFFER"), to_js(vertex_buffer))
-  gl_buffer_data_float(gl, gl_const(gl, "ARRAY_BUFFER"), vertices, gl_const(gl, "STATIC_DRAW"))
+  gl_buffer_data_float(
+    gl,
+    gl_const(gl, "ARRAY_BUFFER"),
+    vertices,
+    gl_const(gl, "STATIC_DRAW"),
+  )
   gl_enable_vertex_attrib_array(gl, 0)
   gl_vertex_attrib_pointer(gl, 0, 3, gl_const(gl, "FLOAT"), false, 32, 0)
   gl_enable_vertex_attrib_array(gl, 1)
@@ -878,11 +1091,22 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
   gl_vertex_attrib_pointer(gl, 2, 2, gl_const(gl, "FLOAT"), false, 32, 24)
   let index_buffer = gl_create_buffer(gl)
   gl_bind_buffer(gl, gl_const(gl, "ELEMENT_ARRAY_BUFFER"), to_js(index_buffer))
-  gl_buffer_data_u32(gl, gl_const(gl, "ELEMENT_ARRAY_BUFFER"), indices, gl_const(gl, "STATIC_DRAW"))
+  gl_buffer_data_u32(
+    gl,
+    gl_const(gl, "ELEMENT_ARRAY_BUFFER"),
+    indices,
+    gl_const(gl, "STATIC_DRAW"),
+  )
   gl_bind_vao(gl, js_null())
-  GpuMesh::{ vao, vertex_buffer, index_buffer, index_count: js_array_length(to_js(indices)) }
+  GpuMesh::{
+    vao,
+    vertex_buffer,
+    index_buffer,
+    index_count: js_array_length(to_js(indices)),
+  }
 }
 
+///|
 fn create_gl_texture(gl : Gl, resource : JsValue) -> GlTexture {
   let texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
@@ -902,15 +1126,44 @@ fn create_gl_texture(gl : Gl, resource : JsValue) -> GlTexture {
     gl_const(gl, "UNSIGNED_BYTE"),
     pixels,
   )
-  let wrap = if js_int(resource, "wrap") == @core.TEXTURE_WRAP_CLAMP { gl_const(gl, "CLAMP_TO_EDGE") } else { gl_const(gl, "REPEAT") }
-  let filter = if js_int(resource, "filter") == @core.TEXTURE_FILTER_NEAREST { gl_const(gl, "NEAREST") } else { gl_const(gl, "LINEAR") }
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), wrap)
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), wrap)
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), filter)
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), filter)
+  let wrap = if js_int(resource, "wrap") == @core.TEXTURE_WRAP_CLAMP {
+    gl_const(gl, "CLAMP_TO_EDGE")
+  } else {
+    gl_const(gl, "REPEAT")
+  }
+  let filter = if js_int(resource, "filter") == @core.TEXTURE_FILTER_NEAREST {
+    gl_const(gl, "NEAREST")
+  } else {
+    gl_const(gl, "LINEAR")
+  }
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    wrap,
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    wrap,
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    filter,
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    filter,
+  )
   texture
 }
 
+///|
 fn create_white_texture(gl : Gl) -> GlTexture {
   let resource = js_object_new()
   js_set(resource, "width", to_js(1))
@@ -921,6 +1174,7 @@ fn create_white_texture(gl : Gl) -> GlTexture {
   create_gl_texture(gl, to_js(resource))
 }
 
+///|
 fn create_flat_normal_texture(gl : Gl) -> GlTexture {
   let resource = js_object_new()
   js_set(resource, "width", to_js(1))
@@ -931,13 +1185,27 @@ fn create_flat_normal_texture(gl : Gl) -> GlTexture {
   create_gl_texture(gl, to_js(resource))
 }
 
-fn sync_custom_textures(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
+///|
+fn sync_custom_textures(
+  renderer : GlRenderer,
+  manifest : JsValue,
+) -> Unit raise {
   let resources = js_get(manifest, "textures")
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
     for slot in 0..<5 {
-      let id = if slot == 0 { js_int(entity, "textureId") } else if slot == 1 { js_int(entity, "normalTextureId") } else if slot == 2 { js_int(entity, "roughnessTextureId") } else if slot == 3 { js_int(entity, "emissiveTextureId") } else { js_int(entity, "metallicTextureId") }
+      let id = if slot == 0 {
+        js_int(entity, "textureId")
+      } else if slot == 1 {
+        js_int(entity, "normalTextureId")
+      } else if slot == 2 {
+        js_int(entity, "roughnessTextureId")
+      } else if slot == 3 {
+        js_int(entity, "emissiveTextureId")
+      } else {
+        js_int(entity, "metallicTextureId")
+      }
       if id == 0 {
         continue
       }
@@ -950,7 +1218,9 @@ fn sync_custom_textures(renderer : GlRenderer, manifest : JsValue) -> Unit raise
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
-          renderer.custom_textures[id] = Some(create_gl_texture(renderer.gl, resource))
+          renderer.custom_textures[id] = Some(
+            create_gl_texture(renderer.gl, resource),
+          )
           break
         }
       }
@@ -961,6 +1231,7 @@ fn sync_custom_textures(renderer : GlRenderer, manifest : JsValue) -> Unit raise
   }
 }
 
+///|
 fn renderer_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture raise {
   let id = js_int(draw, "textureId")
   if id == 0 {
@@ -975,7 +1246,11 @@ fn renderer_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture raise {
   }
 }
 
-fn renderer_normal_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture raise {
+///|
+fn renderer_normal_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
   let id = js_int(draw, "normalTextureId")
   if id == 0 {
     return renderer.flat_normal_texture
@@ -989,6 +1264,7 @@ fn renderer_normal_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture r
   }
 }
 
+///|
 fn create_shadow_resources(gl : Gl) -> (GlTexture, GlFramebuffer, Int32) raise {
   let size = 1024
   let texture = gl_create_texture(gl)
@@ -1005,10 +1281,30 @@ fn create_shadow_resources(gl : Gl) -> (GlTexture, GlFramebuffer, Int32) raise {
     gl_const(gl, "DEPTH_COMPONENT"),
     gl_const(gl, "UNSIGNED_INT"),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "NEAREST"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "NEAREST"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "NEAREST"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "NEAREST"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
   let framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
   gl_framebuffer_texture_2d(
@@ -1021,13 +1317,15 @@ fn create_shadow_resources(gl : Gl) -> (GlTexture, GlFramebuffer, Int32) raise {
   )
   gl_draw_buffers(gl, js_array_from([gl_const(gl, "NONE")]))
   gl_read_buffer(gl, gl_const(gl, "NONE"))
-  if gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER")) != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+  if gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER")) !=
+    gl_const(gl, "FRAMEBUFFER_COMPLETE") {
     raise BridgeError("WebGL2 shadow framebuffer is incomplete")
   }
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   (texture, framebuffer, size)
 }
 
+///|
 fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
   let resources = js_get(manifest, "meshes")
   let entities = js_get(manifest, "entities")
@@ -1046,7 +1344,9 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
     for resource_index in 0..<js_array_length(resources) {
       let resource = js_array_get(resources, resource_index)
       if js_int(resource, "id") == id {
-        renderer.custom_meshes[id] = Some(create_gpu_mesh(renderer.gl, resource, 8))
+        renderer.custom_meshes[id] = Some(
+          create_gpu_mesh(renderer.gl, resource, 8),
+        )
         break
       }
     }
@@ -1056,6 +1356,7 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
   }
 }
 
+///|
 fn renderer_mesh(renderer : GlRenderer, draw : JsValue) -> GpuMesh raise {
   let shape : Int32 = from_js(js_get(draw, "shape"))
   if shape != @core.SHAPE_MESH {
@@ -1071,7 +1372,11 @@ fn renderer_mesh(renderer : GlRenderer, draw : JsValue) -> GpuMesh raise {
   }
 }
 
-fn renderer_roughness_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture raise {
+///|
+fn renderer_roughness_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
   let id = js_int(draw, "roughnessTextureId")
   if id == 0 {
     return renderer.white_texture
@@ -1085,7 +1390,11 @@ fn renderer_roughness_texture(renderer : GlRenderer, draw : JsValue) -> GlTextur
   }
 }
 
-fn renderer_emissive_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture raise {
+///|
+fn renderer_emissive_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
   let id = js_int(draw, "emissiveTextureId")
   if id == 0 {
     return renderer.white_texture
@@ -1099,7 +1408,11 @@ fn renderer_emissive_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture
   }
 }
 
-fn renderer_metallic_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture raise {
+///|
+fn renderer_metallic_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
   let id = js_int(draw, "metallicTextureId")
   if id == 0 {
     return renderer.white_texture
@@ -1113,7 +1426,12 @@ fn renderer_metallic_texture(renderer : GlRenderer, draw : JsValue) -> GlTexture
   }
 }
 
-fn create_gl_instance(renderer : GlRenderer, mesh : GpuMesh, group : DrawGroup) -> GlInstance {
+///|
+fn create_gl_instance(
+  renderer : GlRenderer,
+  mesh : GpuMesh,
+  group : DrawGroup,
+) -> GlInstance {
   let gl = renderer.gl
   let values = js_f32_array(instance_matrices(group))
   let buffer = gl_create_buffer(gl)
@@ -1126,26 +1444,56 @@ fn create_gl_instance(renderer : GlRenderer, mesh : GpuMesh, group : DrawGroup) 
   gl_vertex_attrib_pointer(gl, 1, 3, gl_const(gl, "FLOAT"), false, 32, 12)
   gl_enable_vertex_attrib_array(gl, 2)
   gl_vertex_attrib_pointer(gl, 2, 2, gl_const(gl, "FLOAT"), false, 32, 24)
-  gl_bind_buffer(gl, gl_const(gl, "ELEMENT_ARRAY_BUFFER"), to_js(mesh.index_buffer))
+  gl_bind_buffer(
+    gl,
+    gl_const(gl, "ELEMENT_ARRAY_BUFFER"),
+    to_js(mesh.index_buffer),
+  )
   gl_bind_buffer(gl, gl_const(gl, "ARRAY_BUFFER"), to_js(buffer))
-  gl_buffer_data_float(gl, gl_const(gl, "ARRAY_BUFFER"), values, gl_const(gl, "STATIC_DRAW"))
+  gl_buffer_data_float(
+    gl,
+    gl_const(gl, "ARRAY_BUFFER"),
+    values,
+    gl_const(gl, "STATIC_DRAW"),
+  )
   for column in 0..<4 {
     let location = 3 + column
     gl_enable_vertex_attrib_array(gl, location)
-    gl_vertex_attrib_pointer(gl, location, 4, gl_const(gl, "FLOAT"), false, INSTANCE_FLOATS * 4, column * 16)
+    gl_vertex_attrib_pointer(
+      gl,
+      location,
+      4,
+      gl_const(gl, "FLOAT"),
+      false,
+      INSTANCE_FLOATS * 4,
+      column * 16,
+    )
     gl_vertex_attrib_divisor(gl, location, 1)
   }
   for column in 0..<3 {
     let location = 7 + column
     gl_enable_vertex_attrib_array(gl, location)
-    gl_vertex_attrib_pointer(gl, location, 3, gl_const(gl, "FLOAT"), false, INSTANCE_FLOATS * 4, 64 + column * 12)
+    gl_vertex_attrib_pointer(
+      gl,
+      location,
+      3,
+      gl_const(gl, "FLOAT"),
+      false,
+      INSTANCE_FLOATS * 4,
+      64 + column * 12,
+    )
     gl_vertex_attrib_divisor(gl, location, 1)
   }
   gl_bind_vao(gl, js_null())
-  GlInstance::{ vao, buffer, count: group.draws.length() }
+  GlInstance::{ vao, buffer, count: group.draws.length(), }
 }
 
-fn ensure_gl_instance(renderer : GlRenderer, plan : JsValue, group : DrawGroup) -> GlInstance raise {
+///|
+fn ensure_gl_instance(
+  renderer : GlRenderer,
+  plan : JsValue,
+  group : DrawGroup,
+) -> GlInstance raise {
   let key = "\{js_string(plan, "installHashHex")}|\{group.key}"
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
@@ -1159,7 +1507,11 @@ fn ensure_gl_instance(renderer : GlRenderer, plan : JsValue, group : DrawGroup) 
     renderer.instance_order.push(key)
     return instance
   }
-  let instance = create_gl_instance(renderer, renderer_mesh(renderer, group.first), group)
+  let instance = create_gl_instance(
+    renderer,
+    renderer_mesh(renderer, group.first),
+    group,
+  )
   js_set(renderer.instance_entries, key, to_js(instance))
   renderer.instance_order.push(key)
   if renderer.instance_order.length() > INSTANCE_CACHE_LIMIT {
@@ -1175,21 +1527,38 @@ fn ensure_gl_instance(renderer : GlRenderer, plan : JsValue, group : DrawGroup) 
   instance
 }
 
-fn prepare_installation(renderer : GlRenderer, manifest : JsValue) -> JsPromise[JsValue] {
-  match (try Ok({ sync_custom_meshes(renderer, manifest); sync_custom_textures(renderer, manifest) }) catch { error => Err(error) }) {
+///|
+fn prepare_installation(
+  renderer : GlRenderer,
+  manifest : JsValue,
+) -> JsPromise[JsValue] {
+  match
+    (Ok(
+      {
+        sync_custom_meshes(renderer, manifest)
+        sync_custom_textures(renderer, manifest)
+      },
+    ) catch {
+      error => Err(error)
+    }) {
     Ok(_) => cache_prepare(renderer.installation_cache, manifest, "webgl2", 64)
     Err(error) => js_promise_reject(js_error(error.to_string()))
   }
 }
 
+///|
 fn adapter_info(gl : Gl) -> JsObject {
   let info = js_object_new()
   let debug = gl_get_extension(gl, "WEBGL_debug_renderer_info")
   if js_is_null(debug) || js_is_undefined(debug) {
     info
   } else {
-    let vendor : String = from_js(gl_get_parameter(gl, from_js(js_get(debug, "UNMASKED_VENDOR_WEBGL"))))
-    let renderer : String = from_js(gl_get_parameter(gl, from_js(js_get(debug, "UNMASKED_RENDERER_WEBGL"))))
+    let vendor : String = from_js(
+      gl_get_parameter(gl, from_js(js_get(debug, "UNMASKED_VENDOR_WEBGL"))),
+    )
+    let renderer : String = from_js(
+      gl_get_parameter(gl, from_js(js_get(debug, "UNMASKED_RENDERER_WEBGL"))),
+    )
     js_set(info, "vendor", to_js(vendor))
     js_set(info, "architecture", to_js(renderer))
     js_set(info, "description", to_js(renderer))
@@ -1197,6 +1566,7 @@ fn adapter_info(gl : Gl) -> JsObject {
   }
 }
 
+///|
 fn create_renderer(canvas : JsValue) -> JsValue raise {
   let context = webgl2_context(canvas)
   if js_is_null(context) || js_is_undefined(context) {
@@ -1204,30 +1574,69 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   }
   let gl : Gl = from_js(context)
   let program = create_program(gl, VERTEX_SOURCE, FRAGMENT_SOURCE)
-  let shadow_program = create_program(gl, SHADOW_VERTEX_SOURCE, SHADOW_FRAGMENT_SOURCE)
-  let present_program = create_program(gl, PRESENT_VERTEX_SOURCE, PRESENT_FRAGMENT_SOURCE)
+  let shadow_program = create_program(
+    gl,
+    SHADOW_VERTEX_SOURCE,
+    SHADOW_FRAGMENT_SOURCE,
+  )
+  let present_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    PRESENT_FRAGMENT_SOURCE,
+  )
   let ao_program = create_program(gl, PRESENT_VERTEX_SOURCE, AO_FRAGMENT_SOURCE)
-  let ao_blur_program = create_program(gl, PRESENT_VERTEX_SOURCE, AO_BLUR_FRAGMENT_SOURCE)
-  let bloom_program = create_program(gl, PRESENT_VERTEX_SOURCE, BLOOM_EXTRACT_FRAGMENT_SOURCE)
-  let bloom_blur_program = create_program(gl, PRESENT_VERTEX_SOURCE, BLOOM_BLUR_FRAGMENT_SOURCE)
-  let bloom_downsample_program = create_program(gl, PRESENT_VERTEX_SOURCE, BLOOM_DOWNSAMPLE_FRAGMENT_SOURCE)
+  let ao_blur_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    AO_BLUR_FRAGMENT_SOURCE,
+  )
+  let bloom_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    BLOOM_EXTRACT_FRAGMENT_SOURCE,
+  )
+  let bloom_blur_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    BLOOM_BLUR_FRAGMENT_SOURCE,
+  )
+  let bloom_downsample_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    BLOOM_DOWNSAMPLE_FRAGMENT_SOURCE,
+  )
   let uniforms = uniform_map(gl, program, [
-    "uBaseColor", "uMaterial", "uCameraPosition", "uCameraTarget",
-    "uLightPosition", "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uUvTransform", "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture", "uNormalTexture", "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture", "uMetallicFlag", "uOpacity", "uTransmission", "uAbsorption", "uSceneColor", "uSceneDepth", "uTextureFlags",
+    "uBaseColor", "uMaterial", "uCameraPosition", "uCameraTarget", "uLightPosition",
+    "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uUvTransform",
+    "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture", "uNormalTexture",
+    "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture", "uMetallicFlag",
+    "uOpacity", "uTransmission", "uAbsorption", "uSceneColor", "uSceneDepth", "uTextureFlags",
   ])
   let shadow_uniforms = uniform_map(gl, shadow_program, ["uLightVP"])
-  let present_uniforms = uniform_map(gl, present_program, ["uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2", "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette", "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone"])
-  let ao_uniforms = uniform_map(gl, ao_program, ["uDepth", "uSize", "uAspect", "uRadius"])
+  let present_uniforms = uniform_map(gl, present_program, [
+    "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
+    "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
+    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone",
+  ])
+  let ao_uniforms = uniform_map(gl, ao_program, [
+    "uDepth", "uSize", "uAspect", "uRadius",
+  ])
   let ao_blur_uniforms = uniform_map(gl, ao_blur_program, ["uAo", "uTexel"])
   let bloom_uniforms = uniform_map(gl, bloom_program, ["uScene", "uThreshold"])
-  let bloom_blur_uniforms = uniform_map(gl, bloom_blur_program, ["uBloom", "uDirection"])
-  let bloom_downsample_uniforms = uniform_map(gl, bloom_downsample_program, ["uSource", "uTexel"])
+  let bloom_blur_uniforms = uniform_map(gl, bloom_blur_program, [
+    "uBloom", "uDirection",
+  ])
+  let bloom_downsample_uniforms = uniform_map(gl, bloom_downsample_program, [
+    "uSource", "uTexel",
+  ])
   let gpu_meshes : Array[GpuMesh] = []
   let meshes = create_meshes()
   for index in 0..<js_array_length(to_js(meshes)) {
     gpu_meshes.push(create_gpu_mesh(gl, js_array_get(to_js(meshes), index), 6))
   }
-  let (shadow_texture, shadow_framebuffer, shadow_size) = create_shadow_resources(gl)
+  let (shadow_texture, shadow_framebuffer, shadow_size) = create_shadow_resources(
+    gl,
+  )
   let info = adapter_info(gl)
   let white_texture = create_white_texture(gl)
   let flat_normal_texture = create_flat_normal_texture(gl)
@@ -1319,83 +1728,164 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(api, "adapterInfo", to_js(info))
   js_set(api, "gl", to_js(gl))
   js_set(api, "installation", to_js(js_null()))
-  js_set(api, "ensureInstallation", to_js(fn(manifest : JsValue) -> JsValue {
-    let installation = js_result(try Ok({
-      sync_custom_meshes(renderer, manifest)
-      sync_custom_textures(renderer, manifest)
-      cache_ensure(renderer.installation_cache, manifest, "webgl2", 64)
-    }) catch { error => Err(error) })
-    js_set(api, "installation", installation)
-    installation
-  }))
-  js_set(api, "prepareInstallation", to_js(fn(manifest : JsValue) -> JsPromise[JsValue] {
-    let pending = prepare_installation(renderer, manifest)
-    js_promise_then(to_js(pending), fn(installation : JsValue) -> JsValue {
+  js_set(
+    api,
+    "ensureInstallation",
+    to_js(fn(manifest : JsValue) -> JsValue {
+      let installation = js_result(
+        Ok(
+          {
+            sync_custom_meshes(renderer, manifest)
+            sync_custom_textures(renderer, manifest)
+            cache_ensure(renderer.installation_cache, manifest, "webgl2", 64)
+          },
+        ) catch {
+          error => Err(error)
+        },
+      )
       js_set(api, "installation", installation)
       installation
-    }, fn(error : JsValue) -> JsValue {
-      js_throw(error)
-      js_undefined()
-    })
-  }))
-  js_set(api, "publishInstallation", to_js(fn(manifest : JsValue) -> JsValue {
-    let installation = js_result(try Ok({
-      sync_custom_meshes(renderer, manifest)
-      sync_custom_textures(renderer, manifest)
-      cache_publish(renderer.installation_cache, manifest, "webgl2", 64)
-    }) catch { error => Err(error) })
-    js_set(api, "installation", installation)
-    installation
-  }))
-  js_set(api, "retireInstallation", to_js(fn(hash : String) -> JsPromise[JsValue] {
-    cache_retire(renderer.installation_cache, hash)
-  }))
-  js_set(api, "installationStats", to_js(fn() -> JsObject { cache_stats(renderer.installation_cache) }))
-  js_set(api, "instanceStats", to_js(fn() -> JsObject {
-    let stats = js_object_new()
-    js_set(stats, "size", to_js(renderer.instance_order.length()))
-    js_set(stats, "limit", to_js(INSTANCE_CACHE_LIMIT))
-    stats
-  }))
+    }),
+  )
+  js_set(
+    api,
+    "prepareInstallation",
+    to_js(fn(manifest : JsValue) -> JsPromise[JsValue] {
+      let pending = prepare_installation(renderer, manifest)
+      js_promise_then(
+        to_js(pending),
+        fn(installation : JsValue) -> JsValue {
+          js_set(api, "installation", installation)
+          installation
+        },
+        fn(error : JsValue) -> JsValue {
+          js_throw(error)
+          js_undefined()
+        },
+      )
+    }),
+  )
+  js_set(
+    api,
+    "publishInstallation",
+    to_js(fn(manifest : JsValue) -> JsValue {
+      let installation = js_result(
+        Ok(
+          {
+            sync_custom_meshes(renderer, manifest)
+            sync_custom_textures(renderer, manifest)
+            cache_publish(renderer.installation_cache, manifest, "webgl2", 64)
+          },
+        ) catch {
+          error => Err(error)
+        },
+      )
+      js_set(api, "installation", installation)
+      installation
+    }),
+  )
+  js_set(
+    api,
+    "retireInstallation",
+    to_js(fn(hash : String) -> JsPromise[JsValue] {
+      cache_retire(renderer.installation_cache, hash)
+    }),
+  )
+  js_set(
+    api,
+    "installationStats",
+    to_js(fn() -> JsObject { cache_stats(renderer.installation_cache) }),
+  )
+  js_set(
+    api,
+    "instanceStats",
+    to_js(fn() -> JsObject {
+      let stats = js_object_new()
+      js_set(stats, "size", to_js(renderer.instance_order.length()))
+      js_set(stats, "limit", to_js(INSTANCE_CACHE_LIMIT))
+      stats
+    }),
+  )
   js_set(api, "lastGraph", to_js(js_null()))
-  js_set(api, "render", to_js(fn(plan : JsValue, graph : JsValue) -> Unit {
-    let resolved = if js_is_undefined(graph) { build_render_graph(plan) } else { from_js(graph) }
-    js_set(api, "lastGraph", to_js(resolved))
-    try render_webgl2_plan(renderer, plan, resolved) catch { error => js_throw(js_error(error.to_string())) }
-  }))
-  js_set(api, "finish", to_js(fn() -> JsPromise[JsValue] { webgl2_finish_async(renderer.canvas) }))
+  js_set(
+    api,
+    "render",
+    to_js(fn(plan : JsValue, graph : JsValue) -> Unit {
+      let resolved = if js_is_undefined(graph) {
+        build_render_graph(plan)
+      } else {
+        from_js(graph)
+      }
+      js_set(api, "lastGraph", to_js(resolved))
+      render_webgl2_plan(renderer, plan, resolved) catch {
+        error => js_throw(js_error(error.to_string()))
+      }
+    }),
+  )
+  js_set(
+    api,
+    "finish",
+    to_js(fn() -> JsPromise[JsValue] { webgl2_finish_async(renderer.canvas) }),
+  )
   js_set(api, "getError", to_js(fn() -> Int32 { gl_get_error(renderer.gl) }))
   to_js(api)
 }
 
+///|
 fn raw_vec3(value : JsValue) -> JsArray {
   let vector = js_vec3(value)
   js_array_from([vector.x, vector.y, vector.z])
 }
 
-fn render_shadow(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array) -> Unit raise {
+///|
+fn render_shadow(
+  renderer : GlRenderer,
+  plan : JsValue,
+  light_vp : JsFloat32Array,
+) -> Unit raise {
   let gl = renderer.gl
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
-  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(renderer.shadow_framebuffer))
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.shadow_framebuffer),
+  )
   gl_viewport(gl, 0, 0, renderer.shadow_size, renderer.shadow_size)
   gl_clear(gl, gl_const(gl, "DEPTH_BUFFER_BIT"))
   gl_use_program(gl, renderer.shadow_program)
-  gl_uniform_matrix4fv(gl, js_get(to_js(renderer.shadow_uniforms), "uLightVP"), false, light_vp)
+  gl_uniform_matrix4fv(
+    gl,
+    js_get(to_js(renderer.shadow_uniforms), "uLightVP"),
+    false,
+    light_vp,
+  )
   gl_enable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
   gl_polygon_offset(gl, 2.0F, 4.0F)
   for group in group_draws(plan) {
     let instance = ensure_gl_instance(renderer, plan, group)
     let mesh = renderer_mesh(renderer, group.first)
     gl_bind_vao(gl, to_js(instance.vao))
-    gl_draw_elements_instanced(gl, gl_const(gl, "TRIANGLES"), mesh.index_count, gl_const(gl, "UNSIGNED_INT"), 0, instance.count)
+    gl_draw_elements_instanced(
+      gl,
+      gl_const(gl, "TRIANGLES"),
+      mesh.index_count,
+      gl_const(gl, "UNSIGNED_INT"),
+      0,
+      instance.count,
+    )
   }
   gl_disable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
   gl_bind_vao(gl, js_null())
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
 }
 
-fn create_color_target(gl : Gl, width : Int32, height : Int32) -> (GlTexture, GlFramebuffer) raise {
+///|
+fn create_color_target(
+  gl : Gl,
+  width : Int32,
+  height : Int32,
+) -> (GlTexture, GlFramebuffer) raise {
   let texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
@@ -1411,13 +1901,40 @@ fn create_color_target(gl : Gl, width : Int32, height : Int32) -> (GlTexture, Gl
     gl_const(gl, "UNSIGNED_BYTE"),
     js_u8_array_new(width * height * 4),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "LINEAR"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "LINEAR"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
   let framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "TEXTURE_2D"), to_js(texture), 0)
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
   let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
@@ -1426,7 +1943,12 @@ fn create_color_target(gl : Gl, width : Int32, height : Int32) -> (GlTexture, Gl
   (texture, framebuffer)
 }
 
-fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) -> Unit raise {
+///|
+fn ensure_scene_resources(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
   if renderer.scene_width == width &&
     renderer.scene_height == height &&
     renderer.scene_texture is Some(_) &&
@@ -1458,32 +1980,89 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
     gl_const(gl, "UNSIGNED_BYTE"),
     js_u8_array_new(width * height * 4),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "LINEAR"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "LINEAR"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
   let framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "TEXTURE_2D"), to_js(texture), 0)
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
   let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
-    raise BridgeError("WebGL2 scene capture framebuffer is incomplete: \{status}")
+    raise BridgeError(
+      "WebGL2 scene capture framebuffer is incomplete: \{status}",
+    )
   }
   let msaa_framebuffer = gl_create_framebuffer(gl)
   let color_renderbuffer = gl_create_renderbuffer(gl)
   gl_bind_renderbuffer(gl, gl_const(gl, "RENDERBUFFER"), color_renderbuffer)
-  gl_renderbuffer_storage_multisample(gl, gl_const(gl, "RENDERBUFFER"), 4, gl_const(gl, "RGBA8"), width, height)
+  gl_renderbuffer_storage_multisample(
+    gl,
+    gl_const(gl, "RENDERBUFFER"),
+    4,
+    gl_const(gl, "RGBA8"),
+    width,
+    height,
+  )
   let depth_renderbuffer = gl_create_renderbuffer(gl)
   gl_bind_renderbuffer(gl, gl_const(gl, "RENDERBUFFER"), depth_renderbuffer)
-  gl_renderbuffer_storage_multisample(gl, gl_const(gl, "RENDERBUFFER"), 4, gl_const(gl, "DEPTH_COMPONENT24"), width, height)
+  gl_renderbuffer_storage_multisample(
+    gl,
+    gl_const(gl, "RENDERBUFFER"),
+    4,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+  )
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(msaa_framebuffer))
-  gl_framebuffer_renderbuffer(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "RENDERBUFFER"), color_renderbuffer)
-  gl_framebuffer_renderbuffer(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "DEPTH_ATTACHMENT"), gl_const(gl, "RENDERBUFFER"), depth_renderbuffer)
+  gl_framebuffer_renderbuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "RENDERBUFFER"),
+    color_renderbuffer,
+  )
+  gl_framebuffer_renderbuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "RENDERBUFFER"),
+    depth_renderbuffer,
+  )
   let msaa_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if msaa_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
-    raise BridgeError("WebGL2 scene MSAA framebuffer is incomplete: \{msaa_status}")
+    raise BridgeError(
+      "WebGL2 scene MSAA framebuffer is incomplete: \{msaa_status}",
+    )
   }
   let depth_texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
@@ -1499,19 +2078,51 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
     gl_const(gl, "DEPTH_COMPONENT"),
     gl_const(gl, "UNSIGNED_INT"),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "NEAREST"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "NEAREST"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "NEAREST"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "NEAREST"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
   let depth_framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(depth_framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "DEPTH_ATTACHMENT"), gl_const(gl, "TEXTURE_2D"), to_js(depth_texture), 0)
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(depth_texture),
+    0,
+  )
   gl_draw_buffers(gl, js_array_from([gl_const(gl, "NONE")]))
   gl_read_buffer(gl, gl_const(gl, "NONE"))
-  let depth_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  let depth_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if depth_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
-    raise BridgeError("WebGL2 scene depth framebuffer is incomplete: \{depth_status}")
+    raise BridgeError(
+      "WebGL2 scene depth framebuffer is incomplete: \{depth_status}",
+    )
   }
   let ao_width = if width / 2 < 1 { 1 } else { width / 2 }
   let ao_height = if height / 2 < 1 { 1 } else { height / 2 }
@@ -1530,13 +2141,40 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
     gl_const(gl, "UNSIGNED_BYTE"),
     js_u8_array_new(ao_width * ao_height * 4),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "LINEAR"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "LINEAR"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
   let ao_framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(ao_framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "TEXTURE_2D"), to_js(ao_texture), 0)
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(ao_texture),
+    0,
+  )
   let ao_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if ao_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
@@ -1557,17 +2195,53 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
     gl_const(gl, "UNSIGNED_BYTE"),
     js_u8_array_new(ao_width * ao_height * 4),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "LINEAR"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "LINEAR"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
   let ao_blur_framebuffer = gl_create_framebuffer(gl)
-  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(ao_blur_framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "TEXTURE_2D"), to_js(ao_blur_texture), 0)
-  let ao_blur_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(ao_blur_framebuffer),
+  )
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(ao_blur_texture),
+    0,
+  )
+  let ao_blur_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if ao_blur_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
-    raise BridgeError("WebGL2 scene AO blur framebuffer is incomplete: \{ao_blur_status}")
+    raise BridgeError(
+      "WebGL2 scene AO blur framebuffer is incomplete: \{ao_blur_status}",
+    )
   }
   let bloom_width = if width / 4 < 1 { 1 } else { width / 4 }
   let bloom_height = if height / 4 < 1 { 1 } else { height / 4 }
@@ -1586,17 +2260,49 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
     gl_const(gl, "UNSIGNED_BYTE"),
     js_u8_array_new(bloom_width * bloom_height * 4),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "LINEAR"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "LINEAR"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
   let bloom_framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(bloom_framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "TEXTURE_2D"), to_js(bloom_texture), 0)
-  let bloom_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(bloom_texture),
+    0,
+  )
+  let bloom_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if bloom_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
-    raise BridgeError("WebGL2 scene bloom framebuffer is incomplete: \{bloom_status}")
+    raise BridgeError(
+      "WebGL2 scene bloom framebuffer is incomplete: \{bloom_status}",
+    )
   }
   let bloom_blur_texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
@@ -1613,17 +2319,53 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
     gl_const(gl, "UNSIGNED_BYTE"),
     js_u8_array_new(bloom_width * bloom_height * 4),
   )
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_S"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_WRAP_T"), gl_const(gl, "CLAMP_TO_EDGE"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MIN_FILTER"), gl_const(gl, "LINEAR"))
-  gl_tex_parameteri(gl, gl_const(gl, "TEXTURE_2D"), gl_const(gl, "TEXTURE_MAG_FILTER"), gl_const(gl, "LINEAR"))
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "LINEAR"),
+  )
   let bloom_blur_framebuffer = gl_create_framebuffer(gl)
-  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(bloom_blur_framebuffer))
-  gl_framebuffer_texture_2d(gl, gl_const(gl, "FRAMEBUFFER"), gl_const(gl, "COLOR_ATTACHMENT0"), gl_const(gl, "TEXTURE_2D"), to_js(bloom_blur_texture), 0)
-  let bloom_blur_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(bloom_blur_framebuffer),
+  )
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(bloom_blur_texture),
+    0,
+  )
+  let bloom_blur_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if bloom_blur_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
-    raise BridgeError("WebGL2 scene bloom blur framebuffer is incomplete: \{bloom_blur_status}")
+    raise BridgeError(
+      "WebGL2 scene bloom blur framebuffer is incomplete: \{bloom_blur_status}",
+    )
   }
   renderer.scene_texture = Some(texture)
   renderer.scene_framebuffer = Some(framebuffer)
@@ -1642,12 +2384,20 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
   renderer.ao_height = ao_height
   let bloom_level1_width = if width / 8 < 1 { 1 } else { width / 8 }
   let bloom_level1_height = if height / 8 < 1 { 1 } else { height / 8 }
-  let (bloom_level1_texture, bloom_level1_framebuffer) = create_color_target(gl, bloom_level1_width, bloom_level1_height)
-  let (bloom_level1_blur_texture, bloom_level1_blur_framebuffer) = create_color_target(gl, bloom_level1_width, bloom_level1_height)
+  let (bloom_level1_texture, bloom_level1_framebuffer) = create_color_target(
+    gl, bloom_level1_width, bloom_level1_height,
+  )
+  let (bloom_level1_blur_texture, bloom_level1_blur_framebuffer) = create_color_target(
+    gl, bloom_level1_width, bloom_level1_height,
+  )
   let bloom_level2_width = if width / 16 < 1 { 1 } else { width / 16 }
   let bloom_level2_height = if height / 16 < 1 { 1 } else { height / 16 }
-  let (bloom_level2_texture, bloom_level2_framebuffer) = create_color_target(gl, bloom_level2_width, bloom_level2_height)
-  let (bloom_level2_blur_texture, bloom_level2_blur_framebuffer) = create_color_target(gl, bloom_level2_width, bloom_level2_height)
+  let (bloom_level2_texture, bloom_level2_framebuffer) = create_color_target(
+    gl, bloom_level2_width, bloom_level2_height,
+  )
+  let (bloom_level2_blur_texture, bloom_level2_blur_framebuffer) = create_color_target(
+    gl, bloom_level2_width, bloom_level2_height,
+  )
   renderer.bloom_texture = Some(bloom_texture)
   renderer.bloom_framebuffer = Some(bloom_framebuffer)
   renderer.bloom_blur_texture = Some(bloom_blur_texture)
@@ -1668,71 +2418,222 @@ fn ensure_scene_resources(renderer : GlRenderer, width : Int32, height : Int32) 
   renderer.bloom_level2_height = bloom_level2_height
 }
 
-fn draw_color_group(renderer : GlRenderer, plan : JsValue, group : DrawGroup) -> Unit raise {
+///|
+fn draw_color_group(
+  renderer : GlRenderer,
+  plan : JsValue,
+  group : DrawGroup,
+) -> Unit raise {
   let gl = renderer.gl
   let draw = group.first
   let opacity : Float = from_js(js_get(draw, "opacity"))
   if opacity < 0.9999 {
     gl_enable(gl, gl_const(gl, "BLEND"))
-    gl_blend_func(gl, gl_const(gl, "SRC_ALPHA"), gl_const(gl, "ONE_MINUS_SRC_ALPHA"))
+    gl_blend_func(
+      gl,
+      gl_const(gl, "SRC_ALPHA"),
+      gl_const(gl, "ONE_MINUS_SRC_ALPHA"),
+    )
     gl_depth_mask(gl, false)
   } else {
     gl_disable(gl, gl_const(gl, "BLEND"))
     gl_depth_mask(gl, true)
   }
   gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uOpacity"), opacity)
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uTransmission"), from_js(js_get(draw, "transmission")))
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uAbsorption"), from_js(js_get(draw, "absorption")))
-  gl_uniform3fv(gl, js_get(to_js(renderer.uniforms), "uBaseColor"), to_js(draw_base_color(draw, plan)))
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uTransmission"),
+    from_js(js_get(draw, "transmission")),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uAbsorption"),
+    from_js(js_get(draw, "absorption")),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uBaseColor"),
+    to_js(draw_base_color(draw, plan)),
+  )
   let metallic : Float = from_js(js_get(draw, "metallic"))
   let roughness : Float = from_js(js_get(draw, "roughness"))
   let emissive : Float = from_js(js_get(draw, "emissive"))
   let clearcoat : Float = from_js(js_get(draw, "clearcoat"))
-  gl_uniform4f(gl, js_get(to_js(renderer.uniforms), "uMaterial"), metallic, roughness, emissive, clearcoat)
+  gl_uniform4f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uMaterial"),
+    metallic,
+    roughness,
+    emissive,
+    clearcoat,
+  )
   let texture_id = js_int(draw, "textureId")
   let normal_id = js_int(draw, "normalTextureId")
   let roughness_id = js_int(draw, "roughnessTextureId")
   let emissive_id = js_int(draw, "emissiveTextureId")
-  gl_uniform4f(gl, js_get(to_js(renderer.uniforms), "uPattern"), Float::from_int(js_int(draw, "pattern")), js_float(draw, "patternScale"), 0.0F, 0.0F)
-  gl_uniform4f(gl, js_get(to_js(renderer.uniforms), "uTextureFlags"), if texture_id > 0 { 1.0F } else { 0.0F }, if normal_id > 0 { 1.0F } else { 0.0F }, if roughness_id > 0 { 1.0F } else { 0.0F }, if emissive_id > 0 { 1.0F } else { 0.0F })
+  gl_uniform4f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uPattern"),
+    Float::from_int(js_int(draw, "pattern")),
+    js_float(draw, "patternScale"),
+    0.0F,
+    0.0F,
+  )
+  gl_uniform4f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uTextureFlags"),
+    if texture_id > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+    if normal_id > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+    if roughness_id > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+    if emissive_id > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   let uv_scale = js_vec2(js_get(draw, "uvScale"))
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
-  gl_uniform4f(gl, js_get(to_js(renderer.uniforms), "uUvTransform"), uv_scale.x, uv_scale.y, uv_offset.x, uv_offset.y)
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uMetallicFlag"), if js_int(draw, "metallicTextureId") > 0 { 1.0F } else { 0.0F })
+  gl_uniform4f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uUvTransform"),
+    uv_scale.x,
+    uv_scale.y,
+    uv_offset.x,
+    uv_offset.y,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uMetallicFlag"),
+    if js_int(draw, "metallicTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer_texture(renderer, draw)))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_texture(renderer, draw)),
+  )
   gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer_normal_texture(renderer, draw)))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_normal_texture(renderer, draw)),
+  )
   gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer_roughness_texture(renderer, draw)))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_roughness_texture(renderer, draw)),
+  )
   gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer_emissive_texture(renderer, draw)))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_emissive_texture(renderer, draw)),
+  )
   gl_active_texture(gl, gl_const(gl, "TEXTURE5"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer_metallic_texture(renderer, draw)))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_metallic_texture(renderer, draw)),
+  )
   let instance = ensure_gl_instance(renderer, plan, group)
   let mesh = renderer_mesh(renderer, draw)
   gl_bind_vao(gl, to_js(instance.vao))
-  gl_draw_elements_instanced(gl, gl_const(gl, "TRIANGLES"), mesh.index_count, gl_const(gl, "UNSIGNED_INT"), 0, instance.count)
+  gl_draw_elements_instanced(
+    gl,
+    gl_const(gl, "TRIANGLES"),
+    mesh.index_count,
+    gl_const(gl, "UNSIGNED_INT"),
+    0,
+    instance.count,
+  )
 }
 
-fn resolve_color(renderer : GlRenderer, width : Int32, height : Int32) -> Unit raise {
+///|
+fn resolve_color(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
   if renderer.scene_framebuffer is Some(framebuffer) {
     let gl = renderer.gl
-    gl_bind_framebuffer(gl, gl_const(gl, "READ_FRAMEBUFFER"), renderer.msaa_framebuffer)
-    gl_bind_framebuffer(gl, gl_const(gl, "DRAW_FRAMEBUFFER"), to_js(framebuffer))
-    gl_blit_framebuffer(gl, 0, 0, width, height, 0, 0, width, height, gl_const(gl, "COLOR_BUFFER_BIT"), gl_const(gl, "NEAREST"))
+    gl_bind_framebuffer(
+      gl,
+      gl_const(gl, "READ_FRAMEBUFFER"),
+      renderer.msaa_framebuffer,
+    )
+    gl_bind_framebuffer(
+      gl,
+      gl_const(gl, "DRAW_FRAMEBUFFER"),
+      to_js(framebuffer),
+    )
+    gl_blit_framebuffer(
+      gl,
+      0,
+      0,
+      width,
+      height,
+      0,
+      0,
+      width,
+      height,
+      gl_const(gl, "COLOR_BUFFER_BIT"),
+      gl_const(gl, "NEAREST"),
+    )
   }
 }
 
-fn resolve_depth(renderer : GlRenderer, width : Int32, height : Int32) -> Unit raise {
+///|
+fn resolve_depth(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
   if renderer.depth_framebuffer is Some(framebuffer) {
     let gl = renderer.gl
-    gl_bind_framebuffer(gl, gl_const(gl, "READ_FRAMEBUFFER"), renderer.msaa_framebuffer)
-    gl_bind_framebuffer(gl, gl_const(gl, "DRAW_FRAMEBUFFER"), to_js(framebuffer))
-    gl_blit_framebuffer(gl, 0, 0, width, height, 0, 0, width, height, gl_const(gl, "DEPTH_BUFFER_BIT"), gl_const(gl, "NEAREST"))
+    gl_bind_framebuffer(
+      gl,
+      gl_const(gl, "READ_FRAMEBUFFER"),
+      renderer.msaa_framebuffer,
+    )
+    gl_bind_framebuffer(
+      gl,
+      gl_const(gl, "DRAW_FRAMEBUFFER"),
+      to_js(framebuffer),
+    )
+    gl_blit_framebuffer(
+      gl,
+      0,
+      0,
+      width,
+      height,
+      0,
+      0,
+      width,
+      height,
+      gl_const(gl, "DEPTH_BUFFER_BIT"),
+      gl_const(gl, "NEAREST"),
+    )
   }
 }
 
+///|
 fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit raise {
   let gl = renderer.gl
   let radius : Float = from_js(js_get(js_get(plan, "environment"), "aoRadius"))
@@ -1746,12 +2647,26 @@ fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit raise {
       gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
     }
     gl_uniform1i(gl, js_get(to_js(renderer.ao_uniforms), "uDepth"), 0)
-    gl_uniform2f(gl, js_get(to_js(renderer.ao_uniforms), "uSize"), Float::from_int(renderer.scene_width), Float::from_int(renderer.scene_height))
-    gl_uniform1f(gl, js_get(to_js(renderer.ao_uniforms), "uAspect"), Float::from_int(renderer.scene_width) / Float::from_int(renderer.scene_height))
+    gl_uniform2f(
+      gl,
+      js_get(to_js(renderer.ao_uniforms), "uSize"),
+      Float::from_int(renderer.scene_width),
+      Float::from_int(renderer.scene_height),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(renderer.ao_uniforms), "uAspect"),
+      Float::from_int(renderer.scene_width) /
+      Float::from_int(renderer.scene_height),
+    )
     gl_uniform1f(gl, js_get(to_js(renderer.ao_uniforms), "uRadius"), radius)
     gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
     if renderer.ao_blur_framebuffer is Some(blur_framebuffer) {
-      gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(blur_framebuffer))
+      gl_bind_framebuffer(
+        gl,
+        gl_const(gl, "FRAMEBUFFER"),
+        to_js(blur_framebuffer),
+      )
       gl_use_program(gl, renderer.ao_blur_program)
       gl_bind_vao(gl, to_js(renderer.present_vao))
       gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
@@ -1759,16 +2674,24 @@ fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit raise {
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
       }
       gl_uniform1i(gl, js_get(to_js(renderer.ao_blur_uniforms), "uAo"), 0)
-      gl_uniform2f(gl, js_get(to_js(renderer.ao_blur_uniforms), "uTexel"), 1.0F / Float::from_int(renderer.ao_width), 1.0F / Float::from_int(renderer.ao_height))
+      gl_uniform2f(
+        gl,
+        js_get(to_js(renderer.ao_blur_uniforms), "uTexel"),
+        1.0F / Float::from_int(renderer.ao_width),
+        1.0F / Float::from_int(renderer.ao_height),
+      )
       gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
     }
     gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   }
 }
 
+///|
 fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit raise {
   let gl = renderer.gl
-  let threshold : Float = from_js(js_get(js_get(plan, "environment"), "bloomThreshold"))
+  let threshold : Float = from_js(
+    js_get(js_get(plan, "environment"), "bloomThreshold"),
+  )
   if renderer.bloom_framebuffer is Some(framebuffer) {
     gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
     gl_viewport(gl, 0, 0, renderer.bloom_width, renderer.bloom_height)
@@ -1779,10 +2702,18 @@ fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit raise {
       gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
     }
     gl_uniform1i(gl, js_get(to_js(renderer.bloom_uniforms), "uScene"), 0)
-    gl_uniform1f(gl, js_get(to_js(renderer.bloom_uniforms), "uThreshold"), threshold)
+    gl_uniform1f(
+      gl,
+      js_get(to_js(renderer.bloom_uniforms), "uThreshold"),
+      threshold,
+    )
     gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
     if renderer.bloom_blur_framebuffer is Some(blur_framebuffer) {
-      gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(blur_framebuffer))
+      gl_bind_framebuffer(
+        gl,
+        gl_const(gl, "FRAMEBUFFER"),
+        to_js(blur_framebuffer),
+      )
       gl_use_program(gl, renderer.bloom_blur_program)
       gl_bind_vao(gl, to_js(renderer.present_vao))
       gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
@@ -1790,70 +2721,192 @@ fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit raise {
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
       }
       gl_uniform1i(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uBloom"), 0)
-      gl_uniform2f(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"), 1.0F / Float::from_int(renderer.bloom_width), 0.0F)
+      gl_uniform2f(
+        gl,
+        js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"),
+        1.0F / Float::from_int(renderer.bloom_width),
+        0.0F,
+      )
       gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
       gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
       if renderer.bloom_blur_texture is Some(texture) {
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
       }
-      gl_uniform2f(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"), 0.0F, 1.0F / Float::from_int(renderer.bloom_height))
+      gl_uniform2f(
+        gl,
+        js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"),
+        0.0F,
+        1.0F / Float::from_int(renderer.bloom_height),
+      )
       gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
     }
-    match (renderer.bloom_level1_framebuffer, renderer.bloom_level1_texture, renderer.bloom_level1_blur_framebuffer, renderer.bloom_level1_blur_texture) {
-      (Some(level_framebuffer), Some(level_texture), Some(level_blur_framebuffer), Some(level_blur_texture)) => {
-        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(level_framebuffer))
-        gl_viewport(gl, 0, 0, renderer.bloom_level1_width, renderer.bloom_level1_height)
+    match
+      (
+        renderer.bloom_level1_framebuffer,
+        renderer.bloom_level1_texture,
+        renderer.bloom_level1_blur_framebuffer,
+        renderer.bloom_level1_blur_texture,
+      ) {
+      (
+        Some(level_framebuffer),
+        Some(level_texture),
+        Some(level_blur_framebuffer),
+        Some(level_blur_texture),
+      ) => {
+        gl_bind_framebuffer(
+          gl,
+          gl_const(gl, "FRAMEBUFFER"),
+          to_js(level_framebuffer),
+        )
+        gl_viewport(
+          gl,
+          0,
+          0,
+          renderer.bloom_level1_width,
+          renderer.bloom_level1_height,
+        )
         gl_use_program(gl, renderer.bloom_downsample_program)
         gl_bind_vao(gl, to_js(renderer.present_vao))
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
         if renderer.bloom_texture is Some(texture) {
           gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
         }
-        gl_uniform1i(gl, js_get(to_js(renderer.bloom_downsample_uniforms), "uSource"), 0)
-        gl_uniform2f(gl, js_get(to_js(renderer.bloom_downsample_uniforms), "uTexel"), 1.0F / Float::from_int(renderer.bloom_width), 1.0F / Float::from_int(renderer.bloom_height))
+        gl_uniform1i(
+          gl,
+          js_get(to_js(renderer.bloom_downsample_uniforms), "uSource"),
+          0,
+        )
+        gl_uniform2f(
+          gl,
+          js_get(to_js(renderer.bloom_downsample_uniforms), "uTexel"),
+          1.0F / Float::from_int(renderer.bloom_width),
+          1.0F / Float::from_int(renderer.bloom_height),
+        )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
-        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(level_blur_framebuffer))
+        gl_bind_framebuffer(
+          gl,
+          gl_const(gl, "FRAMEBUFFER"),
+          to_js(level_blur_framebuffer),
+        )
         gl_use_program(gl, renderer.bloom_blur_program)
         gl_bind_vao(gl, to_js(renderer.present_vao))
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(level_texture))
-        gl_uniform1i(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uBloom"), 0)
-        gl_uniform2f(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"), 1.0F / Float::from_int(renderer.bloom_level1_width), 0.0F)
+        gl_uniform1i(
+          gl,
+          js_get(to_js(renderer.bloom_blur_uniforms), "uBloom"),
+          0,
+        )
+        gl_uniform2f(
+          gl,
+          js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"),
+          1.0F / Float::from_int(renderer.bloom_level1_width),
+          0.0F,
+        )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
-        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(level_framebuffer))
+        gl_bind_framebuffer(
+          gl,
+          gl_const(gl, "FRAMEBUFFER"),
+          to_js(level_framebuffer),
+        )
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(level_blur_texture))
-        gl_uniform2f(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"), 0.0F, 1.0F / Float::from_int(renderer.bloom_level1_height))
+        gl_bind_texture(
+          gl,
+          gl_const(gl, "TEXTURE_2D"),
+          to_js(level_blur_texture),
+        )
+        gl_uniform2f(
+          gl,
+          js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"),
+          0.0F,
+          1.0F / Float::from_int(renderer.bloom_level1_height),
+        )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
       }
       _ => ()
     }
-    match (renderer.bloom_level2_framebuffer, renderer.bloom_level2_texture, renderer.bloom_level2_blur_framebuffer, renderer.bloom_level2_blur_texture) {
-      (Some(level_framebuffer), Some(level_texture), Some(level_blur_framebuffer), Some(level_blur_texture)) => {
-        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(level_framebuffer))
-        gl_viewport(gl, 0, 0, renderer.bloom_level2_width, renderer.bloom_level2_height)
+    match
+      (
+        renderer.bloom_level2_framebuffer,
+        renderer.bloom_level2_texture,
+        renderer.bloom_level2_blur_framebuffer,
+        renderer.bloom_level2_blur_texture,
+      ) {
+      (
+        Some(level_framebuffer),
+        Some(level_texture),
+        Some(level_blur_framebuffer),
+        Some(level_blur_texture),
+      ) => {
+        gl_bind_framebuffer(
+          gl,
+          gl_const(gl, "FRAMEBUFFER"),
+          to_js(level_framebuffer),
+        )
+        gl_viewport(
+          gl,
+          0,
+          0,
+          renderer.bloom_level2_width,
+          renderer.bloom_level2_height,
+        )
         gl_use_program(gl, renderer.bloom_downsample_program)
         gl_bind_vao(gl, to_js(renderer.present_vao))
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
         if renderer.bloom_level1_texture is Some(texture) {
           gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
         }
-        gl_uniform1i(gl, js_get(to_js(renderer.bloom_downsample_uniforms), "uSource"), 0)
-        gl_uniform2f(gl, js_get(to_js(renderer.bloom_downsample_uniforms), "uTexel"), 1.0F / Float::from_int(renderer.bloom_level1_width), 1.0F / Float::from_int(renderer.bloom_level1_height))
+        gl_uniform1i(
+          gl,
+          js_get(to_js(renderer.bloom_downsample_uniforms), "uSource"),
+          0,
+        )
+        gl_uniform2f(
+          gl,
+          js_get(to_js(renderer.bloom_downsample_uniforms), "uTexel"),
+          1.0F / Float::from_int(renderer.bloom_level1_width),
+          1.0F / Float::from_int(renderer.bloom_level1_height),
+        )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
-        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(level_blur_framebuffer))
+        gl_bind_framebuffer(
+          gl,
+          gl_const(gl, "FRAMEBUFFER"),
+          to_js(level_blur_framebuffer),
+        )
         gl_use_program(gl, renderer.bloom_blur_program)
         gl_bind_vao(gl, to_js(renderer.present_vao))
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(level_texture))
-        gl_uniform1i(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uBloom"), 0)
-        gl_uniform2f(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"), 1.0F / Float::from_int(renderer.bloom_level2_width), 0.0F)
+        gl_uniform1i(
+          gl,
+          js_get(to_js(renderer.bloom_blur_uniforms), "uBloom"),
+          0,
+        )
+        gl_uniform2f(
+          gl,
+          js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"),
+          1.0F / Float::from_int(renderer.bloom_level2_width),
+          0.0F,
+        )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
-        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(level_framebuffer))
+        gl_bind_framebuffer(
+          gl,
+          gl_const(gl, "FRAMEBUFFER"),
+          to_js(level_framebuffer),
+        )
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(level_blur_texture))
-        gl_uniform2f(gl, js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"), 0.0F, 1.0F / Float::from_int(renderer.bloom_level2_height))
+        gl_bind_texture(
+          gl,
+          gl_const(gl, "TEXTURE_2D"),
+          to_js(level_blur_texture),
+        )
+        gl_uniform2f(
+          gl,
+          js_get(to_js(renderer.bloom_blur_uniforms), "uDirection"),
+          0.0F,
+          1.0F / Float::from_int(renderer.bloom_level2_height),
+        )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
       }
       _ => ()
@@ -1862,7 +2915,12 @@ fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit raise {
   }
 }
 
-fn render_color(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array) -> Unit raise {
+///|
+fn render_color(
+  renderer : GlRenderer,
+  plan : JsValue,
+  light_vp : JsFloat32Array,
+) -> Unit raise {
   let gl = renderer.gl
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
@@ -1895,25 +2953,76 @@ fn render_color(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array
   let grade_gamma : Float = from_js(js_get(environment, "gradeGamma"))
   let grade_gain : Float = from_js(js_get(environment, "gradeGain"))
   let grade_tone : Float = from_js(js_get(environment, "gradeTone"))
-  let has_grading = grade_saturation != 1.0F || grade_contrast != 1.0F || grade_vignette != 0.0F || grade_lift != 0.0F || grade_gamma != 1.0F || grade_gain != 1.0F || grade_tone != 0.0F
+  let has_grading = grade_saturation != 1.0F ||
+    grade_contrast != 1.0F ||
+    grade_vignette != 0.0F ||
+    grade_lift != 0.0F ||
+    grade_gamma != 1.0F ||
+    grade_gain != 1.0F ||
+    grade_tone != 0.0F
   if !has_transmission && !has_ao && !has_bloom && !has_grading {
-    gl_clear(gl, gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"))
+    gl_clear(
+      gl,
+      gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
+    )
   }
   gl_use_program(gl, renderer.program)
   let camera = js_get(plan, "camera")
   let light = js_get(plan, "light")
-  gl_uniform3fv(gl, js_get(to_js(renderer.uniforms), "uCameraPosition"), to_js(raw_vec3(js_get(camera, "position"))))
-  gl_uniform3fv(gl, js_get(to_js(renderer.uniforms), "uCameraTarget"), to_js(raw_vec3(js_get(camera, "target"))))
-  gl_uniform3fv(gl, js_get(to_js(renderer.uniforms), "uLightPosition"), to_js(raw_vec3(js_get(light, "position"))))
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLightPosition"),
+    to_js(raw_vec3(js_get(light, "position"))),
+  )
   let light_color : String = from_js(js_get(light, "color"))
-  gl_uniform3fv(gl, js_get(to_js(renderer.uniforms), "uLightColor"), to_js(linear_color(light_color)))
-  gl_uniform3fv(gl, js_get(to_js(renderer.uniforms), "uAmbientColor"), to_js(linear_color(js_string(environment, "ambientColor"))))
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uAmbientIntensity"), js_float(environment, "ambientIntensity"))
-  gl_uniform2f(gl, js_get(to_js(renderer.uniforms), "uViewport"), Float::from_int(width), Float::from_int(height))
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uExposure"), js_float(environment, "exposure"))
-  gl_uniform_matrix4fv(gl, js_get(to_js(renderer.uniforms), "uLightVP"), false, light_vp)
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLightColor"),
+    to_js(linear_color(light_color)),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uAmbientColor"),
+    to_js(linear_color(js_string(environment, "ambientColor"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uAmbientIntensity"),
+    js_float(environment, "ambientIntensity"),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uExposure"),
+    js_float(environment, "exposure"),
+  )
+  gl_uniform_matrix4fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLightVP"),
+    false,
+    light_vp,
+  )
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.shadow_texture))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.shadow_texture),
+  )
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uShadowMap"), 0)
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uTexture"), 1)
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uNormalTexture"), 2)
@@ -1936,8 +3045,15 @@ fn render_color(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array
     if !js_is_null(msaa) {
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
       gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.shadow_texture))
-      gl_clear(gl, gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"))
+      gl_bind_texture(
+        gl,
+        gl_const(gl, "TEXTURE_2D"),
+        to_js(renderer.shadow_texture),
+      )
+      gl_clear(
+        gl,
+        gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
+      )
       for index in 0..<opaque_count {
         draw_color_group(renderer, plan, groups[index])
       }
@@ -1952,7 +3068,11 @@ fn render_color(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
       gl_use_program(gl, renderer.program)
       gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.shadow_texture))
+      gl_bind_texture(
+        gl,
+        gl_const(gl, "TEXTURE_2D"),
+        to_js(renderer.shadow_texture),
+      )
       if renderer.scene_texture is Some(texture) {
         gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
@@ -1977,52 +3097,132 @@ fn render_color(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array
       if renderer.scene_texture is Some(texture) {
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
       }
-      gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uSceneColor"), 0)
+      gl_uniform1i(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uSceneColor"),
+        0,
+      )
       gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
       if has_ao {
         if renderer.ao_blur_texture is Some(texture) {
           gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
         }
       } else {
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+        gl_bind_texture(
+          gl,
+          gl_const(gl, "TEXTURE_2D"),
+          to_js(renderer.white_texture),
+        )
       }
-      gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uAoTexture"), 1)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uAoStrength"), if has_ao { ao_strength } else { 0.0F })
+      gl_uniform1i(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uAoTexture"),
+        1,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uAoStrength"),
+        if has_ao {
+          ao_strength
+        } else {
+          0.0F
+        },
+      )
       gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
       if has_bloom {
         if renderer.bloom_texture is Some(texture) {
           gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
         }
       } else {
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+        gl_bind_texture(
+          gl,
+          gl_const(gl, "TEXTURE_2D"),
+          to_js(renderer.white_texture),
+        )
       }
-      gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uBloomTexture"), 2)
+      gl_uniform1i(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uBloomTexture"),
+        2,
+      )
       gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
       if has_bloom {
         if renderer.bloom_level1_texture is Some(texture) {
           gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
         }
       } else {
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+        gl_bind_texture(
+          gl,
+          gl_const(gl, "TEXTURE_2D"),
+          to_js(renderer.white_texture),
+        )
       }
-      gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uBloomTexture1"), 3)
+      gl_uniform1i(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uBloomTexture1"),
+        3,
+      )
       gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
       if has_bloom {
         if renderer.bloom_level2_texture is Some(texture) {
           gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
         }
       } else {
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+        gl_bind_texture(
+          gl,
+          gl_const(gl, "TEXTURE_2D"),
+          to_js(renderer.white_texture),
+        )
       }
-      gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uBloomTexture2"), 4)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uBloomStrength"), if has_bloom { bloom_strength } else { 0.0F })
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeSaturation"), grade_saturation)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeContrast"), grade_contrast)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeVignette"), grade_vignette)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeLift"), grade_lift)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeGamma"), grade_gamma)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeGain"), grade_gain)
-      gl_uniform1f(gl, js_get(to_js(renderer.present_uniforms), "uGradeTone"), grade_tone)
+      gl_uniform1i(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uBloomTexture2"),
+        4,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uBloomStrength"),
+        if has_bloom {
+          bloom_strength
+        } else {
+          0.0F
+        },
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeSaturation"),
+        grade_saturation,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeContrast"),
+        grade_contrast,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeVignette"),
+        grade_vignette,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeLift"),
+        grade_lift,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeGamma"),
+        grade_gamma,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeGain"),
+        grade_gain,
+      )
+      gl_uniform1f(
+        gl,
+        js_get(to_js(renderer.present_uniforms), "uGradeTone"),
+        grade_tone,
+      )
       gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
       gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
       gl_use_program(gl, renderer.program)
@@ -2033,7 +3233,12 @@ fn render_color(renderer : GlRenderer, plan : JsValue, light_vp : JsFloat32Array
   gl_bind_vao(gl, js_null())
 }
 
-fn render_webgl2_plan(renderer : GlRenderer, plan : JsValue, graph : JsObject) -> Unit raise {
+///|
+fn render_webgl2_plan(
+  renderer : GlRenderer,
+  plan : JsValue,
+  graph : JsObject,
+) -> Unit raise {
   let light_vp = light_view_projection(plan)
   let passes = js_get(to_js(graph), "passes")
   for index in 0..<js_array_length(passes) {
@@ -2049,5 +3254,5 @@ fn render_webgl2_plan(renderer : GlRenderer, plan : JsValue, graph : JsObject) -
 ///|
 #export_name("create_webgl2_renderer")
 pub fn create_webgl2_renderer(canvas : JsValue) -> JsValue {
-  js_result(try Ok(create_renderer(canvas)) catch { error => Err(error) })
+  js_result(Ok(create_renderer(canvas)) catch { error => Err(error) })
 }

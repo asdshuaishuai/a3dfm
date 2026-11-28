@@ -1,4 +1,7 @@
+///|
 const FOCAL : Int32 = 88_474
+
+///|
 const FAR : Int32 = 100 * ONE
 
 ///|
@@ -33,20 +36,26 @@ fn query_world(
   width : Int32,
   height : Int32,
 ) -> Int32 {
-  if width <= 0 || height <= 0 || pixel_x < 0 || pixel_x >= width || pixel_y < 0 || pixel_y >= height {
+  if width <= 0 ||
+    height <= 0 ||
+    pixel_x < 0 ||
+    pixel_x >= width ||
+    pixel_y < 0 ||
+    pixel_y >= height {
     world.query_id = 0
     return 0
   }
   let camera = world.camera
   let forward = camera.target.sub(camera.position).normalize()
-  let right = forward.cross(Vec3::{ x: 0, y: ONE, z: 0 }).normalize()
+  let right = forward.cross(Vec3::{ x: 0, y: ONE, z: 0, }).normalize()
   let up = right.cross(forward)
   let ndc_x = (2 * pixel_x - width) * ONE / width
   let ndc_y = (height - 2 * pixel_y) * ONE / height
   let aspect = width * ONE / height
-  let direction = forward.add(
-    right.scale(mul(ndc_x, div(aspect, FOCAL))),
-  ).add(up.scale(mul(ndc_y, div(ONE, FOCAL)))).normalize()
+  let direction = forward
+    .add(right.scale(mul(ndc_x, div(aspect, FOCAL))))
+    .add(up.scale(mul(ndc_y, div(ONE, FOCAL))))
+    .normalize()
   let world_origin = [
     Float::from_int(camera.position.x) / Float::from_int(ONE),
     Float::from_int(camera.position.y) / Float::from_int(ONE),
@@ -73,12 +82,25 @@ fn query_world(
         query_box_affine(model, world_origin, local_origin, local_direction)
       } else if entity.shape == SHAPE_MESH {
         match meshes {
-          Some(store) => query_mesh(store, model, world_origin, local_origin, local_direction, entity.mesh_id)
-          None => query_sphere_affine(model, world_origin, local_origin, local_direction, 1.0F)
+          Some(store) =>
+            query_mesh(
+              store,
+              model,
+              world_origin,
+              local_origin,
+              local_direction,
+              entity.mesh_id,
+            )
+          None =>
+            query_sphere_affine(
+              model, world_origin, local_origin, local_direction, 1.0F,
+            )
         }
       } else {
         let radius = if entity.shape == SHAPE_CYLINDER { 1.5F } else { 1.0F }
-        query_sphere_affine(model, world_origin, local_origin, local_direction, radius)
+        query_sphere_affine(
+          model, world_origin, local_origin, local_direction, radius,
+        )
       }
       if hit > 0 && hit < nearest {
         nearest = hit
@@ -91,7 +113,11 @@ fn query_world(
 }
 
 ///|
-fn world_distance(model : Mat4, origin : Array[Float], local_hit : Array[Float]) -> Int32 {
+fn world_distance(
+  model : Mat4,
+  origin : Array[Float],
+  local_hit : Array[Float],
+) -> Int32 {
   let hit = model.transform_point(local_hit)
   let dx = hit[0] - origin[0]
   let dy = hit[1] - origin[1]
@@ -99,6 +125,7 @@ fn world_distance(model : Mat4, origin : Array[Float], local_hit : Array[Float])
   ((dx * dx + dy * dy + dz * dz).sqrt() * Float::from_int(ONE)).to_int()
 }
 
+///|
 fn query_box_affine(
   model : Mat4,
   world_origin : Array[Float],
@@ -141,6 +168,7 @@ fn query_box_affine(
   ])
 }
 
+///|
 fn query_sphere_affine(
   model : Mat4,
   world_origin : Array[Float],
@@ -158,7 +186,13 @@ fn query_sphere_affine(
   let root = discriminant.sqrt()
   let near = (-b - root) / a
   let far = (-b + root) / a
-  let distance = if near > 0.0F { near } else if far > 0.0F { far } else { return 0 }
+  let distance = if near > 0.0F {
+    near
+  } else if far > 0.0F {
+    far
+  } else {
+    return 0
+  }
   world_distance(model, world_origin, [
     local_origin[0] + local_direction[0] * distance,
     local_origin[1] + local_direction[1] * distance,
@@ -166,23 +200,32 @@ fn query_sphere_affine(
   ])
 }
 
+///|
 fn float_subtract(a : Array[Float], b : Array[Float]) -> Array[Float] {
   [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+///|
 fn float_dot(a : Array[Float], b : Array[Float]) -> Float {
   a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+///|
 fn float_cross(a : Array[Float], b : Array[Float]) -> Array[Float] {
-  [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
 }
 
+///|
 fn mesh_vertex(mesh : Mesh, index : Int32) -> Array[Float] {
   let cursor = index * MESH_VERTEX_FLOATS
   [mesh.vertices[cursor], mesh.vertices[cursor + 1], mesh.vertices[cursor + 2]]
 }
 
+///|
 fn query_mesh(
   store : MeshStore,
   model : Mat4,
@@ -233,7 +276,11 @@ fn query_mesh(
       nearest = hit_distance
     }
   }
-  if nearest == FAR { 0 } else { nearest }
+  if nearest == FAR {
+    0
+  } else {
+    nearest
+  }
 }
 
 ///|
@@ -276,14 +323,24 @@ fn query_box(origin : Vec3, direction : Vec3, entity : Entity) -> Int32 {
       }
     }
   }
-  if near > 0 { near } else { 0 }
+  if near > 0 {
+    near
+  } else {
+    0
+  }
 }
 
 ///|
 test "center ray hits an orb" {
   let world = World::new()
   world.reset(1U)
-  let id = world.spawn(SHAPE_ORB, Vec3::zero(), Vec3::{ x: ONE, y: ONE, z: ONE }, Vec3::zero(), 0xFFFFFF)
+  let id = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
   assert_eq(world.query(384, 240, 768, 480), id)
   assert_eq(world.query_id(), id)
 }
@@ -295,8 +352,8 @@ test "rotated box query uses local bounds" {
     alive: true,
     shape: SHAPE_CUBE,
     position: Vec3::zero(),
-    scale: Vec3::{ x: 4 * ONE, y: ONE, z: ONE },
-    rotation: Vec3::{ x: 0, y: PI / 2, z: 0 },
+    scale: Vec3::{ x: 4 * ONE, y: ONE, z: ONE, },
+    rotation: Vec3::{ x: 0, y: PI / 2, z: 0, },
     color: 0xFFFFFF,
     metallic: 0,
     roughness: ONE / 2,
@@ -319,45 +376,108 @@ test "rotated box query uses local bounds" {
     uv_offset_x: 0,
     uv_offset_y: 0,
   }
-  assert_true(query_box(Vec3::{ x: 0, y: 0, z: 10 * ONE }, Vec3::{ x: 0, y: 0, z: -ONE }, entity) > 0)
-  assert_eq(query_box(Vec3::{ x: 10 * ONE, y: 3 * ONE, z: 0 }, Vec3::{ x: -ONE, y: 0, z: 0 }, entity), 0)
+  assert_true(
+    query_box(
+      Vec3::{ x: 0, y: 0, z: 10 * ONE, },
+      Vec3::{ x: 0, y: 0, z: -ONE, },
+      entity,
+    ) >
+    0,
+  )
+  assert_eq(
+    query_box(
+      Vec3::{ x: 10 * ONE, y: 3 * ONE, z: 0, },
+      Vec3::{ x: -ONE, y: 0, z: 0, },
+      entity,
+    ),
+    0,
+  )
 }
 
 ///|
 test "center ray hits analytic torus and cylinder bounds" {
   let world = World::new()
   world.reset(1U)
-  let torus = world.spawn(SHAPE_TORUS, Vec3::zero(), Vec3::{ x: ONE, y: ONE, z: ONE }, Vec3::zero(), 0xFFFFFF)
+  let torus = world.spawn(
+    SHAPE_TORUS,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
   assert_eq(world.query(384, 240, 768, 480), torus)
   let _ = world.delete_entity(torus)
-  let cylinder = world.spawn(SHAPE_CYLINDER, Vec3::zero(), Vec3::{ x: ONE, y: ONE, z: ONE }, Vec3::zero(), 0xFFFFFF)
+  let cylinder = world.spawn(
+    SHAPE_CYLINDER,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
   assert_eq(world.query(384, 240, 768, 480), cylinder)
 }
 
+///|
 test "custom mesh query intersects triangles instead of bounds" {
   let store = MeshStore::new()
-  let vertices = ([
-    -1.0F, -1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
-    1.0F, -1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 0.0F,
-    0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.5F, 1.0F,
-  ] : FixedArray[Float])
+  let vertices = (
+    [
+      -1.0F,
+      -1.0F,
+      0.0F,
+      0.0F,
+      0.0F,
+      1.0F,
+      0.0F,
+      0.0F,
+      1.0F,
+      -1.0F,
+      0.0F,
+      0.0F,
+      0.0F,
+      1.0F,
+      1.0F,
+      0.0F,
+      0.0F,
+      1.0F,
+      0.0F,
+      0.0F,
+      0.0F,
+      1.0F,
+      0.5F,
+      1.0F,
+    ] : FixedArray[Float])
   let mesh_id = store.upload(vertices, ([0U, 1U, 2U] : FixedArray[UInt32]))
   let world = World::new()
   world.reset(1U)
-  let id = world.spawn_mesh(mesh_id, Vec3::zero(), Vec3::{ x: ONE, y: ONE, z: ONE }, Vec3::zero(), 0xFFFFFF)
+  let id = world.spawn_mesh(
+    mesh_id,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
   assert_eq(world.query_meshes(store, 384, 240, 768, 480), id)
   assert_eq(world.query_meshes(store, 700, 20, 768, 480), 0)
 }
 
+///|
 test "affine box query accepts off-center rays" {
   let model = Mat4::identity()
-  assert_true(query_box_affine(model, [0.0F, 0.0F, 6.0F], [0.0F, 0.0F, 6.0F], [0.1F, 0.0F, -1.0F]) > 0)
+  assert_true(
+    query_box_affine(model, [0.0F, 0.0F, 6.0F], [0.0F, 0.0F, 6.0F], [
+      0.1F,
+      0.0F,
+      -1.0F,
+    ]) >
+    0,
+  )
   let entity = Entity::{
     id: 1,
     alive: true,
     shape: SHAPE_CUBE,
     position: Vec3::zero(),
-    scale: Vec3::{ x: 2 * ONE, y: 2 * ONE, z: 2 * ONE },
+    scale: Vec3::{ x: 2 * ONE, y: 2 * ONE, z: 2 * ONE, },
     rotation: Vec3::zero(),
     color: 0xFFFFFF,
     metallic: 0,
@@ -386,27 +506,66 @@ test "affine box query accepts off-center rays" {
     Some(value) => value
     None => abort("singular scale matrix")
   }
-  assert_true(query_box_affine(scaled, [0.0F, 0.0F, 6.0F], inverse.transform_point([0.0F, 0.0F, 6.0F]), inverse.transform_direction([0.1F, 0.0F, -1.0F])) > 0)
+  assert_true(
+    query_box_affine(
+      scaled,
+      [0.0F, 0.0F, 6.0F],
+      inverse.transform_point([0.0F, 0.0F, 6.0F]),
+      inverse.transform_direction([0.1F, 0.0F, -1.0F]),
+    ) >
+    0,
+  )
 }
 
+///|
 test "world query accepts off-center cube rays" {
   let world = World::new()
   world.reset(1U)
-  let id = world.spawn(SHAPE_CUBE, Vec3::zero(), Vec3::{ x: 2 * ONE, y: 2 * ONE, z: 2 * ONE }, Vec3::zero(), 0xFFFFFF)
-  assert_eq(world.set_camera(Vec3::{ x: 0, y: 0, z: 6 * ONE }, Vec3::zero()), ERR_NONE)
+  let id = world.spawn(
+    SHAPE_CUBE,
+    Vec3::zero(),
+    Vec3::{ x: 2 * ONE, y: 2 * ONE, z: 2 * ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  assert_eq(
+    world.set_camera(Vec3::{ x: 0, y: 0, z: 6 * ONE, }, Vec3::zero()),
+    ERR_NONE,
+  )
   assert_eq(world.query(416, 240, 768, 480), id)
 }
 
+///|
 test "hierarchy query uses evaluated world transforms" {
   let world = World::new()
   world.reset(1U)
-  let parent = world.spawn(SHAPE_CUBE, Vec3::{ x: 2 * ONE, y: 0, z: 0 }, Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2 }, Vec3::zero(), 0xFFFFFF)
-  let child = world.spawn(SHAPE_CUBE, Vec3::{ x: ONE, y: 0, z: 0 }, Vec3::{ x: ONE, y: ONE, z: ONE }, Vec3::zero(), 0xFFFFFF)
+  let parent = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: 2 * ONE, y: 0, z: 0, },
+    Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let child = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
   assert_eq(world.set_parent(child, parent), ERR_NONE)
-  assert_eq(world.set_camera(Vec3::{ x: 3 * ONE, y: 0, z: 6 * ONE }, Vec3::{ x: 3 * ONE, y: 0, z: 0 }), ERR_NONE)
+  assert_eq(
+    world.set_camera(Vec3::{ x: 3 * ONE, y: 0, z: 6 * ONE, }, Vec3::{
+      x: 3 * ONE,
+      y: 0,
+      z: 0,
+    }),
+    ERR_NONE,
+  )
   assert_eq(world.query(384, 240, 768, 480), child)
 }
 
+///|
 test "ray query validates viewport coordinates" {
   let world = World::new()
   assert_eq(world.query(-1, 0, 768, 480), 0)

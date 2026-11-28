@@ -1,4 +1,7 @@
+///|
 const INSTANCE_FLOATS : Int32 = 25
+
+///|
 const INSTANCE_CACHE_LIMIT : Int32 = 32
 
 ///|
@@ -11,7 +14,11 @@ priv struct DrawGroup {
 ///|
 fn group_key(draw : JsValue, plan : JsValue) -> String {
   let shape = js_int(draw, "shape")
-  let mesh = if shape == @core.SHAPE_MESH { "mesh-\{js_int(draw, "meshId")}" } else { "shape-\{shape}" }
+  let mesh = if shape == @core.SHAPE_MESH {
+    "mesh-\{js_int(draw, "meshId")}"
+  } else {
+    "shape-\{shape}"
+  }
   let selected = js_int(draw, "id") == js_int(plan, "selectedId")
   let uv_scale = js_vec2(js_get(draw, "uvScale"))
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
@@ -36,7 +43,7 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
     if existing >= 0 {
       groups[existing].draws.push(draw)
     } else {
-      groups.push(DrawGroup::{ key, first: draw, draws: [draw] })
+      groups.push(DrawGroup::{ key, first: draw, draws: [draw], })
     }
   }
   groups
@@ -57,7 +64,8 @@ fn ordered_color_groups(plan : JsValue) -> Array[DrawGroup] {
   let opaque : Array[DrawGroup] = []
   let transparent : Array[DrawGroup] = []
   for group in group_draws(plan) {
-    if js_float(group.first, "opacity") < 0.9999 || js_float(group.first, "transmission") > 0.0001 {
+    if js_float(group.first, "opacity") < 0.9999 ||
+      js_float(group.first, "transmission") > 0.0001 {
       transparent.push(group)
     } else {
       opaque.push(group)
@@ -105,5 +113,9 @@ fn group_object(group : DrawGroup) -> JsObject {
 ///|
 #export_name("build_instance_groups")
 pub fn build_instance_groups(plan : JsValue) -> JsArray {
-  js_array_from(group_draws(plan).map(fn(group : DrawGroup) -> JsObject { group_object(group) }))
+  js_array_from(
+    group_draws(plan).map(fn(group : DrawGroup) -> JsObject {
+      group_object(group)
+    }),
+  )
 }

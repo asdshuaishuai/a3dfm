@@ -2566,11 +2566,7 @@ fn draw_color_group(
 }
 
 ///|
-fn resolve_color(
-  renderer : GlRenderer,
-  width : Int32,
-  height : Int32,
-) -> Unit raise {
+fn resolve_color(renderer : GlRenderer, width : Int32, height : Int32) -> Unit {
   if renderer.scene_framebuffer is Some(framebuffer) {
     let gl = renderer.gl
     gl_bind_framebuffer(
@@ -2600,11 +2596,7 @@ fn resolve_color(
 }
 
 ///|
-fn resolve_depth(
-  renderer : GlRenderer,
-  width : Int32,
-  height : Int32,
-) -> Unit raise {
+fn resolve_depth(renderer : GlRenderer, width : Int32, height : Int32) -> Unit {
   if renderer.depth_framebuffer is Some(framebuffer) {
     let gl = renderer.gl
     gl_bind_framebuffer(
@@ -2634,7 +2626,7 @@ fn resolve_depth(
 }
 
 ///|
-fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit raise {
+fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit {
   let gl = renderer.gl
   let radius : Float = from_js(js_get(js_get(plan, "environment"), "aoRadius"))
   if renderer.ao_framebuffer is Some(framebuffer) {
@@ -2687,7 +2679,7 @@ fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit raise {
 }
 
 ///|
-fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit raise {
+fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit {
   let gl = renderer.gl
   let threshold : Float = from_js(
     js_get(js_get(plan, "environment"), "bloomThreshold"),

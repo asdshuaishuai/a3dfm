@@ -61,14 +61,14 @@ fn group_depth(plan : JsValue, group : DrawGroup) -> Float {
 
 ///|
 fn ordered_color_groups(plan : JsValue) -> Array[DrawGroup] {
-  let opaque : Array[DrawGroup] = []
+  let solid : Array[DrawGroup] = []
   let transparent : Array[DrawGroup] = []
   for group in group_draws(plan) {
     if js_float(group.first, "opacity") < 0.9999 ||
       js_float(group.first, "transmission") > 0.0001 {
       transparent.push(group)
     } else {
-      opaque.push(group)
+      solid.push(group)
     }
   }
   for index in 1..<transparent.length() {
@@ -81,7 +81,7 @@ fn ordered_color_groups(plan : JsValue) -> Array[DrawGroup] {
     }
     transparent[cursor + 1] = value
   }
-  opaque + transparent
+  solid + transparent
 }
 
 ///|

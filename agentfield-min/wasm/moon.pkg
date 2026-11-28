@@ -1,0 +1,19 @@
+import {
+  "local/agentfield_min/core" @core,
+}
+
+pkgtype(kind: "foreign_library")
+supported_targets = "wasm"
+
+options(
+  link: {
+    "wasm": {
+      "export-memory-name": "memory",
+      "heap-start-address": 2097152,
+      "memory-limits": {
+        "min": 128,
+        "max": 256,
+      },
+    },
+  },
+)

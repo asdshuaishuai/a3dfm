@@ -1,0 +1,5 @@
+# Nested repositories carry their own history and are not tracked here.
+# reference/vork is an unmodified upstream clone; to recreate it run:
+#   git clone --branch v0.6.3 https://github.com/voyager-so/vork.git reference/vork
+/reference/
+/moonbit-smoke/

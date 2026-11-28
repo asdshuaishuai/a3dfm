@@ -1,0 +1,12 @@
+import { copyFile, mkdir } from "node:fs/promises";
+
+const artifacts = [
+  ["../_build/wasm/release/build/wasm/wasm.wasm", "../web/engine.wasm"],
+  ["../_build/js/release/build/runtime/runtime.js", "../web/runtime.js"],
+];
+
+await mkdir(new URL("../web/", import.meta.url), { recursive: true });
+for (const [source, target] of artifacts) {
+  await copyFile(new URL(source, import.meta.url), new URL(target, import.meta.url));
+  console.log(`Copied ${source} -> ${target}`);
+}

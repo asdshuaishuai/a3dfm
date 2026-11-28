@@ -1,0 +1,316 @@
+#external
+pub type JsObject
+
+#external
+pub type JsPromise[_]
+
+#external
+pub type JsValue
+
+#external
+priv type JsUint8Array
+
+#external
+pub type JsFloat32Array
+
+#external
+priv type JsUint32Array
+
+#external
+priv type JsDataView
+
+#external
+pub type JsArray
+
+#external
+priv type WasmModule
+
+#external
+priv type WasmInstance
+
+#external
+priv type WasmMemory
+
+fn[T] to_js(value : T) -> JsValue = "%identity"
+
+fn[T] from_js(value : JsValue) -> T = "%identity"
+
+extern "js" fn js_undefined() -> JsValue = "() => undefined"
+
+extern "js" fn js_null() -> JsValue = "() => null"
+
+extern "js" fn js_is_undefined(value : JsValue) -> Bool = "(value) => value === undefined"
+
+extern "js" fn js_is_null(value : JsValue) -> Bool = "(value) => value === null"
+
+extern "js" fn js_object_new() -> JsObject = "() => ({})"
+
+extern "js" fn js_set(object : JsObject, key : String, value : JsValue) -> Unit =
+  #| (object, key, value) => { object[key] = value; }
+
+extern "js" fn js_get(object : JsValue, key : String) -> JsValue =
+  #| (object, key) => object[key]
+
+extern "js" fn js_is_array(value : JsValue) -> Bool = "(value) => Array.isArray(value)"
+
+extern "js" fn js_array_length(array : JsValue) -> Int32 =
+  #| (array) => array.length
+
+extern "js" fn js_array_get(array : JsValue, index : Int32) -> JsValue =
+  #| (array, index) => array[index]
+
+extern "js" fn js_array_new() -> JsArray = "() => []"
+
+extern "js" fn js_array_push(array : JsArray, value : JsValue) -> Unit =
+  #| (array, value) => { array.push(value); }
+
+extern "js" fn js_call1(callback : JsValue, receiver : JsValue, argument : JsValue) -> JsValue =
+  #| (callback, receiver, argument) => callback.call(receiver, argument)
+
+extern "js" fn js_try(
+  action : JsValue,
+  on_success : (JsValue) -> Unit,
+  on_error : (JsValue) -> Unit,
+) -> Unit =
+  #| (action, onSuccess, onError) => {
+  #|   try { onSuccess(action()); } catch (error) { onError(error); }
+  #| }
+
+extern "js" fn js_throw(error : JsValue) -> Unit =
+  #| (error) => { throw error; }
+
+extern "js" fn js_error(message : String) -> JsValue =
+  #| (message) => new Error(message)
+
+extern "js" fn wasm_module(bytes : Bytes) -> WasmModule =
+  #| (bytes) => new WebAssembly.Module(bytes)
+
+extern "js" fn wasm_instance(
+  wasm_module_value : WasmModule,
+  metric : (Int32, Int32) -> Unit,
+  entity : (
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+  ) -> Unit,
+) -> WasmInstance =
+  #| (wasmModuleValue, metric, entity) => new WebAssembly.Instance(wasmModuleValue, { agentfield: { metric, entity } })
+
+extern "js" fn wasm_exports(instance : WasmInstance) -> JsObject =
+  #| (instance) => instance.exports
+
+extern "js" fn wasm_memory(exports : JsObject) -> WasmMemory =
+  #| (exports) => exports.memory
+
+extern "js" fn memory_bytes(memory : WasmMemory, offset : Int32, length : Int32) -> JsUint8Array =
+  #| (memory, offset, length) => new Uint8Array(memory.buffer, offset, length)
+
+extern "js" fn memory_floats(memory : WasmMemory, offset : Int32, length : Int32) -> JsFloat32Array =
+  #| (memory, offset, length) => new Float32Array(memory.buffer, offset, length)
+
+extern "js" fn memory_u32(memory : WasmMemory, offset : Int32, length : Int32) -> JsUint32Array =
+  #| (memory, offset, length) => new Uint32Array(memory.buffer, offset, length)
+
+extern "js" fn memory_data_view(memory : WasmMemory, offset : Int32, length : Int32) -> JsDataView =
+  #| (memory, offset, length) => new DataView(memory.buffer, offset, length)
+
+extern "js" fn bytes_set(target : JsUint8Array, source : FixedArray[Byte]) -> Unit =
+  #| (target, source) => target.set(source)
+
+extern "js" fn float_set(target : JsFloat32Array, index : Int32, value : Float) -> Unit =
+  #| (target, index, value) => { target[index] = value; }
+
+extern "js" fn float_get(source : JsFloat32Array, index : Int32) -> Float =
+  #| (source, index) => source[index]
+
+extern "js" fn js_f32_array_new(length : Int32) -> JsFloat32Array =
+  #| (length) => new Float32Array(length)
+
+extern "js" fn js_u32_array_new(length : Int32) -> JsUint32Array =
+  #| (length) => new Uint32Array(length)
+
+extern "js" fn js_u8_array_new(length : Int32) -> JsUint8Array =
+  #| (length) => new Uint8Array(length)
+
+extern "js" fn u8_set(target : JsUint8Array, index : Int32, value : Int32) -> Unit =
+  #| (target, index, value) => { target[index] = value & 255; }
+
+extern "js" fn u32_set(target : JsUint32Array, index : Int32, value : UInt32) -> Unit =
+  #| (target, index, value) => { target[index] = value; }
+
+extern "js" fn view_u32(view : JsDataView, byte_offset : Int32) -> Int32 =
+  #| (view, byteOffset) => view.getUint32(byteOffset, true)
+
+extern "js" fn view_i32(view : JsDataView, byte_offset : Int32) -> Int32 =
+  #| (view, byteOffset) => view.getInt32(byteOffset, true)
+
+extern "js" fn view_f32(view : JsDataView, byte_offset : Int32) -> Float =
+  #| (view, byteOffset) => view.getFloat32(byteOffset, true)
+
+extern "js" fn wasm_apply(exports : JsObject, length : Int32) -> Int32 =
+  #| (exports, length) => exports.apply(length)
+
+extern "js" fn wasm_begin_revision(exports : JsObject) -> Int32 =
+  #| (exports) => exports.begin_revision()
+
+extern "js" fn wasm_commit_revision(exports : JsObject) -> Int32 =
+  #| (exports) => exports.commit_revision()
+
+extern "js" fn wasm_rollback_revision(exports : JsObject) -> Int32 =
+  #| (exports) => exports.rollback_revision()
+
+extern "js" fn wasm_observe(exports : JsObject) -> Unit =
+  #| (exports) => exports.observe()
+
+extern "js" fn wasm_observe_active(exports : JsObject) -> Unit =
+  #| (exports) => exports.observe_active()
+
+extern "js" fn wasm_query(exports : JsObject, x : Int32, y : Int32) -> Int32 =
+  #| (exports, x, y) => exports.query(x, y)
+
+extern "js" fn wasm_install(exports : JsObject) -> Unit =
+  #| (exports) => exports.install()
+
+extern "js" fn wasm_install_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.install_address()
+
+extern "js" fn wasm_install_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.install_length()
+
+extern "js" fn wasm_render(exports : JsObject) -> Unit =
+  #| (exports) => exports.render()
+
+extern "js" fn wasm_plan_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.plan_address()
+
+extern "js" fn wasm_plan_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.plan_length()
+
+extern "js" fn wasm_mesh_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.mesh_address()
+
+extern "js" fn wasm_mesh_upload(exports : JsObject, vertex_count : Int32, index_count : Int32) -> Int32 =
+  #| (exports, vertexCount, indexCount) => exports.mesh_upload(vertexCount, indexCount)
+
+extern "js" fn wasm_mesh_count(exports : JsObject) -> Int32 =
+  #| (exports) => exports.mesh_count()
+
+extern "js" fn wasm_mesh_hash_low(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_hash_low(id)
+
+extern "js" fn wasm_mesh_hash_high(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_hash_high(id)
+
+extern "js" fn wasm_texture_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.texture_address()
+
+extern "js" fn wasm_texture_upload(
+  exports : JsObject,
+  width : Int32,
+  height : Int32,
+  wrap : Int32,
+  filter : Int32,
+  byte_count : Int32,
+) -> Int32 =
+  #| (exports, width, height, wrap, filter, byteCount) => exports.texture_upload(width, height, wrap, filter, byteCount)
+
+extern "js" fn wasm_texture_count(exports : JsObject) -> Int32 =
+  #| (exports) => exports.texture_count()
+
+extern "js" fn wasm_texture_total_bytes(exports : JsObject) -> Int32 =
+  #| (exports) => exports.texture_total_bytes()
+
+extern "js" fn wasm_texture_hash_low(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.texture_hash_low(id)
+
+extern "js" fn wasm_texture_hash_high(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.texture_hash_high(id)
+
+extern "js" fn wasm_diffusion_reset(exports : JsObject, seed : Int32) -> Int32 =
+  #| (exports, seed) => exports.diffusion_reset(seed)
+
+extern "js" fn wasm_diffusion_loss(exports : JsObject) -> Float =
+  #| (exports) => exports.diffusion_loss()
+
+extern "js" fn wasm_diffusion_initial_loss(exports : JsObject) -> Float =
+  #| (exports) => exports.diffusion_initial_loss()
+
+extern "js" fn wasm_diffusion_best_loss(exports : JsObject) -> Float =
+  #| (exports) => exports.diffusion_best_loss()
+
+extern "js" fn wasm_diffusion_final_loss(exports : JsObject) -> Float =
+  #| (exports) => exports.diffusion_final_loss()
+
+extern "js" fn wasm_diffusion_evaluate(exports : JsObject, length : Int32) -> Float =
+  #| (exports, length) => exports.diffusion_evaluate(length)
+
+extern "js" fn wasm_diffusion_hash(exports : JsObject) -> UInt64 =
+  #| (exports) => exports.diffusion_hash()
+
+extern "js" fn wasm_diffusion_hash_low(exports : JsObject) -> Int32 =
+  #| (exports) => exports.diffusion_hash_low()
+
+extern "js" fn wasm_diffusion_hash_high(exports : JsObject) -> Int32 =
+  #| (exports) => exports.diffusion_hash_high()
+
+extern "js" fn wasm_diffusion_checkpoint(exports : JsObject) -> Int32 =
+  #| (exports) => exports.diffusion_checkpoint()
+
+extern "js" fn wasm_diffusion_restore(exports : JsObject, length : Int32) -> Int32 =
+  #| (exports, length) => exports.diffusion_restore(length)
+
+extern "js" fn wasm_diffusion_learn(
+  exports : JsObject,
+  length : Int32,
+  width : Int32,
+  height : Int32,
+  epochs : Int32,
+  seed : Int32,
+) -> Int32 =
+  #| (exports, length, width, height, epochs, seed) => exports.diffusion_learn(length, width, height, epochs, seed)
+
+extern "js" fn wasm_diffusion_denoise(
+  exports : JsObject,
+  length : Int32,
+  width : Int32,
+  height : Int32,
+  passes : Int32,
+  strength : Int32,
+) -> Int32 =
+  #| (exports, length, width, height, passes, strength) => exports.diffusion_denoise(length, width, height, passes, strength)
+
+extern "js" fn load_agent_field_ffi(url : String, create : (Bytes) -> JsObject) -> JsPromise[JsObject] =
+  #| async (url, create) => create(await (async () => {
+  #|   const response = await fetch(url);
+  #|   if (!response.ok) throw new Error(`Unable to load engine Wasm: ${response.status}`);
+  #|   return new Uint8Array(await response.arrayBuffer());
+  #| })())

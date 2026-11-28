@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentField · Static Spatial Full Chain</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">MOONBIT WASM · STATIC SPATIAL FULL CHAIN</p>
+        <h1>AgentField</h1>
+      </div>
+      <div class="backend" id="backend">正在检测 GPU</div>
+    </header>
+
+    <section class="chain" aria-label="Agent 全链路">
+      <span data-stage="write">写入</span>
+      <span data-stage="validate">校验</span>
+      <span data-stage="render">渲染</span>
+      <span data-stage="observe">观察</span>
+      <span data-stage="revise">修订</span>
+      <span data-stage="deliver">交付</span>
+    </section>
+
+    <section class="workspace">
+      <div class="viewport-card">
+        <canvas id="viewport" width="768" height="480" aria-label="AgentField 可交互 3D 视口"></canvas>
+        <div class="viewport-overlay">
+          <span id="render-state">渲染器初始化中</span>
+          <span>768 × 480</span>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-heading">
+          <p class="eyebrow">SPATIAL CONTROL</p>
+          <h2>空间与相机</h2>
+        </div>
+        <div class="actions">
+          <button id="rebuild" class="primary">重建空间</button>
+          <button id="replay">确定性重放</button>
+          <button id="rsi">运行静态 RSI</button>
+          <button id="diffusion">运行 ML 扩散学习</button>
+          <button id="deliver">交付 PNG</button>
+          <button id="query">查询画面中心</button>
+        </div>
+        <div class="hint">点击选择 · 拖拽移动 · Alt+拖拽旋转 · Shift+滚轮缩放 · 右键拖拽环绕 · 滚轮相机缩放</div>
+        <dl class="stats">
+          <div><dt>后端</dt><dd id="stat-backend">—</dd></div>
+          <div><dt>实体</dt><dd id="stat-entities">0</dd></div>
+          <div><dt>三角形</dt><dd id="stat-triangles">0</dd></div>
+          <div><dt>Revision</dt><dd id="stat-revision">0</dd></div>
+          <div><dt>候选预览</dt><dd id="stat-staged">否</dd></div>
+          <div><dt>状态哈希</dt><dd id="stat-state-hash">—</dd></div>
+          <div><dt>计划哈希</dt><dd id="stat-plan-hash">—</dd></div>
+          <div><dt>Query ID</dt><dd id="stat-query">0</dd></div>
+          <div><dt>错误</dt><dd id="stat-error">无</dd></div>
+        </dl>
+        <div class="selection" id="selection">未选择实体</div>
+        <div class="adapter" id="adapter">等待 GPU adapter</div>
+      </aside>
+    </section>
+
+    <section class="observation">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">STRUCTURED OBSERVATION</p>
+          <h2>空间状态与执行回执</h2>
+        </div>
+        <span>像素、query、revision 与交付身份同源</span>
+      </div>
+      <pre id="observation">等待引擎…</pre>
+    </section>
+
+    <section class="lower-grid">
+      <div>
+        <p class="eyebrow">RSI HISTORY</p>
+        <pre id="rsi-log">尚未运行 RSI</pre>
+      </div>
+      <div>
+        <p class="eyebrow">ML DIFFUSION</p>
+        <pre id="ml-log">尚未运行扩散学习</pre>
+      </div>
+      <div>
+        <p class="eyebrow">DELIVERY RECEIPT</p>
+        <pre id="receipt">尚未交付</pre>
+      </div>
+    </section>
+  </main>
+  <script type="module">
+    import { start_agentfield_app } from "./runtime.js";
+    start_agentfield_app();
+  </script>
+</body>
+</html>

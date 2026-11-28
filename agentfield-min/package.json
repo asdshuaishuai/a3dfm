@@ -1,0 +1,11 @@
+{
+  "name": "agentfield-min",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "moon build wasm --target wasm --release && moon build runtime --target js --release && node scripts/copy-wasm.mjs",
+    "test": "moon test --target wasm && moon build wasm --target wasm --release && moon build runtime --target js --release && node --test tests/*.test.mjs && node scripts/copy-wasm.mjs",
+    "dev": "node scripts/serve.mjs"
+  }
+}

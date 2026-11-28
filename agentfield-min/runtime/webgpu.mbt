@@ -112,7 +112,7 @@ const SHADER : String =
   #|  @location(0) worldPosition: vec3f,
   #|  @location(1) normal: vec3f,
   #|  @location(2) color: vec3f,
-  #|  @location(3) material: vec3f,
+  #|  @location(3) material: vec4f,
   #|  @location(4) shadowCoord: vec4f,
   #|  @location(5) uv: vec2f,
   #|};
@@ -142,20 +142,20 @@ const SHADER : String =
   #|  let aspect = uniforms.viewport.x / uniforms.viewport.y;
   #|  let near = 0.05;
   #|  let far = 200.0;
-  #|  let depth = ((far + near) / (far - near)) * cameraZ - (2.0 * far * near / (far - near));
+  #|  let depth = (far / (far - near)) * cameraZ - (far * near / (far - near));
   #|  var output: VertexOutput;
   #|  output.position = vec4f(cameraX * 1.35 / aspect, cameraY * 1.35, depth, cameraZ);
   #|  output.worldPosition = world;
   #|  output.normal = normalMatrix * input.normal;
   #|  output.color = uniforms.color.xyz;
-  #|  output.material = uniforms.material.xyz;
+  #|  output.material = uniforms.material;
   #|  output.shadowCoord = uniforms.lightVP * vec4f(world, 1.0);
   #|  output.uv = input.uv * uniforms.uvTransform.xy + uniforms.uvTransform.zw;
   #|  return output;
   #|}
   #|
   #|fn fresnelSchlick(cosTheta: f32, f0: vec3f) -> vec3f {
-  #|  return f0 + (vec3f(1.0) - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), vec3f(5.0));
+  #|  return f0 + (vec3f(1.0) - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
   #|}
   #|
   #|fn distributionGGX(n: vec3f, h: vec3f, roughness: f32) -> f32 {
@@ -218,18 +218,20 @@ const SHADER : String =
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
   #|  }
+  #|  let shadowUv = vec2f(projected.x, 1.0 - projected.y);
   #|  let bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
   #|  var visibility = 0.0;
   #|  for (var x: i32 = -1; x <= 1; x = x + 1) {
   #|    for (var y: i32 = -1; y <= 1; y = y + 1) {
   #|      let offset = vec2f(f32(x), f32(y)) / 1024.0;
-  #|      visibility += textureSampleCompare(shadowMap, shadowSampler, projected.xy + offset, projected.z - bias);
+  #|      visibility += textureSampleCompareLevel(shadowMap, shadowSampler, shadowUv + offset, projected.z - bias);
   #|    }
   #|  }
   #|  return visibility / 9.0;
   #|}
   #|
   #|fn perturbNormal(normal: vec3f, worldPosition: vec3f, uv: vec2f) -> vec3f {
+  #|  let mapped = textureSample(normalTexture, normalSampler, uv).xyz * 2.0 - vec3f(1.0);
   #|  let dp1 = dpdx(worldPosition);
   #|  let dp2 = dpdy(worldPosition);
   #|  let duv1 = dpdx(uv);
@@ -238,7 +240,6 @@ const SHADER : String =
   #|  if (abs(determinant) < 0.0000001) { return normal; }
   #|  let tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
   #|  let bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
-  #|  let mapped = textureSample(normalTexture, normalSampler, uv).xyz * 2.0 - vec3f(1.0);
   #|  return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
   #|}
   #|
@@ -266,7 +267,7 @@ const SHADER : String =
   #|  let f = fresnelSchlick(max(dot(h, v), 0.0), f0);
   #|  let specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
   #|  let kd = (vec3f(1.0) - f) * (1.0 - metallic);
-  #|  let direct = (kd * base / 3.14159265359 + specular) * radiance * nDotL;
+  #|  var direct = (kd * base / 3.14159265359 + specular) * radiance * nDotL;
   #|  let clearcoatRoughness = clamp(roughness * 0.35 + 0.04, 0.04, 1.0);
   #|  let clearcoatD = distributionGGX(n, h, clearcoatRoughness);
   #|  let clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
@@ -320,7 +321,6 @@ const SHADER : String =
 const SHADOW_SHADER : String =
   #|
   #|struct ShadowUniforms {
-  #|  model: mat4x4f,
   #|  lightVP: mat4x4f,
   #|};
   #|@group(0) @binding(0) var<uniform> uniforms: ShadowUniforms;
@@ -344,7 +344,8 @@ const SHADOW_SHADER : String =
   #|fn shadowMain(input: VertexInput) -> @builtin(position) vec4f {
   #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
   #|  let world = (model * vec4f(input.position, 1.0)).xyz;
-  #|  return uniforms.lightVP * vec4f(world, 1.0);
+  #|  let clip = uniforms.lightVP * vec4f(world, 1.0);
+  #|  return vec4f(clip.xy, clip.z * 0.5 + clip.w * 0.5, clip.w);
   #|}
   #|
 
@@ -606,8 +607,10 @@ priv struct WebGpuInstance {
 ///|
 priv struct GpuSlot {
   buffer : GpuBuffer
+  shadow_buffer : GpuBuffer
   shadow_bind_group : GpuBindGroup
   data : JsFloat32Array
+  shadow_data : JsFloat32Array
   mut texture_id : Int32
   mut normal_texture_id : Int32
   mut roughness_texture_id : Int32
@@ -738,6 +741,14 @@ fn depth_stencil_descriptor() -> JsObject {
 }
 
 ///|
+fn shadow_depth_stencil_descriptor() -> JsObject {
+  let depth = depth_stencil_descriptor()
+  js_set(depth, "depthBias", to_js(4))
+  js_set(depth, "depthBiasSlopeScale", to_js(2.0F))
+  depth
+}
+
+///|
 fn create_shadow_pipeline(
   device : GpuDevice,
   shader_module : GpuShaderModule,
@@ -759,7 +770,7 @@ fn create_shadow_pipeline(
   js_set(descriptor, "layout", to_js("auto"))
   js_set(descriptor, "vertex", to_js(vertex))
   js_set(descriptor, "primitive", to_js(primitive_descriptor()))
-  js_set(descriptor, "depthStencil", to_js(depth_stencil_descriptor()))
+  js_set(descriptor, "depthStencil", to_js(shadow_depth_stencil_descriptor()))
   gpu_create_render_pipeline(device, descriptor)
 }
 
@@ -839,6 +850,7 @@ fn create_slot(
   shadow_pipeline : GpuRenderPipeline,
 ) -> GpuSlot {
   let buffer = gpu_create_buffer(device, 448, 0x40 | 0x8)
+  let shadow_buffer = gpu_create_buffer(device, 64, 0x40 | 0x8)
   let shadow_descriptor = js_object_new()
   js_set(
     shadow_descriptor,
@@ -848,13 +860,17 @@ fn create_slot(
   js_set(
     shadow_descriptor,
     "entries",
-    to_js(js_array_from([bind_group_entry(0, to_js(buffer_resource(buffer)))])),
+    to_js(
+      js_array_from([bind_group_entry(0, to_js(buffer_resource(shadow_buffer)))]),
+    ),
   )
   let shadow_bind_group = gpu_create_bind_group(device, shadow_descriptor)
   GpuSlot::{
     buffer,
+    shadow_buffer,
     shadow_bind_group,
     data: js_f32_array_new(112),
+    shadow_data: js_f32_array_new(16),
     texture_id: -1,
     normal_texture_id: -1,
     roughness_texture_id: -1,
@@ -1732,15 +1748,13 @@ fn write_uniform(
 fn write_shadow_uniform(
   renderer : GpuRenderer,
   slot : GpuSlot,
-  draw : JsValue,
   light_vp : JsFloat32Array,
 ) -> Unit {
-  let data = slot.data
-  set_js_matrix(data, 0, js_get(draw, "model"), 16)
+  let data = slot.shadow_data
   for index in 0..<16 {
-    float_set(data, 64 + index, float_get(light_vp, index))
+    float_set(data, index, float_get(light_vp, index))
   }
-  gpu_queue_write_buffer_float(renderer.device, slot.buffer, 0, data)
+  gpu_queue_write_buffer_float(renderer.device, slot.shadow_buffer, 0, data)
 }
 
 ///|
@@ -1762,6 +1776,7 @@ fn render_webgpu_shadow(
   pass : JsValue,
 ) -> Unit raise {
   let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
   js_set(
     descriptor,
     "depthStencilAttachment",
@@ -1777,7 +1792,7 @@ fn render_webgpu_shadow(
     let draw = group.first
     let slot = renderer.slots[group_index]
     let instance = ensure_gpu_instance(renderer, plan, group)
-    write_shadow_uniform(renderer, slot, draw, light_vp)
+    write_shadow_uniform(renderer, slot, light_vp)
     let mesh = gpu_renderer_mesh(renderer, draw)
     gpu_pass_set_bind_group(render_pass, 0, slot.shadow_bind_group)
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)

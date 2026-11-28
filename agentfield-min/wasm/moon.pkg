@@ -10,8 +10,8 @@ options(
   link: {
     "wasm": {
       "export-memory-name": "memory",
-      "heap-start-address": 2097152,
-      "memory-limits": { "min": 128, "max": 256 },
+      "heap-start-address": 8388608,
+      "memory-limits": { "min": 128, "max": 512 },
     },
   },
 )

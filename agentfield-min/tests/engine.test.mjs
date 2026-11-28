@@ -24,6 +24,39 @@ function scene(engine) {
   engine.light([-4, 8, 5], 0xfff1d6);
 }
 
+const HASH_MASK = (1n << 64n) - 1n;
+const HASH_PRIME = 10995951162821n;
+const HASH_SEED = 14694088237337031017n;
+const hashScratch = new Float32Array(1);
+const hashBits = new Uint32Array(hashScratch.buffer);
+function hashFloat(hash, value) {
+  hashScratch[0] = value;
+  return ((hash ^ BigInt(hashBits[0])) * HASH_PRIME) & HASH_MASK;
+}
+function hashWord(hash, value) {
+  return ((hash ^ BigInt(value >>> 0)) * HASH_PRIME) & HASH_MASK;
+}
+function hashHex(hash) {
+  return hash.toString(16).padStart(16, "0");
+}
+// Mirrors mesh_hash in core/mesh.mbt over the stored Float32 data, so a mesh
+// that arrives corrupted is caught even when its upload-time hash agrees with
+// the corrupted content.
+function meshContentHash(vertices, indices) {
+  let hash = hashFloat(HASH_SEED, vertices.length);
+  for (const value of vertices) hash = hashFloat(hash, value);
+  hash = hashFloat(hash, indices.length);
+  for (const index of indices) hash = hashWord(hash, index);
+  return hashHex(hash);
+}
+// Mirrors texture_hash in core/texture.mbt.
+function textureContentHash(width, height, wrap, filter, pixels) {
+  let hash = HASH_SEED;
+  for (const word of [width, height, wrap, filter]) hash = hashWord(hash, word);
+  for (const pixel of pixels) hash = hashWord(hash, pixel);
+  return hashHex(hash);
+}
+
 test("Wasm exports memory and a versioned scalar ABI", () => {
   const engine = create_agent_field(bytes);
   assert.equal(engine.exports.protocol_version(), 22);
@@ -52,6 +85,40 @@ test("mesh uploads have stable IDs, bounded validation and deterministic hashes"
   assert.equal(engine.meshCount(), 2);
   assert.equal(invalid.code, -5);
   assert.equal(invalid.id, 0);
+});
+
+test("documented mesh and texture capacities are reachable without corruption", () => {
+  const engine = create_agent_field(bytes);
+  // Every mesh at the per-mesh maximum (4096 vertices / 12288 indices), all 64 slots.
+  const vertices = new Float32Array(4096 * 8);
+  const indices = new Uint32Array(12288);
+  const meshHashes = [];
+  for (let mesh = 0; mesh < 64; mesh += 1) {
+    for (let i = 0; i < vertices.length; i += 1) vertices[i] = Math.sin(i * 0.01 + mesh) * 3;
+    for (let i = 0; i < indices.length; i += 1) indices[i] = (i * 7 + mesh) % 4096;
+    const upload = engine.uploadMesh(vertices, indices);
+    assert.equal(upload.code, 0, `mesh ${mesh} was rejected`);
+    const hash = meshContentHash(vertices, indices);
+    assert.equal(upload.hashHex, hash, `mesh ${mesh} stored different content than was uploaded`);
+    meshHashes.push(hash);
+  }
+  assert.equal(engine.meshCount(), 64);
+  assert.equal(engine.uploadMesh(vertices, indices).code, -3);
+  // Textures up to the full 2 MiB budget.
+  const pixels = new Uint8Array(512 * 512 * 4);
+  const textureHashes = [];
+  for (let texture = 0; texture < 2; texture += 1) {
+    for (let i = 0; i < pixels.length; i += 1) pixels[i] = (i * 31 + texture * 17) & 255;
+    const upload = engine.uploadTexture({ width: 512, height: 512, pixels, wrap: 1, filter: 1 });
+    assert.equal(upload.code, 0, `texture ${texture} was rejected`);
+    const hash = textureContentHash(512, 512, 1, 1, pixels);
+    assert.equal(upload.hashHex, hash, `texture ${texture} stored different content than was uploaded`);
+    textureHashes.push(hash);
+  }
+  assert.equal(engine.textureTotalBytes(), 2 * 512 * 512 * 4);
+  meshHashes.forEach((hash, index) => assert.equal(engine.meshHash(index + 1), hash));
+  textureHashes.forEach((hash, index) => assert.equal(engine.textureHash(index + 1), hash));
+  assert.equal(engine.ping().lastError, 0);
 });
 
 test("custom meshes carry resource identity through entities and frame plans", () => {

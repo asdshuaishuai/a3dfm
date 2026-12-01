@@ -1,0 +1,291 @@
+///|
+const SCATTER_MAGIC : Int32 = 0x53435446
+
+///|
+const SKY_TABLE_MAGIC : Int32 = 0x534B5954
+
+///|
+fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
+  let config = config_object(value)
+  let centre = config_vec3(config, "centre", Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: 0.0F,
+  })
+  let extent = config_vec3(config, "halfExtent", Vec3F::{
+    x: 1.0F,
+    y: 1.0F,
+    z: 1.0F,
+  })
+  let command = command_buffer(@core.SCATTER_BYTES)
+  put_u8(command, 0, @core.CMD_SCATTER)
+  put_i32(command, 1, cfg_int(config, "target", 0))
+  put_i32(command, 5, cfg_int(config, "resolution", 8))
+  put_i32(command, 9, cfg_int(config, "iterations", 8))
+  put_i32(command, 13, cfg_fixed(config, "diffusivity", 0.5F))
+  put_vec3(command, 17, centre)
+  put_vec3(command, 29, extent)
+  put_i32(command, 41, cfg_fixed(config, "extinction", 1.0F))
+  put_i32(command, 45, cfg_fixed(config, "emission", 1.0F))
+  let operator = match js_string_or(js_get(value, "operator"), "isotropic") {
+    "isotropic" => @core.SCATTER_ISOTROPIC
+    "anisotropic" => @core.SCATTER_ANISOTROPIC
+    "advect" => @core.SCATTER_ADVECT
+    _ => return Err(@core.ERR_INVALID_VALUE)
+  }
+  put_i32(command, 49, operator)
+  Ok(command)
+}
+
+///|
+fn scatter_vector(view : JsDataView, index : Int32) -> JsObject {
+  let vector = js_object_new()
+  js_set(vector, "x", to_js(Float::from_int(word(view, index)) / 65536.0F))
+  js_set(vector, "y", to_js(Float::from_int(word(view, index + 1)) / 65536.0F))
+  js_set(vector, "z", to_js(Float::from_int(word(view, index + 2)) / 65536.0F))
+  vector
+}
+
+///|
+fn scatter_fields(state : EngineState, length : Int32) -> Array[JsObject] {
+  let address = wasm_scatter_address(state.exports)
+  let view = memory_data_view(state.memory, address, length)
+  let fields : Array[JsObject] = []
+  let mut cursor = 4
+  for _ in 0..<word(view, 3) {
+    let id = word(view, cursor)
+    let resolution = word(view, cursor + 1)
+    let cells = word(view, cursor + 10)
+    let peak = Float::from_int(word(view, cursor + 13)) / 65536.0F
+    let data = memory_floats(
+      state.memory,
+      address + (cursor + @core.SCATTER_HEADER_WORDS) * 4,
+      cells * @core.SCATTER_CHANNELS,
+    )
+    let density = js_u8_array_new(cells)
+    let colour = js_u8_array_new(cells * 4)
+    let inverse = if peak > 0.0F { 1.0F / peak } else { 0.0F }
+    for cell in 0..<cells {
+      let base = cell * @core.SCATTER_CHANNELS
+      u8_set(density, cell, frame_texture_byte(float_get(data, base) * inverse))
+      u8_set(colour, cell * 4, frame_texture_byte(float_get(data, base + 4)))
+      u8_set(
+        colour,
+        cell * 4 + 1,
+        frame_texture_byte(float_get(data, base + 5)),
+      )
+      u8_set(
+        colour,
+        cell * 4 + 2,
+        frame_texture_byte(float_get(data, base + 6)),
+      )
+      u8_set(colour, cell * 4 + 3, 255)
+    }
+    let field = js_object_new()
+    js_set(field, "id", to_js(id))
+    js_set(field, "resolution", to_js(resolution))
+    js_set(field, "iterations", to_js(word(view, cursor + 2)))
+    js_set(
+      field,
+      "diffusivity",
+      to_js(Float::from_int(word(view, cursor + 3)) / 65536.0F),
+    )
+    js_set(field, "centre", to_js(scatter_vector(view, cursor + 4)))
+    js_set(field, "halfExtent", to_js(scatter_vector(view, cursor + 7)))
+    js_set(field, "cells", to_js(cells))
+    js_set(field, "maxDensity", to_js(peak))
+    js_set(
+      field,
+      "extinction",
+      to_js(Float::from_int(word(view, cursor + 14)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "emission",
+      to_js(Float::from_int(word(view, cursor + 15)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "operator",
+      to_js(scatter_operator_name(word(view, cursor + 16))),
+    )
+    js_set(field, "channels", to_js(@core.SCATTER_CHANNELS))
+    js_set(
+      field,
+      "hashHex",
+      to_js(
+        hash_hex(hash_u64(word(view, cursor + 11), word(view, cursor + 12))),
+      ),
+    )
+    js_set(field, "data", to_js(data))
+    js_set(
+      field,
+      "density",
+      to_js(
+        frame_texture(
+          "scatter-\{id}-density",
+          resolution,
+          resolution,
+          resolution,
+          "r8",
+          density,
+        ),
+      ),
+    )
+    js_set(
+      field,
+      "colour",
+      to_js(
+        frame_texture(
+          "scatter-\{id}-colour",
+          resolution,
+          resolution,
+          resolution,
+          "rgba8",
+          colour,
+        ),
+      ),
+    )
+    fields.push(field)
+    cursor += @core.SCATTER_HEADER_WORDS + cells * @core.SCATTER_CHANNELS
+  }
+  fields
+}
+
+///|
+fn read_scatter(state : EngineState) -> (JsArray, JsArray) raise {
+  let scatters = js_array_new()
+  let frame_textures = js_array_new()
+  let length = wasm_scatter_length(state.exports)
+  if length <= 0 {
+    return (scatters, frame_textures)
+  }
+  let view = memory_data_view(
+    state.memory,
+    wasm_scatter_address(state.exports),
+    length,
+  )
+  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 2 {
+    raise BridgeError("Invalid scatter buffer")
+  }
+  for field in scatter_fields(state, length) {
+    js_array_push(frame_textures, js_get(to_js(field), "density"))
+    js_array_push(frame_textures, js_get(to_js(field), "colour"))
+    js_array_push(scatters, to_js(field))
+  }
+  (scatters, frame_textures)
+}
+
+///|
+fn read_sky_table(
+  state : EngineState,
+  frame_textures : JsArray,
+) -> (JsValue, Float) raise {
+  let length = wasm_sky_table_length(state.exports)
+  if length <= 0 {
+    return (js_null(), 1.0F)
+  }
+  let address = wasm_sky_table_address(state.exports)
+  let view = memory_data_view(state.memory, address, length)
+  if word(view, 0) != SKY_TABLE_MAGIC || word(view, 1) != 1 {
+    raise BridgeError("Invalid sky table buffer")
+  }
+  let columns = word(view, 2)
+  let rows = word(view, 3)
+  let scale = fixed_point(word(view, 4))
+  let cells = word(view, 5)
+  let data = memory_floats(state.memory, address + 24, cells * 3)
+  let pixels = js_u8_array_new(cells * 4)
+  let inverse = if scale > 0.0F { 1.0F / scale } else { 0.0F }
+  for cell in 0..<cells {
+    u8_set(
+      pixels,
+      cell * 4,
+      frame_texture_byte(float_get(data, cell * 3) * inverse),
+    )
+    u8_set(
+      pixels,
+      cell * 4 + 1,
+      frame_texture_byte(float_get(data, cell * 3 + 1) * inverse),
+    )
+    u8_set(
+      pixels,
+      cell * 4 + 2,
+      frame_texture_byte(float_get(data, cell * 3 + 2) * inverse),
+    )
+    u8_set(pixels, cell * 4 + 3, 255)
+  }
+  let texture = to_js(
+    frame_texture("sky-irradiance", columns, rows, 1, "rgba8", pixels),
+  )
+  js_array_push(frame_textures, texture)
+  (texture, scale)
+}
+
+///|
+fn scatter_operator_name(code : Int32) -> String {
+  if code == @core.SCATTER_ANISOTROPIC {
+    "anisotropic"
+  } else if code == @core.SCATTER_ADVECT {
+    "advect"
+  } else {
+    "isotropic"
+  }
+}
+
+///|
+fn scatter_state(state : EngineState, tick : JsValue) -> JsValue {
+  if js_is_undefined(tick) {
+    js_throw(
+      js_error(
+        "sampleScatter needs a tick: pass engine.observe().tick for the current one",
+      ),
+    )
+    return js_undefined()
+  }
+  let moment : Int32 = from_js(tick)
+  let length = wasm_scatter_evaluate(state.exports, moment)
+  if length < 0 {
+    js_throw(js_error("Invalid tick: \{moment}"))
+    return js_undefined()
+  }
+  if length == 0 {
+    return to_js(js_array_new())
+  }
+  to_js(js_array_from(scatter_fields(state, length)))
+}
+
+///|
+fn register_scatter(api : JsObject, state : EngineState) -> Unit {
+  js_set(
+    api,
+    "scatter",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "scatter", value)
+      let observation = match scatter_command(value) {
+        Ok(command) => execute_command(state, command)
+        Err(code) => failed_command(state, code)
+      }
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "clearScatter",
+    to_js(fn(id : Int32) -> Observation {
+      note_config(state, "clearScatter", js_undefined())
+      let command = command_buffer(5)
+      put_u8(command, 0, @core.CMD_SCATTER_CLEAR)
+      put_i32(command, 1, id)
+      let observation = execute_command(state, command)
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "sampleScatter",
+    to_js(fn(tick : JsValue) -> JsValue { scatter_state(state, tick) }),
+  )
+}

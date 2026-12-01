@@ -32,19 +32,25 @@ const INSTALL_MAGIC : Int32 = 0x31494641
 const PLAN_MAGIC : Int32 = 0x31524641
 
 ///|
-const INSTALL_HEADER_WORDS : Int32 = 26
+const INSTALL_HEADER_WORDS : Int32 = 39
 
 ///|
-const REQUEST_HEADER_WORDS : Int32 = 38
+const REQUEST_HEADER_WORDS : Int32 = 66
 
 ///|
-const ENTITY_WORDS : Int32 = 57
+const ENTITY_WORDS : Int32 = 62
 
 ///|
 const MAX_DIFFUSION_VALUES : Int32 = 4_096
 
 ///|
 const MAX_TEXTURE_SET : Int32 = 8
+
+///|
+const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+
+///|
+const METRIC_SLOTS : Int32 = 50
 
 ///|
 priv suberror BridgeError {
@@ -78,6 +84,8 @@ priv struct Entity {
   emissive : Float
   opacity : Float
   transmission : Float
+  specular : Float
+  opacityMode : String
   absorption : Float
   pattern : Int32
   patternScale : Float
@@ -88,11 +96,16 @@ priv struct Entity {
   roughnessTextureId : Int32
   emissiveTextureId : Int32
   metallicTextureId : Int32
+  aoTextureId : Int32
+  heightTextureId : Int32
+  heightScale : Float
   parentId : Int32
   model : JsArray
   normalMatrix : JsArray
   uvScale : Vec3F
   uvOffset : Vec3F
+  mut particleCount : Int32
+  mut particleMatrices : JsValue
 }
 
 ///|
@@ -101,6 +114,8 @@ priv struct MeshResource {
   hashHex : String
   vertices : JsArray
   indices : JsArray
+  vertexCount : Int32
+  indexCount : Int32
 }
 
 ///|
@@ -123,6 +138,13 @@ priv struct Observation {
   stateHashHex : String
   entityCount : Int32
   lastSpawned : Int32
+  lastBuiltMesh : Int32
+  tick : Int32
+  trackCount : Int32
+  lampCount : Int32
+  scatterCount : Int32
+  frameWidth : Int32
+  frameHeight : Int32
   lastError : Int32
   error : String?
   planHash : UInt64
@@ -137,12 +159,14 @@ priv struct Observation {
   installRevision : Int32
   environment : Environment
   entities : JsArray
+  diagnostics : JsArray
 }
 
 ///|
 priv struct Camera {
   position : Vec3F
   target : Vec3F
+  focal : Float
 }
 
 ///|
@@ -167,6 +191,29 @@ priv struct Environment {
   gradeGamma : Float
   gradeGain : Float
   gradeTone : Float
+  skyStrength : Float
+  shadowSoftness : Float
+  ssrStrength : Float
+  ambientModel : String
+  lampShadows : Float
+}
+
+///|
+priv struct Lamp {
+  id : Int32
+  color : String
+  intensity : Float
+  position : Vec3F
+}
+
+///|
+fn lamp_object(lamp : Lamp) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "id", to_js(lamp.id))
+  js_set(object, "color", to_js(lamp.color))
+  js_set(object, "intensity", to_js(lamp.intensity))
+  js_set(object, "position", to_js(lamp.position))
+  object
 }
 
 ///|
@@ -183,6 +230,7 @@ priv struct InstallManifest {
   meshes : JsArray
   textures : JsArray
   entities : JsArray
+  lamps : JsArray
 }
 
 ///|
@@ -206,12 +254,21 @@ priv struct RenderPlan {
   staged : Bool
   camera : Camera
   light : Light
+  lamps : JsArray
   environment : Environment
   entityCount : Int32
   triangles : Int32
+  tick : Int32
+  tickRate : Int32
+  snapshotHash : UInt64
+  snapshotHashHex : String
   hash : UInt64
   hashHex : String
   draws : JsArray
+  scatters : JsArray
+  frameTextures : JsArray
+  skyTable : JsValue
+  skyScale : Float
 }
 
 ///|
@@ -245,6 +302,17 @@ priv struct MeshUploadResult {
 }
 
 ///|
+priv struct MeshBuildResult {
+  code : Int32
+  id : Int32
+  hashHex : String
+  vertexCount : Int32
+  indexCount : Int32
+  triangles : Int32
+  bounds : JsArray
+}
+
+///|
 priv struct TextureUploadResult {
   code : Int32
   id : Int32
@@ -274,12 +342,26 @@ priv struct HostState {
 }
 
 ///|
+const PARTICLE_MAGIC : Int32 = 0x50525443
+
+///|
+const PARTICLE_FLOATS : Int32 = 25
+
+///|
 priv struct EngineState {
   host : HostState
   exports : JsObject
   memory : WasmMemory
   mut last_code : Int32
+  mut last_command : String
+  mut last_config : JsValue
+  mut last_message : String
+  mut tx_error : Int32
+  mut tx_message : String
   mut renderer : JsValue
+  texture_specs : JsObject
+  mut manifest_revision : Int32
+  mut manifest : InstallManifest?
 }
 
 ///|
@@ -453,10 +535,17 @@ fn read_entity(view : JsDataView, cursor : Int32) -> Entity {
       y: fixed_point(word(view, cursor + 52)),
       z: 0.0F,
     },
+    particleCount: 0,
+    particleMatrices: js_null(),
     metallicTextureId: word(view, cursor + 53),
     opacity: float_word(view, cursor + 54),
     transmission: float_word(view, cursor + 55),
     absorption: float_word(view, cursor + 56),
+    specular: float_word(view, cursor + 57),
+    opacityMode: opacity_mode_name(word(view, cursor + 58)),
+    aoTextureId: word(view, cursor + 59),
+    heightTextureId: word(view, cursor + 60),
+    heightScale: float_word(view, cursor + 61),
   }
 }
 

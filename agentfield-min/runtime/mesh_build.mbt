@@ -1,0 +1,569 @@
+///|
+fn cfg_fixed(config : JsObject, key : String, default : Float) -> Int32 {
+  fixed(js_float_or(js_get(to_js(config), key), default))
+}
+
+///|
+fn cfg_int(config : JsObject, key : String, default : Int32) -> Int32 {
+  js_int_or(js_get(to_js(config), key), default)
+}
+
+///|
+fn cfg_flag(config : JsObject, key : String, default : Int32) -> Int32 {
+  if cfg_int(config, key, default) == 0 {
+    0
+  } else {
+    1
+  }
+}
+
+///|
+fn nested_numbers(value : JsValue, item : Int32) -> Result[Array[Float], Int32] {
+  if !js_is_array(value) || js_array_length(value) == 0 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let flat : Array[Float] = []
+  for index in 0..<js_array_length(value) {
+    let point = js_array_get(value, index)
+    if !js_is_array(point) || js_array_length(point) != item {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    for component in 0..<item {
+      flat.push(from_js(js_array_get(point, component)))
+    }
+  }
+  Ok(flat)
+}
+
+///|
+fn required(config : JsObject, key : String) -> Result[JsValue, Int32] {
+  let value = js_get(to_js(config), key)
+  if js_is_undefined(value) || js_is_null(value) {
+    Err(@core.ERR_INVALID_VALUE)
+  } else {
+    Ok(value)
+  }
+}
+
+///|
+fn merge_parts(value : JsValue) -> Result[Array[Float], Int32] {
+  if !js_is_array(value) || js_array_length(value) == 0 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let flat : Array[Float] = []
+  for index in 0..<js_array_length(value) {
+    let part = config_object(js_array_get(value, index))
+    let mesh_id = cfg_int(part, "meshId", 0)
+    if mesh_id < 1 {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    let position = config_vec3(part, "position", Vec3F::zero())
+    let scale = config_vec3(part, "scale", Vec3F::one())
+    let rotation = config_vec3(part, "rotation", Vec3F::zero())
+    flat.push(Float::from_int(mesh_id))
+    for
+      value in [
+        fixed(position.x),
+        fixed(position.y),
+        fixed(position.z),
+        fixed(scale.x),
+        fixed(scale.y),
+        fixed(scale.z),
+        fixed(rotation.x),
+        fixed(rotation.y),
+        fixed(rotation.z),
+      ] {
+      flat.push(Float::from_int(value))
+    }
+  }
+  Ok(flat)
+}
+
+///|
+fn mesh_build_spec(
+  value : JsValue,
+) -> Result[(Int32, FixedArray[Int32], Array[Float]), Int32] {
+  let config = config_object(value)
+  let kind_name = js_string_or(js_get(to_js(config), "kind"), "")
+  let params = FixedArray::makei(@core.MESH_BUILD_PARAM_WORDS, fn(
+    _ : Int32,
+  ) -> Int32 {
+    0
+  })
+  let data : Array[Float] = []
+  let kind = match kind_name {
+    "plane" => {
+      params[0] = cfg_fixed(config, "width", 1.0F)
+      params[1] = cfg_fixed(config, "depth", 1.0F)
+      params[2] = cfg_int(config, "segmentsX", 1)
+      params[3] = cfg_int(config, "segmentsZ", 1)
+      @core.MESH_PLANE
+    }
+    "box" => {
+      params[0] = cfg_fixed(config, "width", 1.0F)
+      params[1] = cfg_fixed(config, "height", 1.0F)
+      params[2] = cfg_fixed(config, "depth", 1.0F)
+      params[3] = cfg_int(config, "segmentsX", 1)
+      params[4] = cfg_int(config, "segmentsY", 1)
+      params[5] = cfg_int(config, "segmentsZ", 1)
+      @core.MESH_BOX
+    }
+    "sphere" => {
+      params[0] = cfg_fixed(config, "radius", 0.5F)
+      params[1] = cfg_int(config, "segments", 32)
+      params[2] = cfg_int(config, "rings", 16)
+      @core.MESH_SPHERE
+    }
+    "cylinder" => {
+      params[0] = cfg_fixed(config, "radiusBottom", 0.5F)
+      params[1] = cfg_fixed(config, "radiusTop", 0.5F)
+      params[2] = cfg_fixed(config, "height", 1.0F)
+      params[3] = cfg_int(config, "segments", 32)
+      params[4] = cfg_int(config, "rows", 1)
+      params[5] = cfg_flag(config, "caps", 1)
+      @core.MESH_CYLINDER
+    }
+    "capsule" => {
+      params[0] = cfg_fixed(config, "radius", 0.5F)
+      params[1] = cfg_fixed(config, "length", 1.0F)
+      params[2] = cfg_int(config, "segments", 32)
+      params[3] = cfg_int(config, "capSegments", 8)
+      @core.MESH_CAPSULE
+    }
+    "torus" => {
+      params[0] = cfg_fixed(config, "majorRadius", 0.75F)
+      params[1] = cfg_fixed(config, "minorRadius", 0.25F)
+      params[2] = cfg_int(config, "majorSegments", 32)
+      params[3] = cfg_int(config, "minorSegments", 12)
+      @core.MESH_TORUS
+    }
+    "lathe" => {
+      params[0] = cfg_int(config, "segments", 32)
+      params[1] = cfg_fixed(config, "sweep", 0.0F)
+      params[2] = cfg_flag(config, "caps", 0)
+      let profile = match
+        nested_numbers(
+          match required(config, "profile") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+          2,
+        ) {
+        Ok(points) => points
+        Err(code) => return Err(code)
+      }
+      for value in profile {
+        data.push(value)
+      }
+      @core.MESH_LATHE
+    }
+    "tube" => {
+      params[0] = cfg_fixed(config, "radius", 0.1F)
+      params[1] = cfg_int(config, "segments", 12)
+      params[2] = cfg_flag(config, "closed", 0)
+      params[3] = cfg_flag(config, "caps", 0)
+      let path = match
+        nested_numbers(
+          match required(config, "path") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+          3,
+        ) {
+        Ok(points) => points
+        Err(code) => return Err(code)
+      }
+      for value in path {
+        data.push(value)
+      }
+      @core.MESH_TUBE
+    }
+    "extrude" => {
+      params[0] = cfg_fixed(config, "height", 1.0F)
+      let polygon = match
+        nested_numbers(
+          match required(config, "polygon") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+          2,
+        ) {
+        Ok(points) => points
+        Err(code) => return Err(code)
+      }
+      for value in polygon {
+        data.push(value)
+      }
+      @core.MESH_EXTRUDE
+    }
+    "grid" => {
+      params[0] = cfg_int(config, "columns", 2)
+      params[1] = cfg_int(config, "rows", 2)
+      params[2] = cfg_fixed(config, "width", 1.0F)
+      params[3] = cfg_fixed(config, "depth", 1.0F)
+      params[4] = cfg_fixed(config, "heightScale", 1.0F)
+      let heights = js_numbers(
+        match required(config, "heights") {
+          Ok(value) => value
+          Err(code) => return Err(code)
+        },
+      )
+      if heights.length() != params[0] * params[1] {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      for value in heights {
+        data.push(value)
+      }
+      @core.MESH_GRID
+    }
+    "merge" => {
+      let parts = match
+        merge_parts(
+          match required(config, "parts") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+        ) {
+        Ok(values) => values
+        Err(code) => return Err(code)
+      }
+      for value in parts {
+        data.push(value)
+      }
+      @core.MESH_MERGE
+    }
+    "sdf" => {
+      params[0] = cfg_int(config, "resolution", 24)
+      let bounds = match
+        nested_numbers(
+          match required(config, "bounds") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+          3,
+        ) {
+        Ok(points) => points
+        Err(code) => return Err(code)
+      }
+      if bounds.length() != 6 {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      for axis in 0..<6 {
+        params[1 + axis] = fixed(bounds[axis])
+      }
+      let steps = match
+        sdf_steps(
+          match required(config, "program") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+        ) {
+        Ok(values) => values
+        Err(code) => return Err(code)
+      }
+      for value in steps {
+        data.push(value)
+      }
+      @core.MESH_SDF
+    }
+    "petal" => {
+      params[0] = cfg_int(config, "columns", 24)
+      params[1] = cfg_int(config, "rows", 10)
+      params[2] = cfg_fixed(config, "baseRadius", 0.2)
+      params[3] = cfg_fixed(config, "lean", 0.2)
+      params[4] = cfg_fixed(config, "height", 1.0)
+      params[5] = cfg_fixed(config, "halfAngle", 0.6)
+      params[6] = cfg_fixed(config, "curl", 0.2)
+      params[7] = cfg_fixed(config, "noiseAmplitude", 0.03)
+      params[8] = cfg_fixed(config, "thickness", 0.01)
+      params[9] = cfg_int(config, "seed", 1)
+      params[10] = cfg_fixed(config, "spread", 0.0)
+      params[11] = cfg_fixed(config, "twist", 0.0)
+      params[12] = cfg_fixed(config, "peakShift", 0.0)
+      params[13] = cfg_fixed(config, "ragged", 0.22)
+      @core.MESH_PETAL
+    }
+    "ripple" => {
+      params[0] = cfg_int(config, "segments", 64)
+      params[1] = cfg_int(config, "rings", 24)
+      params[2] = cfg_fixed(config, "radius", 1.0)
+      params[3] = cfg_fixed(config, "ringPower", 1.0)
+      for
+        field in [
+          ("moundHeight", 0.1),
+          ("moundRadius", 0.2),
+          ("ringRadius", 0.5),
+          ("ringWidth", 0.1),
+          ("ringDepth", 0.05),
+          ("waveAmplitude", 0.01),
+          ("waveFrequency", 40.0),
+          ("waveDecay", 0.6),
+          ("noiseAmplitude", 0.003),
+          ("noiseScale", 8.0),
+        ] {
+        data.push(
+          js_float_or(
+            js_get(to_js(config), field.0),
+            Float::from_double(field.1),
+          ),
+        )
+      }
+      data.push(Float::from_int(cfg_int(config, "seed", 3)))
+      let field = js_get(to_js(config), "field")
+      if !js_is_undefined(field) && !js_is_null(field) {
+        let values = js_numbers(field)
+        if values.length() != @core.RIPPLE_FIELDS {
+          return Err(@core.ERR_INVALID_VALUE)
+        }
+        for index in 0..<values.length() {
+          data[index] = values[index]
+        }
+      }
+      @core.MESH_RIPPLE
+    }
+    _ => return Err(@core.ERR_UNKNOWN_COMMAND)
+  }
+  Ok((kind, params, data))
+}
+
+///|
+fn sdf_tail(step : JsObject, values : Array[Float]) -> Unit {
+  let position = config_vec3(step, "position", Vec3F::zero())
+  let scale = js_float_or(js_get(to_js(step), "scale"), 1.0F)
+  let rotation = config_vec3(step, "rotation", Vec3F::zero())
+  values.push(position.x)
+  values.push(position.y)
+  values.push(position.z)
+  values.push(scale)
+  values.push(rotation.x)
+  values.push(rotation.y)
+  values.push(rotation.z)
+}
+
+///|
+fn sdf_shape_step(
+  step : JsObject,
+  shape : Int32,
+) -> Result[Array[Float], Int32] {
+  let values : Array[Float] = [Float::from_int(shape)]
+  let keys : Array[String] = match shape {
+    1 => ["radius"]
+    2 => ["halfX", "halfY", "halfZ"]
+    3 | 5 => ["radius", "halfHeight"]
+    4 => ["majorRadius", "minorRadius"]
+    _ => []
+  }
+  for key in keys {
+    values.push(js_float_or(js_get(to_js(step), key), 0.5F))
+  }
+  sdf_tail(step, values)
+  Ok(values)
+}
+
+///|
+fn sdf_step_values(step : JsValue) -> Result[Array[Float], Int32] {
+  if js_is_string(step) {
+    let name : String = from_js(step)
+    let values : Array[Float] = []
+    if name == "union" {
+      values.push(8.0F)
+      return Ok(values)
+    }
+    if name == "subtract" {
+      values.push(9.0F)
+      return Ok(values)
+    }
+    if name == "intersect" {
+      values.push(10.0F)
+      return Ok(values)
+    }
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  if js_is_array(step) {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let config = config_object(step)
+  let op = js_string_or(js_get(to_js(config), "op"), "")
+  match op {
+    "sphere" => sdf_shape_step(config, 1)
+    "box" => sdf_shape_step(config, 2)
+    "cylinder" => sdf_shape_step(config, 3)
+    "torus" => sdf_shape_step(config, 4)
+    "capsule" => sdf_shape_step(config, 5)
+    "plane" => sdf_shape_step(config, 6)
+    "union" | "subtract" | "intersect" => sdf_step_values(to_js(op))
+    "smoothUnion" | "smoothSubtract" | "round" => {
+      let key = if op == "round" { "radius" } else { "k" }
+      let amount = js_float_or(js_get(to_js(config), key), -1.0F)
+      if !(amount >= 0.0F) {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      let code = if op == "round" {
+        13.0F
+      } else if op == "smoothUnion" {
+        11.0F
+      } else {
+        12.0F
+      }
+      Ok([code, amount])
+    }
+    _ => Err(@core.ERR_INVALID_VALUE)
+  }
+}
+
+///|
+fn sdf_steps(value : JsValue) -> Result[Array[Float], Int32] {
+  if !js_is_array(value) || js_array_length(value) == 0 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let flat : Array[Float] = []
+  for index in 0..<js_array_length(value) {
+    let step = match sdf_step_values(js_array_get(value, index)) {
+      Ok(values) => values
+      Err(code) => return Err(code)
+    }
+    for value in step {
+      flat.push(value)
+    }
+  }
+  Ok(flat)
+}
+
+///|
+fn mesh_bounds_view(view : JsDataView) -> JsArray {
+  js_array_from([
+    float_word(view, 2),
+    float_word(view, 3),
+    float_word(view, 4),
+    float_word(view, 5),
+    float_word(view, 6),
+    float_word(view, 7),
+  ])
+}
+
+///|
+fn mesh_build_failure(code : Int32) -> MeshBuildResult {
+  MeshBuildResult::{
+    code,
+    id: 0,
+    hashHex: "0000000000000000",
+    vertexCount: 0,
+    indexCount: 0,
+    triangles: 0,
+    bounds: js_array_from([0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F]),
+  }
+}
+
+///|
+fn mesh_info_state(state : EngineState, id : Int32) -> MeshBuildResult {
+  let length = wasm_mesh_read(state.exports, id)
+  if length <= 0 {
+    return mesh_build_failure(@core.ERR_NOT_FOUND)
+  }
+  let view = memory_data_view(
+    state.memory,
+    wasm_mesh_address(state.exports),
+    length,
+  )
+  let index_count = view_u32(view, 4)
+  MeshBuildResult::{
+    code: 0,
+    id,
+    hashHex: mesh_hash_hex(state, id),
+    vertexCount: view_u32(view, 0),
+    indexCount: index_count,
+    triangles: index_count / 3,
+    bounds: mesh_bounds_view(view),
+  }
+}
+
+///|
+fn cache_built_mesh(state : EngineState, id : Int32) -> Unit {
+  let length = wasm_mesh_read(state.exports, id)
+  if length <= 0 {
+    return
+  }
+  let view = memory_data_view(
+    state.memory,
+    wasm_mesh_address(state.exports),
+    length,
+  )
+  let vertex_count = view_u32(view, 0)
+  let index_count = view_u32(view, 4)
+  let float_count = vertex_count * @core.MESH_VERTEX_FLOATS
+  let vertices : Array[Float] = []
+  for index in 0..<float_count {
+    vertices.push(float_word(view, 8 + index))
+  }
+  let indices : Array[Float] = []
+  for index in 0..<index_count {
+    indices.push(Float::from_int(word(view, 8 + float_count + index)))
+  }
+  state.host.meshes.push(MeshResource::{
+    id,
+    hashHex: mesh_hash_hex(state, id),
+    vertices: js_array_from(vertices),
+    indices: js_array_from(indices),
+    vertexCount: vertex_count,
+    indexCount: index_count,
+  })
+}
+
+///|
+fn build_mesh_state(
+  state : EngineState,
+  kind : Int32,
+  params : FixedArray[Int32],
+  data : Array[Float],
+) -> MeshBuildResult {
+  if data.length() > @core.MAX_MESH_BUILD_DATA {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return mesh_build_failure(state.last_code)
+  }
+  let input = memory_floats(state.memory, MODEL_INPUT_ADDRESS, data.length())
+  for index in 0..<data.length() {
+    float_set(input, index, data[index])
+  }
+  let command = command_buffer(@core.MESH_BUILD_BYTES)
+  put_u8(command, 0, @core.CMD_MESH_BUILD)
+  put_u8(command, 1, kind)
+  for index in 0..<@core.MESH_BUILD_PARAM_WORDS {
+    put_i32(command, 2 + index * 4, params[index])
+  }
+  put_i32(command, 2 + @core.MESH_BUILD_PARAM_WORDS * 4, data.length())
+  write_command(state, command)
+  let code = wasm_apply(state.exports, @core.MESH_BUILD_BYTES)
+  state.manifest_revision = -1
+  ignore(observe_state(state, true))
+  if code < 0 {
+    state.last_code = code
+    return mesh_build_failure(code)
+  }
+  cache_built_mesh(state, code)
+  state.last_code = 0
+  mesh_info_state(state, code)
+}
+
+///|
+fn register_mesh_build(api : JsObject, state : EngineState) -> Unit {
+  js_set(
+    api,
+    "buildMesh",
+    to_js(fn(value : JsValue) -> MeshBuildResult {
+      let result = match mesh_build_spec(value) {
+        Ok(spec) => build_mesh_state(state, spec.0, spec.1, spec.2)
+        Err(code) => {
+          state.last_code = code
+          mesh_build_failure(code)
+        }
+      }
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "meshInfo",
+    to_js(fn(id : Int32) -> MeshBuildResult { mesh_info_state(state, id) }),
+  )
+}

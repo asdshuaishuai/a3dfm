@@ -1,7 +1,4 @@
 ///|
-const FOCAL : Int32 = 88_474
-
-///|
 const FAR : Int32 = 100 * ONE
 
 ///|
@@ -52,9 +49,10 @@ fn query_world(
   let ndc_x = (2 * pixel_x - width) * ONE / width
   let ndc_y = (height - 2 * pixel_y) * ONE / height
   let aspect = width * ONE / height
+  let focal = camera.focal()
   let direction = forward
-    .add(right.scale(mul(ndc_x, div(aspect, FOCAL))))
-    .add(up.scale(mul(ndc_y, div(ONE, FOCAL))))
+    .add(right.scale(mul(ndc_x, div(aspect, focal))))
+    .add(up.scale(mul(ndc_y, div(ONE, focal))))
     .normalize()
   let world_origin = [
     Float::from_int(camera.position.x) / Float::from_int(ONE),
@@ -360,6 +358,11 @@ test "rotated box query uses local bounds" {
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    specular: ONE,
+    opacity_mode: 0,
+    ao_texture_id: 0,
+    height_texture_id: 0,
+    height_scale: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -485,6 +488,11 @@ test "affine box query accepts off-center rays" {
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    specular: ONE,
+    opacity_mode: 0,
+    ao_texture_id: 0,
+    height_texture_id: 0,
+    height_scale: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -570,4 +578,34 @@ test "ray query validates viewport coordinates" {
   let world = World::new()
   assert_eq(world.query(-1, 0, 768, 480), 0)
   assert_eq(world.query(768, 240, 768, 480), 0)
+}
+
+///|
+test "camera focal narrows the view and drives picking" {
+  let world = World::new()
+  let eye = Vec3::{ x: 0, y: 0, z: 10 * ONE, }
+  let origin = Vec3::zero()
+  assert_eq(world.set_camera(eye, origin), ERR_NONE)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: 5 * ONE, y: 0, z: 0, },
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  assert_eq(world.camera().focal(), CAMERA_FOCAL)
+  assert_eq(world.query(546, 240, 768, 480), orb)
+  assert_eq(world.set_camera_focal(eye, origin, 5 * CAMERA_FOCAL), ERR_NONE)
+  assert_eq(world.camera().focal(), 5 * CAMERA_FOCAL)
+  assert_eq(world.query(546, 240, 768, 480), 0)
+  assert_eq(world.set_camera(eye, origin), ERR_NONE)
+  assert_eq(world.camera().focal(), 5 * CAMERA_FOCAL)
+  assert_eq(world.set_camera_focal(eye, origin, 0), ERR_INVALID_VALUE)
+  assert_eq(
+    world.set_camera_focal(eye, origin, CAMERA_FOCAL_MAX + 1),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(world.set_camera_focal(eye, origin, CAMERA_FOCAL_MAX), ERR_NONE)
+  world.reset(1U)
+  assert_eq(world.camera().focal(), CAMERA_FOCAL)
 }

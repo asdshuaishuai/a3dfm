@@ -65,6 +65,78 @@ pub const CMD_TRANSMISSION : Int32 = 0x16
 pub const CMD_ABSORPTION : Int32 = 0x17
 
 ///|
+pub const CMD_MESH_BUILD : Int32 = 0x18
+
+///|
+pub const CMD_CAMERA_FOCAL : Int32 = 0x19
+
+///|
+pub const CMD_TRACK : Int32 = 0x1A
+
+///|
+pub const CMD_TRACK_CLEAR : Int32 = 0x1B
+
+///|
+pub const TRACK_COMMAND_HEADER_BYTES : Int32 = 33
+
+///|
+pub const CMD_EMITTER : Int32 = 0x1C
+
+///|
+pub const CMD_EMITTER_CLEAR : Int32 = 0x1D
+
+///|
+pub const EMITTER_BYTES : Int32 = 57
+
+///|
+pub const CMD_COLLIDER : Int32 = 0x1E
+
+///|
+pub const COLLIDER_BYTES : Int32 = 8
+
+///|
+pub const CMD_LAMP : Int32 = 0x21
+
+///|
+pub const LAMP_BYTES : Int32 = 13
+
+///|
+pub const CMD_LAMP_CLEAR : Int32 = 0x22
+
+///|
+pub const CMD_SCATTER : Int32 = 0x23
+
+///|
+pub const SCATTER_BYTES : Int32 = 53
+
+///|
+pub const CMD_SCATTER_CLEAR : Int32 = 0x24
+
+///|
+pub const CMD_SPECULAR : Int32 = 0x25
+
+///|
+pub const CMD_OPACITY_MODE : Int32 = 0x26
+
+///|
+pub const CMD_FRAME : Int32 = 0x27
+
+///|
+pub const CMD_AO_TEXTURE : Int32 = 0x28
+
+///|
+pub const CMD_HEIGHT_TEXTURE : Int32 = 0x29
+
+///|
+pub const CMD_HEIGHT_SCALE : Int32 = 0x2A
+
+///|
+pub const MIN_FRAME : Int32 = 64
+
+///|
+pub const MESH_BUILD_BYTES : Int32 = 2 + MESH_BUILD_PARAM_WORDS * 4 + 4
+
+///|
 pub const CMD_PING : Int32 = 0x7F
 
 ///|
@@ -78,8 +150,14 @@ pub enum Command {
   Color(Int32, Int32)
   Delete(Int32)
   Camera(Vec3, Vec3)
+  CameraFocal(Vec3, Vec3, Int32)
   Light(Vec3, Int32)
   Environment(
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
     Int32,
     Int32,
     Int32,
@@ -105,8 +183,70 @@ pub enum Command {
   MetallicTexture(Int32, Int32)
   Opacity(Int32, Int32)
   Transmission(Int32, Int32)
+  Specular(Int32, Int32)
+  OpacityMode(Int32, Int32)
+  AoTexture(Int32, Int32)
+  HeightTexture(Int32, Int32)
+  HeightScale(Int32, Int32)
+  Frame(Int32, Int32)
   Absorption(Int32, Int32)
+  Track(TrackSpec)
+  TrackClear(Int32)
+  Emitter(EmitterSpec)
+  Lamp(Int32, Int32, Int32)
+  LampClear(Int32)
+  Scatter(ScatterSpec)
+  ScatterClear(Int32)
+  EmitterClear(Int32)
+  Collider(Int32, Int32, Int32)
   Ping
+}
+
+///|
+pub struct EmitterSpec {
+  id : Int32
+  count : Int32
+  speed : Int32
+  spread : Int32
+  tilt : Int32
+  gravity : Int32
+  life : Int32
+  period : Int32
+  seed : Int32
+  floor : Int32
+  trail : Int32
+  burst : Int32
+  stretch : Int32
+  phase : Int32
+}
+
+///|
+pub struct ScatterSpec {
+  id : Int32
+  resolution : Int32
+  iterations : Int32
+  diffusivity : Int32
+  centre : Vec3
+  half_extent : Vec3
+  extinction : Int32
+  emission : Int32
+  operator : Int32
+}
+
+///|
+pub struct TrackSpec {
+  id : Int32
+  target : Int32
+  property : Int32
+  kind : Int32
+  mode : Int32
+  interp : Int32
+  start : Int32
+  length : Int32
+  offset : Int32
+  relative : Bool
+  key_count : Int32
+  keys : FixedArray[Int32]
 }
 
 ///|
@@ -189,11 +329,18 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_COLOR => Command::Color(reader.i32(), reader.color())
     CMD_DELETE => Command::Delete(reader.i32())
     CMD_CAMERA => Command::Camera(reader.vec3(), reader.vec3())
+    CMD_CAMERA_FOCAL =>
+      Command::CameraFocal(reader.vec3(), reader.vec3(), reader.i32())
     CMD_LIGHT => Command::Light(reader.vec3(), reader.color())
     CMD_ENVIRONMENT =>
       Command::Environment(
         reader.i32(),
         reader.color(),
+        reader.i32(),
+        reader.i32(),
+        reader.i32(),
+        reader.i32(),
+        reader.i32(),
         reader.i32(),
         reader.i32(),
         reader.i32(),
@@ -232,7 +379,96 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_METALLIC_TEXTURE => Command::MetallicTexture(reader.i32(), reader.i32())
     CMD_OPACITY => Command::Opacity(reader.i32(), reader.i32())
     CMD_TRANSMISSION => Command::Transmission(reader.i32(), reader.i32())
+    CMD_SPECULAR => Command::Specular(reader.i32(), reader.i32())
+    CMD_OPACITY_MODE => Command::OpacityMode(reader.i32(), reader.i32())
+    CMD_FRAME => Command::Frame(reader.i32(), reader.i32())
+    CMD_AO_TEXTURE => Command::AoTexture(reader.i32(), reader.i32())
+    CMD_HEIGHT_TEXTURE => Command::HeightTexture(reader.i32(), reader.i32())
+    CMD_HEIGHT_SCALE => Command::HeightScale(reader.i32(), reader.i32())
     CMD_ABSORPTION => Command::Absorption(reader.i32(), reader.i32())
+    CMD_TRACK => {
+      let kind = reader.byte()
+      let property = reader.byte()
+      let mode = reader.byte()
+      let interp = reader.byte()
+      let id = reader.i32()
+      let target = reader.i32()
+      let start = reader.i32()
+      let length = reader.i32()
+      let offset = reader.i32()
+      let relative = reader.i32()
+      let key_count = reader.i32()
+      if relative != 0 && relative != 1 {
+        return Err(ERR_MALFORMED)
+      }
+      if key_count < 0 || key_count > MAX_TRACK_KEYS {
+        return Err(ERR_MALFORMED)
+      }
+      let keys = FixedArray::make(key_count * 4, 0)
+      for index in 0..<(key_count * 4) {
+        keys[index] = reader.i32()
+      }
+      Command::Track(TrackSpec::{
+        id,
+        target,
+        property,
+        kind,
+        mode,
+        interp,
+        start,
+        length,
+        offset,
+        relative: relative == 1,
+        key_count,
+        keys,
+      })
+    }
+    CMD_TRACK_CLEAR => Command::TrackClear(reader.i32())
+    CMD_EMITTER =>
+      Command::Emitter(EmitterSpec::{
+        id: reader.i32(),
+        count: reader.i32(),
+        speed: reader.i32(),
+        spread: reader.i32(),
+        tilt: reader.i32(),
+        gravity: reader.i32(),
+        life: reader.i32(),
+        period: reader.i32(),
+        seed: reader.i32(),
+        floor: reader.i32(),
+        trail: reader.i32(),
+        burst: reader.i32(),
+        stretch: reader.i32(),
+        phase: reader.i32(),
+      })
+    CMD_EMITTER_CLEAR => Command::EmitterClear(reader.i32())
+    CMD_LAMP => {
+      let id = reader.i32()
+      let color = reader.i32()
+      Command::Lamp(id, color, reader.i32())
+    }
+    CMD_LAMP_CLEAR => Command::LampClear(reader.i32())
+    CMD_SCATTER =>
+      Command::Scatter(ScatterSpec::{
+        id: reader.i32(),
+        resolution: reader.i32(),
+        iterations: reader.i32(),
+        diffusivity: reader.i32(),
+        centre: reader.vec3(),
+        half_extent: reader.vec3(),
+        extinction: reader.i32(),
+        emission: reader.i32(),
+        operator: reader.i32(),
+      })
+    CMD_SCATTER_CLEAR => Command::ScatterClear(reader.i32())
+    CMD_COLLIDER => {
+      let kind = reader.byte()
+      let flags = reader.byte()
+      if reader.byte() != 0 {
+        return Err(ERR_MALFORMED)
+      }
+      Command::Collider(reader.i32(), kind, flags)
+    }
     CMD_PING => Command::Ping
     _ => return Err(ERR_UNKNOWN_COMMAND)
   }
@@ -271,6 +507,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::Color(id, color) => world.set_color(id, color)
     Command::Delete(id) => world.delete_entity(id)
     Command::Camera(position, target) => world.set_camera(position, target)
+    Command::CameraFocal(position, target, focal) =>
+      world.set_camera_focal(position, target, focal)
     Command::Light(position, color) => world.set_light(position, color)
     Command::Environment(
       exposure,
@@ -287,11 +525,17 @@ pub fn apply(world : World, command : Command) -> Int32 {
       grade_gamma,
       grade_gain,
       grade_tone,
+      sky_strength,
+      shadow_softness,
+      ssr_strength,
+      ambient_model,
+      lamp_shadows,
     ) =>
       world.set_environment(
         exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength,
         bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
-        grade_gamma, grade_gain, grade_tone,
+        grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
+        ambient_model, lamp_shadows,
       )
     Command::SpawnMesh(mesh_id, position, scale, rotation, color) =>
       world.spawn_mesh(mesh_id, position, scale, rotation, color)
@@ -310,8 +554,68 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::Opacity(id, opacity) => world.set_opacity(id, opacity)
     Command::Transmission(id, transmission) =>
       world.set_transmission(id, transmission)
+    Command::Specular(id, specular) => world.set_specular(id, specular)
+    Command::AoTexture(id, texture_id) => world.set_ao_texture(id, texture_id)
+    Command::HeightTexture(id, texture_id) =>
+      world.set_height_texture(id, texture_id)
+    Command::HeightScale(id, scale) => world.set_height_scale(id, scale)
+    Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
+    Command::Track(spec) =>
+      world.set_track(
+        spec.id,
+        spec.target,
+        spec.property,
+        spec.kind,
+        spec.mode,
+        spec.interp,
+        spec.start,
+        spec.length,
+        spec.offset,
+        spec.relative,
+        spec.keys,
+        spec.key_count,
+      )
+    Command::TrackClear(id) => world.clear_track(id)
+    Command::Emitter(spec) =>
+      world.set_emitter(
+        spec.id,
+        spec.count,
+        spec.speed,
+        spec.spread,
+        spec.tilt,
+        spec.gravity,
+        spec.life,
+        spec.period,
+        spec.seed,
+        spec.floor,
+        spec.trail,
+        spec.burst,
+        spec.stretch,
+        spec.phase,
+      )
+    Command::EmitterClear(id) => world.clear_emitter(id)
+    Command::Lamp(id, color, intensity) => world.set_lamp(id, color, intensity)
+    Command::LampClear(id) => world.clear_lamp(id)
+    Command::Scatter(spec) =>
+      world.set_scatter(
+        spec.id,
+        spec.resolution,
+        spec.iterations,
+        spec.diffusivity,
+        spec.centre,
+        spec.half_extent,
+        spec.extinction,
+        spec.emission,
+        spec.operator,
+      )
+    Command::ScatterClear(id) => world.clear_scatter(id)
+    Command::Collider(id, kind, flags) => world.set_collider(id, kind, flags)
     Command::Ping => {
+      world.succeed()
+      ERR_NONE
+    }
+    Command::Frame(_, _) => {
       world.succeed()
       ERR_NONE
     }
@@ -345,4 +649,168 @@ test "decoder rejects truncation trailing bytes and unknown opcodes" {
     Err(ERR_UNKNOWN_COMMAND) => ()
     _ => assert_true(false)
   }
+}
+
+///|
+pub fn decode_mesh_build(
+  data : FixedArray[Byte],
+) -> Result[(Int32, FixedArray[Int32], Int32), Int32] {
+  if data.length() != MESH_BUILD_BYTES {
+    return Err(ERR_MALFORMED)
+  }
+  let reader = Reader::new(data)
+  let opcode = reader.byte()
+  let kind = reader.byte()
+  if opcode != CMD_MESH_BUILD {
+    return Err(ERR_UNKNOWN_COMMAND)
+  }
+  let params = FixedArray::makei(MESH_BUILD_PARAM_WORDS, fn(
+    _ : Int32,
+  ) -> Int32 {
+    reader.i32()
+  })
+  let data_count = reader.i32()
+  if data_count < 0 || data_count > MAX_MESH_BUILD_DATA {
+    return Err(ERR_MALFORMED)
+  }
+  Ok((kind, params, data_count))
+}
+
+///|
+fn mesh_build_bytes(kind : Int32, data_count : Int32) -> FixedArray[Byte] {
+  let bytes = FixedArray::make(MESH_BUILD_BYTES, b'\x00')
+  bytes[0] = CMD_MESH_BUILD.to_byte()
+  bytes[1] = kind.to_byte()
+  for index in 0..<MESH_BUILD_PARAM_WORDS {
+    let value = 65_536 + index
+    let base = 2 + index * 4
+    for shift in 0..<4 {
+      bytes[base + shift] = ((value >> (shift * 8)) & 0xFF).to_byte()
+    }
+  }
+  for shift in 0..<4 {
+    bytes[2 + MESH_BUILD_PARAM_WORDS * 4 + shift] = ((data_count >> (shift * 8)) &
+    0xFF).to_byte()
+  }
+  bytes
+}
+
+///|
+test "mesh build commands decode kind parameters and data length" {
+  match decode_mesh_build(mesh_build_bytes(MESH_SPHERE, 6)) {
+    Ok((kind, params, data_count)) => {
+      assert_eq(kind, MESH_SPHERE)
+      assert_eq(params.length(), MESH_BUILD_PARAM_WORDS)
+      assert_eq(params[0], 65_536)
+      assert_eq(
+        params[MESH_BUILD_PARAM_WORDS - 1],
+        65_536 + MESH_BUILD_PARAM_WORDS - 1,
+      )
+      assert_eq(data_count, 6)
+    }
+    _ => assert_true(false)
+  }
+  let truncated = FixedArray::make(MESH_BUILD_BYTES - 1, b'\x00')
+  truncated[0] = CMD_MESH_BUILD.to_byte()
+  match decode_mesh_build(truncated) {
+    Err(ERR_MALFORMED) => ()
+    _ => assert_true(false)
+  }
+  let oversized = mesh_build_bytes(MESH_BOX, MAX_MESH_BUILD_DATA + 1)
+  match decode_mesh_build(oversized) {
+    Err(ERR_MALFORMED) => ()
+    _ => assert_true(false)
+  }
+  let ping = mesh_build_bytes(MESH_BOX, 0)
+  ping[0] = CMD_PING.to_byte()
+  match decode_mesh_build(ping) {
+    Err(ERR_UNKNOWN_COMMAND) => ()
+    _ => assert_true(false)
+  }
+}
+
+///|
+test "decode track commands and apply them to the world" {
+  let bytes : FixedArray[Byte] = FixedArray::make(
+    TRACK_COMMAND_HEADER_BYTES + 32,
+    b'\x00',
+  )
+  bytes[0] = CMD_TRACK.to_byte()
+  bytes[1] = TRACK_KEYS.to_byte()
+  bytes[2] = TRACK_POSITION.to_byte()
+  bytes[3] = TRACK_LOOP.to_byte()
+  bytes[4] = TRACK_LINEAR.to_byte()
+  let words = [1, 7, 0, 60, 0, 0, 2, 0, 0, 0, 0, 60, ONE, 0, 0]
+  for index in 0..<words.length() {
+    let value = words[index]
+    let base = 5 + index * 4
+    for shift in 0..<4 {
+      bytes[base + shift] = ((value >> (shift * 8)) & 0xFF).to_byte()
+    }
+  }
+  match decode(bytes) {
+    Ok(Command::Track(spec)) => {
+      assert_eq(spec.id, 1)
+      assert_eq(spec.target, 7)
+      assert_eq(spec.property, TRACK_POSITION)
+      assert_eq(spec.kind, TRACK_KEYS)
+      assert_eq(spec.mode, TRACK_LOOP)
+      assert_eq(spec.interp, TRACK_LINEAR)
+      assert_eq(spec.length, 60)
+      assert_false(spec.relative)
+      assert_eq(spec.key_count, 2)
+      assert_eq(spec.keys[4], 60)
+      assert_eq(spec.keys[5], ONE)
+    }
+    _ => assert_true(false)
+  }
+  bytes[29] = 65
+  match decode(bytes) {
+    Err(ERR_MALFORMED) => ()
+    _ => assert_true(false)
+  }
+  bytes[29] = 2
+  bytes[25] = 1
+  match decode(bytes) {
+    Ok(Command::Track(spec)) => assert_true(spec.relative)
+    _ => assert_true(false)
+  }
+  bytes[25] = 2
+  match decode(bytes) {
+    Err(ERR_MALFORMED) => ()
+    _ => assert_true(false)
+  }
+  bytes[25] = 0
+  let clear : FixedArray[Byte] = [
+    CMD_TRACK_CLEAR.to_byte(),
+    b'\x01',
+    b'\x00',
+    b'\x00',
+    b'\x00',
+  ]
+  match decode(clear) {
+    Ok(Command::TrackClear(id)) => assert_eq(id, 1)
+    _ => assert_true(false)
+  }
+  let world = World::new()
+  world.reset(1U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  for shift in 0..<4 {
+    bytes[9 + shift] = ((orb >> (shift * 8)) & 0xFF).to_byte()
+  }
+  match decode(bytes) {
+    Ok(command) => {
+      assert_eq(apply(world, command), ERR_NONE)
+      assert_eq(world.track_count(), 1)
+    }
+    Err(code) => fail("track decode failed with \{code}")
+  }
+  assert_eq(apply(world, Command::TrackClear(1)), ERR_NONE)
+  assert_eq(world.track_count(), 0)
 }

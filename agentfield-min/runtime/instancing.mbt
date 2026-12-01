@@ -12,6 +12,11 @@ priv struct DrawGroup {
 }
 
 ///|
+fn group_glossy(group : DrawGroup) -> Bool {
+  js_float(group.first, "roughness") <= 0.6
+}
+
+///|
 fn group_key(draw : JsValue, plan : JsValue) -> String {
   let shape = js_int(draw, "shape")
   let mesh = if shape == @core.SHAPE_MESH {
@@ -23,7 +28,7 @@ fn group_key(draw : JsValue, plan : JsValue) -> String {
   let uv_scale = js_vec2(js_get(draw, "uvScale"))
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
   let color = if selected { "selected" } else { js_string(draw, "color") }
-  "\{mesh}|t\{js_int(draw, "textureId")}|n\{js_int(draw, "normalTextureId")}|r\{js_int(draw, "roughnessTextureId")}|e\{js_int(draw, "emissiveTextureId")}|m\{js_int(draw, "metallicTextureId")}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
+  "\{mesh}|t\{js_int(draw, "textureId")}|n\{js_int(draw, "normalTextureId")}|r\{js_int(draw, "roughnessTextureId")}|e\{js_int(draw, "emissiveTextureId")}|m\{js_int(draw, "metallicTextureId")}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|\{js_float(draw, "specular")}|\{js_string(draw, "opacityMode")}|a\{js_int(draw, "aoTextureId")}|h\{js_int(draw, "heightTextureId")},\{js_float(draw, "heightScale")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
 }
 
 ///|
@@ -50,6 +55,23 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
 }
 
 ///|
+fn shadow_groups(plan : JsValue) -> Array[(Int32, DrawGroup)] {
+  shadow_casters(group_draws(plan))
+}
+
+///|
+fn shadow_casters(groups : Array[DrawGroup]) -> Array[(Int32, DrawGroup)] {
+  let casters : Array[(Int32, DrawGroup)] = []
+  for index in 0..<groups.length() {
+    let group = groups[index]
+    if js_float(group.first, "transmission") <= 0.0001 {
+      casters.push((index, group))
+    }
+  }
+  casters
+}
+
+///|
 fn group_depth(plan : JsValue, group : DrawGroup) -> Float {
   let eye = js_get(js_get(plan, "camera"), "position")
   let position = js_get(group.first, "position")
@@ -60,12 +82,20 @@ fn group_depth(plan : JsValue, group : DrawGroup) -> Float {
 }
 
 ///|
-fn ordered_color_groups(plan : JsValue) -> Array[DrawGroup] {
+fn ordered_groups(
+  plan : JsValue,
+  groups : Array[DrawGroup],
+) -> Array[DrawGroup] {
   let solid : Array[DrawGroup] = []
   let transparent : Array[DrawGroup] = []
-  for group in group_draws(plan) {
-    if js_float(group.first, "opacity") < 0.9999 ||
-      js_float(group.first, "transmission") > 0.0001 {
+  for group in groups {
+    // opaque and cutout keep their depth: only the automatic mode blends below full opacity
+    let blends = js_string(group.first, "opacityMode") == "auto" &&
+      (
+        js_float(group.first, "opacity") < 0.9999 ||
+        js_float(group.first, "transmission") > 0.0001
+      )
+    if blends {
       transparent.push(group)
     } else {
       solid.push(group)
@@ -85,16 +115,43 @@ fn ordered_color_groups(plan : JsValue) -> Array[DrawGroup] {
 }
 
 ///|
+fn draw_instances(draw : JsValue) -> Int32 {
+  let particles = js_int(draw, "particleCount")
+  if particles > 0 {
+    particles
+  } else {
+    1
+  }
+}
+
+///|
+fn group_instance_count(group : DrawGroup) -> Int32 {
+  let mut count = 0
+  for draw in group.draws {
+    count += draw_instances(draw)
+  }
+  count
+}
+
+///|
 fn instance_matrices(group : DrawGroup) -> Array[Float] {
   let values : Array[Float] = []
   for draw in group.draws {
-    let model = js_numbers(js_get(draw, "model"))
-    let normal = js_numbers(js_get(draw, "normalMatrix"))
-    for index in 0..<16 {
-      values.push(model[index])
-    }
-    for index in 0..<9 {
-      values.push(normal[index])
+    let particles = js_int(draw, "particleCount")
+    if particles > 0 {
+      let matrices : JsFloat32Array = from_js(js_get(draw, "particleMatrices"))
+      for index in 0..<(particles * INSTANCE_FLOATS) {
+        values.push(float_get(matrices, index))
+      }
+    } else {
+      let model = js_numbers(js_get(draw, "model"))
+      let normal = js_numbers(js_get(draw, "normalMatrix"))
+      for index in 0..<16 {
+        values.push(model[index])
+      }
+      for index in 0..<9 {
+        values.push(normal[index])
+      }
     }
   }
   values
@@ -116,6 +173,16 @@ pub fn build_instance_groups(plan : JsValue) -> JsArray {
   js_array_from(
     group_draws(plan).map(fn(group : DrawGroup) -> JsObject {
       group_object(group)
+    }),
+  )
+}
+
+///|
+#export_name("shadow_instance_groups")
+pub fn shadow_instance_groups(plan : JsValue) -> JsArray {
+  js_array_from(
+    shadow_groups(plan).map(fn(caster : (Int32, DrawGroup)) -> JsObject {
+      group_object(caster.1)
     }),
   )
 }

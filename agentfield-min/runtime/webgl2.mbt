@@ -44,20 +44,14 @@ const VERTEX_SOURCE : String =
   #|uniform vec3 uCameraTarget;
   #|uniform mat4 uLightVP;
   #|uniform vec2 uViewport;
+  #|uniform float uFocal;
   #|uniform vec4 uUvTransform;
+  #|uniform vec2 uJitter;
+  #|uniform vec4 uLens;
   #|out vec3 vWorldPosition;
   #|out vec3 vNormal;
   #|out vec2 vUv;
   #|out vec4 vShadowCoord;
-  #|vec3 rotateVector(vec3 value, vec3 rotation) {
-  #|  vec3 c = cos(rotation);
-  #|  vec3 s = sin(rotation);
-  #|  return vec3(
-  #|    value.x * c.y * c.z - value.y * c.y * s.z + value.z * s.y,
-  #|    value.x * (s.x * s.y * c.z + c.x * s.z) - value.y * (s.x * s.y * s.z - c.x * c.z) - value.z * s.x * c.y,
-  #|    value.x * (c.x * s.y * c.z - s.x * s.z) + value.y * (c.x * s.y * s.z + s.x * c.z) + value.z * c.x * c.y
-  #|  );
-  #|}
   #|void main() {
   #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
   #|  mat3 normalMatrix = mat3(aNormal0, aNormal1, aNormal2);
@@ -73,7 +67,8 @@ const VERTEX_SOURCE : String =
   #|  float nearPlane = 0.05;
   #|  float farPlane = 200.0;
   #|  float depth = ((farPlane + nearPlane) / (farPlane - nearPlane)) * cameraZ - (2.0 * farPlane * nearPlane / (farPlane - nearPlane));
-  #|  gl_Position = vec4(cameraX * 1.35 / aspect, cameraY * 1.35, depth, cameraZ);
+  #|  gl_Position = vec4(cameraX * uFocal / aspect, cameraY * uFocal, depth, cameraZ);
+  #|  gl_Position.xy += uJitter * 2.0 / uViewport * cameraZ + uLens.xy * (cameraZ - uLens.z) * uFocal / uLens.z * vec2(1.0 / aspect, 1.0);
   #|  vWorldPosition = world;
   #|  vNormal = normalize(normalMatrix * aNormal);
   #|  vUv = aUv * uUvTransform.xy + uUvTransform.zw;
@@ -92,9 +87,22 @@ const FRAGMENT_SOURCE : String =
   #|uniform sampler2D uRoughnessTexture;
   #|uniform sampler2D uEmissiveTexture;
   #|uniform sampler2D uMetallicTexture;
+  #|uniform sampler2D uAoMap;
+  #|uniform float uAoMapFlag;
+  #|uniform sampler2D uHeightMap;
+  #|uniform float uHeightScale;
   #|uniform float uMetallicFlag;
   #|uniform float uOpacity;
   #|uniform float uTransmission;
+  #|uniform float uSky;
+  #|uniform float uShadowSoftness;
+  #|uniform int uFillCount;
+  #|uniform vec3 uFillPosition[3];
+  #|uniform vec3 uFillColor[3];
+  #|uniform float uFillIntensity[3];
+  #|uniform float uSsr;
+  #|uniform vec3 uCameraTarget;
+  #|uniform float uFocal;
   #|uniform float uAbsorption;
   #|uniform sampler2D uSceneColor;
   #|uniform sampler2D uSceneDepth;
@@ -111,11 +119,65 @@ const FRAGMENT_SOURCE : String =
   #|uniform vec3 uCameraPosition;
   #|uniform float uExposure;
   #|uniform vec2 uViewport;
+  #|uniform float uLinear;
+  #|uniform sampler2D uSkyTable;
+  #|uniform float uSkyModel;
+  #|uniform float uSkyScale;
+  #|uniform highp sampler2DArray uLampShadow;
+  #|uniform mat4 uLampVP[3];
+  #|uniform float uLampShadows;
+  #|uniform sampler2D uAoTexture;
+  #|uniform float uAoStrength;
+  #|uniform float uSpecular;
+  #|uniform int uOpacityMode;
   #|out vec4 outColor;
   #|const float PI = 3.14159265359;
   #|float transmission_depth(float d) {
   #|  float z = d * 2.0 - 1.0;
   #|  return (2.0 * 0.05 * 200.0) / ((200.0 + 0.05) - z * (200.0 - 0.05));
+  #|}
+  #|float ssrDepth(vec3 world) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  return dot(world - uCameraPosition, forward);
+  #|}
+  #|vec3 ssrProject(vec3 world) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 relative = world - uCameraPosition;
+  #|  float cameraZ = max(dot(relative, forward), 0.0001);
+  #|  return vec3(dot(relative, right) * uFocal * uViewport.y / uViewport.x, dot(relative, up) * uFocal, cameraZ) / cameraZ;
+  #|}
+  #|float ssrGap(vec3 world) {
+  #|  return ssrDepth(world) - transmission_depth(texture(uSceneDepth, ssrProject(world).xy * 0.5 + 0.5).r);
+  #|}
+  #|vec4 ssrTrace(vec3 world, vec3 n, vec3 r, int steps, float start, int bisection) {
+  #|  float stride = start;
+  #|  vec3 p = world + n * 0.02 + r * stride;
+  #|  for (int i = 0; i < steps; i++) {
+  #|    float depth = ssrDepth(p);
+  #|    vec2 uv = ssrProject(p).xy * 0.5 + 0.5;
+  #|    if (depth <= 0.06 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+  #|      return vec4(0.0);
+  #|    }
+  #|    float gap = depth - transmission_depth(texture(uSceneDepth, uv).r);
+  #|    if (gap > 0.02 && gap < 0.8) {
+  #|      vec3 low = p - r * stride;
+  #|      vec3 high = p;
+  #|      for (int j = 0; j < bisection; j++) {
+  #|        vec3 middle = (low + high) * 0.5;
+  #|        if (ssrGap(middle) > 0.02) {
+  #|          high = middle;
+  #|        } else {
+  #|          low = middle;
+  #|        }
+  #|      }
+  #|      return vec4(high, 1.0);
+  #|    }
+  #|    stride = min(stride * 1.1, 0.3);
+  #|    p += r * stride;
+  #|  }
+  #|  return vec4(0.0);
   #|}
   #|vec3 fresnelSchlick(float cosTheta, vec3 f0) {
   #|  return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
@@ -142,12 +204,96 @@ const FRAGMENT_SOURCE : String =
   #|  float a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
   #|  return vec2(-1.04, 1.04) * a004 + r.zw;
   #|}
+  #|float shadowRotation(vec2 p) {
+  #|  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  #|}
+  #|float ssrEdge(vec2 uv) {
+  #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
+  #|}
+  #|vec4 ssrSample(vec4 hit) {
+  #|  vec2 uv = ssrProject(hit.xyz).xy * 0.5 + 0.5;
+  #|  float weight = ssrEdge(uv);
+  #|  return vec4(textureLod(uSceneColor, uv, 0.0).rgb * weight, weight);
+  #|}
+  #|vec4 ssrCone(vec3 world, vec3 n, vec3 v, float roughness) {
+  #|  vec3 r = reflect(-v, n);
+  #|  vec4 centre = ssrTrace(world, n, r, 56, 0.08, 5);
+  #|  vec4 sum = vec4(0.0);
+  #|  float reach = 1.0;
+  #|  if (centre.w > 0.5) {
+  #|    sum = ssrSample(centre);
+  #|    reach = length(centre.xyz - world) / max(length(centre.xyz - uCameraPosition), 0.0001);
+  #|  }
+  #|  float spread = roughness * roughness;
+  #|  float taps = 1.0 + floor(clamp(spread * uFocal * uViewport.y * 0.5 * reach / 16.0, 0.0, 7.0));
+  #|  vec3 reference = abs(r.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  #|  vec3 tangent = normalize(cross(reference, r));
+  #|  vec3 bitangent = cross(r, tangent);
+  #|  float rotation = shadowRotation(gl_FragCoord.xy) * 6.2831853;
+  #|  for (int i = 1; i < 8; i++) {
+  #|    if (float(i) >= taps) {
+  #|      break;
+  #|    }
+  #|    float radius = spread * sqrt((float(i) + 0.5) / taps);
+  #|    float angle = float(i) * 2.3999632 + rotation;
+  #|    vec3 direction = normalize(r + (tangent * cos(angle) + bitangent * sin(angle)) * radius);
+  #|    vec4 tap = ssrTrace(world, n, direction, 28, 0.16, 3);
+  #|    if (tap.w > 0.5) {
+  #|      sum += ssrSample(tap);
+  #|    }
+  #|  }
+  #|  return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
+  #|}
+  #|float softShadow(vec3 projected, float bias, float slope) {
+  #|  float softness = uShadowSoftness * 0.3;
+  #|float slopeBias = slope * 0.0234 * 1.2 / 39.9;
+  #|  float angle = shadowRotation(gl_FragCoord.xy) * 6.2831853;
+  #|  float searchRadius = softness * 2.5 * 42.6666667;
+  #|  float cosA = cos(angle);
+  #|  float sinA = sin(angle);
+  #|  float blockerSum = 0.0;
+  #|  float blockerCount = 0.0;
+  #|  for (int i = 0; i < 16; i++) {
+  #|    float fi = float(i) + 0.5;
+  #|    float r = sqrt(fi / 16.0) * searchRadius;
+  #|    float a = fi * 2.3999632;
+  #|    vec2 disk = vec2(cos(a), sin(a)) * r;
+  #|    vec2 offset = vec2(disk.x * cosA - disk.y * sinA, disk.x * sinA + disk.y * cosA);
+  #|    vec2 uv = clamp(projected.xy + offset / 1024.0, vec2(0.0), vec2(1.0));
+  #|    float depth = texture(uShadowMap, uv).r;
+  #|    if (depth < projected.z - bias - r * slopeBias) {
+  #|      blockerSum += depth;
+  #|      blockerCount += 1.0;
+  #|    }
+  #|  }
+  #|  if (blockerCount < 0.5) {
+  #|    return 1.0;
+  #|  }
+  #|  float blocker = blockerSum / blockerCount;
+  #|  float radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
+  #|float filterBias = bias + radius * slopeBias;
+  #|  float visibility = 0.0;
+  #|  for (int i = 0; i < 16; i++) {
+  #|    float fi = float(i) + 0.5;
+  #|    float r = sqrt(fi / 16.0) * radius;
+  #|    float a = fi * 2.3999632 + angle;
+  #|    vec2 uv = clamp(projected.xy + vec2(cos(a), sin(a)) * r / 1024.0, vec2(0.0), vec2(1.0));
+  #|    float depth = texture(uShadowMap, uv).r;
+  #|    visibility += projected.z - filterBias <= depth ? 1.0 : 0.0;
+  #|  }
+  #|  return visibility / 16.0;
+  #|}
   #|float shadowFactor(vec3 normal, vec3 lightDirection) {
   #|  vec3 projected = vShadowCoord.xyz / vShadowCoord.w * 0.5 + 0.5;
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
   #|  }
   #|  float bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
+  #|  if (uShadowSoftness > 0.0001) {
+  #|    float cosine = max(dot(normal, lightDirection), 0.05);
+  #|    float slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
+  #|    return softShadow(projected, bias, slope);
+  #|  }
   #|  float visibility = 0.0;
   #|  vec2 texel = vec2(1.0 / 1024.0);
   #|  for (int x = -1; x <= 1; x += 1) {
@@ -173,6 +319,7 @@ const FRAGMENT_SOURCE : String =
   #|}
   #|float patternFactor(vec3 position, vec3 normal, vec4 pattern) {
   #|  if (pattern.x < 0.5) return 1.0;
+  #|  if (pattern.x > 2.5) return 1.0;
   #|  vec3 p = position * pattern.y;
   #|  vec3 n = abs(normal);
   #|  vec2 uv = n.y >= n.x && n.y >= n.z ? p.xz : (n.x >= n.z ? p.yz : p.xy);
@@ -199,16 +346,38 @@ const FRAGMENT_SOURCE : String =
   #|}
   #|
   #|void main() {
-  #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, vUv), uTextureFlags.y));
+  #|  vec2 uv = vUv;
+  #|  if (uHeightScale > 0.0) {
+  #|    vec3 nGeo = normalize(vNormal);
+  #|    vec3 dp1 = dFdx(vWorldPosition);
+  #|    vec3 dp2 = dFdy(vWorldPosition);
+  #|    vec2 duv1 = dFdx(vUv);
+  #|    vec2 duv2 = dFdy(vUv);
+  #|    // the surface moves by `tangent` per unit of u and by `bitangent` per unit of v
+  #|    float jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
+  #|    vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
+  #|    vec3 bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
+  #|    vec3 toEye = uCameraPosition - vWorldPosition;
+  #|    float facing = max(dot(toEye, nGeo), 0.05);
+  #|    vec3 slide = (toEye - nGeo * facing) * (texture(uHeightMap, vUv).r * uHeightScale / facing);
+  #|    uv -= vec2(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|  }
+  #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
   #|  vec3 v = normalize(uCameraPosition - vWorldPosition);
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
-  #|  vec4 texel = texture(uTexture, vUv);
+  #|  vec4 texel = texture(uTexture, uv);
+  #|  if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
   #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x);
-  #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, vUv).b, uMetallicFlag), 0.0, 1.0);
-  #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, vUv).g, uTextureFlags.z), 0.04, 1.0);
+  #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
+  #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
   #|  float emissive = uMaterial.z;
   #|  float clearcoat = uMaterial.w;
-  #|  vec3 f0 = mix(vec3(0.04), base, metallic);
+  #|  float foam = 0.0;
+  #|  if (uPattern.x > 2.5) {
+  #|    foam = smoothstep(0.12, 0.4, 1.0 - normalize(vNormal).y);
+  #|    base = mix(base, vec3(1.0), foam * 0.85);
+  #|  }
+  #|  vec3 f0 = mix(vec3(0.04 * uSpecular), base, metallic);
   #|  vec3 l = normalize(uLightPosition - vWorldPosition);
   #|  vec3 h = normalize(v + l);
   #|  float nDotL = max(dot(n, l), 0.0);
@@ -229,20 +398,84 @@ const FRAGMENT_SOURCE : String =
   #|  vec3 clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
   #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
   #|  direct *= mix(0.25, 1.0, shadowFactor(n, l));
+  #|  for (int i = 0; i < 3; i++) {
+  #|    if (i >= uFillCount) break;
+  #|    vec3 fl = normalize(uFillPosition[i] - vWorldPosition);
+  #|    float fillDistance = length(uFillPosition[i] - vWorldPosition);
+  #|    float fillAttenuation = 1.0 / max(1.0 + 0.12 * fillDistance * fillDistance, 0.001);
+  #|    vec3 fillRadiance = uFillColor[i] * 30.0 * fillAttenuation * uFillIntensity[i];
+  #|    float fillNDotL = max(dot(n, fl), 0.0);
+  #|    if (uLampShadows > 0.0001) {
+  #|      float drop = uFillPosition[i].y - vWorldPosition.y;
+  #|      vec4 lampClip = uLampVP[i] * vec4(vWorldPosition + n * drop * 0.0219, 1.0);
+  #|      vec3 lampProjected = lampClip.xyz / lampClip.w * 0.5 + 0.5;
+  #|      if (lampProjected.z < 1.0 && lampProjected.x > 0.0 && lampProjected.x < 1.0 && lampProjected.y > 0.0 && lampProjected.y < 1.0) {
+  #|        float lampVisibility = 0.0;
+  #|        for (int sx = -1; sx <= 1; sx++) {
+  #|          for (int sy = -1; sy <= 1; sy++) {
+  #|            float lampDepth = textureLod(uLampShadow, vec3(lampProjected.xy + vec2(float(sx), float(sy)) / 512.0, float(i)), 0.0).r;
+  #|            lampVisibility += lampProjected.z - 0.0004 <= lampDepth ? 1.0 : 0.0;
+  #|          }
+  #|        }
+  #|        fillRadiance *= mix(1.0, lampVisibility / 9.0, uLampShadows);
+  #|      }
+  #|    }
+  #|    vec3 fh = normalize(v + fl);
+  #|    float fillD = distributionGGX(n, fh, roughness);
+  #|    float fillG = geometrySmith(n, v, fl, roughness);
+  #|    vec3 fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
+  #|    vec3 fillSpecular = (fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    vec3 fillKd = (vec3(1.0) - fillF) * (1.0 - metallic);
+  #|    float fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
+  #|    float fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
+  #|    vec3 fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3(0.04));
+  #|    vec3 fillCoat = (fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    direct += (fillKd * base / PI + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
+  #|  }
   #|  vec3 r = reflect(-v, n);
   #|  vec3 sky = mix(uAmbientColor * 0.6, uAmbientColor * 1.4, smoothstep(-0.15, 0.65, r.y));
   #|  vec3 ground = uAmbientColor * 0.32;
   #|  vec3 environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * uAmbientIntensity;
+  #|  if (uSky > 0.0001) {
+  #|    vec3 zenith = uAmbientColor * vec3(0.55, 0.72, 1.0);
+  #|    vec3 horizon = uAmbientColor * 1.25;
+  #|    vec3 bounce = uAmbientColor * vec3(0.5, 0.4, 0.32);
+  #|    vec3 dome = mix(horizon, zenith, pow(smoothstep(0.0, 1.0, r.y), 0.55));
+  #|    vec3 physical = mix(bounce, dome, smoothstep(-0.06, 0.05, r.y));
+  #|    float sunglow = pow(max(dot(r, l), 0.0), 160.0);
+  #|    environment = mix(environment, (physical + uLightColor * sunglow * 2.5) * uAmbientIntensity, uSky);
+  #|  }
   #|  vec2 envAB = envBRDFApprox(roughness, nDotV);
   #|  vec3 fenv = clamp(f0 * envAB.x + envAB.y, 0.0, 1.0);
-  #|  vec3 ambient = environment * (base * (1.0 - metallic) * 0.65 * (vec3(1.0) - fenv) + fenv);
+  #|  vec3 diffuseLight = environment;
+  #|  vec3 specularLight = environment;
+  #|  if (uSkyModel > 0.5) {
+  #|    vec2 level = n.xz;
+  #|    vec2 toward = normalize(uLightPosition.xz + vec2(1e-5, 0.0));
+  #|    float phi = length(level) > 1e-4 ? atan(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y) : 0.0;
+  #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5);
+  #|    diffuseLight = texture(uSkyTable, tableUv).rgb * uSkyScale;
+  #|  }
+  #|  if (uSsr > 0.0001 && roughness < 0.7) {
+  #|    vec4 cone = ssrCone(vWorldPosition, normalize(vNormal), v, roughness);
+  #|    specularLight = mix(environment, cone.rgb, clamp(uSsr * cone.a, 0.0, 1.0));
+  #|  }
+  #|  vec3 diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3(1.0) - fenv);
+  #|  float screenOcclusion = mix(1.0, texture(uAoTexture, gl_FragCoord.xy / uViewport).r, uAoStrength);
+  #|  float occlusion = screenOcclusion;
+  #|  if (uAoMapFlag > 0.5) {
+  #|    occlusion = min(screenOcclusion, texture(uAoMap, uv).r);
+  #|  }
+  #|  diffuseAlbedo *= occlusion;
+  #|  vec3 ambient = uSkyModel > 0.5 || uSsr > 0.0001 ? diffuseLight * diffuseAlbedo + specularLight * fenv : environment * (diffuseAlbedo + fenv);
   #|  vec2 clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
   #|  ambient += environment * clamp(vec3(0.04) * clearcoatAB.x + clearcoatAB.y, 0.0, 1.0) * clearcoat;
-  #|  vec3 emission = mix(base, texture(uEmissiveTexture, vUv).rgb, uTextureFlags.w);
+  #|  vec3 emission = mix(base, texture(uEmissiveTexture, uv).rgb, uTextureFlags.w);
   #|  vec3 color = direct + ambient + emission * emissive * 2.0;
   #|  float fog = smoothstep(24.0, 90.0, length(uCameraPosition - vWorldPosition));
   #|  color = mix(color, uAmbientColor * 0.06, fog);
-  #|  vec3 surface = toSrgb(acesFilm(color * uExposure));
+  #|  vec3 lit = color * uExposure;
+  #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
   #|  if (uTransmission > 0.0001) {
   #|    vec2 offset = n.xy * uTransmission * 24.0 / uViewport;
   #|    vec2 sceneUv = clamp(gl_FragCoord.xy / uViewport + offset, 0.001, 0.999);
@@ -251,9 +484,105 @@ const FRAGMENT_SOURCE : String =
   #|    float thickness = clamp(behindDepth - fragmentDepth, 0.0, 16.0);
   #|    vec3 transmittance = exp(-uAbsorption * thickness * (vec3(1.0) - base));
   #|    vec3 tinted = texture(uSceneColor, sceneUv).rgb * mix(vec3(1.0), base, 0.35) * transmittance;
-  #|    surface = mix(surface, tinted, uTransmission * 0.85);
+  #|    float weight = uTransmission * 0.85;
+  #|    if (foam > 0.0) {
+  #|      weight *= 1.0 - foam * 0.8;
+  #|    }
+  #|    if (uSky > 0.0001) {
+  #|      float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  #|      weight *= 1.0 - fresnel * uSky;
+  #|    }
+  #|    surface = mix(surface, tinted, weight);
   #|  }
   #|  outColor = vec4(surface, uOpacity);
+  #|}
+
+///|
+const VOLUME_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|precision highp sampler3D;
+  #|uniform sampler3D uDensity;
+  #|uniform sampler3D uColour;
+  #|uniform sampler2D uSceneDepth;
+  #|uniform vec3 uCameraPosition;
+  #|uniform vec3 uCameraTarget;
+  #|uniform vec2 uViewport;
+  #|uniform float uFocal;
+  #|uniform vec3 uCentre;
+  #|uniform vec3 uHalfExtent;
+  #|uniform float uMaxDensity;
+  #|uniform float uExtinction;
+  #|uniform float uEmission;
+  #|uniform vec3 uAmbientColor;
+  #|uniform float uAmbientIntensity;
+  #|uniform vec3 uLightColor;
+  #|uniform float uExposure;
+  #|uniform float uLinear;
+  #|out vec4 outColor;
+  #|float transmission_depth(float d) {
+  #|  float z = d * 2.0 - 1.0;
+  #|  return (2.0 * 0.05 * 200.0) / ((200.0 + 0.05) - z * (200.0 - 0.05));
+  #|}
+  #|vec3 acesFilm(vec3 x) {
+  #|  float a = 2.51;
+  #|  float b = 0.03;
+  #|  float c = 2.43;
+  #|  float d = 0.59;
+  #|  float e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
+  #|}
+  #|vec3 toSrgb(vec3 value) {
+  #|  vec3 low = value * 12.92;
+  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
+  #|}
+  #|void main() {
+  #|  vec2 ndc = (gl_FragCoord.xy / uViewport) * 2.0 - 1.0;
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 direction = normalize(forward + right * (ndc.x * uViewport.x / uViewport.y / uFocal) + up * (ndc.y / uFocal));
+  #|  vec3 safe = sign(direction + vec3(1e-9, 1e-9, 1e-9)) * max(abs(direction), vec3(1e-5));
+  #|  vec3 corner = uCentre - uHalfExtent;
+  #|  vec3 size = 2.0 * uHalfExtent;
+  #|  vec3 nearPlane = (corner - uCameraPosition) / safe;
+  #|  vec3 farPlane = (corner + size - uCameraPosition) / safe;
+  #|  vec3 small = min(nearPlane, farPlane);
+  #|  vec3 large = max(nearPlane, farPlane);
+  #|  float entry = max(max(small.x, small.y), small.z);
+  #|  float stop = min(min(large.x, large.y), large.z);
+  #|  float depth = texture(uSceneDepth, gl_FragCoord.xy / uViewport).r;
+  #|  float surface = 1e9;
+  #|  if (depth < 1.0) {
+  #|    surface = transmission_depth(depth) / max(dot(direction, forward), 1e-4);
+  #|  }
+  #|  float start = max(entry, 0.0);
+  #|  float end = min(stop, surface);
+  #|  if (end <= start) discard;
+  #|  float stepLength = (end - start) / 48.0;
+  #|  vec3 light = uAmbientColor * uAmbientIntensity * 0.6 + uLightColor * 0.5;
+  #|  float transmit = 1.0;
+  #|  vec3 accumulated = vec3(0.0);
+  #|  for (int i = 0; i < 48; i++) {
+  #|    vec3 position = uCameraPosition + direction * (start + (float(i) + 0.5) * stepLength);
+  #|    vec3 uvw = (position - corner) / size;
+  #|    float density = texture(uDensity, uvw).r * uMaxDensity;
+  #|    if (density > 0.0) {
+  #|      float alpha = 1.0 - exp(-density * uExtinction * stepLength);
+  #|      vec3 colour = texture(uColour, uvw).rgb;
+  #|      vec3 lit = colour * light * uEmission * uExposure;
+  #|      if (uLinear < 0.5) {
+  #|        lit = toSrgb(acesFilm(lit));
+  #|      }
+  #|      accumulated += transmit * alpha * lit;
+  #|      transmit *= 1.0 - alpha;
+  #|      if (transmit < 0.01) break;
+  #|    }
+  #|  }
+  #|  float alphaTotal = 1.0 - transmit;
+  #|  if (alphaTotal < 0.004) discard;
+  #|  outColor = vec4(accumulated / alphaTotal, alphaTotal);
   #|}
 
 ///|
@@ -286,7 +615,21 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|uniform float uGradeGamma;
   #|uniform float uGradeGain;
   #|uniform float uGradeTone;
+  #|uniform float uLinear;
   #|out vec4 outColor;
+  #|vec3 acesFilm(vec3 x) {
+  #|  float a = 2.51;
+  #|  float b = 0.03;
+  #|  float c = 2.43;
+  #|  float d = 0.59;
+  #|  float e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
+  #|}
+  #|vec3 toSrgb(vec3 value) {
+  #|  vec3 low = value * 12.92;
+  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
+  #|}
   #|void main() {
   #|  vec2 uv = clamp(vUv, 0.001, 0.999);
   #|  vec3 color = texture(uSceneColor, uv).rgb;
@@ -295,6 +638,9 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|    + texture(uBloomTexture1, uv).rgb * 0.3
   #|    + texture(uBloomTexture2, uv).rgb * 0.2;
   #|  vec3 graded = color * mix(1.0, ao, uAoStrength) + bloom * uBloomStrength;
+  #|  if (uLinear > 0.5) {
+  #|    graded = toSrgb(acesFilm(graded));
+  #|  }
   #|  if (uGradeTone > 0.5) {
   #|    graded = clamp((graded * (2.51 * graded + vec3(0.03))) / (graded * (2.43 * graded + vec3(0.59)) + vec3(0.14)), 0.0, 1.0);
   #|  }
@@ -394,6 +740,18 @@ const AO_BLUR_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+const ACCUM_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec2 vUv;
+  #|uniform sampler2D uScene;
+  #|uniform float uWeight;
+  #|out vec4 outColor;
+  #|void main() {
+  #|  outColor = vec4(texture(uScene, vUv).rgb * uWeight, uWeight);
+  #|}
+
+///|
 const AO_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -401,6 +759,7 @@ const AO_FRAGMENT_SOURCE : String =
   #|uniform sampler2D uDepth;
   #|uniform vec2 uSize;
   #|uniform float uAspect;
+  #|uniform float uFocal;
   #|uniform float uRadius;
   #|out vec4 outColor;
   #|float linear_depth(float d) {
@@ -412,7 +771,7 @@ const AO_FRAGMENT_SOURCE : String =
   #|vec3 view_point(vec2 uv, float d) {
   #|  float z = linear_depth(d);
   #|  vec2 ndc = uv * 2.0 - 1.0;
-  #|  return vec3(ndc.x * uAspect * z / 1.35, ndc.y * z / 1.35, z);
+  #|  return vec3(ndc.x * uAspect * z / uFocal, ndc.y * z / uFocal, z);
   #|}
   #|float hash_rotation(vec2 p) {
   #|  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -460,8 +819,8 @@ const AO_FRAGMENT_SOURCE : String =
   #|    float a = angle + fi * 2.3999632;
   #|    float r = sqrt((fi + 0.5) / 24.0) * uRadius;
   #|    vec2 offset = vec2(
-  #|      cos(a) * r * 1.35 / (uAspect * center.z) * 0.5,
-  #|      sin(a) * r * 1.35 / center.z * 0.5
+  #|      cos(a) * r * uFocal / (uAspect * center.z) * 0.5,
+  #|      sin(a) * r * uFocal / center.z * 0.5
   #|    );
   #|    ivec2 sample_px = px + ivec2(round(offset * uSize));
   #|    float sd = fetch_depth(sample_px);
@@ -490,15 +849,6 @@ const SHADOW_VERTEX_SOURCE : String =
   #|layout(location = 5) in vec4 aModel2;
   #|layout(location = 6) in vec4 aModel3;
   #|uniform mat4 uLightVP;
-  #|vec3 rotateVector(vec3 value, vec3 rotation) {
-  #|  vec3 c = cos(rotation);
-  #|  vec3 s = sin(rotation);
-  #|  return vec3(
-  #|    value.x * c.y * c.z - value.y * c.y * s.z + value.z * s.y,
-  #|    value.x * (s.x * s.y * c.z + c.x * s.z) - value.y * (s.x * s.y * s.z - c.x * c.z) - value.z * s.x * c.y,
-  #|    value.x * (c.x * s.y * c.z - s.x * s.z) + value.y * (c.x * s.y * s.z + s.x * c.z) + value.z * c.x * c.y
-  #|  );
-  #|}
   #|void main() {
   #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
   #|  vec3 world = (model * vec4(aPosition, 1.0)).xyz;
@@ -612,6 +962,15 @@ extern "js" fn gl_bind_buffer(
   #| (gl, target, buffer) => gl.bindBuffer(target, buffer)
 
 ///|
+extern "js" fn gl_buffer_sub_data_float(
+  gl : Gl,
+  target : Int32,
+  offset : Int32,
+  data : JsFloat32Array,
+) -> Unit =
+  #| (gl, target, offset, data) => gl.bufferSubData(target, offset, data)
+
+///|
 extern "js" fn gl_buffer_data_float(
   gl : Gl,
   target : Int32,
@@ -691,6 +1050,73 @@ extern "js" fn gl_tex_image_2d_rgba(
   #| (gl, target, level, internalFormat, width, height, border, format, pixelType, pixels) => gl.texImage2D(target, level, internalFormat, width, height, border, format, pixelType, pixels)
 
 ///|
+extern "js" fn gl_tex_image_3d(
+  gl : Gl,
+  target : Int32,
+  level : Int32,
+  internal_format : Int32,
+  width : Int32,
+  height : Int32,
+  depth : Int32,
+  border : Int32,
+  format : Int32,
+  pixel_type : Int32,
+  pixels : JsUint8Array,
+) -> Unit =
+  #| (gl, target, level, internalFormat, width, height, depth, border, format, pixelType, pixels) => gl.texImage3D(target, level, internalFormat, width, height, depth, border, format, pixelType, pixels)
+
+///|
+extern "js" fn gl_tex_sub_image_3d(
+  gl : Gl,
+  target : Int32,
+  level : Int32,
+  x : Int32,
+  y : Int32,
+  z : Int32,
+  width : Int32,
+  height : Int32,
+  depth : Int32,
+  format : Int32,
+  pixel_type : Int32,
+  pixels : JsUint8Array,
+) -> Unit =
+  #| (gl, target, level, x, y, z, width, height, depth, format, pixelType, pixels) => gl.texSubImage3D(target, level, x, y, z, width, height, depth, format, pixelType, pixels)
+
+///|
+extern "js" fn gl_pixel_storei(
+  gl : Gl,
+  parameter : Int32,
+  value : Int32,
+) -> Unit =
+  #| (gl, parameter, value) => gl.pixelStorei(parameter, value)
+
+///|
+extern "js" fn gl_read_pixel_sync(gl : Gl, target : GlFramebuffer) -> Unit =
+  #| (gl, target) => {
+  #|   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
+  #|   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  #|   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+  #| }
+
+///|
+extern "js" fn gl_tex_image_2d_null(
+  gl : Gl,
+  target : Int32,
+  level : Int32,
+  internal_format : Int32,
+  width : Int32,
+  height : Int32,
+  border : Int32,
+  format : Int32,
+  pixel_type : Int32,
+) -> Unit =
+  #| (gl, target, level, internalFormat, width, height, border, format, pixelType) => gl.texImage2D(target, level, internalFormat, width, height, border, format, pixelType, null)
+
+///|
+extern "js" fn gl_colour_buffer_float(gl : Gl) -> Bool =
+  #| (gl) => Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"))
+
+///|
 extern "js" fn gl_tex_parameteri(
   gl : Gl,
   target : Int32,
@@ -737,6 +1163,49 @@ extern "js" fn gl_framebuffer_texture_2d(
   level : Int32,
 ) -> Unit =
   #| (gl, target, attachment, textarget, texture, level) => gl.framebufferTexture2D(target, attachment, textarget, texture, level)
+
+///|
+extern "js" fn gl_tex_image_3d_depth(
+  gl : Gl,
+  target : Int32,
+  level : Int32,
+  internal_format : Int32,
+  width : Int32,
+  height : Int32,
+  depth : Int32,
+  border : Int32,
+  format : Int32,
+  pixel_type : Int32,
+) -> Unit =
+  #| (gl, target, level, internalFormat, width, height, depth, border, format, pixelType) => gl.texImage3D(target, level, internalFormat, width, height, depth, border, format, pixelType, null)
+
+///|
+extern "js" fn gl_framebuffer_texture_layer(
+  gl : Gl,
+  target : Int32,
+  attachment : Int32,
+  texture : JsValue,
+  level : Int32,
+  layer : Int32,
+) -> Unit =
+  #| (gl, target, attachment, texture, level, layer) => gl.framebufferTextureLayer(target, attachment, texture, level, layer)
+
+///|
+extern "js" fn gl_anisotropy_extension(gl : Gl) -> JsValue =
+  #| (gl) => gl.getExtension("EXT_texture_filter_anisotropic")
+
+///|
+extern "js" fn gl_max_anisotropy(gl : Gl, extension : JsValue) -> Int32 =
+  #| (gl, extension) => gl.getParameter(extension.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+
+///|
+extern "js" fn gl_tex_max_anisotropy(
+  gl : Gl,
+  target : Int32,
+  extension : JsValue,
+  level : Int32,
+) -> Unit =
+  #| (gl, target, extension, level) => gl.texParameterf(target, extension.TEXTURE_MAX_ANISOTROPY_EXT, level)
 
 ///|
 extern "js" fn gl_draw_buffers(gl : Gl, buffers : JsArray) -> Unit =
@@ -933,6 +1402,10 @@ extern "js" fn gl_delete_buffer(gl : Gl, buffer : GlBuffer) -> Unit =
   #| (gl, buffer) => gl.deleteBuffer(buffer)
 
 ///|
+extern "js" fn gl_read_pixel(gl : Gl, out : JsUint8Array) -> Unit =
+  #| (gl, out) => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
+
+///|
 extern "js" fn gl_get_error(gl : Gl) -> Int32 =
   #| (gl) => gl.getError()
 
@@ -942,6 +1415,7 @@ priv struct GpuMesh {
   vertex_buffer : GlBuffer
   index_buffer : GlBuffer
   index_count : Int32
+  mut digest : String
 }
 
 ///|
@@ -949,6 +1423,7 @@ priv struct GlInstance {
   vao : GlVao
   buffer : GlBuffer
   count : Int32
+  mut snapshot : String
 }
 
 ///|
@@ -967,6 +1442,32 @@ priv struct GlRenderer {
   shadow_texture : GlTexture
   shadow_framebuffer : GlFramebuffer
   shadow_size : Int32
+  lamp_shadow_texture : GlTexture
+  lamp_shadow_framebuffer : GlFramebuffer
+  lamp_matrices : JsFloat32Array
+  mut ao_bound : Bool
+  mut quality_ssr : Float
+  mut quality_ao : Float
+  mut quality_bloom : Float
+  anisotropy_extension : JsValue
+  anisotropy_max : Int32
+  mut anisotropy : Int32
+  mut jitter_x : Float
+  mut jitter_y : Float
+  mut lens_x : Float
+  mut lens_y : Float
+  mut lens_focus : Float
+  mut still : Bool
+  mut still_weight : Float
+  mut present_only : Bool
+  accum_program : GlProgram
+  accum_uniforms : JsObject
+  mut accum_texture : GlTexture?
+  mut accum_framebuffer : GlFramebuffer?
+  mut accum_width : Int32
+  mut accum_height : Int32
+  still_probe : JsUint8Array
+  features : JsObject
   mut scene_texture : GlTexture?
   mut scene_framebuffer : GlFramebuffer?
   mut scene_width : Int32
@@ -989,6 +1490,13 @@ priv struct GlRenderer {
   mut msaa_depth_renderbuffer : JsValue
   mut depth_texture : GlTexture?
   mut depth_framebuffer : GlFramebuffer?
+  mut overlay_texture : GlTexture?
+  mut overlay_depth_texture : GlTexture?
+  mut ssr_depth_texture : GlTexture?
+  mut ssr_depth_framebuffer : GlFramebuffer?
+  mut overlay_framebuffer : GlFramebuffer?
+  mut overlay_width : Int32
+  mut overlay_height : Int32
   mut ao_texture : GlTexture?
   mut ao_framebuffer : GlFramebuffer?
   mut ao_blur_texture : GlTexture?
@@ -1013,6 +1521,17 @@ priv struct GlRenderer {
   mut bloom_level2_blur_framebuffer : GlFramebuffer?
   mut bloom_level2_width : Int32
   mut bloom_level2_height : Int32
+  volume_program : GlProgram
+  volume_uniforms : JsObject
+  frame_keys : Array[String]
+  frame_textures : Array[GlTexture]
+  frame_shapes : Array[Int32]
+  hdr : Bool
+  linear_clear : Array[Float]
+  profile_target : GlFramebuffer
+  mut profile : Bool
+  profile_marks : Array[String]
+  profile_times : Array[Float]
   installation_cache : InstallationCache
   instance_entries : JsObject
   instance_order : Array[String]
@@ -1103,6 +1622,7 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     vertex_buffer,
     index_buffer,
     index_count: js_array_length(to_js(indices)),
+    digest: "",
   }
 }
 
@@ -1126,15 +1646,36 @@ fn create_gl_texture(gl : Gl, resource : JsValue) -> GlTexture {
     gl_const(gl, "UNSIGNED_BYTE"),
     pixels,
   )
+  let filtered = js_int(resource, "filter") != @core.TEXTURE_FILTER_NEAREST
+  let mips = if filtered { mip_chain(pixels, width, height) } else { [] }
+  for index in 0..<mips.length() {
+    gl_tex_image_2d_rgba(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      index + 1,
+      gl_const(gl, "RGBA8"),
+      mips[index].width,
+      mips[index].height,
+      0,
+      gl_const(gl, "RGBA"),
+      gl_const(gl, "UNSIGNED_BYTE"),
+      mips[index].pixels,
+    )
+  }
   let wrap = if js_int(resource, "wrap") == @core.TEXTURE_WRAP_CLAMP {
     gl_const(gl, "CLAMP_TO_EDGE")
   } else {
     gl_const(gl, "REPEAT")
   }
-  let filter = if js_int(resource, "filter") == @core.TEXTURE_FILTER_NEAREST {
-    gl_const(gl, "NEAREST")
-  } else {
+  let filter = if filtered {
     gl_const(gl, "LINEAR")
+  } else {
+    gl_const(gl, "NEAREST")
+  }
+  let min_filter = if mips.length() > 0 {
+    gl_const(gl, "LINEAR_MIPMAP_LINEAR")
+  } else {
+    filter
   }
   gl_tex_parameteri(
     gl,
@@ -1152,7 +1693,7 @@ fn create_gl_texture(gl : Gl, resource : JsValue) -> GlTexture {
     gl,
     gl_const(gl, "TEXTURE_2D"),
     gl_const(gl, "TEXTURE_MIN_FILTER"),
-    filter,
+    min_filter,
   )
   gl_tex_parameteri(
     gl,
@@ -1194,7 +1735,7 @@ fn sync_custom_textures(
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
-    for slot in 0..<5 {
+    for slot in 0..<7 {
       let id = if slot == 0 {
         js_int(entity, "textureId")
       } else if slot == 1 {
@@ -1203,8 +1744,12 @@ fn sync_custom_textures(
         js_int(entity, "roughnessTextureId")
       } else if slot == 3 {
         js_int(entity, "emissiveTextureId")
-      } else {
+      } else if slot == 4 {
         js_int(entity, "metallicTextureId")
+      } else if slot == 5 {
+        js_int(entity, "aoTextureId")
+      } else {
+        js_int(entity, "heightTextureId")
       }
       if id == 0 {
         continue
@@ -1218,9 +1763,9 @@ fn sync_custom_textures(
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
-          renderer.custom_textures[id] = Some(
-            create_gl_texture(renderer.gl, resource),
-          )
+          let texture = create_gl_texture(renderer.gl, resource)
+          set_gl_anisotropy(renderer, texture, renderer.anisotropy)
+          renderer.custom_textures[id] = Some(texture)
           break
         }
       }
@@ -1338,17 +1883,37 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
     if id < 1 || id > 64 {
       raise BridgeError("Invalid custom mesh identity: \{id}")
     }
-    if renderer.custom_meshes[id] is Some(_) {
-      continue
-    }
     for resource_index in 0..<js_array_length(resources) {
       let resource = js_array_get(resources, resource_index)
-      if js_int(resource, "id") == id {
-        renderer.custom_meshes[id] = Some(
-          create_gpu_mesh(renderer.gl, resource, 8),
-        )
-        break
+      if js_int(resource, "id") != id {
+        continue
       }
+      match renderer.custom_meshes[id] {
+        Some(mesh) =>
+          if mesh.digest != js_string(resource, "hashHex") {
+            gl_bind_buffer(
+              renderer.gl,
+              gl_const(renderer.gl, "ARRAY_BUFFER"),
+              to_js(mesh.vertex_buffer),
+            )
+            gl_buffer_sub_data_float(
+              renderer.gl,
+              gl_const(renderer.gl, "ARRAY_BUFFER"),
+              0,
+              mesh_vertices(resource, 8),
+            )
+            mesh.digest = js_string(resource, "hashHex")
+          }
+        None =>
+          renderer.custom_meshes[id] = Some(
+            create_gpu_mesh(renderer.gl, resource, 8),
+          )
+      }
+      match renderer.custom_meshes[id] {
+        Some(mesh) => mesh.digest = js_string(resource, "hashHex")
+        None => ()
+      }
+      break
     }
     if renderer.custom_meshes[id] is None {
       raise BridgeError("Custom mesh is missing from installation: \{id}")
@@ -1427,10 +1992,47 @@ fn renderer_metallic_texture(
 }
 
 ///|
+fn renderer_ao_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
+  let id = js_int(draw, "aoTextureId")
+  if id == 0 {
+    return renderer.white_texture
+  }
+  if id < 1 || id > @core.MAX_TEXTURES {
+    raise BridgeError("Invalid occlusion map identity: \{id}")
+  }
+  match renderer.custom_textures[id] {
+    Some(texture) => texture
+    None => raise BridgeError("Occlusion map is not installed: \{id}")
+  }
+}
+
+///|
+fn renderer_height_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
+  let id = js_int(draw, "heightTextureId")
+  if id == 0 {
+    return renderer.white_texture
+  }
+  if id < 1 || id > @core.MAX_TEXTURES {
+    raise BridgeError("Invalid height map identity: \{id}")
+  }
+  match renderer.custom_textures[id] {
+    Some(texture) => texture
+    None => raise BridgeError("Height map is not installed: \{id}")
+  }
+}
+
+///|
 fn create_gl_instance(
   renderer : GlRenderer,
   mesh : GpuMesh,
   group : DrawGroup,
+  snapshot : String,
 ) -> GlInstance {
   let gl = renderer.gl
   let values = js_f32_array(instance_matrices(group))
@@ -1485,7 +2087,13 @@ fn create_gl_instance(
     gl_vertex_attrib_divisor(gl, location, 1)
   }
   gl_bind_vao(gl, js_null())
-  GlInstance::{ vao, buffer, count: group.draws.length(), }
+  GlInstance::{ vao, buffer, count: group_instance_count(group), snapshot, }
+}
+
+///|
+fn retire_gl_instance(renderer : GlRenderer, instance : GlInstance) -> Unit {
+  gl_delete_vertex_array(renderer.gl, instance.vao)
+  gl_delete_buffer(renderer.gl, instance.buffer)
 }
 
 ///|
@@ -1494,7 +2102,9 @@ fn ensure_gl_instance(
   plan : JsValue,
   group : DrawGroup,
 ) -> GlInstance raise {
+  let gl = renderer.gl
   let key = "\{js_string(plan, "installHashHex")}|\{group.key}"
+  let snapshot = js_string(plan, "snapshotHashHex")
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
     let instance : GlInstance = from_js(cached)
@@ -1505,12 +2115,31 @@ fn ensure_gl_instance(
       }
     }
     renderer.instance_order.push(key)
-    return instance
+    if instance.count != group_instance_count(group) {
+      retire_gl_instance(renderer, instance)
+      js_delete(renderer.instance_entries, key)
+      ignore(
+        renderer.instance_order.remove(renderer.instance_order.length() - 1),
+      )
+    } else {
+      if instance.snapshot != snapshot {
+        gl_bind_buffer(gl, gl_const(gl, "ARRAY_BUFFER"), to_js(instance.buffer))
+        gl_buffer_data_float(
+          gl,
+          gl_const(gl, "ARRAY_BUFFER"),
+          js_f32_array(instance_matrices(group)),
+          gl_const(gl, "DYNAMIC_DRAW"),
+        )
+        instance.snapshot = snapshot
+      }
+      return instance
+    }
   }
   let instance = create_gl_instance(
     renderer,
     renderer_mesh(renderer, group.first),
     group,
+    snapshot,
   )
   js_set(renderer.instance_entries, key, to_js(instance))
   renderer.instance_order.push(key)
@@ -1518,9 +2147,7 @@ fn ensure_gl_instance(
     let oldest = renderer.instance_order.remove(0)
     let value = js_get(to_js(renderer.instance_entries), oldest)
     if !js_is_undefined(value) && !js_is_null(value) {
-      let retired : GlInstance = from_js(value)
-      gl_delete_vertex_array(renderer.gl, retired.vao)
-      gl_delete_buffer(renderer.gl, retired.buffer)
+      retire_gl_instance(renderer, from_js(value))
     }
     js_delete(renderer.instance_entries, oldest)
   }
@@ -1584,6 +2211,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     PRESENT_FRAGMENT_SOURCE,
   )
+  let accum_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    ACCUM_FRAGMENT_SOURCE,
+  )
   let ao_program = create_program(gl, PRESENT_VERTEX_SOURCE, AO_FRAGMENT_SOURCE)
   let ao_blur_program = create_program(
     gl,
@@ -1605,21 +2237,33 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     BLOOM_DOWNSAMPLE_FRAGMENT_SOURCE,
   )
+  let volume_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    VOLUME_FRAGMENT_SOURCE,
+  )
   let uniforms = uniform_map(gl, program, [
     "uBaseColor", "uMaterial", "uCameraPosition", "uCameraTarget", "uLightPosition",
-    "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uUvTransform",
-    "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture", "uNormalTexture",
-    "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture", "uMetallicFlag",
-    "uOpacity", "uTransmission", "uAbsorption", "uSceneColor", "uSceneDepth", "uTextureFlags",
+    "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uFocal", "uUvTransform",
+    "uJitter", "uLens", "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture",
+    "uNormalTexture", "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture",
+    "uAoMap", "uAoMapFlag", "uHeightMap", "uHeightScale", "uMetallicFlag", "uOpacity",
+    "uTransmission", "uAbsorption", "uSpecular", "uOpacityMode", "uSceneColor", "uSceneDepth",
+    "uTextureFlags", "uSky", "uShadowSoftness", "uFillCount", "uFillPosition[0]",
+    "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]", "uFillColor[1]", "uFillColor[2]",
+    "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]", "uSsr", "uLinear",
+    "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows", "uLampVP",
+    "uAoTexture", "uAoStrength",
   ])
   let shadow_uniforms = uniform_map(gl, shadow_program, ["uLightVP"])
   let present_uniforms = uniform_map(gl, present_program, [
     "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
     "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
-    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone",
+    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear",
   ])
+  let accum_uniforms = uniform_map(gl, accum_program, ["uScene", "uWeight"])
   let ao_uniforms = uniform_map(gl, ao_program, [
-    "uDepth", "uSize", "uAspect", "uRadius",
+    "uDepth", "uSize", "uAspect", "uFocal", "uRadius",
   ])
   let ao_blur_uniforms = uniform_map(gl, ao_blur_program, ["uAo", "uTexel"])
   let bloom_uniforms = uniform_map(gl, bloom_program, ["uScene", "uThreshold"])
@@ -1629,6 +2273,19 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let bloom_downsample_uniforms = uniform_map(gl, bloom_downsample_program, [
     "uSource", "uTexel",
   ])
+  let volume_uniforms = uniform_map(gl, volume_program, [
+    "uDensity", "uColour", "uSceneDepth", "uCameraPosition", "uCameraTarget", "uViewport",
+    "uFocal", "uCentre", "uHalfExtent", "uMaxDensity", "uExtinction", "uEmission",
+    "uAmbientColor", "uAmbientIntensity", "uLightColor", "uExposure", "uLinear",
+  ])
+  gl_pixel_storei(gl, gl_const(gl, "UNPACK_ALIGNMENT"), 1)
+  let (_, profile_target) = create_color_target(gl, 1, 1, false)
+  let hdr = gl_colour_buffer_float(gl)
+  let linear_clear = [
+    aces_inverse(display_to_linear(0.025F)),
+    aces_inverse(display_to_linear(0.035F)),
+    aces_inverse(display_to_linear(0.06F)),
+  ]
   let gpu_meshes : Array[GpuMesh] = []
   let meshes = create_meshes()
   for index in 0..<js_array_length(to_js(meshes)) {
@@ -1637,9 +2294,14 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let (shadow_texture, shadow_framebuffer, shadow_size) = create_shadow_resources(
     gl,
   )
+  let (lamp_shadow_texture, lamp_shadow_framebuffer) = create_lamp_shadow_resources(
+    gl,
+  )
   let info = adapter_info(gl)
   let white_texture = create_white_texture(gl)
   let flat_normal_texture = create_flat_normal_texture(gl)
+  let anisotropy_extension = gl_anisotropy_extension(gl)
+  let anisotropy_max = gl_anisotropy_max(gl, anisotropy_extension)
   gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_depth_func(gl, gl_const(gl, "LEQUAL"))
   gl_clear_color(gl, 0.025F, 0.035F, 0.06F, 1.0F)
@@ -1658,6 +2320,32 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     shadow_texture,
     shadow_framebuffer,
     shadow_size,
+    lamp_shadow_texture,
+    lamp_shadow_framebuffer,
+    lamp_matrices: js_f32_array_new(48),
+    ao_bound: false,
+    quality_ssr: 1.0,
+    quality_ao: 1.0,
+    quality_bloom: 1.0,
+    anisotropy_extension,
+    anisotropy_max,
+    anisotropy: 1,
+    jitter_x: 0.0,
+    jitter_y: 0.0,
+    lens_x: 0.0,
+    lens_y: 0.0,
+    lens_focus: 1.0,
+    still: false,
+    still_weight: 1.0,
+    present_only: false,
+    accum_program,
+    accum_uniforms,
+    accum_texture: None,
+    accum_framebuffer: None,
+    accum_width: 0,
+    accum_height: 0,
+    still_probe: js_u8_array_new(4),
+    features: js_object_new(),
     scene_texture: None,
     scene_framebuffer: None,
     scene_width: 0,
@@ -1680,6 +2368,13 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     msaa_depth_renderbuffer: js_null(),
     depth_texture: None,
     depth_framebuffer: None,
+    overlay_texture: None,
+    overlay_depth_texture: None,
+    ssr_depth_texture: None,
+    ssr_depth_framebuffer: None,
+    overlay_framebuffer: None,
+    overlay_width: 0,
+    overlay_height: 0,
     ao_texture: None,
     ao_framebuffer: None,
     ao_blur_texture: None,
@@ -1704,12 +2399,23 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     bloom_level2_blur_framebuffer: None,
     bloom_level2_width: 0,
     bloom_level2_height: 0,
+    volume_program,
+    volume_uniforms,
+    frame_keys: [],
+    frame_textures: [],
+    frame_shapes: [],
+    hdr,
+    linear_clear,
+    profile_target,
+    profile: false,
+    profile_marks: [],
+    profile_times: [],
     installation_cache: InstallationCache::new(),
     instance_entries: js_object_new(),
     instance_order: [],
   }
   let api = js_object_new()
-  let features = js_object_new()
+  let features = renderer.features
   js_set(features, "pbr", to_js(true))
   js_set(features, "customMeshes", to_js(true))
   js_set(features, "uvTextures", to_js(true))
@@ -1718,11 +2424,38 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "pbrTextureSlots", to_js(true))
   js_set(features, "shadows", to_js("spot-pcf"))
   js_set(features, "ibl", to_js("analytic"))
-  js_set(features, "ssao", to_js("depth-half-res"))
+  js_set(features, "ssao", to_js("depth-half-res-indirect-diffuse"))
   js_set(features, "bloom", to_js("bright-mip-chain"))
   js_set(features, "absorption", to_js("depth-beer-lambert"))
   js_set(features, "grading", to_js("present-pass"))
   js_set(features, "toneMapping", to_js("ACES"))
+  js_set(features, "maxLights", to_js(4))
+  js_set(features, "shadowLights", to_js(1))
+  js_set(features, "screenSpaceReflection", to_js(true))
+  js_set(features, "screenSpaceReflectionModel", to_js("specular-cone"))
+  js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
+  js_set(
+    features,
+    "hdrScene",
+    to_js(if renderer.hdr { "rgba16float" } else { "rgba8-display" }),
+  )
+  js_set(features, "skyIrradiance", to_js("lut-17x32"))
+  js_set(features, "lampShadows", to_js("pcf3-512-down"))
+  let quality = js_object_new()
+  js_set(quality, "tier", to_js("final"))
+  js_set(quality, "auto", to_js(false))
+  js_set(quality, "resolutionScale", to_js(1.0))
+  js_set(quality, "frameWidth", to_js(768))
+  js_set(quality, "frameHeight", to_js(480))
+  js_set(quality, "ssr", to_js(true))
+  js_set(quality, "ao", to_js(true))
+  js_set(quality, "bloom", to_js(true))
+  js_set(quality, "frameMs", to_js(0.0))
+  js_set(quality, "switches", to_js(0))
+  js_set(features, "quality", to_js(quality))
+  js_set(features, "maxAnisotropy", to_js(anisotropy_max))
+  js_set(features, "anisotropy", to_js(1))
+  js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))
   js_set(api, "adapterInfo", to_js(info))
@@ -1824,11 +2557,101 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   )
   js_set(
     api,
+    "renderStill",
+    to_js(fn(
+      plan : JsValue,
+      graph : JsValue,
+      samples : Int32,
+      aperture : Float,
+      focus : Float,
+    ) -> Unit {
+      let resolved = if js_is_undefined(graph) {
+        build_render_graph(plan)
+      } else {
+        from_js(graph)
+      }
+      render_still_gl(renderer, plan, resolved, samples, aperture, focus) catch {
+        error => js_throw(js_error(error.to_string()))
+      }
+    }),
+  )
+  js_set(
+    api,
     "finish",
     to_js(fn() -> JsPromise[JsValue] { webgl2_finish_async(renderer.canvas) }),
   )
   js_set(api, "getError", to_js(fn() -> Int32 { gl_get_error(renderer.gl) }))
+  js_set(
+    api,
+    "setProfile",
+    to_js(fn(enabled : Bool) -> Unit { renderer.profile = enabled }),
+  )
+  js_set(
+    api,
+    "profileReport",
+    to_js(fn() -> JsArray { profile_report(renderer) }),
+  )
+  js_set(
+    api,
+    "setQuality",
+    to_js(fn(config : JsValue) -> Unit {
+      renderer.quality_ssr = quality_flag(config, "ssr")
+      renderer.quality_ao = quality_flag(config, "ao")
+      renderer.quality_bloom = quality_flag(config, "bloom")
+      let level = quality_anisotropy(config, renderer.anisotropy_max)
+      if level != renderer.anisotropy {
+        apply_gl_anisotropy(renderer, level)
+      }
+    }),
+  )
   to_js(api)
+}
+
+///|
+fn gl_anisotropy_max(gl : Gl, extension : JsValue) -> Int32 {
+  if js_is_null(extension) || js_is_undefined(extension) {
+    1
+  } else {
+    gl_max_anisotropy(gl, extension)
+  }
+}
+
+///|
+fn set_gl_anisotropy(
+  renderer : GlRenderer,
+  texture : GlTexture,
+  level : Int32,
+) -> Unit {
+  if js_is_null(renderer.anisotropy_extension) ||
+    js_is_undefined(renderer.anisotropy_extension) ||
+    level <= 1 {
+    return
+  }
+  let gl = renderer.gl
+  gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_max_anisotropy(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    renderer.anisotropy_extension,
+    level,
+  )
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+}
+
+///|
+fn apply_gl_anisotropy(renderer : GlRenderer, level : Int32) -> Unit {
+  renderer.anisotropy = level
+  set_gl_anisotropy(renderer, renderer.white_texture, level)
+  set_gl_anisotropy(renderer, renderer.flat_normal_texture, level)
+  for index in 0..<renderer.custom_textures.length() {
+    if renderer.custom_textures[index] is Some(texture) {
+      set_gl_anisotropy(renderer, texture, level)
+    }
+  }
+  let features : JsObject = from_js(js_get(to_js(renderer), "features"))
+  js_set(features, "anisotropy", to_js(level))
 }
 
 ///|
@@ -1838,12 +2661,128 @@ fn raw_vec3(value : JsValue) -> JsArray {
 }
 
 ///|
+fn create_lamp_shadow_resources(gl : Gl) -> (GlTexture, GlFramebuffer) raise {
+  let target = gl_const(gl, "TEXTURE_2D_ARRAY")
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(gl, target, to_js(texture))
+  gl_tex_image_3d_depth(
+    gl,
+    target,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    LAMP_SHADOW_SIZE,
+    LAMP_SHADOW_SIZE,
+    @core.MAX_LAMPS,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT"),
+    gl_const(gl, "UNSIGNED_INT"),
+  )
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(gl, target, gl_const(gl, name), gl_const(gl, "NEAREST"))
+  }
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      target,
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_layer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    to_js(texture),
+    0,
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "NONE")]))
+  gl_read_buffer(gl, gl_const(gl, "NONE"))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise BridgeError("WebGL2 lamp shadow framebuffer is incomplete: \{status}")
+  }
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  (texture, framebuffer)
+}
+
+///|
+fn draw_shadow_casters(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+) -> Unit raise {
+  let gl = renderer.gl
+  gl_enable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
+  gl_polygon_offset(gl, 2.0F, 4.0F)
+  for caster in shadow_casters(groups) {
+    let instance = ensure_gl_instance(renderer, plan, caster.1)
+    let mesh = renderer_mesh(renderer, caster.1.first)
+    gl_bind_vao(gl, to_js(instance.vao))
+    gl_draw_elements_instanced(
+      gl,
+      gl_const(gl, "TRIANGLES"),
+      mesh.index_count,
+      gl_const(gl, "UNSIGNED_INT"),
+      0,
+      instance.count,
+    )
+  }
+  gl_disable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
+  gl_bind_vao(gl, js_null())
+}
+
+///|
+fn render_lamp_shadow(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  lamp : Int32,
+) -> Unit raise {
+  let gl = renderer.gl
+  profile_mark(renderer, "lampShadow")
+  // the array is bound for the main pass: it must not stay on a unit while one of its layers is drawn into
+  gl_active_texture(gl, gl_const(gl, "TEXTURE9"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D_ARRAY"), js_null())
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.lamp_shadow_framebuffer),
+  )
+  gl_framebuffer_texture_layer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    to_js(renderer.lamp_shadow_texture),
+    0,
+    lamp,
+  )
+  gl_viewport(gl, 0, 0, LAMP_SHADOW_SIZE, LAMP_SHADOW_SIZE)
+  gl_clear(gl, gl_const(gl, "DEPTH_BUFFER_BIT"))
+  gl_use_program(gl, renderer.shadow_program)
+  gl_uniform_matrix4fv(
+    gl,
+    js_get(to_js(renderer.shadow_uniforms), "uLightVP"),
+    false,
+    lamp_view_projection(plan, lamp),
+  )
+  draw_shadow_casters(renderer, plan, groups)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  profile_mark(renderer, "lampShadowed")
+}
+
+///|
 fn render_shadow(
   renderer : GlRenderer,
   plan : JsValue,
   light_vp : JsFloat32Array,
+  groups : Array[DrawGroup],
 ) -> Unit raise {
   let gl = renderer.gl
+  profile_mark(renderer, "shadow")
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
   gl_bind_framebuffer(
@@ -1860,24 +2799,76 @@ fn render_shadow(
     false,
     light_vp,
   )
-  gl_enable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
-  gl_polygon_offset(gl, 2.0F, 4.0F)
-  for group in group_draws(plan) {
-    let instance = ensure_gl_instance(renderer, plan, group)
-    let mesh = renderer_mesh(renderer, group.first)
-    gl_bind_vao(gl, to_js(instance.vao))
-    gl_draw_elements_instanced(
+  draw_shadow_casters(renderer, plan, groups)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  profile_mark(renderer, "shadowed")
+}
+
+///|
+fn colour_storage(gl : Gl, width : Int32, height : Int32, hdr : Bool) -> Unit {
+  if hdr {
+    gl_tex_image_2d_null(
       gl,
-      gl_const(gl, "TRIANGLES"),
-      mesh.index_count,
-      gl_const(gl, "UNSIGNED_INT"),
+      gl_const(gl, "TEXTURE_2D"),
       0,
-      instance.count,
+      gl_const(gl, "RGBA16F"),
+      width,
+      height,
+      0,
+      gl_const(gl, "RGBA"),
+      gl_const(gl, "HALF_FLOAT"),
+    )
+  } else {
+    gl_tex_image_2d_rgba(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      0,
+      gl_const(gl, "RGBA8"),
+      width,
+      height,
+      0,
+      gl_const(gl, "RGBA"),
+      gl_const(gl, "UNSIGNED_BYTE"),
+      js_u8_array_new(width * height * 4),
     )
   }
-  gl_disable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
-  gl_bind_vao(gl, js_null())
-  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+}
+
+///|
+fn aces_curve(x : Float) -> Float {
+  let top = x * (2.51 * x + 0.03)
+  let mut value = top / (top + 2.43 * (0.14 * x + 0.59) + 0.0001)
+  if value < 0.0F {
+    value = 0.0F
+  }
+  if value > 1.0F {
+    value = 1.0F
+  }
+  value
+}
+
+///|
+fn aces_inverse(y : Float) -> Float {
+  let mut low = 0.0F
+  let mut high = 8.0F
+  for _ in 0..<48 {
+    let middle = (low + high) * 0.5F
+    if aces_curve(middle) < y {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+  (low + high) * 0.5F
+}
+
+///|
+fn display_to_linear(value : Float) -> Float {
+  if value <= 0.04045F {
+    value / 12.92F
+  } else {
+    @math.powf((value + 0.055F) / 1.055F, 2.4F)
+  }
 }
 
 ///|
@@ -1885,22 +2876,12 @@ fn create_color_target(
   gl : Gl,
   width : Int32,
   height : Int32,
+  hdr : Bool,
 ) -> (GlTexture, GlFramebuffer) raise {
   let texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-  gl_tex_image_2d_rgba(
-    gl,
-    gl_const(gl, "TEXTURE_2D"),
-    0,
-    gl_const(gl, "RGBA8"),
-    width,
-    height,
-    0,
-    gl_const(gl, "RGBA"),
-    gl_const(gl, "UNSIGNED_BYTE"),
-    js_u8_array_new(width * height * 4),
-  )
+  colour_storage(gl, width, height, hdr)
   gl_tex_parameteri(
     gl,
     gl_const(gl, "TEXTURE_2D"),
@@ -1968,18 +2949,7 @@ fn ensure_scene_resources(
   let texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-  gl_tex_image_2d_rgba(
-    gl,
-    gl_const(gl, "TEXTURE_2D"),
-    0,
-    gl_const(gl, "RGBA8"),
-    width,
-    height,
-    0,
-    gl_const(gl, "RGBA"),
-    gl_const(gl, "UNSIGNED_BYTE"),
-    js_u8_array_new(width * height * 4),
-  )
+  colour_storage(gl, width, height, renderer.hdr)
   gl_tex_parameteri(
     gl,
     gl_const(gl, "TEXTURE_2D"),
@@ -2028,7 +2998,11 @@ fn ensure_scene_resources(
     gl,
     gl_const(gl, "RENDERBUFFER"),
     4,
-    gl_const(gl, "RGBA8"),
+    if renderer.hdr {
+      gl_const(gl, "RGBA16F")
+    } else {
+      gl_const(gl, "RGBA8")
+    },
     width,
     height,
   )
@@ -2248,18 +3222,7 @@ fn ensure_scene_resources(
   let bloom_texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(bloom_texture))
-  gl_tex_image_2d_rgba(
-    gl,
-    gl_const(gl, "TEXTURE_2D"),
-    0,
-    gl_const(gl, "RGBA8"),
-    bloom_width,
-    bloom_height,
-    0,
-    gl_const(gl, "RGBA"),
-    gl_const(gl, "UNSIGNED_BYTE"),
-    js_u8_array_new(bloom_width * bloom_height * 4),
-  )
+  colour_storage(gl, bloom_width, bloom_height, renderer.hdr)
   gl_tex_parameteri(
     gl,
     gl_const(gl, "TEXTURE_2D"),
@@ -2307,18 +3270,7 @@ fn ensure_scene_resources(
   let bloom_blur_texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(bloom_blur_texture))
-  gl_tex_image_2d_rgba(
-    gl,
-    gl_const(gl, "TEXTURE_2D"),
-    0,
-    gl_const(gl, "RGBA8"),
-    bloom_width,
-    bloom_height,
-    0,
-    gl_const(gl, "RGBA"),
-    gl_const(gl, "UNSIGNED_BYTE"),
-    js_u8_array_new(bloom_width * bloom_height * 4),
-  )
+  colour_storage(gl, bloom_width, bloom_height, renderer.hdr)
   gl_tex_parameteri(
     gl,
     gl_const(gl, "TEXTURE_2D"),
@@ -2385,18 +3337,30 @@ fn ensure_scene_resources(
   let bloom_level1_width = if width / 8 < 1 { 1 } else { width / 8 }
   let bloom_level1_height = if height / 8 < 1 { 1 } else { height / 8 }
   let (bloom_level1_texture, bloom_level1_framebuffer) = create_color_target(
-    gl, bloom_level1_width, bloom_level1_height,
+    gl,
+    bloom_level1_width,
+    bloom_level1_height,
+    renderer.hdr,
   )
   let (bloom_level1_blur_texture, bloom_level1_blur_framebuffer) = create_color_target(
-    gl, bloom_level1_width, bloom_level1_height,
+    gl,
+    bloom_level1_width,
+    bloom_level1_height,
+    renderer.hdr,
   )
   let bloom_level2_width = if width / 16 < 1 { 1 } else { width / 16 }
   let bloom_level2_height = if height / 16 < 1 { 1 } else { height / 16 }
   let (bloom_level2_texture, bloom_level2_framebuffer) = create_color_target(
-    gl, bloom_level2_width, bloom_level2_height,
+    gl,
+    bloom_level2_width,
+    bloom_level2_height,
+    renderer.hdr,
   )
   let (bloom_level2_blur_texture, bloom_level2_blur_framebuffer) = create_color_target(
-    gl, bloom_level2_width, bloom_level2_height,
+    gl,
+    bloom_level2_width,
+    bloom_level2_height,
+    renderer.hdr,
   )
   renderer.bloom_texture = Some(bloom_texture)
   renderer.bloom_framebuffer = Some(bloom_framebuffer)
@@ -2423,11 +3387,14 @@ fn draw_color_group(
   renderer : GlRenderer,
   plan : JsValue,
   group : DrawGroup,
+  ssr : Float,
 ) -> Unit raise {
   let gl = renderer.gl
   let draw = group.first
+  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uSsr"), ssr)
   let opacity : Float = from_js(js_get(draw, "opacity"))
-  if opacity < 0.9999 {
+  // only the automatic mode blends: opaque and cutout keep their depth
+  if opacity < 0.9999 && js_string(draw, "opacityMode") == "auto" {
     gl_enable(gl, gl_const(gl, "BLEND"))
     gl_blend_func(
       gl,
@@ -2442,6 +3409,16 @@ fn draw_color_group(
   gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uOpacity"), opacity)
   gl_uniform1f(
     gl,
+    js_get(to_js(renderer.uniforms), "uSpecular"),
+    js_float(draw, "specular"),
+  )
+  gl_uniform1i(
+    gl,
+    js_get(to_js(renderer.uniforms), "uOpacityMode"),
+    opacity_mode_code(js_string(draw, "opacityMode")),
+  )
+  gl_uniform1f(
+    gl,
     js_get(to_js(renderer.uniforms), "uTransmission"),
     from_js(js_get(draw, "transmission")),
   )
@@ -2449,6 +3426,16 @@ fn draw_color_group(
     gl,
     js_get(to_js(renderer.uniforms), "uAbsorption"),
     from_js(js_get(draw, "absorption")),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uSky"),
+    from_js(js_get(js_get(plan, "environment"), "skyStrength")),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uShadowSoftness"),
+    from_js(js_get(js_get(plan, "environment"), "shadowSoftness")),
   )
   gl_uniform3fv(
     gl,
@@ -2552,6 +3539,32 @@ fn draw_color_group(
     gl_const(gl, "TEXTURE_2D"),
     to_js(renderer_metallic_texture(renderer, draw)),
   )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uAoMapFlag"),
+    if js_int(draw, "aoTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uHeightScale"),
+    js_float(draw, "heightScale"),
+  )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE11"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_ao_texture(renderer, draw)),
+  )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE12"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_height_texture(renderer, draw)),
+  )
   let instance = ensure_gl_instance(renderer, plan, group)
   let mesh = renderer_mesh(renderer, draw)
   gl_bind_vao(gl, to_js(instance.vao))
@@ -2626,7 +3639,7 @@ fn resolve_depth(renderer : GlRenderer, width : Int32, height : Int32) -> Unit {
 }
 
 ///|
-fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit {
+fn run_ssao(renderer : GlRenderer, plan : JsValue, depth : GlTexture) -> Unit {
   let gl = renderer.gl
   let radius : Float = from_js(js_get(js_get(plan, "environment"), "aoRadius"))
   if renderer.ao_framebuffer is Some(framebuffer) {
@@ -2635,9 +3648,7 @@ fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit {
     gl_use_program(gl, renderer.ao_program)
     gl_bind_vao(gl, to_js(renderer.present_vao))
     gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-    if renderer.depth_texture is Some(depth) {
-      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
-    }
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
     gl_uniform1i(gl, js_get(to_js(renderer.ao_uniforms), "uDepth"), 0)
     gl_uniform2f(
       gl,
@@ -2650,6 +3661,11 @@ fn run_ssao(renderer : GlRenderer, plan : JsValue) -> Unit {
       js_get(to_js(renderer.ao_uniforms), "uAspect"),
       Float::from_int(renderer.scene_width) /
       Float::from_int(renderer.scene_height),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(renderer.ao_uniforms), "uFocal"),
+      js_float(js_get(plan, "camera"), "focal"),
     )
     gl_uniform1f(gl, js_get(to_js(renderer.ao_uniforms), "uRadius"), radius)
     gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
@@ -2908,10 +3924,620 @@ fn run_bloom(renderer : GlRenderer, plan : JsValue) -> Unit {
 }
 
 ///|
+fn ensure_overlay_resources(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.overlay_width == width &&
+    renderer.overlay_height == height &&
+    renderer.overlay_framebuffer is Some(_) {
+    return
+  }
+  let gl = renderer.gl
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  colour_storage(gl, width, height, renderer.hdr)
+  for axis in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, axis),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  for filter in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, filter),
+      gl_const(gl, "LINEAR"),
+    )
+  }
+  let depth = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
+  gl_tex_image_2d_depth(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT"),
+    gl_const(gl, "UNSIGNED_INT"),
+  )
+  for axis in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, axis),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  for filter in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, filter),
+      gl_const(gl, "NEAREST"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(depth),
+    0,
+  )
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise BridgeError("WebGL2 overlay framebuffer is incomplete: \{status}")
+  }
+  let ssr_depth = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(ssr_depth))
+  gl_tex_image_2d_depth(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT"),
+    gl_const(gl, "UNSIGNED_INT"),
+  )
+  for filter in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, filter),
+      gl_const(gl, "NEAREST"),
+    )
+  }
+  for axis in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, axis),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let ssr_framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(ssr_framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(ssr_depth),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "NONE")]))
+  gl_read_buffer(gl, gl_const(gl, "NONE"))
+  let ssr_status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if ssr_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise BridgeError(
+      "WebGL2 depth pre-pass framebuffer is incomplete: \{ssr_status}",
+    )
+  }
+  renderer.ssr_depth_texture = Some(ssr_depth)
+  renderer.ssr_depth_framebuffer = Some(ssr_framebuffer)
+  renderer.overlay_texture = Some(texture)
+  renderer.overlay_depth_texture = Some(depth)
+  renderer.overlay_framebuffer = Some(framebuffer)
+  renderer.overlay_width = width
+  renderer.overlay_height = height
+}
+
+///|
+fn render_depth_prepass(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  ensure_overlay_resources(renderer, width, height)
+  if renderer.ssr_depth_framebuffer is Some(framebuffer) {
+    let gl = renderer.gl
+    gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+    gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, width, height)
+    gl_depth_mask(gl, true)
+    gl_clear(gl, gl_const(gl, "DEPTH_BUFFER_BIT"))
+    gl_use_program(gl, renderer.shadow_program)
+    gl_uniform_matrix4fv(
+      gl,
+      js_get(to_js(renderer.shadow_uniforms), "uLightVP"),
+      false,
+      camera_view_projection(plan),
+    )
+    for index in 0..<groups.length() {
+      let instance = ensure_gl_instance(renderer, plan, groups[index])
+      let mesh = renderer_mesh(renderer, groups[index].first)
+      gl_bind_vao(gl, to_js(instance.vao))
+      gl_draw_elements_instanced(
+        gl,
+        gl_const(gl, "TRIANGLES"),
+        mesh.index_count,
+        gl_const(gl, "UNSIGNED_INT"),
+        0,
+        instance.count,
+      )
+    }
+    gl_bind_vao(gl, js_null())
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  }
+}
+
+///|
+fn render_overlay(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  ensure_overlay_resources(renderer, width, height)
+  if renderer.overlay_framebuffer is Some(overlay) {
+    let gl = renderer.gl
+    if renderer.scene_framebuffer is Some(source) {
+      gl_bind_framebuffer(gl, gl_const(gl, "READ_FRAMEBUFFER"), to_js(source))
+      gl_bind_framebuffer(gl, gl_const(gl, "DRAW_FRAMEBUFFER"), to_js(overlay))
+      gl_blit_framebuffer(
+        gl,
+        0,
+        0,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+        gl_const(gl, "COLOR_BUFFER_BIT"),
+        gl_const(gl, "NEAREST"),
+      )
+    }
+    if renderer.depth_framebuffer is Some(source) {
+      gl_bind_framebuffer(gl, gl_const(gl, "READ_FRAMEBUFFER"), to_js(source))
+      gl_bind_framebuffer(gl, gl_const(gl, "DRAW_FRAMEBUFFER"), to_js(overlay))
+      gl_blit_framebuffer(
+        gl,
+        0,
+        0,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+        gl_const(gl, "DEPTH_BUFFER_BIT"),
+        gl_const(gl, "NEAREST"),
+      )
+    }
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(overlay))
+    gl_viewport(gl, 0, 0, width, height)
+    gl_use_program(gl, renderer.program)
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.shadow_texture),
+    )
+    if renderer.scene_texture is Some(texture) {
+      gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    if renderer.depth_texture is Some(texture) {
+      gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    for index in opaque_count..<groups.length() {
+      draw_color_group(renderer, plan, groups[index], 0.0F)
+    }
+    gl_bind_framebuffer(
+      gl,
+      gl_const(gl, "FRAMEBUFFER"),
+      renderer.msaa_framebuffer,
+    )
+  }
+}
+
+///|
+fn profile_mark(renderer : GlRenderer, label : String) -> Unit {
+  if renderer.profile {
+    gl_read_pixel_sync(renderer.gl, renderer.profile_target)
+    renderer.profile_marks.push(label)
+    renderer.profile_times.push(performance_now())
+  }
+}
+
+///|
+fn profile_report(renderer : GlRenderer) -> JsArray {
+  let names : Array[String] = []
+  let totals : Array[Float] = []
+  let counts : Array[Int32] = []
+  for index in 1..<renderer.profile_marks.length() {
+    let label = renderer.profile_marks[index]
+    if label == "start" {
+      continue
+    }
+    let spent = renderer.profile_times[index] -
+      renderer.profile_times[index - 1]
+    let mut found = -1
+    for slot in 0..<names.length() {
+      if names[slot] == label {
+        found = slot
+      }
+    }
+    if found < 0 {
+      names.push(label)
+      totals.push(0.0F)
+      counts.push(0)
+      found = names.length() - 1
+    }
+    totals[found] = totals[found] + spent
+    counts[found] = counts[found] + 1
+  }
+  renderer.profile_marks.clear()
+  renderer.profile_times.clear()
+  let passes : Array[JsObject] = []
+  for slot in 0..<names.length() {
+    let entry = js_object_new()
+    js_set(entry, "name", to_js(names[slot]))
+    js_set(entry, "ms", to_js(totals[slot] / Float::from_int(counts[slot])))
+    passes.push(entry)
+  }
+  js_array_from(passes)
+}
+
+///|
+fn frame_texture_gl(renderer : GlRenderer, texture : JsValue) -> GlTexture {
+  let gl = renderer.gl
+  let key : String = from_js(js_get(texture, "key"))
+  let width : Int32 = from_js(js_get(texture, "width"))
+  let height : Int32 = from_js(js_get(texture, "height"))
+  let depth : Int32 = from_js(js_get(texture, "depth"))
+  let format : String = from_js(js_get(texture, "format"))
+  let pixels : JsUint8Array = from_js(js_get(texture, "pixels"))
+  let shape = (width << 20) | (height << 10) | depth
+  let (internal, channels) = if format == "r8" {
+    (gl_const(gl, "R8"), gl_const(gl, "RED"))
+  } else {
+    (gl_const(gl, "RGBA8"), gl_const(gl, "RGBA"))
+  }
+  let target = gl_const(gl, "TEXTURE_3D")
+  let bytes = gl_const(gl, "UNSIGNED_BYTE")
+  let mut found = -1
+  for index in 0..<renderer.frame_keys.length() {
+    if renderer.frame_keys[index] == key {
+      found = index
+    }
+  }
+  let allocate = fn(texture : GlTexture) -> Unit {
+    if depth == 1 {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+      gl_tex_image_2d_rgba(
+        gl,
+        gl_const(gl, "TEXTURE_2D"),
+        0,
+        internal,
+        width,
+        height,
+        0,
+        channels,
+        bytes,
+        pixels,
+      )
+    } else {
+      gl_bind_texture(gl, target, to_js(texture))
+      gl_tex_image_3d(
+        gl, target, 0, internal, width, height, depth, 0, channels, bytes, pixels,
+      )
+    }
+  }
+  gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
+  if found < 0 {
+    let handle = gl_create_texture(gl)
+    allocate(handle)
+    let wrap_target = if depth == 1 {
+      gl_const(gl, "TEXTURE_2D")
+    } else {
+      target
+    }
+    gl_tex_parameteri(
+      gl,
+      wrap_target,
+      gl_const(gl, "TEXTURE_MIN_FILTER"),
+      gl_const(gl, "LINEAR"),
+    )
+    gl_tex_parameteri(
+      gl,
+      wrap_target,
+      gl_const(gl, "TEXTURE_MAG_FILTER"),
+      gl_const(gl, "LINEAR"),
+    )
+    gl_tex_parameteri(
+      gl,
+      wrap_target,
+      gl_const(gl, "TEXTURE_WRAP_S"),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+    gl_tex_parameteri(
+      gl,
+      wrap_target,
+      gl_const(gl, "TEXTURE_WRAP_T"),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+    if depth > 1 {
+      gl_tex_parameteri(
+        gl,
+        target,
+        gl_const(gl, "TEXTURE_WRAP_R"),
+        gl_const(gl, "CLAMP_TO_EDGE"),
+      )
+    }
+    renderer.frame_keys.push(key)
+    renderer.frame_textures.push(handle)
+    renderer.frame_shapes.push(shape)
+    handle
+  } else {
+    let handle = renderer.frame_textures[found]
+    if renderer.frame_shapes[found] != shape {
+      allocate(handle)
+      renderer.frame_shapes[found] = shape
+    } else if depth == 1 {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(handle))
+      gl_tex_image_2d_rgba(
+        gl,
+        gl_const(gl, "TEXTURE_2D"),
+        0,
+        internal,
+        width,
+        height,
+        0,
+        channels,
+        bytes,
+        pixels,
+      )
+    } else {
+      gl_bind_texture(gl, target, to_js(handle))
+      gl_tex_sub_image_3d(
+        gl, target, 0, 0, 0, 0, width, height, depth, channels, bytes, pixels,
+      )
+    }
+    handle
+  }
+}
+
+///|
+fn render_volumes(
+  renderer : GlRenderer,
+  plan : JsValue,
+  width : Int32,
+  height : Int32,
+) -> Unit {
+  let gl = renderer.gl
+  let scatters = js_get(plan, "scatters")
+  let uniforms = to_js(renderer.volume_uniforms)
+  let environment = js_get(plan, "environment")
+  let camera = js_get(plan, "camera")
+  gl_use_program(gl, renderer.volume_program)
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_depth_mask(gl, false)
+  gl_enable(gl, gl_const(gl, "BLEND"))
+  gl_blend_func(
+    gl,
+    gl_const(gl, "SRC_ALPHA"),
+    gl_const(gl, "ONE_MINUS_SRC_ALPHA"),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uAmbientColor"),
+    to_js(linear_color(js_string(environment, "ambientColor"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uAmbientIntensity"),
+    js_float(environment, "ambientIntensity"),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uLightColor"),
+    to_js(linear_color(js_string(js_get(plan, "light"), "color"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uExposure"),
+    js_float(environment, "exposure"),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uLinear"),
+    if renderer.hdr {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  gl_uniform1i(gl, js_get(uniforms, "uSceneDepth"), 0)
+  gl_uniform1i(gl, js_get(uniforms, "uDensity"), 1)
+  gl_uniform1i(gl, js_get(uniforms, "uColour"), 2)
+  for index in 0..<js_array_length(scatters) {
+    let field = js_array_get(scatters, index)
+    let density = frame_texture_gl(renderer, js_get(field, "density"))
+    let colour = frame_texture_gl(renderer, js_get(field, "colour"))
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    if renderer.depth_texture is Some(depth_map) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth_map))
+    }
+    gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(density))
+    gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(colour))
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uCentre"),
+      to_js(raw_vec3(js_get(field, "centre"))),
+    )
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uHalfExtent"),
+      to_js(raw_vec3(js_get(field, "halfExtent"))),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(uniforms, "uMaxDensity"),
+      js_float(field, "maxDensity"),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(uniforms, "uExtinction"),
+      js_float(field, "extinction"),
+    )
+    gl_uniform1f(gl, js_get(uniforms, "uEmission"), js_float(field, "emission"))
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  }
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_depth_mask(gl, true)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+}
+
+///|
+fn rebind_main_pass(renderer : GlRenderer, reflect_overlay : Bool) -> Unit {
+  let gl = renderer.gl
+  gl_use_program(gl, renderer.program)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.shadow_texture),
+  )
+  if reflect_overlay {
+    if renderer.overlay_texture is Some(texture) {
+      gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    if renderer.ssr_depth_texture is Some(texture) {
+      gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+  } else {
+    if renderer.scene_texture is Some(texture) {
+      gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    if renderer.depth_texture is Some(texture) {
+      gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+  }
+  gl_active_texture(gl, gl_const(gl, "TEXTURE9"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D_ARRAY"),
+    to_js(renderer.lamp_shadow_texture),
+  )
+  bind_ao_texture(renderer, renderer.ao_bound)
+}
+
+///|
+fn quality_flag(config : JsValue, name : String) -> Float {
+  let value = js_get(config, name)
+  if js_is_undefined(value) || js_is_null(value) {
+    1.0
+  } else {
+    let enabled : Bool = from_js(value)
+    if enabled {
+      1.0
+    } else {
+      0.0
+    }
+  }
+}
+
+///|
+fn bind_ao_texture(renderer : GlRenderer, has_ao : Bool) -> Unit {
+  let gl = renderer.gl
+  renderer.ao_bound = has_ao
+  gl_active_texture(gl, gl_const(gl, "TEXTURE10"))
+  let bound = if has_ao { renderer.ao_blur_texture } else { None }
+  if bound is Some(texture) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
+}
+
+///|
 fn render_color(
   renderer : GlRenderer,
   plan : JsValue,
   light_vp : JsFloat32Array,
+  groups : Array[DrawGroup],
 ) -> Unit raise {
   let gl = renderer.gl
   let width : Int32 = from_js(js_get(plan, "width"))
@@ -2919,25 +4545,44 @@ fn render_color(
   js_set(renderer.canvas, "width", to_js(width))
   js_set(renderer.canvas, "height", to_js(height))
   gl_viewport(gl, 0, 0, width, height)
-  let groups = ordered_color_groups(plan)
+  profile_mark(renderer, "start")
+  let groups = ordered_groups(plan, groups)
   let mut opaque_count = 0
   let mut has_transmission = false
+  let mut has_alpha = false
   for group in groups {
     let opacity : Float = from_js(js_get(group.first, "opacity"))
     let transmission : Float = from_js(js_get(group.first, "transmission"))
-    if opacity < 0.9999 || transmission > 0.0001 {
+    if (opacity < 0.9999 && js_string(group.first, "opacityMode") == "auto") ||
+      transmission > 0.0001 {
       if transmission > 0.0001 {
         has_transmission = true
       }
+      has_alpha = true
     } else {
       opaque_count = opaque_count + 1
     }
   }
   let environment = js_get(plan, "environment")
-  let ao_strength : Float = from_js(js_get(environment, "aoStrength"))
+  let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
+    renderer.quality_ao
   let has_ao = ao_strength > 0.0001
-  let bloom_strength : Float = from_js(js_get(environment, "bloomStrength"))
+  let ssr_strength : Float = from_js(js_get(environment, "ssrStrength")) *
+    renderer.quality_ssr
+  let mut has_ssr = ssr_strength > 0.0001
+  if has_ssr {
+    let mut glossy = 0
+    for group in groups {
+      if group_glossy(group) {
+        glossy = glossy + 1
+      }
+    }
+    has_ssr = glossy > 0
+  }
+  let bloom_strength : Float = from_js(js_get(environment, "bloomStrength")) *
+    renderer.quality_bloom
   let has_bloom = bloom_strength > 0.0001
+  let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
   let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
   let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
@@ -2952,13 +4597,54 @@ fn render_color(
     grade_gamma != 1.0F ||
     grade_gain != 1.0F ||
     grade_tone != 0.0F
-  if !has_transmission && !has_ao && !has_bloom && !has_grading {
+  let offscreen = renderer.still ||
+    has_transmission ||
+    has_alpha ||
+    has_ao ||
+    has_bloom ||
+    has_grading ||
+    has_ssr ||
+    has_volume
+  let linear = offscreen && renderer.hdr
+  if renderer.present_only {
+    if has_bloom {
+      run_bloom(renderer, plan)
+    }
+    present_scene(
+      renderer, plan, width, height, has_bloom, bloom_strength, true,
+    )
+    return
+  }
+  if !offscreen {
     gl_clear(
       gl,
       gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
     )
   }
   gl_use_program(gl, renderer.program)
+  gl_uniform2f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uJitter"),
+    renderer.jitter_x,
+    renderer.jitter_y,
+  )
+  gl_uniform4f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLens"),
+    renderer.lens_x,
+    renderer.lens_y,
+    renderer.lens_focus,
+    0.0,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLinear"),
+    if linear {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   let camera = js_get(plan, "camera")
   let light = js_get(plan, "light")
   gl_uniform3fv(
@@ -2982,6 +4668,65 @@ fn render_color(
     js_get(to_js(renderer.uniforms), "uLightColor"),
     to_js(linear_color(light_color)),
   )
+  let lamps = js_get(plan, "lamps")
+  let lamp_count = js_array_length(lamps)
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uFillCount"), lamp_count)
+  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uAoStrength"), ao_strength)
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uAoTexture"), 10)
+  bind_ao_texture(renderer, has_ao)
+  let lamp_shadows = js_float(environment, "lampShadows")
+  let lamp_shadows_on = lamp_shadows > 0.0001 && lamp_count > 0
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLampShadows"),
+    lamp_shadows,
+  )
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uLampShadow"), 9)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE9"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D_ARRAY"),
+    to_js(renderer.lamp_shadow_texture),
+  )
+  for index in 0..<lamp_count {
+    let matrix = lamp_view_projection(plan, index)
+    for item in 0..<16 {
+      float_set(
+        renderer.lamp_matrices,
+        index * 16 + item,
+        float_get(matrix, item),
+      )
+    }
+  }
+  gl_uniform_matrix4fv(
+    gl,
+    js_get(to_js(renderer.uniforms), "uLampVP"),
+    false,
+    renderer.lamp_matrices,
+  )
+  js_set(
+    renderer.features,
+    "shadowLights",
+    to_js(if lamp_shadows_on { 4 } else { 1 }),
+  )
+  for index in 0..<lamp_count {
+    let lamp = js_array_get(lamps, index)
+    gl_uniform3fv(
+      gl,
+      js_get(to_js(renderer.uniforms), "uFillPosition[\{index}]"),
+      to_js(raw_vec3(js_get(lamp, "position"))),
+    )
+    gl_uniform3fv(
+      gl,
+      js_get(to_js(renderer.uniforms), "uFillColor[\{index}]"),
+      to_js(linear_color(js_string(lamp, "color"))),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(renderer.uniforms), "uFillIntensity[\{index}]"),
+      js_float(lamp, "intensity"),
+    )
+  }
   gl_uniform3fv(
     gl,
     js_get(to_js(renderer.uniforms), "uAmbientColor"),
@@ -3000,9 +4745,43 @@ fn render_color(
   )
   gl_uniform1f(
     gl,
+    js_get(to_js(renderer.uniforms), "uFocal"),
+    js_float(js_get(plan, "camera"), "focal"),
+  )
+  gl_uniform1f(
+    gl,
     js_get(to_js(renderer.uniforms), "uExposure"),
     js_float(environment, "exposure"),
   )
+  let sky_table = js_get(plan, "skyTable")
+  let sky_on = !js_is_null(sky_table) && !js_is_undefined(sky_table)
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uSkyModel"),
+    if sky_on {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uSkyScale"),
+    js_float(plan, "skyScale"),
+  )
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uSkyTable"), 8)
+  if sky_on {
+    let table = frame_texture_gl(renderer, sky_table)
+    gl_active_texture(gl, gl_const(gl, "TEXTURE8"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(table))
+  } else {
+    gl_active_texture(gl, gl_const(gl, "TEXTURE8"))
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
   gl_uniform_matrix4fv(
     gl,
     js_get(to_js(renderer.uniforms), "uLightVP"),
@@ -3021,20 +4800,40 @@ fn render_color(
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uRoughnessTexture"), 3)
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uEmissiveTexture"), 4)
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uMetallicTexture"), 5)
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uAoMap"), 11)
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uHeightMap"), 12)
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uSceneColor"), 6)
   gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uSceneDepth"), 7)
   gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
-  if !has_transmission && !has_ao && !has_bloom && !has_grading {
+  if !offscreen {
     for group in groups {
-      draw_color_group(renderer, plan, group)
+      draw_color_group(renderer, plan, group, 0.0F)
     }
   } else {
     ensure_scene_resources(renderer, width, height)
+    if linear {
+      gl_clear_color(
+        gl,
+        renderer.linear_clear[0],
+        renderer.linear_clear[1],
+        renderer.linear_clear[2],
+        1.0F,
+      )
+    }
     let msaa = renderer.msaa_framebuffer
     if !js_is_null(msaa) {
+      // occlusion only reaches the diffuse albedo, so the scene's depth has to exist before the scene is shaded
+      if has_ao {
+        render_depth_prepass(renderer, plan, groups, width, height)
+        if renderer.ssr_depth_texture is Some(depth) {
+          run_ssao(renderer, plan, depth)
+        }
+        gl_viewport(gl, 0, 0, width, height)
+        rebind_main_pass(renderer, false)
+      }
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
       gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
       gl_bind_texture(
@@ -3047,182 +4846,401 @@ fn render_color(
         gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
       )
       for index in 0..<opaque_count {
-        draw_color_group(renderer, plan, groups[index])
+        draw_color_group(renderer, plan, groups[index], 0.0F)
       }
+      profile_mark(renderer, "opaque")
       resolve_color(renderer, width, height)
-      if has_transmission || has_ao {
+      profile_mark(renderer, "resolve")
+      if has_transmission || has_ssr || has_volume {
         resolve_depth(renderer, width, height)
-        if has_ao {
-          run_ssao(renderer, plan)
-          gl_viewport(gl, 0, 0, width, height)
+      }
+      let reflect_overlay = has_ssr && opaque_count < groups.length()
+      if reflect_overlay {
+        if !has_ao {
+          render_depth_prepass(renderer, plan, groups, width, height)
         }
+        render_overlay(renderer, plan, groups, opaque_count, width, height)
       }
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
-      gl_use_program(gl, renderer.program)
-      gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-      gl_bind_texture(
-        gl,
-        gl_const(gl, "TEXTURE_2D"),
-        to_js(renderer.shadow_texture),
-      )
-      if renderer.scene_texture is Some(texture) {
-        gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+      rebind_main_pass(renderer, reflect_overlay)
+      for index in 0..<opaque_count {
+        if has_ssr && group_glossy(groups[index]) {
+          draw_color_group(renderer, plan, groups[index], ssr_strength)
+        }
       }
-      if renderer.depth_texture is Some(texture) {
-        gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+      if has_volume {
+        render_volumes(renderer, plan, width, height)
+        rebind_main_pass(renderer, reflect_overlay)
       }
+      profile_mark(renderer, if has_volume { "volumes" } else { "reflect" })
       for index in opaque_count..<groups.length() {
-        draw_color_group(renderer, plan, groups[index])
+        draw_color_group(
+          renderer,
+          plan,
+          groups[index],
+          if has_ssr {
+            ssr_strength
+          } else {
+            0.0F
+          },
+        )
       }
+      profile_mark(renderer, "transparent")
       resolve_color(renderer, width, height)
-      gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
-      if has_bloom {
-        run_bloom(renderer, plan)
-      }
-      gl_viewport(gl, 0, 0, width, height)
-      gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
-      gl_use_program(gl, renderer.present_program)
-      gl_bind_vao(gl, to_js(renderer.present_vao))
-      gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-      if renderer.scene_texture is Some(texture) {
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-      }
-      gl_uniform1i(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uSceneColor"),
-        0,
-      )
-      gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
-      if has_ao {
-        if renderer.ao_blur_texture is Some(texture) {
-          gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-        }
+      profile_mark(renderer, "resolve")
+      if renderer.still {
+        accumulate_frame(renderer, width, height)
       } else {
-        gl_bind_texture(
-          gl,
-          gl_const(gl, "TEXTURE_2D"),
-          to_js(renderer.white_texture),
+        present_scene(
+          renderer, plan, width, height, has_bloom, bloom_strength, linear,
         )
       }
-      gl_uniform1i(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uAoTexture"),
-        1,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uAoStrength"),
-        if has_ao {
-          ao_strength
-        } else {
-          0.0F
-        },
-      )
-      gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
-      if has_bloom {
-        if renderer.bloom_texture is Some(texture) {
-          gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-        }
-      } else {
-        gl_bind_texture(
-          gl,
-          gl_const(gl, "TEXTURE_2D"),
-          to_js(renderer.white_texture),
-        )
-      }
-      gl_uniform1i(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uBloomTexture"),
-        2,
-      )
-      gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
-      if has_bloom {
-        if renderer.bloom_level1_texture is Some(texture) {
-          gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-        }
-      } else {
-        gl_bind_texture(
-          gl,
-          gl_const(gl, "TEXTURE_2D"),
-          to_js(renderer.white_texture),
-        )
-      }
-      gl_uniform1i(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uBloomTexture1"),
-        3,
-      )
-      gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
-      if has_bloom {
-        if renderer.bloom_level2_texture is Some(texture) {
-          gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-        }
-      } else {
-        gl_bind_texture(
-          gl,
-          gl_const(gl, "TEXTURE_2D"),
-          to_js(renderer.white_texture),
-        )
-      }
-      gl_uniform1i(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uBloomTexture2"),
-        4,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uBloomStrength"),
-        if has_bloom {
-          bloom_strength
-        } else {
-          0.0F
-        },
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeSaturation"),
-        grade_saturation,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeContrast"),
-        grade_contrast,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeVignette"),
-        grade_vignette,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeLift"),
-        grade_lift,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeGamma"),
-        grade_gamma,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeGain"),
-        grade_gain,
-      )
-      gl_uniform1f(
-        gl,
-        js_get(to_js(renderer.present_uniforms), "uGradeTone"),
-        grade_tone,
-      )
-      gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
-      gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
-      gl_use_program(gl, renderer.program)
     }
+  }
+  if linear {
+    gl_clear_color(gl, 0.025F, 0.035F, 0.06F, 1.0F)
   }
   gl_disable(gl, gl_const(gl, "BLEND"))
   gl_depth_mask(gl, true)
   gl_bind_vao(gl, js_null())
+}
+
+///|
+fn ensure_accum_resources(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.accum_width == width &&
+    renderer.accum_height == height &&
+    renderer.accum_framebuffer is Some(_) {
+    return
+  }
+  let gl = renderer.gl
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_null(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "RGBA16F"),
+    width,
+    height,
+    0,
+    gl_const(gl, "RGBA"),
+    gl_const(gl, "HALF_FLOAT"),
+  )
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "LINEAR"),
+    )
+  }
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "COLOR_ATTACHMENT0")]))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise BridgeError(
+      "WebGL2 accumulation framebuffer is incomplete: \{status}",
+    )
+  }
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+  renderer.accum_texture = Some(texture)
+  renderer.accum_framebuffer = Some(framebuffer)
+  renderer.accum_width = width
+  renderer.accum_height = height
+}
+
+///|
+fn accumulate_frame(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  ensure_accum_resources(renderer, width, height)
+  if renderer.accum_framebuffer is Some(framebuffer) &&
+    renderer.scene_texture is Some(source) {
+    let gl = renderer.gl
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, width, height)
+    gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_enable(gl, gl_const(gl, "BLEND"))
+    gl_blend_func(gl, gl_const(gl, "ONE"), gl_const(gl, "ONE"))
+    gl_use_program(gl, renderer.accum_program)
+    gl_bind_vao(gl, to_js(renderer.present_vao))
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(source))
+    gl_uniform1i(gl, js_get(to_js(renderer.accum_uniforms), "uScene"), 0)
+    gl_uniform1f(
+      gl,
+      js_get(to_js(renderer.accum_uniforms), "uWeight"),
+      renderer.still_weight,
+    )
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+    gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_use_program(gl, renderer.program)
+  }
+}
+
+///|
+fn render_still_gl(
+  renderer : GlRenderer,
+  plan : JsValue,
+  graph : JsObject,
+  samples : Int32,
+  aperture : Float,
+  focus : Float,
+) -> Unit raise {
+  let width : Int32 = from_js(js_get(plan, "width"))
+  let height : Int32 = from_js(js_get(plan, "height"))
+  let count = if samples < 1 { 1 } else if samples > 64 { 64 } else { samples }
+  if !renderer.hdr || (count == 1 && aperture <= 0.0) {
+    render_webgl2_plan(renderer, plan, graph)
+    return
+  }
+  let light_vp = light_view_projection(plan)
+  let groups = group_draws(plan)
+  ensure_accum_resources(renderer, width, height)
+  let gl = renderer.gl
+  if renderer.accum_framebuffer is Some(framebuffer) {
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_clear_color(gl, 0.0, 0.0, 0.0, 0.0)
+    gl_clear(gl, gl_const(gl, "COLOR_BUFFER_BIT"))
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  }
+  // the shadow maps do not depend on the sample, so they are rendered once
+  let passes = js_get(to_js(graph), "passes")
+  for index in 0..<js_array_length(passes) {
+    let pass = js_array_get(passes, index)
+    if js_string(pass, "kind") == "shadow" {
+      render_shadow(renderer, plan, light_vp, groups)
+    } else if js_string(pass, "kind") == "lampShadow" {
+      render_lamp_shadow(renderer, plan, groups, js_int(pass, "lamp"))
+    }
+  }
+  renderer.still = true
+  renderer.still_weight = 1.0 / Float::from_int(count)
+  for sample in 1..<=count {
+    // the scene target is 4x multisampled, so each sample only moves a quarter
+    // pixel: every subsample then sweeps its own quarter of the pixel
+    renderer.jitter_x = (
+        (Float::from_int(sample) - 0.5) / Float::from_int(count) - 0.5
+      ) *
+      0.25
+    renderer.jitter_y = (radical_inverse(sample, 2) - 0.5) * 0.25
+    let turn = 6.2831853F * radical_inverse(sample, 7)
+    let reach = aperture * radical_inverse(sample, 5).sqrt()
+    renderer.lens_x = reach * Float::from_double(@math.cos(turn.to_double()))
+    renderer.lens_y = reach * Float::from_double(@math.sin(turn.to_double()))
+    // the shader divides by the focus distance, so it never reaches zero
+    renderer.lens_focus = if focus < 0.05F { 0.05F } else { focus }
+    render_color(renderer, plan, light_vp, groups)
+  }
+  renderer.still = false
+  renderer.jitter_x = 0.0
+  renderer.jitter_y = 0.0
+  renderer.lens_x = 0.0
+  renderer.lens_y = 0.0
+  renderer.lens_focus = 1.0
+  // the mean goes back into the scene texture; bloom and present run once over it
+  if renderer.accum_framebuffer is Some(_) &&
+    renderer.scene_framebuffer is Some(scene) &&
+    renderer.accum_texture is Some(mean) {
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(scene))
+    gl_viewport(gl, 0, 0, width, height)
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_use_program(gl, renderer.accum_program)
+    gl_bind_vao(gl, to_js(renderer.present_vao))
+    gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(mean))
+    gl_uniform1i(gl, js_get(to_js(renderer.accum_uniforms), "uScene"), 15)
+    gl_uniform1f(gl, js_get(to_js(renderer.accum_uniforms), "uWeight"), 1.0)
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+    gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_use_program(gl, renderer.program)
+  }
+  renderer.present_only = true
+  render_color(renderer, plan, light_vp, groups)
+  renderer.present_only = false
+  // a still is complete when the call returns: one pixel read back waits for the graphics work
+  gl_read_pixel(gl, renderer.still_probe)
+}
+
+///|
+fn present_scene(
+  renderer : GlRenderer,
+  plan : JsValue,
+  width : Int32,
+  height : Int32,
+  has_bloom : Bool,
+  bloom_strength : Float,
+  linear : Bool,
+) -> Unit {
+  let gl = renderer.gl
+  let environment = js_get(plan, "environment")
+  let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
+  let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
+  let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
+  let grade_lift : Float = from_js(js_get(environment, "gradeLift"))
+  let grade_gamma : Float = from_js(js_get(environment, "gradeGamma"))
+  let grade_gain : Float = from_js(js_get(environment, "gradeGain"))
+  let grade_tone : Float = from_js(js_get(environment, "gradeTone"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if has_bloom {
+    run_bloom(renderer, plan)
+  }
+  profile_mark(renderer, "bloom")
+  gl_viewport(gl, 0, 0, width, height)
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_use_program(gl, renderer.present_program)
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uLinear"),
+    if linear {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  if renderer.scene_texture is Some(texture) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  }
+  gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uSceneColor"), 0)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+  gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uAoTexture"), 1)
+  // the occlusion was applied to the diffuse albedo while the scene was shaded
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uAoStrength"),
+    0.0F,
+  )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+  if has_bloom {
+    if renderer.bloom_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
+  gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uBloomTexture"), 2)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
+  if has_bloom {
+    if renderer.bloom_level1_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
+  gl_uniform1i(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uBloomTexture1"),
+    3,
+  )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
+  if has_bloom {
+    if renderer.bloom_level2_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
+  gl_uniform1i(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uBloomTexture2"),
+    4,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uBloomStrength"),
+    if has_bloom {
+      bloom_strength
+    } else {
+      0.0F
+    },
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeSaturation"),
+    grade_saturation,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeContrast"),
+    grade_contrast,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeVignette"),
+    grade_vignette,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeLift"),
+    grade_lift,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeGamma"),
+    grade_gamma,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeGain"),
+    grade_gain,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.present_uniforms), "uGradeTone"),
+    grade_tone,
+  )
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  profile_mark(renderer, "present")
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_use_program(gl, renderer.program)
 }
 
 ///|
@@ -3232,13 +5250,16 @@ fn render_webgl2_plan(
   graph : JsObject,
 ) -> Unit raise {
   let light_vp = light_view_projection(plan)
+  let groups = group_draws(plan)
   let passes = js_get(to_js(graph), "passes")
   for index in 0..<js_array_length(passes) {
     let pass = js_array_get(passes, index)
     if js_string(pass, "kind") == "shadow" {
-      render_shadow(renderer, plan, light_vp)
+      render_shadow(renderer, plan, light_vp, groups)
+    } else if js_string(pass, "kind") == "lampShadow" {
+      render_lamp_shadow(renderer, plan, groups, js_int(pass, "lamp"))
     } else {
-      render_color(renderer, plan, light_vp)
+      render_color(renderer, plan, light_vp, groups)
     }
   }
 }

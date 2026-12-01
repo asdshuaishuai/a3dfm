@@ -51,15 +51,15 @@ pub fn Vec3::rotate(self : Vec3, rotation : Vec3) -> Vec3 {
   let sy = sin_q(rotation.y)
   let cz = cos_q(rotation.z)
   let sz = sin_q(rotation.z)
-  let r00 = mul(cy, cz)
-  let r01 = -mul(cy, sz)
-  let r02 = sy
-  let r10 = mul(mul(sx, sy), cz) + mul(cx, sz)
-  let r11 = -mul(mul(sx, sy), sz) + mul(cx, cz)
-  let r12 = -mul(sx, cy)
-  let r20 = mul(mul(cx, sy), cz) - mul(sx, sz)
-  let r21 = mul(mul(cx, sy), sz) + mul(sx, cz)
-  let r22 = mul(cx, cy)
+  let r00 = mul(cy, cz) + mul(mul(sy, sx), sz)
+  let r01 = -(mul(cy, sz) - mul(mul(sy, sx), cz))
+  let r02 = mul(sy, cx)
+  let r10 = mul(cx, sz)
+  let r11 = mul(cx, cz)
+  let r12 = -sx
+  let r20 = -mul(sy, cz) + mul(mul(cy, sx), sz)
+  let r21 = mul(sy, sz) + mul(mul(cy, sx), cz)
+  let r22 = mul(cy, cx)
   Vec3::{
     x: mul(self.x, r00) + mul(self.y, r01) + mul(self.z, r02),
     y: mul(self.x, r10) + mul(self.y, r11) + mul(self.z, r12),
@@ -116,7 +116,47 @@ test "vector math" {
     y: PI / 2,
     z: 0,
   })
-  assert_true(rotated.x < 100 && rotated.z > ONE - 100)
+  assert_true(rotated.x < 100 && rotated.x > -100 && rotated.z < -ONE + 100)
   let restored = rotated.inverse_rotate(Vec3::{ x: 0, y: PI / 2, z: 0, })
   assert_true(restored.x > ONE - 100 && restored.y < 100 && restored.z < 100)
+}
+
+///|
+fn abs_int(value : Int32) -> Int32 {
+  if value < 0 {
+    -value
+  } else {
+    value
+  }
+}
+
+///|
+test "combined rotations keep basis vectors orthonormal" {
+  let angles = [0, 0x6000, -0x9000, 0x12400]
+  let basis = [
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    Vec3::{ x: 0, y: ONE, z: 0, },
+    Vec3::{ x: 0, y: 0, z: ONE, },
+  ]
+  for rx in angles {
+    for ry in angles {
+      for rz in angles {
+        let rotation = Vec3::{ x: rx, y: ry, z: rz, }
+        for axis in basis {
+          let turned = axis.rotate(rotation)
+          assert_true(abs_int(turned.length_squared() - ONE) < 16)
+          let back = turned.inverse_rotate(rotation)
+          assert_true(abs_int(back.x - axis.x) < 16)
+          assert_true(abs_int(back.y - axis.y) < 16)
+          assert_true(abs_int(back.z - axis.z) < 16)
+        }
+        let first = basis[0].rotate(rotation)
+        let second = basis[1].rotate(rotation)
+        let third = basis[2].rotate(rotation)
+        assert_true(abs_int(first.dot(second)) < 16)
+        assert_true(abs_int(first.dot(third)) < 16)
+        assert_true(abs_int(second.dot(third)) < 16)
+      }
+    }
+  }
 }

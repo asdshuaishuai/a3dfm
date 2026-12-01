@@ -9,6 +9,8 @@ priv struct AppState {
   receipt_text : JsObject
   rsi_text : JsObject
   ml_text : JsObject
+  model_text : JsObject
+  splash_text : JsObject
   stats : JsObject
   stages : JsObject
   mut engine : JsValue
@@ -22,6 +24,27 @@ priv struct AppState {
   mut canvas_tainted : Bool
   mut render_graph : JsValue
   mut diffusion_result : JsValue
+  mut playing : Bool
+  mut play_from : Int32
+  mut play_length : Int32
+  mut play_started : Float
+  mut shown_tick : Int32
+  tick_text : JsObject
+  play_button : JsObject
+  sheet : JsObject
+  time_text : JsObject
+  physics_text : JsObject
+  mut physics : JsValue
+  mut surface : Surface?
+  mut quality : String
+  mut quality_auto : Bool
+  mut quality_frame_ms : Float
+  mut quality_frames : Int32
+  mut quality_fast : Int32
+  mut quality_switches : Int32
+  mut quality_stamp : Float
+  quality_text : JsObject
+  still_text : JsObject
 }
 
 ///|
@@ -126,6 +149,7 @@ fn update_ui(state : AppState, observation : JsValue) -> Unit {
   set_stat(state, "entities", js_int(observation, "entityCount").to_string())
   set_stat(state, "triangles", js_int(plan, "triangles").to_string())
   set_stat(state, "revision", js_int(observation, "sequence").to_string())
+  set_stat(state, "tick", js_int(observation, "tick").to_string())
   set_stat(
     state,
     "staged",
@@ -175,6 +199,7 @@ fn update_ui(state : AppState, observation : JsValue) -> Unit {
 
 ///|
 fn draw_state(state : AppState, active : Bool) -> JsValue {
+  stop_playback(state)
   let plan = call_engine(state, "renderPlan", [])
   render_frame(state, plan)
   set_stage(state, "validate", "done")
@@ -190,6 +215,7 @@ fn draw_state(state : AppState, active : Bool) -> JsValue {
     [],
   )
   update_ui(state, observation)
+  ignore(run_physics_check(state))
   plan
 }
 
@@ -994,9 +1020,18 @@ fn complete_png_delivery(
     to_js(js_array_from([js_int(plan, "width"), js_int(plan, "height")])),
   )
   js_set(receipt, "entityCount", to_js(js_int(plan, "entityCount")))
+  js_set(receipt, "tick", to_js(js_int(plan, "tick")))
+  js_set(receipt, "snapshotHash", to_js(js_string(plan, "snapshotHashHex")))
   js_set(receipt, "triangles", to_js(js_int(plan, "triangles")))
   js_set(receipt, "output", to_js(output))
-  js_set(receipt, "warnings", to_js(js_array_new()))
+  let warnings : Array[String] = []
+  if js_is_null(state.physics) {
+    state.physics = call_engine(state, "checkPhysics", [])
+  }
+  for index in 0..<js_array_length(state.physics) {
+    warnings.push(finding_text(js_array_get(state.physics, index)))
+  }
+  js_set(receipt, "warnings", to_js(warnings))
   js_set(receipt, "completed", to_js(true))
   state.receipt = to_js(receipt)
   dom_set_text(state.receipt_text, json_stringify(to_js(receipt)))
@@ -1059,12 +1094,13 @@ fn screen_ray(
   let ndc_x = x * 2.0F / width - 1.0F
   let ndc_y = 1.0F - y * 2.0F / height
   let aspect = width / height
+  let focal = js_float(camera, "focal")
   vector_normalize(
     vector_add(
       forward,
       vector_add(
-        vector_scale(right, ndc_x * aspect / 1.35F),
-        vector_scale(up, ndc_y / 1.35F),
+        vector_scale(right, ndc_x * aspect / focal),
+        vector_scale(up, ndc_y / focal),
       ),
     ),
   )
@@ -1430,6 +1466,7 @@ fn finish_setup(state : AppState) -> Unit {
     js_throw(js_error("Neither WebGPU nor WebGL2 is available"))
     return
   }
+  ignore(publish_quality(state))
   let backend : String = from_js(js_get(state.renderer, "backend"))
   dom_set_text(
     state.backend,
@@ -1454,6 +1491,7 @@ fn finish_setup(state : AppState) -> Unit {
   dom_set_text(state.adapter_text, adapter)
   install_device_lost_listener(state)
   engine_do(state, "setRenderer", [state.renderer])
+  apply_quality(state, refresh=false)
   let api = js_object_new()
   js_set(api, "engine", state.engine)
   js_set(api, "renderer", state.renderer)
@@ -1481,6 +1519,66 @@ fn finish_setup(state : AppState) -> Unit {
     api,
     "runDiffusionDemo",
     to_js(fn() -> JsValue { run_diffusion_demo(state) }),
+  )
+  js_set(
+    api,
+    "runModelingDemo",
+    to_js(fn() -> JsValue { run_modeling_demo(state) }),
+  )
+  js_set(
+    api,
+    "runSplashDemo",
+    to_js(fn() -> JsValue { run_splash_demo(state) }),
+  )
+  js_set(api, "play", to_js(fn() -> JsValue { toggle_playback(state) }))
+  js_set(api, "pause", to_js(fn() -> Unit { stop_playback(state) }))
+  js_set(api, "seek", to_js(fn(tick : Int32) -> JsValue { seek(state, tick) }))
+  js_set(
+    api,
+    "contactSheet",
+    to_js(fn(count : Int32, step : Int32) -> JsValue {
+      contact_sheet(state, count, step)
+    }),
+  )
+  js_set(
+    api,
+    "runTimelineDemo",
+    to_js(fn() -> JsValue { run_timeline_demo(state) }),
+  )
+  js_set(api, "runSprayDemo", to_js(fn() -> JsValue { run_spray_demo(state) }))
+  js_set(api, "runRainDemo", to_js(fn() -> JsValue { run_rain_demo(state) }))
+  js_set(
+    api,
+    "runScatterDemo",
+    to_js(fn() -> JsValue { run_scatter_demo(state) }),
+  )
+  js_set(
+    api,
+    "profile",
+    to_js(fn(frames : Int32) -> JsValue { profile_frames(state, frames) }),
+  )
+  js_set(
+    api,
+    "setQuality",
+    to_js(fn(request : JsValue) -> JsValue { set_quality(state, request) }),
+  )
+  js_set(api, "quality", to_js(fn() -> JsValue { publish_quality(state) }))
+  js_set(
+    api,
+    "still",
+    to_js(fn(config : JsValue) -> JsPromise[JsValue] {
+      render_page_still(state, config)
+    }),
+  )
+  js_set(
+    api,
+    "checkPhysics",
+    to_js(fn() -> JsValue { run_physics_check(state) }),
+  )
+  js_set(
+    api,
+    "runPhysicsDemo",
+    to_js(fn() -> JsValue { run_physics_demo(state) }),
   )
   js_set(
     api,
@@ -1512,8 +1610,8 @@ fn create_app_state() -> AppState {
   let stats = js_object_new()
   for
     name in [
-      "backend", "entities", "triangles", "revision", "staged", "stateHash", "planHash",
-      "query", "error",
+      "backend", "entities", "triangles", "revision", "tick", "staged", "stateHash",
+      "planHash", "query", "error",
     ] {
     js_set(stats, name, to_js(document_query("#stat-\{stat_element_id(name)}")))
   }
@@ -1531,6 +1629,22 @@ fn create_app_state() -> AppState {
     receipt_text: document_query("#receipt"),
     rsi_text: document_query("#rsi-log"),
     ml_text: document_query("#ml-log"),
+    model_text: document_query("#model-log"),
+    splash_text: document_query("#splash-log"),
+    tick_text: document_query("#stat-tick"),
+    play_button: document_query("#play"),
+    sheet: document_query("#sheet"),
+    time_text: document_query("#time-log"),
+    physics_text: document_query("#physics-log"),
+    quality: "final",
+    quality_auto: false,
+    quality_frame_ms: 0.0,
+    quality_frames: 0,
+    quality_fast: 0,
+    quality_switches: 0,
+    quality_stamp: 0.0,
+    quality_text: document_query("#quality-status"),
+    still_text: document_query("#still-status"),
     stats,
     stages,
     engine: js_null(),
@@ -1544,6 +1658,13 @@ fn create_app_state() -> AppState {
     canvas_tainted: false,
     render_graph: js_null(),
     diffusion_result: js_null(),
+    playing: false,
+    play_from: 0,
+    play_length: 240,
+    play_started: 0.0,
+    shown_tick: 0,
+    physics: js_null(),
+    surface: None,
   }
 }
 
@@ -1595,6 +1716,39 @@ fn setup_button_events(state : AppState) -> Unit {
   })
   dom_on(document_query("#diffusion"), "click", fn(_ : JsValue) -> Unit {
     ignore(run_diffusion_demo(state))
+  })
+  dom_on(document_query("#model"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_modeling_demo(state))
+  })
+  dom_on(document_query("#splash"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_splash_demo(state))
+  })
+  dom_on(document_query("#timeline"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_timeline_demo(state))
+  })
+  dom_on(document_query("#spray"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_spray_demo(state))
+  })
+  dom_on(document_query("#rain"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_rain_demo(state))
+  })
+  dom_on(document_query("#scatter"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_scatter_demo(state))
+  })
+  dom_on(document_query("#quality"), "click", fn(_ : JsValue) -> Unit {
+    ignore(cycle_quality(state))
+  })
+  dom_on(document_query("#still"), "click", fn(_ : JsValue) -> Unit {
+    ignore(render_page_still(state, js_undefined()))
+  })
+  dom_on(document_query("#physics-check"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_physics_check(state))
+  })
+  dom_on(document_query("#physics-demo"), "click", fn(_ : JsValue) -> Unit {
+    ignore(run_physics_demo(state))
+  })
+  dom_on(document_query("#play"), "click", fn(_ : JsValue) -> Unit {
+    ignore(toggle_playback(state))
   })
   dom_on(document_query("#deliver"), "click", fn(_ : JsValue) -> Unit {
     ignore(

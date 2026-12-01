@@ -28,6 +28,20 @@ fn graph_pass(
 }
 
 ///|
+fn lamp_shadow_count(plan : JsValue) -> Int32 {
+  let environment = js_get(plan, "environment")
+  if js_is_undefined(environment) || js_is_null(environment) {
+    return 0
+  }
+  let lamp_shadows : Float = from_js(js_get(environment, "lampShadows"))
+  if lamp_shadows > 0.0001 {
+    js_array_length(js_get(plan, "lamps"))
+  } else {
+    0
+  }
+}
+
+///|
 #export_name("build_render_graph")
 pub fn build_render_graph(plan : JsValue) -> JsObject {
   let draw_count = js_array_length(js_get(plan, "draws"))
@@ -46,6 +60,8 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
   hash = graph_mix(hash, draw_count.reinterpret_as_uint().to_uint64())
   hash = graph_mix(hash, 1U.to_uint64())
   hash = graph_mix(hash, 2U.to_uint64())
+  let lamp_count = lamp_shadow_count(plan)
+  hash = graph_mix(hash, lamp_count.reinterpret_as_uint().to_uint64())
   let graph = js_object_new()
   js_set(graph, "version", to_js(RENDER_GRAPH_VERSION))
   js_set(graph, "revision", to_js(revision))
@@ -55,17 +71,27 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
   js_set(graph, "selectedId", to_js(selected_id))
   js_set(graph, "drawCount", to_js(draw_count))
   js_set(graph, "hashHex", to_js(hash_hex(hash)))
-  js_set(
-    graph,
-    "passes",
-    to_js(
-      js_array_from([
-        graph_pass("shadow", "shadow", draw_count, 1, "clear", "store", "depth"),
-        graph_pass(
-          "color", "color", draw_count, 4, "clear", "discard", "color+depth",
-        ),
-      ]),
+  let passes : Array[JsObject] = [
+    graph_pass("shadow", "shadow", draw_count, 1, "clear", "store", "depth"),
+  ]
+  for lamp in 0..<lamp_count {
+    let pass = graph_pass(
+      "lampShadow\{lamp}",
+      "lampShadow",
+      draw_count,
+      1,
+      "clear",
+      "store",
+      "depth",
+    )
+    js_set(pass, "lamp", to_js(lamp))
+    passes.push(pass)
+  }
+  passes.push(
+    graph_pass(
+      "color", "color", draw_count, 4, "clear", "discard", "color+depth",
     ),
   )
+  js_set(graph, "passes", to_js(js_array_from(passes)))
   graph
 }

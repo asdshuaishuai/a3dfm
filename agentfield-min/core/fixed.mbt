@@ -58,6 +58,34 @@ pub fn isqrt(value : Int64) -> Int64 {
 }
 
 ///|
+fn mul_round(a : Int32, b : Int32) -> Int32 {
+  ((a.to_int64() * b.to_int64() + 32_768L) >> 16).to_int()
+}
+
+///|
+fn sin_core(a : Int32) -> Int32 {
+  let a2 = mul_round(a, a)
+  let a4 = mul_round(a2, a2)
+  let a6 = mul_round(a4, a2)
+  let series = ONE -
+    mul_round(a2, ONE / 6) +
+    mul_round(a4, ONE / 120) -
+    mul_round(a6, ONE / 5_040)
+  mul_round(a, series)
+}
+
+///|
+fn cos_core(a : Int32) -> Int32 {
+  let a2 = mul_round(a, a)
+  let a4 = mul_round(a2, a2)
+  let a6 = mul_round(a4, a2)
+  ONE -
+  mul_round(a2, ONE / 2) +
+  mul_round(a4, ONE / 24) -
+  mul_round(a6, ONE / 720)
+}
+
+///|
 pub fn sin_q(angle : Int32) -> Int32 {
   let mut a = angle % TAU
   if a > PI {
@@ -65,11 +93,23 @@ pub fn sin_q(angle : Int32) -> Int32 {
   } else if a < -PI {
     a += TAU
   }
-  let a2 = mul(a, a)
-  let a3 = mul(a2, a)
-  let a5 = mul(a3, a2)
-  let a7 = mul(a5, a2)
-  a - div(a3, 6 * ONE) + div(a5, 120 * ONE) - div(a7, 5_040 * ONE)
+  let half = PI / 2
+  let quarter = PI / 4
+  if a > quarter {
+    if a > 3 * quarter {
+      sin_core(PI - a)
+    } else {
+      cos_core(half - a)
+    }
+  } else if a < -quarter {
+    if a < -3 * quarter {
+      sin_core(-PI - a)
+    } else {
+      -cos_core(a + half)
+    }
+  } else {
+    sin_core(a)
+  }
 }
 
 ///|
@@ -84,4 +124,34 @@ test "fixed point arithmetic" {
   assert_eq(div(3 * ONE, 2 * ONE), 3 * ONE / 2)
   assert_eq(div(768 * ONE, 480 * ONE), 104_857)
   assert_eq(isqrt(4), 2)
+}
+
+///|
+fn near_q(actual : Int32, expected : Int32, tolerance : Int32) -> Bool {
+  let error = if actual > expected {
+    actual - expected
+  } else {
+    expected - actual
+  }
+  error <= tolerance
+}
+
+///|
+test "fixed point trigonometry stays within two steps of the exact values" {
+  assert_true(near_q(sin_q(0), 0, 1))
+  assert_true(near_q(cos_q(0), ONE, 1))
+  assert_true(near_q(sin_q(PI / 6), ONE / 2, 2))
+  assert_true(near_q(cos_q(PI / 3), ONE / 2, 2))
+  assert_true(near_q(sin_q(PI / 4), 46_341, 2))
+  assert_true(near_q(sin_q(PI / 2), ONE, 2))
+  assert_true(near_q(cos_q(PI / 2), 0, 2))
+  assert_true(near_q(cos_q(PI), -ONE, 2))
+  assert_true(near_q(sin_q(PI), 0, 2))
+  assert_true(near_q(sin_q(-PI / 2), -ONE, 2))
+  assert_true(near_q(sin_q(3 * PI / 4), 46_341, 2))
+  assert_true(near_q(sin_q(-3 * PI / 4), -46_341, 2))
+  assert_true(near_q(cos_q(5 * PI / 4), -46_341, 2))
+  assert_true(near_q(sin_q(TAU + PI / 2), ONE, 2))
+  assert_true(near_q(sin_q(2 * TAU - PI / 6), -ONE / 2, 2))
+  assert_true(near_q(cos_q(7 * PI / 4), 46_341, 2))
 }

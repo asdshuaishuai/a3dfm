@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 22
+pub const PROTOCOL_VERSION : Int32 = 39
 
 ///|
-pub const PLAN_VERSION : Int32 = 23
+pub const PLAN_VERSION : Int32 = 40
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -23,13 +23,13 @@ const PLAN_ADDRESS : Int32 = 1_048_576
 const INSTALL_ADDRESS : Int32 = 1_720_000
 
 ///|
-const REQUEST_HEADER_WORDS : Int32 = 38
+const REQUEST_HEADER_WORDS : Int32 = 66
 
 ///|
-const INSTALL_HEADER_WORDS : Int32 = 26
+const INSTALL_HEADER_WORDS : Int32 = 39
 
 ///|
-const ENTITY_WORDS : Int32 = 57
+const ENTITY_WORDS : Int32 = 62
 
 ///|
 const PLAN_MAGIC : Int32 = 0x31524641
@@ -54,6 +54,12 @@ const MESH_INPUT_ADDRESS : Int32 = 2_500_000
 
 ///|
 const TEXTURE_INPUT_ADDRESS : Int32 = 3_000_000
+
+///|
+const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+
+///|
+const MESH_HEADER_BYTES : Int32 = 32
 
 ///|
 const MAX_DIFFUSION_VALUES : Int32 = 4_096
@@ -115,6 +121,11 @@ fn host_entity(
   uv_scale_y : Int32,
   uv_offset_x : Int32,
   uv_offset_y : Int32,
+  specular : Int32,
+  opacity_mode : Int32,
+  ao_texture_id : Int32,
+  height_texture_id : Int32,
+  height_scale : Int32,
 ) -> Unit = "agentfield" "entity"
 
 ///|
@@ -131,6 +142,14 @@ priv struct Runtime {
   mut diffusion_initial_loss : Float
   mut diffusion_best_loss : Float
   mut diffusion_final_loss : Float
+  mut last_built : Int32
+  mut tick : Int32
+  mut frame_width : Int32
+  mut frame_height : Int32
+  mut particle_length : Int32
+  mut scatter_length : Int32
+  mut sky_table_length : Int32
+  mut sky_table_key : UInt64
   meshes : @core.MeshStore
   textures : @core.TextureStore
 }
@@ -149,6 +168,14 @@ let runtime : Runtime = Runtime::{
   diffusion_initial_loss: 0.0F,
   diffusion_best_loss: 0.0F,
   diffusion_final_loss: 0.0F,
+  last_built: 0,
+  tick: 0,
+  frame_width: FRAME_WIDTH,
+  frame_height: FRAME_HEIGHT,
+  particle_length: 0,
+  scatter_length: 0,
+  sky_table_length: 0,
+  sky_table_key: 0,
   meshes: @core.MeshStore::new(),
   textures: @core.TextureStore::new(),
 }
@@ -160,7 +187,7 @@ fn hash_u64(hash : UInt64, value : UInt64) -> UInt64 {
 
 ///|
 fn f32_bits_q(value : Int32) -> Int32 {
-  (Float::from_int(value) / Float::from_int(65_536)).reinterpret_as_int()
+  (Float::from_int(value) * 0.0000152587890625F).reinterpret_as_int()
 }
 
 ///|
@@ -190,6 +217,20 @@ fn hash_hi(hash : UInt64) -> Int32 {
 ///|
 fn write_word(index : Int32, value : Int32) -> Unit {
   memory_store_i32(PLAN_ADDRESS + index * 4, value)
+}
+
+///|
+fn lamp_slots(world : @core.World) -> FixedArray[Int32] {
+  let count = world.lamp_count()
+  let slots = FixedArray::make(count, 0)
+  let mut found = 0
+  for slot in 0..<@core.MAX_ENTITIES {
+    if found < count && world.lamp(slot).alive() {
+      slots[found] = slot
+      found += 1
+    }
+  }
+  slots
 }
 
 ///|
@@ -233,15 +274,25 @@ pub fn plan_version() -> Int32 {
 }
 
 ///|
+fn frame_size_valid(width : Int32, height : Int32) -> Bool {
+  width >= @core.MIN_FRAME &&
+  width <= FRAME_WIDTH &&
+  height >= @core.MIN_FRAME &&
+  height <= FRAME_HEIGHT &&
+  width % 4 == 0 &&
+  height % 4 == 0
+}
+
+///|
 #export_name("frame_width")
 pub fn frame_width() -> Int32 {
-  FRAME_WIDTH
+  runtime.frame_width
 }
 
 ///|
 #export_name("frame_height")
 pub fn frame_height() -> Int32 {
-  FRAME_HEIGHT
+  runtime.frame_height
 }
 
 ///|
@@ -320,6 +371,9 @@ pub fn apply(length : Int32) -> Int32 {
   for i in 0..<length {
     input[i] = memory_load_u8(INPUT_ADDRESS + i).to_byte()
   }
+  if input[0].to_int() == @core.CMD_MESH_BUILD {
+    return apply_mesh_build(input)
+  }
   let candidate = active_copy()
   match @core.decode(input) {
     Err(code) => record_failure(code)
@@ -361,6 +415,30 @@ pub fn apply(length : Int32) -> Int32 {
           } else {
             @core.apply(candidate, command)
           }
+        @core.Command::AoTexture(_, texture_id) =>
+          if texture_id > 0 && runtime.textures.get(texture_id) is None {
+            @core.ERR_NOT_FOUND
+          } else {
+            @core.apply(candidate, command)
+          }
+        @core.Command::HeightTexture(_, texture_id) =>
+          if texture_id > 0 && runtime.textures.get(texture_id) is None {
+            @core.ERR_NOT_FOUND
+          } else {
+            @core.apply(candidate, command)
+          }
+        @core.Command::Reset(_) => {
+          runtime.tick = 0
+          @core.apply(candidate, command)
+        }
+        @core.Command::Frame(width, height) =>
+          if frame_size_valid(width, height) {
+            runtime.frame_width = width
+            runtime.frame_height = height
+            @core.apply(candidate, command)
+          } else {
+            @core.ERR_INVALID_VALUE
+          }
         _ => @core.apply(candidate, command)
       }
       if code < 0 {
@@ -398,8 +476,8 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(16, camera.target().x)
   host_metric(17, camera.target().y)
   host_metric(18, camera.target().z)
-  host_metric(19, FRAME_WIDTH)
-  host_metric(20, FRAME_HEIGHT)
+  host_metric(19, runtime.frame_width)
+  host_metric(20, runtime.frame_height)
   host_metric(21, if is_staged { 1 } else { 0 })
   host_metric(22, hash_lo(runtime.install_hash))
   host_metric(23, hash_hi(runtime.install_hash))
@@ -418,6 +496,17 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(36, world.grade_gamma())
   host_metric(37, world.grade_gain())
   host_metric(38, world.grade_tone())
+  host_metric(39, runtime.last_built)
+  host_metric(40, camera.focal())
+  host_metric(41, runtime.tick)
+  host_metric(42, world.track_count())
+  host_metric(43, world.sky_strength())
+  host_metric(44, world.shadow_softness())
+  host_metric(45, world.lamp_count())
+  host_metric(46, world.ssr_strength())
+  host_metric(47, world.scatter_count())
+  host_metric(48, world.ambient_model())
+  host_metric(49, world.lamp_shadows())
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
@@ -457,6 +546,11 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
         entity.uv_scale_y(),
         entity.uv_offset_x(),
         entity.uv_offset_y(),
+        entity.specular(),
+        entity.opacity_mode(),
+        entity.ao_texture_id(),
+        entity.height_texture_id(),
+        entity.height_scale(),
       )
     }
   }
@@ -479,24 +573,765 @@ pub fn observe_active() -> Int32 {
 ///|
 #export_name("query")
 pub fn query(pixel_x : Int32, pixel_y : Int32) -> Int32 {
+  let world = evaluated_copy(runtime.tick)
+  let id = world.query_meshes(
+    runtime.meshes,
+    pixel_x,
+    pixel_y,
+    runtime.frame_width,
+    runtime.frame_height,
+  )
   match runtime.candidate {
-    Some(world) =>
-      world.query_meshes(
-        runtime.meshes,
-        pixel_x,
-        pixel_y,
-        FRAME_WIDTH,
-        FRAME_HEIGHT,
-      )
-    None =>
-      runtime.world.query_meshes(
-        runtime.meshes,
-        pixel_x,
-        pixel_y,
-        FRAME_WIDTH,
-        FRAME_HEIGHT,
-      )
+    Some(candidate) => candidate.note_query(world.query_id())
+    None => runtime.world.note_query(world.query_id())
   }
+  id
+}
+
+///|
+fn evaluated_copy(tick : Int32) -> @core.World {
+  let world = active_copy()
+  world.evaluate(tick)
+  world
+}
+
+///|
+#export_name("tick")
+pub fn tick() -> Int32 {
+  runtime.tick
+}
+
+///|
+#export_name("revision")
+pub fn revision() -> Int32 {
+  match runtime.candidate {
+    Some(world) => 2 * world.sequence() + 1
+    None => 2 * runtime.world.sequence()
+  }
+}
+
+///|
+#export_name("tick_rate")
+pub fn tick_rate() -> Int32 {
+  @core.TICK_RATE
+}
+
+///|
+#export_name("render_at")
+pub fn render_at(tick : Int32) -> Int32 {
+  if tick < 0 || tick > @core.MAX_TICK {
+    return @core.ERR_INVALID_VALUE
+  }
+  runtime.tick = tick
+  render()
+}
+
+///|
+const TIME_MAGIC : Int32 = 0x54494D45
+
+///|
+const TIME_VERSION : Int32 = 1
+
+///|
+const TIME_ADDRESS : Int32 = 6_815_744
+
+///|
+fn write_time_word(index : Int32, value : Int32) -> Unit {
+  memory_store_i32(TIME_ADDRESS + index * 4, value)
+}
+
+///|
+#export_name("time_address")
+pub fn time_address() -> Int32 {
+  TIME_ADDRESS
+}
+
+///|
+const PARTICLE_MAGIC : Int32 = 0x50525443
+
+///|
+const PARTICLE_VERSION : Int32 = 1
+
+///|
+const PARTICLE_ADDRESS : Int32 = 1_114_112
+
+///|
+const PARTICLE_CAPACITY : Int32 = 5 +
+  2 * @core.MAX_ENTITIES +
+  4 * @core.MAX_PARTICLE_TOTAL * 25
+
+///|
+#export_name("particles_address")
+pub fn particles_address() -> Int32 {
+  PARTICLE_ADDRESS
+}
+
+///|
+#export_name("particles_length")
+pub fn particles_length() -> Int32 {
+  runtime.particle_length
+}
+
+///|
+const PHYSICS_MAGIC : Int32 = 0x50485953
+
+///|
+const PHYSICS_ADDRESS : Int32 = 7_864_320
+
+///|
+#export_name("physics_address")
+pub fn physics_address() -> Int32 {
+  PHYSICS_ADDRESS
+}
+
+///|
+#export_name("physics_report")
+pub fn physics_report(tick : Int32) -> Int32 {
+  let moment = if tick < 0 { runtime.tick } else { tick }
+  let world = evaluated_copy(moment)
+  let matrices = world.world_matrices()
+  let output = FixedArray::make(
+    @core.MAX_PHYSICS_FINDINGS * @core.PHYS_WORDS,
+    0,
+  )
+  let count = world.physics_report(
+    moment,
+    matrices,
+    Some(runtime.meshes),
+    output,
+  )
+  memory_store_i32(PHYSICS_ADDRESS, PHYSICS_MAGIC)
+  memory_store_i32(PHYSICS_ADDRESS + 4, 1)
+  memory_store_i32(PHYSICS_ADDRESS + 8, count)
+  for index in 0..<(count * @core.PHYS_WORDS) {
+    memory_store_i32(PHYSICS_ADDRESS + 12 + index * 4, output[index])
+  }
+  (3 + count * @core.PHYS_WORDS) * 4
+}
+
+///|
+const SCATTER_MAGIC : Int32 = 0x53435446
+
+///|
+const SCATTER_ADDRESS : Int32 = 7_442_432
+
+///|
+#export_name("scatter_address")
+pub fn scatter_address() -> Int32 {
+  SCATTER_ADDRESS
+}
+
+///|
+fn scatter_slots(world : @core.World) -> FixedArray[Int32] {
+  let count = world.scatter_count()
+  let slots = FixedArray::make(count, 0)
+  let mut found = 0
+  for slot in 0..<@core.MAX_ENTITIES {
+    if found < count && world.scatter(slot).alive() {
+      slots[found] = slot
+      found += 1
+    }
+  }
+  slots
+}
+
+///|
+fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
+  let slots = scatter_slots(world)
+  runtime.scatter_length = 0
+  let mut hash = 0x8F3C2A71D54B9E60UL
+  if slots.length() == 0 {
+    return hash
+  }
+  let side = @core.MAX_SCATTER_RESOLUTION
+  let field = FixedArray::make(
+    side * side * side * @core.SCATTER_CHANNELS,
+    0.0F,
+  )
+  memory_store_i32(SCATTER_ADDRESS, SCATTER_MAGIC)
+  memory_store_i32(SCATTER_ADDRESS + 4, 2)
+  memory_store_i32(SCATTER_ADDRESS + 8, moment)
+  memory_store_i32(SCATTER_ADDRESS + 12, slots.length())
+  let mut cursor = SCATTER_ADDRESS + 16
+  for slot in slots {
+    let scatter = world.scatter(slot)
+    let centre = scatter.centre()
+    let extent = scatter.half_extent()
+    let cells = world.scatter_field(slot, moment, field)
+    let words = cells * @core.SCATTER_CHANNELS
+    let mut field_hash = 0xcbf29ce484222325UL
+    let mut peak = 0.0F
+    for index in 0..<words {
+      let value = field[index]
+      field_hash = hash_i32(field_hash, value.reinterpret_as_int())
+      if index % @core.SCATTER_CHANNELS == 0 && value > peak {
+        peak = value
+      }
+    }
+    hash = hash_i32(hash, world.entity(slot).id())
+    hash = hash_i32(hash, hash_lo(field_hash))
+    hash = hash_i32(hash, hash_hi(field_hash))
+    let header = [
+      world.entity(slot).id(),
+      scatter.resolution(),
+      scatter.iterations(),
+      scatter.diffusivity(),
+      centre.x,
+      centre.y,
+      centre.z,
+      extent.x,
+      extent.y,
+      extent.z,
+      cells,
+      hash_lo(field_hash),
+      hash_hi(field_hash),
+      (peak * 65536.0F).to_int(),
+      scatter.extinction(),
+      scatter.emission(),
+      scatter.operator(),
+    ]
+    for index in 0..<@core.SCATTER_HEADER_WORDS {
+      memory_store_i32(cursor + index * 4, header[index])
+    }
+    cursor += @core.SCATTER_HEADER_WORDS * 4
+    for index in 0..<words {
+      memory_store_i32(cursor + index * 4, field[index].reinterpret_as_int())
+    }
+    cursor += words * 4
+  }
+  runtime.scatter_length = cursor - SCATTER_ADDRESS
+  hash
+}
+
+///|
+#export_name("scatter_evaluate")
+pub fn scatter_evaluate(tick : Int32) -> Int32 {
+  let moment = if tick < 0 { runtime.tick } else { tick }
+  if moment > @core.MAX_TICK {
+    return @core.ERR_INVALID_VALUE
+  }
+  let world = evaluated_copy(moment)
+  ignore(emit_scatter(world, moment))
+  runtime.scatter_length
+}
+
+///|
+#export_name("scatter_length")
+pub fn scatter_length() -> Int32 {
+  runtime.scatter_length
+}
+
+///|
+#export_name("ambient_model")
+pub fn ambient_model() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.ambient_model()
+    None => runtime.world.ambient_model()
+  }
+}
+
+///|
+#export_name("lamp_shadows")
+pub fn lamp_shadows() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.lamp_shadows()
+    None => runtime.world.lamp_shadows()
+  }
+}
+
+///|
+const SKY_TABLE_MAGIC : Int32 = 0x534B5954
+
+///|
+const SKY_TABLE_ADDRESS : Int32 = 7_856_128
+
+///|
+const SKY_COLUMNS : Int32 = 16
+
+///|
+const SKY_ROWS : Int32 = 32
+
+///|
+const SKY_RINGS : Int32 = 20
+
+///|
+const SKY_AZIMUTHS : Int32 = 20
+
+///|
+fn sky_smooth(low : Float, high : Float, value : Float) -> Float {
+  let mut t = (value - low) / (high - low)
+  if t < 0.0F {
+    t = 0.0F
+  }
+  if t > 1.0F {
+    t = 1.0F
+  }
+  t * t * (3.0F - 2.0F * t)
+}
+
+///|
+fn sky_cos(value : Float) -> Float {
+  Float::from_double(@math.cos(value.to_double()))
+}
+
+///|
+fn sky_sin(value : Float) -> Float {
+  Float::from_double(@math.sin(value.to_double()))
+}
+
+///|
+fn sky_linear(colour : Int32, channel : Int32) -> Float {
+  @math.powf(Float::from_int((colour >> channel) & 0xFF) / 255.0F, 2.2F)
+}
+
+///|
+fn sky_norm(x : Float, y : Float, z : Float) -> (Float, Float, Float) {
+  let inverse = 1.0F / (x * x + y * y + z * z).sqrt()
+  (x * inverse, y * inverse, z * inverse)
+}
+
+///|
+fn sky_cross(
+  ax : Float,
+  ay : Float,
+  az : Float,
+  bx : Float,
+  by : Float,
+  bz : Float,
+) -> (Float, Float, Float) {
+  (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+}
+
+///|
+fn emit_sky_table(world : @core.World) -> Unit {
+  if world.ambient_model() == 0 {
+    runtime.sky_table_length = 0
+    return
+  }
+  let colour = world.ambient_color()
+  let light_colour = world.light_color()
+  let position = world.light_position()
+  let intensity = Float::from_int(world.ambient_intensity()) / 65536.0F
+  let dome = Float::from_int(world.sky_strength()) / 65536.0F
+  let light_x = Float::from_int(position.x) / 65536.0F
+  let light_y = Float::from_int(position.y) / 65536.0F
+  let light_z = Float::from_int(position.z) / 65536.0F
+  let mut key = 0x51E1A7C3D90B4F62UL
+  let mut key_words = [colour, world.ambient_intensity(), world.sky_strength()]
+  if dome > 0.0F {
+    key_words = [
+      colour,
+      world.ambient_intensity(),
+      world.sky_strength(),
+      light_colour,
+      position.x,
+      position.y,
+      position.z,
+    ]
+  }
+  for word in key_words {
+    key = hash_i32(key, word)
+  }
+  if key == runtime.sky_table_key && runtime.sky_table_length > 0 {
+    return
+  }
+  runtime.sky_table_key = key
+  runtime.sky_table_length = 0
+  let ambient_r = sky_linear(colour, 16)
+  let ambient_g = sky_linear(colour, 8)
+  let ambient_b = sky_linear(colour, 0)
+  let light_r = sky_linear(light_colour, 16)
+  let light_g = sky_linear(light_colour, 8)
+  let light_b = sky_linear(light_colour, 0)
+  let (toward_x, toward_y, toward_z) = sky_norm(light_x, light_y, light_z)
+  let (flat_x, _, flat_z) = sky_norm(toward_x, 0.0F, toward_z)
+  let cells = (SKY_COLUMNS + 1) * SKY_ROWS
+  let table = FixedArray::make(cells * 3, 0.0F)
+  let along = FixedArray::make(SKY_RINGS, 0.0F)
+  let sideways = FixedArray::make(SKY_RINGS, 0.0F)
+  for ring_index in 0..<SKY_RINGS {
+    let spread = ((Float::from_int(ring_index) + 0.5F) /
+    Float::from_int(SKY_RINGS)).sqrt()
+    along[ring_index] = spread
+    sideways[ring_index] = (1.0F - spread * spread).sqrt()
+  }
+  let turn_cos = FixedArray::make(SKY_AZIMUTHS, 0.0F)
+  let turn_sin = FixedArray::make(SKY_AZIMUTHS, 0.0F)
+  for azimuth in 0..<SKY_AZIMUTHS {
+    let turn = 6.2831853F *
+      Float::from_int(azimuth) /
+      Float::from_int(SKY_AZIMUTHS)
+    turn_cos[azimuth] = sky_cos(turn)
+    turn_sin[azimuth] = sky_sin(turn)
+  }
+  let angle_cos = FixedArray::make(SKY_COLUMNS + 1, 0.0F)
+  let angle_sin = FixedArray::make(SKY_COLUMNS + 1, 0.0F)
+  for column in 0..<(SKY_COLUMNS + 1) {
+    let angle = -3.1415927F +
+      6.2831853F * Float::from_int(column) / Float::from_int(SKY_COLUMNS)
+    angle_cos[column] = sky_cos(angle)
+    angle_sin[column] = sky_sin(angle)
+  }
+  let mut peak = 0.0F
+  let mut cell = 0
+  let inverse_samples = 1.0F / Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
+  for row in 0..<SKY_ROWS {
+    let height = -1.0F +
+      2.0F * (Float::from_int(row) + 0.5F) / Float::from_int(SKY_ROWS)
+    let ring = (1.0F - height * height).sqrt()
+    for column in 0..<(SKY_COLUMNS + 1) {
+      let cosine = angle_cos[column]
+      let sine = angle_sin[column]
+      let normal_x = ring * (flat_x * cosine - flat_z * sine)
+      let normal_z = ring * (flat_x * sine + flat_z * cosine)
+      let (cross_x, cross_y, cross_z) = if height > 0.9F || height < -0.9F {
+        sky_cross(1.0F, 0.0F, 0.0F, normal_x, height, normal_z)
+      } else {
+        sky_cross(0.0F, 1.0F, 0.0F, normal_x, height, normal_z)
+      }
+      let (tangent_x, tangent_y, tangent_z) = sky_norm(
+        cross_x, cross_y, cross_z,
+      )
+      let (bitangent_x, bitangent_y, bitangent_z) = sky_cross(
+        normal_x, height, normal_z, tangent_x, tangent_y, tangent_z,
+      )
+      let mut sum_r = 0.0F
+      let mut sum_g = 0.0F
+      let mut sum_b = 0.0F
+      for ring_index in 0..<SKY_RINGS {
+        let spread = along[ring_index]
+        let around = sideways[ring_index]
+        for azimuth in 0..<SKY_AZIMUTHS {
+          let step_x = around *
+            (tangent_x * turn_cos[azimuth] + bitangent_x * turn_sin[azimuth]) +
+            normal_x * spread
+          let step_y = around *
+            (tangent_y * turn_cos[azimuth] + bitangent_y * turn_sin[azimuth]) +
+            height * spread
+          let step_z = around *
+            (tangent_z * turn_cos[azimuth] + bitangent_z * turn_sin[azimuth]) +
+            normal_z * spread
+          let upper = 0.28F + 0.8F * sky_smooth(-0.15F, 0.65F, step_y)
+          let shade = 0.32F + upper * sky_smooth(-0.35F, 0.05F, step_y)
+          if dome > 0.0001F {
+            let lift = @math.powf(sky_smooth(0.0F, 1.0F, step_y), 0.55F)
+            let blend = sky_smooth(-0.06F, 0.05F, step_y)
+            let facing = step_x * toward_x +
+              step_y * toward_y +
+              step_z * toward_z
+            let sunglow = @math.powf(
+              if facing > 0.0F {
+                facing
+              } else {
+                0.0F
+              },
+              160.0F,
+            )
+            let physical_r = 0.5F +
+              (1.25F + (0.55F - 1.25F) * lift - 0.5F) * blend
+            let physical_g = 0.4F +
+              (1.25F + (0.72F - 1.25F) * lift - 0.4F) * blend
+            let physical_b = 0.32F +
+              (1.25F + (1.0F - 1.25F) * lift - 0.32F) * blend
+            let glow = sunglow * 2.5F * dome
+            sum_r += shade * ambient_r +
+              (ambient_r * (physical_r - shade) + light_r * glow)
+            sum_g += shade * ambient_g +
+              (ambient_g * (physical_g - shade) + light_g * glow)
+            sum_b += shade * ambient_b +
+              (ambient_b * (physical_b - shade) + light_b * glow)
+          } else {
+            sum_r += shade * ambient_r
+            sum_g += shade * ambient_g
+            sum_b += shade * ambient_b
+          }
+        }
+      }
+      table[cell * 3] = sum_r * inverse_samples * intensity
+      table[cell * 3 + 1] = sum_g * inverse_samples * intensity
+      table[cell * 3 + 2] = sum_b * inverse_samples * intensity
+      for channel in 0..<3 {
+        let value = table[cell * 3 + channel]
+        if value > peak {
+          peak = value
+        }
+      }
+      cell += 1
+    }
+  }
+  if peak <= 0.0F {
+    peak = 1.0F
+  }
+  memory_store_i32(SKY_TABLE_ADDRESS, SKY_TABLE_MAGIC)
+  memory_store_i32(SKY_TABLE_ADDRESS + 4, 1)
+  memory_store_i32(SKY_TABLE_ADDRESS + 8, SKY_COLUMNS + 1)
+  memory_store_i32(SKY_TABLE_ADDRESS + 12, SKY_ROWS)
+  memory_store_i32(SKY_TABLE_ADDRESS + 16, (peak * 65536.0F).to_int())
+  memory_store_i32(SKY_TABLE_ADDRESS + 20, cells)
+  for index in 0..<(cells * 3) {
+    memory_store_i32(
+      SKY_TABLE_ADDRESS + 24 + index * 4,
+      table[index].reinterpret_as_int(),
+    )
+  }
+  runtime.sky_table_length = (6 + cells * 3) * 4
+}
+
+///|
+#export_name("sky_table_address")
+pub fn sky_table_address() -> Int32 {
+  SKY_TABLE_ADDRESS
+}
+
+///|
+#export_name("sky_table_length")
+pub fn sky_table_length() -> Int32 {
+  runtime.sky_table_length
+}
+
+///|
+fn write_particle_word(index : Int32, value : Int32) -> Unit {
+  memory_store_i32(PARTICLE_ADDRESS + index * 4, value)
+}
+
+///|
+fn write_particle_matrix(
+  cursor : Int32,
+  x : Int32,
+  y : Int32,
+  z : Int32,
+  size : Float,
+) -> Int32 {
+  let mut column = cursor
+  for
+    value in [
+      size, 0.0F, 0.0F, 0.0F, 0.0F, size, 0.0F, 0.0F, 0.0F, 0.0F, size, 0.0F,
+    ] {
+    write_particle_word(column, value.reinterpret_as_int())
+    column += 1
+  }
+  for value in [x, y, z] {
+    write_particle_word(column, f32_bits_q(value))
+    column += 1
+  }
+  write_particle_word(column, 1.0F.reinterpret_as_int())
+  column += 1
+  let inverse = if size > 0.0F { 1.0F / size } else { 1.0F }
+  for value in [inverse, 0.0F, 0.0F, 0.0F, inverse, 0.0F, 0.0F, 0.0F, inverse] {
+    write_particle_word(column, value.reinterpret_as_int())
+    column += 1
+  }
+  column
+}
+
+///|
+fn write_particle_oriented(
+  cursor : Int32,
+  x : Int32,
+  y : Int32,
+  z : Int32,
+  across : Float,
+  along : Float,
+  dx : Float,
+  dy : Float,
+  dz : Float,
+) -> Int32 {
+  let squared = 1.0F - dy * dy
+  let sine = (if squared > 0.0F { squared } else { 0.0F }).sqrt()
+  let (ux, uz) = if sine < 0.0001F {
+    (0.0F, 0.0F)
+  } else {
+    (dz / sine, -dx / sine)
+  }
+  let cosine = dy
+  let rest = 1.0F - cosine
+  let r00 = cosine + rest * ux * ux
+  let r01 = -sine * uz
+  let r02 = rest * ux * uz
+  let r10 = sine * uz
+  let r12 = -sine * ux
+  let r20 = rest * ux * uz
+  let r21 = sine * ux
+  let r22 = cosine + rest * uz * uz
+  let mut column = cursor
+  for
+    value in [
+      r00 * across,
+      r10 * across,
+      r20 * across,
+      0.0F,
+      r01 * along,
+      cosine * along,
+      r21 * along,
+      0.0F,
+      r02 * across,
+      r12 * across,
+      r22 * across,
+      0.0F,
+    ] {
+    write_particle_word(column, value.reinterpret_as_int())
+    column += 1
+  }
+  for value in [x, y, z] {
+    write_particle_word(column, f32_bits_q(value))
+    column += 1
+  }
+  write_particle_word(column, 1.0F.reinterpret_as_int())
+  column += 1
+  let inverse = if across > 0.0F { 1.0F / across } else { 1.0F }
+  let inverse_along = if along > 0.0F { 1.0F / along } else { 1.0F }
+  for
+    value in [
+      r00 * inverse,
+      r10 * inverse,
+      r20 * inverse,
+      r01 * inverse_along,
+      cosine * inverse_along,
+      r21 * inverse_along,
+      r02 * inverse,
+      r12 * inverse,
+      r22 * inverse,
+    ] {
+    write_particle_word(column, value.reinterpret_as_int())
+    column += 1
+  }
+  column
+}
+
+///|
+fn entity_triangles(entity : @core.Entity) -> Int32 {
+  if entity.shape() == @core.SHAPE_MESH {
+    match runtime.meshes.get(entity.mesh_id()) {
+      Some(mesh) => mesh.index_count() / 3
+      None => 0
+    }
+  } else {
+    @core.shape_triangles(entity.shape())
+  }
+}
+
+///|
+fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
+  runtime.particle_length = 0
+  let mut systems = 0
+  for slot in 0..<@core.MAX_ENTITIES {
+    if world.entities[slot].alive() && world.emitter(slot).alive() {
+      systems += 1
+    }
+  }
+  if systems == 0 {
+    return 0
+  }
+  write_particle_word(0, PARTICLE_MAGIC)
+  write_particle_word(1, PARTICLE_VERSION)
+  write_particle_word(2, tick)
+  write_particle_word(3, systems)
+  let mut system = 0
+  let mut cursor = 5 + 2 * systems
+  let mut written = 0
+  let mut total = 0
+  let mut triangles = 0
+  for slot in 0..<@core.MAX_ENTITIES {
+    let entity = world.entities[slot]
+    let emitter = world.emitter(slot)
+    if !entity.alive() || !emitter.alive() {
+      continue
+    }
+    let layers = emitter.trail() + 1
+    let before = written
+    write_particle_word(5 + system, entity.id())
+    system += 1
+    let scale = Float::from_int(entity.scale().x) * 0.0000152587890625F
+    let stretch = Float::from_int(emitter.stretch()) * 0.0000152587890625F
+    let per = entity_triangles(entity)
+    for item in 0..<emitter.count() {
+      if cursor + layers * 25 > PARTICLE_CAPACITY {
+        break
+      }
+      for layer in 0..<layers {
+        let moment = tick - layer
+        let (x, y, z, fade) = world.particle(
+          slot,
+          item,
+          if moment < 0 {
+            0
+          } else {
+            moment
+          },
+        )
+        let ghost = Float::from_int(layer)
+        let size = scale *
+          Float::from_int(fade) *
+          0.0000152587890625F *
+          (1.0F - ghost * 0.28F)
+        if stretch > 0.0F && fade > 0 {
+          let (px, py, pz, _) = world.particle(
+            slot,
+            item,
+            if moment < 1 {
+              0
+            } else {
+              moment - 1
+            },
+          )
+          let dx = Float::from_int(x - px) * 0.0000152587890625F
+          let dy = Float::from_int(y - py) * 0.0000152587890625F
+          let dz = Float::from_int(z - pz) * 0.0000152587890625F
+          let step = (dx * dx + dy * dy + dz * dz).sqrt()
+          if step > 0.00001F {
+            let speed = step * 60.0F
+            let drive = speed / 1.6F
+            let elongation = 1.0F +
+              stretch * 1.8F * (if drive < 1.0F { drive } else { 1.0F })
+            let across = size / elongation.sqrt()
+            cursor = write_particle_oriented(
+              cursor,
+              x,
+              y,
+              z,
+              across,
+              size * elongation,
+              dx / step,
+              dy / step,
+              dz / step,
+            )
+            written += 1
+          } else {
+            cursor = write_particle_matrix(cursor, x, y, z, size)
+            written += 1
+          }
+        } else {
+          cursor = write_particle_matrix(cursor, x, y, z, size)
+          written += 1
+        }
+      }
+    }
+    write_particle_word(5 + systems + system - 1, written - before)
+    total += written - before
+    triangles += (written - before) * per
+  }
+  write_particle_word(4, total)
+  runtime.particle_length = cursor * 4
+  triangles
+}
+
+///|
+#export_name("track_samples")
+pub fn track_samples(tick : Int32) -> Int32 {
+  if tick < 0 {
+    return @core.ERR_INVALID_VALUE
+  }
+  let world = active_copy()
+  let output = FixedArray::make(@core.MAX_TRACKS * @core.TRACK_SAMPLE_WORDS, 0)
+  let count = world.track_samples(tick, output)
+  write_time_word(0, TIME_MAGIC)
+  write_time_word(1, TIME_VERSION)
+  write_time_word(2, tick)
+  write_time_word(3, count)
+  for index in 0..<(count * @core.TRACK_SAMPLE_WORDS) {
+    write_time_word(4 + index, output[index])
+  }
+  (4 + count * @core.TRACK_SAMPLE_WORDS) * 4
 }
 
 ///|
@@ -526,6 +1361,14 @@ fn emit_install() -> UInt64 {
   hash = hash_i32(hash, light.y)
   hash = hash_i32(hash, light.z)
   hash = hash_i32(hash, world.light_color())
+  let lamps = lamp_slots(world)
+  hash = hash_i32(hash, lamps.length())
+  for slot in lamps {
+    let lamp = world.lamps[slot]
+    hash = hash_i32(hash, world.entities[slot].id())
+    hash = hash_i32(hash, lamp.color)
+    hash = hash_i32(hash, lamp.intensity)
+  }
   hash = hash_i32(hash, world.exposure())
   hash = hash_i32(hash, world.ambient_color())
   hash = hash_i32(hash, world.ambient_intensity())
@@ -540,6 +1383,15 @@ fn emit_install() -> UInt64 {
   hash = hash_i32(hash, world.grade_gamma())
   hash = hash_i32(hash, world.grade_gain())
   hash = hash_i32(hash, world.grade_tone())
+  if world.sky_strength() > 0 {
+    hash = hash_i32(hash, world.sky_strength())
+  }
+  if world.shadow_softness() > 0 {
+    hash = hash_i32(hash, world.shadow_softness())
+  }
+  if world.ssr_strength() > 0 {
+    hash = hash_i32(hash, world.ssr_strength())
+  }
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
@@ -564,6 +1416,17 @@ fn emit_install() -> UInt64 {
       hash = hash_i32(hash, f32_bits_q(entity.opacity()))
       hash = hash_i32(hash, f32_bits_q(entity.transmission()))
       hash = hash_i32(hash, f32_bits_q(entity.absorption()))
+      hash = hash_i32(hash, f32_bits_q(entity.specular()))
+      hash = hash_i32(hash, entity.opacity_mode())
+      if entity.ao_texture_id() > 0 {
+        hash = hash_i32(hash, entity.ao_texture_id())
+      }
+      if entity.height_texture_id() > 0 {
+        hash = hash_i32(hash, entity.height_texture_id())
+      }
+      if entity.height_scale() != 0 {
+        hash = hash_i32(hash, entity.height_scale())
+      }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())
       hash = hash_i32(hash, entity.clearcoat())
@@ -618,6 +1481,24 @@ fn emit_install() -> UInt64 {
           None => ()
         }
       }
+      if entity.ao_texture_id() > 0 {
+        match runtime.textures.get(entity.ao_texture_id()) {
+          Some(texture) => {
+            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+          }
+          None => ()
+        }
+      }
+      if entity.height_texture_id() > 0 {
+        match runtime.textures.get(entity.height_texture_id()) {
+          Some(texture) => {
+            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+          }
+          None => ()
+        }
+      }
       if entity.shape() == @core.SHAPE_MESH {
         match runtime.meshes.get(entity.mesh_id()) {
           Some(mesh) => {
@@ -650,6 +1531,11 @@ fn emit_install() -> UInt64 {
   write_install_word(1, 1)
   write_install_word(2, world.sequence())
   write_install_word(3, count)
+  if world.track_count() > 0 {
+    let temporal = world.temporal_hash()
+    hash = hash_i32(hash, hash_lo(temporal))
+    hash = hash_i32(hash, hash_hi(temporal))
+  }
   write_install_word(4, hash_lo(hash))
   write_install_word(5, hash_hi(hash))
   write_install_word(6, if is_staged { 1 } else { 0 })
@@ -672,6 +1558,17 @@ fn emit_install() -> UInt64 {
   write_install_word(23, world.grade_gamma())
   write_install_word(24, world.grade_gain())
   write_install_word(25, world.grade_tone())
+  write_install_word(26, world.sky_strength())
+  write_install_word(27, world.shadow_softness())
+  write_install_word(28, lamps.length())
+  for index in 0..<lamps.length() {
+    let slot = lamps[index]
+    let lamp = world.lamps[slot]
+    write_install_word(29 + index * 3, world.entities[slot].id())
+    write_install_word(30 + index * 3, lamp.color)
+    write_install_word(31 + index * 3, lamp.intensity)
+  }
+  write_install_word(38, world.ssr_strength())
   let mut cursor = INSTALL_HEADER_WORDS
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
@@ -725,6 +1622,11 @@ fn emit_install() -> UInt64 {
       write_install_word(cursor + 54, f32_bits_q(entity.opacity()))
       write_install_word(cursor + 55, f32_bits_q(entity.transmission()))
       write_install_word(cursor + 56, f32_bits_q(entity.absorption()))
+      write_install_word(cursor + 57, f32_bits_q(entity.specular()))
+      write_install_word(cursor + 58, entity.opacity_mode())
+      write_install_word(cursor + 59, entity.ao_texture_id())
+      write_install_word(cursor + 60, entity.height_texture_id())
+      write_install_word(cursor + 61, f32_bits_q(entity.height_scale()))
       cursor += ENTITY_WORDS
     }
   }
@@ -739,18 +1641,27 @@ fn emit_install() -> UInt64 {
 pub fn render() -> Int32 {
   let install_hash = emit_install()
   let world = active_copy()
+  world.evaluate(runtime.tick)
+  let particle_triangles = emit_particles(world, runtime.tick)
+  let scatter_hash = emit_scatter(world, runtime.tick)
+  emit_sky_table(world)
+  let snapshot = world.snapshot_hash(runtime.tick)
   let is_staged = staged()
   let camera = world.camera()
   let light = world.light_position()
+  let matrices = world.world_matrices()
   let mut count = 0
   let mut triangles = 0
   let mut hash = 14_694_088_237_337_031_017UL
   hash = hash_i32(hash, PLAN_VERSION)
+  hash = hash_i32(hash, runtime.tick)
+  hash = hash_i32(hash, hash_lo(snapshot))
+  hash = hash_i32(hash, hash_hi(snapshot))
   hash = hash_i32(hash, world.sequence())
   hash = hash_i32(hash, hash_lo(install_hash))
   hash = hash_i32(hash, hash_hi(install_hash))
-  hash = hash_i32(hash, FRAME_WIDTH)
-  hash = hash_i32(hash, FRAME_HEIGHT)
+  hash = hash_i32(hash, runtime.frame_width)
+  hash = hash_i32(hash, runtime.frame_height)
   hash = hash_i32(hash, if is_staged { 1 } else { 0 })
   hash = hash_i32(hash, world.query_id())
   hash = hash_i32(hash, camera.position().x)
@@ -773,6 +1684,37 @@ pub fn render() -> Int32 {
   hash = hash_i32(hash, world.grade_gamma())
   hash = hash_i32(hash, world.grade_gain())
   hash = hash_i32(hash, world.grade_tone())
+  if world.sky_strength() > 0 {
+    hash = hash_i32(hash, world.sky_strength())
+  }
+  if world.shadow_softness() > 0 {
+    hash = hash_i32(hash, world.shadow_softness())
+  }
+  if world.ssr_strength() > 0 {
+    hash = hash_i32(hash, world.ssr_strength())
+  }
+  if world.scatter_count() > 0 {
+    hash = hash_i32(hash, hash_lo(scatter_hash))
+    hash = hash_i32(hash, hash_hi(scatter_hash))
+  }
+  if world.ambient_model() > 0 {
+    hash = hash_i32(hash, world.ambient_model())
+  }
+  if world.lamp_shadows() > 0 {
+    hash = hash_i32(hash, world.lamp_shadows())
+  }
+  hash = hash_i32(hash, camera.focal())
+  let lamps = lamp_slots(world)
+  hash = hash_i32(hash, lamps.length())
+  for slot in lamps {
+    let lamp = world.lamps[slot]
+    let translation = (matrices[slot].values[12] * 65536.0F).to_int()
+    hash = hash_i32(hash, translation)
+    hash = hash_i32(hash, (matrices[slot].values[13] * 65536.0F).to_int())
+    hash = hash_i32(hash, (matrices[slot].values[14] * 65536.0F).to_int())
+    hash = hash_i32(hash, lamp.color)
+    hash = hash_i32(hash, lamp.intensity)
+  }
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
@@ -797,6 +1739,17 @@ pub fn render() -> Int32 {
       hash = hash_i32(hash, f32_bits_q(entity.opacity()))
       hash = hash_i32(hash, f32_bits_q(entity.transmission()))
       hash = hash_i32(hash, f32_bits_q(entity.absorption()))
+      hash = hash_i32(hash, f32_bits_q(entity.specular()))
+      hash = hash_i32(hash, entity.opacity_mode())
+      if entity.ao_texture_id() > 0 {
+        hash = hash_i32(hash, entity.ao_texture_id())
+      }
+      if entity.height_texture_id() > 0 {
+        hash = hash_i32(hash, entity.height_texture_id())
+      }
+      if entity.height_scale() != 0 {
+        hash = hash_i32(hash, entity.height_scale())
+      }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())
       hash = hash_i32(hash, entity.clearcoat())
@@ -851,6 +1804,24 @@ pub fn render() -> Int32 {
           None => ()
         }
       }
+      if entity.ao_texture_id() > 0 {
+        match runtime.textures.get(entity.ao_texture_id()) {
+          Some(texture) => {
+            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+          }
+          None => ()
+        }
+      }
+      if entity.height_texture_id() > 0 {
+        match runtime.textures.get(entity.height_texture_id()) {
+          Some(texture) => {
+            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+          }
+          None => ()
+        }
+      }
       if entity.shape() == @core.SHAPE_MESH {
         match runtime.meshes.get(entity.mesh_id()) {
           Some(mesh) => {
@@ -865,16 +1836,18 @@ pub fn render() -> Int32 {
       hash = hash_i32(hash, entity.uv_scale_y())
       hash = hash_i32(hash, entity.uv_offset_x())
       hash = hash_i32(hash, entity.uv_offset_y())
-      let model = world.world_matrix(i)
+      let model = matrices[i]
       hash = hash_float_array(hash, model.values)
       hash = hash_float_array(hash, model.normal_matrix())
-      triangles += if entity.shape() == @core.SHAPE_MESH {
-        match runtime.meshes.get(entity.mesh_id()) {
-          Some(mesh) => mesh.index_count() / 3
-          None => 0
+      if !world.emitter(i).alive() {
+        triangles += if entity.shape() == @core.SHAPE_MESH {
+          match runtime.meshes.get(entity.mesh_id()) {
+            Some(mesh) => mesh.index_count() / 3
+            None => 0
+          }
+        } else {
+          @core.shape_triangles(entity.shape())
         }
-      } else {
-        @core.shape_triangles(entity.shape())
       }
       count += 1
     }
@@ -884,8 +1857,8 @@ pub fn render() -> Int32 {
   write_word(2, world.sequence())
   write_word(3, hash_lo(install_hash))
   write_word(4, hash_hi(install_hash))
-  write_word(5, FRAME_WIDTH)
-  write_word(6, FRAME_HEIGHT)
+  write_word(5, runtime.frame_width)
+  write_word(6, runtime.frame_height)
   write_word(7, world.query_id())
   write_word(8, if is_staged { 1 } else { 0 })
   write_word(9, camera.position().x)
@@ -899,8 +1872,8 @@ pub fn render() -> Int32 {
   write_word(17, light.z)
   write_word(18, world.light_color())
   write_word(19, count)
-  write_word(20, triangles)
-  write_word(21, 0)
+  write_word(20, triangles + particle_triangles)
+  write_word(21, camera.focal())
   write_word(22, hash_lo(hash))
   write_word(23, hash_hi(hash))
   write_word(24, world.exposure())
@@ -917,6 +1890,26 @@ pub fn render() -> Int32 {
   write_word(35, world.grade_gamma())
   write_word(36, world.grade_gain())
   write_word(37, world.grade_tone())
+  write_word(38, runtime.tick)
+  write_word(39, @core.TICK_RATE)
+  write_word(40, hash_lo(snapshot))
+  write_word(41, hash_hi(snapshot))
+  write_word(42, world.sky_strength())
+  write_word(43, world.shadow_softness())
+  write_word(44, lamps.length())
+  for index in 0..<lamps.length() {
+    let slot = lamps[index]
+    let lamp = world.lamps[slot]
+    write_word(45 + index * 6, world.entities[slot].id())
+    write_word(46 + index * 6, (matrices[slot].values[12] * 65536.0F).to_int())
+    write_word(47 + index * 6, (matrices[slot].values[13] * 65536.0F).to_int())
+    write_word(48 + index * 6, (matrices[slot].values[14] * 65536.0F).to_int())
+    write_word(49 + index * 6, lamp.color)
+    write_word(50 + index * 6, lamp.intensity)
+  }
+  write_word(63, world.ssr_strength())
+  write_word(64, world.ambient_model())
+  write_word(65, world.lamp_shadows())
   let mut cursor = REQUEST_HEADER_WORDS
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
@@ -948,7 +1941,7 @@ pub fn render() -> Int32 {
       write_word(cursor + 21, entity.roughness_texture_id())
       write_word(cursor + 22, entity.emissive_texture_id())
       write_word(cursor + 23, entity.parent_id())
-      let model = world.world_matrix(i)
+      let model = matrices[i]
       let normal_matrix = model.normal_matrix()
       for index in 0..<16 {
         write_word(
@@ -970,6 +1963,11 @@ pub fn render() -> Int32 {
       write_word(cursor + 54, f32_bits_q(entity.opacity()))
       write_word(cursor + 55, f32_bits_q(entity.transmission()))
       write_word(cursor + 56, f32_bits_q(entity.absorption()))
+      write_word(cursor + 57, f32_bits_q(entity.specular()))
+      write_word(cursor + 58, entity.opacity_mode())
+      write_word(cursor + 59, entity.ao_texture_id())
+      write_word(cursor + 60, entity.height_texture_id())
+      write_word(cursor + 61, f32_bits_q(entity.height_scale()))
       cursor += ENTITY_WORDS
     }
   }
@@ -1008,9 +2006,87 @@ pub fn mesh_upload(vertex_count : Int32, index_count : Int32) -> Int32 {
 }
 
 ///|
+#export_name("mesh_update")
+pub fn mesh_update(id : Int32) -> Int32 {
+  let count = match runtime.meshes.get(id) {
+    Some(mesh) => mesh.vertex_count()
+    None => return @core.ERR_NOT_FOUND
+  }
+  let float_count = count * @core.MESH_VERTEX_FLOATS
+  let vertices = FixedArray::make(float_count, 0.0F)
+  for index in 0..<float_count {
+    vertices[index] = memory_load_f32(MESH_INPUT_ADDRESS + index * 4)
+  }
+  runtime.meshes.update(id, vertices)
+}
+
+///|
 #export_name("mesh_count")
 pub fn mesh_count() -> Int32 {
   runtime.meshes.count()
+}
+
+///|
+#export_name("mesh_data_address")
+pub fn mesh_data_address() -> Int32 {
+  MODEL_INPUT_ADDRESS
+}
+
+///|
+fn apply_mesh_build(input : FixedArray[Byte]) -> Int32 {
+  let (kind, params, data_count) = match @core.decode_mesh_build(input) {
+    Ok(command) => command
+    Err(code) => return record_failure(code)
+  }
+  let data = FixedArray::makei(data_count, fn(index : Int32) -> Float {
+    memory_load_f32(MODEL_INPUT_ADDRESS + index * 4)
+  })
+  let candidate = active_copy()
+  let id = @core.apply_build(candidate, runtime.meshes, kind, params, data)
+  if id < 0 {
+    return record_failure(id)
+  }
+  match runtime.candidate {
+    Some(_) => runtime.candidate = Some(candidate)
+    None => runtime.world = candidate
+  }
+  runtime.last_built = id
+  id
+}
+
+///|
+#export_name("mesh_read")
+pub fn mesh_read(id : Int32) -> Int32 {
+  match runtime.meshes.get(id) {
+    Some(mesh) => {
+      let vertex_count = mesh.vertex_count()
+      let index_count = mesh.index_count()
+      let bounds = mesh.bounds()
+      memory_store_i32(MESH_INPUT_ADDRESS, vertex_count)
+      memory_store_i32(MESH_INPUT_ADDRESS + 4, index_count)
+      memory_store_f32(MESH_INPUT_ADDRESS + 8, bounds.min_x)
+      memory_store_f32(MESH_INPUT_ADDRESS + 12, bounds.min_y)
+      memory_store_f32(MESH_INPUT_ADDRESS + 16, bounds.min_z)
+      memory_store_f32(MESH_INPUT_ADDRESS + 20, bounds.max_x)
+      memory_store_f32(MESH_INPUT_ADDRESS + 24, bounds.max_y)
+      memory_store_f32(MESH_INPUT_ADDRESS + 28, bounds.max_z)
+      let float_count = vertex_count * @core.MESH_VERTEX_FLOATS
+      for index in 0..<float_count {
+        memory_store_f32(
+          MESH_INPUT_ADDRESS + MESH_HEADER_BYTES + index * 4,
+          mesh.vertices[index],
+        )
+      }
+      for index in 0..<index_count {
+        memory_store_i32(
+          MESH_INPUT_ADDRESS + MESH_HEADER_BYTES + float_count * 4 + index * 4,
+          mesh.indices[index].reinterpret_as_int(),
+        )
+      }
+      MESH_HEADER_BYTES + (float_count + index_count) * 4
+    }
+    None => 0
+  }
 }
 
 ///|

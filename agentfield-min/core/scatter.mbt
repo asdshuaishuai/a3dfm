@@ -1,0 +1,1422 @@
+///|
+pub const MAX_SCATTERS : Int32 = 2
+
+///|
+pub const MAX_SCATTER_RESOLUTION : Int32 = 16
+
+///|
+pub const MAX_SCATTER_ITERATIONS : Int32 = 64
+
+///|
+pub const SCATTER_CHANNELS : Int32 = 10
+
+///|
+pub const SCATTER_HEADER_WORDS : Int32 = 17
+
+///|
+pub const SCATTER_ISOTROPIC : Int32 = 0
+
+///|
+pub const SCATTER_ANISOTROPIC : Int32 = 1
+
+///|
+pub const SCATTER_ADVECT : Int32 = 2
+
+///|
+pub struct Scatter {
+  alive : Bool
+  resolution : Int32
+  iterations : Int32
+  diffusivity : Int32
+  centre : Vec3
+  half_extent : Vec3
+  extinction : Int32
+  emission : Int32
+  operator : Int32
+}
+
+///|
+pub fn Scatter::empty() -> Scatter {
+  Scatter::{
+    alive: false,
+    resolution: 0,
+    iterations: 0,
+    diffusivity: 0,
+    centre: Vec3::zero(),
+    half_extent: Vec3::zero(),
+    extinction: 0,
+    emission: 0,
+    operator: SCATTER_ISOTROPIC,
+  }
+}
+
+///|
+pub fn Scatter::alive(self : Scatter) -> Bool {
+  self.alive
+}
+
+///|
+pub fn Scatter::resolution(self : Scatter) -> Int32 {
+  self.resolution
+}
+
+///|
+pub fn Scatter::iterations(self : Scatter) -> Int32 {
+  self.iterations
+}
+
+///|
+pub fn Scatter::diffusivity(self : Scatter) -> Int32 {
+  self.diffusivity
+}
+
+///|
+pub fn Scatter::centre(self : Scatter) -> Vec3 {
+  self.centre
+}
+
+///|
+pub fn Scatter::half_extent(self : Scatter) -> Vec3 {
+  self.half_extent
+}
+
+///|
+pub fn Scatter::extinction(self : Scatter) -> Int32 {
+  self.extinction
+}
+
+///|
+pub fn Scatter::emission(self : Scatter) -> Int32 {
+  self.emission
+}
+
+///|
+pub fn Scatter::operator(self : Scatter) -> Int32 {
+  self.operator
+}
+
+///|
+pub fn World::scatter(self : World, index : Int32) -> Scatter {
+  self.scatters[index]
+}
+
+///|
+pub fn World::scatter_count(self : World) -> Int32 {
+  let mut count = 0
+  for scatter in self.scatters {
+    if scatter.alive {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+pub fn World::set_scatter(
+  self : World,
+  id : Int32,
+  resolution : Int32,
+  iterations : Int32,
+  diffusivity : Int32,
+  centre : Vec3,
+  half_extent : Vec3,
+  extinction : Int32,
+  emission : Int32,
+  operator : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if operator < SCATTER_ISOTROPIC || operator > SCATTER_ADVECT {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if extinction < 0 ||
+    extinction > 8 * ONE ||
+    emission < 0 ||
+    emission > 4 * ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if resolution < 2 ||
+    resolution > MAX_SCATTER_RESOLUTION ||
+    iterations < 0 ||
+    iterations > MAX_SCATTER_ITERATIONS ||
+    diffusivity < 0 ||
+    diffusivity > ONE ||
+    half_extent.x <= 0 ||
+    half_extent.y <= 0 ||
+    half_extent.z <= 0 ||
+    centre.x - half_extent.x < -MAX_COORD ||
+    centre.x + half_extent.x > MAX_COORD ||
+    centre.y - half_extent.y < -MAX_COORD ||
+    centre.y + half_extent.y > MAX_COORD ||
+    centre.z - half_extent.z < -MAX_COORD ||
+    centre.z + half_extent.z > MAX_COORD {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if !self.emitters[index].alive {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if !self.scatters[index].alive && self.scatter_count() >= MAX_SCATTERS {
+    return self.fail(ERR_CAPACITY)
+  }
+  self.scatters[index] = Scatter::{
+    alive: true,
+    resolution,
+    iterations,
+    diffusivity,
+    centre: Vec3::{ x: centre.x, y: centre.y, z: centre.z, },
+    half_extent: Vec3::{ x: half_extent.x, y: half_extent.y, z: half_extent.z, },
+    extinction,
+    emission,
+    operator,
+  }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::clear_scatter(self : World, id : Int32) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 || !self.scatters[index].alive {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  self.scatters[index] = Scatter::empty()
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::scatter_hash(self : World) -> UInt64 {
+  let mut hash = 0x5CA77E12F10D4B66UL
+  for slot in 0..<MAX_ENTITIES {
+    let scatter = self.scatters[slot]
+    if scatter.alive {
+      for
+        word in [
+          self.entities[slot].id(),
+          scatter.resolution,
+          scatter.iterations,
+          scatter.diffusivity,
+          scatter.centre.x,
+          scatter.centre.y,
+          scatter.centre.z,
+          scatter.half_extent.x,
+          scatter.half_extent.y,
+          scatter.half_extent.z,
+          scatter.extinction,
+          scatter.emission,
+          scatter.operator,
+        ] {
+        hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+      }
+    }
+  }
+  hash
+}
+
+///|
+fn scatter_diffuse(
+  value : FixedArray[Float],
+  out : FixedArray[Float],
+  n : Int32,
+  rate : Float,
+) -> Unit {
+  let plane = n * n
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        let cell = (z * n + y) * n + x
+        let here = value[cell]
+        let mut laplace = 0.0F
+        if x > 0 {
+          laplace += value[cell - 1] - here
+        }
+        if x < n - 1 {
+          laplace += value[cell + 1] - here
+        }
+        if y > 0 {
+          laplace += value[cell - n] - here
+        }
+        if y < n - 1 {
+          laplace += value[cell + n] - here
+        }
+        if z > 0 {
+          laplace += value[cell - plane] - here
+        }
+        if z < n - 1 {
+          laplace += value[cell + plane] - here
+        }
+        out[cell] = here + rate * laplace
+      }
+    }
+  }
+}
+
+///|
+fn scatter_peak(value : FixedArray[Float]) -> Float {
+  let mut peak = 0.0F
+  for cell in 0..<value.length() {
+    if value[cell] > peak {
+      peak = value[cell]
+    }
+  }
+  peak
+}
+
+///|
+fn scatter_edge_rate(rate : Float, difference : Float, edge : Float) -> Float {
+  let ratio = difference / edge
+  rate / (1.0F + ratio * ratio)
+}
+
+///|
+fn scatter_diffuse_edges(
+  density : FixedArray[Float],
+  value : FixedArray[Float],
+  out : FixedArray[Float],
+  n : Int32,
+  rate : Float,
+  edge : Float,
+) -> Unit {
+  let plane = n * n
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        let cell = (z * n + y) * n + x
+        let here = value[cell]
+        let here_density = density[cell]
+        let mut sum = 0.0F
+        if x > 0 {
+          sum += (value[cell - 1] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell - 1] - here_density).abs(),
+              edge,
+            )
+        }
+        if x < n - 1 {
+          sum += (value[cell + 1] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell + 1] - here_density).abs(),
+              edge,
+            )
+        }
+        if y > 0 {
+          sum += (value[cell - n] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell - n] - here_density).abs(),
+              edge,
+            )
+        }
+        if y < n - 1 {
+          sum += (value[cell + n] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell + n] - here_density).abs(),
+              edge,
+            )
+        }
+        if z > 0 {
+          sum += (value[cell - plane] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell - plane] - here_density).abs(),
+              edge,
+            )
+        }
+        if z < n - 1 {
+          sum += (value[cell + plane] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell + plane] - here_density).abs(),
+              edge,
+            )
+        }
+        out[cell] = here + sum
+      }
+    }
+  }
+}
+
+///|
+fn scatter_clamp_cell(value : Float, n : Int32) -> Float {
+  let top = Float::from_int(n - 1)
+  if value < 0.0F {
+    0.0F
+  } else if value > top {
+    top
+  } else {
+    value
+  }
+}
+
+///|
+fn scatter_displacement(
+  velocity : Float,
+  density : Float,
+  scale : Float,
+) -> Float {
+  if density > 0.000001F {
+    let cells = velocity / density * scale
+    if cells > 1.0F {
+      1.0F
+    } else if cells < -1.0F {
+      -1.0F
+    } else {
+      cells
+    }
+  } else {
+    0.0F
+  }
+}
+
+///|
+priv struct ScatterGrid {
+  density : FixedArray[Float]
+  red : FixedArray[Float]
+  green : FixedArray[Float]
+  blue : FixedArray[Float]
+  vel_x : FixedArray[Float]
+  vel_y : FixedArray[Float]
+  vel_z : FixedArray[Float]
+}
+
+///|
+fn scatter_grid(cells : Int32) -> ScatterGrid {
+  ScatterGrid::{
+    density: FixedArray::make(cells, 0.0F),
+    red: FixedArray::make(cells, 0.0F),
+    green: FixedArray::make(cells, 0.0F),
+    blue: FixedArray::make(cells, 0.0F),
+    vel_x: FixedArray::make(cells, 0.0F),
+    vel_y: FixedArray::make(cells, 0.0F),
+    vel_z: FixedArray::make(cells, 0.0F),
+  }
+}
+
+///|
+fn scatter_copy(source : ScatterGrid, target : ScatterGrid) -> Unit {
+  for cell in 0..<source.density.length() {
+    target.density[cell] = source.density[cell]
+    target.red[cell] = source.red[cell]
+    target.green[cell] = source.green[cell]
+    target.blue[cell] = source.blue[cell]
+    target.vel_x[cell] = source.vel_x[cell]
+    target.vel_y[cell] = source.vel_y[cell]
+    target.vel_z[cell] = source.vel_z[cell]
+  }
+}
+
+///|
+fn scatter_advect(
+  source : ScatterGrid,
+  target : ScatterGrid,
+  n : Int32,
+  scale_x : Float,
+  scale_y : Float,
+  scale_z : Float,
+) -> Unit {
+  for cell in 0..<source.density.length() {
+    target.density[cell] = 0.0F
+    target.red[cell] = 0.0F
+    target.green[cell] = 0.0F
+    target.blue[cell] = 0.0F
+    target.vel_x[cell] = 0.0F
+    target.vel_y[cell] = 0.0F
+    target.vel_z[cell] = 0.0F
+  }
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        let cell = (z * n + y) * n + x
+        let here = source.density[cell]
+        let px = scatter_clamp_cell(
+          Float::from_int(x) -
+          scatter_displacement(source.vel_x[cell], here, scale_x),
+          n,
+        )
+        let py = scatter_clamp_cell(
+          Float::from_int(y) -
+          scatter_displacement(source.vel_y[cell], here, scale_y),
+          n,
+        )
+        let pz = scatter_clamp_cell(
+          Float::from_int(z) -
+          scatter_displacement(source.vel_z[cell], here, scale_z),
+          n,
+        )
+        let ix = px.floor().to_int()
+        let iy = py.floor().to_int()
+        let iz = pz.floor().to_int()
+        let fx = px - Float::from_int(ix)
+        let fy = py - Float::from_int(iy)
+        let fz = pz - Float::from_int(iz)
+        for dz in 0..<=1 {
+          let cz = if iz + dz > n - 1 { n - 1 } else { iz + dz }
+          let wz = if dz == 0 { 1.0F - fz } else { fz }
+          for dy in 0..<=1 {
+            let cy = if iy + dy > n - 1 { n - 1 } else { iy + dy }
+            let wy = wz * (if dy == 0 { 1.0F - fy } else { fy })
+            for dx in 0..<=1 {
+              let cx = if ix + dx > n - 1 { n - 1 } else { ix + dx }
+              let share = wy * (if dx == 0 { 1.0F - fx } else { fx })
+              let from = (cz * n + cy) * n + cx
+              target.density[cell] = target.density[cell] +
+                source.density[from] * share
+              target.red[cell] = target.red[cell] + source.red[from] * share
+              target.green[cell] = target.green[cell] +
+                source.green[from] * share
+              target.blue[cell] = target.blue[cell] + source.blue[from] * share
+              target.vel_x[cell] = target.vel_x[cell] +
+                source.vel_x[from] * share
+              target.vel_y[cell] = target.vel_y[cell] +
+                source.vel_y[from] * share
+              target.vel_z[cell] = target.vel_z[cell] +
+                source.vel_z[from] * share
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+fn scatter_step(
+  source : ScatterGrid,
+  target : ScatterGrid,
+  n : Int32,
+  operator : Int32,
+  rate : Float,
+  scale_x : Float,
+  scale_y : Float,
+  scale_z : Float,
+) -> Unit {
+  if operator == SCATTER_ADVECT {
+    scatter_advect(source, target, n, scale_x, scale_y, scale_z)
+  } else if operator == SCATTER_ANISOTROPIC {
+    let edge = scatter_peak(source.density) / 8.0F
+    if edge > 0.0F {
+      scatter_diffuse_edges(
+        source.density,
+        source.density,
+        target.density,
+        n,
+        rate,
+        edge,
+      )
+      scatter_diffuse_edges(
+        source.density,
+        source.red,
+        target.red,
+        n,
+        rate,
+        edge,
+      )
+      scatter_diffuse_edges(
+        source.density,
+        source.green,
+        target.green,
+        n,
+        rate,
+        edge,
+      )
+      scatter_diffuse_edges(
+        source.density,
+        source.blue,
+        target.blue,
+        n,
+        rate,
+        edge,
+      )
+    } else {
+      scatter_copy(source, target)
+    }
+  } else {
+    scatter_diffuse(source.density, target.density, n, rate)
+    scatter_diffuse(source.red, target.red, n, rate)
+    scatter_diffuse(source.green, target.green, n, rate)
+    scatter_diffuse(source.blue, target.blue, n, rate)
+  }
+}
+
+///|
+fn scatter_clamp(value : Float) -> Float {
+  if value < 0.0F {
+    0.0F
+  } else if value > 1.0F {
+    1.0F
+  } else {
+    value
+  }
+}
+
+///|
+pub fn World::scatter_field(
+  self : World,
+  index : Int32,
+  tick : Int32,
+  field : FixedArray[Float],
+) -> Int32 {
+  let scatter = self.scatters[index]
+  if !scatter.alive {
+    return 0
+  }
+  let n = scatter.resolution
+  let cells = n * n * n
+  let mut source = scatter_grid(cells)
+  let mut target = scatter_grid(cells)
+  let colour = self.entities[index].color()
+  let colour_r = Float::from_int((colour >> 16) & 0xFF) / 255.0F
+  let colour_g = Float::from_int((colour >> 8) & 0xFF) / 255.0F
+  let colour_b = Float::from_int(colour & 0xFF) / 255.0F
+  let origin_x = Float::from_int(scatter.centre.x - scatter.half_extent.x) /
+    65536.0F
+  let origin_y = Float::from_int(scatter.centre.y - scatter.half_extent.y) /
+    65536.0F
+  let origin_z = Float::from_int(scatter.centre.z - scatter.half_extent.z) /
+    65536.0F
+  let step_x = Float::from_int(2 * scatter.half_extent.x) /
+    65536.0F /
+    Float::from_int(n)
+  let step_y = Float::from_int(2 * scatter.half_extent.y) /
+    65536.0F /
+    Float::from_int(n)
+  let step_z = Float::from_int(2 * scatter.half_extent.z) /
+    65536.0F /
+    Float::from_int(n)
+  let emitter = self.emitters[index]
+  for item in 0..<emitter.count {
+    let (x, y, z, weight, vel_x, vel_y, vel_z) = self.particle_state(
+      index, item, tick,
+    )
+    if weight <= 0 {
+      continue
+    }
+    let px = (Float::from_int(x) / 65536.0F - origin_x) / step_x - 0.5F
+    let py = (Float::from_int(y) / 65536.0F - origin_y) / step_y - 0.5F
+    let pz = (Float::from_int(z) / 65536.0F - origin_z) / step_z - 0.5F
+    let ix = px.floor().to_int()
+    let iy = py.floor().to_int()
+    let iz = pz.floor().to_int()
+    let fx = px - Float::from_int(ix)
+    let fy = py - Float::from_int(iy)
+    let fz = pz - Float::from_int(iz)
+    let mass = Float::from_int(weight) / 65536.0F
+    let speed_x = Float::from_int(vel_x) / 65536.0F
+    let speed_y = Float::from_int(vel_y) / 65536.0F
+    let speed_z = Float::from_int(vel_z) / 65536.0F
+    for dz in 0..<=1 {
+      let cz = iz + dz
+      if cz < 0 || cz >= n {
+        continue
+      }
+      let wz = (if dz == 0 { 1.0F - fz } else { fz }) * mass
+      for dy in 0..<=1 {
+        let cy = iy + dy
+        if cy < 0 || cy >= n {
+          continue
+        }
+        let wy = (if dy == 0 { 1.0F - fy } else { fy }) * wz
+        for dx in 0..<=1 {
+          let cx = ix + dx
+          if cx < 0 || cx >= n {
+            continue
+          }
+          let share = (if dx == 0 { 1.0F - fx } else { fx }) * wy
+          let cell = (cz * n + cy) * n + cx
+          source.density[cell] = source.density[cell] + share
+          source.red[cell] = source.red[cell] + share * colour_r
+          source.green[cell] = source.green[cell] + share * colour_g
+          source.blue[cell] = source.blue[cell] + share * colour_b
+          source.vel_x[cell] = source.vel_x[cell] + share * speed_x
+          source.vel_y[cell] = source.vel_y[cell] + share * speed_y
+          source.vel_z[cell] = source.vel_z[cell] + share * speed_z
+        }
+      }
+    }
+  }
+  let raw_vel_x = FixedArray::make(cells, 0.0F)
+  let raw_vel_y = FixedArray::make(cells, 0.0F)
+  let raw_vel_z = FixedArray::make(cells, 0.0F)
+  if scatter.operator != SCATTER_ADVECT {
+    for cell in 0..<cells {
+      let here = source.density[cell]
+      if here > 0.000001F {
+        let inverse = 1.0F / here
+        raw_vel_x[cell] = source.vel_x[cell] * inverse
+        raw_vel_y[cell] = source.vel_y[cell] * inverse
+        raw_vel_z[cell] = source.vel_z[cell] * inverse
+      }
+    }
+  }
+  let rate = Float::from_int(scatter.diffusivity) / 65536.0F / 6.0F
+  let seconds = Float::from_int(scatter.diffusivity) /
+    65536.0F /
+    Float::from_int(TICK_RATE)
+  for _ in 0..<scatter.iterations {
+    scatter_step(
+      source,
+      target,
+      n,
+      scatter.operator,
+      rate,
+      seconds / step_x,
+      seconds / step_y,
+      seconds / step_z,
+    )
+    let swap = source
+    source = target
+    target = swap
+  }
+  let plane = n * n
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        let cell = (z * n + y) * n + x
+        let here = source.density[cell]
+        let left = if x > 0 { source.density[cell - 1] } else { here }
+        let right = if x < n - 1 { source.density[cell + 1] } else { here }
+        let below = if y > 0 { source.density[cell - n] } else { here }
+        let above = if y < n - 1 { source.density[cell + n] } else { here }
+        let back = if z > 0 { source.density[cell - plane] } else { here }
+        let front = if z < n - 1 { source.density[cell + plane] } else { here }
+        let gradient_x = (right - left) * 0.5F
+        let gradient_y = (above - below) * 0.5F
+        let gradient_z = (front - back) * 0.5F
+        let length = (gradient_x * gradient_x +
+        gradient_y * gradient_y +
+        gradient_z * gradient_z).sqrt()
+        let base = cell * SCATTER_CHANNELS
+        field[base] = here
+        if length > 0.000001F {
+          field[base + 1] = -gradient_x / length
+          field[base + 2] = -gradient_y / length
+          field[base + 3] = -gradient_z / length
+        } else {
+          field[base + 1] = 0.0F
+          field[base + 2] = 0.0F
+          field[base + 3] = 0.0F
+        }
+        if here > 0.000001F {
+          let inverse = 1.0F / here
+          field[base + 4] = scatter_clamp(source.red[cell] * inverse)
+          field[base + 5] = scatter_clamp(source.green[cell] * inverse)
+          field[base + 6] = scatter_clamp(source.blue[cell] * inverse)
+          if scatter.operator == SCATTER_ADVECT {
+            field[base + 7] = source.vel_x[cell] * inverse
+            field[base + 8] = source.vel_y[cell] * inverse
+            field[base + 9] = source.vel_z[cell] * inverse
+          } else {
+            field[base + 7] = raw_vel_x[cell]
+            field[base + 8] = raw_vel_y[cell]
+            field[base + 9] = raw_vel_z[cell]
+          }
+        } else {
+          field[base + 4] = 0.0F
+          field[base + 5] = 0.0F
+          field[base + 6] = 0.0F
+          field[base + 7] = 0.0F
+          field[base + 8] = 0.0F
+          field[base + 9] = 0.0F
+        }
+      }
+    }
+  }
+  cells
+}
+
+///|
+test "scatter fields attach to emitters, validate their inputs and guard deletion" {
+  let world = World::new()
+  world.reset(23U)
+  let still = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFF4000,
+  )
+  let extent = Vec3::{ x: 4 * ONE, y: 4 * ONE, z: 4 * ONE, }
+  assert_eq(world.scatter_count(), 0)
+  assert_eq(
+    world.set_scatter(
+      99,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NOT_FOUND,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_emitter(still, 16, 0, 0, 0, 0, 60, 60, 7, -16 * ONE, 0, 0, 0, 0),
+    ERR_NONE,
+  )
+  let plain = world.state_hash()
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      9 * ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      5 * ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      1,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      17,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      -1,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      65,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      -1,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE + 1,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      Vec3::zero(),
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE / 2,
+      Vec3::{ x: 15 * ONE, y: 0, z: 0, },
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(world.scatter_count(), 0)
+  assert_eq(
+    world.set_scatter(
+      still,
+      16,
+      64,
+      ONE,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.scatter_count(), 1)
+  assert_true(world.state_hash() != plain)
+  let field = world.scatter(world.find_index(still))
+  assert_eq(field.resolution(), 16)
+  assert_eq(field.iterations(), 64)
+  assert_eq(field.diffusivity(), ONE)
+  assert_eq(field.extinction(), ONE)
+  assert_eq(field.emission(), ONE)
+  assert_eq(field.half_extent().x, 4 * ONE)
+  assert_eq(world.clear_scatter(still), ERR_NONE)
+  assert_eq(world.clear_scatter(still), ERR_NOT_FOUND)
+  assert_eq(world.scatter_count(), 0)
+  assert_eq(world.scatter_hash(), 0x5CA77E12F10D4B66UL)
+  assert_eq(
+    world.set_scatter(
+      still,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.clear_emitter(still), ERR_BUSY)
+  assert_eq(world.delete_entity(still), ERR_BUSY)
+  let others = [
+    world.spawn(
+      SHAPE_ORB,
+      Vec3::zero(),
+      Vec3::{ x: ONE, y: ONE, z: ONE, },
+      Vec3::zero(),
+      0xFFFFFF,
+    ),
+    world.spawn(
+      SHAPE_ORB,
+      Vec3::zero(),
+      Vec3::{ x: ONE, y: ONE, z: ONE, },
+      Vec3::zero(),
+      0xFFFFFF,
+    ),
+  ]
+  for other in others {
+    assert_eq(
+      world.set_emitter(other, 4, 0, 0, 0, 0, 60, 60, 3, -16 * ONE, 0, 0, 0, 0),
+      ERR_NONE,
+    )
+  }
+  // the first field already counts, so only one more fits
+  assert_eq(
+    world.set_scatter(
+      others[0],
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_scatter(
+      others[1],
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_CAPACITY,
+  )
+  assert_eq(world.scatter_count(), 2)
+  let copy = world.copy()
+  assert_eq(copy.scatter_count(), 2)
+  assert_eq(copy.scatter_hash(), world.scatter_hash())
+  world.reset(23U)
+  assert_eq(world.scatter_count(), 0)
+}
+
+///|
+fn scatter_total(
+  field : FixedArray[Float],
+  cells : Int32,
+  channel : Int32,
+) -> Float {
+  let mut total = 0.0F
+  for cell in 0..<cells {
+    total = total + field[cell * SCATTER_CHANNELS + channel]
+  }
+  total
+}
+
+///|
+fn scatter_moment(
+  field : FixedArray[Float],
+  cells : Int32,
+  n : Int32,
+  axis : Int32,
+) -> Float {
+  let mut moment = 0.0F
+  for cell in 0..<cells {
+    let coordinate = Float::from_int(cell % n) +
+      0.5F -
+      Float::from_int(n) / 2.0F
+    let offset = if axis == 0 { coordinate } else { 0.0F }
+    moment = moment + field[cell * SCATTER_CHANNELS] * offset * offset
+  }
+  moment
+}
+
+///|
+test "a scatter field keeps the mass its particles bring and spreads it by diffusion" {
+  let world = World::new()
+  world.reset(31U)
+  let nozzle = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFF4000,
+  )
+  assert_eq(
+    world.set_emitter(nozzle, 32, 0, 0, 0, 0, 60, 60, 5, -16 * ONE, 0, 0, 0, 0),
+    ERR_NONE,
+  )
+  let extent = Vec3::{ x: 4 * ONE, y: 4 * ONE, z: 4 * ONE, }
+  let cells = 16 * 16 * 16
+  let sharp = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  assert_eq(
+    world.set_scatter(
+      nozzle,
+      16,
+      0,
+      ONE,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.scatter_field(world.find_index(nozzle), 0, sharp), cells)
+  let mut mass = 0.0F
+  for item in 0..<32 {
+    let (_, _, _, weight) = world.particle(world.find_index(nozzle), item, 0)
+    mass = mass + Float::from_int(weight) / 65536.0F
+  }
+  // without diffusion every particle lands in the eight cells around the origin
+  assert_true((scatter_total(sharp, cells, 0) - mass).abs() < 0.0001F)
+  assert_true(
+    (scatter_moment(sharp, cells, 16, 0) - mass * 0.25F).abs() < 0.001F,
+  )
+  let centre = (7 * 16 + 7) * 16 + 7
+  assert_true((sharp[centre * SCATTER_CHANNELS] - mass / 8.0F).abs() < 0.0001F)
+  // the normal points out of the density, away from the origin
+  assert_true(sharp[centre * SCATTER_CHANNELS + 1] < -0.5F)
+  assert_true(sharp[centre * SCATTER_CHANNELS + 2] < -0.5F)
+  assert_true(sharp[centre * SCATTER_CHANNELS + 3] < -0.5F)
+  assert_true((sharp[centre * SCATTER_CHANNELS + 4] - 1.0F).abs() < 0.001F)
+  assert_true((sharp[centre * SCATTER_CHANNELS + 5] - 0.25098F).abs() < 0.001F)
+  assert_eq(sharp[centre * SCATTER_CHANNELS + 6], 0.0F)
+  assert_eq(sharp[0], 0.0F)
+  // a zero-flux diffusion keeps the mass and spreads it by 2 * rate * steps cells^2
+  let soft = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  assert_eq(
+    world.set_scatter(
+      nozzle,
+      16,
+      16,
+      ONE,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.scatter_field(world.find_index(nozzle), 0, soft), cells)
+  assert_true((scatter_total(soft, cells, 0) - mass).abs() < 0.0001F)
+  let spread = scatter_moment(soft, cells, 16, 0) / mass
+  assert_true((spread - 0.25F - 16.0F / 3.0F).abs() < 0.6F)
+  for index in 0..<cells {
+    assert_true(soft[index * SCATTER_CHANNELS] >= 0.0F)
+  }
+  let far = (7 * 16 + 7) * 16 + 10
+  assert_true(soft[far * SCATTER_CHANNELS] > 0.0F)
+  assert_true((soft[far * SCATTER_CHANNELS + 4] - 1.0F).abs() < 0.001F)
+  // the field is a pure function of the tick
+  let again = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  assert_eq(world.scatter_field(world.find_index(nozzle), 0, again), cells)
+  for index in 0..<(cells * SCATTER_CHANNELS) {
+    assert_eq(
+      again[index].reinterpret_as_int(),
+      soft[index].reinterpret_as_int(),
+    )
+  }
+  let later = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  assert_eq(world.scatter_field(world.find_index(nozzle), 17, later), cells)
+  let mut moved = 0
+  for index in 0..<cells {
+    if later[index * SCATTER_CHANNELS].reinterpret_as_int() !=
+      soft[index * SCATTER_CHANNELS].reinterpret_as_int() {
+      moved += 1
+    }
+  }
+  assert_true(moved > 0)
+}
+
+///|
+test "a scatter field follows its emitter through time" {
+  let world = World::new()
+  world.reset(37U)
+  let nozzle = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: 0, y: 0, z: 0, },
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  assert_eq(
+    world.set_emitter(
+      nozzle,
+      64,
+      6 * ONE,
+      0,
+      0,
+      8 * ONE,
+      90,
+      120,
+      11,
+      -16 * ONE,
+      0,
+      6,
+      0,
+      0,
+    ),
+    ERR_NONE,
+  )
+  let extent = Vec3::{ x: 4 * ONE, y: 4 * ONE, z: 4 * ONE, }
+  assert_eq(
+    world.set_scatter(
+      nozzle,
+      8,
+      4,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  let cells = 8 * 8 * 8
+  let early = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  let late = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  let index = world.find_index(nozzle)
+  assert_eq(world.scatter_field(index, 10, early), cells)
+  assert_eq(world.scatter_field(index, 40, late), cells)
+  assert_true(scatter_total(early, cells, 0) > 0.0F)
+  assert_true(scatter_total(late, cells, 0) > 0.0F)
+  let mut rise_early = 0.0F
+  let mut rise_late = 0.0F
+  for cell in 0..<cells {
+    let height = Float::from_int(cell / 64 % 8)
+    rise_early = rise_early + early[cell * SCATTER_CHANNELS] * height
+    rise_late = rise_late + late[cell * SCATTER_CHANNELS] * height
+  }
+  assert_true(
+    rise_late / scatter_total(late, cells, 0) >
+    rise_early / scatter_total(early, cells, 0),
+  )
+}
+
+///|
+fn scatter_edge_width(density : FixedArray[Float], n : Int32) -> Float {
+  let row = (n / 2 * n + n / 2) * n
+  let mut high = -1.0F
+  let mut low = -1.0F
+  for x in 0..<(n - 1) {
+    let before = density[row + x]
+    let after = density[row + x + 1]
+    if before > after {
+      if before >= 0.9F && after < 0.9F {
+        high = Float::from_int(x) + (before - 0.9F) / (before - after)
+      }
+      if before >= 0.1F && after < 0.1F {
+        low = Float::from_int(x) + (before - 0.1F) / (before - after)
+      }
+    }
+  }
+  if high < 0.0F || low < 0.0F {
+    Float::from_int(n)
+  } else {
+    low - high
+  }
+}
+
+///|
+fn scatter_density_sum(density : FixedArray[Float]) -> Float {
+  let mut total = 0.0F
+  for cell in 0..<density.length() {
+    total = total + density[cell]
+  }
+  total
+}
+
+///|
+test "edge-preserving diffusion keeps a step sharp where heat diffusion blurs it" {
+  let n = 8
+  let cells = n * n * n
+  let sharp = scatter_grid(cells)
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        if x < n / 2 {
+          sharp.density[(z * n + y) * n + x] = 1.0F
+        }
+      }
+    }
+  }
+  let mass = scatter_density_sum(sharp.density)
+  let mut heat = scatter_grid(cells)
+  scatter_copy(sharp, heat)
+  let mut edges = scatter_grid(cells)
+  scatter_copy(sharp, edges)
+  let mut swap_source = heat
+  let mut swap_target = sharp
+  let rate = 1.0F / 6.0F
+  for _ in 0..<16 {
+    scatter_step(
+      swap_source,
+      swap_target,
+      n,
+      SCATTER_ISOTROPIC,
+      rate,
+      0.0F,
+      0.0F,
+      0.0F,
+    )
+    let swapped = swap_source
+    swap_source = swap_target
+    swap_target = swapped
+  }
+  heat = swap_source
+  swap_source = edges
+  swap_target = sharp
+  for _ in 0..<16 {
+    scatter_step(
+      swap_source,
+      swap_target,
+      n,
+      SCATTER_ANISOTROPIC,
+      rate,
+      0.0F,
+      0.0F,
+      0.0F,
+    )
+    let swapped = swap_source
+    swap_source = swap_target
+    swap_target = swapped
+  }
+  edges = swap_source
+  let heat_width = scatter_edge_width(heat.density, n)
+  let edge_width = scatter_edge_width(edges.density, n)
+  assert_true(heat_width > 3.0F)
+  assert_true(edge_width < 1.5F)
+  assert_true(edge_width < heat_width / 2.0F)
+  assert_true((scatter_density_sum(heat.density) - mass).abs() < 0.0001F)
+  assert_true((scatter_density_sum(edges.density) - mass).abs() < 0.0001F)
+  for cell in 0..<cells {
+    assert_true(edges.density[cell] >= 0.0F)
+    assert_true(edges.density[cell] <= 1.0001F)
+  }
+}
+
+///|
+fn scatter_centroid(
+  field : FixedArray[Float],
+  cells : Int32,
+  n : Int32,
+  axis : Int32,
+) -> Float {
+  let mut moment = 0.0F
+  let mut total = 0.0F
+  for cell in 0..<cells {
+    let coordinate = match axis {
+      0 => cell % n
+      1 => cell / n % n
+      _ => cell / (n * n)
+    }
+    let offset = Float::from_int(coordinate) + 0.5F - Float::from_int(n) / 2.0F
+    let density = field[cell * SCATTER_CHANNELS]
+    moment = moment + density * offset
+    total = total + density
+  }
+  moment / total
+}
+
+///|
+test "advection moves a field's centre of mass along the particles' velocity" {
+  let world = World::new()
+  world.reset(41U)
+  let nozzle = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFF4000,
+  )
+  assert_eq(
+    world.set_emitter(
+      nozzle,
+      32,
+      ONE,
+      0,
+      0,
+      0,
+      60,
+      60,
+      9,
+      -16 * ONE,
+      0,
+      0,
+      0,
+      0,
+    ),
+    ERR_NONE,
+  )
+  let extent = Vec3::{ x: 4 * ONE, y: 4 * ONE, z: 4 * ONE, }
+  let cells = 8 * 8 * 8
+  let still = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  let moved = FixedArray::make(cells * SCATTER_CHANNELS, 0.0F)
+  let index = world.find_index(nozzle)
+  assert_eq(
+    world.set_scatter(
+      nozzle,
+      8,
+      60,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.scatter_field(index, 0, still), cells)
+  assert_eq(
+    world.set_scatter(
+      nozzle,
+      8,
+      60,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ADVECT,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.scatter(index).operator(), SCATTER_ADVECT)
+  assert_eq(world.scatter_field(index, 0, moved), cells)
+  // every step carries the field a further diffusivity / 60 seconds along the velocity: 60 steps make half a second
+  let rise = scatter_centroid(moved, cells, 8, 1) -
+    scatter_centroid(still, cells, 8, 1)
+  assert_true(rise > 0.35F)
+  assert_true(rise < 0.65F)
+  assert_true(scatter_centroid(moved, cells, 8, 0).abs() < 0.05F)
+  assert_true(
+    scatter_total(moved, cells, 0) > 0.8F * scatter_total(still, cells, 0),
+  )
+  assert_eq(
+    world.set_scatter(nozzle, 8, 60, ONE / 2, Vec3::zero(), extent, ONE, ONE, 3),
+    ERR_INVALID_VALUE,
+  )
+}

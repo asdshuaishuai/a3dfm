@@ -19,7 +19,7 @@ fn[T] js_result(result : Result[T, Error]) -> JsValue {
 ///|
 fn create_state(bytes : Bytes) -> EngineState {
   let host = HostState::{
-    metrics: FixedArray::make(39, 0),
+    metrics: FixedArray::make(METRIC_SLOTS, 0),
     entities: [],
     meshes: [],
     textures: [],
@@ -61,6 +61,11 @@ fn create_state(bytes : Bytes) -> EngineState {
       uv_scale_y : Int32,
       uv_offset_x : Int32,
       uv_offset_y : Int32,
+      specular : Int32,
+      opacity_mode : Int32,
+      ao_texture_id : Int32,
+      height_texture_id : Int32,
+      height_scale : Int32,
     ) -> Unit {
       host.entities.push(Entity::{
         id,
@@ -87,6 +92,11 @@ fn create_state(bytes : Bytes) -> EngineState {
         opacity: fixed_point(opacity),
         transmission: fixed_point(transmission),
         absorption: fixed_point(absorption),
+        specular: fixed_point(specular),
+        opacityMode: opacity_mode_name(opacity_mode),
+        aoTextureId: ao_texture_id,
+        heightTextureId: height_texture_id,
+        heightScale: fixed_point(height_scale),
         pattern,
         patternScale: fixed_point(pattern_scale),
         clearcoat: fixed_point(clearcoat),
@@ -109,6 +119,8 @@ fn create_state(bytes : Bytes) -> EngineState {
           y: fixed_point(uv_offset_y),
           z: 0.0F,
         },
+        particleCount: 0,
+        particleMatrices: js_null(),
       })
     },
   )
@@ -118,7 +130,15 @@ fn create_state(bytes : Bytes) -> EngineState {
     exports,
     memory: wasm_memory(exports),
     last_code: 0,
+    last_command: "",
+    last_config: js_undefined(),
+    last_message: "",
+    tx_error: 0,
+    tx_message: "",
     renderer: js_undefined(),
+    texture_specs: js_object_new(),
+    manifest_revision: -1,
+    manifest: None,
   }
 }
 
@@ -140,12 +160,68 @@ fn execute_command(
 ) -> Observation {
   write_command(state, command)
   state.last_code = wasm_apply(state.exports, command.length())
-  observe_state(state, true)
+  // Any command may change authored state, and reset rewinds the sequence,
+  // so the revision key alone cannot tell a fresh manifest from a stale one.
+  state.manifest_revision = -1
+  let observation = observe_state(state, true)
+  let diagnostics = diagnostics_for(state, state.last_code)
+  if state.last_code < 0 && state.tx_error == 0 {
+    state.tx_error = state.last_code
+    state.tx_message = state.last_message
+  }
+  Observation::{ ..observation, diagnostics, }
+}
+
+///|
+fn still_frame(
+  state : EngineState,
+  tick : Int32,
+  samples : Int32,
+  aperture : Float,
+  focus : Float,
+) -> Result[RenderPlan, String] {
+  if js_is_undefined(state.renderer) || js_is_null(state.renderer) {
+    return Err("still needs a renderer: call setRenderer first")
+  }
+  let plan = render_at(state, tick) catch {
+    error => return Err(error.to_string())
+  }
+  let render_still = js_get(state.renderer, "renderStill")
+  if js_is_undefined(render_still) {
+    return Err("the bound renderer cannot accumulate stills")
+  }
+  let arguments : Array[JsValue] = [
+    to_js(plan),
+    js_undefined(),
+    to_js(samples),
+    to_js(aperture),
+    to_js(focus),
+  ]
+  ignore(js_apply(render_still, state.renderer, js_array_from(arguments)))
+  Ok(plan)
+}
+
+///|
+fn failed_command(state : EngineState, code : Int32) -> Observation {
+  state.last_code = code
+  state.last_message = ""
+  let observation = observe_state(state, true)
+  let diagnostics = diagnostics_for(state, code)
+  if state.tx_error == 0 {
+    state.tx_error = code
+    state.tx_message = state.last_message
+  }
+  Observation::{
+    ..observation,
+    lastError: code,
+    error: error_message(code),
+    diagnostics,
+  }
 }
 
 ///|
 fn observe_state(state : EngineState, active : Bool) -> Observation {
-  for index in 0..<35 {
+  for index in 0..<METRIC_SLOTS {
     state.host.metrics[index] = 0
   }
   state.host.entities = []
@@ -166,6 +242,13 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
     stateHashHex: hash_hex(state_hash),
     entityCount: metrics[6],
     lastSpawned: metrics[7],
+    lastBuiltMesh: metrics[39],
+    tick: metrics[41],
+    trackCount: metrics[42],
+    lampCount: metrics[45],
+    scatterCount: metrics[47],
+    frameWidth: metrics[19],
+    frameHeight: metrics[20],
     lastError: metrics[8],
     error: error_message(metrics[8]),
     planHash: plan_hash,
@@ -183,6 +266,7 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
         y: fixed_point(metrics[17]),
         z: fixed_point(metrics[18]),
       },
+      focal: fixed_point(metrics[40]),
     },
     resolution: js_array_from([metrics[19], metrics[20]]),
     staged: metrics[21] == 1,
@@ -204,13 +288,36 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       gradeGamma: fixed_point(metrics[36]),
       gradeGain: fixed_point(metrics[37]),
       gradeTone: fixed_point(metrics[38]),
+      skyStrength: fixed_point(metrics[43]),
+      shadowSoftness: fixed_point(metrics[44]),
+      ssrStrength: fixed_point(metrics[46]),
+      ambientModel: ambient_model_name(metrics[48]),
+      lampShadows: fixed_point(metrics[49]),
     },
     entities: js_array_from(state.host.entities),
+    diagnostics: js_array_new(),
   }
 }
 
 ///|
 fn install_manifest(state : EngineState) -> InstallManifest raise {
+  // The manifest only depends on authored state. Commands invalidate the
+  // cache; the revision key then keeps repeated frames off the wasm export.
+  let revision = wasm_revision(state.exports)
+  if state.manifest_revision == revision {
+    match state.manifest {
+      Some(manifest) => return manifest
+      None => ()
+    }
+  }
+  let manifest = emit_manifest(state)
+  state.manifest_revision = revision
+  state.manifest = Some(manifest)
+  manifest
+}
+
+///|
+fn emit_manifest(state : EngineState) -> InstallManifest raise {
   wasm_install(state.exports)
   let address = wasm_install_address(state.exports)
   let length = wasm_install_length(state.exports)
@@ -235,6 +342,26 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
     cursor += ENTITY_WORDS
   }
   let hash = hash_u64(word(view, 4), word(view, 5))
+  let lamps : Array[Lamp] = []
+  for index in 0..<word(view, 28) {
+    let base = 29 + index * 3
+    let lamp_id = word(view, base)
+    let mut found = -1
+    for entity_index in 0..<entities.length() {
+      if entities[entity_index].id == lamp_id {
+        found = entity_index
+      }
+    }
+    if found < 0 {
+      raise BridgeError("Lamp target is missing from installation: \{lamp_id}")
+    }
+    lamps.push(Lamp::{
+      id: lamp_id,
+      color: color_hex(word(view, base + 1)),
+      intensity: fixed_point(word(view, base + 2)),
+      position: entities[found].position,
+    })
+  }
   let meshes : Array[MeshResource] = []
   for mesh in state.host.meshes {
     if entities.any(fn(entity : Entity) -> Bool {
@@ -250,7 +377,9 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
         entity.normalTextureId == texture.id ||
         entity.roughnessTextureId == texture.id ||
         entity.emissiveTextureId == texture.id ||
-        entity.metallicTextureId == texture.id
+        entity.metallicTextureId == texture.id ||
+        entity.aoTextureId == texture.id ||
+        entity.heightTextureId == texture.id
       }) {
       textures.push(texture)
     }
@@ -280,12 +409,18 @@ fn install_manifest(state : EngineState) -> InstallManifest raise {
       gradeGamma: fixed_point(word(view, 23)),
       gradeGain: fixed_point(word(view, 24)),
       gradeTone: fixed_point(word(view, 25)),
+      skyStrength: fixed_point(word(view, 26)),
+      shadowSoftness: fixed_point(word(view, 27)),
+      ssrStrength: fixed_point(word(view, 38)),
+      ambientModel: ambient_model_name(wasm_ambient_model(state.exports)),
+      lampShadows: fixed_point(wasm_lamp_shadows(state.exports)),
     },
     hash,
     hashHex: hash_hex(hash),
     meshes: js_array_from(meshes),
     textures: js_array_from(textures),
     entities: js_array_from(entities),
+    lamps: js_array_from(lamps.map(lamp_object)),
   }
 }
 
@@ -314,13 +449,22 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
   let manifest = install_manifest(state)
   let installation = ensure_installation(state, manifest)
   wasm_render(state.exports)
+  read_plan(state, manifest, installation)
+}
+
+///|
+fn read_plan(
+  state : EngineState,
+  manifest : InstallManifest,
+  installation : Installation,
+) -> RenderPlan raise {
   let address = wasm_plan_address(state.exports)
   let length = wasm_plan_length(state.exports)
   let view = memory_data_view(state.memory, address, length)
   if view_u32(view, 0) != PLAN_MAGIC {
     raise BridgeError("Invalid frame request magic")
   }
-  if view_u32(view, 4) != 23 {
+  if view_u32(view, 4) != 40 {
     raise BridgeError("Unsupported frame request version")
   }
   let count = word(view, 19)
@@ -338,7 +482,11 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
     draws.push(read_entity(view, cursor))
     cursor += ENTITY_WORDS
   }
+  attach_particles(state, draws)
+  let (scatters, frame_textures) = read_scatter(state)
+  let (sky_table, sky_scale) = read_sky_table(state, frame_textures)
   let hash = hash_u64(word(view, 22), word(view, 23))
+  let snapshot = hash_u64(word(view, 40), word(view, 41))
   RenderPlan::{
     version: word(view, 1),
     revision: word(view, 2),
@@ -352,6 +500,7 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
     camera: Camera::{
       position: fixed_vec3(view, 9),
       target: fixed_vec3(view, 12),
+      focal: fixed_point(word(view, 21)),
     },
     light: Light::{
       position: fixed_vec3(view, 15),
@@ -372,12 +521,105 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
       gradeGamma: fixed_point(word(view, 35)),
       gradeGain: fixed_point(word(view, 36)),
       gradeTone: fixed_point(word(view, 37)),
+      skyStrength: fixed_point(word(view, 42)),
+      shadowSoftness: fixed_point(word(view, 43)),
+      ssrStrength: fixed_point(word(view, 63)),
+      ambientModel: ambient_model_name(word(view, 64)),
+      lampShadows: fixed_point(word(view, 65)),
     },
     entityCount: count,
+    lamps: js_array_from(frame_lamps(view)),
     triangles: word(view, 20),
+    tick: word(view, 38),
+    tickRate: word(view, 39),
+    snapshotHash: snapshot,
+    snapshotHashHex: hash_hex(snapshot),
     hash,
     hashHex: hash_hex(hash),
     draws: js_array_from(draws),
+    scatters,
+    frameTextures: frame_textures,
+    skyTable: sky_table,
+    skyScale: sky_scale,
+  }
+}
+
+///|
+fn opacity_mode_name(code : Int32) -> String {
+  if code == @core.OPACITY_OPAQUE {
+    "opaque"
+  } else if code == @core.OPACITY_CUTOUT {
+    "cutout"
+  } else {
+    "auto"
+  }
+}
+
+///|
+fn opacity_mode_code(name : String) -> Int32 {
+  if name == "opaque" {
+    @core.OPACITY_OPAQUE
+  } else if name == "cutout" {
+    @core.OPACITY_CUTOUT
+  } else {
+    @core.OPACITY_AUTO
+  }
+}
+
+///|
+fn ambient_model_name(code : Int32) -> String {
+  if code == 1 {
+    "sky"
+  } else {
+    "hemisphere"
+  }
+}
+
+///|
+fn frame_lamps(view : JsDataView) -> Array[JsObject] {
+  let lamps : Array[JsObject] = []
+  for index in 0..<word(view, 44) {
+    let base = 45 + index * 6
+    let lamp = Lamp::{
+      id: word(view, base),
+      color: color_hex(word(view, base + 4)),
+      intensity: fixed_point(word(view, base + 5)),
+      position: fixed_vec3(view, base + 1),
+    }
+    lamps.push(lamp_object(lamp))
+  }
+  lamps
+}
+
+///|
+fn attach_particles(state : EngineState, draws : Array[Entity]) -> Unit raise {
+  let length = wasm_particles_length(state.exports)
+  if length <= 0 {
+    return
+  }
+  let address = wasm_particles_address(state.exports)
+  let view = memory_data_view(state.memory, address, length)
+  if word(view, 0) != PARTICLE_MAGIC || word(view, 1) != 1 {
+    raise BridgeError("Invalid particle buffer")
+  }
+  let systems = word(view, 3)
+  let mut offset = 5 + 2 * systems
+  for system in 0..<systems {
+    let id = word(view, 5 + system)
+    let count = word(view, 5 + systems + system)
+    for index in 0..<draws.length() {
+      if draws[index].id == id {
+        draws[index].particleCount = count
+        draws[index].particleMatrices = to_js(
+          memory_floats(
+            state.memory,
+            address + offset * 4,
+            count * PARTICLE_FLOATS,
+          ),
+        )
+      }
+    }
+    offset += count * PARTICLE_FLOATS
   }
 }
 
@@ -472,6 +714,20 @@ fn camera_command(position : Vec3F, target : Vec3F) -> FixedArray[Byte] {
 }
 
 ///|
+fn camera_focal_command(
+  position : Vec3F,
+  target : Vec3F,
+  focal : Float,
+) -> FixedArray[Byte] {
+  let command = command_buffer(29)
+  put_u8(command, 0, @core.CMD_CAMERA_FOCAL)
+  put_vec3(command, 1, position)
+  put_vec3(command, 13, target)
+  put_i32(command, 25, fixed(focal))
+  command
+}
+
+///|
 fn light_command(position : Vec3F, color : Int32) -> FixedArray[Byte] {
   let command = command_buffer(16)
   put_u8(command, 0, @core.CMD_LIGHT)
@@ -518,8 +774,13 @@ fn environment_command(
   grade_gamma : Float,
   grade_gain : Float,
   grade_tone : Float,
+  sky_strength : Float,
+  shadow_softness : Float,
+  ssr_strength : Float,
+  ambient_model : Int32,
+  lamp_shadows : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(56)
+  let command = command_buffer(76)
   put_u8(command, 0, @core.CMD_ENVIRONMENT)
   put_i32(command, 1, fixed(exposure))
   put_color(command, 5, ambient_color)
@@ -535,6 +796,11 @@ fn environment_command(
   put_i32(command, 44, fixed(grade_gamma))
   put_i32(command, 48, fixed(grade_gain))
   put_i32(command, 52, fixed(grade_tone))
+  put_i32(command, 56, fixed(sky_strength))
+  put_i32(command, 60, fixed(shadow_softness))
+  put_i32(command, 64, fixed(ssr_strength))
+  put_i32(command, 68, ambient_model)
+  put_i32(command, 72, fixed(lamp_shadows))
   command
 }
 
@@ -623,6 +889,60 @@ fn absorption_command(id : Int32, absorption : Float) -> FixedArray[Byte] {
 }
 
 ///|
+fn frame_command(width : Int32, height : Int32) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_FRAME)
+  put_i32(command, 1, width)
+  put_i32(command, 5, height)
+  command
+}
+
+///|
+fn specular_command(id : Int32, specular : Float) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_SPECULAR)
+  put_i32(command, 1, id)
+  put_i32(command, 5, fixed(specular))
+  command
+}
+
+///|
+fn ao_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_AO_TEXTURE)
+  put_i32(command, 1, id)
+  put_i32(command, 5, texture_id)
+  command
+}
+
+///|
+fn height_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_HEIGHT_TEXTURE)
+  put_i32(command, 1, id)
+  put_i32(command, 5, texture_id)
+  command
+}
+
+///|
+fn height_scale_command(id : Int32, scale : Float) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_HEIGHT_SCALE)
+  put_i32(command, 1, id)
+  put_i32(command, 5, fixed(scale))
+  command
+}
+
+///|
+fn opacity_mode_command(id : Int32, mode : Int32) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_OPACITY_MODE)
+  put_i32(command, 1, id)
+  put_i32(command, 5, mode)
+  command
+}
+
+///|
 fn uv_transform_command(
   id : Int32,
   scale : Vec3F,
@@ -704,9 +1024,54 @@ fn mesh_upload_state(
       hashHex: result.hashHex,
       vertices: js_array_from(vertices),
       indices: js_array_from(indices),
+      vertexCount: vertex_count,
+      indexCount: indices.length(),
     })
     result
   }
+}
+
+///|
+fn mesh_update_state(
+  state : EngineState,
+  id : Int32,
+  vertices : Array[Float],
+) -> Int32 {
+  let mut found = -1
+  for index in 0..<state.host.meshes.length() {
+    if state.host.meshes[index].id == id {
+      found = index
+    }
+  }
+  if found < 0 {
+    state.last_code = @core.ERR_NOT_FOUND
+    return state.last_code
+  }
+  if vertices.length() != state.host.meshes[found].vertexCount * 8 {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return state.last_code
+  }
+  let address = wasm_mesh_address(state.exports)
+  let view = memory_floats(state.memory, address, vertices.length())
+  for index in 0..<vertices.length() {
+    float_set(view, index, vertices[index])
+  }
+  state.last_code = wasm_mesh_update(state.exports, id)
+  if state.last_code < 0 {
+    return state.last_code
+  }
+  let previous = state.host.meshes[found]
+  state.host.meshes[found] = MeshResource::{
+    id,
+    hashHex: mesh_hash_hex(state, id),
+    vertices: js_array_from(vertices),
+    indices: previous.indices,
+    vertexCount: previous.vertexCount,
+    indexCount: previous.indexCount,
+  }
+  // the mesh content is part of the install manifest
+  state.manifest_revision = -1
+  0
 }
 
 ///|
@@ -1159,18 +1524,23 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "spawn",
     to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "spawn", value)
       let config = config_object(value)
       let shape_name = js_string_or(js_get(to_js(config), "shape"), "cube")
       let shape = match shape_name {
         "orb" => @core.SHAPE_ORB
         "torus" => @core.SHAPE_TORUS
         "cylinder" => @core.SHAPE_CYLINDER
-        _ => @core.SHAPE_CUBE
+        "cube" => @core.SHAPE_CUBE
+        _ => return failed_command(state, @core.ERR_UNKNOWN_COMMAND)
       }
       let position = config_vec3(config, "position", Vec3F::zero())
       let scale = config_vec3(config, "scale", Vec3F::one())
       let rotation = config_vec3(config, "rotation", Vec3F::zero())
       let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
+      if !colour_ok(color) {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
       let observation = execute_command(
         state,
         spawn_command(shape, position, scale, rotation, color),
@@ -1183,12 +1553,16 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "spawnMesh",
     to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "spawnMesh", value)
       let config = config_object(value)
       let mesh_id = js_int_or(js_get(to_js(config), "meshId"), 0)
       let position = config_vec3(config, "position", Vec3F::zero())
       let scale = config_vec3(config, "scale", Vec3F::one())
       let rotation = config_vec3(config, "rotation", Vec3F::zero())
       let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
+      if !colour_ok(color) {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
       let observation = execute_command(
         state,
         spawn_mesh_command(mesh_id, position, scale, rotation, color),
@@ -1201,6 +1575,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "move",
     to_js(fn(id : Int32, position : JsValue) -> Observation {
+      note_config(state, "move", js_undefined())
       let observation = execute_command(
         state,
         transform_command(@core.CMD_MOVE, id, js_vec3(position)),
@@ -1213,6 +1588,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "scale",
     to_js(fn(id : Int32, value : JsValue) -> Observation {
+      note_config(state, "scale", js_undefined())
       let observation = execute_command(
         state,
         transform_command(@core.CMD_SCALE, id, js_vec3(value)),
@@ -1225,6 +1601,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "rotate",
     to_js(fn(id : Int32, value : JsValue) -> Observation {
+      note_config(state, "rotate", js_undefined())
       let observation = execute_command(
         state,
         transform_command(@core.CMD_ROTATE, id, js_vec3(value)),
@@ -1237,6 +1614,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "material",
     to_js(fn(id : Int32, value : JsValue) -> Observation {
+      note_config(state, "material", value)
       let config = config_object(value)
       let metallic = js_float_or(js_get(to_js(config), "metallic"), 0.0F)
       let roughness = js_float_or(js_get(to_js(config), "roughness"), 0.5F)
@@ -1264,6 +1642,10 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "color",
     to_js(fn(id : Int32, color : Int32) -> Observation {
+      note_config(state, "color", js_undefined())
+      if !colour_ok(color) {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
       let observation = execute_command(state, color_command(id, color))
       sync_last_code(api, state)
       observation
@@ -1273,6 +1655,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "delete",
     to_js(fn(id : Int32) -> Observation {
+      note_config(state, "delete", js_undefined())
       let observation = execute_command(state, delete_command(id))
       sync_last_code(api, state)
       observation
@@ -1292,8 +1675,28 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   js_set(
     api,
+    "cameraFocal",
+    to_js(fn(
+      position : JsValue,
+      target : JsValue,
+      focal : Float,
+    ) -> Observation {
+      let observation = execute_command(
+        state,
+        camera_focal_command(js_vec3(position), js_vec3(target), focal),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
     "light",
     to_js(fn(position : JsValue, color : Int32) -> Observation {
+      note_config(state, "light", js_undefined())
+      if !colour_ok(color) {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
       let observation = execute_command(
         state,
         light_command(js_vec3(position), color),
@@ -1306,6 +1709,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "texture",
     to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "texture", js_undefined())
       let observation = execute_command(state, texture_command(id, texture_id))
       sync_last_code(api, state)
       observation
@@ -1315,6 +1719,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "normalTexture",
     to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "normalTexture", js_undefined())
       let observation = execute_command(
         state,
         normal_texture_command(id, texture_id),
@@ -1327,6 +1732,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "parent",
     to_js(fn(id : Int32, parent_id : Int32) -> Observation {
+      note_config(state, "parent", js_undefined())
       let observation = execute_command(state, parent_command(id, parent_id))
       sync_last_code(api, state)
       observation
@@ -1336,6 +1742,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "roughnessTexture",
     to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "roughnessTexture", js_undefined())
       let observation = execute_command(
         state,
         roughness_texture_command(id, texture_id),
@@ -1348,6 +1755,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "emissiveTexture",
     to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "emissiveTexture", js_undefined())
       let observation = execute_command(
         state,
         emissive_texture_command(id, texture_id),
@@ -1360,6 +1768,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "metallicTexture",
     to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "metallicTexture", js_undefined())
       let observation = execute_command(
         state,
         metallic_texture_command(id, texture_id),
@@ -1372,6 +1781,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "opacity",
     to_js(fn(id : Int32, value : Float) -> Observation {
+      note_config(state, "opacity", js_undefined())
       let observation = execute_command(state, opacity_command(id, value))
       sync_last_code(api, state)
       observation
@@ -1381,6 +1791,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "transmission",
     to_js(fn(id : Int32, value : Float) -> Observation {
+      note_config(state, "transmission", js_undefined())
       let observation = execute_command(state, transmission_command(id, value))
       sync_last_code(api, state)
       observation
@@ -1390,7 +1801,78 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "absorption",
     to_js(fn(id : Int32, value : Float) -> Observation {
+      note_config(state, "absorption", js_undefined())
       let observation = execute_command(state, absorption_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "frameSize",
+    to_js(fn(width : Int32, height : Int32) -> Observation {
+      note_config(state, "frameSize", js_undefined())
+      let observation = execute_command(state, frame_command(width, height))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "specular",
+    to_js(fn(id : Int32, value : Float) -> Observation {
+      note_config(state, "specular", js_undefined())
+      let observation = execute_command(state, specular_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "aoTexture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "aoTexture", js_undefined())
+      let observation = execute_command(
+        state,
+        ao_texture_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "heightTexture",
+    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+      note_config(state, "heightTexture", js_undefined())
+      let observation = execute_command(
+        state,
+        height_texture_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "heightScale",
+    to_js(fn(id : Int32, value : Float) -> Observation {
+      note_config(state, "heightScale", js_undefined())
+      let observation = execute_command(state, height_scale_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "opacityMode",
+    to_js(fn(id : Int32, mode : String) -> Observation {
+      note_config(state, "opacityMode", js_undefined())
+      if mode != "auto" && mode != "opaque" && mode != "cutout" {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      let code = opacity_mode_code(mode)
+      let observation = execute_command(state, opacity_mode_command(id, code))
       sync_last_code(api, state)
       observation
     }),
@@ -1399,6 +1881,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "uvTransform",
     to_js(fn(id : Int32, value : JsValue) -> Observation {
+      note_config(state, "uvTransform", js_undefined())
       let config = config_object(value)
       let scale = js_vec2(js_get(to_js(config), "scale"))
       let offset = js_vec2(js_get(to_js(config), "offset"))
@@ -1467,6 +1950,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_throw(js_error("revision already active"))
         ignore(js_undefined())
       }
+      state.tx_error = 0
+      state.tx_message = ""
       let transaction = TxState::{
         result: js_undefined(),
         error: js_undefined(),
@@ -1487,11 +1972,19 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_throw(transaction.error)
         ignore(js_undefined())
       }
-      if state.last_code < 0 {
+      if state.last_code < 0 || state.tx_error < 0 {
         let _ = wasm_rollback_revision(state.exports)
         state.last_code = 0
         sync_last_code(api, state)
-        js_throw(js_error("command failed"))
+        let reason = if state.tx_message != "" {
+          state.tx_message
+        } else {
+          match error_message(state.tx_error) {
+            Some(text) => text
+            None => "unknown error"
+          }
+        }
+        js_throw(js_error("command failed inside the transaction: \{reason}"))
         ignore(js_undefined())
       }
       state.last_code = wasm_commit_revision(state.exports)
@@ -1531,14 +2024,60 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   js_set(
     api,
+    "still",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "still", value)
+      let config = config_object(value)
+      let tick_value = js_get(to_js(config), "tick")
+      let tick = if js_is_undefined(tick_value) {
+        wasm_tick(state.exports)
+      } else {
+        from_js(tick_value)
+      }
+      let samples = js_int_or(js_get(to_js(config), "samples"), 16)
+      let aperture = js_float_or(js_get(to_js(config), "aperture"), 0.0F)
+      let focus = js_float_or(js_get(to_js(config), "focus"), 1.0F)
+      if tick < 0 ||
+        tick > @core.MAX_TICK ||
+        samples < 1 ||
+        samples > 64 ||
+        aperture < 0.0F ||
+        aperture > 1.0F ||
+        focus < 0.25F ||
+        focus > 200.0F {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      match still_frame(state, tick, samples, aperture, focus) {
+        Ok(_) => {
+          state.last_code = 0
+          let observation = observe_state(state, true)
+          sync_last_code(api, state)
+          Observation::{
+            ..observation,
+            diagnostics: diagnostics_for(state, 0),
+          }
+        }
+        Err(message) => {
+          js_throw(js_error(message))
+          observe_state(state, true)
+        }
+      }
+    }),
+  )
+  js_set(
+    api,
     "environment",
     to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "environment", value)
       let config = config_object(value)
       let exposure = js_float_or(js_get(to_js(config), "exposure"), 1.0F)
       let ambient_color = js_int_or(
         js_get(to_js(config), "ambientColor"),
         0xFFFFFF,
       )
+      if !colour_ok(ambient_color) {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
       let ambient_intensity = js_float_or(
         js_get(to_js(config), "ambientIntensity"),
         1.0F,
@@ -1569,18 +2108,38 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       let grade_gamma = js_float_or(js_get(to_js(config), "gradeGamma"), 1.0F)
       let grade_gain = js_float_or(js_get(to_js(config), "gradeGain"), 1.0F)
       let grade_tone = js_float_or(js_get(to_js(config), "gradeTone"), 0.0F)
+      let sky_strength = js_float_or(js_get(to_js(config), "skyStrength"), 0.0F)
+      let shadow_softness = js_float_or(
+        js_get(to_js(config), "shadowSoftness"),
+        0.0F,
+      )
+      let ssr_strength = js_float_or(js_get(to_js(config), "ssrStrength"), 0.0F)
+      let ambient_model = match
+        js_string_or(js_get(to_js(config), "ambientModel"), "hemisphere") {
+        "sky" => 1
+        "hemisphere" => 0
+        _ => return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      let lamp_shadows = js_float_or(js_get(to_js(config), "lampShadows"), 0.0F)
       let observation = execute_command(
         state,
         environment_command(
           exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength,
           bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
-          grade_gamma, grade_gain, grade_tone,
+          grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
+          ambient_model, lamp_shadows,
         ),
       )
       sync_last_code(api, state)
       observation
     }),
   )
+  register_mesh_build(api, state)
+  register_texture_gen(api, state)
+  register_time(api, state)
+  register_lamp(api, state)
+  register_scatter(api, state)
+  register_authoring(api, state)
   js_set(
     api,
     "uploadMesh",
@@ -1598,6 +2157,15 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "meshCount",
     to_js(fn() -> Int32 { wasm_mesh_count(state.exports) }),
+  )
+  js_set(
+    api,
+    "updateMesh",
+    to_js(fn(id : Int32, vertices : JsValue) -> Int32 {
+      let code = mesh_update_state(state, id, js_numbers(vertices))
+      sync_last_code(api, state)
+      code
+    }),
   )
   js_set(
     api,

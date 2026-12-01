@@ -151,3 +151,114 @@ pub fn light_view_projection(plan : JsValue) -> JsFloat32Array {
   let projection = ortho(-12.0F, 12.0F, -12.0F, 12.0F, 0.1F, 40.0F)
   js_f32_array(multiply(projection, view))
 }
+
+///|
+const LAMP_SHADOW_SIZE : Int32 = 512
+
+///|
+const LAMP_SHADOW_FOCAL : Float = 0.2679492
+
+///|
+pub fn lamp_view_projection(plan : JsValue, lamp : Int32) -> JsFloat32Array {
+  let position = js_vec3(
+    js_get(js_array_get(js_get(plan, "lamps"), lamp), "position"),
+  )
+  let eye = [position.x, position.y, position.z]
+  let view = look_at(eye, [position.x, position.y - 1.0F, position.z], [
+    0.0F,
+    0.0F,
+    -1.0F,
+  ])
+  let near = 0.25F
+  let far = 32.0F
+  let projection = [
+    LAMP_SHADOW_FOCAL,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    LAMP_SHADOW_FOCAL,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    -(far + near) / (far - near),
+    -1.0F,
+    0.0F,
+    0.0F,
+    -2.0F * far * near / (far - near),
+    0.0F,
+  ]
+  js_f32_array(multiply(projection, view))
+}
+
+///|
+#export_name("camera_view_projection")
+pub fn camera_view_projection(plan : JsValue) -> JsFloat32Array {
+  let camera = js_get(plan, "camera")
+  let position = js_vec3(js_get(camera, "position"))
+  let target = js_vec3(js_get(camera, "target"))
+  let eye = [position.x, position.y, position.z]
+  let forward = normalize([
+    target.x - position.x,
+    target.y - position.y,
+    target.z - position.z,
+  ])
+  let right = normalize(cross(forward, [0.0F, 1.0F, 0.0F]))
+  let up = cross(right, forward)
+  let view = [
+    right[0],
+    up[0],
+    forward[0],
+    0.0F,
+    right[1],
+    up[1],
+    forward[1],
+    0.0F,
+    right[2],
+    up[2],
+    forward[2],
+    0.0F,
+    -dot(right, eye),
+    -dot(up, eye),
+    -dot(forward, eye),
+    1.0F,
+  ]
+  let width : Float = from_js(js_get(plan, "width"))
+  let height : Float = from_js(js_get(plan, "height"))
+  let focal = js_float(camera, "focal")
+  let near = 0.05F
+  let far = 200.0F
+  let projection = [
+    focal * height / width,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    focal,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    (far + near) / (far - near),
+    1.0F,
+    0.0F,
+    0.0F,
+    -2.0F * far * near / (far - near),
+    0.0F,
+  ]
+  js_f32_array(multiply(projection, view))
+}
+
+///|
+fn radical_inverse(index : Int32, base : Int32) -> Float {
+  let mut result = 0.0F
+  let mut fraction = 1.0F / Float::from_int(base)
+  let mut value = index
+  while value > 0 {
+    result += Float::from_int(value % base) * fraction
+    value = value / base
+    fraction = fraction / Float::from_int(base)
+  }
+  result
+}

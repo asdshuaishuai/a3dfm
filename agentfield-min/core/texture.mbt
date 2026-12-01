@@ -8,6 +8,9 @@ pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
 pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
 
 ///|
+pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 4_194_304
+
+///|
 pub const TEXTURE_WRAP_REPEAT : Int32 = 0
 
 ///|
@@ -94,7 +97,7 @@ pub fn TextureStore::upload(
     return ERR_INVALID_VALUE
   }
   if self.count >= MAX_TEXTURES ||
-    self.total_bytes + byte_count > MAX_TEXTURE_BYTES {
+    self.total_bytes + byte_count > MAX_TEXTURE_TOTAL_BYTES {
     return ERR_CAPACITY
   }
   let id = self.next_id

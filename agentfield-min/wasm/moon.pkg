@@ -1,5 +1,6 @@
 import {
   "local/agentfield_min/core",
+  "moonbitlang/core/math",
 }
 
 pkgtype(kind: "foreign_library")

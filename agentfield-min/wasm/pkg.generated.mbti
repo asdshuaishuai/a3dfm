@@ -8,9 +8,11 @@ pub const FRAME_WIDTH : Int32 = 768
 
 pub const MAX_COMMAND_BYTES : Int32 = 4_096
 
-pub const PLAN_VERSION : Int32 = 23
+pub const PLAN_VERSION : Int32 = 40
 
-pub const PROTOCOL_VERSION : Int32 = 22
+pub const PROTOCOL_VERSION : Int32 = 39
+
+pub fn ambient_model() -> Int32
 
 pub fn apply(Int32) -> Int32
 
@@ -58,19 +60,35 @@ pub fn install_address() -> Int32
 
 pub fn install_length() -> Int32
 
+pub fn lamp_shadows() -> Int32
+
 pub fn mesh_address() -> Int32
 
 pub fn mesh_count() -> Int32
 
+pub fn mesh_data_address() -> Int32
+
 pub fn mesh_hash_high(Int32) -> Int32
 
 pub fn mesh_hash_low(Int32) -> Int32
+
+pub fn mesh_read(Int32) -> Int32
+
+pub fn mesh_update(Int32) -> Int32
 
 pub fn mesh_upload(Int32, Int32) -> Int32
 
 pub fn observe() -> Int32
 
 pub fn observe_active() -> Int32
+
+pub fn particles_address() -> Int32
+
+pub fn particles_length() -> Int32
+
+pub fn physics_address() -> Int32
+
+pub fn physics_report(Int32) -> Int32
 
 pub fn plan_address() -> Int32
 
@@ -84,7 +102,21 @@ pub fn query(Int32, Int32) -> Int32
 
 pub fn render() -> Int32
 
+pub fn render_at(Int32) -> Int32
+
+pub fn revision() -> Int32
+
 pub fn rollback_revision() -> Int32
+
+pub fn scatter_address() -> Int32
+
+pub fn scatter_evaluate(Int32) -> Int32
+
+pub fn scatter_length() -> Int32
+
+pub fn sky_table_address() -> Int32
+
+pub fn sky_table_length() -> Int32
 
 pub fn texture_address() -> Int32
 
@@ -97,6 +129,14 @@ pub fn texture_hash_low(Int32) -> Int32
 pub fn texture_total_bytes() -> Int32
 
 pub fn texture_upload(Int32, Int32, Int32, Int32, Int32) -> Int32
+
+pub fn tick() -> Int32
+
+pub fn tick_rate() -> Int32
+
+pub fn time_address() -> Int32
+
+pub fn track_samples(Int32) -> Int32
 
 // Errors
 

@@ -1,0 +1,1628 @@
+// Real-GPU checks for the WebGPU backend, driven through a browser's DevTools
+// protocol. Neither belongs in `npm test`: both need a browser that exposes
+// WebGPU and a demo server that browser can reach.
+//
+//   node scripts/check/gpu.mjs physics   render thirty-five analytic oracles on
+//                                        both backends: light falloff, Lambert's
+//                                        cosine law, tone-curve level,
+//                                        perspective size, penumbra growth, a hard
+//                                        shadow edge, lamp level, lamp falloff,
+//                                        multi-light superposition, a Fresnel-weighted
+//                                        mirror reflection (opaque and alpha quad),
+//                                        a control point the mirror must not move,
+//                                        scatter-volume opacity against a reference
+//                                        marcher and its occlusion, ambient
+//                                        view-independence under the sky and
+//                                        hemisphere models, irradiance rising with
+//                                        the normal, SSR replacing only the
+//                                        specular share and blurring with
+//                                        roughness, lamp shadows (occluded and
+//                                        unoccluded points), and the occlusion
+//                                        contract (direct light untouched, indirect
+//                                        diffuse darkened at a corner), the specular
+//                                        level, the cutout opacity mode,
+//                                        anisotropic filtering, and static
+//                                        accumulation: slanted-edge coverage,
+//                                        the depth-of-field blur disc, repeatability
+//                                        and preserved level, the occlusion map
+//                                        capping the screen occlusion, and the
+//                                        parallax lookup shift of a height map)
+//   node scripts/check/gpu.mjs wgsl      compile the WGSL in runtime/webgpu*.mbt with Tint
+//   node scripts/check/gpu.mjs compare   render the reference, modeling, splash, timeline
+//                                        (at tick 120), spray (at tick 200), rain (at
+//                                        tick 140) and plume (at tick 20) scenes with
+//                                        WebGL2 and WebGPU, compare
+//                                        pixels and print a digest per frame
+//
+// Parity is judged on what both backends declare: features one backend lacks
+// are switched off before comparing, and textured scenes get a wider tolerance
+// because the backends round mip levels differently when minifying.
+//
+// Environment:
+//   CDP_URL   DevTools endpoint of the browser   (default http://127.0.0.1:9333)
+//   DEMO_URL  demo page as seen by that browser  (default http://127.0.0.1:4173/)
+//   DUMP       with physics: prefix for labelled WebGPU frames written as raw rgba
+//              (DUMP_BACKEND, DUMP_LABELS narrow it); their submissions run in a
+//              validation scope and the trace lines report it
+//
+// Exit codes: 0 pass, 1 check failed, 2 environment unusable.
+import { readdir, readFile, writeFile } from "node:fs/promises";
+
+const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
+const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
+const MODE = process.argv[2];
+
+async function connect() {
+  let info;
+  try {
+    info = await (await fetch(`${CDP_URL}/json/new?about:blank`, { method: "PUT" })).json();
+  } catch (error) {
+    throw new Error(`no browser at ${CDP_URL}: ${error.message}`);
+  }
+  const socket = new WebSocket(info.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error(`cannot talk to the browser at ${CDP_URL}`));
+  });
+  let sequence = 0;
+  const pending = new Map();
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    const entry = pending.get(message.id);
+    if (!entry) return;
+    pending.delete(message.id);
+    if (message.error) entry.reject(new Error(message.error.message));
+    else entry.resolve(message.result);
+  };
+  const send = (method, params = {}) => {
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  };
+  const evaluate = async (pageFunction, argument) => {
+    const result = await send("Runtime.evaluate", {
+      expression: `(${pageFunction.toString()})(${JSON.stringify(argument ?? null)})`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(`page: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
+    }
+    return result.result.value;
+  };
+  const close = async () => {
+    try { await fetch(`${CDP_URL}/json/close/${info.id}`); } catch { /* the tab is gone already */ }
+    socket.close();
+  };
+  return { send, evaluate, close };
+}
+
+// ---------------------------------------------------------------- wgsl
+
+function shaderConstants(source) {
+  const shaders = {};
+  for (const match of source.matchAll(/const ([A-Z_]+) : String =\n((?:  #\|.*\n)+)/g)) {
+    shaders[match[1]] = match[2].split("\n").filter((line) => line.startsWith("  #|")).map((line) => line.slice(4)).join("\n");
+  }
+  return shaders;
+}
+
+async function pageCompileShaders(shaders) {
+  if (!navigator.gpu) return { fatal: "navigator.gpu is missing on this origin" };
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) return { fatal: "requestAdapter() returned null" };
+  const device = await adapter.requestDevice();
+  const results = {};
+  for (const [name, code] of Object.entries(shaders)) {
+    device.pushErrorScope("validation");
+    const module = device.createShaderModule({ code });
+    const scope = await device.popErrorScope();
+    const messages = (await module.getCompilationInfo()).messages.map((entry) => `${entry.type} ${entry.lineNum}:${entry.linePos} ${entry.message}`);
+    results[name] = { error: scope ? scope.message : null, messages };
+  }
+  return { results };
+}
+
+async function checkWgsl() {
+  const directory = new URL("../../runtime/", import.meta.url);
+  const files = (await readdir(directory)).filter((name) => /^webgpu.*\.mbt$/.test(name)).sort();
+  const shaders = {};
+  for (const name of files) {
+    Object.assign(shaders, shaderConstants(await readFile(new URL(name, directory), "utf8")));
+  }
+  const names = Object.keys(shaders).filter((name) => /@(vertex|fragment)/.test(shaders[name]));
+  if (names.length === 0) {
+    console.error(`no shader constants found in runtime/${files.join(", ")}`);
+    return 2;
+  }
+  const browser = await connect();
+  try {
+    await browser.send("Page.enable");
+    // Same reason as in compare: the page must not try to present WebGPU to
+    // its own canvas on a software adapter, or it loses its WebGPU instance.
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+    });
+    await browser.send("Page.navigate", { url: DEMO_URL });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    const outcome = await browser.evaluate(pageCompileShaders, Object.fromEntries(names.map((name) => [name, shaders[name]])));
+    if (outcome.fatal) {
+      console.error(`environment: ${outcome.fatal}`);
+      return 2;
+    }
+    let failed = false;
+    for (const name of names) {
+      const entry = outcome.results[name];
+      const problems = entry.messages.filter((message) => !message.startsWith("info") || !/no errors|compilation succeeded/i.test(message));
+      const errors = entry.messages.filter((message) => message.startsWith("error"));
+      console.log(`${name}: ${errors.length === 0 && !entry.error ? "valid" : "INVALID"} (${shaders[name].split("\n").length} lines)`);
+      for (const message of entry.error ? [entry.error, ...entry.messages] : problems) console.log(`  ${message}`);
+      if (errors.length > 0 || entry.error) failed = true;
+    }
+    return failed ? 1 : 0;
+  } finally {
+    await browser.close();
+  }
+}
+
+// ---------------------------------------------------------------- compare
+
+// Runs inside the page. WebGL2 draws into a detached canvas; WebGPU draws into
+// an offscreen texture, because a headless software adapter cannot present to
+// a canvas swapchain.
+async function pageCompare(config) {
+  const runtime = await import(`./runtime.js?check=${Date.now()}`);
+  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?check=${Date.now()}`)).arrayBuffer());
+  const scene = (engine) => {
+    engine.reset(9);
+    engine.spawn({ shape: "cube", position: [0, -0.75, 0], scale: [12, 0.5, 12], color: 0x26344a });
+    for (let index = 0; index < 12; index += 1) {
+      const angle = index * Math.PI * 2 / 12;
+      engine.spawn({ shape: "orb", position: [Math.cos(angle) * 3.5, 0.5, Math.sin(angle) * 3.5], scale: [0.5, 0.5, 0.5], color: 0x55ddff });
+    }
+    engine.spawn({ shape: "cube", position: [0, 1.4, 0], scale: [1.2, 1.2, 1.2], color: 0xffa94d });
+    engine.spawn({ shape: "orb", position: [-2, 1.5, 1], scale: [0.7, 0.7, 0.7], color: 0xff6f91 });
+    engine.spawn({ shape: "cube", position: [2, 1.8, -1], scale: [0.65, 0.65, 0.65], color: 0x9cf27d });
+    engine.camera([8, 6, 10], [0, 0.5, 0]);
+    engine.light([-4, 8, 5], 0xfff1d6);
+  };
+  const gpuErrors = [];
+  const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+  let configuration = null;
+  let current = null;
+  const context = {
+    configure(descriptor) { configuration = descriptor; },
+    getCurrentTexture() {
+      if (!current) {
+        current = configuration.device.createTexture({
+          size: [standin.width, standin.height],
+          format: configuration.format,
+          usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
+        });
+      }
+      return current;
+    },
+    getCanvas() { return standin; },
+  };
+  standin.getContext = (kind) => (kind === "webgpu" ? context : null);
+  const gpu = await runtime.create_webgpu_renderer(standin);
+  if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
+  gpu.device.addEventListener("uncapturederror", (event) => gpuErrors.push(String(event.error?.message ?? event.error)));
+  let deviceState = "alive";
+  gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
+  const readGpu = async () => {
+    await gpu.device.queue.onSubmittedWorkDone();
+    const width = standin.width;
+    const height = standin.height;
+    const rowBytes = 256 * Math.ceil(width * 4 / 256);
+    const buffer = gpu.device.createBuffer({ size: rowBytes * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = gpu.device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: current }, { buffer, bytesPerRow: rowBytes }, [width, height]);
+    gpu.device.queue.submit([encoder.finish()]);
+    await gpu.device.queue.onSubmittedWorkDone();
+    await buffer.mapAsync(GPUMapMode.READ);
+    const raw = new Uint8Array(buffer.getMappedRange());
+    const swapRedBlue = String(configuration.format).startsWith("bgra");
+    const pixels = new Uint8Array(width * height * 4);
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      const source = Math.floor(pixel / width) * rowBytes + (pixel % width) * 4;
+      pixels[pixel * 4] = raw[source + (swapRedBlue ? 2 : 0)];
+      pixels[pixel * 4 + 1] = raw[source + 1];
+      pixels[pixel * 4 + 2] = raw[source + (swapRedBlue ? 0 : 2)];
+      pixels[pixel * 4 + 3] = 255;
+    }
+    return pixels;
+  };
+  // A frame's identity, for before/after evidence: two FNV-1a lanes over the
+  // bytes, so a digest printed by an earlier run can be compared by eye.
+  const digestPixels = (pixels) => {
+    let first = 0x811c9dc5;
+    let second = 0x01000193;
+    for (let index = 0; index < pixels.length; index += 1) {
+      first = Math.imul((first ^ pixels[index]) >>> 0, 0x01000193) >>> 0;
+      second = Math.imul((second ^ (pixels[index] + (index & 255))) >>> 0, 0x01000193) >>> 0;
+    }
+    return first.toString(16).padStart(8, "0") + second.toString(16).padStart(8, "0");
+  };
+  current = null;
+  // the page applies its final tier at start-up (16x anisotropy) to its own WebGL2 renderer, which is the
+  // one captured below; the WebGPU standin follows it so both sides filter alike
+  if (typeof agentfield !== "undefined" && agentfield.renderer) gpu.setQuality({ anisotropy: agentfield.renderer.features.anisotropy ?? 1 });
+  if (config.scene !== "reference") {
+    if (typeof agentfield === "undefined") return { fatal: "the demo did not start" };
+    if (config.scene === "splash") agentfield.runSplashDemo();
+    else if (config.scene === "spray") {
+      agentfield.runSprayDemo();
+      agentfield.pause();
+      agentfield.seek(200);
+    }
+    else if (config.scene === "timeline") {
+      agentfield.runTimelineDemo();
+      agentfield.pause();
+      agentfield.seek(120);
+    } else if (config.scene === "rain") {
+      agentfield.runRainDemo();
+      agentfield.pause();
+      agentfield.seek(140);
+    } else if (config.scene === "plume") {
+      agentfield.runScatterDemo();
+      agentfield.pause();
+      agentfield.seek(20);
+    } else agentfield.runModelingDemo();
+    // Parity is only defined for features both backends declare: turn the
+    // rest off before comparing, and say so in the report.
+    const declared = agentfield.renderer.features;
+    const neutralized = Object.keys(declared).filter((key) => gpu.features[key] !== declared[key]);
+    if (neutralized.includes("absorption")) {
+      for (const entity of agentfield.engine.observe().entities) {
+        if (entity.absorption > 0) agentfield.engine.absorption(entity.id, 0);
+      }
+    }
+    const environment = agentfield.engine.renderPlan().environment;
+    if (neutralized.includes("ssao") && environment.aoStrength > 0) {
+      agentfield.engine.environment({ aoStrength: 0 });
+    }
+    if (neutralized.includes("bloom") && environment.bloomStrength > 0) {
+      agentfield.engine.environment({ bloomStrength: 0 });
+    }
+    if (neutralized.includes("grading") && (environment.gradeSaturation !== 1 || environment.gradeContrast !== 1 || environment.gradeVignette !== 0 || environment.gradeLift !== 0 || environment.gradeGamma !== 1 || environment.gradeGain !== 1 || environment.gradeTone !== 0)) {
+      agentfield.engine.environment({ gradeSaturation: 1, gradeContrast: 1, gradeVignette: 0, gradeLift: 0, gradeGamma: 1, gradeGain: 1, gradeTone: 0 });
+    }
+    const gl = agentfield.renderer.gl;
+    const width = gl.drawingBufferWidth;
+    const height = gl.drawingBufferHeight;
+    agentfield.draw(false);
+    const raw = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    const webgl2 = new Uint8Array(width * height * 4);
+    for (let row = 0; row < height; row += 1) webgl2.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+    const glError = agentfield.renderer.getError();
+    agentfield.engine.setRenderer(gpu);
+    const plan = agentfield.engine.renderPlan();
+    gpu.render(plan, runtime.build_render_graph(plan));
+    const webgpu = await readGpu();
+    agentfield.engine.setRenderer(agentfield.renderer);
+    const textured = plan.draws.some((draw) => [draw.textureId, draw.normalTextureId, draw.roughnessTextureId, draw.emissiveTextureId, draw.metallicTextureId].some((id) => id > 0));
+    return {
+      name: `${config.scene} scene`,
+      neutralized,
+      textured,
+      width,
+      height,
+      webgl2,
+      webgpu,
+      glError,
+      gpuErrors,
+      deviceState,
+      draws: [plan.draws.length, plan.draws.length],
+      triangles: [plan.triangles, plan.triangles],
+      digests: [digestPixels(webgl2), digestPixels(webgpu)],
+    };
+  }
+  const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
+  const glEngine = runtime.create_agent_field(engineBytes);
+  scene(glEngine);
+  glEngine.setRenderer(glRenderer);
+  const glPlan = glEngine.renderPlan();
+  glRenderer.render(glPlan, runtime.build_render_graph(glPlan));
+  const gl = glRenderer.gl;
+  const width = gl.drawingBufferWidth;
+  const height = gl.drawingBufferHeight;
+  const raw = new Uint8Array(width * height * 4);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+  const webgl2 = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row += 1) webgl2.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+  const gpuEngine = runtime.create_agent_field(engineBytes);
+  scene(gpuEngine);
+  gpuEngine.setRenderer(gpu);
+  const gpuPlan = gpuEngine.renderPlan();
+  gpu.render(gpuPlan, runtime.build_render_graph(gpuPlan));
+  const webgpu = await readGpu();
+  return {
+    name: "reference scene",
+    width,
+    height,
+    webgl2,
+    webgpu,
+    glError: glRenderer.getError(),
+    gpuErrors,
+    deviceState,
+    draws: [glPlan.draws.length, gpuPlan.draws.length],
+    triangles: [glPlan.triangles, gpuPlan.triangles],
+    hashes: [glEngine.observe().stateHashHex, gpuEngine.observe().stateHashHex],
+    digests: [digestPixels(webgl2), digestPixels(webgpu)],
+  };
+}
+
+// Runs inside the page. Analytic oracles: small scenes whose linear
+// radiance or projected size is known in closed form, rendered on both
+// backends. Pixels are taken back through sRGB and the engine's tone curve
+// before they are compared, so the check is about the physics, not the look.
+async function pageOracles(config) {
+  config = config ?? {};
+  const dump = config.dump;
+  const dumps = {};
+  const scopes = [];
+  const runtime = await import(`./runtime.js?oracles=${Date.now()}`);
+  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?oracles=${Date.now()}`)).arrayBuffer());
+  const gpuErrors = [];
+  const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+  let configuration = null;
+  let current = null;
+  const context = {
+    configure(descriptor) { configuration = descriptor; },
+    getCurrentTexture() {
+      if (!current) {
+        current = configuration.device.createTexture({
+          size: [standin.width, standin.height],
+          format: configuration.format,
+          usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
+        });
+      }
+      return current;
+    },
+    getCanvas() { return standin; },
+  };
+  standin.getContext = (kind) => (kind === "webgpu" ? context : null);
+  const gpu = await runtime.create_webgpu_renderer(standin);
+  if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
+  gpu.device.addEventListener("uncapturederror", (event) => gpuErrors.push(String(event.error?.message ?? event.error)));
+  let deviceState = "alive";
+  gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
+  const readGpu = async () => {
+    await gpu.device.queue.onSubmittedWorkDone();
+    const width = standin.width;
+    const height = standin.height;
+    const rowBytes = 256 * Math.ceil(width * 4 / 256);
+    const buffer = gpu.device.createBuffer({ size: rowBytes * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = gpu.device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: current }, { buffer, bytesPerRow: rowBytes }, [width, height]);
+    gpu.device.queue.submit([encoder.finish()]);
+    await gpu.device.queue.onSubmittedWorkDone();
+    await buffer.mapAsync(GPUMapMode.READ);
+    const raw = new Uint8Array(buffer.getMappedRange());
+    const swapRedBlue = String(configuration.format).startsWith("bgra");
+    const pixels = new Uint8Array(width * height * 4);
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      const source = Math.floor(pixel / width) * rowBytes + (pixel % width) * 4;
+      pixels[pixel * 4] = raw[source + (swapRedBlue ? 2 : 0)];
+      pixels[pixel * 4 + 1] = raw[source + 1];
+      pixels[pixel * 4 + 2] = raw[source + (swapRedBlue ? 0 : 2)];
+      pixels[pixel * 4 + 3] = 255;
+    }
+    return pixels;
+  };
+  current = null;
+  const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
+  const glEngine = runtime.create_agent_field(engineBytes);
+  glEngine.setRenderer(glRenderer);
+  const gpuEngine = runtime.create_agent_field(engineBytes);
+  gpuEngine.setRenderer(gpu);
+  const gl = glRenderer.gl;
+  let width = 0;
+  let height = 0;
+  const render = async (engine, backend, probe, still) => {
+    current = null;
+    const plan = engine.renderPlan();
+    const graph = runtime.build_render_graph(plan);
+    const draw = (renderer) => {
+      if (still) renderer.renderStill(plan, graph, still[0], still[1], still[2]);
+      else renderer.render(plan, graph);
+    };
+    if (backend === "webgl2") draw(glRenderer);
+    else {
+      if (probe) gpu.device.pushErrorScope("validation");
+      draw(gpu);
+      if (probe) {
+        await gpu.device.queue.onSubmittedWorkDone();
+        const error = await gpu.device.popErrorScope();
+        scopes.push(`${probe}: ${error ? error.message : "clean"}`);
+      }
+    }
+    return plan;
+  };
+  const readGl = () => {
+    // the renderer sizes its canvas on the first frame, so ask for it here
+    width = gl.drawingBufferWidth;
+    height = gl.drawingBufferHeight;
+    const raw = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    const flipped = new Uint8Array(width * height * 4);
+    for (let row = 0; row < height; row += 1) flipped.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+    return flipped;
+  };
+  const capture = async (engine, backend, label, still) => {
+    await render(engine, backend, dump && label, still);
+    const pixels = await (backend === "webgl2" ? readGl() : readGpu());
+    if (dump && label && backend === dump && (!config.dumpLabels || config.dumpLabels.split(",").includes(label))) {
+      const bytes = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (let c = 0; c < 4; c += 1) bytes[(y * width + x) * 4 + c] = pixels[(y * width + x) * 4 + c];
+      dumps[label] = { width, height, chunks: [] };
+      for (let offset = 0; offset < bytes.length; offset += 65536) {
+        let text = "";
+        for (let index = offset; index < Math.min(offset + 65536, bytes.length); index += 1) text += String.fromCharCode(bytes[index]);
+        dumps[label].chunks.push(btoa(text));
+      }
+    }
+    return pixels;
+  };
+  const toLinear = (value) => {
+    const s = value / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  // the engine's own tone curve, as written in both shaders
+  const aces = (x) => {
+    const n = x * (2.51 * x + 0.03);
+    return Math.min(Math.max(n / (n + 2.43 * (0.14 * x + 0.59) + 0.0001), 0), 1);
+  };
+  const unaces = (y) => {
+    let low = 0;
+    let high = 8;
+    for (let iteration = 0; iteration < 48; iteration += 1) {
+      const middle = (low + high) / 2;
+      if (aces(middle) < y) low = middle;
+      else high = middle;
+    }
+    return (low + high) / 2;
+  };
+  const toDisplayBytes = (value) => {
+    const s = value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+    return s * 255;
+  };
+  // display bytes -> linear radiance (what the scene buffer holds) and back
+  const toRadiance = (byte) => unaces(toLinear(byte));
+  const toTonedBytes = (value) => toDisplayBytes(aces(value));
+  const patchRadiance = (pixels, at) => {
+    let sum = 0;
+    let count = 0;
+    for (let y = at[1] - 2; y < at[1] + 2; y += 1) {
+      for (let x = at[0] - 2; x < at[0] + 2; x += 1) {
+        const base = (y * width + x) * 4;
+        sum += (toLinear(pixels[base]) + toLinear(pixels[base + 1]) + toLinear(pixels[base + 2])) / 3;
+        count += 1;
+      }
+    }
+    return unaces(sum / count);
+  };
+  const centreRadiance = (pixels) => {
+    let sum = 0;
+    let count = 0;
+    for (let y = height / 2 - 4; y < height / 2 + 4; y += 1) {
+      for (let x = width / 2 - 4; x < width / 2 + 4; x += 1) {
+        const base = (y * width + x) * 4;
+        sum += (toLinear(pixels[base]) + toLinear(pixels[base + 1]) + toLinear(pixels[base + 2])) / 3;
+        count += 1;
+      }
+    }
+    return unaces(sum / count);
+  };
+  const planeScene = (engine, lightDistance, tilt) => {
+    engine.reset(77);
+    const plane = engine.buildMesh({ kind: "plane", width: 6, depth: 6 });
+    // 90 degrees about x turns the plane's upward normal towards +z, where
+    // the camera and the light both sit; the yaw then reduces the cosine.
+    // This orientation also guards the normal matrix: with a transposed one
+    // the yaw leaves the shading unchanged and the plane stays fully lit.
+    const spawned = engine.spawnMesh({ meshId: plane.id, position: [0, 0, 0], rotation: [Math.PI / 2, tilt, 0], scale: [1, 1, 1], color: 0x808080 });
+    engine.material(spawned.lastSpawned, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 0, 5], [0, 0, 0]);
+    engine.light([0, 0, lightDistance], 0xffffff);
+    engine.environment({ exposure: 0.25, ambientColor: 0xffffff, ambientIntensity: 0 });
+  };
+  // Closed-form diffuse radiance of the grey plane: albedo * attenuation * cos / pi
+  // times the light's radiance (180) and the exposure.
+  const albedo = (128 / 255) ** 2.2;
+  const expected = (distance, cos) => albedo * (1 / (1 + 0.12 * distance * distance)) * cos / Math.PI * 180 * 0.25;
+  const attenuation = (distance) => 1 / (1 + 0.12 * distance * distance);
+  const specToDiffuse = (cos) => {
+    // GGX specular at roughness 1 relative to the diffuse term, for the oracle's geometry
+    const k = 0.5;
+    const g = (x) => x / (x * (1 - k) + k);
+    const half = Math.sqrt((1 + cos) / 2);
+    const fresnel = 0.04 + 0.96 * (1 - half) ** 5;
+    const specular = (1 / Math.PI) * g(cos) * g(cos) * fresnel / (4 * cos);
+    return specular / ((1 - fresnel) * cos / Math.PI);
+  };
+  const radiance = (distance, cos) => expected(distance, cos) * (1 + specToDiffuse(cos));
+  // A lamp is an entity component, so its holder is part of the scene: it
+  // sits above the axis at (0, 1.5, height), clear of the sampled patch and
+  // of the shadow its key light would throw there. A black key light leaves
+  // the lamp alone; a cleared lamp leaves the key alone; together their
+  // radiance adds in the linear domain, before the tone curve.
+  const lampGeometry = (height) => {
+    const distance = Math.hypot(1.5, height);
+    return { distance, cos: height / distance };
+  };
+  // environment() replaces the whole set, so every scene passes all of it.
+  const lampScene = (engine, height, keyColor, exposure) => {
+    planeScene(engine, 8, 0);
+    const holder = engine.spawn({ shape: "orb", position: [0, 1.5, height], scale: [0.01, 0.01, 0.01], color: 0x000000 });
+    engine.light([0, 0, 8], keyColor);
+    engine.lamp({ target: holder.lastSpawned, color: 0xffffff, intensity: 1 });
+    engine.environment({ exposure, ambientColor: 0xffffff, ambientIntensity: 0 });
+  };
+  const lampRadiance = (height, exposure) => {
+    const { distance, cos } = lampGeometry(height);
+    return albedo * attenuation(distance) * cos / Math.PI * 30 * exposure * (1 + specToDiffuse(cos));
+  };
+  const sphereScene = (engine, distance) => {
+    engine.reset(78);
+    engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.5, 0.5, 0.5], color: 0xffffff });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 0, distance], [0, 0, 0]);
+    engine.light([0, 4, distance], 0xffffff);
+    engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+  };
+  const sphereWidth = (pixels) => {
+    const row = Math.floor(height / 2);
+    let count = 0;
+    for (let x = 0; x < width; x += 1) if (pixels[(row * width + x) * 4] > 100) count += 1;
+    return count;
+  };
+  // A thin slab floating `height` above the floor, lit from (11, 11, 0), seen
+  // from above at x = -2: the slab's shadow falls to its left, in view. The
+  // penumbra of an area light is tan(angle) * (caster-receiver distance), so
+  // its measured width must scale with the height; the edge of a point light
+  // does not. Both heights sit well inside the blocker search radius, where
+  // the measured 10%-90% width is proportional to the height. Built-in shapes
+  // are two units wide: half-extent equals the scale.
+  const slabHeight = 0.05;
+  const traces = [];
+  const shadowScene = (engine, height, halfWidth, softness) => {
+    engine.reset(79);
+    engine.spawn({ shape: "cube", position: [0, -1, 0], scale: [12, 1, 12], color: 0x808080 });
+    if (height > 0) engine.spawn({ shape: "cube", position: [0, height, 0], scale: [halfWidth, slabHeight, 2], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.material(2, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([-2, 4.2, 0.3], [-2, 0, 0]);
+    engine.light([11, 11, 0], 0xffffff);
+    engine.environment({ exposure: 2, ambientColor: 0xffffff, ambientIntensity: 0, shadowSoftness: softness });
+  };
+  const columnRadiance = (pixels, x) => {
+    let sum = 0;
+    let count = 0;
+    for (let y = Math.floor(height / 2) - 8; y < Math.floor(height / 2) + 8; y += 1) {
+      const base = (y * width + x) * 4;
+      sum += (toLinear(pixels[base]) + toLinear(pixels[base + 1]) + toLinear(pixels[base + 2])) / 3;
+      count += 1;
+    }
+    return unaces(sum / count);
+  };
+  // Width, in pixels, of the 10%-90% transition at the shadow's outer (left)
+  // edge. The shadowed frame is divided column by column by the same floor
+  // rendered without the caster, which cancels the light's distance falloff:
+  // the quotient runs from 1 (lit) to mix(0.25, 1, 0) (umbra).
+  const penumbraWidth = async (engine, backend, height, halfWidth, softness, trace) => {
+    shadowScene(engine, height, halfWidth, softness);
+    const shadowed = await capture(engine, backend);
+    shadowScene(engine, 0, halfWidth, softness);
+    const lit = await capture(engine, backend);
+    let ten = -1;
+    let ninety = -1;
+    const quotients = [];
+    for (let x = 60; x < width && ninety < 0; x += 1) {
+      const quotient = columnRadiance(shadowed, x) / columnRadiance(lit, x);
+      quotients.push(quotient.toFixed(2));
+      if (ten < 0 && quotient < 0.925) ten = x;
+      else if (ten >= 0 && quotient < 0.325) ninety = x;
+    }
+    if (trace) traces.push(`quotients from x=60: ${quotients.join(" ")}`);
+    return ninety - ten;
+  };
+  // The indirect diffuse light. With ambientModel "sky" a surface takes the
+  // sky integrated over its own normal's hemisphere, so a wall reads the same
+  // from wherever the camera looks; the hemisphere model follows the reflected
+  // view ray, and the same wall seen from above drops to the ground tier. The
+  // key light is off, so the ambient term is all that is left.
+  const ambientWall = (engine, model, eye) => {
+    engine.reset(86);
+    engine.spawn({ shape: "cube", position: [0, 0, -0.5], scale: [6, 6, 1], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera(eye, [0, 0, 0]);
+    engine.light([-4, 8, 5], 0x000000);
+    engine.environment({ ambientColor: 0xffffff, ambientIntensity: 1, ambientModel: model });
+  };
+  const ambientBlock = (engine) => {
+    engine.reset(87);
+    engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [1, 1, 1], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([3, 2.5, 3], [0, 0.2, 0]);
+    engine.light([-4, 8, 5], 0x000000);
+    engine.environment({ ambientColor: 0xffffff, ambientIntensity: 1, ambientModel: "sky" });
+  };
+  // A glossy floor mirrors an emissive orb: the image sits where the line
+  // from the camera to the orb's mirror image crosses the floor. The trace
+  // replaces the specular share of the environment light, so the floor shows
+  // the orb's radiance times fenv, the engine's split-sum approximation at
+  // the floor's roughness and view angle (the sky itself is off here, and a
+  // roughness of 0.05 spreads the cone over about one pixel: one ray, full
+  // coverage). A floor point whose mirror ray misses everything must not
+  // move.
+  // The emitters are the only light: with the key light on, the orb's centre
+  // (which the camera sees) and its underside (which the mirror sees) are lit
+  // differently, and the expectation below reads the emitter's radiance from
+  // the colour it shows.
+  const mirrorCamera = [0, 0.9, 6];
+  const mirrorScene = (engine, strength, roughness = 0.05) => {
+    engine.reset(80);
+    engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [12, 0.05, 12], color: 0x404040 });
+    engine.material(1, { metallic: 0, roughness, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.4, 0.4, 0.4], color: 0xFF0000 });
+    engine.material(2, { metallic: 0, roughness: 0.9, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+    // a single-layer quad: closed meshes blend their front and back faces
+    // when they do not write depth, so what they show is not one blend
+    const card = engine.buildMesh({ kind: "plane", width: 0.8, depth: 0.8 });
+    const pane = engine.spawnMesh({ meshId: card.id, position: [2.4, 1, 0], rotation: [Math.PI / 2, 0, 0], color: 0x20FF40 }).lastSpawned;
+    engine.material(pane, { metallic: 0, roughness: 0.9, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.opacity(pane, 0.6);
+    engine.camera(mirrorCamera, [0, 0.3, 0]);
+    engine.light([-4, 8, 5], 0x000000);
+    engine.environment({ ssrStrength: strength, ambientIntensity: 0 });
+  };
+  // A lamp over a plane with an opaque card right under it. With lamp shadows
+  // on, the point beneath the card loses the lamp's light and falls to the
+  // level it has with no lamp at all; a point well outside the card's shadow
+  // keeps it. The key light is off and the ambient stays on, so "no lamp" is a
+  // level to compare against rather than black.
+  // The occlusion contract: ambient occlusion darkens indirect diffuse light and nothing else.
+  // Two walls make a corner. Under the key light alone the corner must not move at all when the
+  // effect is switched on; under the ambient alone it must darken, while the open floor away
+  // from the corner stays as it was.
+  const cornerCamera = [3.2, 2.4, 3.6];
+  const cornerPoint = [-1.2, 0, -1.2];
+  const cornerOpen = [1.4, 0, 1.4];
+  const cornerScene = (engine, strength, light, ambient) => {
+    engine.reset(88);
+    const matte = { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+    engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [4, 0.5, 4], color: 0x808080 });
+    engine.material(1, matte);
+    engine.spawn({ shape: "cube", position: [-2, 1.5, 0], scale: [0.1, 2, 4], color: 0x808080 });
+    engine.material(2, matte);
+    engine.spawn({ shape: "cube", position: [0, 1.5, -2], scale: [4, 2, 0.1], color: 0x808080 });
+    engine.material(3, matte);
+    engine.camera(cornerCamera, [-0.4, 0.6, -0.4]);
+    engine.light([-3, 6, 4], light);
+    engine.environment({ aoStrength: strength, aoRadius: 1.0, ambientColor: 0xffffff, ambientIntensity: ambient });
+  };
+  // The specular level scales the dielectric lobe and nothing else. A grey orb with the light behind
+  // the camera shows its highlight at the centre pixel; its radiance must rise strictly with the
+  // level, from the diffuse floor alone at 0 to the full lobe at 1.
+  const glossScene = (engine, specular) => {
+    engine.reset(89);
+    engine.spawn({ shape: "orb", scale: [1, 1, 1], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 0.3, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.specular(1, specular);
+    engine.camera([0, 0, 4], [0, 0, 0]);
+    engine.light([0, 0, 8], 0xfff1d6);
+    engine.environment({ ambientIntensity: 0 });
+  };
+  // The opacity mode: a card with opacity 0.4 in front of an emissive wall. Cutout discards it
+  // (the wall is untouched), cutout at 0.6 keeps it whole (depth written, nothing of the wall),
+  // and the automatic mode blends it over the wall.
+  const cardScene = (engine, mode, opacity) => {
+    engine.reset(90);
+    const matte = { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+    engine.spawn({ shape: "cube", position: [0, 0, -2], scale: [4, 4, 0.1], color: 0xffffff });
+    engine.material(1, { ...matte, emissive: 1 });
+    if (mode) {
+      const card = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const pane = engine.spawnMesh({ meshId: card.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: 0x101010 }).lastSpawned;
+      engine.material(pane, matte);
+      engine.opacity(pane, opacity);
+      engine.opacityMode(pane, mode);
+    }
+    engine.camera([0, 0, 5], [0, 0, 0]);
+    engine.light([-3, 6, 4], 0x000000);
+    engine.environment({ ambientIntensity: 0 });
+  };
+  // Anisotropic filtering: a checkerboard floor seen at a grazing angle. Without it the far half
+  // blurs into grey because one mip level follows the whole stretched footprint; with it the
+  // checks stay distinct, so the mean horizontal gradient across the far rows rises while the
+  // near rows, already sharp, barely move.
+  const checks = new Uint8Array(256 * 256 * 4);
+  for (let y = 0; y < 256; y += 1) {
+    for (let x = 0; x < 256; x += 1) {
+      const value = ((x >> 4) + (y >> 4)) % 2 ? 255 : 0;
+      const at = (y * 256 + x) * 4;
+      checks[at] = value;
+      checks[at + 1] = value;
+      checks[at + 2] = value;
+      checks[at + 3] = 255;
+    }
+  }
+  const grazingScene = (engine, anisotropy) => {
+    engine.reset(91);
+    const floor = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [6, 0.05, 6], color: 0xffffff }).lastSpawned;
+    engine.material(floor, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+    const texture = engine.uploadTexture({ width: 256, height: 256, pixels: checks, wrap: 0, filter: 1 });
+    engine.texture(floor, texture.id);
+    engine.uvTransform(floor, { scale: [6, 6], offset: [0, 0] });
+    engine.camera([0, 0.9, 5.5], [0, 0, -2]);
+    engine.light([-3, 6, 4], 0x000000);
+    engine.environment({ ambientIntensity: 0, exposure: 0.5 });
+    return anisotropy;
+  };
+  // a ratio that stays a finite number when the 1x rows are uniformly grey (zero gradient)
+  const sharpnessRatio = (sharp, plain) => plain > 0.5 ? sharp / plain : sharp > 0.5 ? 99 : 1;
+  // the mean absolute horizontal gradient of the display bytes across a band of rows
+  const bandSharpness = (pixels, rows, frameWidth) => {
+    let sum = 0;
+    let count = 0;
+    for (const y of rows) {
+      for (let x = Math.floor(frameWidth * 0.3); x < Math.floor(frameWidth * 0.7); x += 1) {
+        const at = (y * frameWidth + x) * 4;
+        sum += Math.abs(pixels[at] - pixels[at + 4]);
+        count += 1;
+      }
+    }
+    return sum / count;
+  };
+  const lampCard = [3, 0, 0];
+  const lampCardScene = (engine, lampShadows, withLamp) => {
+    engine.reset(85);
+    engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [8, 0.5, 8], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.spawn({ shape: "cube", position: [0, 1.2, 0], scale: [0.5, 0.02, 0.5], color: 0x202020 });
+    engine.material(2, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    // small enough to sit inside the map's near plane: a holder never shadows its own lamp
+    const holder = engine.spawn({ shape: "orb", position: [0, 1.6, 0], scale: [0.05, 0.05, 0.05], color: 0xffffff }).lastSpawned;
+    if (withLamp) engine.lamp({ target: holder, color: 0xffffff, intensity: 1 });
+    engine.camera([0, 5, 7], [0, 0, 0]);
+    engine.light([-3, 6, 4], 0x000000);
+    engine.environment({ lampShadows, ambientColor: 0xffffff, ambientIntensity: 1 });
+  };
+  const darkCamera = [0, 0.9, 6];
+  const darkPoint = [0, 0, 1.5];
+  const darkWall = [0, 0.795, -2.375];
+  const darkScene = (engine, strength) => {
+    engine.reset(84);
+    engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [12, 0.05, 12], color: 0x404040 });
+    engine.material(1, { metallic: 0, roughness: 0.05, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.spawn({ shape: "cube", position: [0, 1.2, -2.4], scale: [5, 5, 0.05], color: 0x000000 });
+    engine.material(2, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera(darkCamera, [0, 0.3, 0]);
+    engine.light([-4, 8, 5], 0xfff1d6);
+    engine.environment({ ssrStrength: strength, ambientColor: 0xffffff, ambientIntensity: 1 });
+  };
+  const reach = mirrorCamera[1] / (mirrorCamera[1] + 1);
+  // where the line from the camera to the orb's mirror image crosses the floor
+  const mirrorOf = (orb) => [mirrorCamera[0] + (orb[0] - mirrorCamera[0]) * reach, 0, mirrorCamera[2] + (0 - mirrorCamera[2]) * reach];
+  const mirrorPoint = mirrorOf([0, 1, 0]);
+  const alphaOrb = [2.4, 1, 0];
+  const alphaPoint = mirrorOf(alphaOrb);
+  const controlPoint = [-2.4, 0, mirrorPoint[2]];
+  const project = (plan, point) => {
+    const c = plan.camera.position;
+    const t = plan.camera.target;
+    const forward = [t.x - c.x, t.y - c.y, t.z - c.z];
+    const norm = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
+    const forwardN = norm(forward);
+    const rightN = norm([-forwardN[2], 0, forwardN[0]]);
+    const upN = [rightN[1] * forwardN[2] - rightN[2] * forwardN[1], rightN[2] * forwardN[0] - rightN[0] * forwardN[2], rightN[0] * forwardN[1] - rightN[1] * forwardN[0]];
+    const rel = [point[0] - c.x, point[1] - c.y, point[2] - c.z];
+    const cz = rel[0] * forwardN[0] + rel[1] * forwardN[1] + rel[2] * forwardN[2];
+    const ndcX = (rel[0] * rightN[0] + rel[1] * rightN[1] + rel[2] * rightN[2]) * plan.camera.focal / (width / height) / cz;
+    const ndcY = (rel[0] * upN[0] + rel[1] * upN[1] + rel[2] * upN[2]) * plan.camera.focal / cz;
+    return [Math.round((ndcX * 0.5 + 0.5) * width), Math.round((0.5 - ndcY * 0.5) * height)];
+  };
+  const patchMean = (pixels, at) => {
+    const mean = [0, 0, 0];
+    let count = 0;
+    for (let y = at[1] - 3; y < at[1] + 3; y += 1) {
+      for (let x = at[0] - 3; x < at[0] + 3; x += 1) {
+        const base = (y * width + x) * 4;
+        mean[0] += pixels[base]; mean[1] += pixels[base + 1]; mean[2] += pixels[base + 2];
+        count += 1;
+      }
+    }
+    return mean.map((value) => value / count);
+  };
+  const distance = (a, b) => (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])) / 3;
+  // Static accumulation: the still path averages jittered frames of one tick
+  // into a float target. A thin slab 6 units away, yawed so its top silhouette
+  // crosses the rows at a shallow slope, gives every sub-pixel phase along the
+  // edge, and each pixel's coverage by the slab is known in closed form: the
+  // area of the pixel square below the projected edge. The coverage measured
+  // from the frame against that area is the aliasing that remains.
+  const stillDepth = 5.9;
+  const stillScene = (engine, yaw) => {
+    engine.reset(86);
+    // purely emissive: no light gradient and no shadow along the edge, so the
+    // coverage read from a pixel is not confused with its shading
+    engine.spawn({ shape: "cube", position: [0, 0, 6], rotation: [0, yaw, 0], scale: [1.5, 1, 0.1], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 0.7, 0], [0, 0.7, 6]);
+    engine.light([0, 3, 0], 0x000000);
+    engine.environment({ exposure: 0.5, ambientColor: 0xffffff, ambientIntensity: 0 });
+  };
+  const projectExact = (plan, point) => {
+    const c = plan.camera.position;
+    const t = plan.camera.target;
+    const forward = [t.x - c.x, t.y - c.y, t.z - c.z];
+    const n = Math.hypot(...forward);
+    const f = forward.map((v) => v / n);
+    const r0 = [-f[2], 0, f[0]];
+    const rn = Math.hypot(...r0);
+    const r = r0.map((v) => v / rn);
+    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    const rel = [point[0] - c.x, point[1] - c.y, point[2] - c.z];
+    const cz = rel[0] * f[0] + rel[1] * f[1] + rel[2] * f[2];
+    const cx = rel[0] * r[0] + rel[1] * r[1] + rel[2] * r[2];
+    const cy = rel[0] * u[0] + rel[1] * u[1] + rel[2] * u[2];
+    return [(cx * plan.camera.focal / (width / height) / cz * 0.5 + 0.5) * width, (0.5 - cy * plan.camera.focal / cz * 0.5) * height];
+  };
+  const pixelRadiance = (pixels, x, y) => (toRadiance(pixels[(y * width + x) * 4]) + toRadiance(pixels[(y * width + x) * 4 + 1]) + toRadiance(pixels[(y * width + x) * 4 + 2])) / 3;
+  const rowRadiance = (pixels, x, rows) => { let sum = 0; for (const y of rows) sum += pixelRadiance(pixels, x, y); return sum / rows.length; };
+  const squareCoverage = (square, a, b, inside) => {
+    const nx = -(b[1] - a[1]);
+    const ny = b[0] - a[0];
+    const raw = (p) => (p[0] - a[0]) * nx + (p[1] - a[1]) * ny;
+    const sign = raw(inside) >= 0 ? 1 : -1;
+    const out = [];
+    for (let i = 0; i < square.length; i += 1) {
+      const p = square[i];
+      const q = square[(i + 1) % square.length];
+      const dp = raw(p) * sign;
+      const dq = raw(q) * sign;
+      if (dp >= 0) out.push(p);
+      if ((dp >= 0) !== (dq >= 0)) {
+        const k = dp / (dp - dq);
+        out.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
+      }
+    }
+    let area = 0;
+    for (let i = 0; i < out.length; i += 1) {
+      const p = out[i];
+      const q = out[(i + 1) % out.length];
+      area += p[0] * q[1] - q[0] * p[1];
+    }
+    return Math.min(1, Math.max(0, Math.abs(area) / 2));
+  };
+  const edgeError = (pixels, plan, yaw) => {
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    // the front top edge of the slab, seen from the camera's side
+    const edge = (local) => projectExact(plan, [local * cos - 0.1 * sin, 1, 6 - local * sin - 0.1 * cos]);
+    const a = edge(-1.5);
+    const b = edge(1.5);
+    const below = projectExact(plan, [0, 0, 6]);
+    const line = (x) => a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+    const xs = Math.ceil(Math.min(a[0], b[0]) + 3);
+    const xe = Math.floor(Math.max(a[0], b[0]) - 3);
+    let absolute = 0;
+    let signed = 0;
+    const profile = [];
+    for (let x = xs; x <= xe; x += 1) {
+      const sky = rowRadiance(pixels, x, [Math.round(line(x + 0.5) - 7), Math.round(line(x + 0.5) - 6), Math.round(line(x + 0.5) - 5)]);
+      const face = rowRadiance(pixels, x, [Math.round(line(x + 0.5) + 5), Math.round(line(x + 0.5) + 6), Math.round(line(x + 0.5) + 7)]);
+      let column = 0;
+      for (let y = Math.floor(Math.min(line(x), line(x + 1)) - 1); y <= Math.ceil(Math.max(line(x), line(x + 1)) + 1); y += 1) {
+        const expected = squareCoverage([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], a, b, below);
+        const measured = Math.min(1.2, Math.max(-0.2, (sky - pixelRadiance(pixels, x, y)) / (sky - face)));
+        absolute += Math.abs(measured - expected);
+        column += measured - expected;
+      }
+      signed += Math.abs(column);
+      profile.push(column);
+    }
+    const columns = xe - xs + 1;
+    return { absolute: absolute / columns, signed: signed / columns, columns, from: a, to: b, profile };
+  };
+  // Depth of field: the same slab face on, its horizontal top edge blurred by
+  // a disc of radius aperture * focal / focus * |1 - focus / depth| * height / 2
+  // pixels. The variance of the edge's line-spread function is the disc's
+  // (R^2 / 4) plus the pixel footprint's (1 / 12), so R follows from it.
+  const edgeProfile = (pixels, plan, rows, radius) => {
+    const plan2 = plan;
+    const edge = projectExact(plan2, [0, 1, 6 - 0.1])[1];
+    // well inside the slab's vertical sides (about x 302 to 466)
+    const xs = 320;
+    const xe = 450;
+    const span = Math.ceil(3 * radius + 3);
+    const skyRows = [];
+    const faceRows = [];
+    for (let y = Math.round(edge - span - 10); y < Math.round(edge - span - 4); y += 1) skyRows.push(y);
+    for (let y = Math.round(edge + span + 4); y < Math.round(edge + span + 10); y += 1) faceRows.push(y);
+    const values = [];
+    for (let y = Math.floor(edge - span); y <= Math.ceil(edge + span); y += 1) {
+      let sum = 0;
+      for (let x = xs; x <= xe; x += 1) {
+        const sky = rowRadiance(pixels, x, skyRows);
+        const face = rowRadiance(pixels, x, faceRows);
+        sum += Math.min(1.2, Math.max(-0.2, (sky - pixelRadiance(pixels, x, y)) / (sky - face)));
+      }
+      values.push({ y, coverage: sum / (xe - xs + 1) });
+    }
+    let weight = 0;
+    let mean = 0;
+    const weights = [];
+    for (let i = 0; i < values.length - 1; i += 1) {
+      const w = values[i + 1].coverage - values[i].coverage;
+      weights.push({ y: values[i].y + 0.5, w });
+      weight += w;
+      mean += w * (values[i].y + 0.5);
+    }
+    mean /= Math.max(weight, 1e-9);
+    let variance = 0;
+    for (const entry of weights) variance += entry.w * (entry.y - mean) ** 2;
+    return { edge, variance: variance / Math.max(weight, 1e-9), mean, weight };
+  };
+  const smooth = (low, high, value) => {
+    const t = clamp((value - low) / (high - low), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  // the environment BRDF approximation: specular = F0 * first + second
+  const envBRDF = (roughness, nDotV) => {
+    const along = 1 - roughness;
+    const low = 0.0425 - 0.0275 * roughness;
+    const a004 = Math.min(along * along, 2 ** (-9.28 * nDotV)) * along + low;
+    return [-1.04 * a004 + (1.04 - 0.572 * roughness), 1.04 * a004 + (-0.04 + 0.022 * roughness)];
+  };
+  // the hemisphere model's radiance towards one direction, for white ambient at intensity 1
+  const hemisphereSky = (direction) => {
+    const sky = 0.6 + 0.8 * smooth(-0.15, 0.65, direction[1]);
+    return 0.32 + (sky - 0.32) * smooth(-0.35, 0.05, direction[1]);
+  };
+  // A scatter field drawn as a volume. The opacity along the centre ray is
+  // measured against a second render over an emissive wall: the volume blends
+  // in the linear scene buffer, so radiance = alpha * volume + (1 - alpha) *
+  // background once the display bytes are un-tone-mapped, and the wall cancels
+  // everything but alpha. The expectation is a reference
+  // marcher over the very texture the renderer was handed: same ray, same 48
+  // steps, same quantised density, so the oracle pins the lowering, not the
+  // field (which the Node tests already pin against closed forms).
+  const volumeScene = (engine, withWall, withBox, withField) => {
+    engine.reset(83);
+    const nozzle = engine.spawn({ shape: "orb", position: [0, 2.2, 0], scale: [0.04, 0.04, 0.04], color: 0xffa040 }).lastSpawned;
+    engine.emitter({ target: nozzle, count: 128, speed: 2, spread: 0, tilt: Math.PI, gravity: 0, life: 40, period: 40, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
+    // the particles themselves sit on the centre ray: hide the geometry so the
+    // oracle sees the volume alone
+    engine.opacity(nozzle, 0);
+    engine.scatter({ target: nozzle, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1 });
+    if (!withField) engine.clearScatter(nozzle);
+    if (withWall) {
+      const wall = engine.spawn({ shape: "cube", position: [0, 1.2, -2.4], scale: [5, 5, 0.05], color: 0xffffff }).lastSpawned;
+      engine.material(wall, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+    }
+    if (withBox) engine.spawn({ shape: "cube", position: [0, 1.2, 2.5], scale: [0.6, 0.6, 0.6], color: 0x202020 });
+    engine.camera([0, 1.2, 6], [0, 1.2, 0]);
+    engine.light([-3, 6, 4], 0xfff1d6);
+    engine.renderAt(20);
+    return nozzle;
+  };
+  const vector = {
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+    scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    norm: (a) => { const length = Math.hypot(...a); return [a[0] / length, a[1] / length, a[2] / length]; },
+  };
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+  const volumeAlpha = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
+    const field = plan.scatters[0];
+    const density = plan.frameTextures.find((texture) => texture.key.endsWith("-density"));
+    const n = field.resolution;
+    const eye = [plan.camera.position.x, plan.camera.position.y, plan.camera.position.z];
+    const ndc = [(pixelX + 0.5) / frameWidth * 2 - 1, 1 - (pixelY + 0.5) / frameHeight * 2];
+    const forward = vector.norm(vector.sub([plan.camera.target.x, plan.camera.target.y, plan.camera.target.z], eye));
+    const right = vector.norm(vector.cross(forward, [0, 1, 0]));
+    const up = vector.cross(right, forward);
+    const focal = plan.camera.focal;
+    const direction = vector.norm(vector.add(vector.add(forward, vector.scale(right, ndc[0] * frameWidth / frameHeight / focal)), vector.scale(up, ndc[1] / focal)));
+    const corner = [field.centre.x - field.halfExtent.x, field.centre.y - field.halfExtent.y, field.centre.z - field.halfExtent.z];
+    const size = [2 * field.halfExtent.x, 2 * field.halfExtent.y, 2 * field.halfExtent.z];
+    let entry = -Infinity;
+    let exit = Infinity;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const safe = Math.abs(direction[axis]) < 1e-5 ? (direction[axis] < 0 ? -1e-5 : 1e-5) : direction[axis];
+      const near = (corner[axis] - eye[axis]) / safe;
+      const far = (corner[axis] + size[axis] - eye[axis]) / safe;
+      entry = Math.max(entry, Math.min(near, far));
+      exit = Math.min(exit, Math.max(near, far));
+    }
+    const start = Math.max(entry, 0);
+    if (exit <= start) return 0;
+    const stepLength = (exit - start) / 48;
+    // trilinear with clamp-to-edge; texel centres sit at (i + 0.5) / n
+    const sample = (uvw) => {
+      const axes = uvw.map((value) => value * n - 0.5);
+      const lower = axes.map((value) => clamp(Math.floor(value), 0, n - 1));
+      const upper = axes.map((value) => clamp(Math.floor(value) + 1, 0, n - 1));
+      const fraction = axes.map((value) => clamp(value - Math.floor(value), 0, 1));
+      let sum = 0;
+      for (let dz = 0; dz < 2; dz += 1) {
+        for (let dy = 0; dy < 2; dy += 1) {
+          for (let dx = 0; dx < 2; dx += 1) {
+            const weight = (dx ? fraction[0] : 1 - fraction[0]) * (dy ? fraction[1] : 1 - fraction[1]) * (dz ? fraction[2] : 1 - fraction[2]);
+            const x = dx ? upper[0] : lower[0];
+            const y = dy ? upper[1] : lower[1];
+            const z = dz ? upper[2] : lower[2];
+            sum += weight * density.pixels[(z * n + y) * n + x] / 255;
+          }
+        }
+      }
+      return sum * field.maxDensity;
+    };
+    let transmit = 1;
+    for (let step = 0; step < 48; step += 1) {
+      const position = vector.add(eye, vector.scale(direction, start + (step + 0.5) * stepLength));
+      const rho = sample([(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]]);
+      transmit *= Math.exp(-rho * field.extinction * stepLength);
+      if (transmit < 0.01) break;
+    }
+    return 1 - transmit;
+  };
+  const backends = [["webgl2", glEngine], ["webgpu", gpuEngine]];
+  const results = {};
+  for (const [backend, engine] of backends) {
+    const near = [];
+    const far = [];
+    const tilted = [];
+    const nearSphere = [];
+    const farSphere = [];
+    const shadows = {};
+    const lamp = {};
+    for (const [label, build] of [["far", () => planeScene(engine, 16, 0)], ["near", () => planeScene(engine, 8, 0)], ["tilted", () => planeScene(engine, 8, Math.PI / 3)], ["sphereNear", () => sphereScene(engine, 6)], ["sphereFar", () => sphereScene(engine, 12)]]) {
+      build();
+      const pixels = await capture(engine, backend);
+      if (label === "far") far.push(centreRadiance(pixels));
+      else if (label === "near") near.push(centreRadiance(pixels));
+      else if (label === "tilted") tilted.push(centreRadiance(pixels));
+      else if (label === "sphereNear") nearSphere.push(sphereWidth(pixels));
+      else farSphere.push(sphereWidth(pixels));
+    }
+    for (const [label, height, keyColor, exposure] of [["near", 3, 0x000000, 1], ["far", 4, 0x000000, 1], ["both", 3, 0xffffff, 0.25]]) {
+      lampScene(engine, height, keyColor, exposure);
+      lamp[label] = centreRadiance(await capture(engine, backend));
+    }
+    const corner = {};
+    for (const [label, strength, light, ambient] of [["lit", 0, 0xfff1d6, 0], ["litAo", 1, 0xfff1d6, 0], ["shade", 0, 0x000000, 1], ["shadeAo", 1, 0x000000, 1]]) {
+      cornerScene(engine, strength, light, ambient);
+      const shot = await capture(engine, backend, `corner-${label}`);
+      const plan = engine.renderPlan();
+      corner[label] = { at: patchRadiance(shot, project(plan, cornerPoint)), open: patchRadiance(shot, project(plan, cornerOpen)) };
+    }
+    const anisotropy = {};
+    for (const level of [1, 16]) {
+      (backend === "webgl2" ? glRenderer : gpu).setQuality({ anisotropy: level });
+      grazingScene(engine, level);
+      const shot = await capture(engine, backend);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const rows = (from, to) => { const list = []; for (let y = Math.round(from * height); y < Math.round(to * height); y += 1) list.push(y); return list; };
+      // the floor's far edge (z = -6 from a camera 0.9 up at z = 5.5) sits at about 0.43 of the height
+      anisotropy[level] = { far: bandSharpness(shot, rows(0.445, 0.49), frameWidth), near: bandSharpness(shot, rows(0.75, 0.9), frameWidth) };
+      anisotropy.maximum = (backend === "webgl2" ? glRenderer : gpu).features.anisotropy;
+    }
+    (backend === "webgl2" ? glRenderer : gpu).setQuality({ anisotropy: 1 });
+    const gloss = {};
+    for (const level of [0, 0.5, 1]) {
+      glossScene(engine, level);
+      gloss[level] = centreRadiance(await capture(engine, backend));
+    }
+    const card = {};
+    for (const [label, mode, opacity] of [["bare", null, 0], ["below", "cutout", 0.4], ["above", "cutout", 0.6], ["blended", "auto", 0.4]]) {
+      cardScene(engine, mode, opacity);
+      card[label] = centreRadiance(await capture(engine, backend));
+    }
+    const lampShadow = {};
+    for (const [label, lampShadows, withLamp] of [["off", 0, true], ["on", 1, true], ["none", 1, false]]) {
+      lampCardScene(engine, lampShadows, withLamp);
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      lampShadow[label] = { centre: centreRadiance(shot), side: patchRadiance(shot, project(plan, lampCard)), passes: runtime.build_render_graph(plan).passes.map((entry) => entry.name).join("+"), shadowLights: backend === "webgl2" ? glRenderer.features.shadowLights : gpu.features.shadowLights };
+    }
+    const ambient = {};
+    for (const [label, model, eye] of [["skyLevel", "sky", [0, 0, 4]], ["skyAbove", "sky", [0, 3, 4]], ["hemiLevel", "hemisphere", [0, 0, 4]], ["hemiAbove", "hemisphere", [0, 3, 4]]]) {
+      ambientWall(engine, model, eye);
+      ambient[label] = centreRadiance(await capture(engine, backend));
+    }
+    ambientBlock(engine);
+    const blockShot = await capture(engine, backend);
+    const blockPlan = engine.renderPlan();
+    const blockTop = patchRadiance(blockShot, project(blockPlan, [0.2, 1, 0.2]));
+    const blockSideX = patchRadiance(blockShot, project(blockPlan, [1, 0.2, 0.2]));
+    const blockSideZ = patchRadiance(blockShot, project(blockPlan, [0.2, 0.2, 1]));
+    mirrorScene(engine, 0);
+    const mirrorOff = await capture(engine, backend);
+    mirrorScene(engine, 1);
+    const mirrorOn = await capture(engine, backend, "mirror-on");
+    const mirrorPlan = engine.renderPlan();
+    const atMirror = project(mirrorPlan, mirrorPoint);
+    const atControl = project(mirrorPlan, controlPoint);
+    const atOrb = project(mirrorPlan, [0, 1, 0]);
+    const floor = patchMean(mirrorOff, atMirror);
+    const orb = patchMean(mirrorOff, atOrb);
+    const specularShare = (point) => {
+      const view = [mirrorCamera[0] - point[0], mirrorCamera[1] - point[1], mirrorCamera[2] - point[2]];
+      const nDotV = view[1] / Math.hypot(...view);
+      const env = envBRDF(0.05, nDotV);
+      return clamp(0.04 * env[0] + env[1], 0, 1);
+    };
+    // the scene buffer is linear: an emitter is reflected with its radiance, which is recovered from the colour it shows only while that colour does not clip (hence the low emissive)
+    const expected = orb.map((value) => toTonedBytes(toRadiance(value) * specularShare(mirrorPoint)));
+    const atAlpha = project(mirrorPlan, alphaPoint);
+    const floorAlpha = patchMean(mirrorOff, atAlpha);
+    const alpha = patchMean(mirrorOff, project(mirrorPlan, alphaOrb));
+    const expectedAlpha = alpha.map((value) => toTonedBytes(toRadiance(value) * specularShare(alphaPoint)));
+    const mirror = {
+      reflection: { measured: distance(patchMean(mirrorOn, atMirror), floor), expected: distance(expected, floor), nearPx: atMirror.join(","), farPx: atControl.join(",") },
+      reflectionAlpha: { measured: distance(patchMean(mirrorOn, atAlpha), floorAlpha), expected: distance(expectedAlpha, floorAlpha) },
+      mirrorControl: { measured: distance(patchMean(mirrorOn, atControl), patchMean(mirrorOff, atControl)), limit: 0.25 * distance(patchMean(mirrorOn, atMirror), floor) },
+      mirrorDebug: { floor, orb, on: patchMean(mirrorOn, atMirror), share: specularShare(mirrorPoint), floorAlpha, alpha, onAlpha: patchMean(mirrorOn, atAlpha), shareAlpha: specularShare(alphaPoint), hdr: backend === "webgl2" ? glRenderer.features.hdrScene : gpu.features.hdrScene },
+    };
+    // Sharpness against roughness: the same mirror with the floor's roughness
+    // raised. The reflection is a cone of GGX width averaged over its hits, so
+    // the share of the orb's radiance that reaches past the edge of its image
+    // grows with roughness. The ratio is taken within one frame, so the
+    // coverage fading with roughness cancels.
+    const blur = [];
+    for (const roughness of [0.05, 0.2, 0.35, 0.5]) {
+      mirrorScene(engine, 1, roughness);
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      const centre = patchRadiance(shot, project(plan, mirrorPoint));
+      const beyond = patchRadiance(shot, project(plan, [0.32, 0, mirrorPoint[2]]));
+      blur.push({ roughness, centre, beyond, leak: centre > 0.002 ? beyond / centre : 1 });
+    }
+    // A lit glossy floor reflecting a dark wall: the trace replaces the
+    // specular share of the environment light and nothing else, so the floor
+    // point loses (analytic sky - wall) * fenv. Its own radiance is read with
+    // the reflection off and the wall's at the very point the mirror ray lands
+    // on, both from the frames themselves; a blend of the whole surface would
+    // move the point by a different amount.
+    darkScene(engine, 0);
+    const darkOff = await capture(engine, backend);
+    darkScene(engine, 1);
+    const darkOn = await capture(engine, backend);
+    const darkPlan = engine.renderPlan();
+    const atDark = project(darkPlan, darkPoint);
+    const floorOff = patchMean(darkOff, atDark);
+    const floorOn = patchMean(darkOn, atDark);
+    const wall = patchRadiance(darkOn, project(darkPlan, darkWall));
+    const view = vector.norm(vector.sub(darkCamera, darkPoint));
+    const mirrored = [view[0], view[1], -view[2]];
+    const env = envBRDF(0.05, view[1]);
+    const fenv = clamp(0.04 * env[0] + env[1], 0, 1);
+    const expectedDark = floorOff.map((value) => toTonedBytes(toRadiance(value) + (wall - hemisphereSky(mirrored)) * fenv));
+    mirror.ssrBlur = { leaks: blur.map((entry) => entry.leak), margin: blur[blur.length - 1].leak - blur[0].leak, raw: blur };
+    mirror.ssrSpecular = { measured: distance(floorOn, floorOff), expected: distance(expectedDark, floorOff), raw: { floorOff, floorOn, wall, sky: hemisphereSky(mirrored), fenv } };
+    for (const [softness, prefix] of [[1, "soft"], [0, "hard"]]) {
+      for (const [name, height, halfWidth] of [["Near", 1, 2], ["Far", 1.6, 2]]) {
+        shadows[prefix + name] = await penumbraWidth(engine, backend, height, halfWidth, softness, config.trace && prefix === "soft");
+      }
+    }
+    const centrePixel = (pixels, frameWidth, frameHeight) => Array.from(pixels.subarray(Math.floor(frameHeight / 2) * frameWidth * 4 + Math.floor(frameWidth / 2) * 4, Math.floor(frameHeight / 2) * frameWidth * 4 + Math.floor(frameWidth / 2) * 4 + 3));
+    const volumeShot = async (withWall, withBox, withField) => {
+      volumeScene(engine, withWall, withBox, withField);
+      const currentPlan = engine.renderPlan();
+      const shot = await capture(engine, backend, `volume-${withWall ? "wall" : "dark"}-${withField ? "field" : "bare"}`);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      return { plan: currentPlan, centre: centrePixel(shot, frameWidth, frameHeight), frameWidth, frameHeight };
+    };
+    const volumeDark = await volumeShot(false, false, true);
+    const volumeWall = await volumeShot(true, false, true);
+    const bareDark = await volumeShot(false, false, false);
+    const bareWall = await volumeShot(true, false, false);
+    let alphaSum = 0;
+    let alphaCount = 0;
+    for (let channel = 0; channel < 3; channel += 1) {
+      const wall = toRadiance(bareWall.centre[channel]);
+      const dark = toRadiance(bareDark.centre[channel]);
+      if (wall - dark > 0.05) {
+        alphaSum += 1 - (toRadiance(volumeWall.centre[channel]) - toRadiance(volumeDark.centre[channel])) / (wall - dark);
+        alphaCount += 1;
+      }
+    }
+    const volumeBox = await volumeShot(false, true, true);
+    const bareBox = await volumeShot(false, true, false);
+    // The occlusion map caps the screen-space occlusion and touches nothing else.
+    // A floor carrying a constant map of 128 halves the indirect diffuse light
+    // at an open point, leaves its direct light alone, and at the occluded corner
+    // it combines with the screen occlusion by min, not by product.
+    // (a reset drops the uploaded textures from the bridge's list, so each scene uploads its own)
+    const aoMapShot = async (strength, light, ambient, withMap) => {
+      cornerScene(engine, strength, light, ambient);
+      if (withMap) {
+        const halfMap = engine.uploadTexture({ width: 2, height: 2, pixels: [128, 128, 128, 255, 128, 128, 128, 255, 128, 128, 128, 255, 128, 128, 128, 255], wrap: 0, filter: 1 });
+        engine.aoTexture(1, halfMap.id);
+      }
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return { at: patchRadiance(shot, project(plan, cornerPoint)), open: patchRadiance(shot, project(plan, cornerOpen)) };
+    };
+    const shadePlain = await aoMapShot(0, 0x000000, 1, false);
+    const shadeMap = await aoMapShot(0, 0x000000, 1, true);
+    const litPlain = await aoMapShot(0, 0xfff1d6, 0, false);
+    const litMap = await aoMapShot(0, 0xfff1d6, 0, true);
+    const cornerPlain = await aoMapShot(1, 0x000000, 1, false);
+    const cornerMap = await aoMapShot(1, 0x000000, 1, true);
+    const aoMapLevel = 128 / 255;
+    // the map darkens the diffuse albedo alone; the specular environment share fenv stays, so
+    // the ratio at a point is (D * occlusion + fenv) / (D + fenv) with D the diffuse albedo
+    const ambientShares = (point) => {
+      const view = [cornerCamera[0] - point[0], cornerCamera[1] - point[1], cornerCamera[2] - point[2]];
+      const nDotV = view[1] / Math.hypot(...view);
+      const env = envBRDF(1, nDotV);
+      const fenv = clamp(0.04 * env[0] + env[1], 0, 1);
+      return { diffuse: albedo * 0.65 * (1 - fenv), fenv };
+    };
+    const withMap = (shares, occlusion, level) => (shares.diffuse * Math.min(occlusion, level) + shares.fenv) / (shares.diffuse * occlusion + shares.fenv);
+    const openShares = ambientShares(cornerOpen);
+    const cornerShares = ambientShares(cornerPoint);
+    const openRatio = shadePlain.open / (openShares.diffuse + openShares.fenv);
+    const screenOcclusion = (cornerPlain.at / shadePlain.at * (cornerShares.diffuse + cornerShares.fenv) - cornerShares.fenv) / cornerShares.diffuse;
+    const aoMap = {
+      indirect: shadeMap.open / shadePlain.open,
+      direct: litMap.open / litPlain.open,
+      combine: cornerMap.at / cornerPlain.at,
+      expected: withMap(cornerShares, screenOcclusion, aoMapLevel),
+      openExpected: withMap(openShares, 1, aoMapLevel),
+      screen: screenOcclusion,
+    };
+    // Parallax offset mapping: a flat emissive plane whose texture is a ramp in
+    // u and v, under a constant height map. With one step and a constant height the
+    // lookup moves by the tangential part of the view vector times height / facing,
+    // in texture units: exact, so the measured shift must meet the closed form.
+    const ramp = [];
+    for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) ramp.push(Math.round(255 * (x + 0.5) / 64), Math.round(255 * (y + 0.5) / 64), 128, 255);
+    const heightScene = (scale) => {
+      engine.reset(90);
+      const rampId = engine.uploadTexture({ width: 64, height: 64, pixels: ramp, wrap: 0, filter: 1 }).id;
+      const whiteId = engine.uploadTexture({ width: 2, height: 2, pixels: [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255], wrap: 0, filter: 1 }).id;
+      const plane = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const spawned = engine.spawnMesh({ meshId: plane.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff });
+      engine.material(spawned.lastSpawned, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.texture(spawned.lastSpawned, rampId);
+      engine.heightTexture(spawned.lastSpawned, whiteId);
+      engine.heightScale(spawned.lastSpawned, scale);
+      engine.camera([0, 2, 3], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+    };
+    const centreUv = async (scale) => {
+      heightScene(scale);
+      const shot = await capture(engine, backend);
+      // the emissive plane shows the ramp's value to the power 2.2 (the texture decode) times 1
+      return patchMean(shot, [Math.floor(width / 2), Math.floor(height / 2)]).map((channel) => toRadiance(channel) ** (1 / 2.2));
+    };
+    const heightFlat = await centreUv(0);
+    const heightScaleValue = 0.2;
+    const heightShifted = await centreUv(heightScaleValue);
+    const heightView = [0, 2, 3];
+    const heightSlide = [0, 0, heightView[2] * heightScaleValue / heightView[1]];
+    const heightExpected = [-heightSlide[0] * 4 / 16, -heightSlide[2] * 4 / 16];
+    const heightParallax = { flat: heightFlat.slice(0, 2), shifted: heightShifted.slice(0, 2), measured: [heightShifted[0] - heightFlat[0], heightShifted[1] - heightFlat[1]], expected: heightExpected };
+    // Static accumulation. The plain frame of this scene is a direct render
+    // with the canvas's own 4x multisampling and nothing else.
+    stillScene(engine, Math.PI * 50 / 180);
+    const stillPlain = await capture(engine, backend, "still-plain");
+    const stillPlan = engine.renderPlan();
+    const stillAa = await capture(engine, backend, "still-aa", [16, 0, 1]);
+    const stillAgain = await capture(engine, backend, null, [16, 0, 1]);
+    const stillRestored = await capture(engine, backend, null);
+    const plainEdge = edgeError(stillPlain, stillPlan, Math.PI * 50 / 180);
+    const aaEdge = edgeError(stillAa, stillPlan, Math.PI * 50 / 180);
+    const faceLevel = (pixels) => centreRadiance(pixels);
+    const maxDiff = (p, q) => { let worst = 0; for (let i = 0; i < p.length; i += 1) worst = Math.max(worst, Math.abs(p[i] - q[i])); return worst; };
+    stillScene(engine, 0);
+    const dofPlan = engine.renderPlan();
+    const aperture = 0.035;
+    const focus = 3;
+    const dofSharp = edgeProfile(await capture(engine, backend, "still-dof-sharp", [32, 0, 1]), dofPlan, null, 0);
+    const dofNear = edgeProfile(await capture(engine, backend, "still-dof-near", [32, aperture, focus]), dofPlan, null, aperture * dofPlan.camera.focal / focus * Math.abs(1 - focus / stillDepth) * height / 2);
+    const dofWide = edgeProfile(await capture(engine, backend, "still-dof-wide", [32, 2 * aperture, focus]), dofPlan, null, 2 * aperture * dofPlan.camera.focal / focus * Math.abs(1 - focus / stillDepth) * height / 2);
+    const dofFocus = edgeProfile(await capture(engine, backend, "still-dof-focus", [32, aperture, stillDepth]), dofPlan, null, aperture);
+    const discRadius = (value) => 2 * Math.sqrt(Math.max(value.variance - dofSharp.variance, 0));
+    const expectedRadius = aperture * dofPlan.camera.focal / focus * Math.abs(1 - focus / stillDepth) * height / 2;
+    results[backend] = {
+      stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
+      stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
+      stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
+      stillLevel: { measured: faceLevel(stillAa), expected: faceLevel(stillPlain) },
+      aoMap,
+      heightParallax,
+      anisotropy: { far: sharpnessRatio(anisotropy[16].far, anisotropy[1].far), near: sharpnessRatio(anisotropy[16].near, anisotropy[1].near), applied: anisotropy.maximum, raw: anisotropy },
+      specularLevel: { levels: [gloss[0], gloss[0.5], gloss[1]] },
+      cutoutBelow: { measured: card.below / card.bare, expected: 1 },
+      cutoutBlend: { measured: card.blended / card.bare, expected: 0.6 },
+      cutoutAbove: { measured: card.above / card.bare, limit: 0.05 },
+      aoDirect: { measured: corner.litAo.at / corner.lit.at, expected: 1 },
+      aoOpen: { measured: corner.shadeAo.open / corner.shade.open, expected: 1 },
+      aoIndirect: { measured: corner.shadeAo.at / corner.shade.at, limit: 0.9 },
+      aoDebug: corner,
+      lampShadow: { measured: Math.abs(lampShadow.on.centre - lampShadow.none.centre) / (lampShadow.off.centre - lampShadow.none.centre), limit: 0.05 },
+      lampLit: { measured: Math.abs(lampShadow.on.side - lampShadow.off.side) / lampShadow.off.side, limit: 0.03 },
+      lampShadowDebug: lampShadow,
+      ambientDebug: { ...ambient, blockTop, blockSideX, blockSideZ, scale: blockPlan.skyScale, table: blockPlan.frameTextures.map((f) => [f.key, f.width, f.height, f.depth, f.format, f.pixels.length]), rows: blockPlan.skyTable ? [0, 16, 31].map((row) => [0, 1, 2].map((c) => blockPlan.skyTable.pixels[(row * 17 + 4) * 4 + c])) : null },
+      ambientView: { measured: ambient.skyAbove / ambient.skyLevel, expected: 1 },
+      ambientHemisphere: { measured: ambient.hemiAbove / ambient.hemiLevel, limit: 0.8 },
+      ambientMonotonic: { measured: blockTop / ((blockSideX + blockSideZ) / 2), limit: 1.2, sideGap: Math.abs(blockSideX - blockSideZ) / blockSideX },
+      volumeAlpha: { measured: alphaSum / Math.max(alphaCount, 1), expected: volumeAlpha(volumeDark.plan, Math.floor(volumeDark.frameWidth / 2), Math.floor(volumeDark.frameHeight / 2), volumeDark.frameWidth, volumeDark.frameHeight) },
+      volumeOcclusion: { measured: Math.max(...volumeBox.centre.map((value, channel) => Math.abs(value - bareBox.centre[channel]))), limit: 2 },
+      falloff: { measured: near[0] / far[0], expected: attenuation(8) / attenuation(16) },
+      lambert: { measured: near[0] / tilted[0], expected: radiance(8, 1) / radiance(8, 0.5) },
+      level: { measured: near[0], expected: radiance(8, 1) },
+      projection: { measured: nearSphere[0] / farSphere[0], expected: 2, nearPx: nearSphere[0], farPx: farSphere[0] },
+      penumbra: { measured: shadows.softFar / shadows.softNear, expected: (1.6 + slabHeight / 2) / (1 + slabHeight / 2), nearPx: shadows.softNear, farPx: shadows.softFar },
+      hardEdge: { measured: Math.max(shadows.hardNear, shadows.hardFar), limit: 6, nearPx: shadows.hardNear, farPx: shadows.hardFar },
+      lampLevel: { measured: lamp.near, expected: lampRadiance(3, 1) },
+      lampFalloff: { measured: lamp.near / lamp.far, expected: lampRadiance(3, 1) / lampRadiance(4, 1) },
+      superposition: { measured: lamp.both / (near[0] + lamp.near * 0.25), expected: 1 },
+      ...mirror,
+    };
+  }
+  return { results, glError: glRenderer.getError(), gpuErrors, deviceState, traces: [...traces, ...scopes], dumps, frameWidth: width, frameHeight: height };
+}
+
+// Runs inside the page next to pageCompare: only this small summary crosses
+// the protocol, not the megabytes of pixels.
+function pageSummarize(frame) {
+  if (frame.fatal) return { fatal: frame.fatal };
+  const total = frame.width * frame.height;
+  let sum = 0;
+  let max = 0;
+  let within = 0;
+  let lit = 0;
+  for (let pixel = 0; pixel < total; pixel += 1) {
+    let difference = 0;
+    for (let channel = 0; channel < 3; channel += 1) {
+      difference = Math.max(difference, Math.abs(frame.webgl2[pixel * 4 + channel] - frame.webgpu[pixel * 4 + channel]));
+    }
+    sum += difference;
+    if (difference > max) max = difference;
+    if (difference <= 16) within += 1;
+    if (frame.webgl2[pixel * 4] + frame.webgl2[pixel * 4 + 1] + frame.webgl2[pixel * 4 + 2] > 60) lit += 1;
+  }
+  return {
+    name: frame.name,
+    size: `${frame.width}x${frame.height}`,
+    draws: frame.draws,
+    triangles: frame.triangles,
+    hashes: frame.hashes,
+    digests: frame.digests,
+    neutralized: frame.neutralized ?? [],
+    textured: frame.textured ?? false,
+    glError: frame.glError,
+    gpuErrors: frame.gpuErrors,
+    deviceState: frame.deviceState,
+    meanAbsDiff: sum / total,
+    maxDiff: max,
+    pctWithin16: (100 * within) / total,
+    litPixels: lit,
+  };
+}
+
+async function checkPhysics() {
+  const browser = await connect();
+  try {
+    await browser.send("Page.enable");
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+    });
+    await browser.send("Page.navigate", { url: DEMO_URL });
+    // wait for the demo rather than a fixed delay: evaluating in the previous
+    // document finds no saved gpu descriptor
+    let started = false;
+    for (let attempt = 0; attempt < 60 && !started; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      started = await browser.evaluate(() => typeof window.__gpuDescriptor === "object" && typeof agentfield === "object");
+    }
+    if (!started) {
+      console.error(`environment: the demo at ${DEMO_URL} did not start`);
+      return 2;
+    }
+    await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    const outcome = await browser.evaluate(async ({ source, trace, dump, dumpLabels }) => (0, eval)(`(${source})`)({ trace, dump, dumpLabels }), { source: pageOracles.toString(), trace: Boolean(process.env.TRACE), dump: process.env.DUMP ? (process.env.DUMP_BACKEND ?? "webgpu") : "", dumpLabels: process.env.DUMP_LABELS ?? "" });
+    if (outcome.fatal) {
+      console.error(`environment: ${outcome.fatal}`);
+      return 2;
+    }
+    let failed = false;
+    for (const trace of outcome.traces) console.log(`  ${trace}`);
+    if (process.env.DUMP && outcome.dumps) {
+      for (const [label, encoded] of Object.entries(outcome.dumps)) {
+        const path = `${process.env.DUMP}-${label}.rgba`;
+        await writeFile(path, Buffer.concat(encoded.chunks.map((chunk) => Buffer.from(chunk, "base64"))));
+        console.log(`  dumped ${path} (${outcome.frameWidth}x${outcome.frameHeight}) `);
+      }
+    }
+    for (const backend of ["webgl2", "webgpu"]) {
+      const entry = outcome.results[backend];
+      console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
+      if (process.env.TRACE) for (const message of outcome.gpuErrors.slice(0, 4)) console.log(`    gpu error: ${message.slice(0, 400)}`);
+      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["volumeAlpha", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06]]) {
+        const oracle = entry[name];
+        const error = Math.abs(oracle.measured / oracle.expected - 1);
+        const ok = error <= tolerance;
+        failed ||= !ok;
+        const detail = oracle.nearPx ? ` (${oracle.nearPx} px vs ${oracle.farPx} px)` : "";
+        console.log(`  ${name.padEnd(10)} ${ok ? "pass" : "FAIL"}  measured ${oracle.measured.toFixed(3)} expected ${oracle.expected.toFixed(3)} error ${(100 * error).toFixed(1)}% (tolerance ${100 * tolerance}%)${detail}`);
+      }
+      const edge = entry.hardEdge;
+      const edgeOk = edge.measured <= edge.limit;
+      failed ||= !edgeOk;
+      console.log(`  ${"hardEdge".padEnd(10)} ${edgeOk ? "pass" : "FAIL"}  widest 10%-90% edge ${edge.measured} px (${edge.nearPx} px near vs ${edge.farPx} px far), limit ${edge.limit} px`);
+      const control = entry.mirrorControl;
+      const controlOk = control.measured <= control.limit;
+      failed ||= !controlOk;
+      console.log(`  ${"mirrorCtrl".padEnd(10)} ${controlOk ? "pass" : "FAIL"}  shift away from the mirror point ${control.measured.toFixed(2)} levels, limit ${control.limit.toFixed(2)}`);
+      if (process.env.TRACE) console.log(`  mirror raw ${JSON.stringify(entry.mirrorDebug)}`);
+      if (process.env.TRACE) console.log(`  ambient raw ${JSON.stringify(entry.ambientDebug)}`);
+      if (process.env.TRACE) console.log(`  lamp shadow raw ${JSON.stringify(entry.lampShadowDebug)}`);
+      if (process.env.TRACE) console.log(`  occlusion raw ${JSON.stringify(entry.aoDebug)}`);
+      {
+        const finding = entry.anisotropy;
+        const ok = finding.applied === 16 && finding.far > 1.5 && finding.near > 0.8 && finding.near < 1.25;
+        failed ||= !ok;
+        console.log(`  ${"anisotropy".padEnd(17)} ${ok ? "pass" : "FAIL"}  checkerboard floor at a grazing angle, horizontal gradient at 16x over 1x: far rows ${finding.far.toFixed(2)}, near rows ${finding.near.toFixed(2)} (far above 1.5, near within 0.8 to 1.25)`);
+        if (process.env.TRACE) console.log(`  anisotropy raw ${JSON.stringify(finding.raw)}`);
+      }
+      {
+        const levels = entry.specularLevel.levels;
+        const ok = levels[0] < levels[1] && levels[1] < levels[2] && levels[2] > 1.5 * levels[0];
+        failed ||= !ok;
+        console.log(`  ${"specular".padEnd(17)} ${ok ? "pass" : "FAIL"}  highlight at the centre pixel by specular level 0: ${levels[0].toFixed(3)}, 0.5: ${levels[1].toFixed(3)}, 1: ${levels[2].toFixed(3)}, rising strictly and at least 1.5x from 0 to 1`);
+      }
+      {
+        const finding = entry.ssrBlur;
+        const leaks = finding.leaks;
+        const ordered = leaks.every((value, index) => index === 0 || value >= leaks[index - 1] - 0.02);
+        const ok = ordered && finding.margin >= 0.15;
+        failed ||= !ok;
+        console.log(`  ${"ssrBlur".padEnd(17)} ${ok ? "pass" : "FAIL"}  share of the mirror image reaching past its edge by roughness ${leaks.map((value, index) => `${[0.05, 0.2, 0.35, 0.5][index]}: ${value.toFixed(3)}`).join(", ")}, rising with a margin of ${finding.margin.toFixed(3)}, limit 0.15`);
+        if (process.env.TRACE) console.log(`  blur raw ${JSON.stringify(finding.raw)}`);
+        if (process.env.TRACE) console.log(`  specular raw ${JSON.stringify(entry.ssrSpecular.raw)}`);
+      }
+      {
+        const finding = entry.stillAA;
+        const ok = finding.plain >= 0.05 && finding.ratio <= 0.4 && finding.drift <= 0.08;
+        failed ||= !ok;
+        console.log(`  ${"stillAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  slanted silhouette edge over ${finding.columns} columns, mean coverage error per column ${finding.plain.toFixed(3)} px in the plain frame against ${finding.still.toFixed(3)} px over 16 accumulated samples, ratio ${finding.ratio.toFixed(2)} (plain above 0.05, ratio below 0.4), signed drift ${finding.drift.toFixed(3)} px (below 0.08)`);
+        if (process.env.TRACE) console.log(`  still raw ${JSON.stringify({ from: finding.from, to: finding.to, plainDrift: finding.plainDrift })}`);
+      }
+      {
+        const dof = entry.stillDoF;
+        const error = Math.abs((dof.measured ?? 0) / (dof.expected ?? 1) - 1);
+        const near = dof.near.variance - dof.sharp.variance;
+        const linear = ((dof.wide.variance ?? 0) - (dof.sharp.variance ?? 0)) / Math.max(near, 1e-9);
+        const focusBlur = ((dof.focus.variance ?? 0) - (dof.sharp.variance ?? 0));
+        const ok = error <= 0.25 && linear >= 3.2 && linear <= 4.8 && focusBlur <= 0.15;
+        failed ||= !ok;
+        console.log(`  ${"stillDoF".padEnd(17)} ${ok ? "pass" : "FAIL"}  blur disc radius at the slab 5.9 away with focus 3, 32 samples: measured ${(dof.measured ?? 0).toFixed(2)} px, closed form ${(dof.expected ?? 0).toFixed(2)} px, error ${(100 * error).toFixed(1)}% (tolerance 25%); doubling the aperture scales the variance by ${linear.toFixed(2)} (3.2 to 4.8); focusing on the slab leaves ${focusBlur.toFixed(3)} px^2 (below 0.15)`);
+        if (process.env.TRACE) console.log(`  dof raw ${JSON.stringify({ sharp: dof.sharp, near: dof.near, wide: dof.wide, focus: dof.focus })}`);
+      }
+      {
+        const finding = entry.aoMap;
+        const indirect = Math.abs(finding.indirect / finding.openExpected - 1);
+        const combine = Math.abs(finding.combine / finding.expected - 1);
+        const ok = indirect <= 0.05 && Math.abs(finding.direct - 1) <= 0.02 && combine <= 0.05;
+        failed ||= !ok;
+        console.log(`  ${"aoMap".padEnd(17)} ${ok ? "pass" : "FAIL"}  floor under a constant occlusion map of 128: open point under ambient light alone over without the map ${finding.indirect.toFixed(3)} (closed form ${finding.openExpected.toFixed(3)} for a map of 128 beside the untouched specular share), under the key light alone ${finding.direct.toFixed(3)} (1), and at the screen-occluded corner (occlusion ${finding.screen.toFixed(3)}) ${finding.combine.toFixed(3)} against the minimum ${finding.expected.toFixed(3)} (5%, 2%, 5%)`);
+        if (process.env.TRACE) console.log(`  ao map raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.heightParallax;
+        const error = Math.max(...finding.measured.map((value, axis) => Math.abs(value - finding.expected[axis])));
+        const ok = error <= 0.01 && Math.abs(finding.flat[0] - 0.5) <= 0.02 && Math.abs(finding.flat[1] - 0.5) <= 0.02;
+        failed ||= !ok;
+        console.log(`  ${"heightParallax".padEnd(17)} ${ok ? "pass" : "FAIL"}  ramp-textured plane at the centre pixel, lookup shift with a constant height map and scale 0.2: measured u ${finding.measured[0].toFixed(4)}, v ${finding.measured[1].toFixed(4)} against the closed form u ${finding.expected[0].toFixed(4)}, v ${finding.expected[1].toFixed(4)} (within 0.01); flat lookup u ${finding.flat[0].toFixed(3)}, v ${finding.flat[1].toFixed(3)} (0.5)`);
+      }
+      for (const [name, text] of [["stillRepeat", "two stills of one tick byte-identical, and the plain frame after them identical to the one before: largest difference"], ["stillLevel", "face radiance of the accumulated frame against the plain one, green channel"]]) {
+        const finding = entry[name];
+        const ok = name === "stillRepeat" ? finding.measured <= finding.limit : Math.abs(finding.measured / finding.expected - 1) <= 0.02;
+        failed ||= !ok;
+        console.log(`  ${name.padEnd(17)} ${ok ? "pass" : "FAIL"}  ${text} ${finding.measured.toFixed(3)}${name === "stillLevel" ? ` against ${finding.expected.toFixed(3)}` : ""}`);
+      }
+      for (const [name, text, below] of [["cutoutAbove", "card at 0.6 under cutout, wall light left over", true], ["aoIndirect", "occluded corner under ambient light alone, with occlusion over without", true], ["lampShadow", "point under the card, lamp light left over the no-lamp level", true], ["lampLit", "point beside the shadow, shift relative to the lamp level", true], ["ambientHemisphere", "wall seen from above over level, hemisphere model", true], ["ambientMonotonic", "block top over side, sky model", false]]) {
+        const finding = entry[name];
+        const ok = below ? finding.measured <= finding.limit : finding.measured >= finding.limit;
+        failed ||= !ok;
+        const gap = below ? "" : ` (the two side faces differ by ${(100 * finding.sideGap).toFixed(1)}%)`;
+        console.log(`  ${name.padEnd(17)} ${ok ? "pass" : "FAIL"}  ${text} ${finding.measured.toFixed(3)}, limit ${finding.limit}${gap}`);
+      }
+      const occlusion = entry.volumeOcclusion;
+      const occlusionOk = occlusion.measured <= occlusion.limit;
+      failed ||= !occlusionOk;
+      console.log(`  ${"volumeOcc".padEnd(10)} ${occlusionOk ? "pass" : "FAIL"}  centre pixel shift behind an opaque box ${occlusion.measured} levels, limit ${occlusion.limit}`);
+    }
+    failed ||= outcome.glError !== 0 || outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
+    return failed ? 1 : 0;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function checkCompare() {
+  const browser = await connect();
+  const results = [];
+  try {
+    await browser.send("Page.enable");
+    await browser.send("Network.enable");
+    await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
+    // A software adapter cannot present to a canvas: letting the page try
+    // WebGPU on its own canvas kills the page's WebGPU instance. Start the
+    // page on WebGL2 and hand WebGPU back once it is up.
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+    });
+    await browser.send("Page.navigate", { url: DEMO_URL });
+    let started = false;
+    for (let attempt = 0; attempt < 60 && !started; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      started = await browser.evaluate(() => typeof agentfield === "object" && agentfield !== null).catch(() => false);
+    }
+    if (!started) {
+      console.error(`environment: the demo at ${DEMO_URL} did not start`);
+      return 2;
+    }
+    await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    for (const scene of ["reference", "modeling", "splash", "timeline", "spray", "rain", "plume"]) {
+      const outcome = await browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
+        const frame = await (0, eval)(`(${compareSource})`)({ scene });
+        return (0, eval)(`(${summarizeSource})`)(frame);
+      }, { scene, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
+      results.push(outcome);
+    }
+  } finally {
+    await browser.close();
+  }
+  let failed = false;
+  for (const outcome of results) {
+    if (outcome.fatal) {
+      console.error(`environment: ${outcome.fatal}`);
+      return 2;
+    }
+    // Untextured scenes must agree closely. Sampled textures narrow the
+    // agreement: the two backends round mip levels differently when a texture
+    // is minified, so textured scenes get their own, stated tolerance.
+    const [meanLimit, withinLimit] = outcome.textured ? [8, 88] : [0.5, 99];
+    const same = outcome.glError === 0 && outcome.gpuErrors.length === 0 && outcome.deviceState === "alive" && outcome.litPixels > 1000 && outcome.meanAbsDiff <= meanLimit && outcome.pctWithin16 >= withinLimit;
+    failed ||= !same;
+    console.log(`${outcome.name}: ${same ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinLimit}% within 16)`);
+    console.log(`  ${outcome.size}, draws webgl2/webgpu ${outcome.draws.join("/")}, triangles ${outcome.triangles.join("/")}, state hash ${outcome.hashes ? outcome.hashes.join(" / ") : "n/a"}`);
+    console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
+    console.log(`  pixel digest webgl2/webgpu ${outcome.digests.join(" / ")}`);
+    console.log(`  GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
+    if (outcome.neutralized.length > 0) console.log(`  declared on one backend only, switched off for both: ${outcome.neutralized.join(", ")}`);
+    for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
+  }
+  return failed ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- entry
+
+const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics };
+if (!modes[MODE]) {
+  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics>");
+  process.exit(2);
+}
+try {
+  process.exit(await modes[MODE]());
+} catch (error) {
+  console.error(`environment: ${error.message}`);
+  process.exit(2);
+}

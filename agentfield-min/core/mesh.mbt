@@ -11,11 +11,22 @@ pub const MAX_MESH_INDICES : Int32 = 12_288
 pub const MESH_VERTEX_FLOATS : Int32 = 8
 
 ///|
+pub struct MeshBounds {
+  min_x : Float
+  min_y : Float
+  min_z : Float
+  max_x : Float
+  max_y : Float
+  max_z : Float
+}
+
+///|
 pub struct Mesh {
   id : Int32
   vertices : FixedArray[Float]
   indices : FixedArray[UInt32]
   hash : UInt64
+  bounds : MeshBounds
 }
 
 ///|
@@ -67,6 +78,115 @@ pub fn MeshStore::upload(
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
 ) -> Int32 {
+  self.insert(vertices, indices)
+}
+
+///|
+pub fn MeshStore::build(
+  self : MeshStore,
+  kind : Int32,
+  params : FixedArray[Int32],
+  data : FixedArray[Float],
+) -> Int32 {
+  if params.length() != MESH_BUILD_PARAM_WORDS ||
+    data.length() > MAX_MESH_BUILD_DATA {
+    return ERR_INVALID_VALUE
+  }
+  let builder = match build_mesh(self, kind, params, data) {
+    Ok(builder) => builder
+    Err(code) => return code
+  }
+  let (vertices, indices) = match builder.finish() {
+    Ok(built) => built
+    Err(code) => return code
+  }
+  let existing = self.find(vertices, indices)
+  if existing > 0 {
+    return existing
+  }
+  self.insert(vertices, indices)
+}
+
+///|
+fn MeshStore::find(
+  self : MeshStore,
+  vertices : FixedArray[Float],
+  indices : FixedArray[UInt32],
+) -> Int32 {
+  let hash = mesh_hash(vertices, indices)
+  for slot in self.meshes {
+    if slot is None {
+      continue
+    }
+    let mesh = slot.unwrap()
+    if mesh.hash != hash ||
+      mesh.vertices.length() != vertices.length() ||
+      mesh.indices.length() != indices.length() {
+      continue
+    }
+    let mut same = true
+    for index in 0..<vertices.length() {
+      if mesh.vertices[index] != vertices[index] {
+        same = false
+        break
+      }
+    }
+    for index in 0..<indices.length() {
+      if !same {
+        break
+      }
+      if mesh.indices[index] != indices[index] {
+        same = false
+      }
+    }
+    if same {
+      return mesh.id
+    }
+  }
+  0
+}
+
+///|
+fn mesh_bounds(vertices : FixedArray[Float]) -> MeshBounds {
+  let mut min_x = vertices[0]
+  let mut min_y = vertices[1]
+  let mut min_z = vertices[2]
+  let mut max_x = vertices[0]
+  let mut max_y = vertices[1]
+  let mut max_z = vertices[2]
+  for index in 1..<(vertices.length() / MESH_VERTEX_FLOATS) {
+    let base = index * MESH_VERTEX_FLOATS
+    let x = vertices[base]
+    let y = vertices[base + 1]
+    let z = vertices[base + 2]
+    if x < min_x {
+      min_x = x
+    }
+    if y < min_y {
+      min_y = y
+    }
+    if z < min_z {
+      min_z = z
+    }
+    if x > max_x {
+      max_x = x
+    }
+    if y > max_y {
+      max_y = y
+    }
+    if z > max_z {
+      max_z = z
+    }
+  }
+  MeshBounds::{ min_x, min_y, min_z, max_x, max_y, max_z, }
+}
+
+///|
+pub fn MeshStore::insert(
+  self : MeshStore,
+  vertices : FixedArray[Float],
+  indices : FixedArray[UInt32],
+) -> Int32 {
   if vertices.length() < 3 * MESH_VERTEX_FLOATS ||
     vertices.length() % MESH_VERTEX_FLOATS != 0 ||
     vertices.length() / MESH_VERTEX_FLOATS > MAX_MESH_VERTICES ||
@@ -90,9 +210,37 @@ pub fn MeshStore::upload(
     vertices,
     indices,
     hash: mesh_hash(vertices, indices),
+    bounds: mesh_bounds(vertices),
   })
   self.count += 1
   id
+}
+
+///|
+pub fn MeshStore::update(
+  self : MeshStore,
+  id : Int32,
+  vertices : FixedArray[Float],
+) -> Int32 {
+  if id < 1 || id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  match self.meshes[id - 1] {
+    None => ERR_NOT_FOUND
+    Some(mesh) =>
+      if vertices.length() != mesh.vertices.length() {
+        ERR_INVALID_VALUE
+      } else {
+        self.meshes[id - 1] = Some(Mesh::{
+          id,
+          vertices,
+          indices: mesh.indices,
+          hash: mesh_hash(vertices, mesh.indices),
+          bounds: mesh_bounds(vertices),
+        })
+        ERR_NONE
+      }
+  }
 }
 
 ///|
@@ -122,6 +270,11 @@ pub fn Mesh::index_count(self : Mesh) -> Int32 {
 ///|
 pub fn Mesh::parameter_hash(self : Mesh) -> UInt64 {
   self.hash
+}
+
+///|
+pub fn Mesh::bounds(self : Mesh) -> MeshBounds {
+  self.bounds
 }
 
 ///|

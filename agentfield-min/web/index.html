@@ -42,6 +42,19 @@
         <div class="actions">
           <button id="rebuild" class="primary">重建空间</button>
           <button id="replay">确定性重放</button>
+          <button id="model">运行程序化建模</button>
+          <button id="splash">运行水花验收场景</button>
+          <button id="timeline">运行时间结构演示</button>
+          <button id="spray">运行动态水花演示</button>
+          <button id="rain">运行雨滴池塘演示</button>
+          <button id="scatter">运行散点场演示</button>
+          <button id="quality">切换质量档</button>
+          <span id="quality-status">质量档 final（手动）</span>
+          <button id="still">静帧累积</button>
+          <span id="still-status"></span>
+          <button id="physics-demo">运行物理检测演示</button>
+          <button id="physics-check">检测当前场景物理</button>
+          <button id="play">播放</button>
           <button id="rsi">运行静态 RSI</button>
           <button id="diffusion">运行 ML 扩散学习</button>
           <button id="deliver">交付 PNG</button>
@@ -53,6 +66,7 @@
           <div><dt>实体</dt><dd id="stat-entities">0</dd></div>
           <div><dt>三角形</dt><dd id="stat-triangles">0</dd></div>
           <div><dt>Revision</dt><dd id="stat-revision">0</dd></div>
+          <div><dt>Tick</dt><dd id="stat-tick">0</dd></div>
           <div><dt>候选预览</dt><dd id="stat-staged">否</dd></div>
           <div><dt>状态哈希</dt><dd id="stat-state-hash">—</dd></div>
           <div><dt>计划哈希</dt><dd id="stat-plan-hash">—</dd></div>
@@ -87,6 +101,23 @@
       <div>
         <p class="eyebrow">DELIVERY RECEIPT</p>
         <pre id="receipt">尚未交付</pre>
+      </div>
+      <div>
+        <p class="eyebrow">PROCEDURAL MODELING</p>
+        <pre id="model-log">尚未运行程序化建模</pre>
+      </div>
+      <div>
+        <p class="eyebrow">SPLASH ACCEPTANCE</p>
+        <pre id="splash-log">尚未运行水花验收场景</pre>
+      </div>
+      <div class="span-two">
+        <p class="eyebrow">TIMELINE · CONTACT SHEET</p>
+        <div id="sheet" class="sheet"></div>
+        <pre id="time-log">尚未运行时间结构演示</pre>
+      </div>
+      <div class="span-two">
+        <p class="eyebrow">PHYSICS CHECK</p>
+        <pre id="physics-log">尚未检测：实体需要先用 collider 声明为物理体</pre>
       </div>
     </section>
   </main>

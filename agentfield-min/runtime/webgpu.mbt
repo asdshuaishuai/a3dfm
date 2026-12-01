@@ -32,6 +32,10 @@ priv type GpuBindGroupLayout
 
 ///|
 #external
+priv type GpuPipelineLayout
+
+///|
+#external
 priv type GpuBuffer
 
 ///|
@@ -74,8 +78,25 @@ const SHADER : String =
   #|  transmission: f32,
   #|  model: mat4x4f,
   #|  normalMatrix: mat3x3f,
-  #|  grading: vec4f,
-  #|  gradingLgg: vec4f,
+  #|  sky: f32,
+  #|  absorption: f32,
+  #|  shadowSoftness: f32,
+  #|  fill: array<vec4f, 3>,
+  #|  fillColor: array<vec4f, 3>,
+  #|  fillCount: f32,
+  #|  ssr: f32,
+  #|  linear: f32,
+  #|  skyModel: f32,
+  #|  skyScale: f32,
+  #|  lampShadows: f32,
+  #|  aoStrength: f32,
+  #|  lampVP: array<vec4f, 12>,
+  #|  specular: f32,
+  #|  opacityMode: f32,
+  #|  heightScale: f32,
+  #|  aoMapFlag: f32,
+  #|  jitter: vec4f,
+  #|  lens: vec4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -93,6 +114,14 @@ const SHADER : String =
   #|@group(0) @binding(12) var metallicSampler: sampler;
   #|@group(0) @binding(13) var sceneTexture: texture_2d<f32>;
   #|@group(0) @binding(14) var sceneSampler: sampler;
+  #|@group(0) @binding(15) var sceneDepth: texture_depth_2d;
+  #|@group(0) @binding(16) var skyTable: texture_2d<f32>;
+  #|@group(0) @binding(17) var lampShadow: texture_depth_2d_array;
+  #|@group(0) @binding(18) var aoTexture: texture_2d<f32>;
+  #|@group(0) @binding(19) var aoMap: texture_2d<f32>;
+  #|@group(0) @binding(20) var aoMapSampler: sampler;
+  #|@group(0) @binding(21) var heightMap: texture_2d<f32>;
+  #|@group(0) @binding(22) var heightSampler: sampler;
   #|
   #|struct VertexInput {
   #|  @location(0) position: vec3f,
@@ -117,16 +146,6 @@ const SHADER : String =
   #|  @location(5) uv: vec2f,
   #|};
   #|
-  #|fn rotateVector(value: vec3f, rotation: vec3f) -> vec3f {
-  #|  let c = cos(rotation);
-  #|  let s = sin(rotation);
-  #|  return vec3f(
-  #|    value.x * c.y * c.z - value.y * c.y * s.z + value.z * s.y,
-  #|    value.x * (s.x * s.y * c.z + c.x * s.z) - value.y * (s.x * s.y * s.z - c.x * c.z) - value.z * s.x * c.y,
-  #|    value.x * (c.x * s.y * c.z - s.x * s.z) + value.y * (c.x * s.y * s.z + s.x * c.z) + value.z * c.x * c.y,
-  #|  );
-  #|}
-  #|
   #|@vertex
   #|fn vertexMain(input: VertexInput) -> VertexOutput {
   #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
@@ -144,7 +163,8 @@ const SHADER : String =
   #|  let far = 200.0;
   #|  let depth = (far / (far - near)) * cameraZ - (far * near / (far - near));
   #|  var output: VertexOutput;
-  #|  output.position = vec4f(cameraX * 1.35 / aspect, cameraY * 1.35, depth, cameraZ);
+  #|  let shift = uniforms.jitter.xy * 2.0 / uniforms.viewport.xy * cameraZ + uniforms.lens.xy * (cameraZ - uniforms.lens.z) * uniforms.viewport.z / uniforms.lens.z * vec2f(1.0 / aspect, 1.0);
+  #|  output.position = vec4f(cameraX * uniforms.viewport.z / aspect + shift.x, cameraY * uniforms.viewport.z + shift.y, depth, cameraZ);
   #|  output.worldPosition = world;
   #|  output.normal = normalMatrix * input.normal;
   #|  output.color = uniforms.color.xyz;
@@ -197,8 +217,67 @@ const SHADER : String =
   #|  return select(high, low, value <= vec3f(0.0031308));
   #|}
   #|
+  #|fn transmissionDepth(d: f32) -> f32 {
+  #|  let near = 0.05;
+  #|  let far = 200.0;
+  #|  let z = d * 2.0 - 1.0;
+  #|  return (2.0 * near * far) / ((far + near) - z * (far - near));
+  #|}
+  #|fn ssrDepth(world: vec3f) -> f32 {
+  #|  let forward = normalize(uniforms.cameraTarget.xyz - uniforms.cameraPosition.xyz);
+  #|  return dot(world - uniforms.cameraPosition.xyz, forward);
+  #|}
+  #|fn ssrProject(world: vec3f) -> vec3f {
+  #|  let forward = normalize(uniforms.cameraTarget.xyz - uniforms.cameraPosition.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let relative = world - uniforms.cameraPosition.xyz;
+  #|  let cameraZ = max(dot(relative, forward), 0.0001);
+  #|  return vec3f(dot(relative, right) * uniforms.viewport.z * uniforms.viewport.y / uniforms.viewport.x, dot(relative, up) * uniforms.viewport.z, cameraZ) / cameraZ;
+  #|}
+  #|fn ssrUv(world: vec3f) -> vec2f {
+  #|  let ndc = ssrProject(world).xy;
+  #|  return vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+  #|}
+  #|fn ssrSceneDepth(uv: vec2f) -> f32 {
+  #|  let texel = vec2i(clamp(uv, vec2f(0.0), vec2f(0.999)) * uniforms.viewport.xy);
+  #|  return transmissionDepth(textureLoad(sceneDepth, texel, 0));
+  #|}
+  #|fn ssrGap(world: vec3f) -> f32 {
+  #|  return ssrDepth(world) - ssrSceneDepth(ssrUv(world));
+  #|}
+  #|fn ssrTrace(world: vec3f, n: vec3f, r: vec3f, steps: i32, start: f32, bisection: i32) -> vec4f {
+  #|  var stride = start;
+  #|  var p = world + n * 0.02 + r * stride;
+  #|  for (var i: i32 = 0; i < steps; i = i + 1) {
+  #|    let depth = ssrDepth(p);
+  #|    let uv = ssrUv(p);
+  #|    if (depth <= 0.06 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+  #|      return vec4f(0.0);
+  #|    }
+  #|    let gap = depth - ssrSceneDepth(uv);
+  #|    if (gap > 0.02 && gap < 0.8) {
+  #|      var low = p - r * stride;
+  #|      var high = p;
+  #|      for (var j: i32 = 0; j < bisection; j = j + 1) {
+  #|        let middle = (low + high) * 0.5;
+  #|        if (ssrGap(middle) > 0.02) {
+  #|          high = middle;
+  #|        } else {
+  #|          low = middle;
+  #|        }
+  #|      }
+  #|      return vec4f(high, 1.0);
+  #|    }
+  #|    stride = min(stride * 1.1, 0.3);
+  #|    p = p + r * stride;
+  #|  }
+  #|  return vec4f(0.0);
+  #|}
+  #|
   #|fn patternFactor(position: vec3f, normal: vec3f, pattern: vec4f) -> f32 {
   #|  if (pattern.x < 0.5) { return 1.0; }
+  #|  if (pattern.x > 2.5) { return 1.0; }
   #|  let p = position * pattern.y;
   #|  let n = abs(normal);
   #|  var uv: vec2f;
@@ -213,13 +292,107 @@ const SHADER : String =
   #|  return mix(0.32, 1.0, smoothstep(0.0, 0.09, edge));
   #|}
   #|
-  #|fn shadowFactor(shadowCoord: vec4f, normal: vec3f, lightDirection: vec3f) -> f32 {
+  #|
+  #|fn shadowRotation(p: vec2f) -> f32 {
+  #|  return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
+  #|}
+  #|fn ssrEdge(uv: vec2f) -> f32 {
+  #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
+  #|}
+  #|fn ssrSample(hit: vec4f) -> vec4f {
+  #|  let uv = ssrUv(hit.xyz);
+  #|  let weight = ssrEdge(uv);
+  #|  return vec4f(textureSampleLevel(sceneTexture, sceneSampler, uv, 0.0).rgb * weight, weight);
+  #|}
+  #|fn ssrCone(world: vec3f, n: vec3f, v: vec3f, roughness: f32, pixel: vec2f) -> vec4f {
+  #|  let r = reflect(-v, n);
+  #|  let centre = ssrTrace(world, n, r, 56, 0.08, 5);
+  #|  var sum = vec4f(0.0);
+  #|  var reach = 1.0;
+  #|  if (centre.w > 0.5) {
+  #|    sum = ssrSample(centre);
+  #|    reach = length(centre.xyz - world) / max(length(centre.xyz - uniforms.cameraPosition.xyz), 0.0001);
+  #|  }
+  #|  let spread = roughness * roughness;
+  #|  let taps = 1.0 + floor(clamp(spread * uniforms.viewport.z * uniforms.viewport.y * 0.5 * reach / 16.0, 0.0, 7.0));
+  #|  let reference = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(r.y) < 0.9);
+  #|  let tangent = normalize(cross(reference, r));
+  #|  let bitangent = cross(r, tangent);
+  #|  let rotation = shadowRotation(pixel) * 6.2831853;
+  #|  for (var i: i32 = 1; i < 8; i = i + 1) {
+  #|    if (f32(i) >= taps) {
+  #|      break;
+  #|    }
+  #|    let radius = spread * sqrt((f32(i) + 0.5) / taps);
+  #|    let angle = f32(i) * 2.3999632 + rotation;
+  #|    let direction = normalize(r + (tangent * cos(angle) + bitangent * sin(angle)) * radius);
+  #|    let tap = ssrTrace(world, n, direction, 28, 0.16, 3);
+  #|    if (tap.w > 0.5) {
+  #|      sum = sum + ssrSample(tap);
+  #|    }
+  #|  }
+  #|  return vec4f(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
+  #|}
+  #|
+  #|fn shadowDepth(uv: vec2f) -> f32 {
+  #|  let clamped = clamp(uv, vec2f(0.0), vec2f(1.0));
+  #|  let flipped = vec2f(clamped.x, 1.0 - clamped.y);
+  #|  let texel = min(vec2i(flipped * 1024.0), vec2i(1023));
+  #|  return textureLoad(shadowMap, texel, 0);
+  #|}
+  #|
+  #|fn softShadow(projected: vec3f, bias: f32, slope: f32, position: vec3f) -> f32 {
+  #|  let softness = uniforms.shadowSoftness * 0.3;
+  #|let slopeBias = slope * 0.0234 * 1.2 / 39.9;
+  #|  let angle = shadowRotation(vec2f(position.x, uniforms.viewport.y - position.y)) * 6.2831853;
+  #|  let searchRadius = softness * 2.5 * 42.6666667;
+  #|  let cosA = cos(angle);
+  #|  let sinA = sin(angle);
+  #|  var blockerSum = 0.0;
+  #|  var blockerCount = 0.0;
+  #|  for (var i: i32 = 0; i < 16; i = i + 1) {
+  #|    let fi = f32(i) + 0.5;
+  #|    let r = sqrt(fi / 16.0) * searchRadius;
+  #|    let a = fi * 2.3999632;
+  #|    let disk = vec2f(cos(a), sin(a)) * r;
+  #|    let offset = vec2f(disk.x * cosA - disk.y * sinA, disk.x * sinA + disk.y * cosA);
+  #|    let uv = clamp(projected.xy + offset / 1024.0, vec2f(0.0), vec2f(1.0));
+  #|    let depth = shadowDepth(uv);
+  #|    if (depth < projected.z - bias - r * slopeBias) {
+  #|      blockerSum = blockerSum + depth;
+  #|      blockerCount = blockerCount + 1.0;
+  #|    }
+  #|  }
+  #|  if (blockerCount < 0.5) {
+  #|    return 1.0;
+  #|  }
+  #|  let blocker = blockerSum / blockerCount;
+  #|  let radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
+  #|let filterBias = bias + radius * slopeBias;
+  #|  var visibility = 0.0;
+  #|  for (var i: i32 = 0; i < 16; i = i + 1) {
+  #|    let fi = f32(i) + 0.5;
+  #|    let r = sqrt(fi / 16.0) * radius;
+  #|    let a = fi * 2.3999632 + angle;
+  #|    let clamped = clamp(projected.xy + vec2f(cos(a), sin(a)) * r / 1024.0, vec2f(0.0), vec2f(1.0));
+  #|    let uv = vec2f(clamped.x, 1.0 - clamped.y);
+  #|    visibility = visibility + textureSampleCompareLevel(shadowMap, shadowSampler, uv, projected.z - filterBias);
+  #|  }
+  #|  return visibility / 16.0;
+  #|}
+  #|
+  #|fn shadowFactor(shadowCoord: vec4f, normal: vec3f, lightDirection: vec3f, position: vec3f) -> f32 {
   #|  let projected = shadowCoord.xyz / shadowCoord.w * 0.5 + vec3f(0.5);
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
   #|  }
   #|  let shadowUv = vec2f(projected.x, 1.0 - projected.y);
   #|  let bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
+  #|  if (uniforms.shadowSoftness > 0.0001) {
+  #|    let cosine = max(dot(normal, lightDirection), 0.05);
+  #|    let slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
+  #|    return softShadow(projected, bias, slope, position);
+  #|  }
   #|  var visibility = 0.0;
   #|  for (var x: i32 = -1; x <= 1; x = x + 1) {
   #|    for (var y: i32 = -1; y <= 1; y = y + 1) {
@@ -245,16 +418,38 @@ const SHADER : String =
   #|
   #|@fragment
   #|fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
-  #|  let n = normalize(mix(input.normal, perturbNormal(normalize(input.normal), input.worldPosition, input.uv), uniforms.textureFlags.y));
+  #|  var uv = input.uv;
+  #|  if (uniforms.heightScale > 0.0) {
+  #|    let nGeo = normalize(input.normal);
+  #|    let dp1 = dpdx(input.worldPosition);
+  #|    let dp2 = dpdy(input.worldPosition);
+  #|    let duv1 = dpdx(input.uv);
+  #|    let duv2 = dpdy(input.uv);
+  #|    let jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
+  #|    let tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
+  #|    let bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
+  #|    let toEye = uniforms.cameraPosition.xyz - input.worldPosition;
+  #|    let facing = max(dot(toEye, nGeo), 0.05);
+  #|    let slide = (toEye - nGeo * facing) * (textureSample(heightMap, heightSampler, input.uv).r * uniforms.heightScale / facing);
+  #|    uv -= vec2f(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|  }
+  #|  let n = normalize(mix(input.normal, perturbNormal(normalize(input.normal), input.worldPosition, uv), uniforms.textureFlags.y));
   #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
   #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
-  #|  let texel = textureSample(baseTexture, baseSampler, input.uv);
-  #|  let base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x);
-  #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, input.uv).b, uniforms.metallicFlag), 0.0, 1.0);
-  #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, input.uv).g, uniforms.textureFlags.z), 0.04, 1.0);
+  #|  let texel = textureSample(baseTexture, baseSampler, uv);
+  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacity * texel.a < 0.5) { discard; }
+  #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x);
+  #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
+  #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
   #|  let emissive = input.material.z;
   #|  let clearcoat = input.material.w;
-  #|  let f0 = mix(vec3f(0.04), base, metallic);
+  #|  var foam = 0.0;
+  #|  if (uniforms.pattern.x > 2.5) {
+  #|    let geometry = normalize(input.normal);
+  #|    foam = smoothstep(0.12, 0.4, 1.0 - geometry.y);
+  #|    base = mix(base, vec3f(1.0), foam * 0.85);
+  #|  }
+  #|  let f0 = mix(vec3f(0.04 * uniforms.specular), base, metallic);
   #|  let l = normalize(uniforms.lightPosition.xyz - input.worldPosition);
   #|  let h = normalize(v + l);
   #|  let nDotL = max(dot(n, l), 0.0);
@@ -274,44 +469,108 @@ const SHADER : String =
   #|  let clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3f(0.04));
   #|  let clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
   #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
-  #|  direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, l));
+  #|  direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, l, input.position.xyz));
+  #|  for (var i: i32 = 0; i < 3; i = i + 1) {
+  #|    if (i >= i32(uniforms.fillCount)) {
+  #|      break;
+  #|    }
+  #|    let fl = normalize(uniforms.fill[i].xyz - input.worldPosition);
+  #|    let fillDistance = length(uniforms.fill[i].xyz - input.worldPosition);
+  #|    let fillAttenuation = 1.0 / max(1.0 + 0.12 * fillDistance * fillDistance, 0.001);
+  #|    let fillRadiance = uniforms.fillColor[i].xyz * 30.0 * fillAttenuation * uniforms.fill[i].w;
+  #|    let fillNDotL = max(dot(n, fl), 0.0);
+  #|    var fillShadow = 1.0;
+  #|    if (uniforms.lampShadows > 0.0001) {
+  #|      let drop = uniforms.fill[i].y - input.worldPosition.y;
+  #|      let view = mat4x4f(uniforms.lampVP[i * 4], uniforms.lampVP[i * 4 + 1], uniforms.lampVP[i * 4 + 2], uniforms.lampVP[i * 4 + 3]);
+  #|      let lampClip = view * vec4f(input.worldPosition + n * drop * 0.0219, 1.0);
+  #|      let lampProjected = lampClip.xyz / lampClip.w * 0.5 + vec3f(0.5);
+  #|      if (lampProjected.z < 1.0 && lampProjected.x > 0.0 && lampProjected.x < 1.0 && lampProjected.y > 0.0 && lampProjected.y < 1.0) {
+  #|        let lampUv = vec2f(lampProjected.x, 1.0 - lampProjected.y);
+  #|        var lampVisibility = 0.0;
+  #|        for (var sx: i32 = -1; sx <= 1; sx = sx + 1) {
+  #|          for (var sy: i32 = -1; sy <= 1; sy = sy + 1) {
+  #|            lampVisibility += textureSampleCompareLevel(lampShadow, shadowSampler, lampUv + vec2f(f32(sx), f32(sy)) / 512.0, i, lampProjected.z - 0.0004);
+  #|          }
+  #|        }
+  #|        fillShadow = mix(1.0, lampVisibility / 9.0, uniforms.lampShadows);
+  #|      }
+  #|    }
+  #|    let fh = normalize(v + fl);
+  #|    let fillD = distributionGGX(n, fh, roughness);
+  #|    let fillG = geometrySmith(n, v, fl, roughness);
+  #|    let fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
+  #|    let fillSpecular = (fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    let fillKd = (vec3f(1.0) - fillF) * (1.0 - metallic);
+  #|    let fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
+  #|    let fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
+  #|    let fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3f(0.04));
+  #|    let fillCoat = (fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    direct = direct + (fillKd * base / 3.14159265359 + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL * fillShadow;
+  #|  }
   #|  let r = reflect(-v, n);
   #|  let sky = mix(uniforms.ambient.xyz * 0.6, uniforms.ambient.xyz * 1.4, smoothstep(-0.15, 0.65, r.y));
   #|  let ground = uniforms.ambient.xyz * 0.32;
-  #|  let environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * uniforms.ambient.w;
+  #|  var environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * uniforms.ambient.w;
+  #|  if (uniforms.sky > 0.0001) {
+  #|    let zenith = uniforms.ambient.xyz * vec3f(0.55, 0.72, 1.0);
+  #|    let horizon = uniforms.ambient.xyz * 1.25;
+  #|    let bounce = uniforms.ambient.xyz * vec3f(0.5, 0.4, 0.32);
+  #|    let dome = mix(horizon, zenith, pow(smoothstep(0.0, 1.0, r.y), 0.55));
+  #|    let physical = mix(bounce, dome, smoothstep(-0.06, 0.05, r.y));
+  #|    let sunglow = pow(max(dot(r, l), 0.0), 160.0);
+  #|    environment = mix(environment, (physical + uniforms.lightColor.xyz * sunglow * 2.5) * uniforms.ambient.w, uniforms.sky);
+  #|  }
   #|  let envAB = envBRDFApprox(roughness, nDotV);
   #|  let fenv = clamp(f0 * envAB.x + vec3f(envAB.y), vec3f(0.0), vec3f(1.0));
-  #|  var ambient = environment * (base * (1.0 - metallic) * 0.65 * (vec3f(1.0) - fenv) + fenv);
+  #|  var diffuseLight = environment;
+  #|  if (uniforms.skyModel > 0.5) {
+  #|    let level = n.xz;
+  #|    let toward = normalize(uniforms.lightPosition.xz + vec2f(1e-5, 0.0));
+  #|    let phi = select(atan2(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y), 0.0, length(level) <= 1e-4);
+  #|    let tableUv = vec2f((16.0 * (phi + 3.1415927) / 6.2831853 + 0.5) / 17.0, n.y * 0.5 + 0.5);
+  #|    diffuseLight = textureSampleLevel(skyTable, sceneSampler, tableUv, 0.0).rgb * uniforms.skyScale;
+  #|  }
+  #|  let screenOcclusion = mix(1.0, textureSampleLevel(aoTexture, sceneSampler, input.position.xy / uniforms.viewport.xy, 0.0).r, uniforms.aoStrength);
+  #|  var occlusion = screenOcclusion;
+  #|  if (uniforms.aoMapFlag > 0.5) {
+  #|    occlusion = min(screenOcclusion, textureSample(aoMap, aoMapSampler, uv).r);
+  #|  }
+  #|  let diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3f(1.0) - fenv) * occlusion;
+  #|  var ambient = environment * (diffuseAlbedo + fenv);
+  #|  if (uniforms.skyModel > 0.5) {
+  #|    ambient = diffuseLight * diffuseAlbedo + environment * fenv;
+  #|  }
+  #|  if (uniforms.ssr > 0.0001 && roughness < 0.7) {
+  #|    let cone = ssrCone(input.worldPosition, normalize(input.normal), v, roughness, vec2f(input.position.x, uniforms.viewport.y - input.position.y));
+  #|    let specularLight = mix(environment, cone.rgb, clamp(uniforms.ssr * cone.a, 0.0, 1.0));
+  #|    ambient = diffuseLight * diffuseAlbedo + specularLight * fenv;
+  #|  }
   #|  let clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
   #|  ambient += environment * clamp(vec3f(0.04) * clearcoatAB.x + vec3f(clearcoatAB.y), vec3f(0.0), vec3f(1.0)) * clearcoat;
-  #|  let emission = mix(base, textureSample(emissiveTexture, emissiveSampler, input.uv).rgb, uniforms.textureFlags.w);
+  #|  let emission = mix(base, textureSample(emissiveTexture, emissiveSampler, uv).rgb, uniforms.textureFlags.w);
   #|  var color = direct + ambient + emission * emissive * 2.0;
   #|  let fog = smoothstep(24.0, 90.0, length(uniforms.cameraPosition.xyz - input.worldPosition));
   #|  color = mix(color, uniforms.ambient.xyz * 0.06, fog);
-  #|  var surface = toSrgb(acesFilm(color * uniforms.viewport.w));
+  #|  var surface = select(toSrgb(acesFilm(color * uniforms.viewport.w)), color * uniforms.viewport.w, uniforms.linear > 0.5);
   #|  if (uniforms.transmission > 0.0001) {
-  #|    let offset = n.xy * uniforms.transmission * 24.0 / uniforms.viewport.xy;
+  #|    let offset = vec2f(n.x, -n.y) * uniforms.transmission * 24.0 / uniforms.viewport.xy;
   #|    let sceneUv = clamp(input.position.xy / uniforms.viewport.xy + offset, vec2f(0.001), vec2f(0.999));
-  #|    let tinted = textureSample(sceneTexture, sceneSampler, sceneUv).rgb * mix(vec3f(1.0), base, 0.35);
-  #|    surface = mix(surface, tinted, uniforms.transmission * 0.85);
-  #|  }
-  #|  if (uniforms.gradingLgg.w > 0.5) {
-  #|    surface = clamp((surface * (2.51 * surface + vec3f(0.03))) / (surface * (2.43 * surface + vec3f(0.59)) + vec3f(0.14)), vec3f(0.0), vec3f(1.0));
-  #|  }
-  #|  if (uniforms.gradingLgg.x != 0.0 || uniforms.gradingLgg.y != 1.0 || uniforms.gradingLgg.z != 1.0) {
-  #|    surface = pow(clamp(surface * uniforms.gradingLgg.z + vec3f(uniforms.gradingLgg.x), vec3f(0.0), vec3f(1.0)), vec3f(1.0 / uniforms.gradingLgg.y));
-  #|  }
-  #|  if (uniforms.grading.x != 1.0) {
-  #|    let luma = dot(surface, vec3f(0.2126, 0.7152, 0.0722));
-  #|    surface = mix(vec3f(luma), surface, uniforms.grading.x);
-  #|  }
-  #|  if (uniforms.grading.y != 1.0) {
-  #|    surface = clamp((surface - vec3f(0.5)) * uniforms.grading.y + vec3f(0.5), vec3f(0.0), vec3f(1.0));
-  #|  }
-  #|  if (uniforms.grading.z > 0.0) {
-  #|    let screenUv = input.position.xy / uniforms.viewport.xy;
-  #|    let d = distance(screenUv, vec2f(0.5)) * 1.41421356;
-  #|    surface *= 1.0 - uniforms.grading.z * smoothstep(0.4, 1.0, d);
+  #|    let fragmentDepth = transmissionDepth(input.position.z);
+  #|    let depthTexel = vec2i(sceneUv * uniforms.viewport.xy);
+  #|    let behindDepth = transmissionDepth(textureLoad(sceneDepth, depthTexel, 0));
+  #|    let thickness = clamp(behindDepth - fragmentDepth, 0.0, 16.0);
+  #|    let transmittance = exp(-uniforms.absorption * thickness * (vec3f(1.0) - base));
+  #|    let tinted = textureSample(sceneTexture, sceneSampler, sceneUv).rgb * mix(vec3f(1.0), base, 0.35) * transmittance;
+  #|    var weight = uniforms.transmission * 0.85;
+  #|    if (foam > 0.0) {
+  #|      weight = weight * (1.0 - foam * 0.8);
+  #|    }
+  #|    if (uniforms.sky > 0.0001) {
+  #|      let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  #|      weight = weight * (1.0 - fresnel * uniforms.sky);
+  #|    }
+  #|    surface = mix(surface, tinted, weight);
   #|  }
   #|  return vec4f(surface, uniforms.opacity);
   #|}
@@ -331,15 +590,6 @@ const SHADOW_SHADER : String =
   #|  @location(5) model2: vec4f,
   #|  @location(6) model3: vec4f,
   #|};
-  #|fn rotateVector(value: vec3f, rotation: vec3f) -> vec3f {
-  #|  let c = cos(rotation);
-  #|  let s = sin(rotation);
-  #|  return vec3f(
-  #|    value.x * c.y * c.z - value.y * c.y * s.z + value.z * s.y,
-  #|    value.x * (s.x * s.y * c.z + c.x * s.z) - value.y * (s.x * s.y * s.z - c.x * c.z) - value.z * s.x * c.y,
-  #|    value.x * (c.x * s.y * c.z - s.x * s.z) + value.y * (c.x * s.y * s.z + s.x * c.z) + value.z * c.x * c.y,
-  #|  );
-  #|}
   #|@vertex
   #|fn shadowMain(input: VertexInput) -> @builtin(position) vec4f {
   #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
@@ -445,6 +695,24 @@ extern "js" fn gpu_texture_view(texture : GpuTexture) -> GpuTextureView =
   #| (texture) => texture.createView()
 
 ///|
+extern "js" fn gpu_create_texture_layers(
+  device : GpuDevice,
+  width : Int32,
+  height : Int32,
+  layers : Int32,
+  format : String,
+  usage : Int32,
+) -> GpuTexture =
+  #| (device, width, height, layers, format, usage) => device.createTexture({ size: [width, height, layers], format, usage })
+
+///|
+extern "js" fn gpu_texture_view_layer(
+  texture : GpuTexture,
+  layer : Int32,
+) -> GpuTextureView =
+  #| (texture, layer) => texture.createView({ dimension: "2d", baseArrayLayer: layer, arrayLayerCount: 1 })
+
+///|
 extern "js" fn gpu_texture_destroy(texture : GpuTexture) -> Unit =
   #| (texture) => texture.destroy()
 
@@ -453,14 +721,70 @@ extern "js" fn gpu_create_sampler(device : GpuDevice) -> GpuSampler =
   #| (device) => device.createSampler({ compare: "less-equal", magFilter: "nearest", minFilter: "nearest" })
 
 ///|
-extern "js" fn gpu_queue_write_texture(
+extern "js" fn gpu_queue_write_texture_level(
   device : GpuDevice,
   texture : GpuTexture,
+  level : Int32,
   width : Int32,
   height : Int32,
   pixels : JsUint8Array,
 ) -> Unit =
-  #| (device, texture, width, height, pixels) => device.queue.writeTexture({ texture }, pixels, { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1])
+  #| (device, texture, level, width, height, pixels) => {
+  #|   const bytesPerRow = 256 * Math.ceil(width * 4 / 256);
+  #|   let data = pixels;
+  #|   if (bytesPerRow !== width * 4 && height > 1) {
+  #|     data = new Uint8Array(bytesPerRow * height);
+  #|     for (let row = 0; row < height; row += 1) data.set(pixels.subarray(row * width * 4, (row + 1) * width * 4), row * bytesPerRow);
+  #|   }
+  #|   device.queue.writeTexture({ texture, mipLevel: level }, data, { bytesPerRow, rowsPerImage: height }, [width, height, 1]);
+  #| }
+
+///|
+extern "js" fn gpu_create_texture_3d(
+  device : GpuDevice,
+  width : Int32,
+  height : Int32,
+  depth : Int32,
+  format : String,
+  usage : Int32,
+) -> GpuTexture =
+  #| (device, width, height, depth, format, usage) => device.createTexture({ size: [width, height, depth], format, usage, dimension: "3d" })
+
+///|
+extern "js" fn gpu_queue_write_texture_3d(
+  device : GpuDevice,
+  texture : GpuTexture,
+  width : Int32,
+  height : Int32,
+  depth : Int32,
+  bytes_per_pixel : Int32,
+  pixels : JsUint8Array,
+) -> Unit =
+  #| (device, texture, width, height, depth, bytesPerPixel, pixels) => {
+  #|   const rowBytes = width * bytesPerPixel;
+  #|   const bytesPerRow = 256 * Math.ceil(rowBytes / 256);
+  #|   let data = pixels;
+  #|   if (bytesPerRow !== rowBytes) {
+  #|     data = new Uint8Array(bytesPerRow * height * depth);
+  #|     for (let layer = 0; layer < depth; layer += 1) {
+  #|       for (let row = 0; row < height; row += 1) {
+  #|         const from = (layer * height + row) * rowBytes;
+  #|         data.set(pixels.subarray(from, from + rowBytes), layer * height * bytesPerRow + row * bytesPerRow);
+  #|       }
+  #|     }
+  #|   }
+  #|   device.queue.writeTexture({ texture }, data, { bytesPerRow, rowsPerImage: height }, [width, height, depth]);
+  #| }
+
+///|
+extern "js" fn gpu_create_texture_mipmapped(
+  device : GpuDevice,
+  width : Int32,
+  height : Int32,
+  usage : Int32,
+  mip_levels : Int32,
+) -> GpuTexture =
+  #| (device, width, height, usage, mipLevels) => device.createTexture({ size: [width, height], format: "rgba8unorm", usage, mipLevelCount: mipLevels })
 
 ///|
 extern "js" fn gpu_create_sampler_filtered(
@@ -468,7 +792,20 @@ extern "js" fn gpu_create_sampler_filtered(
   wrap : Int32,
   filter : Int32,
 ) -> GpuSampler =
-  #| (device, wrap, filter) => device.createSampler({ addressModeU: wrap === 1 ? "clamp-to-edge" : "repeat", addressModeV: wrap === 1 ? "clamp-to-edge" : "repeat", magFilter: filter === 0 ? "nearest" : "linear", minFilter: filter === 0 ? "nearest" : "linear" })
+  #| (device, wrap, filter) => device.createSampler({ addressModeU: wrap === 1 ? "clamp-to-edge" : "repeat", addressModeV: wrap === 1 ? "clamp-to-edge" : "repeat", magFilter: filter === 0 ? "nearest" : "linear", minFilter: filter === 0 ? "nearest" : "linear", mipmapFilter: filter === 0 ? "nearest" : "linear" })
+
+///|
+extern "js" fn gpu_create_sampler_anisotropic(
+  device : GpuDevice,
+  wrap : Int32,
+  filter : Int32,
+  anisotropy : Int32,
+) -> GpuSampler =
+  #| (device, wrap, filter, anisotropy) => {
+  #|   const descriptor = { addressModeU: wrap === 1 ? "clamp-to-edge" : "repeat", addressModeV: wrap === 1 ? "clamp-to-edge" : "repeat", magFilter: filter === 0 ? "nearest" : "linear", minFilter: filter === 0 ? "nearest" : "linear", mipmapFilter: filter === 0 ? "nearest" : "linear" };
+  #|   if (anisotropy > 1) descriptor.maxAnisotropy = anisotropy;
+  #|   return device.createSampler(descriptor);
+  #| }
 
 ///|
 extern "js" fn gpu_create_render_pipeline(
@@ -483,6 +820,20 @@ extern "js" fn gpu_pipeline_bind_group_layout(
   index : Int32,
 ) -> GpuBindGroupLayout =
   #| (pipeline, index) => pipeline.getBindGroupLayout(index)
+
+///|
+extern "js" fn gpu_create_pipeline_layout(
+  device : GpuDevice,
+  descriptor : JsObject,
+) -> GpuPipelineLayout =
+  #| (device, descriptor) => device.createPipelineLayout(descriptor)
+
+///|
+extern "js" fn gpu_create_bind_group_layout(
+  device : GpuDevice,
+  descriptor : JsObject,
+) -> GpuBindGroupLayout =
+  #| (device, descriptor) => device.createBindGroupLayout(descriptor)
 
 ///|
 extern "js" fn gpu_create_bind_group(
@@ -550,6 +901,13 @@ extern "js" fn gpu_pass_draw_indexed_instanced(
   #| (pass, count, instanceCount) => pass.drawIndexed(count, instanceCount)
 
 ///|
+extern "js" fn gpu_pass_draw(
+  pass : GpuRenderPassEncoder,
+  count : Int32,
+) -> Unit =
+  #| (pass, count) => pass.draw(count)
+
+///|
 extern "js" fn gpu_buffer_destroy(buffer : GpuBuffer) -> Unit =
   #| (buffer) => buffer.destroy()
 
@@ -560,20 +918,6 @@ extern "js" fn gpu_pass_end(pass : GpuRenderPassEncoder) -> Unit =
 ///|
 extern "js" fn gpu_current_texture_view(context : GpuContext) -> GpuTextureView =
   #| (context) => context.getCurrentTexture().createView()
-
-///|
-extern "js" fn gpu_current_texture(context : GpuContext) -> GpuTexture =
-  #| (context) => context.getCurrentTexture()
-
-///|
-extern "js" fn gpu_copy_texture_to_texture(
-  encoder : GpuCommandEncoder,
-  source : GpuTexture,
-  target : GpuTexture,
-  width : Int32,
-  height : Int32,
-) -> Unit =
-  #| (encoder, source, target, width, height) => encoder.copyTextureToTexture({ texture: source }, { texture: target }, [width, height, 1])
 
 ///|
 extern "js" fn gpu_queue_submit(device : GpuDevice, buffers : JsArray) -> Unit =
@@ -588,6 +932,7 @@ priv struct WebGpuMesh {
   vertex_buffer : GpuBuffer
   index_buffer : GpuBuffer
   index_count : Int32
+  mut digest : String
 }
 
 ///|
@@ -596,12 +941,16 @@ priv struct WebGpuTexture {
   texture : GpuTexture
   view : GpuTextureView
   sampler : GpuSampler
+  wrap : Int32
+  filter : Int32
+  anisotropy : Int32
 }
 
 ///|
 priv struct WebGpuInstance {
   buffer : GpuBuffer
   count : Int32
+  mut snapshot : String
 }
 
 ///|
@@ -616,8 +965,13 @@ priv struct GpuSlot {
   mut roughness_texture_id : Int32
   mut emissive_texture_id : Int32
   mut metallic_texture_id : Int32
+  mut ao_texture_id : Int32
+  mut height_texture_id : Int32
   mut texture_bind_group : JsValue
   mut scene_key : String
+  mut sky_key : String
+  mut ao_key : String
+  mut sampler_version : Int32
 }
 
 ///|
@@ -629,15 +983,18 @@ priv struct GpuRenderer {
   gpu_meshes : Array[WebGpuMesh]
   custom_meshes : FixedArray[WebGpuMesh?]
   custom_textures : FixedArray[WebGpuTexture?]
-  white_texture : WebGpuTexture
-  flat_normal_texture : WebGpuTexture
+  mut white_texture : WebGpuTexture
+  mut flat_normal_texture : WebGpuTexture
   shadow_texture : GpuTexture
   shadow_view : GpuTextureView
   shadow_sampler : GpuSampler
   shadow_pipeline : GpuRenderPipeline
   pipeline : GpuRenderPipeline
   alpha_pipeline : GpuRenderPipeline
-  alpha_pipeline_single : GpuRenderPipeline
+  reflect_pipeline : GpuRenderPipeline
+  hdr_pipeline : GpuRenderPipeline
+  hdr_alpha_pipeline : GpuRenderPipeline
+  hdr_reflect_pipeline : GpuRenderPipeline
   scene_sampler : GpuSampler
   slots : Array[GpuSlot]
   mut width : Int32
@@ -647,8 +1004,48 @@ priv struct GpuRenderer {
   mut scene_texture : JsValue
   mut depth_view : JsValue
   mut color_view : JsValue
+  mut hdr_color_texture : JsValue
+  mut hdr_color_view : JsValue
+  mut sky_view : JsValue
+  mut sky_key : String
+  mut sky_model : Float
+  mut sky_scale : Float
+  mut ao_view : JsValue
+  mut ao_key : String
+  mut ao_strength : Float
+  mut quality_ssr : Float
+  mut quality_ao : Float
+  mut quality_bloom : Float
+  mut anisotropy : Int32
+  mut sampler_version : Int32
+  mut jitter_x : Float
+  mut jitter_y : Float
+  mut lens_x : Float
+  mut lens_y : Float
+  mut lens_focus : Float
+  mut still : Bool
+  mut still_first : Bool
+  mut still_weight : Float
+  mut still_shadows : Bool
+  lamp_shadow_view : JsValue
+  lamp_layer_views : FixedArray[JsValue]
+  lamp_shadow_buffers : FixedArray[GpuBuffer]
+  lamp_shadow_bind_groups : FixedArray[GpuBindGroup]
+  lamp_shadow_data : JsFloat32Array
+  mut lamp_shadows : Float
+  lamp_matrices : JsFloat32Array
+  features : JsObject
   mut scene_view : JsValue
   mut scene_version : Int32
+  mut scene_depth_texture : JsValue
+  mut scene_depth_view : JsValue
+  mut overlay_texture : JsValue
+  mut overlay_depth_texture : JsValue
+  mut overlay_view : JsValue
+  mut overlay_depth_view : JsValue
+  mut overlay_frame : JsValue
+  mut overlay_frame_view : JsValue
+  post : GpuPost
   installation_cache : InstallationCache
   instance_entries : JsObject
   instance_order : Array[String]
@@ -775,12 +1172,69 @@ fn create_shadow_pipeline(
 }
 
 ///|
+fn layout_entry(binding : Int32, kind : String, detail : JsObject) -> JsObject {
+  let entry = js_object_new()
+  js_set(entry, "binding", to_js(binding))
+  js_set(entry, "visibility", to_js(0x3))
+  js_set(entry, kind, to_js(detail))
+  entry
+}
+
+///|
+fn bind_group_layout_descriptor() -> JsObject {
+  let entries : Array[JsObject] = []
+  entries.push(layout_entry(0, "buffer", js_object_new()))
+  entries.push(layout_entry(1, "texture", sampler_type("depth")))
+  entries.push(layout_entry(2, "sampler", sampler_type("comparison")))
+  for binding in [3, 5, 7, 9, 11, 13, 19, 21] {
+    entries.push(layout_entry(binding, "texture", sampler_type("float")))
+    entries.push(
+      layout_entry(binding + 1, "sampler", sampler_type("filtering")),
+    )
+  }
+  entries.push(layout_entry(15, "texture", sampler_type("depth")))
+  entries.push(layout_entry(16, "texture", sampler_type("float")))
+  let lamp_shadow_type = sampler_type("depth")
+  js_set(lamp_shadow_type, "viewDimension", to_js("2d-array"))
+  entries.push(layout_entry(17, "texture", lamp_shadow_type))
+  entries.push(layout_entry(18, "texture", sampler_type("float")))
+  let descriptor = js_object_new()
+  js_set(descriptor, "entries", to_js(js_array_from(entries)))
+  descriptor
+}
+
+///|
+fn pipeline_layout_descriptor(layout : GpuBindGroupLayout) -> JsObject {
+  let descriptor = js_object_new()
+  js_set(descriptor, "bindGroupLayouts", to_js(js_array_from([to_js(layout)])))
+  descriptor
+}
+
+///|
+fn sampler_type(kind : String) -> JsObject {
+  let detail = js_object_new()
+  js_set(
+    detail,
+    if kind == "comparison" || kind == "filtering" {
+      "type"
+    } else {
+      "sampleType"
+    },
+    to_js(kind),
+  )
+  detail
+}
+
+///|
 fn create_color_pipeline(
   device : GpuDevice,
   shader_module : GpuShaderModule,
   format : String,
   blended : Bool,
   sample_count : Int32,
+  layout : JsValue,
+  compare : String,
+  blend_depth_write : Bool,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
@@ -798,6 +1252,7 @@ fn create_color_pipeline(
   let target = js_object_new()
   js_set(target, "format", to_js(format))
   let depth = depth_stencil_descriptor()
+  js_set(depth, "depthCompare", to_js(compare))
   if blended {
     let color_blend = js_object_new()
     js_set(color_blend, "srcFactor", to_js("src-alpha"))
@@ -811,7 +1266,7 @@ fn create_color_pipeline(
     js_set(blend, "color", to_js(color_blend))
     js_set(blend, "alpha", to_js(alpha_blend))
     js_set(target, "blend", to_js(blend))
-    js_set(depth, "depthWriteEnabled", to_js(false))
+    js_set(depth, "depthWriteEnabled", to_js(blend_depth_write))
   }
   let fragment = js_object_new()
   js_set(fragment, "module", to_js(shader_module))
@@ -820,7 +1275,7 @@ fn create_color_pipeline(
   let multisample = js_object_new()
   js_set(multisample, "count", to_js(sample_count))
   let descriptor = js_object_new()
-  js_set(descriptor, "layout", to_js("auto"))
+  js_set(descriptor, "layout", layout)
   js_set(descriptor, "vertex", to_js(vertex))
   js_set(descriptor, "fragment", to_js(fragment))
   js_set(descriptor, "primitive", to_js(primitive_descriptor()))
@@ -849,7 +1304,7 @@ fn create_slot(
   device : GpuDevice,
   shadow_pipeline : GpuRenderPipeline,
 ) -> GpuSlot {
-  let buffer = gpu_create_buffer(device, 448, 0x40 | 0x8)
+  let buffer = gpu_create_buffer(device, 800, 0x40 | 0x8)
   let shadow_buffer = gpu_create_buffer(device, 64, 0x40 | 0x8)
   let shadow_descriptor = js_object_new()
   js_set(
@@ -869,15 +1324,20 @@ fn create_slot(
     buffer,
     shadow_buffer,
     shadow_bind_group,
-    data: js_f32_array_new(112),
+    data: js_f32_array_new(200),
     shadow_data: js_f32_array_new(16),
     texture_id: -1,
     normal_texture_id: -1,
     roughness_texture_id: -1,
     emissive_texture_id: -1,
     metallic_texture_id: -1,
+    ao_texture_id: -1,
+    height_texture_id: -1,
     texture_bind_group: js_null(),
     scene_key: "",
+    sky_key: "",
+    ao_key: "",
+    sampler_version: 0,
   }
 }
 
@@ -905,6 +1365,7 @@ fn create_webgpu_mesh(
     vertex_buffer,
     index_buffer,
     index_count: js_array_length(to_js(indices)),
+    digest: "",
   }
 }
 
@@ -916,26 +1377,83 @@ fn create_webgpu_texture(
 ) -> WebGpuTexture {
   let width = js_int(resource, "width")
   let height = js_int(resource, "height")
-  let texture = gpu_create_texture(
+  let pixels = rgba_pixels(js_get(resource, "pixels"))
+  let filtered = js_int(resource, "filter") != @core.TEXTURE_FILTER_NEAREST
+  let mips = if filtered { mip_chain(pixels, width, height) } else { [] }
+  let texture = gpu_create_texture_mipmapped(
     device,
     width,
     height,
-    "rgba8unorm",
-    1,
     0x04 | 0x02,
+    mips.length() + 1,
   )
-  let pixels = rgba_pixels(js_get(resource, "pixels"))
-  gpu_queue_write_texture(device, texture, width, height, pixels)
+  gpu_queue_write_texture_level(device, texture, 0, width, height, pixels)
+  for index in 0..<mips.length() {
+    gpu_queue_write_texture_level(
+      device,
+      texture,
+      index + 1,
+      mips[index].width,
+      mips[index].height,
+      mips[index].pixels,
+    )
+  }
+  let wrap = js_int(resource, "wrap")
+  let filter = js_int(resource, "filter")
   WebGpuTexture::{
     id,
     texture,
     view: gpu_texture_view(texture),
-    sampler: gpu_create_sampler_filtered(
-      device,
-      js_int(resource, "wrap"),
-      js_int(resource, "filter"),
+    sampler: gpu_create_sampler_anisotropic(device, wrap, filter, 1),
+    wrap,
+    filter,
+    anisotropy: 1,
+  }
+}
+
+///|
+fn with_gpu_anisotropy(
+  renderer : GpuRenderer,
+  texture : WebGpuTexture,
+  level : Int32,
+) -> WebGpuTexture {
+  if texture.anisotropy == level {
+    return texture
+  }
+  WebGpuTexture::{
+    ..texture,
+    anisotropy: level,
+    sampler: gpu_create_sampler_anisotropic(
+      renderer.device,
+      texture.wrap,
+      texture.filter,
+      level,
     ),
   }
+}
+
+///|
+fn apply_gpu_anisotropy(renderer : GpuRenderer, level : Int32) -> Unit {
+  renderer.anisotropy = level
+  renderer.white_texture = with_gpu_anisotropy(
+    renderer,
+    renderer.white_texture,
+    level,
+  )
+  renderer.flat_normal_texture = with_gpu_anisotropy(
+    renderer,
+    renderer.flat_normal_texture,
+    level,
+  )
+  for index in 0..<renderer.custom_textures.length() {
+    if renderer.custom_textures[index] is Some(texture) {
+      renderer.custom_textures[index] = Some(
+        with_gpu_anisotropy(renderer, texture, level),
+      )
+    }
+  }
+  // the cached bind groups hold the old samplers
+  renderer.sampler_version += 1
 }
 
 ///|
@@ -964,6 +1482,7 @@ fn create_gpu_flat_normal_texture(device : GpuDevice) -> WebGpuTexture {
 fn create_gpu_instance(
   renderer : GpuRenderer,
   group : DrawGroup,
+  snapshot : String,
 ) -> WebGpuInstance {
   let values = js_f32_array(instance_matrices(group))
   let buffer = gpu_create_buffer(
@@ -972,7 +1491,7 @@ fn create_gpu_instance(
     0x20 | 0x8,
   )
   gpu_queue_write_buffer_float(renderer.device, buffer, 0, values)
-  WebGpuInstance::{ buffer, count: group.draws.length(), }
+  WebGpuInstance::{ buffer, count: group_instance_count(group), snapshot, }
 }
 
 ///|
@@ -982,6 +1501,7 @@ fn ensure_gpu_instance(
   group : DrawGroup,
 ) -> WebGpuInstance {
   let key = "\{js_string(plan, "installHashHex")}|\{group.key}"
+  let snapshot = js_string(plan, "snapshotHashHex")
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
     let instance : WebGpuInstance = from_js(cached)
@@ -992,17 +1512,33 @@ fn ensure_gpu_instance(
       }
     }
     renderer.instance_order.push(key)
-    return instance
+    if instance.count != group_instance_count(group) {
+      gpu_buffer_destroy(instance.buffer)
+      js_delete(renderer.instance_entries, key)
+      ignore(
+        renderer.instance_order.remove(renderer.instance_order.length() - 1),
+      )
+    } else {
+      if instance.snapshot != snapshot {
+        gpu_queue_write_buffer_float(
+          renderer.device,
+          instance.buffer,
+          0,
+          js_f32_array(instance_matrices(group)),
+        )
+        instance.snapshot = snapshot
+      }
+      return instance
+    }
   }
-  let instance = create_gpu_instance(renderer, group)
+  let instance = create_gpu_instance(renderer, group, snapshot)
   js_set(renderer.instance_entries, key, to_js(instance))
   renderer.instance_order.push(key)
   if renderer.instance_order.length() > INSTANCE_CACHE_LIMIT {
     let oldest = renderer.instance_order.remove(0)
     let value = js_get(to_js(renderer.instance_entries), oldest)
     if !js_is_undefined(value) && !js_is_null(value) {
-      let retired : WebGpuInstance = from_js(value)
-      gpu_buffer_destroy(retired.buffer)
+      gpu_buffer_destroy((from_js(value) : WebGpuInstance).buffer)
     }
     js_delete(renderer.instance_entries, oldest)
   }
@@ -1025,17 +1561,31 @@ fn sync_gpu_custom_meshes(
     if id < 1 || id > 64 {
       raise BridgeError("Invalid custom mesh identity: \{id}")
     }
-    if renderer.custom_meshes[id] is Some(_) {
-      continue
-    }
     for resource_index in 0..<js_array_length(resources) {
       let resource = js_array_get(resources, resource_index)
-      if js_int(resource, "id") == id {
-        renderer.custom_meshes[id] = Some(
-          create_webgpu_mesh(renderer.device, resource, 8),
-        )
-        break
+      if js_int(resource, "id") != id {
+        continue
       }
+      match renderer.custom_meshes[id] {
+        Some(mesh) =>
+          if mesh.digest != js_string(resource, "hashHex") {
+            gpu_queue_write_buffer_float(
+              renderer.device,
+              mesh.vertex_buffer,
+              0,
+              mesh_vertices(resource, 8),
+            )
+          }
+        None =>
+          renderer.custom_meshes[id] = Some(
+            create_webgpu_mesh(renderer.device, resource, 8),
+          )
+      }
+      match renderer.custom_meshes[id] {
+        Some(mesh) => mesh.digest = js_string(resource, "hashHex")
+        None => ()
+      }
+      break
     }
     if renderer.custom_meshes[id] is None {
       raise BridgeError("Custom mesh is missing from installation: \{id}")
@@ -1071,7 +1621,7 @@ fn sync_gpu_custom_textures(
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
-    for slot in 0..<5 {
+    for slot in 0..<7 {
       let id = if slot == 0 {
         js_int(entity, "textureId")
       } else if slot == 1 {
@@ -1080,8 +1630,12 @@ fn sync_gpu_custom_textures(
         js_int(entity, "roughnessTextureId")
       } else if slot == 3 {
         js_int(entity, "emissiveTextureId")
-      } else {
+      } else if slot == 4 {
         js_int(entity, "metallicTextureId")
+      } else if slot == 5 {
+        js_int(entity, "aoTextureId")
+      } else {
+        js_int(entity, "heightTextureId")
       }
       if id == 0 {
         continue
@@ -1096,7 +1650,11 @@ fn sync_gpu_custom_textures(
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
           renderer.custom_textures[id] = Some(
-            create_webgpu_texture(renderer.device, resource, id),
+            with_gpu_anisotropy(
+              renderer,
+              create_webgpu_texture(renderer.device, resource, id),
+              renderer.anisotropy,
+            ),
           )
           break
         }
@@ -1199,6 +1757,42 @@ fn gpu_renderer_metallic_texture(
 }
 
 ///|
+fn gpu_renderer_ao_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
+  let id = js_int(draw, "aoTextureId")
+  if id == 0 {
+    return renderer.white_texture
+  }
+  if id < 1 || id > @core.MAX_TEXTURES {
+    raise BridgeError("Invalid occlusion map identity: \{id}")
+  }
+  match renderer.custom_textures[id] {
+    Some(texture) => texture
+    None => raise BridgeError("Occlusion map is not installed: \{id}")
+  }
+}
+
+///|
+fn gpu_renderer_height_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
+  let id = js_int(draw, "heightTextureId")
+  if id == 0 {
+    return renderer.white_texture
+  }
+  if id < 1 || id > @core.MAX_TEXTURES {
+    raise BridgeError("Invalid height map identity: \{id}")
+  }
+  match renderer.custom_textures[id] {
+    Some(texture) => texture
+    None => raise BridgeError("Height map is not installed: \{id}")
+  }
+}
+
+///|
 fn slot_texture_bind_group(
   renderer : GpuRenderer,
   slot : GpuSlot,
@@ -1207,6 +1801,8 @@ fn slot_texture_bind_group(
   roughness : WebGpuTexture,
   emissive : WebGpuTexture,
   metallic : WebGpuTexture,
+  ao_map : WebGpuTexture,
+  height_map : WebGpuTexture,
   scene_key : String,
   scene_view : JsValue,
   scene_sampler : GpuSampler,
@@ -1216,7 +1812,12 @@ fn slot_texture_bind_group(
     slot.roughness_texture_id == roughness.id &&
     slot.emissive_texture_id == emissive.id &&
     slot.metallic_texture_id == metallic.id &&
+    slot.ao_texture_id == ao_map.id &&
+    slot.height_texture_id == height_map.id &&
     slot.scene_key == scene_key &&
+    slot.sky_key == renderer.sky_key &&
+    slot.ao_key == renderer.ao_key &&
+    slot.sampler_version == renderer.sampler_version &&
     !js_is_null(slot.texture_bind_group) {
     return from_js(slot.texture_bind_group)
   }
@@ -1246,15 +1847,28 @@ fn slot_texture_bind_group(
         bind_group_entry(12, to_js(metallic.sampler)),
         bind_group_entry(13, to_js(scene_view)),
         bind_group_entry(14, to_js(scene_sampler)),
+        bind_group_entry(15, renderer.scene_depth_view),
+        bind_group_entry(16, renderer.sky_view),
+        bind_group_entry(17, renderer.lamp_shadow_view),
+        bind_group_entry(18, renderer.ao_view),
+        bind_group_entry(19, to_js(ao_map.view)),
+        bind_group_entry(20, to_js(ao_map.sampler)),
+        bind_group_entry(21, to_js(height_map.view)),
+        bind_group_entry(22, to_js(height_map.sampler)),
       ]),
     ),
   )
   let bind_group = gpu_create_bind_group(renderer.device, descriptor)
+  slot.sky_key = renderer.sky_key
+  slot.ao_key = renderer.ao_key
+  slot.sampler_version = renderer.sampler_version
   slot.texture_id = texture.id
   slot.normal_texture_id = normal.id
   slot.roughness_texture_id = roughness.id
   slot.emissive_texture_id = emissive.id
   slot.metallic_texture_id = metallic.id
+  slot.ao_texture_id = ao_map.id
+  slot.height_texture_id = height_map.id
   slot.scene_key = scene_key
   slot.texture_bind_group = to_js(bind_group)
   bind_group
@@ -1333,13 +1947,108 @@ fn create_webgpu_renderer_state(
   let shadow_sampler = gpu_create_sampler(device)
   let shadow_module = gpu_create_shader_module(device, SHADOW_SHADER)
   let shadow_pipeline = create_shadow_pipeline(device, shadow_module)
-  let shader_module = gpu_create_shader_module(device, SHADER)
-  let pipeline = create_color_pipeline(device, shader_module, format, false, 4)
-  let alpha_pipeline = create_color_pipeline(
-    device, shader_module, format, true, 4,
+  let lamp_shadow_texture = gpu_create_texture_layers(
+    device,
+    LAMP_SHADOW_SIZE,
+    LAMP_SHADOW_SIZE,
+    @core.MAX_LAMPS,
+    "depth24plus",
+    0x10 | 0x04,
   )
-  let alpha_pipeline_single = create_color_pipeline(
-    device, shader_module, format, true, 1,
+  let lamp_shadow_view = to_js(gpu_texture_view(lamp_shadow_texture))
+  let lamp_layer_views = FixedArray::makei(@core.MAX_LAMPS, fn(index) {
+    to_js(gpu_texture_view_layer(lamp_shadow_texture, index))
+  })
+  let lamp_shadow_buffers = FixedArray::makei(@core.MAX_LAMPS, fn(_) {
+    gpu_create_buffer(device, 64, 0x40 | 0x8)
+  })
+  let lamp_shadow_bind_groups = FixedArray::makei(@core.MAX_LAMPS, fn(index) {
+    let lamp_descriptor = js_object_new()
+    js_set(
+      lamp_descriptor,
+      "layout",
+      to_js(gpu_pipeline_bind_group_layout(shadow_pipeline, 0)),
+    )
+    js_set(
+      lamp_descriptor,
+      "entries",
+      to_js(
+        js_array_from([
+          bind_group_entry(
+            0,
+            to_js(buffer_resource(lamp_shadow_buffers[index])),
+          ),
+        ]),
+      ),
+    )
+    gpu_create_bind_group(device, lamp_descriptor)
+  })
+  let shader_module = gpu_create_shader_module(device, SHADER)
+  let layout = gpu_create_pipeline_layout(
+    device,
+    pipeline_layout_descriptor(
+      gpu_create_bind_group_layout(device, bind_group_layout_descriptor()),
+    ),
+  )
+  let pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    format,
+    false,
+    4,
+    to_js(layout),
+    "less",
+    false,
+  )
+  let alpha_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    format,
+    true,
+    4,
+    to_js(layout),
+    "less",
+    false,
+  )
+  let reflect_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    format,
+    false,
+    4,
+    to_js(layout),
+    "less-equal",
+    false,
+  )
+  let hdr_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    "rgba16float",
+    false,
+    4,
+    to_js(layout),
+    "less",
+    false,
+  )
+  let hdr_alpha_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    "rgba16float",
+    true,
+    4,
+    to_js(layout),
+    "less",
+    false,
+  )
+  let hdr_reflect_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    "rgba16float",
+    false,
+    4,
+    to_js(layout),
+    "less-equal",
+    false,
   )
   let scene_sampler = gpu_create_sampler_filtered(device, 1, 1)
   let gpu_meshes : Array[WebGpuMesh] = []
@@ -1369,9 +2078,20 @@ fn create_webgpu_renderer_state(
     shadow_view,
     shadow_sampler,
     shadow_pipeline,
+    lamp_shadow_view,
+    lamp_layer_views,
+    lamp_shadow_buffers,
+    lamp_shadow_bind_groups,
+    lamp_shadow_data: js_f32_array_new(16),
+    lamp_shadows: 0.0F,
+    lamp_matrices: js_f32_array_new(48),
+    features: js_object_new(),
     pipeline,
     alpha_pipeline,
-    alpha_pipeline_single,
+    reflect_pipeline,
+    hdr_pipeline,
+    hdr_alpha_pipeline,
+    hdr_reflect_pipeline,
     scene_sampler,
     slots,
     width: 0,
@@ -1381,14 +2101,46 @@ fn create_webgpu_renderer_state(
     scene_texture: js_null(),
     depth_view: js_null(),
     color_view: js_null(),
+    hdr_color_texture: js_null(),
+    hdr_color_view: js_null(),
+    sky_view: js_null(),
+    sky_key: "",
+    sky_model: 0.0F,
+    sky_scale: 1.0F,
+    ao_view: to_js(white_texture.view),
+    ao_key: "white",
+    ao_strength: 0.0F,
+    quality_ssr: 1.0,
+    quality_ao: 1.0,
+    quality_bloom: 1.0,
+    anisotropy: 1,
+    sampler_version: 0,
+    jitter_x: 0.0,
+    jitter_y: 0.0,
+    lens_x: 0.0,
+    lens_y: 0.0,
+    lens_focus: 1.0,
+    still: false,
+    still_first: false,
+    still_weight: 1.0,
+    still_shadows: false,
     scene_view: js_null(),
     scene_version: 0,
+    scene_depth_texture: js_null(),
+    scene_depth_view: js_null(),
+    overlay_texture: js_null(),
+    overlay_depth_texture: js_null(),
+    overlay_view: js_null(),
+    overlay_depth_view: js_null(),
+    overlay_frame: js_null(),
+    overlay_frame_view: js_null(),
+    post: create_gpu_post(device, format),
     installation_cache: InstallationCache::new(),
     instance_entries: js_object_new(),
     instance_order: [],
   }
   let api = js_object_new()
-  let features = js_object_new()
+  let features = renderer.features
   js_set(features, "pbr", to_js(true))
   js_set(features, "customMeshes", to_js(true))
   js_set(features, "uvTextures", to_js(true))
@@ -1397,11 +2149,34 @@ fn create_webgpu_renderer_state(
   js_set(features, "pbrTextureSlots", to_js(true))
   js_set(features, "shadows", to_js("spot-pcf"))
   js_set(features, "ibl", to_js("analytic"))
-  js_set(features, "ssao", to_js(false))
-  js_set(features, "bloom", to_js(false))
-  js_set(features, "absorption", to_js(false))
-  js_set(features, "grading", to_js("scene-fragment"))
+  js_set(features, "ssao", to_js("depth-half-res-indirect-diffuse"))
+  js_set(features, "bloom", to_js("bright-mip-chain"))
+  js_set(features, "absorption", to_js("depth-beer-lambert"))
+  js_set(features, "grading", to_js("present-pass"))
   js_set(features, "toneMapping", to_js("ACES"))
+  js_set(features, "maxLights", to_js(4))
+  js_set(features, "shadowLights", to_js(1))
+  js_set(features, "screenSpaceReflection", to_js(true))
+  js_set(features, "screenSpaceReflectionModel", to_js("specular-cone"))
+  js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
+  js_set(features, "hdrScene", to_js("rgba16float"))
+  js_set(features, "skyIrradiance", to_js("lut-17x32"))
+  js_set(features, "lampShadows", to_js("pcf3-512-down"))
+  let quality = js_object_new()
+  js_set(quality, "tier", to_js("final"))
+  js_set(quality, "auto", to_js(false))
+  js_set(quality, "resolutionScale", to_js(1.0))
+  js_set(quality, "frameWidth", to_js(768))
+  js_set(quality, "frameHeight", to_js(480))
+  js_set(quality, "ssr", to_js(true))
+  js_set(quality, "ao", to_js(true))
+  js_set(quality, "bloom", to_js(true))
+  js_set(quality, "frameMs", to_js(0.0))
+  js_set(quality, "switches", to_js(0))
+  js_set(features, "quality", to_js(quality))
+  js_set(features, "maxAnisotropy", to_js(16))
+  js_set(features, "anisotropy", to_js(1))
+  js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
   js_set(api, "adapterInfo", to_js(webgpu_adapter_info(adapter_value)))
@@ -1514,10 +2289,68 @@ fn create_webgpu_renderer_state(
   )
   js_set(
     api,
+    "renderStill",
+    to_js(fn(
+      plan : JsValue,
+      graph : JsValue,
+      samples : Int32,
+      aperture : Float,
+      focus : Float,
+    ) -> Unit {
+      let resolved = if js_is_undefined(graph) {
+        build_render_graph(plan)
+      } else {
+        from_js(graph)
+      }
+      render_still(renderer, plan, resolved, samples, aperture, focus) catch {
+        error => js_throw(js_error(error.to_string()))
+      }
+    }),
+  )
+  js_set(
+    api,
     "finish",
     to_js(fn() -> JsPromise[JsValue] { gpu_queue_done(renderer.device) }),
   )
+  js_set(api, "setProfile", to_js(fn(_enabled : Bool) -> Unit {  }))
+  js_set(
+    api,
+    "setQuality",
+    to_js(fn(config : JsValue) -> Unit {
+      renderer.quality_ssr = quality_flag(config, "ssr")
+      renderer.quality_ao = quality_flag(config, "ao")
+      renderer.quality_bloom = quality_flag(config, "bloom")
+      let level = quality_anisotropy(config, 16)
+      if level != renderer.anisotropy {
+        apply_gpu_anisotropy(renderer, level)
+        publish_gpu_anisotropy(renderer)
+      }
+    }),
+  )
+  js_set(api, "profileReport", to_js(fn() -> JsArray { js_array_new() }))
   to_js(api)
+}
+
+///|
+fn quality_anisotropy(config : JsValue, maximum : Int32) -> Int32 {
+  let value = js_get(config, "anisotropy")
+  if js_is_undefined(value) || js_is_null(value) {
+    return 1
+  }
+  let requested : Float = from_js(value)
+  let level = requested.round().to_int()
+  if level < 1 {
+    1
+  } else if level > maximum {
+    maximum
+  } else {
+    level
+  }
+}
+
+///|
+fn publish_gpu_anisotropy(renderer : GpuRenderer) -> Unit {
+  js_set(renderer.features, "anisotropy", to_js(renderer.anisotropy))
 }
 
 ///|
@@ -1545,6 +2378,25 @@ fn resize_renderer(
     let texture : GpuTexture = from_js(renderer.scene_texture)
     gpu_texture_destroy(texture)
   }
+  if !js_is_null(renderer.hdr_color_texture) {
+    let texture : GpuTexture = from_js(renderer.hdr_color_texture)
+    gpu_texture_destroy(texture)
+  }
+  if !js_is_null(renderer.scene_depth_texture) {
+    let texture : GpuTexture = from_js(renderer.scene_depth_texture)
+    gpu_texture_destroy(texture)
+  }
+  for
+    name in [
+      renderer.overlay_texture,
+      renderer.overlay_depth_texture,
+      renderer.overlay_frame,
+    ] {
+    if !js_is_null(name) {
+      let texture : GpuTexture = from_js(name)
+      gpu_texture_destroy(texture)
+    }
+  }
   let depth_texture = gpu_create_texture(
     renderer.device,
     width,
@@ -1561,20 +2413,70 @@ fn resize_renderer(
     4,
     0x10,
   )
+  let hdr_color_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "rgba16float",
+    4,
+    0x10,
+  )
   let scene_texture = gpu_create_texture(
     renderer.device,
     width,
     height,
-    renderer.format,
+    "rgba16float",
     1,
     0x10 | 0x04 | 0x01,
+  )
+  let scene_depth_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "depth32float",
+    1,
+    0x10 | 0x04,
   )
   renderer.depth_texture = to_js(depth_texture)
   renderer.color_texture = to_js(color_texture)
   renderer.scene_texture = to_js(scene_texture)
   renderer.depth_view = to_js(gpu_texture_view(depth_texture))
   renderer.color_view = to_js(gpu_texture_view(color_texture))
+  renderer.hdr_color_texture = to_js(hdr_color_texture)
+  renderer.hdr_color_view = to_js(gpu_texture_view(hdr_color_texture))
   renderer.scene_view = to_js(gpu_texture_view(scene_texture))
+  renderer.scene_depth_texture = to_js(scene_depth_texture)
+  renderer.scene_depth_view = to_js(gpu_texture_view(scene_depth_texture))
+  let overlay_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "rgba16float",
+    4,
+    0x10,
+  )
+  let overlay_depth_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "depth24plus",
+    4,
+    0x10,
+  )
+  let overlay_frame = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "rgba16float",
+    1,
+    0x10 | 0x04,
+  )
+  renderer.overlay_texture = to_js(overlay_texture)
+  renderer.overlay_view = to_js(gpu_texture_view(overlay_texture))
+  renderer.overlay_depth_texture = to_js(overlay_depth_texture)
+  renderer.overlay_depth_view = to_js(gpu_texture_view(overlay_depth_texture))
+  renderer.overlay_frame = to_js(overlay_frame)
+  renderer.overlay_frame_view = to_js(gpu_texture_view(overlay_frame))
   renderer.scene_version = renderer.scene_version + 1
 }
 
@@ -1642,6 +2544,8 @@ fn write_uniform(
   plan : JsValue,
   light : JsArray,
   light_vp : JsFloat32Array,
+  ssr : Float,
+  linear : Float,
 ) -> Unit {
   let data = slot.data
   let camera = js_get(plan, "camera")
@@ -1662,7 +2566,7 @@ fn write_uniform(
     32,
     Float::from_int(width),
     Float::from_int(height),
-    0.0F,
+    js_float(camera, "focal"),
     js_float(environment, "exposure"),
   )
   let metallic : Float = from_js(js_get(draw, "metallic"))
@@ -1723,24 +2627,73 @@ fn write_uniform(
   )
   float_set(data, 73, from_js(js_get(draw, "opacity")))
   float_set(data, 74, from_js(js_get(draw, "transmission")))
-  set_js_matrix(data, 76, js_get(draw, "model"), 16)
-  set_js_matrix(data, 92, js_get(draw, "normalMatrix"), 9)
-  set_vec4(
+  float_set(
     data,
     104,
-    js_float(environment, "gradeSaturation"),
-    js_float(environment, "gradeContrast"),
-    js_float(environment, "gradeVignette"),
-    0.0F,
+    from_js(js_get(js_get(plan, "environment"), "skyStrength")),
   )
-  set_vec4(
+  float_set(data, 105, from_js(js_get(draw, "absorption")))
+  float_set(
     data,
-    108,
-    js_float(environment, "gradeLift"),
-    js_float(environment, "gradeGamma"),
-    js_float(environment, "gradeGain"),
-    js_float(environment, "gradeTone"),
+    106,
+    from_js(js_get(js_get(plan, "environment"), "shadowSoftness")),
   )
+  let lamps = js_get(plan, "lamps")
+  let lamp_count = js_array_length(lamps)
+  for index in 0..<lamp_count {
+    let lamp = js_array_get(lamps, index)
+    let position = js_vec3(js_get(lamp, "position"))
+    let colour = linear_color(js_string(lamp, "color"))
+    set_vec4(
+      data,
+      108 + index * 4,
+      position.x,
+      position.y,
+      position.z,
+      js_float(lamp, "intensity"),
+    )
+    set_vec4(
+      data,
+      120 + index * 4,
+      from_js(js_array_get(to_js(colour), 0)),
+      from_js(js_array_get(to_js(colour), 1)),
+      from_js(js_array_get(to_js(colour), 2)),
+      0.0F,
+    )
+  }
+  float_set(data, 132, Float::from_int(lamp_count))
+  float_set(data, 133, ssr)
+  float_set(data, 134, linear)
+  float_set(data, 135, renderer.sky_model)
+  float_set(data, 136, renderer.sky_scale)
+  float_set(data, 137, renderer.lamp_shadows)
+  float_set(data, 138, renderer.ao_strength)
+  float_set(data, 188, js_float(draw, "specular"))
+  float_set(
+    data,
+    189,
+    Float::from_int(opacity_mode_code(js_string(draw, "opacityMode"))),
+  )
+  float_set(data, 190, js_float(draw, "heightScale"))
+  float_set(
+    data,
+    191,
+    if js_int(draw, "aoTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  float_set(data, 192, renderer.jitter_x)
+  float_set(data, 193, renderer.jitter_y)
+  float_set(data, 196, renderer.lens_x)
+  float_set(data, 197, renderer.lens_y)
+  float_set(data, 198, renderer.lens_focus)
+  for index in 0..<48 {
+    float_set(data, 140 + index, float_get(renderer.lamp_matrices, index))
+  }
+  set_js_matrix(data, 76, js_get(draw, "model"), 16)
+  set_js_matrix(data, 92, js_get(draw, "normalMatrix"), 9)
   gpu_queue_write_buffer_float(renderer.device, slot.buffer, 0, data)
 }
 
@@ -1758,13 +2711,72 @@ fn write_shadow_uniform(
 }
 
 ///|
-fn depth_attachment(view : JsValue, store_op : String) -> JsObject {
+fn depth_attachment(
+  view : JsValue,
+  store_op : String,
+  load_op~ : String = "clear",
+) -> JsObject {
   let attachment = js_object_new()
   js_set(attachment, "view", to_js(view))
   js_set(attachment, "depthClearValue", to_js(1.0F))
-  js_set(attachment, "depthLoadOp", to_js("clear"))
+  js_set(attachment, "depthLoadOp", to_js(load_op))
   js_set(attachment, "depthStoreOp", to_js(store_op))
   attachment
+}
+
+///|
+fn render_webgpu_lamp_shadow(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+  pass : JsValue,
+  lamp : Int32,
+  groups : Array[DrawGroup],
+) -> Unit raise {
+  let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
+  js_set(
+    descriptor,
+    "depthStencilAttachment",
+    to_js(
+      depth_attachment(
+        renderer.lamp_layer_views[lamp],
+        js_string(pass, "storeOp"),
+      ),
+    ),
+  )
+  let render_pass = gpu_begin_render_pass(encoder, descriptor)
+  gpu_pass_set_pipeline(render_pass, renderer.shadow_pipeline)
+  let matrix = lamp_view_projection(plan, lamp)
+  for item in 0..<16 {
+    float_set(renderer.lamp_shadow_data, item, float_get(matrix, item))
+  }
+  gpu_queue_write_buffer_float(
+    renderer.device,
+    renderer.lamp_shadow_buffers[lamp],
+    0,
+    renderer.lamp_shadow_data,
+  )
+  gpu_pass_set_bind_group(
+    render_pass,
+    0,
+    renderer.lamp_shadow_bind_groups[lamp],
+  )
+  for caster in shadow_casters(groups) {
+    let group = caster.1
+    let draw = group.first
+    let instance = ensure_gpu_instance(renderer, plan, group)
+    let mesh = gpu_renderer_mesh(renderer, draw)
+    gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
+    gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
+    gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
+    gpu_pass_draw_indexed_instanced(
+      render_pass,
+      mesh.index_count,
+      instance.count,
+    )
+  }
+  gpu_pass_end(render_pass)
 }
 
 ///|
@@ -1774,6 +2786,7 @@ fn render_webgpu_shadow(
   plan : JsValue,
   light_vp : JsFloat32Array,
   pass : JsValue,
+  groups : Array[DrawGroup],
 ) -> Unit raise {
   let descriptor = js_object_new()
   js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
@@ -1786,11 +2799,10 @@ fn render_webgpu_shadow(
   )
   let render_pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(render_pass, renderer.shadow_pipeline)
-  let groups = group_draws(plan)
-  for group_index in 0..<groups.length() {
-    let group = groups[group_index]
+  for caster in shadow_casters(groups) {
+    let group = caster.1
     let draw = group.first
-    let slot = renderer.slots[group_index]
+    let slot = renderer.slots[caster.0]
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_shadow_uniform(renderer, slot, light_vp)
     let mesh = gpu_renderer_mesh(renderer, draw)
@@ -1836,22 +2848,59 @@ fn draw_color_range(
   groups : Array[DrawGroup],
   start : Int32,
   end : Int32,
-  single : Bool,
   scene_key : String,
   scene_view : JsValue,
+  ssr : Float,
+  reflect_pass : Bool,
+  hdr : Bool,
 ) -> Unit raise {
   for index in start..<end {
     let group = groups[index]
     let draw = group.first
     let slot = renderer.slots[index]
     let instance = ensure_gpu_instance(renderer, plan, group)
-    write_uniform(renderer, slot, draw, plan, light, light_vp)
-    if single {
-      gpu_pass_set_pipeline(render_pass, renderer.alpha_pipeline_single)
-    } else if js_float(draw, "opacity") < 0.9999 {
-      gpu_pass_set_pipeline(render_pass, renderer.alpha_pipeline)
+    write_uniform(
+      renderer,
+      slot,
+      draw,
+      plan,
+      light,
+      light_vp,
+      ssr,
+      if hdr {
+        1.0F
+      } else {
+        0.0F
+      },
+    )
+    if reflect_pass {
+      gpu_pass_set_pipeline(
+        render_pass,
+        if hdr {
+          renderer.hdr_reflect_pipeline
+        } else {
+          renderer.reflect_pipeline
+        },
+      )
+    } else if js_float(draw, "opacity") < 0.9999 &&
+      js_string(draw, "opacityMode") == "auto" {
+      gpu_pass_set_pipeline(
+        render_pass,
+        if hdr {
+          renderer.hdr_alpha_pipeline
+        } else {
+          renderer.alpha_pipeline
+        },
+      )
     } else {
-      gpu_pass_set_pipeline(render_pass, renderer.pipeline)
+      gpu_pass_set_pipeline(
+        render_pass,
+        if hdr {
+          renderer.hdr_pipeline
+        } else {
+          renderer.pipeline
+        },
+      )
     }
     let mesh = gpu_renderer_mesh(renderer, draw)
     let texture = gpu_renderer_texture(renderer, draw)
@@ -1859,6 +2908,8 @@ fn draw_color_range(
     let roughness = gpu_renderer_roughness_texture(renderer, draw)
     let emissive = gpu_renderer_emissive_texture(renderer, draw)
     let metallic = gpu_renderer_metallic_texture(renderer, draw)
+    let ao_map = gpu_renderer_ao_texture(renderer, draw)
+    let height_map = gpu_renderer_height_texture(renderer, draw)
     gpu_pass_set_bind_group(
       render_pass,
       0,
@@ -1870,6 +2921,8 @@ fn draw_color_range(
         roughness,
         emissive,
         metallic,
+        ao_map,
+        height_map,
         scene_key,
         scene_view,
         renderer.scene_sampler,
@@ -1894,17 +2947,21 @@ fn render_webgpu_color(
   light : JsArray,
   light_vp : JsFloat32Array,
   pass : JsValue,
+  groups : Array[DrawGroup],
 ) -> Unit raise {
   let clear = js_object_new()
   js_set(clear, "r", to_js(0.025F))
   js_set(clear, "g", to_js(0.035F))
   js_set(clear, "b", to_js(0.06F))
   js_set(clear, "a", to_js(1.0F))
-  let width : Int32 = from_js(js_get(plan, "width"))
-  let height : Int32 = from_js(js_get(plan, "height"))
+  let linear_clear = js_object_new()
+  js_set(linear_clear, "r", to_js(aces_inverse(display_to_linear(0.025F))))
+  js_set(linear_clear, "g", to_js(aces_inverse(display_to_linear(0.035F))))
+  js_set(linear_clear, "b", to_js(aces_inverse(display_to_linear(0.06F))))
+  js_set(linear_clear, "a", to_js(1.0F))
   let load_op = js_string(pass, "loadOp")
   let store_op = js_string(pass, "storeOp")
-  let groups = ordered_color_groups(plan)
+  let groups = ordered_groups(plan, groups)
   let mut opaque_count = 0
   let mut has_transmission = false
   for group in groups {
@@ -1918,13 +2975,73 @@ fn render_webgpu_color(
       opaque_count = opaque_count + 1
     }
   }
-  if !has_transmission {
+  let environment = js_get(plan, "environment")
+  let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
+    renderer.quality_ao
+  let has_ao = ao_strength > 0.0001
+  // set before any path returns: a frame that skips the offscreen path must not keep the last occlusion
+  renderer.ao_strength = ao_strength
+  renderer.ao_key = if has_ao { "ao" } else { "white" }
+  if !has_ao {
+    renderer.ao_view = to_js(renderer.white_texture.view)
+  }
+  let has_overlay = opaque_count < groups.length()
+  let ssr_strength : Float = from_js(js_get(environment, "ssrStrength")) *
+    renderer.quality_ssr
+  let mut has_ssr = ssr_strength > 0.0001
+  if has_ssr {
+    let mut glossy = 0
+    for group in groups {
+      if group_glossy(group) {
+        glossy = glossy + 1
+      }
+    }
+    has_ssr = glossy > 0
+  }
+  let bloom_strength : Float = from_js(js_get(environment, "bloomStrength")) *
+    renderer.quality_bloom
+  let has_bloom = bloom_strength > 0.0001
+  let has_volume = js_array_length(js_get(plan, "scatters")) > 0
+  let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
+  let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
+  let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
+  let grade_lift : Float = from_js(js_get(environment, "gradeLift"))
+  let grade_gamma : Float = from_js(js_get(environment, "gradeGamma"))
+  let grade_gain : Float = from_js(js_get(environment, "gradeGain"))
+  let grade_tone : Float = from_js(js_get(environment, "gradeTone"))
+  let has_grading = grade_saturation != 1.0F ||
+    grade_contrast != 1.0F ||
+    grade_vignette != 0.0F ||
+    grade_lift != 0.0F ||
+    grade_gamma != 1.0F ||
+    grade_gain != 1.0F ||
+    grade_tone != 0.0F
+  let fallback_key = "fallback-\{renderer.scene_version}"
+  let sky_table = js_get(plan, "skyTable")
+  if js_is_null(sky_table) || js_is_undefined(sky_table) {
+    renderer.sky_key = "white"
+    renderer.sky_view = to_js(renderer.white_texture.view)
+    renderer.sky_model = 0.0F
+  } else {
+    renderer.sky_key = "sky"
+    renderer.sky_view = frame_texture_view(renderer, sky_table)
+    renderer.sky_model = 1.0F
+  }
+  renderer.sky_scale = js_float(plan, "skyScale")
+  if !has_transmission &&
+    !has_ao &&
+    !has_bloom &&
+    !has_grading &&
+    !has_ssr &&
+    !has_volume &&
+    !has_overlay &&
+    !renderer.still {
     let attachment = color_attachment(
       renderer.color_view,
       to_js(gpu_current_texture_view(renderer.context)),
       clear,
       load_op,
-      store_op,
+      "store",
     )
     let descriptor = js_object_new()
     js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
@@ -1943,65 +3060,203 @@ fn render_webgpu_color(
       groups,
       0,
       groups.length(),
-      false,
-      "fallback",
+      fallback_key,
       to_js(renderer.white_texture.view),
+      0.0F,
+      false,
+      false,
     )
     gpu_pass_end(render_pass)
+    return
+  }
+  let width : Int32 = from_js(js_get(plan, "width"))
+  let height : Int32 = from_js(js_get(plan, "height"))
+  ensure_post_targets(renderer, width, height)
+  // the occlusion only reaches the diffuse albedo, so it is ready before the scene is shaded
+  renderer.ao_view = if has_ao {
+    renderer.post.ao_blur.view
   } else {
-    let scene_key = "scene-\{renderer.scene_version}"
-    let scene_attachment = color_attachment(
-      renderer.color_view,
-      renderer.scene_view,
+    to_js(renderer.white_texture.view)
+  }
+  if has_transmission || has_ao || has_ssr || has_volume {
+    render_webgpu_depth(
+      renderer,
+      encoder,
+      plan,
+      groups,
+      if has_ssr {
+        groups.length()
+      } else {
+        opaque_count
+      },
+    )
+  }
+  if has_ao {
+    render_webgpu_ao(renderer, encoder, plan, width, height)
+  }
+  let scene_attachment = color_attachment(
+    renderer.hdr_color_view,
+    renderer.scene_view,
+    linear_clear,
+    "clear",
+    "store",
+  )
+  let scene_descriptor = js_object_new()
+  js_set(
+    scene_descriptor,
+    "colorAttachments",
+    to_js(js_array_from([scene_attachment])),
+  )
+  js_set(
+    scene_descriptor,
+    "depthStencilAttachment",
+    to_js(
+      depth_attachment(
+        to_js(renderer.depth_view),
+        if has_transmission || has_ssr || has_overlay {
+          "store"
+        } else {
+          store_op
+        },
+      ),
+    ),
+  )
+  let opaque_pass = gpu_begin_render_pass(encoder, scene_descriptor)
+  draw_color_range(
+    renderer,
+    opaque_pass,
+    plan,
+    light,
+    light_vp,
+    groups,
+    0,
+    opaque_count,
+    fallback_key,
+    to_js(renderer.white_texture.view),
+    0.0F,
+    false,
+    true,
+  )
+  gpu_pass_end(opaque_pass)
+  let mut final_view = renderer.scene_view
+  let mut final_key = "scene"
+  let scene_key = "scene-\{renderer.scene_version}"
+  let reflect_overlay = has_ssr && opaque_count < groups.length()
+  let reflect_key = if reflect_overlay {
+    "overlay-\{renderer.scene_version}"
+  } else {
+    scene_key
+  }
+  let reflect_view = if reflect_overlay {
+    renderer.overlay_frame_view
+  } else {
+    renderer.scene_view
+  }
+  if reflect_overlay {
+    let overlay_attachment = color_attachment(
+      renderer.overlay_view,
+      renderer.overlay_frame_view,
       clear,
       "clear",
-      store_op,
+      "discard",
     )
-    let scene_descriptor = js_object_new()
+    let overlay_descriptor = js_object_new()
     js_set(
-      scene_descriptor,
+      overlay_descriptor,
       "colorAttachments",
-      to_js(js_array_from([scene_attachment])),
+      to_js(js_array_from([overlay_attachment])),
     )
     js_set(
-      scene_descriptor,
+      overlay_descriptor,
       "depthStencilAttachment",
-      to_js(depth_attachment(to_js(renderer.depth_view), store_op)),
+      to_js(depth_attachment(to_js(renderer.overlay_depth_view), "discard")),
     )
-    let opaque_pass = gpu_begin_render_pass(encoder, scene_descriptor)
+    let overlay_pass = gpu_begin_render_pass(encoder, overlay_descriptor)
     draw_color_range(
       renderer,
-      opaque_pass,
+      overlay_pass,
       plan,
       light,
       light_vp,
       groups,
       0,
-      opaque_count,
-      false,
+      groups.length(),
       scene_key,
       renderer.scene_view,
+      0.0F,
+      false,
+      true,
     )
-    gpu_pass_end(opaque_pass)
-    gpu_copy_texture_to_texture(
-      encoder,
-      from_js(renderer.scene_texture),
-      gpu_current_texture(renderer.context),
-      width,
-      height,
-    )
-    let composite_attachment = color_attachment(
-      to_js(gpu_current_texture_view(renderer.context)),
-      js_null(),
+    gpu_pass_end(overlay_pass)
+  }
+  if has_ssr {
+    let reflect_attachment = color_attachment(
+      renderer.hdr_color_view,
+      renderer.post.final_frame.view,
       clear,
       "load",
-      store_op,
+      "store",
+    )
+    let reflect_descriptor = js_object_new()
+    js_set(
+      reflect_descriptor,
+      "colorAttachments",
+      to_js(js_array_from([reflect_attachment])),
+    )
+    js_set(
+      reflect_descriptor,
+      "depthStencilAttachment",
+      to_js(
+        depth_attachment(to_js(renderer.depth_view), "store", load_op="load"),
+      ),
+    )
+    let reflect_pass = gpu_begin_render_pass(encoder, reflect_descriptor)
+    for index in 0..<opaque_count {
+      if group_glossy(groups[index]) {
+        draw_color_range(
+          renderer,
+          reflect_pass,
+          plan,
+          light,
+          light_vp,
+          groups,
+          index,
+          index + 1,
+          reflect_key,
+          reflect_view,
+          ssr_strength,
+          true,
+          true,
+        )
+      }
+    }
+    gpu_pass_end(reflect_pass)
+    final_view = renderer.post.final_frame.view
+    final_key = "final"
+  }
+  if has_volume {
+    render_webgpu_volumes(renderer, encoder, plan)
+  }
+  if has_transmission || has_overlay || has_volume {
+    let composite_attachment = color_attachment(
+      renderer.hdr_color_view,
+      renderer.post.final_frame.view,
+      clear,
+      "load",
+      "store",
     )
     let composite_descriptor = js_object_new()
     js_set(
       composite_descriptor,
       "colorAttachments",
       to_js(js_array_from([composite_attachment])),
+    )
+    js_set(
+      composite_descriptor,
+      "depthStencilAttachment",
+      to_js(
+        depth_attachment(to_js(renderer.depth_view), store_op, load_op="load"),
+      ),
     )
     let transparent_pass = gpu_begin_render_pass(encoder, composite_descriptor)
     draw_color_range(
@@ -2013,12 +3268,141 @@ fn render_webgpu_color(
       groups,
       opaque_count,
       groups.length(),
+      reflect_key,
+      reflect_view,
+      if has_ssr {
+        ssr_strength
+      } else {
+        0.0F
+      },
+      false,
       true,
-      scene_key,
-      renderer.scene_view,
     )
     gpu_pass_end(transparent_pass)
+    final_view = renderer.post.final_frame.view
+    final_key = "final"
   }
+  if renderer.still {
+    // one sample of a still frame: its linear colour joins the accumulation, nothing is presented
+    post_write(renderer, POST_PASS_ACCUMULATE, [renderer.still_weight])
+    let white = to_js(renderer.white_texture.view)
+    run_post_pass(
+      renderer,
+      encoder,
+      renderer.post.accumulate_pipeline,
+      POST_PASS_ACCUMULATE,
+      post_textures(
+        renderer,
+        "accumulate-\{final_key}",
+        final_view,
+        white,
+        white,
+        white,
+        white,
+      ),
+      renderer.post.accumulate.view,
+      if renderer.still_first {
+        "clear"
+      } else {
+        "load"
+      },
+      "store",
+    )
+    return
+  }
+  if has_bloom {
+    render_webgpu_bloom(
+      renderer,
+      encoder,
+      final_view,
+      from_js(js_get(environment, "bloomThreshold")),
+    )
+  }
+  render_webgpu_present(
+    renderer,
+    encoder,
+    plan,
+    final_view,
+    to_js(gpu_current_texture_view(renderer.context)),
+    load_op,
+    "store",
+    0.0F,
+    bloom_strength,
+    final_key,
+  )
+}
+
+///|
+fn render_still(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  graph : JsObject,
+  samples : Int32,
+  aperture : Float,
+  focus : Float,
+) -> Unit raise {
+  let count = if samples < 1 { 1 } else if samples > 64 { 64 } else { samples }
+  if count == 1 && aperture <= 0.0 {
+    render_webgpu_plan(renderer, plan, graph)
+    return
+  }
+  renderer.still = true
+  renderer.still_weight = 1.0 / Float::from_int(count)
+  for sample in 1..<=count {
+    renderer.still_first = sample == 1
+    // the shadow maps do not depend on the sample, so only the first one renders them
+    renderer.still_shadows = sample == 1
+    // the scene target is 4x multisampled, so each sample only moves a quarter
+    // pixel: every subsample then sweeps its own quarter of the pixel
+    renderer.jitter_x = (
+        (Float::from_int(sample) - 0.5) / Float::from_int(count) - 0.5
+      ) *
+      0.25
+    renderer.jitter_y = (radical_inverse(sample, 2) - 0.5) * 0.25
+    let turn = 6.2831853F * radical_inverse(sample, 7)
+    let reach = aperture * radical_inverse(sample, 5).sqrt()
+    renderer.lens_x = reach * Float::from_double(@math.cos(turn.to_double()))
+    renderer.lens_y = reach * Float::from_double(@math.sin(turn.to_double()))
+    // the shader divides by the focus distance, so it never reaches zero
+    renderer.lens_focus = if focus < 0.05F { 0.05F } else { focus }
+    render_webgpu_plan(renderer, plan, graph)
+  }
+  renderer.still = false
+  renderer.still_first = false
+  renderer.still_shadows = false
+  renderer.jitter_x = 0.0
+  renderer.jitter_y = 0.0
+  renderer.lens_x = 0.0
+  renderer.lens_y = 0.0
+  renderer.lens_focus = 1.0
+  // bloom and present run once over the mean
+  let environment = js_get(plan, "environment")
+  let bloom = js_float(environment, "bloomStrength") * renderer.quality_bloom
+  let encoder = gpu_create_command_encoder(renderer.device)
+  if bloom > 0.0001 {
+    render_webgpu_bloom(
+      renderer,
+      encoder,
+      renderer.post.accumulate.view,
+      js_float(environment, "bloomThreshold"),
+    )
+  }
+  render_webgpu_present(
+    renderer,
+    encoder,
+    plan,
+    renderer.post.accumulate.view,
+    to_js(gpu_current_texture_view(renderer.context)),
+    "clear",
+    "store",
+    0.0F,
+    bloom,
+    "still",
+  )
+  gpu_queue_submit(
+    renderer.device,
+    js_array_from([to_js(gpu_encoder_finish(encoder))]),
+  )
 }
 
 ///|
@@ -2034,13 +3418,51 @@ fn render_webgpu_plan(
   let light_color : String = from_js(js_get(js_get(plan, "light"), "color"))
   let light = linear_color(light_color)
   let light_vp = light_view_projection(plan)
+  let groups = group_draws(plan)
+  let lamps = js_get(plan, "lamps")
+  let lamp_count = js_array_length(lamps)
+  renderer.lamp_shadows = from_js(
+    js_get(js_get(plan, "environment"), "lampShadows"),
+  )
+  for lamp in 0..<lamp_count {
+    let matrix = lamp_view_projection(plan, lamp)
+    for item in 0..<16 {
+      float_set(
+        renderer.lamp_matrices,
+        lamp * 16 + item,
+        float_get(matrix, item),
+      )
+    }
+  }
+  js_set(
+    renderer.features,
+    "shadowLights",
+    to_js(if renderer.lamp_shadows > 0.0001 && lamp_count > 0 { 4 } else { 1 }),
+  )
   let passes = js_get(to_js(graph), "passes")
   for index in 0..<js_array_length(passes) {
     let pass = js_array_get(passes, index)
     if js_string(pass, "kind") == "shadow" {
-      render_webgpu_shadow(renderer, encoder, plan, light_vp, pass)
+      if renderer.still && !renderer.still_shadows {
+        continue
+      }
+      render_webgpu_shadow(renderer, encoder, plan, light_vp, pass, groups)
+    } else if js_string(pass, "kind") == "lampShadow" {
+      if renderer.still && !renderer.still_shadows {
+        continue
+      }
+      render_webgpu_lamp_shadow(
+        renderer,
+        encoder,
+        plan,
+        pass,
+        js_int(pass, "lamp"),
+        groups,
+      )
     } else {
-      render_webgpu_color(renderer, encoder, plan, light, light_vp, pass)
+      render_webgpu_color(
+        renderer, encoder, plan, light, light_vp, pass, groups,
+      )
     }
   }
   gpu_queue_submit(

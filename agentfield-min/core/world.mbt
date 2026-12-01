@@ -26,6 +26,9 @@ pub const PATTERN_CHECKER : Int32 = 1
 pub const PATTERN_GRID : Int32 = 2
 
 ///|
+pub const PATTERN_SLOPE : Int32 = 3
+
+///|
 pub const ERR_NONE : Int32 = 0
 
 ///|
@@ -50,9 +53,24 @@ pub const ERR_CAMERA : Int32 = -6
 pub const ERR_BUSY : Int32 = -7
 
 ///|
+pub const CAMERA_FOCAL : Int32 = 88_474
+
+///|
+pub const CAMERA_FOCAL_MIN : Int32 = ONE / 4
+
+///|
+pub const CAMERA_FOCAL_MAX : Int32 = 12 * ONE
+
+///|
 pub struct Camera {
   position : Vec3
   target : Vec3
+  focal : Int32
+}
+
+///|
+pub fn Camera::focal(self : Camera) -> Int32 {
+  self.focal
 }
 
 ///|
@@ -69,6 +87,11 @@ pub struct Entity {
   emissive : Int32
   opacity : Int32
   transmission : Int32
+  specular : Int32
+  opacity_mode : Int32
+  ao_texture_id : Int32
+  height_texture_id : Int32
+  height_scale : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -101,6 +124,11 @@ pub fn Entity::empty() -> Entity {
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    specular: ONE,
+    opacity_mode: 0,
+    ao_texture_id: 0,
+    height_texture_id: 0,
+    height_scale: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -142,21 +170,41 @@ pub struct World {
   mut grade_gamma : Int32
   mut grade_gain : Int32
   mut grade_tone : Int32
+  mut sky_strength : Int32
+  mut shadow_softness : Int32
+  mut ssr_strength : Int32
+  mut ambient_model : Int32
+  mut lamp_shadows : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
+  mut tracks : FixedArray[Track]
+  mut emitters : FixedArray[Emitter]
+  mut colliders : FixedArray[Collider]
+  mut lamps : FixedArray[Lamp]
+  mut scatters : FixedArray[Scatter]
+  mut launch : FixedArray[Vec3]
+  mut launch_state : FixedArray[Int32]
 }
 
 ///|
 pub fn World::new() -> World {
   World::{
     entities: FixedArray::make(MAX_ENTITIES, Entity::empty()),
+    tracks: FixedArray::make(MAX_TRACKS, Track::empty()),
+    emitters: FixedArray::make(MAX_ENTITIES, Emitter::empty()),
+    colliders: FixedArray::make(MAX_ENTITIES, Collider::empty()),
+    lamps: FixedArray::make(MAX_ENTITIES, Lamp::empty()),
+    scatters: FixedArray::make(MAX_ENTITIES, Scatter::empty()),
+    launch: FixedArray::make(2 * MAX_ENTITIES, Vec3::zero()),
+    launch_state: FixedArray::make(MAX_ENTITIES, 0),
     next_id: 1,
     seed: 0U,
     sequence: 0,
     camera: Camera::{
       position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE, },
       target: Vec3::zero(),
+      focal: CAMERA_FOCAL,
     },
     light_position: Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, },
     light_color: 0xFFF1D6,
@@ -174,6 +222,11 @@ pub fn World::new() -> World {
     grade_gamma: ONE,
     grade_gain: ONE,
     grade_tone: 0,
+    sky_strength: 0,
+    shadow_softness: 0,
+    ssr_strength: 0,
+    ambient_model: 0,
+    lamp_shadows: 0,
     last_spawned: 0,
     last_error: ERR_NONE,
     query_id: 0,
@@ -189,6 +242,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.camera = Camera::{
     position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE, },
     target: Vec3::zero(),
+    focal: CAMERA_FOCAL,
   }
   self.light_position = Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, }
   self.light_color = 0xFFF1D6
@@ -206,9 +260,21 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.grade_gamma = ONE
   self.grade_gain = ONE
   self.grade_tone = 0
+  self.sky_strength = 0
+  self.shadow_softness = 0
+  self.ssr_strength = 0
+  self.ambient_model = 0
+  self.lamp_shadows = 0
   self.last_spawned = 0
   self.last_error = ERR_NONE
   self.query_id = 0
+  self.tracks = FixedArray::make(MAX_TRACKS, Track::empty())
+  self.emitters = FixedArray::make(MAX_ENTITIES, Emitter::empty())
+  self.colliders = FixedArray::make(MAX_ENTITIES, Collider::empty())
+  self.lamps = FixedArray::make(MAX_ENTITIES, Lamp::empty())
+  self.scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
+  self.launch = FixedArray::make(2 * MAX_ENTITIES, Vec3::zero())
+  self.launch_state = FixedArray::make(MAX_ENTITIES, 0)
 }
 
 ///|
@@ -217,8 +283,43 @@ pub fn World::copy(self : World) -> World {
   for i in 0..<MAX_ENTITIES {
     entities[i] = self.entities[i]
   }
+  let tracks = FixedArray::make(MAX_TRACKS, Track::empty())
+  for i in 0..<MAX_TRACKS {
+    tracks[i] = self.tracks[i]
+  }
+  let emitters = FixedArray::make(MAX_ENTITIES, Emitter::empty())
+  for i in 0..<MAX_ENTITIES {
+    emitters[i] = self.emitters[i]
+  }
+  let colliders = FixedArray::make(MAX_ENTITIES, Collider::empty())
+  for i in 0..<MAX_ENTITIES {
+    colliders[i] = self.colliders[i]
+  }
+  let lamps = FixedArray::make(MAX_ENTITIES, Lamp::empty())
+  for i in 0..<MAX_ENTITIES {
+    lamps[i] = self.lamps[i]
+  }
+  let scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
+  for i in 0..<MAX_ENTITIES {
+    scatters[i] = self.scatters[i]
+  }
+  let launch = FixedArray::make(2 * MAX_ENTITIES, Vec3::zero())
+  for i in 0..<(2 * MAX_ENTITIES) {
+    launch[i] = self.launch[i]
+  }
+  let launch_state = FixedArray::make(MAX_ENTITIES, 0)
+  for i in 0..<MAX_ENTITIES {
+    launch_state[i] = self.launch_state[i]
+  }
   World::{
     entities,
+    tracks,
+    emitters,
+    colliders,
+    lamps,
+    scatters,
+    launch,
+    launch_state,
     next_id: self.next_id,
     seed: self.seed,
     sequence: self.sequence,
@@ -239,6 +340,11 @@ pub fn World::copy(self : World) -> World {
     grade_gamma: self.grade_gamma,
     grade_gain: self.grade_gain,
     grade_tone: self.grade_tone,
+    sky_strength: self.sky_strength,
+    shadow_softness: self.shadow_softness,
+    ssr_strength: self.ssr_strength,
+    ambient_model: self.ambient_model,
+    lamp_shadows: self.lamp_shadows,
     last_spawned: self.last_spawned,
     last_error: self.last_error,
     query_id: self.query_id,
@@ -373,8 +479,38 @@ pub fn World::grade_tone(self : World) -> Int32 {
 }
 
 ///|
+pub fn World::sky_strength(self : World) -> Int32 {
+  self.sky_strength
+}
+
+///|
+pub fn World::shadow_softness(self : World) -> Int32 {
+  self.shadow_softness
+}
+
+///|
+pub fn World::ssr_strength(self : World) -> Int32 {
+  self.ssr_strength
+}
+
+///|
+pub fn World::ambient_model(self : World) -> Int32 {
+  self.ambient_model
+}
+
+///|
+pub fn World::lamp_shadows(self : World) -> Int32 {
+  self.lamp_shadows
+}
+
+///|
 pub fn World::query_id(self : World) -> Int32 {
   self.query_id
+}
+
+///|
+pub fn World::note_query(self : World, id : Int32) -> Unit {
+  self.query_id = id
 }
 
 ///|
@@ -447,6 +583,40 @@ pub fn Entity::opacity(self : Entity) -> Int32 {
 pub fn Entity::transmission(self : Entity) -> Int32 {
   self.transmission
 }
+
+///|
+pub fn Entity::specular(self : Entity) -> Int32 {
+  self.specular
+}
+
+///|
+pub fn Entity::opacity_mode(self : Entity) -> Int32 {
+  self.opacity_mode
+}
+
+///|
+pub fn Entity::ao_texture_id(self : Entity) -> Int32 {
+  self.ao_texture_id
+}
+
+///|
+pub fn Entity::height_texture_id(self : Entity) -> Int32 {
+  self.height_texture_id
+}
+
+///|
+pub fn Entity::height_scale(self : Entity) -> Int32 {
+  self.height_scale
+}
+
+///|
+pub const OPACITY_AUTO : Int32 = 0
+
+///|
+pub const OPACITY_OPAQUE : Int32 = 1
+
+///|
+pub const OPACITY_CUTOUT : Int32 = 2
 
 ///|
 pub fn Entity::absorption(self : Entity) -> Int32 {
@@ -550,6 +720,11 @@ fn World::free_index(self : World) -> Int32 {
 }
 
 ///|
+fn valid_color(color : Int32) -> Bool {
+  color >= 0 && color <= 0xFFFFFF
+}
+
+///|
 fn valid_scale(scale : Vec3) -> Bool {
   scale.x > 0 &&
   scale.y > 0 &&
@@ -585,7 +760,10 @@ pub fn World::spawn(
     shape != SHAPE_MESH {
     return self.fail(ERR_INVALID_VALUE)
   }
-  if !position.valid() || !valid_scale(scale) {
+  if !position.valid() ||
+    !valid_scale(scale) ||
+    !rotation.valid() ||
+    !valid_color(color) {
     return self.fail(ERR_INVALID_VALUE)
   }
   let index = self.free_index()
@@ -607,6 +785,11 @@ pub fn World::spawn(
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    specular: ONE,
+    opacity_mode: 0,
+    ao_texture_id: 0,
+    height_texture_id: 0,
+    height_scale: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -637,7 +820,11 @@ pub fn World::spawn_mesh(
   rotation : Vec3,
   color : Int32,
 ) -> Int32 {
-  if mesh_id < 1 || !position.valid() || !valid_scale(scale) {
+  if mesh_id < 1 ||
+    !position.valid() ||
+    !valid_scale(scale) ||
+    !rotation.valid() ||
+    !valid_color(color) {
     return self.fail(ERR_INVALID_VALUE)
   }
   let index = self.free_index()
@@ -659,6 +846,11 @@ pub fn World::spawn_mesh(
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    specular: ONE,
+    opacity_mode: 0,
+    ao_texture_id: 0,
+    height_texture_id: 0,
+    height_scale: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -747,7 +939,7 @@ pub fn World::set_material(
     emissive < 0 ||
     emissive > 4 * ONE ||
     pattern < PATTERN_SOLID ||
-    pattern > PATTERN_GRID ||
+    pattern > PATTERN_SLOPE ||
     pattern_scale <= 0 ||
     pattern_scale > 16 * ONE ||
     clearcoat < 0 ||
@@ -774,8 +966,11 @@ pub fn World::set_color(self : World, id : Int32, color : Int32) -> Int32 {
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
+  if !valid_color(color) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
   let entity = self.entities[index]
-  self.entities[index] = Entity::{ ..entity, color: color & 0xFFFFFF, }
+  self.entities[index] = Entity::{ ..entity, color, }
   self.succeed()
   ERR_NONE
 }
@@ -910,6 +1105,93 @@ pub fn World::set_transmission(
 }
 
 ///|
+pub fn World::set_specular(self : World, id : Int32, specular : Int32) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if specular < 0 || specular > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, specular, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_opacity_mode(self : World, id : Int32, mode : Int32) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if mode < OPACITY_AUTO || mode > OPACITY_CUTOUT {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, opacity_mode: mode, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_ao_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if texture_id < 0 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, ao_texture_id: texture_id, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_height_texture(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if texture_id < 0 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, height_texture_id: texture_id, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_height_scale(
+  self : World,
+  id : Int32,
+  scale : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if scale < 0 || scale > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, height_scale: scale, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
 pub fn World::set_absorption(
   self : World,
   id : Int32,
@@ -968,6 +1250,17 @@ pub fn World::delete_entity(self : World, id : Int32) -> Int32 {
     }) {
     return self.fail(ERR_BUSY)
   }
+  if self.tracks.any(fn(track : Track) -> Bool {
+      track.alive && track.target == id
+    }) {
+    return self.fail(ERR_BUSY)
+  }
+  if self.emitters[index].alive ||
+    self.colliders[index].alive ||
+    self.lamps[index].alive ||
+    self.scatters[index].alive {
+    return self.fail(ERR_BUSY)
+  }
   self.entities[index] = Entity::empty()
   self.succeed()
   ERR_NONE
@@ -1015,18 +1308,38 @@ pub fn World::set_camera(self : World, position : Vec3, target : Vec3) -> Int32 
     position.sub(target).length_squared() == 0 {
     return self.fail(ERR_CAMERA)
   }
-  self.camera = Camera::{ position, target, }
+  self.camera = Camera::{ position, target, focal: self.camera.focal, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_camera_focal(
+  self : World,
+  position : Vec3,
+  target : Vec3,
+  focal : Int32,
+) -> Int32 {
+  if focal < CAMERA_FOCAL_MIN || focal > CAMERA_FOCAL_MAX {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if !position.valid() ||
+    !target.valid() ||
+    position.sub(target).length_squared() == 0 {
+    return self.fail(ERR_CAMERA)
+  }
+  self.camera = Camera::{ position, target, focal, }
   self.succeed()
   ERR_NONE
 }
 
 ///|
 pub fn World::set_light(self : World, position : Vec3, color : Int32) -> Int32 {
-  if !position.valid() {
+  if !position.valid() || !valid_color(color) {
     return self.fail(ERR_INVALID_VALUE)
   }
   self.light_position = position
-  self.light_color = color & 0xFFFFFF
+  self.light_color = color
   self.succeed()
   ERR_NONE
 }
@@ -1048,7 +1361,27 @@ pub fn World::set_environment(
   grade_gamma : Int32,
   grade_gain : Int32,
   grade_tone : Int32,
+  sky_strength : Int32,
+  shadow_softness : Int32,
+  ssr_strength : Int32,
+  ambient_model : Int32,
+  lamp_shadows : Int32,
 ) -> Int32 {
+  if ssr_strength < 0 || ssr_strength > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if ambient_model < 0 || ambient_model > 1 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if lamp_shadows < 0 || lamp_shadows > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if sky_strength < 0 || sky_strength > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if shadow_softness < 0 || shadow_softness > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
   if exposure < ONE / 4 ||
     exposure > 4 * ONE ||
     ambient_intensity < 0 ||
@@ -1091,6 +1424,11 @@ pub fn World::set_environment(
   self.grade_gamma = grade_gamma
   self.grade_gain = grade_gain
   self.grade_tone = grade_tone
+  self.sky_strength = sky_strength
+  self.shadow_softness = shadow_softness
+  self.ssr_strength = ssr_strength
+  self.ambient_model = ambient_model
+  self.lamp_shadows = lamp_shadows
   self.succeed()
   ERR_NONE
 }
@@ -1137,6 +1475,24 @@ pub fn World::state_hash(self : World) -> UInt64 {
   hash = hash_u64(hash, self.grade_gamma.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.grade_gain.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.grade_tone.reinterpret_as_uint().to_uint64())
+  if self.sky_strength > 0 {
+    hash = hash_u64(hash, self.sky_strength.reinterpret_as_uint().to_uint64())
+  }
+  if self.shadow_softness > 0 {
+    hash = hash_u64(
+      hash,
+      self.shadow_softness.reinterpret_as_uint().to_uint64(),
+    )
+  }
+  if self.ssr_strength > 0 {
+    hash = hash_u64(hash, self.ssr_strength.reinterpret_as_uint().to_uint64())
+  }
+  if self.ambient_model > 0 {
+    hash = hash_u64(hash, self.ambient_model.reinterpret_as_uint().to_uint64())
+  }
+  if self.lamp_shadows > 0 {
+    hash = hash_u64(hash, self.lamp_shadows.reinterpret_as_uint().to_uint64())
+  }
   for entity in self.entities {
     if entity.alive {
       hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())
@@ -1153,6 +1509,33 @@ pub fn World::state_hash(self : World) -> UInt64 {
         hash,
         entity.transmission.reinterpret_as_uint().to_uint64(),
       )
+      if entity.specular != ONE {
+        hash = hash_u64(hash, entity.specular.reinterpret_as_uint().to_uint64())
+      }
+      if entity.opacity_mode > 0 {
+        hash = hash_u64(
+          hash,
+          entity.opacity_mode.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if entity.ao_texture_id > 0 {
+        hash = hash_u64(
+          hash,
+          entity.ao_texture_id.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if entity.height_texture_id > 0 {
+        hash = hash_u64(
+          hash,
+          entity.height_texture_id.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if entity.height_scale != 0 {
+        hash = hash_u64(
+          hash,
+          entity.height_scale.reinterpret_as_uint().to_uint64(),
+        )
+      }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())
       hash = hash_u64(
@@ -1190,6 +1573,27 @@ pub fn World::state_hash(self : World) -> UInt64 {
         entity.uv_offset_y.reinterpret_as_uint().to_uint64(),
       )
     }
+  }
+  let mut tracks = 0
+  for track in self.tracks {
+    if track.alive {
+      tracks += 1
+    }
+  }
+  if tracks > 0 {
+    hash = hash_u64(hash, self.temporal_hash())
+  }
+  if self.emitter_count() > 0 {
+    hash = hash_u64(hash, self.emitter_hash())
+  }
+  if self.collider_count() > 0 {
+    hash = hash_u64(hash, self.collider_hash())
+  }
+  if self.lamp_count() > 0 {
+    hash = hash_u64(hash, self.lamp_hash())
+  }
+  if self.scatter_count() > 0 {
+    hash = hash_u64(hash, self.scatter_hash())
   }
   hash
 }

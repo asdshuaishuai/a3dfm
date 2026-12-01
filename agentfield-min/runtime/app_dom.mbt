@@ -148,3 +148,36 @@ extern "js" fn download_file(blob : JsValue, filename : String) -> Unit =
   #|   anchor.click();
   #|   setTimeout(() => URL.revokeObjectURL(url), 1000);
   #| }
+
+///|
+extern "js" fn performance_now() -> Float =
+  #| () => performance.now()
+
+///|
+extern "js" fn request_frame(callback : () -> Unit) -> Unit =
+  #| (callback) => { requestAnimationFrame(() => callback()); }
+
+///|
+extern "js" fn canvas_data_url(canvas : JsObject) -> String =
+  #| (canvas) => canvas.toDataURL("image/png")
+
+///|
+extern "js" fn sheet_clear(container : JsObject) -> Unit =
+  #| (container) => container.replaceChildren()
+
+///|
+extern "js" fn sheet_show(
+  container : JsObject,
+  url : String,
+  caption : String,
+) -> Unit =
+  #| (container, url, caption) => {
+  #|   const figure = document.createElement("figure");
+  #|   const image = document.createElement("img");
+  #|   image.src = url;
+  #|   image.alt = caption;
+  #|   const label = document.createElement("figcaption");
+  #|   label.textContent = caption;
+  #|   figure.append(image, label);
+  #|   container.append(figure);
+  #| }

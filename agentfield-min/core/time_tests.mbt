@@ -1,0 +1,1181 @@
+///|
+fn track_keys(values : Array[Int32]) -> FixedArray[Int32] {
+  FixedArray::makei(values.length(), fn(index : Int32) { values[index] })
+}
+
+///|
+fn position_at(world : World, tick : Int32) -> Vec3 {
+  let copy = world.copy()
+  copy.evaluate(tick)
+  copy.entity(0).position()
+}
+
+///|
+fn near_int(actual : Int32, expected : Int32, tolerance : Int32) -> Bool {
+  abs_int(actual - expected) <= tolerance
+}
+
+///|
+test "keyframe tracks interpolate on integer ticks and honour their loop mode" {
+  let world = World::new()
+  world.reset(1U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.track_count(), 1)
+  assert_eq(position_at(world, 0).x, 0)
+  assert_eq(position_at(world, 30).x, ONE / 2)
+  assert_eq(position_at(world, 60).x, ONE)
+  assert_eq(position_at(world, 90).x, ONE)
+  assert_eq(position_at(world, 5_000_000).x, ONE)
+  assert_eq(world.entity(0).position().x, 0)
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 90).x, ONE / 2)
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_PINGPONG,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 90).x, ONE / 2)
+  assert_eq(position_at(world, 120).x, 0)
+  assert_eq(position_at(world, 150).x, ONE / 2)
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      30,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 30).x, 0)
+  assert_eq(position_at(world, 60).x, ONE / 2)
+  assert_eq(position_at(world, 90).x, ONE)
+}
+
+///|
+test "smooth tracks ease in and out between keys" {
+  let world = World::new()
+  world.reset(1U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_SMOOTH,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 15).x, 10_240)
+  assert_eq(position_at(world, 30).x, 32_768)
+  assert_eq(position_at(world, 45).x, 55_296)
+  assert_eq(position_at(world, 60).x, ONE)
+}
+
+///|
+test "orbit tracks follow an ellipse with a fixed period" {
+  let world = World::new()
+  world.reset(1U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, ONE / 2, 0, ONE, 2 * ONE, 120, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let start = position_at(world, 0)
+  let quarter = position_at(world, 30)
+  let half = position_at(world, 60)
+  assert_true(near_int(start.x, ONE, 16))
+  assert_true(near_int(start.y, ONE / 2, 16))
+  assert_true(near_int(start.z, 0, 16))
+  assert_true(near_int(quarter.x, 0, 64))
+  assert_true(near_int(quarter.z, 2 * ONE, 64))
+  assert_true(near_int(half.x, -ONE, 16))
+  assert_true(near_int(position_at(world, 120).x, start.x, 16))
+  let turned = track_keys([0, ONE / 2, 0, ONE, 2 * ONE, 120, 0, PI / 2])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      turned,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let yawed = position_at(world, 0)
+  assert_true(near_int(yawed.x, 0, 64))
+  assert_true(near_int(yawed.z, ONE, 16))
+  assert_true(near_int(position_at(world, 30).z, 2 * ONE, 64) == false)
+}
+
+///|
+test "tracks bind stable ids and reject invalid input" {
+  let world = World::new()
+  world.reset(1U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  let place = fn(
+    id : Int32,
+    target : Int32,
+    property : Int32,
+    kind : Int32,
+    data : FixedArray[Int32],
+    count : Int32,
+  ) -> Int32 {
+    world.set_track(
+      id,
+      target,
+      property,
+      kind,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      data,
+      count,
+    )
+  }
+  assert_eq(
+    place(0, orb, TRACK_POSITION, TRACK_KEYS, keys, 2),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(MAX_TRACKS + 1, orb, TRACK_POSITION, TRACK_KEYS, keys, 2),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(place(1, 99, TRACK_POSITION, TRACK_KEYS, keys, 2), ERR_NOT_FOUND)
+  assert_eq(
+    place(1, WORLD_TARGET, TRACK_SCALE, TRACK_KEYS, keys, 2),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(1, orb, TRACK_CAMERA_POSITION, TRACK_KEYS, keys, 2),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      track_keys([0, 0, 0, 0, 30, ONE, 0, 0, 30, ONE, 0, 0]),
+      3,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      track_keys([0, 0, 0, 0, 90, ONE, 0, 0]),
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(
+      1,
+      orb,
+      TRACK_SCALE,
+      TRACK_KEYS,
+      track_keys([0, 0, ONE, ONE, 60, ONE, ONE, ONE]),
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(
+      1,
+      orb,
+      TRACK_OPACITY,
+      TRACK_ORBIT,
+      track_keys([0, 0, 0, ONE, 0, 60, 0, 0]),
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    place(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_ORBIT,
+      track_keys([MAX_COORD, 0, 0, ONE, 0, 60, 0, 0]),
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(world.track_count(), 0)
+  assert_eq(
+    place(
+      1,
+      orb,
+      TRACK_OPACITY,
+      TRACK_KEYS,
+      track_keys([0, ONE, 0, 0, 60, 0, 0, 0]),
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.delete_entity(orb), ERR_BUSY)
+  assert_eq(world.clear_track(1), ERR_NONE)
+  assert_eq(world.track_count(), 0)
+  assert_eq(world.delete_entity(orb), ERR_NONE)
+  assert_eq(world.clear_track(1), ERR_NOT_FOUND)
+}
+
+///|
+test "evaluation is a pure function of the tick" {
+  let plain = World::new()
+  plain.reset(3U)
+  let orb = plain.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let world = plain.copy()
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let authored = world.state_hash()
+  let first = world.copy()
+  first.evaluate(17)
+  let second = world.copy()
+  second.evaluate(17)
+  assert_eq(first.snapshot_hash(17), second.snapshot_hash(17))
+  assert_eq(world.snapshot_hash(17), world.snapshot_hash(17))
+  let third = world.copy()
+  third.evaluate(18)
+  assert_true(first.snapshot_hash(17) != third.snapshot_hash(18))
+  assert_true(world.state_hash() == authored)
+  assert_true(world.entity(0).position().x == 0)
+  assert_true(plain.state_hash() != world.state_hash())
+}
+
+///|
+test "world tracks move the camera and the light" {
+  let world = World::new()
+  world.reset(2U)
+  let orbit = track_keys([0, ONE, 0, 4 * ONE, 0, 240, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      WORLD_TARGET,
+      TRACK_CAMERA_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      240,
+      0,
+      false,
+      orbit,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let look = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      2,
+      WORLD_TARGET,
+      TRACK_CAMERA_TARGET,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      look,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let lamp = track_keys([0, -ONE, 2 * ONE, 0, 60, ONE, 2 * ONE, 0])
+  assert_eq(
+    world.set_track(
+      3,
+      WORLD_TARGET,
+      TRACK_LIGHT_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      lamp,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let copy = world.copy()
+  copy.evaluate(30)
+  assert_true(near_int(copy.camera().position().x, 185_364, 64))
+  assert_true(near_int(copy.camera().position().y, ONE, 16))
+  assert_true(near_int(copy.camera().position().z, 0, 64))
+  assert_true(near_int(copy.camera().target().x, ONE / 2, 16))
+  assert_true(near_int(copy.light_position().x, 0, 16))
+  assert_true(near_int(copy.light_position().y, 2 * ONE, 16))
+  assert_eq(world.camera().position().x, 6 * ONE)
+}
+
+///|
+test "track samples report value velocity and loop phase" {
+  let world = World::new()
+  world.reset(4U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      10,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let output = FixedArray::make(TRACK_SAMPLE_WORDS * 2, 0)
+  assert_eq(world.track_samples(40, output), 1)
+  assert_eq(output[0], 1)
+  assert_eq(output[1], orb)
+  assert_eq(output[2], TRACK_POSITION)
+  assert_true(near_int(output[4], ONE / 2, 16))
+  assert_true(near_int(output[7], ONE, 64))
+  assert_eq(output[8], 0)
+  assert_eq(output[10], 30)
+  assert_eq(output[11], 0)
+  assert_eq(world.track_samples(100, output), 1)
+  assert_eq(output[10], 30)
+  assert_eq(output[11], 1)
+  let scalar = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      2,
+      orb,
+      TRACK_OPACITY,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      scalar,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.track_samples(30, output), 2)
+  assert_true(near_int(output[TRACK_SAMPLE_WORDS + 4], ONE / 2, 16))
+  assert_eq(output[1], orb)
+}
+
+///|
+test "spring tracks overshoot when underdamped and settle without overshoot when overdamped" {
+  let world = World::new()
+  world.reset(31U)
+  let flap = world.spawn(
+    SHAPE_CUBE,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 4, y: ONE / 4, z: ONE / 4, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let slot = world.find_index(flap)
+  let spring = fn(id : Int32, keys : FixedArray[Int32]) -> Int32 {
+    world.set_track(
+      id,
+      flap,
+      TRACK_ROTATION,
+      TRACK_SPRING,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      keys,
+      2,
+    )
+  }
+  let under = track_keys([0, 0, 0, 0, ONE, 0, 16 * ONE, ONE / 2])
+  assert_eq(
+    spring(1, track_keys([0, 0, 0, 0, ONE, 0, 16 * ONE])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    spring(1, track_keys([0, 0, 0, 0, ONE, 0, 0, ONE / 2])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    spring(1, track_keys([0, 0, 0, 0, ONE, 0, 16 * ONE, 5 * ONE])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    spring(1, track_keys([0, 0, 0, 0, 40 * ONE, 0, 16 * ONE, ONE / 2])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(spring(1, under), ERR_NONE)
+  world.evaluate(0)
+  assert_eq(world.entities[slot].rotation().y, 0)
+  let mut peak = 0
+  for tick in 1..<=60 {
+    world.evaluate(tick)
+    let value = world.entities[slot].rotation().y
+    if value > peak {
+      peak = value
+    }
+  }
+  assert_true(peak > ONE + ONE / 10 && peak < ONE + ONE / 4)
+  world.evaluate(120)
+  assert_true(abs_int(world.entities[slot].rotation().y - ONE) < ONE / 64)
+  assert_eq(
+    spring(1, track_keys([0, 0, 0, 0, ONE, 0, 16 * ONE, 2 * ONE])),
+    ERR_NONE,
+  )
+  let mut previous = 0
+  for tick in 1..<=60 {
+    world.evaluate(tick)
+    let value = world.entities[slot].rotation().y
+    // fixed-point exp(−x) quantises to a 1 LSB stair near the asymptote
+    assert_true(value + 2 >= previous && value <= ONE)
+    previous = value
+  }
+  world.evaluate(120)
+  assert_true(abs_int(world.entities[slot].rotation().y - ONE) < ONE / 64)
+  world.evaluate(9)
+  let once = world.entities[slot].rotation().y
+  world.evaluate(40)
+  world.evaluate(9)
+  assert_eq(world.entities[slot].rotation().y, once)
+  assert_eq(world.copy().snapshot_hash(9), world.snapshot_hash(9))
+}
+
+///|
+test "noise tracks wander inside their amplitude, stay continuous and replay exactly" {
+  let world = World::new()
+  world.reset(32U)
+  let mote = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let slot = world.find_index(mote)
+  let noise = fn(keys : FixedArray[Int32], count : Int32) -> Int32 {
+    world.set_track(
+      1,
+      mote,
+      TRACK_POSITION,
+      TRACK_NOISE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      240,
+      0,
+      false,
+      keys,
+      count,
+    )
+  }
+  let good = track_keys([0, 0, 0, ONE, ONE / 2, ONE / 4, ONE, 2, 7, 0, 0, 0])
+  assert_eq(
+    noise(track_keys([0, 0, 0, ONE, ONE / 2, ONE / 4]), 2),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    noise(track_keys([0, 0, 0, ONE, ONE / 2, ONE / 4, 0, 2, 7, 0, 0, 0]), 3),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    noise(track_keys([0, 0, 0, ONE, ONE / 2, ONE / 4, ONE, 0, 7, 0, 0, 0]), 3),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    noise(track_keys([0, 0, 0, ONE, ONE / 2, ONE / 4, ONE, 5, 7, 0, 0, 0]), 3),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    noise(track_keys([0, 0, 0, ONE, -ONE / 2, ONE / 4, ONE, 2, 7, 0, 0, 0]), 3),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(noise(good, 3), ERR_NONE)
+  world.evaluate(0)
+  let mut previous = world.entities[slot].position()
+  let mut travel = 0
+  for tick in 1..<=120 {
+    world.evaluate(tick)
+    let value = world.entities[slot].position()
+    assert_true(abs_int(value.x) <= 3 * ONE / 2 + ONE / 64)
+    assert_true(abs_int(value.y) <= 3 * ONE / 4 + ONE / 64)
+    assert_true(abs_int(value.z) <= 3 * ONE / 8 + ONE / 64)
+    assert_true(abs_int(value.x - previous.x) <= ONE / 8)
+    assert_true(abs_int(value.y - previous.y) <= ONE / 16)
+    if tick > 0 && value.x != previous.x {
+      travel += 1
+    }
+    previous = value
+  }
+  assert_true(travel > 100)
+  world.evaluate(77)
+  let once = world.entities[slot].position()
+  world.evaluate(200)
+  world.evaluate(77)
+  assert_eq(world.entities[slot].position().x, once.x)
+  assert_eq(world.entities[slot].position().z, once.z)
+}
+
+///|
+test "material tracks animate roughness, transmission and colour inside their ranges" {
+  let world = World::new()
+  world.reset(33U)
+  let pane = world.spawn(
+    SHAPE_CUBE,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 8, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let slot = world.find_index(pane)
+  let key = fn(
+    id : Int32,
+    property : Int32,
+    keys : FixedArray[Int32],
+  ) -> Int32 {
+    world.set_track(
+      id,
+      pane,
+      property,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    )
+  }
+  assert_eq(
+    key(1, TRACK_ROUGHNESS, track_keys([0, 3 * ONE / 2, 0, 0, 60, ONE, 0, 0])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    key(1, TRACK_COLOR, track_keys([0, 0, 2 * ONE, 0, 60, ONE, 0, 0])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    key(1, TRACK_ROUGHNESS, track_keys([0, ONE / 10, 0, 0, 60, ONE, 0, 0])),
+    ERR_NONE,
+  )
+  assert_eq(
+    key(2, TRACK_TRANSMISSION, track_keys([0, 0, 0, 0, 60, ONE / 2, 0, 0])),
+    ERR_NONE,
+  )
+  assert_eq(
+    key(3, TRACK_COLOR, track_keys([0, ONE, 0, 0, 60, 0, 0, ONE])),
+    ERR_NONE,
+  )
+  world.evaluate(0)
+  assert_eq(world.entities[slot].roughness(), ONE / 10)
+  assert_eq(world.entities[slot].transmission(), 0)
+  assert_eq(world.entities[slot].color(), 0xFF0000)
+  let start = world.snapshot_hash(0)
+  world.evaluate(30)
+  assert_true(
+    abs_int(world.entities[slot].roughness() - 11 * ONE / 20) < ONE / 64,
+  )
+  assert_true(abs_int(world.entities[slot].transmission() - ONE / 4) < ONE / 64)
+  assert_eq(world.entities[slot].color(), 0x800080)
+  assert_true(world.snapshot_hash(30) != start)
+  world.evaluate(60)
+  assert_eq(world.entities[slot].roughness(), ONE)
+  assert_eq(world.entities[slot].transmission(), ONE / 2)
+  assert_eq(world.entities[slot].color(), 0x0000FF)
+  world.evaluate(30)
+  assert_eq(world.entities[slot].color(), 0x800080)
+  assert_eq(world.copy().snapshot_hash(30), world.snapshot_hash(30))
+}
+
+///|
+test "procedural tracks are validated over the whole range they can reach" {
+  let world = World::new()
+  world.reset(33U)
+  let mote = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 10, y: ONE / 10, z: ONE / 10, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let slot = world.find_index(mote)
+  let track = fn(
+    property : Int32,
+    kind : Int32,
+    keys : FixedArray[Int32],
+    count : Int32,
+  ) -> Int32 {
+    world.set_track(
+      1,
+      mote,
+      property,
+      kind,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      keys,
+      count,
+    )
+  }
+  // the base alone is in range; the octaves on top of it leave the world
+  let outside = track_keys([
+    15 * ONE + 9 * ONE / 10,
+    0,
+    0,
+    ONE / 10,
+    0,
+    0,
+    ONE,
+    4,
+    11,
+    0,
+    0,
+    0,
+  ])
+  assert_eq(track(TRACK_POSITION, TRACK_NOISE, outside, 3), ERR_INVALID_VALUE)
+  let inside = track_keys([
+    15 * ONE + 8 * ONE / 10,
+    0,
+    0,
+    ONE / 10,
+    0,
+    0,
+    ONE,
+    4,
+    11,
+    0,
+    0,
+    0,
+  ])
+  assert_eq(track(TRACK_POSITION, TRACK_NOISE, inside, 3), ERR_NONE)
+  for tick in 0..<=120 {
+    world.evaluate(tick)
+    assert_true(world.entities[slot].position().valid())
+  }
+  // a negative amplitude is the other way out
+  let inverted = track_keys([0, 0, 0, -ONE, 0, 0, ONE, 1, 11, 0, 0, 0])
+  assert_eq(track(TRACK_POSITION, TRACK_NOISE, inverted, 3), ERR_INVALID_VALUE)
+  // a spring that would swing a scale through zero is refused; the same step
+  // without overshoot is not
+  let step = [
+    2 * ONE - ONE / 10,
+    2 * ONE - ONE / 10,
+    2 * ONE - ONE / 10,
+    ONE / 5,
+    ONE / 5,
+    ONE / 5,
+  ]
+  let ring = track_keys(step + [16 * ONE, ONE / 10])
+  assert_eq(track(TRACK_SCALE, TRACK_SPRING, ring, 2), ERR_INVALID_VALUE)
+  let settle = track_keys(step + [16 * ONE, ONE])
+  assert_eq(track(TRACK_SCALE, TRACK_SPRING, settle, 2), ERR_NONE)
+  for tick in 0..<=120 {
+    world.evaluate(tick)
+    assert_true(valid_scale(world.entities[slot].scale()))
+  }
+  assert_true(abs_int(world.entities[slot].scale().x - ONE / 5) < ONE / 32)
+}
+
+///|
+test "noise tracks loop without a seam and repeat exactly" {
+  let world = World::new()
+  world.reset(34U)
+  let mote = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let slot = world.find_index(mote)
+  let keys = track_keys([
+    0,
+    0,
+    0,
+    ONE / 2,
+    ONE / 4,
+    ONE / 8,
+    3 * ONE / 2,
+    3,
+    5,
+    0,
+    0,
+    0,
+  ])
+  assert_eq(
+    world.set_track(
+      1,
+      mote,
+      TRACK_POSITION,
+      TRACK_NOISE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      keys,
+      3,
+    ),
+    ERR_NONE,
+  )
+  let value = fn(tick : Int32) -> Vec3 {
+    world.evaluate(tick)
+    world.entities[slot].position()
+  }
+  // the step across the seam is no larger than a step inside the loop
+  let origin = value(0)
+  let before = value(119)
+  let after = value(120)
+  assert_true(
+    abs_int(after.x - before.x) <= ONE / 8 &&
+    abs_int(after.y - before.y) <= ONE / 16 &&
+    abs_int(after.z - before.z) <= ONE / 32,
+  )
+  assert_true(after.x == origin.x && after.y == origin.y && after.z == origin.z)
+  // and every loop is the same loop
+  for tick in [1, 37, 119, 200] {
+    let first = value(tick)
+    let again = value(tick + 120)
+    assert_eq(first.x, again.x)
+    assert_eq(first.y, again.y)
+    assert_eq(first.z, again.z)
+  }
+}
+
+///|
+test "lamp intensity is a trackable property that needs a lamp" {
+  let world = World::new()
+  world.reset(35U)
+  let bulb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 10, y: ONE / 10, z: ONE / 10, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let slot = world.find_index(bulb)
+  let track = fn(id : Int32, keys : FixedArray[Int32]) -> Int32 {
+    world.set_track(
+      id,
+      bulb,
+      TRACK_LAMP_INTENSITY,
+      TRACK_NOISE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      3,
+    )
+  }
+  let steady = track_keys([2 * ONE, 0, 0, ONE, 0, 0, 4 * ONE, 2, 3, 0, 0, 0])
+  assert_eq(track(1, steady), ERR_INVALID_VALUE)
+  assert_eq(world.set_lamp(bulb, 0xFFFFFF, ONE), ERR_NONE)
+  let negative = track_keys([0, 0, 0, ONE, 0, 0, 4 * ONE, 2, 3, 0, 0, 0])
+  assert_eq(track(1, negative), ERR_INVALID_VALUE)
+  let beyond = track_keys([2 * ONE, 0, 0, 3 * ONE, 0, 0, 4 * ONE, 2, 3, 0, 0, 0])
+  assert_eq(track(1, beyond), ERR_INVALID_VALUE)
+  assert_eq(track(1, steady), ERR_NONE)
+  let mut lowest = 8 * ONE
+  let mut highest = 0
+  for tick in 0..<=60 {
+    world.evaluate(tick)
+    let intensity = world.lamp(slot).intensity()
+    if intensity < lowest {
+      lowest = intensity
+    }
+    if intensity > highest {
+      highest = intensity
+    }
+  }
+  // the octaves never leave the amplitude around the base
+  assert_true(lowest >= ONE / 8 && highest <= 4 * ONE - ONE / 8)
+  assert_true(highest - lowest > ONE)
+  assert_eq(world.clear_lamp(bulb), ERR_NONE)
+  world.evaluate(0)
+  assert_false(world.lamp(slot).alive())
+}
+
+///|
+test "relative tracks add to the absolute result and replay from a copy" {
+  let world = World::new()
+  world.reset(36U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: 15 * ONE + ONE / 2, y: 0, z: 0, },
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  let slot = world.find_index(orb)
+  let track = fn(
+    id : Int32,
+    property : Int32,
+    relative : Bool,
+    keys : FixedArray[Int32],
+  ) -> Int32 {
+    world.set_track(
+      id,
+      orb,
+      property,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      relative,
+      keys,
+      2,
+    )
+  }
+  let slide = track_keys([0, ONE, 0, 0, 60, ONE, 0, 0])
+  // a relative offset rides on the authored value and is clamped into range
+  assert_eq(track(1, TRACK_POSITION, true, slide), ERR_NONE)
+  let copy = world.copy()
+  copy.evaluate(30)
+  assert_eq(copy.entities[slot].position().x, 16 * ONE)
+  // an absolute track replaces it, and the relative one still adds afterwards
+  assert_eq(
+    track(
+      1,
+      TRACK_POSITION,
+      false,
+      track_keys([0, ONE, 0, 0, 60, 3 * ONE, 0, 0]),
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    track(
+      2,
+      TRACK_POSITION,
+      true,
+      track_keys([0, 0, ONE / 4, 0, 60, 0, ONE / 4, 0]),
+    ),
+    ERR_NONE,
+  )
+  // a negative offset is a valid thing to add to a scale
+  let shrink = track_keys([0, -ONE / 2, 0, 0, 60, -ONE / 2, 0, 0])
+  assert_eq(track(3, TRACK_SCALE, true, shrink), ERR_NONE)
+  assert_eq(track(4, TRACK_SCALE, false, shrink), ERR_INVALID_VALUE)
+  let copy = world.copy()
+  copy.evaluate(30)
+  let entity = copy.entities[slot]
+  assert_eq(entity.position().x, 2 * ONE)
+  assert_eq(entity.position().y, ONE / 4)
+  assert_eq(entity.scale().x, ONE / 2)
+  // the authored world is untouched and another copy answers the same
+  assert_eq(world.entities[slot].position().x, 15 * ONE + ONE / 2)
+  assert_eq(world.entities[slot].scale().x, ONE)
+  let again = world.copy()
+  again.evaluate(30)
+  assert_eq(again.snapshot_hash(30), copy.snapshot_hash(30))
+  // a sample reports the offset, flagged as relative
+  let output = FixedArray::make(3 * TRACK_SAMPLE_WORDS, 0)
+  assert_eq(world.track_samples(30, output), 3)
+  assert_eq(output[TRACK_SAMPLE_WORDS + 5], ONE / 4)
+  assert_eq(output[TRACK_SAMPLE_WORDS + 12], 1)
+  assert_eq(output[12], 0)
+  // the flag is part of the authored state
+  let plain = world.copy()
+  assert_eq(plain.clear_track(2), ERR_NONE)
+  assert_eq(
+    plain.set_track(
+      2,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      track_keys([0, 0, ONE / 4, 0, 60, 0, ONE / 4, 0]),
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_false(plain.state_hash() == world.state_hash())
+}
+
+///|
+test "scatter parameters are trackable properties that need a field" {
+  let world = World::new()
+  world.reset(43U)
+  let nozzle = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFF4000,
+  )
+  let slot = world.find_index(nozzle)
+  assert_eq(
+    world.set_emitter(nozzle, 32, 0, 0, 0, 0, 60, 60, 5, -16 * ONE, 0, 0, 0, 0),
+    ERR_NONE,
+  )
+  let extent = Vec3::{ x: 4 * ONE, y: 4 * ONE, z: 4 * ONE, }
+  let track = fn(
+    id : Int32,
+    property : Int32,
+    keys : FixedArray[Int32],
+  ) -> Int32 {
+    world.set_track(
+      id,
+      nozzle,
+      property,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    )
+  }
+  // nothing to drive until the field exists
+  assert_eq(
+    track(1, TRACK_SCATTER_DIFFUSIVITY, track_keys([0, 0, 0, 0, 60, ONE, 0, 0])),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_scatter(
+      nozzle,
+      8,
+      4,
+      ONE / 4,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      SCATTER_ISOTROPIC,
+    ),
+    ERR_NONE,
+  )
+  // every value the track reaches is checked when it is set
+  assert_eq(
+    track(
+      1,
+      TRACK_SCATTER_DIFFUSIVITY,
+      track_keys([0, 3 * ONE, 0, 0, 60, ONE, 0, 0]),
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    track(
+      2,
+      TRACK_SCATTER_ITERATIONS,
+      track_keys([0, 0, 0, 0, 60, 65 * ONE, 0, 0]),
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    track(1, TRACK_SCATTER_DIFFUSIVITY, track_keys([0, 0, 0, 0, 60, ONE, 0, 0])),
+    ERR_NONE,
+  )
+  assert_eq(
+    track(
+      2,
+      TRACK_SCATTER_ITERATIONS,
+      track_keys([0, 0, 0, 0, 60, 64 * ONE, 0, 0]),
+    ),
+    ERR_NONE,
+  )
+  let data = FixedArray::make(512 * SCATTER_CHANNELS, 0.0F)
+  let digests : Array[UInt64] = []
+  for tick in [0, 15, 30, 45, 60] {
+    world.evaluate(tick)
+    let field = world.scatter(slot)
+    // linear keys: the diffusivity follows the tick, the iteration count in whole steps
+    assert_eq(field.diffusivity(), tick * ONE / 60)
+    assert_eq(field.iterations(), tick * 64 / 60)
+    assert_eq(world.scatter_field(slot, tick, data), 512)
+    let mut digest = 0xcbf29ce484222325UL
+    for value in data {
+      digest = (digest ^ value.reinterpret_as_uint().to_uint64()) *
+        1099511628211UL
+    }
+    assert_false(digests.contains(digest))
+    digests.push(digest)
+  }
+  assert_eq(digests.length(), 5)
+  // the same tick gives the same parameters and the same field
+  world.evaluate(30)
+  assert_eq(world.scatter(slot).diffusivity(), ONE / 2)
+  assert_eq(world.scatter(slot).iterations(), 32)
+  assert_eq(world.scatter_field(slot, 30, data), 512)
+  let mut again = 0xcbf29ce484222325UL
+  for value in data {
+    again = (again ^ value.reinterpret_as_uint().to_uint64()) * 1099511628211UL
+  }
+  assert_eq(again, digests[2])
+  // clearing the field leaves the track idle instead of failing
+  assert_eq(world.clear_scatter(nozzle), ERR_NONE)
+  world.evaluate(60)
+  assert_false(world.scatter(slot).alive())
+}

@@ -75,6 +75,17 @@ extern "js" fn js_get(object : JsValue, key : String) -> JsValue =
 extern "js" fn js_is_array(value : JsValue) -> Bool = "(value) => Array.isArray(value)"
 
 ///|
+extern "js" fn js_keys(value : JsValue) -> JsValue = "(value) => Object.keys(value)"
+
+///|
+extern "js" fn js_is_number(value : JsValue) -> Bool =
+  #| (value) => typeof value === "number"
+
+///|
+extern "js" fn js_is_string(value : JsValue) -> Bool =
+  #| (value) => typeof value === "string"
+
+///|
 extern "js" fn js_array_length(array : JsValue) -> Int32 =
   #| (array) => array.length
 
@@ -124,6 +135,11 @@ extern "js" fn wasm_instance(
   wasm_module_value : WasmModule,
   metric : (Int32, Int32) -> Unit,
   entity : (
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
     Int32,
     Int32,
     Int32,
@@ -232,6 +248,10 @@ extern "js" fn js_u8_array_new(length : Int32) -> JsUint8Array =
   #| (length) => new Uint8Array(length)
 
 ///|
+extern "js" fn u8_get(source : JsUint8Array, index : Int32) -> Int32 =
+  #| (source, index) => source[index]
+
+///|
 extern "js" fn u8_set(
   target : JsUint8Array,
   index : Int32,
@@ -312,6 +332,74 @@ extern "js" fn wasm_plan_length(exports : JsObject) -> Int32 =
   #| (exports) => exports.plan_length()
 
 ///|
+extern "js" fn wasm_render_at(exports : JsObject, tick : Int32) -> Int32 =
+  #| (exports, tick) => exports.render_at(tick)
+
+///|
+extern "js" fn wasm_revision(exports : JsObject) -> Int32 =
+  #| (exports) => exports.revision()
+
+///|
+extern "js" fn wasm_tick(exports : JsObject) -> Int32 =
+  #| (exports) => exports.tick()
+
+///|
+extern "js" fn wasm_tick_rate(exports : JsObject) -> Int32 =
+  #| (exports) => exports.tick_rate()
+
+///|
+extern "js" fn wasm_time_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.time_address()
+
+///|
+extern "js" fn wasm_physics_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.physics_address()
+
+///|
+extern "js" fn wasm_physics_report(exports : JsObject, tick : Int32) -> Int32 =
+  #| (exports, tick) => exports.physics_report(tick)
+
+///|
+extern "js" fn wasm_particles_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.particles_address()
+
+///|
+extern "js" fn wasm_particles_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.particles_length()
+
+///|
+extern "js" fn wasm_track_samples(exports : JsObject, tick : Int32) -> Int32 =
+  #| (exports, tick) => exports.track_samples(tick)
+
+///|
+extern "js" fn wasm_scatter_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.scatter_address()
+
+///|
+extern "js" fn wasm_scatter_evaluate(exports : JsObject, tick : Int32) -> Int32 =
+  #| (exports, tick) => exports.scatter_evaluate(tick)
+
+///|
+extern "js" fn wasm_scatter_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.scatter_length()
+
+///|
+extern "js" fn wasm_ambient_model(exports : JsObject) -> Int32 =
+  #| (exports) => exports.ambient_model()
+
+///|
+extern "js" fn wasm_lamp_shadows(exports : JsObject) -> Int32 =
+  #| (exports) => exports.lamp_shadows()
+
+///|
+extern "js" fn wasm_sky_table_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sky_table_address()
+
+///|
+extern "js" fn wasm_sky_table_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sky_table_length()
+
+///|
 extern "js" fn wasm_mesh_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.mesh_address()
 
@@ -324,6 +412,10 @@ extern "js" fn wasm_mesh_upload(
   #| (exports, vertexCount, indexCount) => exports.mesh_upload(vertexCount, indexCount)
 
 ///|
+extern "js" fn wasm_mesh_update(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_update(id)
+
+///|
 extern "js" fn wasm_mesh_count(exports : JsObject) -> Int32 =
   #| (exports) => exports.mesh_count()
 
@@ -334,6 +426,10 @@ extern "js" fn wasm_mesh_hash_low(exports : JsObject, id : Int32) -> Int32 =
 ///|
 extern "js" fn wasm_mesh_hash_high(exports : JsObject, id : Int32) -> Int32 =
   #| (exports, id) => exports.mesh_hash_high(id)
+
+///|
+extern "js" fn wasm_mesh_read(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_read(id)
 
 ///|
 extern "js" fn wasm_texture_address(exports : JsObject) -> Int32 =

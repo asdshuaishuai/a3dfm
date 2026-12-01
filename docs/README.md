@@ -1,0 +1,19 @@
+# docs 索引
+
+设计文档都在这里，用中文写；标识符、命令与测试名保持英文。工作区的英文说明在上一级的 `AGENTS.md`。
+
+## 读什么，按什么顺序
+
+| 顺序 | 文件 | 角色 | 什么时候读 |
+|---|---|---|---|
+| 1 | [`agentfield-engine-design.md`](agentfield-engine-design.md) | **权威设计**。§4–§6 IR 分层、权威状态与生命周期；§9–§13 Wasm/GPU 边界、后端契约、确定性、安全；§15 路线；§17 当前差距；**§20 审计日志**（§20.1 已落地并验证、§20.2 未覆盖、§20.3 恢复顺序） | 任何改动之前。与其它文档冲突时以它为准 |
+| 2 | [`agentfield-next-version-design.md`](agentfield-next-version-design.md) | **下一版本设计与执行计划**（2026-11-30，第三版）。主线是时空结构上的扩散填充（散点场 → 扩散算子 → 两个后端把场画出来 → 结构派生的材质场）；渲染与建模引擎的基本能力（帧纹理、逐通道计时、通用光影、质量档）并行推进；§8 是边界（引擎不选择 GPU 还是 CPU），§12 是已批准的分阶段计划（阶段 0–3 已完成，证据在设计文档 §20.1） | 推进主线、或要动核心机制与渲染能力时。§12 之外的内容是设计提案 |
+| 3 | [`agentfield-renderer-gap-analysis.md`](agentfield-renderer-gap-analysis.md) | 渲染器路线图。它的 §2 现状快照早于权威文档 §20.1 的大部分条目 | 只看方向，不看现状 |
+| 按需 | [`vork-source-analysis.md`](vork-source-analysis.md) | vork 的源码分析，引用了 `reference/vork/` 的文件与行号 | 要对照 vork 时。vork 只是哲学参考，不复刻其协议、Slang 或原生运行时 |
+
+## 约定
+
+- **审计日志只追加**：每个落地的功能在权威文档 §20.1 加一条，带证据（哈希、像素读回、GL error），后面依次是 §20.2（未覆盖）与 §20.3（恢复顺序）。总目标在 §20.2 还有条目时视为未完成，没有证据不要改这一点。
+- **引用章节时带文档名**：三份文档都有 §1、§2……，写“设计文档 §20.2”而不是只写“§20.2”。
+- **脚本与测试的路径**以 `agentfield-min/package.json` 和 `AGENTS.md` 的 Commands 为准；文档里的路径改动时一起改。2026-11-30 的目录整理把 `scripts/gpu/check.mjs` 移到了 `scripts/check/gpu.mjs`、`scripts/agent.mjs` 移到了 `scripts/agent/agent.mjs`、`scripts/scenes/` 移到了 `scripts/agent/scenes/`、`scripts/plan-bench.mjs` 移到了 `scripts/check/plan-bench.mjs`、`scripts/serve.mjs` 与 `scripts/copy-wasm.mjs` 移到了 `scripts/dev/`，并把 `tests/engine.test.mjs` 拆成了按领域的文件。
+- **不改 `reference/vork/`**：`vork-source-analysis.md` 引用了它的行号。

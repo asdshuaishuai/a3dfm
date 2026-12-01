@@ -1,0 +1,167 @@
+# AgentField-min engine API
+
+Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second.
+
+## Commands
+
+### engine.spawn({ ... })
+
+adds a built-in shape and returns lastSpawned.
+Keys: shape: cube | orb | torus | cylinder; position: [x, y, z]: number [-16, 16]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
+scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube.
+
+### engine.spawnMesh({ ... })
+
+adds an entity that draws a built or uploaded mesh.
+Keys: meshId; position: [x, y, z]: number [-16, 16]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
+scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube.
+
+### engine.move(…)
+
+sets an entity position.
+id, [x, y, z]: every component within -16..16.
+
+### engine.scale(…)
+
+sets an entity scale.
+id, [x, y, z]: every component above 0 and at most 16.
+
+### engine.rotate(…)
+
+sets an entity rotation in radians.
+id, [x, y, z]: every component within -16..16.
+
+### engine.material({ ... })
+
+sets the material of an entity: id, config.
+Keys: id; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1].
+pattern is 0 solid, 1 checker, 2 grid, 3 slope.
+
+### engine.opacity({ ... })
+
+sets entity opacity: id, 0..1.
+Keys: id; opacity: number [0, 1].
+
+### engine.transmission({ ... })
+
+sets entity transmission: id, 0..1.
+Keys: id; transmission: number [0, 1].
+
+### engine.frameSize({ ... })
+
+sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 768 by 480; a smaller frame renders at a lower internal resolution and the page scales it up.
+Keys: width: integer [64, 768]; height: integer [64, 480].
+the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash.
+
+### engine.still({ ... })
+
+renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance.
+Keys: tick: integer [0, 5184000]; samples: integer [1, 64]; aperture: number [0, 1]; focus: number [0.25, 200].
+changes no state and needs setRenderer first; the tick defaults to the current one and is validated like renderAt; the blur disc of a point at depth d has the radius aperture * focal / focus * |1 - focus / d| in world units, so the frame stays sharp at the focus distance; 16 samples take about 16 frames of time.
+
+### engine.aoTexture({ ... })
+
+binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark.
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4.
+
+### engine.heightTexture({ ... })
+
+binds a height map: id, texture id; with heightScale above zero every texture lookup of the entity is offset along the view ray by the map's red channel times the scale (parallax offset mapping).
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4; the map does not perturb the normal.
+
+### engine.heightScale({ ... })
+
+sets how far the height map displaces lookups: id, 0..1 in world units (0 is the default and leaves the frame unchanged).
+Keys: id; scale: number [0, 1].
+
+### engine.specular({ ... })
+
+sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe).
+Keys: id; specular: number [0, 1].
+
+### engine.opacityMode({ ... })
+
+sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written).
+Keys: id; mode: auto | opaque | cutout.
+
+### engine.absorption({ ... })
+
+sets entity absorption: id, 0..1.
+Keys: id; absorption: number [0, 1].
+
+### engine.lamp({ ... })
+
+hangs a fill light on an entity.
+Keys: target; color: integer [0, 16777215]; intensity: number [0, 8].
+at most 3 lamps; deleting the entity needs clearLamp first.
+
+### engine.scatter({ ... })
+
+turns an emitter's particles into a density, normal, colour and velocity field over a box, diffused or advected.
+Keys: target; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect.
+the target must carry an emitter; at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick.
+
+### engine.emitter({ ... })
+
+attaches a closed-form particle emitter to an entity.
+Keys: target; count: integer [1, 256]; speed: number [0, 16]; spread: number [0, 3.1415927410125732]; tilt: number [-3.1415927410125732, 3.1415927410125732]; gravity: number [0, 64]; life: integer [1, 5184000]; period: integer [1, 5184000]; seed; floor: number [-16, 16]; trail: integer [0, 3]; burst: integer [0, 5184000]; stretch: number [0, 1]; phase: integer [0, 5184000].
+period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; deleting the entity needs clearEmitter first.
+
+### engine.track({ ... })
+
+defines or replaces a time track bound to an entity property.
+Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
+keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result.
+
+### engine.environment({ ... })
+
+replaces the whole environment.
+Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1].
+replaces the whole set: keys you leave out return to their defaults.
+
+### engine.collider({ ... })
+
+declares an entity as a physics body for checkPhysics.
+Keys: target; kind: box | sphere | none; isStatic.
+deleting the entity needs a none collider first.
+
+### engine.camera(…)
+
+sets the camera: position, target.
+both positions within -16..16.
+
+### engine.cameraFocal(…)
+
+sets the camera and its focal length: position, target, focal.
+focal within 0.25..12.
+
+### engine.light(…)
+
+sets the key light: position, color.
+the position is within -16..16; the key light is the only shadow caster.
+
+### engine.buildMesh({ ... })
+
+builds a procedural mesh inside the engine.
+Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple.
+kinds: plane, box, sphere, cylinder, capsule, torus, lathe, tube, extrude, grid, merge, sdf, petal, ripple; at most 4096 vertices and 12288 indices; the same spec returns the mesh that already exists.
+
+## Diagnostics
+
+- AF101 (error): unknown command, kind or property
+- AF102 (error): malformed command
+- AF200 (error): a value is outside what the command accepts
+- AF201 (warning): unknown key in a config object; it is ignored
+- AF202 (error): a parameter is outside its range or enum
+- AF203 (error): camera position and target coincide
+- AF204 (error): no entity or resource with that id
+- AF301 (error): a resource limit is full
+- AF302 (error): the entity is still referenced by a track, emitter, collider or lamp
+- AF311 (error): the scene has nothing to draw
+- AF312 (warning): the camera sits inside an entity
+- AF313 (warning): an entity is outside the camera frustum
+- AF314 (error): nothing is in view
+- AF315 (warning): the scene covers too little of the frame
+- AF316 (warning): the camera is too close to what it is looking at

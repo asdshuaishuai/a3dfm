@@ -1,0 +1,479 @@
+///|
+fn track_command(
+  id : Int32,
+  target : Int32,
+  property : Int32,
+  kind : Int32,
+  mode : Int32,
+  interp : Int32,
+  start : Int32,
+  length : Int32,
+  offset : Int32,
+  relative : Bool,
+  keys : Array[Int32],
+) -> FixedArray[Byte] {
+  let command = command_buffer(
+    @core.TRACK_COMMAND_HEADER_BYTES + keys.length() * 4,
+  )
+  put_u8(command, 0, @core.CMD_TRACK)
+  put_u8(command, 1, kind)
+  put_u8(command, 2, property)
+  put_u8(command, 3, mode)
+  put_u8(command, 4, interp)
+  put_i32(command, 5, id)
+  put_i32(command, 9, target)
+  put_i32(command, 13, start)
+  put_i32(command, 17, length)
+  put_i32(command, 21, offset)
+  put_i32(command, 25, if relative { 1 } else { 0 })
+  put_i32(command, 29, keys.length() / 4)
+  for index in 0..<keys.length() {
+    put_i32(command, @core.TRACK_COMMAND_HEADER_BYTES + index * 4, keys[index])
+  }
+  command
+}
+
+///|
+fn track_clear_command(id : Int32) -> FixedArray[Byte] {
+  let command = command_buffer(5)
+  put_u8(command, 0, @core.CMD_TRACK_CLEAR)
+  put_i32(command, 1, id)
+  command
+}
+
+///|
+fn track_property(name : String) -> Int32 {
+  match name {
+    "position" => @core.TRACK_POSITION
+    "scale" => @core.TRACK_SCALE
+    "rotation" => @core.TRACK_ROTATION
+    "opacity" => @core.TRACK_OPACITY
+    "emissive" => @core.TRACK_EMISSIVE
+    "uvOffset" => @core.TRACK_UV_OFFSET
+    "roughness" => @core.TRACK_ROUGHNESS
+    "metallic" => @core.TRACK_METALLIC
+    "transmission" => @core.TRACK_TRANSMISSION
+    "clearcoat" => @core.TRACK_CLEARCOAT
+    "color" => @core.TRACK_COLOR
+    "lampIntensity" => @core.TRACK_LAMP_INTENSITY
+    "scatterIterations" => @core.TRACK_SCATTER_ITERATIONS
+    "scatterDiffusivity" => @core.TRACK_SCATTER_DIFFUSIVITY
+    "cameraPosition" => @core.TRACK_CAMERA_POSITION
+    "cameraTarget" => @core.TRACK_CAMERA_TARGET
+    "lightPosition" => @core.TRACK_LIGHT_POSITION
+    _ => -1
+  }
+}
+
+///|
+fn track_property_name(property : Int32) -> String {
+  match property {
+    @core.TRACK_POSITION => "position"
+    @core.TRACK_SCALE => "scale"
+    @core.TRACK_ROTATION => "rotation"
+    @core.TRACK_OPACITY => "opacity"
+    @core.TRACK_EMISSIVE => "emissive"
+    @core.TRACK_UV_OFFSET => "uvOffset"
+    @core.TRACK_ROUGHNESS => "roughness"
+    @core.TRACK_METALLIC => "metallic"
+    @core.TRACK_TRANSMISSION => "transmission"
+    @core.TRACK_CLEARCOAT => "clearcoat"
+    @core.TRACK_COLOR => "color"
+    @core.TRACK_LAMP_INTENSITY => "lampIntensity"
+    @core.TRACK_SCATTER_ITERATIONS => "scatterIterations"
+    @core.TRACK_SCATTER_DIFFUSIVITY => "scatterDiffusivity"
+    @core.TRACK_CAMERA_POSITION => "cameraPosition"
+    @core.TRACK_CAMERA_TARGET => "cameraTarget"
+    _ => "lightPosition"
+  }
+}
+
+///|
+fn track_keys(config : JsObject) -> Result[Array[Int32], Int32] {
+  let list = js_get(to_js(config), "keys")
+  if !js_is_array(list) ||
+    js_array_length(list) < 1 ||
+    js_array_length(list) > @core.MAX_TRACK_KEYS {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let keys : Array[Int32] = []
+  for index in 0..<js_array_length(list) {
+    let entry = js_array_get(list, index)
+    if !js_is_array(entry) || js_array_length(entry) != 4 {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    keys.push(js_int_or(js_array_get(entry, 0), -1))
+    for component in 1..<4 {
+      keys.push(fixed(js_float_or(js_array_get(entry, component), 0.0F)))
+    }
+  }
+  Ok(keys)
+}
+
+///|
+fn track_orbit_keys(config : JsObject) -> Result[Array[Int32], Int32] {
+  let centre = js_vec3(js_get(to_js(config), "centre"))
+  let radii = js_vec2(js_get(to_js(config), "radii"))
+  let period = cfg_int(config, "period", 0)
+  if period <= 0 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  Ok([
+    fixed(centre.x),
+    fixed(centre.y),
+    fixed(centre.z),
+    fixed(radii.x),
+    fixed(radii.y),
+    period,
+    cfg_int(config, "phase", 0),
+    cfg_fixed(config, "yaw", 0.0F),
+  ])
+}
+
+///|
+fn track_spring_keys(config : JsObject) -> Result[Array[Int32], Int32] {
+  let from = js_vec3(js_get(to_js(config), "from"))
+  let to = js_vec3(js_get(to_js(config), "to"))
+  let omega = cfg_fixed(config, "omega", 0.0F)
+  let damping = cfg_fixed(config, "damping", -1.0F)
+  if omega < 0 || omega > 64 * 65536 || damping < 0 || damping > 4 * 65536 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  Ok([
+    fixed(from.x),
+    fixed(from.y),
+    fixed(from.z),
+    fixed(to.x),
+    fixed(to.y),
+    fixed(to.z),
+    omega,
+    damping,
+  ])
+}
+
+///|
+fn track_noise_keys(config : JsObject) -> Result[Array[Int32], Int32] {
+  let base = js_vec3(js_get(to_js(config), "base"))
+  let amplitude = js_vec3(js_get(to_js(config), "amplitude"))
+  let frequency = cfg_fixed(config, "frequency", 0.0F)
+  let octaves = cfg_int(config, "octaves", 0)
+  if frequency <= 0 ||
+    frequency > 64 * 65536 ||
+    octaves < 1 ||
+    octaves > 4 ||
+    amplitude.x < 0.0F ||
+    amplitude.y < 0.0F ||
+    amplitude.z < 0.0F {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  Ok([
+    fixed(base.x),
+    fixed(base.y),
+    fixed(base.z),
+    fixed(amplitude.x),
+    fixed(amplitude.y),
+    fixed(amplitude.z),
+    frequency,
+    octaves,
+    cfg_int(config, "seed", 1),
+    0,
+    0,
+    0,
+  ])
+}
+
+///|
+fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
+  let config = config_object(value)
+  let property = track_property(
+    js_string_or(js_get(to_js(config), "property"), ""),
+  )
+  if property < 0 {
+    return Err(@core.ERR_UNKNOWN_COMMAND)
+  }
+  let kind = match js_string_or(js_get(to_js(config), "kind"), "keys") {
+    "keys" => @core.TRACK_KEYS
+    "orbit" => @core.TRACK_ORBIT
+    "spring" => @core.TRACK_SPRING
+    "noise" => @core.TRACK_NOISE
+    _ => return Err(@core.ERR_UNKNOWN_COMMAND)
+  }
+  let mode = match js_string_or(js_get(to_js(config), "mode"), "clamp") {
+    "clamp" => @core.TRACK_CLAMP
+    "loop" => @core.TRACK_LOOP
+    "pingpong" => @core.TRACK_PINGPONG
+    _ => return Err(@core.ERR_INVALID_VALUE)
+  }
+  let interp = match js_string_or(js_get(to_js(config), "interp"), "linear") {
+    "linear" => @core.TRACK_LINEAR
+    "smooth" => @core.TRACK_SMOOTH
+    _ => return Err(@core.ERR_INVALID_VALUE)
+  }
+  let key_source = if kind == @core.TRACK_ORBIT {
+    track_orbit_keys(config)
+  } else if kind == @core.TRACK_SPRING {
+    track_spring_keys(config)
+  } else if kind == @core.TRACK_NOISE {
+    track_noise_keys(config)
+  } else {
+    track_keys(config)
+  }
+  let keys = match key_source {
+    Ok(values) => values
+    Err(code) => return Err(code)
+  }
+  Ok(
+    track_command(
+      cfg_int(config, "id", 0),
+      cfg_int(config, "target", 0),
+      property,
+      kind,
+      mode,
+      interp,
+      cfg_int(config, "start", 0),
+      cfg_int(config, "length", 0),
+      cfg_int(config, "offset", 0),
+      js_bool(to_js(config), "relative"),
+      keys,
+    ),
+  )
+}
+
+///|
+fn track_vector(view : JsDataView, base : Int32) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "x", to_js(fixed_point(word(view, base))))
+  js_set(object, "y", to_js(fixed_point(word(view, base + 1))))
+  js_set(object, "z", to_js(fixed_point(word(view, base + 2))))
+  object
+}
+
+///|
+fn track_sample_state(state : EngineState, tick : Int32) -> JsArray {
+  let length = wasm_track_samples(state.exports, tick)
+  if length <= 0 {
+    return js_array_new()
+  }
+  let view = memory_data_view(
+    state.memory,
+    wasm_time_address(state.exports),
+    length,
+  )
+  let samples : Array[JsObject] = []
+  for index in 0..<word(view, 3) {
+    let base = 4 + index * @core.TRACK_SAMPLE_WORDS
+    let property = word(view, base + 2)
+    let object = js_object_new()
+    js_set(object, "id", to_js(word(view, base)))
+    js_set(object, "target", to_js(word(view, base + 1)))
+    js_set(object, "property", to_js(track_property_name(property)))
+    js_set(object, "propertyCode", to_js(property))
+    js_set(
+      object,
+      "kind",
+      to_js(
+        if word(view, base + 3) == @core.TRACK_ORBIT {
+          "orbit"
+        } else if word(view, base + 3) == @core.TRACK_SPRING {
+          "spring"
+        } else if word(view, base + 3) == @core.TRACK_NOISE {
+          "noise"
+        } else {
+          "keys"
+        },
+      ),
+    )
+    js_set(object, "value", to_js(track_vector(view, base + 4)))
+    js_set(object, "velocity", to_js(track_vector(view, base + 7)))
+    js_set(object, "local", to_js(word(view, base + 10)))
+    js_set(object, "loop", to_js(word(view, base + 11)))
+    js_set(object, "relative", to_js(word(view, base + 12) == 1))
+    samples.push(object)
+  }
+  js_array_from(samples)
+}
+
+///|
+fn emitter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
+  let config = config_object(value)
+  let count = cfg_int(config, "count", 0)
+  if count < 1 || count > @core.MAX_PARTICLES {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let command = command_buffer(@core.EMITTER_BYTES)
+  put_u8(command, 0, @core.CMD_EMITTER)
+  put_i32(command, 1, cfg_int(config, "target", 0))
+  put_i32(command, 5, count)
+  put_i32(command, 9, cfg_fixed(config, "speed", 0.0F))
+  put_i32(command, 13, cfg_fixed(config, "spread", 0.0F))
+  put_i32(command, 17, cfg_fixed(config, "tilt", 0.0F))
+  put_i32(command, 21, cfg_fixed(config, "gravity", 0.0F))
+  put_i32(command, 25, cfg_int(config, "life", 60))
+  put_i32(command, 29, cfg_int(config, "period", 60))
+  put_i32(command, 33, cfg_int(config, "seed", 1))
+  put_i32(command, 37, cfg_fixed(config, "floor", -16.0F))
+  put_i32(command, 41, cfg_int(config, "trail", 0))
+  put_i32(command, 45, cfg_int(config, "burst", 0))
+  put_i32(command, 49, cfg_fixed(config, "stretch", 0.0F))
+  put_i32(command, 53, cfg_int(config, "phase", 0))
+  Ok(command)
+}
+
+///|
+fn collider_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
+  let config = config_object(value)
+  let kind = match js_string_or(js_get(to_js(config), "kind"), "box") {
+    "none" => @core.COLLIDER_NONE
+    "box" => @core.COLLIDER_BOX
+    "sphere" => @core.COLLIDER_SPHERE
+    _ => return Err(@core.ERR_INVALID_VALUE)
+  }
+  let flags = if js_is_undefined(js_get(to_js(config), "isStatic")) ||
+    js_is_null(js_get(to_js(config), "isStatic")) {
+    0
+  } else {
+    cfg_int(config, "isStatic", 0)
+  }
+  let command = command_buffer(@core.COLLIDER_BYTES)
+  put_u8(command, 0, @core.CMD_COLLIDER)
+  put_u8(command, 1, kind)
+  put_u8(command, 2, flags)
+  put_i32(command, 4, cfg_int(config, "target", 0))
+  Ok(command)
+}
+
+///|
+fn physics_rule_name(rule : Int32) -> String {
+  match rule {
+    @core.PHYS_OVERLAP => "overlap"
+    @core.PHYS_FLOATING => "floating"
+    @core.PHYS_EMITTER_INSIDE => "emitterInside"
+    @core.PHYS_TELEPORT => "teleport"
+    _ => "outOfBounds"
+  }
+}
+
+///|
+fn physics_state(state : EngineState) -> JsValue {
+  let length = wasm_physics_report(state.exports, -1)
+  if length <= 0 {
+    return to_js(js_array_new())
+  }
+  let view = memory_data_view(
+    state.memory,
+    wasm_physics_address(state.exports),
+    length,
+  )
+  if word(view, 0) != 0x50485953 || word(view, 1) != 1 {
+    return to_js(js_array_new())
+  }
+  let findings : Array[JsObject] = []
+  for index in 0..<word(view, 2) {
+    let base = 3 + index * @core.PHYS_WORDS
+    let rule = word(view, base)
+    let finding = js_object_new()
+    js_set(finding, "rule", to_js(physics_rule_name(rule)))
+    js_set(finding, "ruleCode", to_js(rule))
+    js_set(finding, "a", to_js(word(view, base + 1)))
+    js_set(finding, "b", to_js(word(view, base + 2)))
+    js_set(finding, "depth", to_js(fixed_point(word(view, base + 3))))
+    js_set(finding, "value", to_js(fixed_point(word(view, base + 4))))
+    findings.push(finding)
+  }
+  to_js(js_array_from(findings))
+}
+
+///|
+fn register_time(api : JsObject, state : EngineState) -> Unit {
+  js_set(api, "checkPhysics", to_js(fn() -> JsValue { physics_state(state) }))
+  js_set(
+    api,
+    "collider",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "collider", value)
+      let observation = match collider_command(value) {
+        Ok(command) => execute_command(state, command)
+        Err(code) => failed_command(state, code)
+      }
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "emitter",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "emitter", value)
+      let observation = match emitter_command(value) {
+        Ok(command) => execute_command(state, command)
+        Err(code) => failed_command(state, code)
+      }
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "clearEmitter",
+    to_js(fn(id : Int32) -> Observation {
+      note_config(state, "clearEmitter", js_undefined())
+      let command = command_buffer(5)
+      put_u8(command, 0, @core.CMD_EMITTER_CLEAR)
+      put_i32(command, 1, id)
+      let observation = execute_command(state, command)
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "track",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "track", value)
+      let observation = match track_command_for(value) {
+        Ok(command) => execute_command(state, command)
+        Err(code) => failed_command(state, code)
+      }
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "clearTrack",
+    to_js(fn(id : Int32) -> Observation {
+      note_config(state, "clearTrack", js_undefined())
+      let observation = execute_command(state, track_clear_command(id))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "renderAt",
+    to_js(fn(tick : Int32) -> JsValue {
+      js_result(Ok(render_at(state, tick)) catch { error => Err(error) })
+    }),
+  )
+  js_set(api, "tick", to_js(fn() -> Int32 { wasm_tick(state.exports) }))
+  js_set(
+    api,
+    "tickRate",
+    to_js(fn() -> Int32 { wasm_tick_rate(state.exports) }),
+  )
+  js_set(
+    api,
+    "sampleTracks",
+    to_js(fn(tick : Int32) -> JsValue { to_js(track_sample_state(state, tick)) }),
+  )
+}
+
+///|
+fn render_at(state : EngineState, tick : Int32) -> RenderPlan raise {
+  let manifest = install_manifest(state)
+  let installation = ensure_installation(state, manifest)
+  if wasm_render_at(state.exports, tick) < 0 {
+    raise BridgeError("Invalid tick: \{tick}")
+  }
+  read_plan(state, manifest, installation)
+}

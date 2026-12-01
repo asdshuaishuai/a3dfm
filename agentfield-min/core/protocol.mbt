@@ -86,7 +86,7 @@ pub const CMD_EMITTER : Int32 = 0x1C
 pub const CMD_EMITTER_CLEAR : Int32 = 0x1D
 
 ///|
-pub const EMITTER_BYTES : Int32 = 57
+pub const EMITTER_BYTES : Int32 = 77
 
 ///|
 pub const CMD_COLLIDER : Int32 = 0x1E
@@ -107,7 +107,7 @@ pub const CMD_LAMP_CLEAR : Int32 = 0x22
 pub const CMD_SCATTER : Int32 = 0x23
 
 ///|
-pub const SCATTER_BYTES : Int32 = 53
+pub const SCATTER_BYTES : Int32 = 61
 
 ///|
 pub const CMD_SCATTER_CLEAR : Int32 = 0x24
@@ -218,6 +218,11 @@ pub struct EmitterSpec {
   burst : Int32
   stretch : Int32
   phase : Int32
+  collide : Int32
+  restitution : Int32
+  friction : Int32
+  drag : Int32
+  settle_speed : Int32
 }
 
 ///|
@@ -231,6 +236,8 @@ pub struct ScatterSpec {
   extinction : Int32
   emission : Int32
   operator : Int32
+  anisotropy : Int32
+  light_steps : Int32
 }
 
 ///|
@@ -440,6 +447,11 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         burst: reader.i32(),
         stretch: reader.i32(),
         phase: reader.i32(),
+        collide: reader.i32(),
+        restitution: reader.i32(),
+        friction: reader.i32(),
+        drag: reader.i32(),
+        settle_speed: reader.i32(),
       })
     CMD_EMITTER_CLEAR => Command::EmitterClear(reader.i32())
     CMD_LAMP => {
@@ -459,6 +471,8 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         extinction: reader.i32(),
         emission: reader.i32(),
         operator: reader.i32(),
+        anisotropy: reader.i32(),
+        light_steps: reader.i32(),
       })
     CMD_SCATTER_CLEAR => Command::ScatterClear(reader.i32())
     CMD_COLLIDER => {
@@ -593,6 +607,11 @@ pub fn apply(world : World, command : Command) -> Int32 {
         spec.burst,
         spec.stretch,
         spec.phase,
+        collide=spec.collide,
+        restitution=spec.restitution,
+        friction=spec.friction,
+        drag=spec.drag,
+        settle_speed=spec.settle_speed,
       )
     Command::EmitterClear(id) => world.clear_emitter(id)
     Command::Lamp(id, color, intensity) => world.set_lamp(id, color, intensity)
@@ -608,6 +627,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
         spec.extinction,
         spec.emission,
         spec.operator,
+        spec.anisotropy,
+        spec.light_steps,
       )
     Command::ScatterClear(id) => world.clear_scatter(id)
     Command::Collider(id, kind, flags) => world.set_collider(id, kind, flags)

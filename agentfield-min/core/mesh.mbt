@@ -21,12 +21,13 @@ pub struct MeshBounds {
 }
 
 ///|
-pub struct Mesh {
+pub(all) struct Mesh {
   id : Int32
   vertices : FixedArray[Float]
   indices : FixedArray[UInt32]
   hash : UInt64
   bounds : MeshBounds
+  bake : MeshBake?
 }
 
 ///|
@@ -56,6 +57,39 @@ fn mesh_hash(
     hash = mesh_mix_u64(hash, value.to_uint64())
   }
   hash
+}
+
+///|
+// the baked fields are part of the mesh's content: the same geometry baked
+// differently is a different resource
+fn mesh_full_hash(
+  vertices : FixedArray[Float],
+  indices : FixedArray[UInt32],
+  bake : MeshBake?,
+) -> UInt64 {
+  let mut hash = mesh_hash(vertices, indices)
+  match bake {
+    None => hash
+    Some(baked) => {
+      hash = mesh_mix_u64(
+        hash,
+        baked.channels.reinterpret_as_uint().to_uint64(),
+      )
+      hash = mesh_mix_u64(hash, baked.rays.reinterpret_as_uint().to_uint64())
+      hash = mesh_mix_u64(hash, baked.seed.reinterpret_as_uint().to_uint64())
+      hash = mesh_hash_float(hash, baked.max_thickness)
+      for value in baked.ao {
+        hash = mesh_hash_float(hash, value)
+      }
+      for value in baked.curvature {
+        hash = mesh_hash_float(hash, value)
+      }
+      for value in baked.thickness {
+        hash = mesh_hash_float(hash, value)
+      }
+      hash
+    }
+  }
 }
 
 ///|
@@ -211,6 +245,7 @@ pub fn MeshStore::insert(
     indices,
     hash: mesh_hash(vertices, indices),
     bounds: mesh_bounds(vertices),
+    bake: None,
   })
   self.count += 1
   id
@@ -231,16 +266,87 @@ pub fn MeshStore::update(
       if vertices.length() != mesh.vertices.length() {
         ERR_INVALID_VALUE
       } else {
+        // updated geometry is baked again with the configuration it carried
+        let bake = match mesh.bake {
+          None => None
+          Some(baked) => {
+            let moved = Mesh::{
+              id,
+              vertices,
+              indices: mesh.indices,
+              hash: 0UL,
+              bounds: mesh.bounds,
+              bake: None,
+            }
+            Some(
+              bake_mesh(
+                moved,
+                baked.channels,
+                baked.rays,
+                baked.seed,
+                baked.max_thickness,
+              ),
+            )
+          }
+        }
         self.meshes[id - 1] = Some(Mesh::{
           id,
           vertices,
           indices: mesh.indices,
-          hash: mesh_hash(vertices, mesh.indices),
+          hash: mesh_full_hash(vertices, mesh.indices, bake),
           bounds: mesh_bounds(vertices),
+          bake,
         })
         ERR_NONE
       }
   }
+}
+
+///|
+// Bakes geometry-derived fields per vertex: ambient occlusion (channel 1),
+// curvature (2) and thickness (4); 0 clears them. Rays and seed only matter
+// to the occlusion.
+pub fn MeshStore::bake(
+  self : MeshStore,
+  id : Int32,
+  channels : Int32,
+  rays : Int32,
+  seed : Int32,
+  max_thickness : Float,
+) -> Int32 {
+  if id < 1 || id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  if channels < 0 ||
+    channels > BAKE_ALL_CHANNELS ||
+    rays < 1 ||
+    rays > MAX_BAKE_RAYS ||
+    seed < 0 ||
+    !(max_thickness > 0.0F) ||
+    max_thickness > 16.0F {
+    return ERR_INVALID_VALUE
+  }
+  match self.meshes[id - 1] {
+    None => ERR_NOT_FOUND
+    Some(mesh) => {
+      let bake = if channels == 0 {
+        None
+      } else {
+        Some(bake_mesh(mesh, channels, rays, seed, max_thickness))
+      }
+      self.meshes[id - 1] = Some(Mesh::{
+        ..mesh,
+        hash: mesh_full_hash(mesh.vertices, mesh.indices, bake),
+        bake,
+      })
+      ERR_NONE
+    }
+  }
+}
+
+///|
+pub fn Mesh::bake(self : Mesh) -> MeshBake? {
+  self.bake
 }
 
 ///|

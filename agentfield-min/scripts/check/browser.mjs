@@ -1,0 +1,129 @@
+// Starts or stops the verification browser that gpu.mjs drives, in one of two
+// environments. Neither belongs in `npm test`: both need a browser binary and
+// the demo server (`npm run dev`) to be reachable from it.
+//
+//   node scripts/check/browser.mjs software    SwiftShader, the determinism reference (port 9333)
+//   node scripts/check/browser.mjs hardware    this machine's real GPU (port 9334)
+//   node scripts/check/browser.mjs <mode> --stop
+//
+// Start a mode, then point the checks at the port it printed:
+//
+//   node scripts/check/browser.mjs hardware
+//   CDP_URL=http://127.0.0.1:9334 node scripts/check/gpu.mjs compare
+//
+// The browser is headless Chrome for Testing: the CHROME environment variable,
+// else /tmp/zc-cft/chrome-linux64/chrome, else chromium, chromium-browser or
+// google-chrome on PATH. A mode owns one throwaway profile directory under
+// /tmp (recorded in /tmp/agentfield-browser-<mode>.dir); starting a mode that
+// is already up replaces it, and --stop ends only the processes started with
+// that directory and removes it. Each mode writes its stderr to
+// /tmp/agentfield-browser-<mode>.log.
+//
+// The software mode forces ANGLE onto SwiftShader for both backends, so pixels
+// are reproducible across runs; its digests are the reference for "the default
+// frame is byte-identical". The hardware mode uses ANGLE on the real GPU and
+// Dawn's Vulkan backend; it needs the user's display session (DISPLAY) and
+// gives different, GPU-specific digests. Judge a change against the record of
+// the environment it was measured in.
+//
+// Exit codes: 0 ready (or stopped), 1 bad usage, 2 the browser did not come up.
+
+import { spawn, execFileSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const MODES = {
+  software: {
+    port: 9333,
+    flags: ["--enable-unsafe-webgpu", "--use-gl=angle", "--use-angle=swiftshader-webgl"],
+  },
+  hardware: {
+    port: 9334,
+    flags: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-features=Vulkan", "--use-angle=gl"],
+  },
+};
+
+function findChrome() {
+  const candidates = [process.env.CHROME, "/tmp/zc-cft/chrome-linux64/chrome", "chromium", "chromium-browser", "google-chrome"].filter(Boolean);
+  for (const candidate of candidates) {
+    if (candidate.includes("/")) {
+      if (existsSync(candidate)) return candidate;
+      continue;
+    }
+    try {
+      const path = execFileSync("sh", ["-c", `command -v ${candidate}`], { encoding: "utf8" }).trim();
+      if (path) return path;
+    } catch { /* not installed */ }
+  }
+  return null;
+}
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function stop(mode) {
+  const marker = `/tmp/agentfield-browser-${mode}.dir`;
+  if (!existsSync(marker)) {
+    console.log(`${mode}: not running`);
+    return;
+  }
+  const dir = readFileSync(marker, "utf8").trim();
+  if (!/^\/tmp\/agentfield-browser-[a-z]+-[A-Za-z0-9]+$/.test(dir)) {
+    console.error(`${mode}: unexpected profile marker ${dir}; left alone`);
+    process.exit(1);
+  }
+  let pids = [];
+  try { pids = execFileSync("pgrep", ["-f", "--", `--user-data-dir=${dir}`], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(Number); } catch { /* none */ }
+  for (const pid of pids) { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }
+  for (let attempt = 0; attempt < 20 && pids.some((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } }); attempt += 1) sleepSync(100);
+  for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(marker, { force: true });
+  console.log(`${mode}: stopped (${pids.length} process${pids.length === 1 ? "" : "es"})`);
+}
+
+async function start(mode) {
+  const spec = MODES[mode];
+  const chrome = findChrome();
+  if (!chrome) {
+    console.error("no browser: set CHROME or install Chrome for Testing / chromium");
+    process.exit(2);
+  }
+  if (mode === "hardware" && !process.env.DISPLAY) console.error("warning: DISPLAY is not set; ANGLE may fall back to software on the real GPU flags");
+  stop(mode);
+  mkdirSync("/tmp", { recursive: true });
+  const dir = mkdtempSync(`/tmp/agentfield-browser-${mode}-`);
+  writeFileSync(`/tmp/agentfield-browser-${mode}.dir`, dir);
+  const log = openSync(`/tmp/agentfield-browser-${mode}.log`, "w");
+  const args = [
+    "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu-sandbox",
+    "--no-first-run", "--no-default-browser-check",
+    `--remote-debugging-port=${spec.port}`, "--remote-allow-origins=*",
+    `--user-data-dir=${dir}`, ...spec.flags, "--window-size=1380,1000", "about:blank",
+  ];
+  const child = spawn(chrome, args, { detached: true, stdio: ["ignore", log, log] });
+  child.unref();
+  closeSync(log);
+  const url = `http://127.0.0.1:${spec.port}`;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const response = await fetch(`${url}/json/version`, { signal: AbortSignal.timeout(2000) });
+      if (response.ok) {
+        const info = await response.json();
+        console.log(`${mode}: ready  ${info.Browser ?? ""}  profile ${dir}`);
+        console.log(`CDP_URL=${url}`);
+        return;
+      }
+    } catch { /* not up yet */ }
+    await sleep(1000);
+  }
+  console.error(`${mode}: the browser did not come up on ${url}; see /tmp/agentfield-browser-${mode}.log`);
+  process.exit(2);
+}
+
+const [mode, flag] = process.argv.slice(2);
+if (!mode || !MODES[mode] || (flag && flag !== "--stop")) {
+  console.error("usage: node scripts/check/browser.mjs <software|hardware> [--stop]");
+  process.exit(1);
+}
+if (flag === "--stop") stop(mode);
+else await start(mode);

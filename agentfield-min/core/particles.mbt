@@ -20,6 +20,11 @@ pub struct Emitter {
   burst : Int32
   stretch : Int32
   phase : Int32
+  collide : Bool
+  restitution : Int32
+  friction : Int32
+  drag : Int32
+  settle_speed : Int32
 }
 
 ///|
@@ -28,6 +33,11 @@ pub const MAX_PARTICLE_TRAIL : Int32 = 3
 ///|
 pub fn Emitter::stretch(self : Emitter) -> Int32 {
   self.stretch
+}
+
+///|
+pub fn Emitter::collide(self : Emitter) -> Bool {
+  self.collide
 }
 
 ///|
@@ -47,6 +57,11 @@ pub fn Emitter::empty() -> Emitter {
     burst: 0,
     stretch: 0,
     phase: 0,
+    collide: false,
+    restitution: ONE / 4,
+    friction: ONE / 4,
+    drag: 0,
+    settle_speed: ONE / 16,
   }
 }
 
@@ -109,6 +124,11 @@ pub fn World::set_emitter(
   burst : Int32,
   stretch : Int32,
   phase : Int32,
+  collide~ : Int32 = 0,
+  restitution~ : Int32 = ONE / 4,
+  friction~ : Int32 = ONE / 4,
+  drag~ : Int32 = 0,
+  settle_speed~ : Int32 = ONE / 16,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
@@ -118,6 +138,18 @@ pub fn World::set_emitter(
     return self.fail(ERR_INVALID_VALUE)
   }
   if stretch < 0 || stretch > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if collide < 0 ||
+    collide > 1 ||
+    restitution < 0 ||
+    restitution > ONE ||
+    friction < 0 ||
+    friction > ONE ||
+    drag < 0 ||
+    drag > 4 * ONE ||
+    settle_speed < 0 ||
+    settle_speed > 2 * ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if floor < -MAX_COORD || floor > MAX_COORD {
@@ -167,6 +199,11 @@ pub fn World::set_emitter(
     burst,
     stretch,
     phase,
+    collide: collide == 1,
+    restitution,
+    friction,
+    drag,
+    settle_speed,
   }
   self.succeed()
   ERR_NONE
@@ -289,6 +326,13 @@ pub fn World::particle_state(
   item : Int32,
   tick : Int32,
 ) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32) {
+  let emitter = self.emitters[index]
+  if emitter.collide {
+    match self.sim_state {
+      Some(sim) => return sim_particle_state(sim, index, item, tick)
+      None => ()
+    }
+  }
   let flight = self.particle_flight(index, item, tick)
   let travel = mul_round(flight.speed, flight.seconds)
   let fall = mul_round(
@@ -332,6 +376,18 @@ pub fn World::emitter_hash(self : World) -> UInt64 {
           emitter.phase,
         ] {
         hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+      }
+      if emitter.collide {
+        for
+          word in [
+            1,
+            emitter.restitution,
+            emitter.friction,
+            emitter.drag,
+            emitter.settle_speed,
+          ] {
+          hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+        }
       }
     }
   }

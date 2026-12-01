@@ -1,0 +1,495 @@
+///|
+pub const PROTOCOL_VERSION : Int32 = 41
+
+///|
+pub const PLAN_VERSION : Int32 = 42
+
+///|
+pub const FRAME_WIDTH : Int32 = 768
+
+///|
+pub const FRAME_HEIGHT : Int32 = 480
+
+///|
+pub const MAX_FRAME_WIDTH : Int32 = 1920
+
+///|
+pub const MAX_FRAME_HEIGHT : Int32 = 1080
+
+///|
+pub const MAX_COMMAND_BYTES : Int32 = 4_096
+
+///|
+pub const MESH_HEADER_BYTES : Int32 = 32
+
+///|
+pub const MAX_DIFFUSION_VALUES : Int32 = 4_096
+
+///|
+pub const INPUT_ADDRESS : Int32 = 524_288
+
+///|
+pub const PLAN_ADDRESS : Int32 = 1_048_576
+
+///|
+pub const PARTICLE_ADDRESS : Int32 = 1_114_112
+
+///|
+pub const ML_INPUT_ADDRESS : Int32 = 1_572_864
+
+///|
+pub const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+
+///|
+pub const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+
+///|
+pub const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+
+///|
+pub const INSTALL_ADDRESS : Int32 = 1_720_000
+
+///|
+pub const OBSERVE_ADDRESS : Int32 = 1_752_768
+
+///|
+pub const MESH_INPUT_ADDRESS : Int32 = 2_500_000
+
+///|
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_000_000
+
+///|
+pub const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+
+///|
+pub const TIME_ADDRESS : Int32 = 6_815_744
+
+///|
+pub const SCATTER_ADDRESS : Int32 = 7_442_432
+
+///|
+pub const SKY_TABLE_ADDRESS : Int32 = 7_856_128
+
+///|
+pub const PHYSICS_ADDRESS : Int32 = 7_864_320
+
+///|
+pub const PLAN_MAGIC : Int32 = 0x31524641
+
+///|
+pub const INSTALL_MAGIC : Int32 = 0x31494641
+
+///|
+pub const TIME_MAGIC : Int32 = 0x54494D45
+
+///|
+pub const PARTICLE_MAGIC : Int32 = 0x50525443
+
+///|
+pub const PHYSICS_MAGIC : Int32 = 0x50485953
+
+///|
+pub const SCATTER_MAGIC : Int32 = 0x53435446
+
+///|
+pub const SKY_TABLE_MAGIC : Int32 = 0x534B5954
+
+///|
+pub const INSTALL_HEADER_WORDS : Int32 = 39
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = 66
+
+///|
+pub const ENTITY_WORDS : Int32 = 62
+
+///|
+pub const METRIC_SLOTS : Int32 = 56
+
+///|
+pub const PARTICLE_FLOATS : Int32 = 25
+
+///|
+pub const ENT_ID : Int32 = 0
+
+///|
+pub const ENT_SHAPE : Int32 = 1
+
+///|
+pub const ENT_POS_X : Int32 = 2
+
+///|
+pub const ENT_POS_Y : Int32 = 3
+
+///|
+pub const ENT_POS_Z : Int32 = 4
+
+///|
+pub const ENT_SCALE_X : Int32 = 5
+
+///|
+pub const ENT_SCALE_Y : Int32 = 6
+
+///|
+pub const ENT_SCALE_Z : Int32 = 7
+
+///|
+pub const ENT_ROT_X : Int32 = 8
+
+///|
+pub const ENT_ROT_Y : Int32 = 9
+
+///|
+pub const ENT_ROT_Z : Int32 = 10
+
+///|
+pub const ENT_COLOR : Int32 = 11
+
+///|
+pub const ENT_METALLIC : Int32 = 12
+
+///|
+pub const ENT_ROUGHNESS : Int32 = 13
+
+///|
+pub const ENT_EMISSIVE : Int32 = 14
+
+///|
+pub const ENT_PATTERN : Int32 = 15
+
+///|
+pub const ENT_PATTERN_SCALE : Int32 = 16
+
+///|
+pub const ENT_CLEARCOAT : Int32 = 17
+
+///|
+pub const ENT_MESH_ID : Int32 = 18
+
+///|
+pub const ENT_TEX_COLOR : Int32 = 19
+
+///|
+pub const ENT_TEX_NORMAL : Int32 = 20
+
+///|
+pub const ENT_TEX_ROUGHNESS : Int32 = 21
+
+///|
+pub const ENT_TEX_EMISSIVE : Int32 = 22
+
+///|
+pub const ENT_PARENT_ID : Int32 = 23
+
+///|
+pub const ENT_MODEL : Int32 = 24
+
+///|
+pub const ENT_NORMAL_MATRIX : Int32 = 40
+
+///|
+pub const ENT_UV_SCALE_X : Int32 = 49
+
+///|
+pub const ENT_UV_SCALE_Y : Int32 = 50
+
+///|
+pub const ENT_UV_OFFSET_X : Int32 = 51
+
+///|
+pub const ENT_UV_OFFSET_Y : Int32 = 52
+
+///|
+pub const ENT_TEX_METALLIC : Int32 = 53
+
+///|
+pub const ENT_OPACITY : Int32 = 54
+
+///|
+pub const ENT_TRANSMISSION : Int32 = 55
+
+///|
+pub const ENT_ABSORPTION : Int32 = 56
+
+///|
+pub const ENT_SPECULAR : Int32 = 57
+
+///|
+pub const ENT_OPACITY_MODE : Int32 = 58
+
+///|
+pub const ENT_TEX_AO : Int32 = 59
+
+///|
+pub const ENT_TEX_HEIGHT : Int32 = 60
+
+///|
+pub const ENT_HEIGHT_SCALE : Int32 = 61
+
+///|
+pub const METRIC_PROTOCOL : Int32 = 1
+
+///|
+pub const METRIC_SEQUENCE : Int32 = 2
+
+///|
+pub const METRIC_SEED : Int32 = 3
+
+///|
+pub const METRIC_STATE_HASH_LO : Int32 = 4
+
+///|
+pub const METRIC_STATE_HASH_HI : Int32 = 5
+
+///|
+pub const METRIC_ENTITY_COUNT : Int32 = 6
+
+///|
+pub const METRIC_LAST_SPAWNED : Int32 = 7
+
+///|
+pub const METRIC_LAST_ERROR : Int32 = 8
+
+///|
+pub const METRIC_PLAN_HASH_LO : Int32 = 9
+
+///|
+pub const METRIC_PLAN_HASH_HI : Int32 = 10
+
+///|
+pub const METRIC_PLAN_LENGTH : Int32 = 11
+
+///|
+pub const METRIC_QUERY_ID : Int32 = 12
+
+///|
+pub const METRIC_CAMERA_X : Int32 = 13
+
+///|
+pub const METRIC_CAMERA_Y : Int32 = 14
+
+///|
+pub const METRIC_CAMERA_Z : Int32 = 15
+
+///|
+pub const METRIC_TARGET_X : Int32 = 16
+
+///|
+pub const METRIC_TARGET_Y : Int32 = 17
+
+///|
+pub const METRIC_TARGET_Z : Int32 = 18
+
+///|
+pub const METRIC_FRAME_WIDTH : Int32 = 19
+
+///|
+pub const METRIC_FRAME_HEIGHT : Int32 = 20
+
+///|
+pub const METRIC_STAGED : Int32 = 21
+
+///|
+pub const METRIC_INSTALL_HASH_LO : Int32 = 22
+
+///|
+pub const METRIC_INSTALL_HASH_HI : Int32 = 23
+
+///|
+pub const METRIC_INSTALL_REVISION : Int32 = 24
+
+///|
+pub const METRIC_EXPOSURE : Int32 = 25
+
+///|
+pub const METRIC_AMBIENT_COLOR : Int32 = 26
+
+///|
+pub const METRIC_AMBIENT_INTENSITY : Int32 = 27
+
+///|
+pub const METRIC_AO_STRENGTH : Int32 = 28
+
+///|
+pub const METRIC_AO_RADIUS : Int32 = 29
+
+///|
+pub const METRIC_BLOOM_STRENGTH : Int32 = 30
+
+///|
+pub const METRIC_BLOOM_THRESHOLD : Int32 = 31
+
+///|
+pub const METRIC_GRADE_SATURATION : Int32 = 32
+
+///|
+pub const METRIC_GRADE_CONTRAST : Int32 = 33
+
+///|
+pub const METRIC_GRADE_VIGNETTE : Int32 = 34
+
+///|
+pub const METRIC_GRADE_LIFT : Int32 = 35
+
+///|
+pub const METRIC_GRADE_GAMMA : Int32 = 36
+
+///|
+pub const METRIC_GRADE_GAIN : Int32 = 37
+
+///|
+pub const METRIC_GRADE_TONE : Int32 = 38
+
+///|
+pub const METRIC_LAST_BUILT_MESH : Int32 = 39
+
+///|
+pub const METRIC_CAMERA_FOCAL : Int32 = 40
+
+///|
+pub const METRIC_TICK : Int32 = 41
+
+///|
+pub const METRIC_TRACK_COUNT : Int32 = 42
+
+///|
+pub const METRIC_SKY_STRENGTH : Int32 = 43
+
+///|
+pub const METRIC_SHADOW_SOFTNESS : Int32 = 44
+
+///|
+pub const METRIC_LAMP_COUNT : Int32 = 45
+
+///|
+pub const METRIC_SSR_STRENGTH : Int32 = 46
+
+///|
+pub const METRIC_SCATTER_COUNT : Int32 = 47
+
+///|
+pub const METRIC_AMBIENT_MODEL : Int32 = 48
+
+///|
+pub const METRIC_LAMP_SHADOWS : Int32 = 49
+
+///|
+pub const METRIC_SIM_ACTIVE : Int32 = 50
+
+///|
+pub const METRIC_SIM_TICK : Int32 = 51
+
+///|
+pub const METRIC_SIM_CHECKPOINTS : Int32 = 52
+
+///|
+pub const METRIC_SIM_STEPS_LAST : Int32 = 53
+
+///|
+pub const METRIC_SIM_DIGEST_LO : Int32 = 54
+
+///|
+pub const METRIC_SIM_DIGEST_HI : Int32 = 55
+
+///|
+pub const TEX_SLOT_COLOR : Int32 = 0
+
+///|
+pub const TEX_SLOT_NORMAL : Int32 = 1
+
+///|
+pub const TEX_SLOT_ROUGHNESS : Int32 = 2
+
+///|
+pub const TEX_SLOT_EMISSIVE : Int32 = 3
+
+///|
+pub const TEX_SLOT_METALLIC : Int32 = 4
+
+///|
+pub const TEX_SLOT_AO : Int32 = 5
+
+///|
+pub const TEX_SLOT_HEIGHT : Int32 = 6
+
+///|
+pub const TEXTURE_SLOT_COUNT : Int32 = 7
+
+///|
+pub fn Entity::texture_slot(self : Entity, slot : Int32) -> Int32 {
+  if slot == TEX_SLOT_COLOR {
+    self.texture_id
+  } else if slot == TEX_SLOT_NORMAL {
+    self.normal_texture_id
+  } else if slot == TEX_SLOT_ROUGHNESS {
+    self.roughness_texture_id
+  } else if slot == TEX_SLOT_EMISSIVE {
+    self.emissive_texture_id
+  } else if slot == TEX_SLOT_METALLIC {
+    self.metallic_texture_id
+  } else if slot == TEX_SLOT_AO {
+    self.ao_texture_id
+  } else if slot == TEX_SLOT_HEIGHT {
+    self.height_texture_id
+  } else {
+    0
+  }
+}
+
+///|
+pub fn texture_slot_field(slot : Int32) -> String {
+  if slot == TEX_SLOT_COLOR {
+    "textureId"
+  } else if slot == TEX_SLOT_NORMAL {
+    "normalTextureId"
+  } else if slot == TEX_SLOT_ROUGHNESS {
+    "roughnessTextureId"
+  } else if slot == TEX_SLOT_EMISSIVE {
+    "emissiveTextureId"
+  } else if slot == TEX_SLOT_METALLIC {
+    "metallicTextureId"
+  } else if slot == TEX_SLOT_AO {
+    "aoTextureId"
+  } else if slot == TEX_SLOT_HEIGHT {
+    "heightTextureId"
+  } else {
+    ""
+  }
+}
+
+///|
+test "abi layout constants and texture slots stay consistent" {
+  assert_eq(ENT_HEIGHT_SCALE + 1, ENTITY_WORDS)
+  assert_eq(METRIC_SIM_DIGEST_HI + 1, METRIC_SLOTS)
+  assert_true(
+    INSTALL_ADDRESS + (INSTALL_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
+    OBSERVE_ADDRESS,
+  )
+  assert_true(
+    OBSERVE_ADDRESS + MAX_ENTITIES * ENTITY_WORDS * 4 <= MESH_INPUT_ADDRESS,
+  )
+  assert_true(
+    PLAN_ADDRESS + (REQUEST_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
+    PARTICLE_ADDRESS,
+  )
+  let entity = Entity::{
+    ..Entity::empty(),
+    texture_id: 1,
+    normal_texture_id: 2,
+    roughness_texture_id: 3,
+    emissive_texture_id: 4,
+    metallic_texture_id: 5,
+    ao_texture_id: 6,
+    height_texture_id: 7,
+  }
+  for slot in 0..<TEXTURE_SLOT_COUNT {
+    assert_eq(entity.texture_slot(slot), slot + 1)
+    let name = texture_slot_field(slot)
+    assert_true(name.length() > 0)
+    for other in 0..<slot {
+      assert_not_eq(name, texture_slot_field(other))
+    }
+  }
+  assert_eq(entity.texture_slot(TEXTURE_SLOT_COUNT), 0)
+  assert_eq(texture_slot_field(TEXTURE_SLOT_COUNT), "")
+}

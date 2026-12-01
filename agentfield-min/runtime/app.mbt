@@ -41,6 +41,7 @@ priv struct AppState {
   mut quality_frame_ms : Float
   mut quality_frames : Int32
   mut quality_fast : Int32
+  mut quality_slow : Int32
   mut quality_switches : Int32
   mut quality_stamp : Float
   quality_text : JsObject
@@ -1555,7 +1556,9 @@ fn finish_setup(state : AppState) -> Unit {
   js_set(
     api,
     "profile",
-    to_js(fn(frames : Int32) -> JsValue { profile_frames(state, frames) }),
+    to_js(fn(frames : Int32) -> JsPromise[JsValue] {
+      profile_frames(state, frames)
+    }),
   )
   js_set(
     api,
@@ -1641,6 +1644,7 @@ fn create_app_state() -> AppState {
     quality_frame_ms: 0.0,
     quality_frames: 0,
     quality_fast: 0,
+    quality_slow: 0,
     quality_switches: 0,
     quality_stamp: 0.0,
     quality_text: document_query("#quality-status"),

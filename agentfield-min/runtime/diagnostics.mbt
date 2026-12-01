@@ -350,6 +350,14 @@ fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       param: "",
       message: "the camera position and target must differ",
     })
+  } else if code == @core.ERR_SIM_BUDGET {
+    findings.push(Finding::{
+      code: "AF206",
+      severity: "error",
+      command,
+      param: "tick",
+      message: "simulation requires more steps than the single-call budget (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation in chunks first",
+    })
   }
   let objects : Array[JsObject] = []
   for finding in findings {
@@ -372,6 +380,12 @@ fn diagnostics_schema() -> JsArray {
     ("AF202", "error", "a parameter is outside its range or enum"),
     ("AF203", "error", "camera position and target coincide"),
     ("AF204", "error", "no entity or resource with that id"),
+    (
+      "AF205", "error", "external mesh feed digest diverged from the recorded replay envelope",
+    ),
+    (
+      "AF206", "error", "simulation jump exceeds the single-call step budget; warmSimulation first",
+    ),
     ("AF301", "error", "a resource limit is full"),
     (
       "AF302", "error", "the entity is still referenced by a track, emitter, collider or lamp",

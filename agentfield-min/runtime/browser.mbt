@@ -134,47 +134,8 @@ extern "js" fn wasm_module(bytes : Bytes) -> WasmModule =
 extern "js" fn wasm_instance(
   wasm_module_value : WasmModule,
   metric : (Int32, Int32) -> Unit,
-  entity : (
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-    Int32,
-  ) -> Unit,
 ) -> WasmInstance =
-  #| (wasmModuleValue, metric, entity) => new WebAssembly.Instance(wasmModuleValue, { agentfield: { metric, entity } })
+  #| (wasmModuleValue, metric) => new WebAssembly.Instance(wasmModuleValue, { agentfield: { metric } })
 
 ///|
 extern "js" fn wasm_exports(instance : WasmInstance) -> JsObject =
@@ -304,6 +265,10 @@ extern "js" fn wasm_observe_active(exports : JsObject) -> Unit =
   #| (exports) => exports.observe_active()
 
 ///|
+extern "js" fn wasm_observe_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.observe_address()
+
+///|
 extern "js" fn wasm_query(exports : JsObject, x : Int32, y : Int32) -> Int32 =
   #| (exports, x, y) => exports.query(x, y)
 
@@ -320,8 +285,36 @@ extern "js" fn wasm_install_length(exports : JsObject) -> Int32 =
   #| (exports) => exports.install_length()
 
 ///|
-extern "js" fn wasm_render(exports : JsObject) -> Unit =
+extern "js" fn wasm_render(exports : JsObject) -> Int32 =
   #| (exports) => exports.render()
+
+///|
+extern "js" fn wasm_warm_simulation(
+  exports : JsObject,
+  target_tick : Int32,
+  budget : Int32,
+) -> Int32 =
+  #| (exports, targetTick, budget) => exports.warm_simulation(targetTick, budget)
+
+///|
+extern "js" fn wasm_sim_active(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sim_active()
+
+///|
+extern "js" fn wasm_sim_checkpoints(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sim_checkpoints()
+
+///|
+extern "js" fn wasm_sim_last_steps(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sim_last_steps()
+
+///|
+extern "js" fn wasm_sim_digest_lo(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sim_digest_lo()
+
+///|
+extern "js" fn wasm_sim_digest_hi(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sim_digest_hi()
 
 ///|
 extern "js" fn wasm_plan_address(exports : JsObject) -> Int32 =
@@ -432,8 +425,23 @@ extern "js" fn wasm_mesh_read(exports : JsObject, id : Int32) -> Int32 =
   #| (exports, id) => exports.mesh_read(id)
 
 ///|
+extern "js" fn wasm_mesh_bake(
+  exports : JsObject,
+  id : Int32,
+  channels : Int32,
+  rays : Int32,
+  seed : Int32,
+  max_thickness : Int32,
+) -> Int32 =
+  #| (exports, id, channels, rays, seed, maxThickness) => exports.mesh_bake(id, channels, rays, seed, maxThickness)
+
+///|
 extern "js" fn wasm_texture_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.texture_address()
+
+///|
+extern "js" fn wasm_model_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.mesh_data_address()
 
 ///|
 extern "js" fn wasm_texture_upload(

@@ -20,110 +20,16 @@ fn[T] js_result(result : Result[T, Error]) -> JsValue {
 fn create_state(bytes : Bytes) -> EngineState {
   let host = HostState::{
     metrics: FixedArray::make(METRIC_SLOTS, 0),
-    entities: [],
     meshes: [],
     textures: [],
   }
   let wasm_module_value = wasm_module(bytes)
-  let instance = wasm_instance(
-    wasm_module_value,
-    fn(field : Int32, value : Int32) -> Unit { host.metrics[field] = value },
-    fn(
-      id : Int32,
-      shape : Int32,
-      x : Int32,
-      y : Int32,
-      z : Int32,
-      sx : Int32,
-      sy : Int32,
-      sz : Int32,
-      rx : Int32,
-      ry : Int32,
-      rz : Int32,
-      color : Int32,
-      metallic : Int32,
-      roughness : Int32,
-      emissive : Int32,
-      opacity : Int32,
-      transmission : Int32,
-      absorption : Int32,
-      pattern : Int32,
-      pattern_scale : Int32,
-      clearcoat : Int32,
-      mesh_id : Int32,
-      texture_id : Int32,
-      normal_texture_id : Int32,
-      roughness_texture_id : Int32,
-      emissive_texture_id : Int32,
-      metallic_texture_id : Int32,
-      parent_id : Int32,
-      uv_scale_x : Int32,
-      uv_scale_y : Int32,
-      uv_offset_x : Int32,
-      uv_offset_y : Int32,
-      specular : Int32,
-      opacity_mode : Int32,
-      ao_texture_id : Int32,
-      height_texture_id : Int32,
-      height_scale : Int32,
-    ) -> Unit {
-      host.entities.push(Entity::{
-        id,
-        shape,
-        position: Vec3F::{
-          x: fixed_point(x),
-          y: fixed_point(y),
-          z: fixed_point(z),
-        },
-        scale: Vec3F::{
-          x: fixed_point(sx),
-          y: fixed_point(sy),
-          z: fixed_point(sz),
-        },
-        rotation: Vec3F::{
-          x: fixed_point(rx),
-          y: fixed_point(ry),
-          z: fixed_point(rz),
-        },
-        color: color_hex(color),
-        metallic: fixed_point(metallic),
-        roughness: fixed_point(roughness),
-        emissive: fixed_point(emissive),
-        opacity: fixed_point(opacity),
-        transmission: fixed_point(transmission),
-        absorption: fixed_point(absorption),
-        specular: fixed_point(specular),
-        opacityMode: opacity_mode_name(opacity_mode),
-        aoTextureId: ao_texture_id,
-        heightTextureId: height_texture_id,
-        heightScale: fixed_point(height_scale),
-        pattern,
-        patternScale: fixed_point(pattern_scale),
-        clearcoat: fixed_point(clearcoat),
-        meshId: mesh_id,
-        textureId: texture_id,
-        normalTextureId: normal_texture_id,
-        roughnessTextureId: roughness_texture_id,
-        emissiveTextureId: emissive_texture_id,
-        metallicTextureId: metallic_texture_id,
-        parentId: parent_id,
-        model: js_array_new(),
-        normalMatrix: js_array_new(),
-        uvScale: Vec3F::{
-          x: fixed_point(uv_scale_x),
-          y: fixed_point(uv_scale_y),
-          z: 0.0F,
-        },
-        uvOffset: Vec3F::{
-          x: fixed_point(uv_offset_x),
-          y: fixed_point(uv_offset_y),
-          z: 0.0F,
-        },
-        particleCount: 0,
-        particleMatrices: js_null(),
-      })
-    },
-  )
+  let instance = wasm_instance(wasm_module_value, fn(
+    field : Int32,
+    value : Int32,
+  ) -> Unit {
+    host.metrics[field] = value
+  })
   let exports = wasm_exports(instance)
   EngineState::{
     host,
@@ -137,8 +43,90 @@ fn create_state(bytes : Bytes) -> EngineState {
     tx_message: "",
     renderer: js_undefined(),
     texture_specs: js_object_new(),
+    paint_specs: js_object_new(),
+    paint_ms: 0.0,
     manifest_revision: -1,
+    bake_ms: 0.0,
+    plan_valid: false,
+    plan_tick: 0,
+    plan_revision: -1,
+    plan_cache: None,
     manifest: None,
+    labels: Map([]),
+    staged_labels: None,
+    external_feed_hash: 14_695_981_039_346_656_037UL,
+    external_feed_count: 0,
+  }
+}
+
+///|
+fn time_mode_name(sim_active : Bool, external_count : Int32) -> String {
+  if sim_active && external_count > 0 {
+    "mixed"
+  } else if sim_active {
+    "stateful"
+  } else if external_count > 0 {
+    "external-driven"
+  } else {
+    "analytic"
+  }
+}
+
+///|
+fn external_feed_digest(state : EngineState) -> JsValue {
+  if state.external_feed_count > 0 {
+    to_js(hash_hex(state.external_feed_hash))
+  } else {
+    js_null()
+  }
+}
+
+///|
+fn note_external_mesh_update(
+  state : EngineState,
+  id : Int32,
+  mesh_hash : UInt64,
+) -> Unit {
+  let mut hash = state.external_feed_hash
+  let tick = wasm_tick(state.exports)
+  hash = (hash ^ tick.reinterpret_as_uint().to_uint64()) * 1_099_511_628_211UL
+  hash = (hash ^ id.reinterpret_as_uint().to_uint64()) * 1_099_511_628_211UL
+  hash = (hash ^ mesh_hash) * 1_099_511_628_211UL
+  state.external_feed_hash = hash
+  state.external_feed_count += 1
+}
+
+///|
+fn clone_labels(source : Map[Int32, String]) -> Map[Int32, String] {
+  let copy : Map[Int32, String] = Map([])
+  source.each(fn(id : Int32, text : String) -> Unit { copy[id] = text })
+  copy
+}
+
+///|
+fn active_labels(state : EngineState, active : Bool) -> Map[Int32, String] {
+  if active {
+    match state.staged_labels {
+      Some(staged) => staged
+      None => state.labels
+    }
+  } else {
+    state.labels
+  }
+}
+
+///|
+fn apply_labels(
+  state : EngineState,
+  active : Bool,
+  entities : Array[Entity],
+) -> Unit {
+  let table = active_labels(state, active)
+  for entity in entities {
+    match table.get(entity.id) {
+      Some(text) => entity.label = text
+      None => ()
+    }
   }
 }
 
@@ -163,6 +151,7 @@ fn execute_command(
   // Any command may change authored state, and reset rewinds the sequence,
   // so the revision key alone cannot tell a fresh manifest from a stale one.
   state.manifest_revision = -1
+  state.plan_valid = false
   let observation = observe_state(state, true)
   let diagnostics = diagnostics_for(state, state.last_code)
   if state.last_code < 0 && state.tx_error == 0 {
@@ -220,82 +209,134 @@ fn failed_command(state : EngineState, code : Int32) -> Observation {
 }
 
 ///|
+fn entity_uses_texture(entity : Entity, texture_id : Int32) -> Bool {
+  let object = to_js(entity)
+  for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+    if js_int(object, @core.texture_slot_field(slot)) == texture_id {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn observe_state(state : EngineState, active : Bool) -> Observation {
   for index in 0..<METRIC_SLOTS {
     state.host.metrics[index] = 0
   }
-  state.host.entities = []
   if active {
     wasm_observe_active(state.exports)
   } else {
     wasm_observe(state.exports)
   }
   let metrics = state.host.metrics
-  let state_hash = hash_u64(metrics[4], metrics[5])
-  let plan_hash = hash_u64(metrics[9], metrics[10])
-  let install_hash = hash_u64(metrics[22], metrics[23])
+  let entity_count = metrics[@core.METRIC_ENTITY_COUNT]
+  let entities : Array[Entity] = []
+  if entity_count > 0 {
+    let view = memory_data_view(
+      state.memory,
+      wasm_observe_address(state.exports),
+      entity_count * ENTITY_WORDS * 4,
+    )
+    let mut cursor = 0
+    for _ in 0..<entity_count {
+      entities.push(read_entity(view, cursor, with_matrices=false))
+      cursor += ENTITY_WORDS
+    }
+  }
+  apply_labels(state, active, entities)
+  let state_hash = hash_u64(
+    metrics[@core.METRIC_STATE_HASH_LO],
+    metrics[@core.METRIC_STATE_HASH_HI],
+  )
+  let plan_hash = hash_u64(
+    metrics[@core.METRIC_PLAN_HASH_LO],
+    metrics[@core.METRIC_PLAN_HASH_HI],
+  )
+  let install_hash = hash_u64(
+    metrics[@core.METRIC_INSTALL_HASH_LO],
+    metrics[@core.METRIC_INSTALL_HASH_HI],
+  )
   Observation::{
-    protocol: metrics[1],
-    sequence: metrics[2],
-    seed: metrics[3].reinterpret_as_uint(),
+    protocol: metrics[@core.METRIC_PROTOCOL],
+    sequence: metrics[@core.METRIC_SEQUENCE],
+    seed: metrics[@core.METRIC_SEED].reinterpret_as_uint(),
     stateHash: state_hash,
     stateHashHex: hash_hex(state_hash),
-    entityCount: metrics[6],
-    lastSpawned: metrics[7],
-    lastBuiltMesh: metrics[39],
-    tick: metrics[41],
-    trackCount: metrics[42],
-    lampCount: metrics[45],
-    scatterCount: metrics[47],
-    frameWidth: metrics[19],
-    frameHeight: metrics[20],
-    lastError: metrics[8],
-    error: error_message(metrics[8]),
+    entityCount: entity_count,
+    lastSpawned: metrics[@core.METRIC_LAST_SPAWNED],
+    lastBuiltMesh: metrics[@core.METRIC_LAST_BUILT_MESH],
+    tick: metrics[@core.METRIC_TICK],
+    trackCount: metrics[@core.METRIC_TRACK_COUNT],
+    lampCount: metrics[@core.METRIC_LAMP_COUNT],
+    scatterCount: metrics[@core.METRIC_SCATTER_COUNT],
+    frameWidth: metrics[@core.METRIC_FRAME_WIDTH],
+    frameHeight: metrics[@core.METRIC_FRAME_HEIGHT],
+    lastError: metrics[@core.METRIC_LAST_ERROR],
+    error: error_message(metrics[@core.METRIC_LAST_ERROR]),
     planHash: plan_hash,
     planHashHex: hash_hex(plan_hash),
-    planLength: metrics[11],
-    queryId: metrics[12],
+    planLength: metrics[@core.METRIC_PLAN_LENGTH],
+    queryId: metrics[@core.METRIC_QUERY_ID],
     camera: Camera::{
       position: Vec3F::{
-        x: fixed_point(metrics[13]),
-        y: fixed_point(metrics[14]),
-        z: fixed_point(metrics[15]),
+        x: fixed_point(metrics[@core.METRIC_CAMERA_X]),
+        y: fixed_point(metrics[@core.METRIC_CAMERA_Y]),
+        z: fixed_point(metrics[@core.METRIC_CAMERA_Z]),
       },
       target: Vec3F::{
-        x: fixed_point(metrics[16]),
-        y: fixed_point(metrics[17]),
-        z: fixed_point(metrics[18]),
+        x: fixed_point(metrics[@core.METRIC_TARGET_X]),
+        y: fixed_point(metrics[@core.METRIC_TARGET_Y]),
+        z: fixed_point(metrics[@core.METRIC_TARGET_Z]),
       },
-      focal: fixed_point(metrics[40]),
+      focal: fixed_point(metrics[@core.METRIC_CAMERA_FOCAL]),
     },
-    resolution: js_array_from([metrics[19], metrics[20]]),
-    staged: metrics[21] == 1,
+    resolution: js_array_from([
+      metrics[@core.METRIC_FRAME_WIDTH],
+      metrics[@core.METRIC_FRAME_HEIGHT],
+    ]),
+    staged: metrics[@core.METRIC_STAGED] == 1,
     installHash: install_hash,
     installHashHex: hash_hex(install_hash),
-    installRevision: metrics[24],
+    installRevision: metrics[@core.METRIC_INSTALL_REVISION],
     environment: Environment::{
-      exposure: fixed_point(metrics[25]),
-      ambientColor: color_hex(metrics[26]),
-      ambientIntensity: fixed_point(metrics[27]),
-      aoStrength: fixed_point(metrics[28]),
-      aoRadius: fixed_point(metrics[29]),
-      bloomStrength: fixed_point(metrics[30]),
-      bloomThreshold: fixed_point(metrics[31]),
-      gradeSaturation: fixed_point(metrics[32]),
-      gradeContrast: fixed_point(metrics[33]),
-      gradeVignette: fixed_point(metrics[34]),
-      gradeLift: fixed_point(metrics[35]),
-      gradeGamma: fixed_point(metrics[36]),
-      gradeGain: fixed_point(metrics[37]),
-      gradeTone: fixed_point(metrics[38]),
-      skyStrength: fixed_point(metrics[43]),
-      shadowSoftness: fixed_point(metrics[44]),
-      ssrStrength: fixed_point(metrics[46]),
-      ambientModel: ambient_model_name(metrics[48]),
-      lampShadows: fixed_point(metrics[49]),
+      exposure: fixed_point(metrics[@core.METRIC_EXPOSURE]),
+      ambientColor: color_hex(metrics[@core.METRIC_AMBIENT_COLOR]),
+      ambientIntensity: fixed_point(metrics[@core.METRIC_AMBIENT_INTENSITY]),
+      aoStrength: fixed_point(metrics[@core.METRIC_AO_STRENGTH]),
+      aoRadius: fixed_point(metrics[@core.METRIC_AO_RADIUS]),
+      bloomStrength: fixed_point(metrics[@core.METRIC_BLOOM_STRENGTH]),
+      bloomThreshold: fixed_point(metrics[@core.METRIC_BLOOM_THRESHOLD]),
+      gradeSaturation: fixed_point(metrics[@core.METRIC_GRADE_SATURATION]),
+      gradeContrast: fixed_point(metrics[@core.METRIC_GRADE_CONTRAST]),
+      gradeVignette: fixed_point(metrics[@core.METRIC_GRADE_VIGNETTE]),
+      gradeLift: fixed_point(metrics[@core.METRIC_GRADE_LIFT]),
+      gradeGamma: fixed_point(metrics[@core.METRIC_GRADE_GAMMA]),
+      gradeGain: fixed_point(metrics[@core.METRIC_GRADE_GAIN]),
+      gradeTone: fixed_point(metrics[@core.METRIC_GRADE_TONE]),
+      skyStrength: fixed_point(metrics[@core.METRIC_SKY_STRENGTH]),
+      shadowSoftness: fixed_point(metrics[@core.METRIC_SHADOW_SOFTNESS]),
+      ssrStrength: fixed_point(metrics[@core.METRIC_SSR_STRENGTH]),
+      ambientModel: ambient_model_name(metrics[@core.METRIC_AMBIENT_MODEL]),
+      lampShadows: fixed_point(metrics[@core.METRIC_LAMP_SHADOWS]),
     },
-    entities: js_array_from(state.host.entities),
+    entities: js_array_from(entities),
     diagnostics: js_array_new(),
+    simActive: metrics[@core.METRIC_SIM_ACTIVE] == 1,
+    simTick: metrics[@core.METRIC_SIM_TICK],
+    simCheckpoints: metrics[@core.METRIC_SIM_CHECKPOINTS],
+    simStepsLast: metrics[@core.METRIC_SIM_STEPS_LAST],
+    simDigestHex: hash_hex(
+      hash_u64(
+        metrics[@core.METRIC_SIM_DIGEST_LO],
+        metrics[@core.METRIC_SIM_DIGEST_HI],
+      ),
+    ),
+    timeMode: time_mode_name(
+      metrics[@core.METRIC_SIM_ACTIVE] == 1,
+      state.external_feed_count,
+    ),
+    externalFeedDigest: external_feed_digest(state),
   }
 }
 
@@ -341,6 +382,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
     entities.push(read_entity(view, cursor))
     cursor += ENTITY_WORDS
   }
+  apply_labels(state, true, entities)
   let hash = hash_u64(word(view, 4), word(view, 5))
   let lamps : Array[Lamp] = []
   for index in 0..<word(view, 28) {
@@ -373,13 +415,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
   let textures : Array[TextureResource] = []
   for texture in state.host.textures {
     if entities.any(fn(entity : Entity) -> Bool {
-        entity.textureId == texture.id ||
-        entity.normalTextureId == texture.id ||
-        entity.roughnessTextureId == texture.id ||
-        entity.emissiveTextureId == texture.id ||
-        entity.metallicTextureId == texture.id ||
-        entity.aoTextureId == texture.id ||
-        entity.heightTextureId == texture.id
+        entity_uses_texture(entity, texture.id)
       }) {
       textures.push(texture)
     }
@@ -447,9 +483,29 @@ fn ensure_installation(
 ///|
 fn render_plan(state : EngineState) -> RenderPlan raise {
   let manifest = install_manifest(state)
+  // the renderer can be swapped under a cached plan, so the installation is confirmed first
   let installation = ensure_installation(state, manifest)
-  wasm_render(state.exports)
-  read_plan(state, manifest, installation)
+  if state.plan_valid &&
+    state.plan_tick == wasm_tick(state.exports) &&
+    state.plan_revision == state.manifest_revision &&
+    state.plan_cache is Some(plan) {
+    return plan
+  }
+  let render_code = wasm_render(state.exports)
+  if render_code == @core.ERR_SIM_BUDGET {
+    raise BridgeError(
+      "AF206: simulation step budget exceeded (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation first",
+    )
+  }
+  if render_code < 0 {
+    raise BridgeError("Failed to render plan: \{render_code}")
+  }
+  let plan = read_plan(state, manifest, installation)
+  state.plan_valid = true
+  state.plan_tick = wasm_tick(state.exports)
+  state.plan_revision = state.manifest_revision
+  state.plan_cache = Some(plan)
+  plan
 }
 
 ///|
@@ -464,7 +520,7 @@ fn read_plan(
   if view_u32(view, 0) != PLAN_MAGIC {
     raise BridgeError("Invalid frame request magic")
   }
-  if view_u32(view, 4) != 40 {
+  if view_u32(view, 4) != @core.PLAN_VERSION {
     raise BridgeError("Unsupported frame request version")
   }
   let count = word(view, 19)
@@ -482,6 +538,7 @@ fn read_plan(
     draws.push(read_entity(view, cursor))
     cursor += ENTITY_WORDS
   }
+  apply_labels(state, true, draws)
   attach_particles(state, draws)
   let (scatters, frame_textures) = read_scatter(state)
   let (sky_table, sky_scale) = read_sky_table(state, frame_textures)
@@ -541,6 +598,18 @@ fn read_plan(
     frameTextures: frame_textures,
     skyTable: sky_table,
     skyScale: sky_scale,
+    timeMode: time_mode_name(
+      wasm_sim_active(state.exports) == 1,
+      state.external_feed_count,
+    ),
+    simVersion: @core.SIM_VERSION,
+    simDigestHex: hash_hex(
+      hash_u64(
+        wasm_sim_digest_lo(state.exports),
+        wasm_sim_digest_hi(state.exports),
+      ),
+    ),
+    externalFeedDigest: external_feed_digest(state),
   }
 }
 
@@ -1026,6 +1095,7 @@ fn mesh_upload_state(
       indices: js_array_from(indices),
       vertexCount: vertex_count,
       indexCount: indices.length(),
+      bake: js_null(),
     })
     result
   }
@@ -1061,16 +1131,22 @@ fn mesh_update_state(
     return state.last_code
   }
   let previous = state.host.meshes[found]
+  let mesh_hash = hash_u64(
+    wasm_mesh_hash_low(state.exports, id),
+    wasm_mesh_hash_high(state.exports, id),
+  )
   state.host.meshes[found] = MeshResource::{
     id,
-    hashHex: mesh_hash_hex(state, id),
+    hashHex: hash_hex(mesh_hash),
     vertices: js_array_from(vertices),
     indices: previous.indices,
     vertexCount: previous.vertexCount,
     indexCount: previous.indexCount,
+    bake: mesh_bake_view(state, id, previous.vertexCount, previous.indexCount),
   }
-  // the mesh content is part of the install manifest
+  note_external_mesh_update(state, id, mesh_hash)
   state.manifest_revision = -1
+  state.plan_valid = false
   0
 }
 
@@ -1179,6 +1255,8 @@ fn query_state(state : EngineState, x : Float, y : Float) -> QueryResult {
     @math.round(x.to_double()).to_int(),
     @math.round(y.to_double()).to_int(),
   )
+  // picking selects inside the engine, and the selection is in the plan
+  state.plan_valid = false
   QueryResult::{ id, observation: observe_state(state, true), }
 }
 
@@ -1507,6 +1585,11 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     to_js(fn(seed : JsValue) -> Observation {
       let value = js_int_or(seed, 1)
       let observation = execute_command(state, reset_command(value))
+      if state.last_code == 0 {
+        active_labels(state, true).clear()
+        state.external_feed_hash = 14_695_981_039_346_656_037UL
+        state.external_feed_count = 0
+      }
       sync_last_code(api, state)
       observation
     }),
@@ -1657,8 +1740,64 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     to_js(fn(id : Int32) -> Observation {
       note_config(state, "delete", js_undefined())
       let observation = execute_command(state, delete_command(id))
+      if state.last_code == 0 {
+        active_labels(state, true).remove(id)
+      }
       sync_last_code(api, state)
       observation
+    }),
+  )
+  js_set(
+    api,
+    "label",
+    to_js(fn(id : Int32, value : JsValue) -> Observation {
+      note_config(state, "label", js_undefined())
+      let text = if js_is_undefined(value) || js_is_null(value) {
+        ""
+      } else if js_is_string(value) {
+        from_js(value)
+      } else {
+        let failed = failed_command(state, @core.ERR_INVALID_VALUE)
+        sync_last_code(api, state)
+        return failed
+      }
+      if text.length() > 64 {
+        let failed = failed_command(state, @core.ERR_INVALID_VALUE)
+        sync_last_code(api, state)
+        return failed
+      }
+      let current = observe_state(state, true)
+      let mut exists = false
+      for index in 0..<js_array_length(to_js(current.entities)) {
+        if js_int(js_array_get(to_js(current.entities), index), "id") == id {
+          exists = true
+          break
+        }
+      }
+      if !exists {
+        let failed = failed_command(state, @core.ERR_NOT_FOUND)
+        sync_last_code(api, state)
+        return failed
+      }
+      let table = active_labels(state, true)
+      if text == "" {
+        table.remove(id)
+      } else {
+        table[id] = text
+      }
+      state.manifest_revision = -1
+      state.manifest = None
+      state.plan_valid = false
+      state.plan_cache = None
+      state.last_code = 0
+      sync_last_code(api, state)
+      let observation = observe_state(state, true)
+      Observation::{
+        ..observation,
+        lastError: 0,
+        error: None,
+        diagnostics: diagnostics_for(state, 0),
+      }
     }),
   )
   js_set(
@@ -1913,6 +2052,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "beginRevision",
     to_js(fn() -> Int32 {
       state.last_code = wasm_begin_revision(state.exports)
+      if state.last_code == 0 {
+        state.staged_labels = Some(clone_labels(state.labels))
+      }
       sync_last_code(api, state)
       state.last_code
     }),
@@ -1924,6 +2066,11 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       state.last_code = wasm_commit_revision(state.exports)
       sync_last_code(api, state)
       if state.last_code == 0 {
+        match state.staged_labels {
+          Some(staged) => state.labels = staged
+          None => ()
+        }
+        state.staged_labels = None
         to_js(observe_state(state, false))
       } else {
         to_js(state.last_code)
@@ -1935,6 +2082,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "rollbackRevision",
     to_js(fn() -> Int32 {
       state.last_code = wasm_rollback_revision(state.exports)
+      if state.last_code == 0 {
+        state.staged_labels = None
+      }
       sync_last_code(api, state)
       state.last_code
     }),
@@ -1950,6 +2100,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_throw(js_error("revision already active"))
         ignore(js_undefined())
       }
+      state.staged_labels = Some(clone_labels(state.labels))
       state.tx_error = 0
       state.tx_message = ""
       let transaction = TxState::{
@@ -1967,6 +2118,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       )
       if transaction.failed {
         let _ = wasm_rollback_revision(state.exports)
+        state.staged_labels = None
         state.last_code = 0
         sync_last_code(api, state)
         js_throw(transaction.error)
@@ -1974,6 +2126,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       if state.last_code < 0 || state.tx_error < 0 {
         let _ = wasm_rollback_revision(state.exports)
+        state.staged_labels = None
         state.last_code = 0
         sync_last_code(api, state)
         let reason = if state.tx_message != "" {
@@ -1988,6 +2141,13 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         ignore(js_undefined())
       }
       state.last_code = wasm_commit_revision(state.exports)
+      if state.last_code == 0 {
+        match state.staged_labels {
+          Some(staged) => state.labels = staged
+          None => ()
+        }
+        state.staged_labels = None
+      }
       sync_last_code(api, state)
       to_js(TransactionResult::{
         result: transaction.result,
@@ -2136,6 +2296,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   register_mesh_build(api, state)
   register_texture_gen(api, state)
+  register_paint(api, state)
   register_time(api, state)
   register_lamp(api, state)
   register_scatter(api, state)

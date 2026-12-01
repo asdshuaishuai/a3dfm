@@ -98,8 +98,35 @@ fn run_scatter_demo(state : AppState) -> JsValue {
 }
 
 ///|
-fn profile_frames(state : AppState, frames : Int32) -> JsValue {
+fn profile_frames(state : AppState, frames : Int32) -> JsPromise[JsValue] {
   let count = if frames < 1 { 1 } else if frames > 120 { 120 } else { frames }
+  let backend = js_string(state.renderer, "backend")
+  if backend == "webgpu" {
+    // WebGPU has no readback to sync on: every pass is the difference between
+    // two frame prefixes that each waited for the graphics work
+    let plan = call_engine(state, "renderPlan", [])
+    let profiled = call_renderer(state, "profilePasses", [
+      plan,
+      state.render_graph,
+      to_js(count),
+    ])
+    return js_promise_then(
+      to_js(profiled),
+      fn(value : JsValue) -> JsValue {
+        let report = js_object_new()
+        js_set(report, "backend", to_js(backend))
+        js_set(report, "frames", to_js(count))
+        js_set(report, "frameMs", js_get(value, "frameMs"))
+        js_set(report, "passes", js_get(value, "passes"))
+        js_set(report, "method", to_js("prefix"))
+        to_js(report)
+      },
+      fn(error : JsValue) -> JsValue {
+        js_throw(error)
+        js_undefined()
+      },
+    )
+  }
   renderer_do(state, "setProfile", [to_js(true)])
   ignore(call_renderer(state, "profileReport", []))
   let started = performance_now()
@@ -109,9 +136,10 @@ fn profile_frames(state : AppState, frames : Int32) -> JsValue {
   let wall = (performance_now() - started) / Float::from_int(count)
   renderer_do(state, "setProfile", [to_js(false)])
   let report = js_object_new()
-  js_set(report, "backend", js_get(state.renderer, "backend"))
+  js_set(report, "backend", to_js(backend))
   js_set(report, "frames", to_js(count))
   js_set(report, "frameMs", to_js(wall))
   js_set(report, "passes", call_renderer(state, "profileReport", []))
-  to_js(report)
+  js_set(report, "method", to_js("readback"))
+  js_promise_resolve(to_js(report))
 }

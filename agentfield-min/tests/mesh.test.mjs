@@ -470,3 +470,159 @@ test("a mesh keeps its topology while its vertices are updated in place", () => 
   assert.equal(engine.meshHash(id), beforeHash);
   assert.equal(engine.renderPlan().installHashHex, before.installHashHex);
 });
+
+test("a mesh bakes geometry-derived fields per vertex, and the bake is part of its content", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(12);
+  const plain = engine.buildMesh({ kind: "box", width: 1, height: 1, depth: 1, segmentsX: 4, segmentsY: 4, segmentsZ: 4 });
+  assert.equal(plain.code, 0);
+  // the manifest lists the meshes that an entity draws
+  engine.spawnMesh({ meshId: plain.id });
+  assert.equal(engine.meshBake(plain.id), null);
+  assert.equal(engine.installManifest().meshes.find((mesh) => mesh.id === plain.id).bake, null);
+  const baked = engine.bakeMesh(plain.id, { ao: true, curvature: true, thickness: true, rays: 16, seed: 3, maxThickness: 2 });
+  assert.equal(baked.lastError, 0);
+  assert.deepEqual(baked.diagnostics, []);
+  const bake = engine.meshBake(plain.id);
+  assert.equal(bake.channels, 7);
+  assert.deepEqual([bake.rays, bake.seed, bake.maxThickness, bake.vertexCount], [16, 3, 2, plain.vertexCount]);
+  for (const channel of ["ao", "curvature", "thickness"]) assert.equal(bake[channel].length, plain.vertexCount);
+  // a closed convex box leaves every hemisphere open, is one unit thick everywhere, and is sharp only at its edges and corners
+  assert.ok(bake.ao.every((value) => value === 1));
+  assert.ok(bake.thickness.every((value) => Math.abs(value - 1) < 0.05));
+  assert.ok(Math.max(...bake.curvature) > 0.6);
+  assert.equal(Math.min(...bake.curvature), 0);
+  // the bake is in the content hash and in the install manifest
+  const bakedHash = engine.meshInfo(plain.id).hashHex;
+  assert.notEqual(bakedHash, plain.hashHex);
+  const manifestMesh = engine.installManifest().meshes.find((mesh) => mesh.id === plain.id);
+  assert.equal(manifestMesh.bake.thickness.length, plain.vertexCount);
+  assert.equal(manifestMesh.hashHex, bakedHash);
+  // the same bake is the same content; another configuration is not
+  engine.bakeMesh(plain.id, { ao: true, curvature: true, thickness: true, rays: 16, seed: 3, maxThickness: 2 });
+  assert.equal(engine.meshInfo(plain.id).hashHex, bakedHash);
+  engine.bakeMesh(plain.id, { ao: true, curvature: true, thickness: true, rays: 32, seed: 3, maxThickness: 2 });
+  assert.notEqual(engine.meshInfo(plain.id).hashHex, bakedHash);
+  // ranges are the schema's, each failure naming its key and leaving the bake alone
+  for (const config of [{ ao: true, rays: 0 }, { ao: true, rays: 65 }, { ao: true, seed: -1 }, { thickness: true, maxThickness: 0 }, { thickness: true, maxThickness: 17 }]) {
+    const failed = engine.bakeMesh(plain.id, config);
+    assert.equal(failed.lastError, -5, JSON.stringify(config));
+    assert.ok(failed.diagnostics.some((entry) => entry.code === "AF202" && entry.command === "bakeMesh"), JSON.stringify(config));
+  }
+  assert.equal(engine.meshBake(99), null);
+  assert.equal(engine.bakeMesh(99, { ao: true }).lastError, -4);
+  assert.equal(engine.meshBake(plain.id).rays, 32);
+  // updated geometry is baked again with the configuration it carried
+  const doubled = manifestMesh.vertices.map((value, index) => (index % 8 < 3 ? value * 2 : value));
+  assert.equal(engine.updateMesh(plain.id, doubled), 0);
+  const rebaked = engine.meshBake(plain.id);
+  assert.equal(rebaked.rays, 32);
+  assert.ok(rebaked.thickness.every((value) => Math.abs(value - 2) < 0.05));
+  assert.equal(engine.installManifest().meshes.find((mesh) => mesh.id === plain.id).bake.rays, 32);
+  // no channel clears the bake, and with it the content hash goes back to what it was for this geometry
+  assert.equal(engine.bakeMesh(plain.id, {}).lastError, 0);
+  assert.equal(engine.meshBake(plain.id), null);
+  assert.equal(engine.installManifest().meshes.find((mesh) => mesh.id === plain.id).bake, null);
+  // the same bake on another engine is the same content
+  const build = () => {
+    const other = create_agent_field(bytes);
+    other.reset(12);
+    const mesh = other.buildMesh({ kind: "box", width: 1, height: 1, depth: 1, segmentsX: 4, segmentsY: 4, segmentsZ: 4 });
+    other.bakeMesh(mesh.id, { ao: true, curvature: true, thickness: true, rays: 16, seed: 3, maxThickness: 2 });
+    return other.meshInfo(mesh.id).hashHex;
+  };
+  assert.equal(build(), build());
+  assert.equal(build(), bakedHash);
+  // an uploaded mesh bakes the same way, and a plane has nothing above it
+  const plane = engine.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 4, segmentsZ: 4 });
+  assert.equal(engine.bakeMesh(plane.id, { ao: true, rays: 8 }).lastError, 0);
+  assert.ok(engine.meshBake(plane.id).ao.every((value) => value === 1));
+  assert.equal(engine.meshBake(plane.id).channels, 1);
+});
+
+test("paint fills a parameter domain from sparse seeds and maps baked fields, idempotently", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(13);
+  // a wall and a floor in a split layout: the floor owns v < 0.5, the wall v >= 0.5
+  const vertex = (p, n, uv) => [...p, ...n, ...uv];
+  const vertices = [
+    vertex([0, 0, 0.1], [0, 1, 0], [0, 0]), vertex([2, 0, 0.1], [0, 1, 0], [1, 0]), vertex([2, 0, 2.1], [0, 1, 0], [1, 0.5]), vertex([0, 0, 2.1], [0, 1, 0], [0, 0.5]),
+    vertex([-1, 0, 0], [0, 0, 1], [0, 0.5]), vertex([3, 0, 0], [0, 0, 1], [1, 0.5]), vertex([3, 2.1, 0], [0, 0, 1], [1, 1]), vertex([-1, 2.1, 0], [0, 0, 1], [0, 1]),
+  ];
+  const corner = engine.uploadMesh(vertices.flat(), [0, 1, 2, 0, 2, 3, 4, 7, 6, 4, 6, 5]);
+  assert.equal(engine.bakeMesh(corner.id, { ao: true, curvature: true, rays: 32, seed: 3 }).lastError, 0);
+  const red = (texel) => texel * 4;
+  const texel = (pixels, n, x, y, channel) => pixels[(y * n + x) * 4 + channel];
+  // the occlusion map: grey, dark on the floor by the wall, light elsewhere
+  const ao = engine.paint({ meshId: corner.id, channel: "ao", resolution: 32 });
+  assert.equal(ao.code, 0, JSON.stringify(ao.diagnostics));
+  assert.deepEqual([ao.width, ao.height], [32, 32]);
+  const cornerEntity = engine.spawnMesh({ meshId: corner.id }).lastSpawned;
+  assert.equal(engine.texture(cornerEntity, ao.id).lastError, 0);
+  // the manifest lists the textures an entity draws, so each one is bound before it is read
+  const pixelsOf = (id) => {
+    engine.texture(cornerEntity, id);
+    return engine.installManifest().textures.find((texture) => texture.id === id).pixels;
+  };
+  const aoPixels = pixelsOf(ao.id);
+  assert.ok(texel(aoPixels, 32, 16, 3, 0) < 180);
+  assert.ok(texel(aoPixels, 32, 16, 15, 0) > 200);
+  assert.ok(texel(aoPixels, 32, 16, 24, 0) > 240);
+  assert.ok(aoPixels.every((value, index) => index % 4 === 3 ? value === 255 : value === aoPixels[Math.floor(index / 4) * 4]));
+  // the fill: a red floor and a blue wall from one seed each, kept apart by the crease
+  const filled = engine.paint({ meshId: corner.id, channel: "color", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, seeds: [{ u: 0.5, v: 0.1, color: 0xff0000 }, { u: 0.5, v: 0.9, color: 0x0000ff }] });
+  assert.equal(filled.code, 0, JSON.stringify(filled.diagnostics));
+  const fillPixels = pixelsOf(filled.id);
+  assert.ok(texel(fillPixels, 32, 16, 3, 0) > 240 && texel(fillPixels, 32, 1, 15, 0) > 190);
+  assert.ok(texel(fillPixels, 32, 16, 28, 2) > 240 && texel(fillPixels, 32, 30, 16, 2) > 230);
+  assert.ok(texel(fillPixels, 32, 16, 3, 2) < 15);
+  // the same spec is the same texture; another seed is another texture
+  const again = engine.paint({ meshId: corner.id, channel: "color", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, seeds: [{ u: 0.5, v: 0.1, color: 0xff0000 }, { u: 0.5, v: 0.9, color: 0x0000ff }] });
+  assert.equal(again.id, filled.id);
+  assert.equal(again.hashHex, filled.hashHex);
+  const other = engine.paint({ meshId: corner.id, channel: "color", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, seeds: [{ u: 0.5, v: 0.1, color: 0xff0000 }, { u: 0.5, v: 0.9, color: 0x00ff00 }] });
+  assert.notEqual(other.id, filled.id);
+  // a scalar channel comes from the seeds' own values, in grey
+  const rough = engine.paint({ meshId: corner.id, channel: "roughness", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, seeds: [{ u: 0.5, v: 0.1, roughness: 0.25 }, { u: 0.5, v: 0.9, roughness: 0.9 }] });
+  const roughPixels = pixelsOf(rough.id);
+  const floorRough = texel(roughPixels, 32, 16, 12, 1);
+  const wallRough = texel(roughPixels, 32, 16, 20, 1);
+  assert.ok(floorRough > 55 && floorRough < 95, floorRough);
+  assert.ok(wallRough > 195, wallRough);
+  // rejections carry a diagnostic that names the parameter
+  // a power of two is not a range the table can express: 48 is inside 16 to 512 and the engine explains it without naming a parameter
+  for (const [config, rule] of [
+    [{ meshId: corner.id, channel: "color", resolution: 48, seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }, /power of two/],
+    [{ meshId: corner.id, channel: "color", seeds: [] }, /filled from one to 64 seeds/],
+    [{ meshId: corner.id, channel: "ao", seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }, /take no seeds/],
+  ]) {
+    const failed = engine.paint(config);
+    assert.equal(failed.code, -5, JSON.stringify(config));
+    assert.ok(failed.diagnostics.length === 1 && failed.diagnostics[0].code === "AF200" && rule.test(failed.diagnostics[0].message), JSON.stringify(config));
+  }
+  for (const [config, param] of [
+    [{ meshId: corner.id, channel: "colour", seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }, "channel"],
+    [{ meshId: corner.id, channel: "color", resolution: 15, seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }, "resolution"],
+    [{ meshId: corner.id, channel: "color", iterations: 65, seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }, "iterations"],
+    [{ meshId: corner.id, channel: "color", edge: 0, seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }, "edge"],
+    [{ meshId: corner.id, channel: "color", seeds: [{ u: 1.2, v: 0.5, color: 0xffffff }] }, "seeds[0].u"],
+    [{ meshId: corner.id, channel: "color", seeds: [{ u: 0.5, v: 0.5, color: 0x1ffffff }] }, "seeds[0].color"],
+  ]) {
+    const failed = engine.paint(config);
+    assert.equal(failed.code, -5, JSON.stringify(config));
+    assert.ok(failed.diagnostics.some((entry) => entry.code === "AF202" && entry.param === param), `${JSON.stringify(config)} -> ${JSON.stringify(failed.diagnostics)}`);
+  }
+  assert.equal(engine.paint({ meshId: 99, channel: "color", seeds: [{ u: 0.5, v: 0.5, color: 0xffffff }] }).code, -4);
+  // an unbaked mesh has no field to map
+  const plane = engine.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 2, segmentsZ: 2 });
+  assert.equal(engine.paint({ meshId: plane.id, channel: "ao", resolution: 16 }).code, -5);
+  // the same paint on another engine is the same content
+  const paintOn = () => {
+    const twin = create_agent_field(bytes);
+    twin.reset(13);
+    const mesh = twin.uploadMesh(vertices.flat(), [0, 1, 2, 0, 2, 3, 4, 7, 6, 4, 6, 5]);
+    twin.bakeMesh(mesh.id, { ao: true, curvature: true, rays: 32, seed: 3 });
+    return twin.paint({ meshId: mesh.id, channel: "color", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, seeds: [{ u: 0.5, v: 0.1, color: 0xff0000 }, { u: 0.5, v: 0.9, color: 0x0000ff }] }).hashHex;
+  };
+  assert.equal(paintOn(), filled.hashHex);
+});

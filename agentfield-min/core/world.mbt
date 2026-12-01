@@ -53,6 +53,9 @@ pub const ERR_CAMERA : Int32 = -6
 pub const ERR_BUSY : Int32 = -7
 
 ///|
+pub const ERR_SIM_BUDGET : Int32 = -8
+
+///|
 pub const CAMERA_FOCAL : Int32 = 88_474
 
 ///|
@@ -185,6 +188,7 @@ pub struct World {
   mut scatters : FixedArray[Scatter]
   mut launch : FixedArray[Vec3]
   mut launch_state : FixedArray[Int32]
+  mut sim_state : ParticleSimState?
 }
 
 ///|
@@ -198,6 +202,7 @@ pub fn World::new() -> World {
     scatters: FixedArray::make(MAX_ENTITIES, Scatter::empty()),
     launch: FixedArray::make(2 * MAX_ENTITIES, Vec3::zero()),
     launch_state: FixedArray::make(MAX_ENTITIES, 0),
+    sim_state: None,
     next_id: 1,
     seed: 0U,
     sequence: 0,
@@ -275,6 +280,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
   self.launch = FixedArray::make(2 * MAX_ENTITIES, Vec3::zero())
   self.launch_state = FixedArray::make(MAX_ENTITIES, 0)
+  self.sim_state = None
 }
 
 ///|
@@ -320,6 +326,7 @@ pub fn World::copy(self : World) -> World {
     scatters,
     launch,
     launch_state,
+    sim_state: None,
     next_id: self.next_id,
     seed: self.seed,
     sequence: self.sequence,

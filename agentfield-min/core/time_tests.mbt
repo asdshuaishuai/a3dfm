@@ -1114,6 +1114,8 @@ test "scatter parameters are trackable properties that need a field" {
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )

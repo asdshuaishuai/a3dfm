@@ -11,7 +11,10 @@ pub const MAX_SCATTER_ITERATIONS : Int32 = 64
 pub const SCATTER_CHANNELS : Int32 = 10
 
 ///|
-pub const SCATTER_HEADER_WORDS : Int32 = 17
+pub const SCATTER_HEADER_WORDS : Int32 = 19
+
+///|
+pub const MAX_SCATTER_LIGHT_STEPS : Int32 = 16
 
 ///|
 pub const SCATTER_ISOTROPIC : Int32 = 0
@@ -33,6 +36,8 @@ pub struct Scatter {
   extinction : Int32
   emission : Int32
   operator : Int32
+  anisotropy : Int32
+  light_steps : Int32
 }
 
 ///|
@@ -47,7 +52,19 @@ pub fn Scatter::empty() -> Scatter {
     extinction: 0,
     emission: 0,
     operator: SCATTER_ISOTROPIC,
+    anisotropy: 0,
+    light_steps: 0,
   }
+}
+
+///|
+pub fn Scatter::anisotropy(self : Scatter) -> Int32 {
+  self.anisotropy
+}
+
+///|
+pub fn Scatter::light_steps(self : Scatter) -> Int32 {
+  self.light_steps
 }
 
 ///|
@@ -123,6 +140,8 @@ pub fn World::set_scatter(
   extinction : Int32,
   emission : Int32,
   operator : Int32,
+  anisotropy : Int32,
+  light_steps : Int32,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
@@ -134,7 +153,11 @@ pub fn World::set_scatter(
   if extinction < 0 ||
     extinction > 8 * ONE ||
     emission < 0 ||
-    emission > 4 * ONE {
+    emission > 4 * ONE ||
+    anisotropy < 0 ||
+    anisotropy > ONE ||
+    light_steps < 0 ||
+    light_steps > MAX_SCATTER_LIGHT_STEPS {
     return self.fail(ERR_INVALID_VALUE)
   }
   if resolution < 2 ||
@@ -170,6 +193,8 @@ pub fn World::set_scatter(
     extinction,
     emission,
     operator,
+    anisotropy,
+    light_steps,
   }
   self.succeed()
   ERR_NONE
@@ -753,6 +778,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NOT_FOUND,
   )
@@ -767,6 +794,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -786,6 +815,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       9 * ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -800,6 +831,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       5 * ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -814,6 +847,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -828,6 +863,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -842,6 +879,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -856,6 +895,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -870,6 +911,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -884,6 +927,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -898,6 +943,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -912,6 +959,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_INVALID_VALUE,
   )
@@ -927,6 +976,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -954,6 +1005,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -993,6 +1046,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -1007,6 +1062,8 @@ test "scatter fields attach to emitters, validate their inputs and guard deletio
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_CAPACITY,
   )
@@ -1078,6 +1135,8 @@ test "a scatter field keeps the mass its particles bring and spreads it by diffu
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -1115,6 +1174,8 @@ test "a scatter field keeps the mass its particles bring and spreads it by diffu
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -1191,6 +1252,8 @@ test "a scatter field follows its emitter through time" {
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -1386,6 +1449,8 @@ test "advection moves a field's centre of mass along the particles' velocity" {
       ONE,
       ONE,
       SCATTER_ISOTROPIC,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -1401,6 +1466,8 @@ test "advection moves a field's centre of mass along the particles' velocity" {
       ONE,
       ONE,
       SCATTER_ADVECT,
+      0,
+      0,
     ),
     ERR_NONE,
   )
@@ -1416,7 +1483,19 @@ test "advection moves a field's centre of mass along the particles' velocity" {
     scatter_total(moved, cells, 0) > 0.8F * scatter_total(still, cells, 0),
   )
   assert_eq(
-    world.set_scatter(nozzle, 8, 60, ONE / 2, Vec3::zero(), extent, ONE, ONE, 3),
+    world.set_scatter(
+      nozzle,
+      8,
+      60,
+      ONE / 2,
+      Vec3::zero(),
+      extent,
+      ONE,
+      ONE,
+      3,
+      0,
+      0,
+    ),
     ERR_INVALID_VALUE,
   )
 }

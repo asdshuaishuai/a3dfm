@@ -316,6 +316,19 @@ fn emitter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 45, cfg_int(config, "burst", 0))
   put_i32(command, 49, cfg_fixed(config, "stretch", 0.0F))
   put_i32(command, 53, cfg_int(config, "phase", 0))
+  let collide_raw = js_get(to_js(config), "collide")
+  let collide = if js_is_undefined(collide_raw) || js_is_null(collide_raw) {
+    0
+  } else if js_bool(to_js(config), "collide") {
+    1
+  } else {
+    0
+  }
+  put_i32(command, 57, collide)
+  put_i32(command, 61, cfg_fixed(config, "restitution", 0.25F))
+  put_i32(command, 65, cfg_fixed(config, "friction", 0.25F))
+  put_i32(command, 69, cfg_fixed(config, "drag", 0.0F))
+  put_i32(command, 73, cfg_fixed(config, "settleSpeed", 0.0625F))
   Ok(command)
 }
 
@@ -364,7 +377,7 @@ fn physics_state(state : EngineState) -> JsValue {
     wasm_physics_address(state.exports),
     length,
   )
-  if word(view, 0) != 0x50485953 || word(view, 1) != 1 {
+  if word(view, 0) != @core.PHYSICS_MAGIC || word(view, 1) != 1 {
     return to_js(js_array_new())
   }
   let findings : Array[JsObject] = []
@@ -455,6 +468,59 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
       js_result(Ok(render_at(state, tick)) catch { error => Err(error) })
     }),
   )
+  js_set(
+    api,
+    "warmSimulation",
+    to_js(fn(target_tick : Int32, budget_value : JsValue) -> JsObject {
+      note_config(state, "warmSimulation", js_undefined())
+      let budget = js_int_or(budget_value, @core.MAX_SIM_STEPS_PER_CALL)
+      let started = performance_now()
+      let reached = wasm_warm_simulation(state.exports, target_tick, budget)
+      let ms = performance_now() - started
+      let result = js_object_new()
+      if reached < 0 {
+        state.last_code = reached
+        sync_last_code(api, state)
+        js_set(result, "code", to_js(reached))
+        js_set(result, "reachedTick", to_js(0))
+        js_set(result, "targetTick", to_js(target_tick))
+        js_set(result, "done", to_js(false))
+        js_set(result, "steps", to_js(0))
+        js_set(
+          result,
+          "checkpoints",
+          to_js(wasm_sim_checkpoints(state.exports)),
+        )
+        js_set(result, "digestHex", to_js("0000000000000000"))
+        js_set(result, "ms", to_js(ms))
+        js_set(result, "diagnostics", to_js(diagnostics_for(state, reached)))
+        return result
+      }
+      state.last_code = 0
+      sync_last_code(api, state)
+      js_set(result, "code", to_js(0))
+      js_set(result, "reachedTick", to_js(reached))
+      js_set(result, "targetTick", to_js(target_tick))
+      js_set(result, "done", to_js(reached >= target_tick))
+      js_set(result, "steps", to_js(wasm_sim_last_steps(state.exports)))
+      js_set(result, "checkpoints", to_js(wasm_sim_checkpoints(state.exports)))
+      js_set(
+        result,
+        "digestHex",
+        to_js(
+          hash_hex(
+            hash_u64(
+              wasm_sim_digest_lo(state.exports),
+              wasm_sim_digest_hi(state.exports),
+            ),
+          ),
+        ),
+      )
+      js_set(result, "ms", to_js(ms))
+      js_set(result, "diagnostics", to_js(diagnostics_for(state, 0)))
+      result
+    }),
+  )
   js_set(api, "tick", to_js(fn() -> Int32 { wasm_tick(state.exports) }))
   js_set(
     api,
@@ -471,9 +537,28 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
 ///|
 fn render_at(state : EngineState, tick : Int32) -> RenderPlan raise {
   let manifest = install_manifest(state)
+  // the same tick of the same revision evaluates to the same plan: the
+  // scatter fields and the particles are not evaluated a second time
   let installation = ensure_installation(state, manifest)
-  if wasm_render_at(state.exports, tick) < 0 {
+  if state.plan_valid &&
+    state.plan_tick == tick &&
+    state.plan_revision == state.manifest_revision &&
+    state.plan_cache is Some(plan) {
+    return plan
+  }
+  let code = wasm_render_at(state.exports, tick)
+  if code == @core.ERR_SIM_BUDGET {
+    raise BridgeError(
+      "AF206: simulation jump to tick \{tick} exceeds the single-call step budget (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation first",
+    )
+  }
+  if code < 0 {
     raise BridgeError("Invalid tick: \{tick}")
   }
-  read_plan(state, manifest, installation)
+  let plan = read_plan(state, manifest, installation)
+  state.plan_valid = true
+  state.plan_tick = tick
+  state.plan_revision = state.manifest_revision
+  state.plan_cache = Some(plan)
+  plan
 }

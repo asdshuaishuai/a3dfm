@@ -1039,10 +1039,26 @@ pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
     if field.alive() {
       hash = hash_u64(hash, field.iterations.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, field.diffusivity.reinterpret_as_uint().to_uint64())
+      if field.anisotropy != 0 {
+        hash = hash_u64(
+          hash,
+          field.anisotropy.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if field.light_steps != 0 {
+        hash = hash_u64(
+          hash,
+          field.light_steps.reinterpret_as_uint().to_uint64(),
+        )
+      }
     }
   }
   if self.emitter_count() > 0 {
     hash = hash_u64(hash, self.particle_hash(tick))
+  }
+  match self.sim_state {
+    Some(sim) => hash = hash_u64(hash, sim.digest)
+    None => ()
   }
   hash
 }

@@ -341,3 +341,48 @@ test("particle trails stay inside their own region next to a field", () => {
   assert.ok(end <= 1572864, `particles end at ${end}`);
   assert.ok(engine.exports.scatter_address() >= end);
 });
+
+test("a field carries its volume shading: scattering anisotropy and the key light's march, off by default", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(44);
+  const id = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625], color: 0xff4000 }).lastSpawned;
+  assert.equal(engine.emitter({ target: id, count: 32, speed: 1, spread: 0, tilt: 0, gravity: 0, life: 60, period: 60, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 }).lastError, 0);
+  const field = (extra) => {
+    const config = { target: id, resolution: 8, iterations: 4, diffusivity: 0.5, ...box, ...extra };
+    const result = engine.scatter(config);
+    assert.equal(result.lastError, 0, JSON.stringify(result.diagnostics));
+    const sampled = engine.sampleScatter(0)[0];
+    const plan = engine.renderAt(0);
+    return { ...sampled, plan: plan.scatters[0], state: engine.observe().stateHashHex };
+  };
+  const plain = field({});
+  assert.equal(plain.anisotropy, 0);
+  assert.equal(plain.lightSteps, 0);
+  assert.deepEqual([plain.plan.anisotropy, plain.plan.lightSteps], [0, 0]);
+  // the parameters only shape the volume: the field's cells are the same, so its hash is
+  const shaped = field({ anisotropy: 0.6, lightSteps: 8 });
+  // Q16.16, so 0.6 comes back as 0.600006
+  assert.ok(Math.abs(shaped.anisotropy - 0.6) < 0.0001 && Math.abs(shaped.plan.anisotropy - 0.6) < 0.0001);
+  assert.deepEqual([shaped.lightSteps, shaped.plan.lightSteps], [8, 8]);
+  assert.equal(shaped.hashHex, plain.hashHex);
+  assert.notEqual(shaped.state, plain.state);
+  // both ends of both ranges, and the schema's diagnostic naming the key
+  assert.equal(engine.scatter({ target: id, resolution: 8, iterations: 4, diffusivity: 0.5, ...box, anisotropy: 1, lightSteps: 16 }).lastError, 0);
+  assert.deepEqual([engine.sampleScatter(0)[0].anisotropy, engine.sampleScatter(0)[0].lightSteps], [1, 16]);
+  for (const [extra, param] of [[{ anisotropy: 1.5 }, "anisotropy"], [{ anisotropy: -0.1 }, "anisotropy"], [{ lightSteps: 17 }, "lightSteps"], [{ lightSteps: -1 }, "lightSteps"]]) {
+    const failed = engine.scatter({ target: id, resolution: 8, iterations: 4, diffusivity: 0.5, ...box, ...extra });
+    assert.equal(failed.lastError, -5, JSON.stringify(extra));
+    assert.ok(failed.diagnostics.some((entry) => entry.code === "AF202" && entry.param === param), JSON.stringify(failed.diagnostics));
+  }
+  assert.deepEqual([engine.sampleScatter(0)[0].anisotropy, engine.sampleScatter(0)[0].lightSteps], [1, 16]);
+  // the same command sequence on another engine is the same state (the state hash counts commands)
+  const build = () => {
+    const fresh = create_agent_field(bytes);
+    fresh.reset(44);
+    const target = fresh.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625], color: 0xff4000 }).lastSpawned;
+    fresh.emitter({ target, count: 32, speed: 1, spread: 0, tilt: 0, gravity: 0, life: 60, period: 60, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
+    fresh.scatter({ target, resolution: 8, iterations: 4, diffusivity: 0.5, ...box, anisotropy: 0.6, lightSteps: 8 });
+    return fresh.observe().stateHashHex;
+  };
+  assert.equal(build(), build());
+});

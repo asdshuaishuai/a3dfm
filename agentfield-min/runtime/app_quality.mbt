@@ -123,9 +123,11 @@ fn set_quality(state : AppState, request : JsValue) -> JsValue {
     state.quality_auto = true
     state.quality_frame_ms = 0.0
     state.quality_fast = 0
+    state.quality_slow = 0
   } else {
     state.quality_auto = false
     state.quality = quality_tier(name).name
+    state.quality_slow = 0
   }
   state.quality_stamp = 0.0
   apply_quality(state)
@@ -147,6 +149,105 @@ fn cycle_quality(state : AppState) -> JsValue {
 }
 
 ///|
+priv struct QualityStep {
+  tier : String
+  frame_ms : Float
+  frames : Int32
+  fast : Int32
+  slow : Int32
+  switches : Int32
+  changed : Bool
+}
+
+///|
+fn quality_step(
+  tier : String,
+  frame_ms : Float,
+  frames : Int32,
+  fast : Int32,
+  slow : Int32,
+  switches : Int32,
+  raw : Float,
+) -> QualityStep {
+  let frame = if raw > 120.0F { 120.0F } else { raw }
+  let smoothed = if frame_ms <= 0.0F {
+    frame
+  } else {
+    frame_ms * 0.75 + frame * 0.25
+  }
+  let next_frames = frames + 1
+  if next_frames < QUALITY_WINDOW {
+    return QualityStep::{
+      tier,
+      frame_ms: smoothed,
+      frames: next_frames,
+      fast,
+      slow,
+      switches,
+      changed: false,
+    }
+  }
+  let index = quality_index(tier)
+  if smoothed > QUALITY_SLOW_MS && index > 0 {
+    let next_slow = slow + 1
+    if next_slow >= 2 {
+      QualityStep::{
+        tier: quality_tiers()[index - 1],
+        frame_ms: smoothed,
+        frames: 0,
+        fast: 0,
+        slow: 0,
+        switches: switches + 1,
+        changed: true,
+      }
+    } else {
+      QualityStep::{
+        tier,
+        frame_ms: smoothed,
+        frames: 0,
+        fast: 0,
+        slow: next_slow,
+        switches,
+        changed: false,
+      }
+    }
+  } else if smoothed < QUALITY_FAST_MS && index < 2 {
+    let next_fast = fast + 1
+    if next_fast >= 4 {
+      QualityStep::{
+        tier: quality_tiers()[index + 1],
+        frame_ms: smoothed,
+        frames: 0,
+        fast: 0,
+        slow: 0,
+        switches: switches + 1,
+        changed: true,
+      }
+    } else {
+      QualityStep::{
+        tier,
+        frame_ms: smoothed,
+        frames: 0,
+        fast: next_fast,
+        slow: 0,
+        switches,
+        changed: false,
+      }
+    }
+  } else {
+    QualityStep::{
+      tier,
+      frame_ms: smoothed,
+      frames: 0,
+      fast: 0,
+      slow: 0,
+      switches,
+      changed: false,
+    }
+  }
+}
+
+///|
 fn quality_frame(state : AppState) -> Unit {
   let now = performance_now()
   let stamp = state.quality_stamp
@@ -154,32 +255,50 @@ fn quality_frame(state : AppState) -> Unit {
   if !state.quality_auto || stamp <= 0.0F {
     return
   }
-  let frame = now - stamp
-  state.quality_frame_ms = if state.quality_frame_ms <= 0.0F {
-    frame
-  } else {
-    state.quality_frame_ms * 0.75 + frame * 0.25
-  }
-  state.quality_frames += 1
-  if state.quality_frames < QUALITY_WINDOW {
-    return
-  }
-  state.quality_frames = 0
-  let index = quality_index(state.quality)
-  if state.quality_frame_ms > QUALITY_SLOW_MS && index > 0 {
-    state.quality = quality_tiers()[index - 1]
-    state.quality_switches += 1
-    state.quality_fast = 0
+  let step = quality_step(
+    state.quality,
+    state.quality_frame_ms,
+    state.quality_frames,
+    state.quality_fast,
+    state.quality_slow,
+    state.quality_switches,
+    now - stamp,
+  )
+  state.quality = step.tier
+  state.quality_frame_ms = step.frame_ms
+  state.quality_frames = step.frames
+  state.quality_fast = step.fast
+  state.quality_slow = step.slow
+  state.quality_switches = step.switches
+  if step.changed {
     apply_quality(state)
-  } else if state.quality_frame_ms < QUALITY_FAST_MS && index < 2 {
-    state.quality_fast += 1
-    if state.quality_fast >= 4 {
-      state.quality = quality_tiers()[index + 1]
-      state.quality_switches += 1
-      state.quality_fast = 0
-      apply_quality(state)
-    }
-  } else {
-    state.quality_fast = 0
   }
+}
+
+///|
+#export_name("simulate_quality_auto")
+pub fn simulate_quality_auto(initial : String, samples : JsValue) -> JsObject {
+  let mut tier = quality_tier(initial).name
+  let mut frame_ms = 0.0F
+  let mut frames = 0
+  let mut fast = 0
+  let mut slow = 0
+  let mut switches = 0
+  let values = js_numbers(samples)
+  for value in values {
+    let step = quality_step(tier, frame_ms, frames, fast, slow, switches, value)
+    tier = step.tier
+    frame_ms = step.frame_ms
+    frames = step.frames
+    fast = step.fast
+    slow = step.slow
+    switches = step.switches
+  }
+  let report = js_object_new()
+  js_set(report, "tier", to_js(tier))
+  js_set(report, "frameMs", to_js(frame_ms))
+  js_set(report, "switches", to_js(switches))
+  js_set(report, "fast", to_js(fast))
+  js_set(report, "slow", to_js(slow))
+  report
 }

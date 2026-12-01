@@ -90,6 +90,7 @@ function observe(engine, tick, watch) {
   const state = engine.observe();
   const draws = plan.draws.map((draw) => ({
     id: draw.id,
+    label: draw.label ?? "",
     shape: draw.shape,
     position: [draw.position.x, draw.position.y, draw.position.z],
     scale: [draw.scale.x, draw.scale.y, draw.scale.z],
@@ -100,6 +101,12 @@ function observe(engine, tick, watch) {
   return {
     tick,
     hashes: { state: state.stateHashHex, install: plan.installHashHex, plan: plan.hashHex },
+    replayEnvelope: {
+      timeMode: plan.timeMode,
+      simVersion: plan.simVersion,
+      simDigestHex: plan.simDigestHex,
+      externalFeedDigest: plan.externalFeedDigest,
+    },
     entities: draws.length,
     triangles: plan.triangles,
     watched,
@@ -121,7 +128,21 @@ async function replay(session, watch) {
       proxy[action.method](...(action.args ?? []));
     }
     tick += step.ticks ?? 0;
-    engine.renderAt(tick);
+    const plan = engine.renderAt(tick);
+    if (step.expectedFeedDigest !== undefined && plan.externalFeedDigest !== step.expectedFeedDigest) {
+      log.push({
+        method: "replay",
+        diagnostics: [{
+          code: "AF205",
+          severity: "error",
+          command: "replay",
+          param: "externalFeedDigest",
+          message: `external feed digest mismatch at tick ${tick}: expected ${step.expectedFeedDigest}, got ${plan.externalFeedDigest}`,
+        }],
+      });
+    } else if (step.expectedFeedDigest === undefined && plan.externalFeedDigest !== null) {
+      step.expectedFeedDigest = plan.externalFeedDigest;
+    }
   }
   return { engine, log, observation: observe(engine, tick, watch) };
 }
@@ -200,6 +221,7 @@ async function commandGym(options) {
     throw new Error("gym needs reset or step");
   }
   const { log, observation } = await replay(session, options.watch);
+  await writeFile(sessionPath, JSON.stringify(session, null, 2));
   const report = { ...observation, diagnostics: log, failures: failures({ ...observation, diagnostics: log }) };
   console.log(JSON.stringify(report, null, 2));
   return report.failures.length ? 1 : 0;

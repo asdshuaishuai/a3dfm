@@ -2,55 +2,55 @@
 const ONE : Float = 65_536.0F
 
 ///|
-const INPUT_ADDRESS : Int32 = 524_288
+const INPUT_ADDRESS : Int32 = @core.INPUT_ADDRESS
 
 ///|
-const ML_INPUT_ADDRESS : Int32 = 1_572_864
+const ML_INPUT_ADDRESS : Int32 = @core.ML_INPUT_ADDRESS
 
 ///|
-const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+const ML_OUTPUT_ADDRESS : Int32 = @core.ML_OUTPUT_ADDRESS
 
 ///|
-const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+const ML_REFERENCE_ADDRESS : Int32 = @core.ML_REFERENCE_ADDRESS
 
 ///|
-const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+const ML_CHECKPOINT_ADDRESS : Int32 = @core.ML_CHECKPOINT_ADDRESS
 
 ///|
-const MAX_MESH_VERTICES : Int32 = 4_096
+const MAX_MESH_VERTICES : Int32 = @core.MAX_MESH_VERTICES
 
 ///|
-const MAX_MESH_INDICES : Int32 = 12_288
+const MAX_MESH_INDICES : Int32 = @core.MAX_MESH_INDICES
 
 ///|
 const DIFFUSION_PARAMETERS : Int32 = @core.DIFFUSION_PARAMETERS
 
 ///|
-const INSTALL_MAGIC : Int32 = 0x31494641
+const INSTALL_MAGIC : Int32 = @core.INSTALL_MAGIC
 
 ///|
-const PLAN_MAGIC : Int32 = 0x31524641
+const PLAN_MAGIC : Int32 = @core.PLAN_MAGIC
 
 ///|
-const INSTALL_HEADER_WORDS : Int32 = 39
+const INSTALL_HEADER_WORDS : Int32 = @core.INSTALL_HEADER_WORDS
 
 ///|
-const REQUEST_HEADER_WORDS : Int32 = 66
+const REQUEST_HEADER_WORDS : Int32 = @core.REQUEST_HEADER_WORDS
 
 ///|
-const ENTITY_WORDS : Int32 = 62
+const ENTITY_WORDS : Int32 = @core.ENTITY_WORDS
 
 ///|
-const MAX_DIFFUSION_VALUES : Int32 = 4_096
+const MAX_DIFFUSION_VALUES : Int32 = @core.MAX_DIFFUSION_VALUES
 
 ///|
 const MAX_TEXTURE_SET : Int32 = 8
 
 ///|
-const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+const MODEL_INPUT_ADDRESS : Int32 = @core.MODEL_INPUT_ADDRESS
 
 ///|
-const METRIC_SLOTS : Int32 = 50
+const METRIC_SLOTS : Int32 = @core.METRIC_SLOTS
 
 ///|
 priv suberror BridgeError {
@@ -106,6 +106,7 @@ priv struct Entity {
   uvOffset : Vec3F
   mut particleCount : Int32
   mut particleMatrices : JsValue
+  mut label : String
 }
 
 ///|
@@ -116,6 +117,7 @@ priv struct MeshResource {
   indices : JsArray
   vertexCount : Int32
   indexCount : Int32
+  bake : JsValue
 }
 
 ///|
@@ -160,6 +162,13 @@ priv struct Observation {
   environment : Environment
   entities : JsArray
   diagnostics : JsArray
+  simActive : Bool
+  simTick : Int32
+  simCheckpoints : Int32
+  simStepsLast : Int32
+  simDigestHex : String
+  timeMode : String
+  externalFeedDigest : JsValue
 }
 
 ///|
@@ -269,6 +278,10 @@ priv struct RenderPlan {
   frameTextures : JsArray
   skyTable : JsValue
   skyScale : Float
+  timeMode : String
+  simVersion : Int32
+  simDigestHex : String
+  externalFeedDigest : JsValue
 }
 
 ///|
@@ -313,6 +326,17 @@ priv struct MeshBuildResult {
 }
 
 ///|
+priv struct PaintResult {
+  code : Int32
+  id : Int32
+  hashHex : String
+  width : Int32
+  height : Int32
+  diagnostics : JsArray
+  ms : Float
+}
+
+///|
 priv struct TextureUploadResult {
   code : Int32
   id : Int32
@@ -336,16 +360,15 @@ priv struct TransactionResult {
 ///|
 priv struct HostState {
   metrics : FixedArray[Int32]
-  mut entities : Array[Entity]
   meshes : Array[MeshResource]
   textures : Array[TextureResource]
 }
 
 ///|
-const PARTICLE_MAGIC : Int32 = 0x50525443
+const PARTICLE_MAGIC : Int32 = @core.PARTICLE_MAGIC
 
 ///|
-const PARTICLE_FLOATS : Int32 = 25
+const PARTICLE_FLOATS : Int32 = @core.PARTICLE_FLOATS
 
 ///|
 priv struct EngineState {
@@ -360,8 +383,19 @@ priv struct EngineState {
   mut tx_message : String
   mut renderer : JsValue
   texture_specs : JsObject
+  paint_specs : JsObject
+  mut paint_ms : Float
   mut manifest_revision : Int32
   mut manifest : InstallManifest?
+  mut bake_ms : Float
+  mut plan_valid : Bool
+  mut plan_tick : Int32
+  mut plan_revision : Int32
+  mut plan_cache : RenderPlan?
+  mut labels : Map[Int32, String]
+  mut staged_labels : Map[Int32, String]?
+  mut external_feed_hash : UInt64
+  mut external_feed_count : Int32
 }
 
 ///|
@@ -423,6 +457,7 @@ fn error_message(code : Int32) -> String? {
         @core.ERR_INVALID_VALUE => "invalid value"
         @core.ERR_CAMERA => "invalid camera"
         @core.ERR_BUSY => "revision already active"
+        @core.ERR_SIM_BUDGET => "simulation step budget exceeded"
         _ => "unknown error"
       },
     )
@@ -495,57 +530,74 @@ fn fixed_vec3(view : JsDataView, index : Int32) -> Vec3F {
 }
 
 ///|
-fn read_entity(view : JsDataView, cursor : Int32) -> Entity {
-  let model_values : Array[Float] = []
-  let normal_values : Array[Float] = []
-  for index in 0..<16 {
-    model_values.push(float_word(view, cursor + 24 + index))
+fn read_entity(
+  view : JsDataView,
+  cursor : Int32,
+  with_matrices~ : Bool = true,
+) -> Entity {
+  let model = if with_matrices {
+    let model_values : Array[Float] = []
+    for index in 0..<16 {
+      model_values.push(float_word(view, cursor + @core.ENT_MODEL + index))
+    }
+    js_array_from(model_values)
+  } else {
+    js_array_new()
   }
-  for index in 0..<9 {
-    normal_values.push(float_word(view, cursor + 40 + index))
+  let normal_matrix = if with_matrices {
+    let normal_values : Array[Float] = []
+    for index in 0..<9 {
+      normal_values.push(
+        float_word(view, cursor + @core.ENT_NORMAL_MATRIX + index),
+      )
+    }
+    js_array_from(normal_values)
+  } else {
+    js_array_new()
   }
   Entity::{
-    id: word(view, cursor),
-    shape: word(view, cursor + 1),
-    position: render_vec3(view, cursor + 2),
-    scale: render_vec3(view, cursor + 5),
-    rotation: render_vec3(view, cursor + 8),
-    color: color_hex(word(view, cursor + 11)),
-    metallic: float_word(view, cursor + 12),
-    roughness: float_word(view, cursor + 13),
-    emissive: float_word(view, cursor + 14),
-    pattern: word(view, cursor + 15),
-    patternScale: float_word(view, cursor + 16),
-    clearcoat: float_word(view, cursor + 17),
-    meshId: word(view, cursor + 18),
-    textureId: word(view, cursor + 19),
-    normalTextureId: word(view, cursor + 20),
-    roughnessTextureId: word(view, cursor + 21),
-    emissiveTextureId: word(view, cursor + 22),
-    parentId: word(view, cursor + 23),
-    model: js_array_from(model_values),
-    normalMatrix: js_array_from(normal_values),
+    id: word(view, cursor + @core.ENT_ID),
+    shape: word(view, cursor + @core.ENT_SHAPE),
+    position: render_vec3(view, cursor + @core.ENT_POS_X),
+    scale: render_vec3(view, cursor + @core.ENT_SCALE_X),
+    rotation: render_vec3(view, cursor + @core.ENT_ROT_X),
+    color: color_hex(word(view, cursor + @core.ENT_COLOR)),
+    metallic: float_word(view, cursor + @core.ENT_METALLIC),
+    roughness: float_word(view, cursor + @core.ENT_ROUGHNESS),
+    emissive: float_word(view, cursor + @core.ENT_EMISSIVE),
+    pattern: word(view, cursor + @core.ENT_PATTERN),
+    patternScale: float_word(view, cursor + @core.ENT_PATTERN_SCALE),
+    clearcoat: float_word(view, cursor + @core.ENT_CLEARCOAT),
+    meshId: word(view, cursor + @core.ENT_MESH_ID),
+    textureId: word(view, cursor + @core.ENT_TEX_COLOR),
+    normalTextureId: word(view, cursor + @core.ENT_TEX_NORMAL),
+    roughnessTextureId: word(view, cursor + @core.ENT_TEX_ROUGHNESS),
+    emissiveTextureId: word(view, cursor + @core.ENT_TEX_EMISSIVE),
+    parentId: word(view, cursor + @core.ENT_PARENT_ID),
+    model,
+    normalMatrix: normal_matrix,
     uvScale: Vec3F::{
-      x: fixed_point(word(view, cursor + 49)),
-      y: fixed_point(word(view, cursor + 50)),
+      x: fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X)),
+      y: fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y)),
       z: 0.0F,
     },
     uvOffset: Vec3F::{
-      x: fixed_point(word(view, cursor + 51)),
-      y: fixed_point(word(view, cursor + 52)),
+      x: fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X)),
+      y: fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_Y)),
       z: 0.0F,
     },
     particleCount: 0,
     particleMatrices: js_null(),
-    metallicTextureId: word(view, cursor + 53),
-    opacity: float_word(view, cursor + 54),
-    transmission: float_word(view, cursor + 55),
-    absorption: float_word(view, cursor + 56),
-    specular: float_word(view, cursor + 57),
-    opacityMode: opacity_mode_name(word(view, cursor + 58)),
-    aoTextureId: word(view, cursor + 59),
-    heightTextureId: word(view, cursor + 60),
-    heightScale: float_word(view, cursor + 61),
+    label: "",
+    metallicTextureId: word(view, cursor + @core.ENT_TEX_METALLIC),
+    opacity: float_word(view, cursor + @core.ENT_OPACITY),
+    transmission: float_word(view, cursor + @core.ENT_TRANSMISSION),
+    absorption: float_word(view, cursor + @core.ENT_ABSORPTION),
+    specular: float_word(view, cursor + @core.ENT_SPECULAR),
+    opacityMode: opacity_mode_name(word(view, cursor + @core.ENT_OPACITY_MODE)),
+    aoTextureId: word(view, cursor + @core.ENT_TEX_AO),
+    heightTextureId: word(view, cursor + @core.ENT_TEX_HEIGHT),
+    heightScale: float_word(view, cursor + @core.ENT_HEIGHT_SCALE),
   }
 }
 

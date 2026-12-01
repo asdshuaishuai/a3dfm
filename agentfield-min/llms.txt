@@ -49,9 +49,21 @@ Keys: id; transmission: number [0, 1].
 
 ### engine.frameSize({ ... })
 
-sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 768 by 480; a smaller frame renders at a lower internal resolution and the page scales it up.
-Keys: width: integer [64, 768]; height: integer [64, 480].
+sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 1920 by 1080 (768 by 480 is the default); a smaller frame renders at a lower internal resolution and a larger one at a higher one, the page scales both to its canvas.
+Keys: width: integer [64, 1920]; height: integer [64, 1080].
 the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash.
+
+### engine.bakeMesh({ ... })
+
+bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared.
+Keys: id; ao; curvature; thickness; rays: integer [1, 64]; seed: integer [0, 65535]; maxThickness: number [0.0625, 16].
+the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test.
+
+### engine.paint({ ... })
+
+paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges.
+Keys: meshId; channel: color | roughness | height | ao | curvature | thickness; resolution: integer [16, 512]; iterations: integer [0, 64]; diffusivity: number [0, 1]; edge: number [0.03125, 4]; seeds.
+meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again.
 
 ### engine.still({ ... })
 
@@ -100,14 +112,19 @@ at most 3 lamps; deleting the entity needs clearLamp first.
 ### engine.scatter({ ... })
 
 turns an emitter's particles into a density, normal, colour and velocity field over a box, diffused or advected.
-Keys: target; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect.
-the target must carry an emitter; at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick.
+Keys: target; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16].
+the target must carry an emitter; at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); both default to 0 and only shape the volume.
 
 ### engine.emitter({ ... })
 
 attaches a closed-form particle emitter to an entity.
-Keys: target; count: integer [1, 256]; speed: number [0, 16]; spread: number [0, 3.1415927410125732]; tilt: number [-3.1415927410125732, 3.1415927410125732]; gravity: number [0, 64]; life: integer [1, 5184000]; period: integer [1, 5184000]; seed; floor: number [-16, 16]; trail: integer [0, 3]; burst: integer [0, 5184000]; stretch: number [0, 1]; phase: integer [0, 5184000].
+Keys: target; count: integer [1, 256]; speed: number [0, 16]; spread: number [0, 3.1415927410125732]; tilt: number [-3.1415927410125732, 3.1415927410125732]; gravity: number [0, 64]; life: integer [1, 5184000]; period: integer [1, 5184000]; seed; floor: number [-16, 16]; trail: integer [0, 3]; burst: integer [0, 5184000]; stretch: number [0, 1]; phase: integer [0, 5184000]; collide; restitution: number [0, 1]; friction: number [0, 1]; drag: number [0, 4]; settleSpeed: number [0, 2].
 period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; deleting the entity needs clearEmitter first.
+
+### engine.warmSimulation(…)
+
+advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps.
+targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reachedTick, targetTick, done, steps, checkpoints, digestHex, ms, diagnostics }.
 
 ### engine.track({ ... })
 
@@ -142,11 +159,58 @@ focal within 0.25..12.
 sets the key light: position, color.
 the position is within -16..16; the key light is the only shadow caster.
 
+### engine.label(…)
+
+attaches a display label to an entity: id, text.
+text up to 64 characters (empty clears); carried by observations, manifests and plans without affecting state hashes or instancing.
+
 ### engine.buildMesh({ ... })
 
 builds a procedural mesh inside the engine.
 Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple.
-kinds: plane, box, sphere, cylinder, capsule, torus, lathe, tube, extrude, grid, merge, sdf, petal, ripple; at most 4096 vertices and 12288 indices; the same spec returns the mesh that already exists.
+kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec.
+
+### engine.diffusionReset({ ... })
+
+resets the ML diffusion network: seed.
+Keys: seed.
+positional arguments (seed); any integer seed, deterministic weight initialisation; the learning rate is fixed inside the network.
+
+### engine.diffusionLearn({ ... })
+
+trains the ML diffusion network on a field: values, width, height, epochs, seed.
+Keys: values; width; height; epochs: integer [1, 4096]; seed.
+positional arguments; values.length == width * height, from 1 to 4096 (64x64 at most), width and height above 0; returns loss metrics.
+
+### engine.diffusionLearnTexture({ ... })
+
+trains the ML diffusion network on an uploaded texture channel: textureId, epochs, seed, channel.
+Keys: textureId; epochs: integer [1, 4096]; seed; channel: integer [0, 4].
+positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A.
+
+### engine.diffusionLearnTextures({ ... })
+
+trains the ML diffusion network across a deterministic multi-texture curriculum: textureIds, epochs, seed.
+Keys: textureIds; epochs: integer [1, 4096]; seed.
+positional arguments; 1..8 textureIds, each present in the texture store and at most 4096 texels; one step per texture per epoch.
+
+### engine.diffusionDenoise({ ... })
+
+applies the trained ML diffusion network to a noisy field: values, width, height, passes, strength.
+Keys: values; width; height; passes: integer [1, 32]; strength: number [0, 1].
+positional arguments; values.length == width * height, from 1 to 4096; returns { code, values }.
+
+### engine.diffusionEvaluate({ ... })
+
+measures the ML diffusion network against a reference field: values, reference.
+Keys: values; reference.
+positional arguments; values.length == reference.length, from 1 to 4096; returns { code, mse }.
+
+### engine.diffusionTextureField({ ... })
+
+reads an uploaded texture as a field: textureId, channel.
+Keys: textureId; channel: integer [0, 4].
+positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A.
 
 ## Diagnostics
 
@@ -157,6 +221,8 @@ kinds: plane, box, sphere, cylinder, capsule, torus, lathe, tube, extrude, grid,
 - AF202 (error): a parameter is outside its range or enum
 - AF203 (error): camera position and target coincide
 - AF204 (error): no entity or resource with that id
+- AF205 (error): external mesh feed digest diverged from the recorded replay envelope
+- AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
 - AF301 (error): a resource limit is full
 - AF302 (error): the entity is still referenced by a track, emitter, collider or lamp
 - AF311 (error): the scene has nothing to draw

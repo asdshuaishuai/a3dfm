@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { create_agent_field } from "../_build/js/release/build/runtime/runtime.js";
 import { bytes, scene } from "./helpers.mjs";
 
@@ -145,6 +145,47 @@ test("the API schema is the single source of truth for what the core accepts", (
   assert.equal(probed, boundedTotal, `probed ${probed} of ${boundedTotal} bounded parameters`);
 });
 
+test("the ML diffusion interfaces accept exactly the ranges the schema table declares", () => {
+  const engine = create_agent_field(bytes);
+  const schema = engine.apiSchema();
+  const field = [0.5];
+  const textureId = engine.uploadTexture({ width: 1, height: 1, pixels: [128, 64, 32, 255], wrap: 0, filter: 1 }).id;
+  // positional interfaces take no config object, so the config-driven parity test
+  // above cannot reach them: a 1x1 field keeps probing epochs=4096 fast
+  const positional = {
+    diffusionLearn: () => [field, 1, 1, 1, 1],
+    diffusionDenoise: () => [field, 1, 1, 1, 0.5],
+    diffusionLearnTexture: () => [textureId, 1, 1, 0],
+    diffusionLearnTextures: () => [[textureId], 1, 1],
+    diffusionTextureField: () => [textureId, 0],
+  };
+  let probed = 0;
+  for (const entry of schema) {
+    const build = positional[entry.name];
+    if (!build) continue;
+    for (const param of entry.params) {
+      if (param.choices || param.low === undefined) continue;
+      // a positional parameter's index in the table is its index in the argument list
+      const index = entry.params.indexOf(param);
+      const step = param.whole ? 1 : Math.max(0.001, (param.high - param.low) / 2000);
+      const call = (value) => { const args = build(); args[index] = value; const result = engine[entry.name](...args); return Array.isArray(result) ? engine.lastCode : (result.lastError ?? result.code); };
+      assert.equal(call(param.high), 0, `${entry.name}.${param.name} rejected its maximum ${param.high}`);
+      assert.ok(call(param.high + step) < 0, `${entry.name}.${param.name} accepted ${param.high + step} above its maximum`);
+      if (param.openLow) {
+        assert.ok(call(param.low) < 0, `${entry.name}.${param.name} accepted ${param.low} at its open lower bound`);
+        assert.equal(call(param.low + step), 0, `${entry.name}.${param.name} rejected ${param.low + step} just above its lower bound`);
+      } else {
+        assert.equal(call(param.low), 0, `${entry.name}.${param.name} rejected its minimum ${param.low}`);
+        assert.ok(call(param.low - step) < 0, `${entry.name}.${param.name} accepted ${param.low - step} below its minimum`);
+      }
+      probed += 1;
+    }
+  }
+  const boundedTotal = schema.filter((entry) => positional[entry.name]).flatMap((entry) => entry.params).filter((param) => !param.choices && param.low !== undefined).length;
+  assert.equal(probed, boundedTotal, `probed ${probed} of ${boundedTotal} bounded positional parameters`);
+  assert.ok(probed >= 6, `only ${probed} positional parameters were probed`);
+});
+
 test("the agent tools lint, step and document the engine from the release build", () => {
   const spawn = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
   const run = (...args) => {
@@ -181,4 +222,44 @@ test("the agent tools lint, step and document the engine from the release build"
   assert.deepEqual(again.hashes, second.hashes);
   assert.deepEqual(again.watched, second.watched);
   assert.notEqual(first.hashes.plan, second.hashes.plan);
+  assert.equal(second.replayEnvelope.timeMode, "analytic");
+  assert.equal(second.replayEnvelope.externalFeedDigest, null);
+  // tampering with an externalFeedDigest assertion in a gym session yields AF205
+  const tampered = JSON.parse(readFileSync(session, "utf8"));
+  tampered.steps[tampered.steps.length - 1].expectedFeedDigest = "deadbeef00000000";
+  writeFileSync(session, JSON.stringify(tampered, null, 2));
+  const mismatch = spawn("gym", "step", "--session", session, "--ticks", "0", "--actions", "[]");
+  assert.equal(mismatch.status, 1);
+  const mismatchReport = JSON.parse(mismatch.stdout);
+  assert.ok(mismatchReport.diagnostics.some((entry) => entry.diagnostics.some((item) => item.code === "AF205")));
+});
+
+test("entity labels flow through observation, manifest and plan without affecting state hashes", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const a = engine.spawn({ shape: "cube", position: [-1, 0, 0] }).lastSpawned;
+  const b = engine.spawn({ shape: "cube", position: [1, 0, 0] }).lastSpawned;
+  const beforeHash = engine.observe().stateHash;
+  const beforePlan = engine.renderPlan().hash;
+  const ok = engine.label(a, "hero-box");
+  assert.equal(ok.lastError, 0);
+  assert.equal(engine.observe().stateHash, beforeHash);
+  assert.equal(engine.renderPlan().hash, beforePlan);
+  assert.equal(engine.observe().entities.find((entry) => entry.id === a).label, "hero-box");
+  assert.equal(engine.observe().entities.find((entry) => entry.id === b).label, "");
+  assert.equal(engine.installManifest().entities.find((entry) => entry.id === a).label, "hero-box");
+  assert.equal(engine.renderPlan().draws.find((entry) => entry.id === a).label, "hero-box");
+  assert.equal(engine.label(999, "missing").lastError, -4);
+  assert.equal(engine.label(a, "x".repeat(65)).lastError, -5);
+  assert.throws(() => engine.transact(() => {
+    engine.label(a, "rolled-back");
+    engine.label(999, "boom");
+  }));
+  assert.equal(engine.observe().entities.find((entry) => entry.id === a).label, "hero-box");
+  engine.label(a, "");
+  assert.equal(engine.observe().entities.find((entry) => entry.id === a).label, "");
+  engine.label(b, "temp");
+  engine.delete(b);
+  engine.reset(1);
+  assert.equal(engine.observe().entityCount, 0);
 });

@@ -1,68 +1,77 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 39
+pub const PROTOCOL_VERSION : Int32 = @core.PROTOCOL_VERSION
 
 ///|
-pub const PLAN_VERSION : Int32 = 40
+pub const PLAN_VERSION : Int32 = @core.PLAN_VERSION
 
 ///|
-pub const FRAME_WIDTH : Int32 = 768
+pub const FRAME_WIDTH : Int32 = @core.FRAME_WIDTH
 
 ///|
-pub const FRAME_HEIGHT : Int32 = 480
+pub const FRAME_HEIGHT : Int32 = @core.FRAME_HEIGHT
 
 ///|
-pub const MAX_COMMAND_BYTES : Int32 = 4_096
+pub const MAX_FRAME_WIDTH : Int32 = @core.MAX_FRAME_WIDTH
 
 ///|
-const INPUT_ADDRESS : Int32 = 524_288
+pub const MAX_FRAME_HEIGHT : Int32 = @core.MAX_FRAME_HEIGHT
 
 ///|
-const PLAN_ADDRESS : Int32 = 1_048_576
+pub const MAX_COMMAND_BYTES : Int32 = @core.MAX_COMMAND_BYTES
 
 ///|
-const INSTALL_ADDRESS : Int32 = 1_720_000
+const INPUT_ADDRESS : Int32 = @core.INPUT_ADDRESS
 
 ///|
-const REQUEST_HEADER_WORDS : Int32 = 66
+const PLAN_ADDRESS : Int32 = @core.PLAN_ADDRESS
 
 ///|
-const INSTALL_HEADER_WORDS : Int32 = 39
+const INSTALL_ADDRESS : Int32 = @core.INSTALL_ADDRESS
 
 ///|
-const ENTITY_WORDS : Int32 = 62
+const OBSERVE_ADDRESS : Int32 = @core.OBSERVE_ADDRESS
 
 ///|
-const PLAN_MAGIC : Int32 = 0x31524641
+const REQUEST_HEADER_WORDS : Int32 = @core.REQUEST_HEADER_WORDS
 
 ///|
-const INSTALL_MAGIC : Int32 = 0x31494641
+const INSTALL_HEADER_WORDS : Int32 = @core.INSTALL_HEADER_WORDS
 
 ///|
-const ML_INPUT_ADDRESS : Int32 = 1_572_864
+const ENTITY_WORDS : Int32 = @core.ENTITY_WORDS
 
 ///|
-const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+const PLAN_MAGIC : Int32 = @core.PLAN_MAGIC
 
 ///|
-const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+const INSTALL_MAGIC : Int32 = @core.INSTALL_MAGIC
 
 ///|
-const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+const ML_INPUT_ADDRESS : Int32 = @core.ML_INPUT_ADDRESS
 
 ///|
-const MESH_INPUT_ADDRESS : Int32 = 2_500_000
+const ML_OUTPUT_ADDRESS : Int32 = @core.ML_OUTPUT_ADDRESS
 
 ///|
-const TEXTURE_INPUT_ADDRESS : Int32 = 3_000_000
+const ML_REFERENCE_ADDRESS : Int32 = @core.ML_REFERENCE_ADDRESS
 
 ///|
-const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+const ML_CHECKPOINT_ADDRESS : Int32 = @core.ML_CHECKPOINT_ADDRESS
 
 ///|
-const MESH_HEADER_BYTES : Int32 = 32
+const MESH_INPUT_ADDRESS : Int32 = @core.MESH_INPUT_ADDRESS
 
 ///|
-const MAX_DIFFUSION_VALUES : Int32 = 4_096
+const TEXTURE_INPUT_ADDRESS : Int32 = @core.TEXTURE_INPUT_ADDRESS
+
+///|
+const MODEL_INPUT_ADDRESS : Int32 = @core.MODEL_INPUT_ADDRESS
+
+///|
+const MESH_HEADER_BYTES : Int32 = @core.MESH_HEADER_BYTES
+
+///|
+const MAX_DIFFUSION_VALUES : Int32 = @core.MAX_DIFFUSION_VALUES
 
 ///|
 extern "wasm" fn memory_load_u8(address : Int32) -> Int32 =
@@ -88,45 +97,77 @@ extern "wasm" fn memory_store_f32(address : Int32, value : Float) -> Unit =
 fn host_metric(field : Int32, value : Int32) -> Unit = "agentfield" "metric"
 
 ///|
-fn host_entity(
-  id : Int32,
-  shape : Int32,
-  x : Int32,
-  y : Int32,
-  z : Int32,
-  sx : Int32,
-  sy : Int32,
-  sz : Int32,
-  rx : Int32,
-  ry : Int32,
-  rz : Int32,
-  color : Int32,
-  metallic : Int32,
-  roughness : Int32,
-  emissive : Int32,
-  opacity : Int32,
-  transmission : Int32,
-  absorption : Int32,
-  pattern : Int32,
-  pattern_scale : Int32,
-  clearcoat : Int32,
-  mesh_id : Int32,
-  texture_id : Int32,
-  normal_texture_id : Int32,
-  roughness_texture_id : Int32,
-  emissive_texture_id : Int32,
-  metallic_texture_id : Int32,
-  parent_id : Int32,
-  uv_scale_x : Int32,
-  uv_scale_y : Int32,
-  uv_offset_x : Int32,
-  uv_offset_y : Int32,
-  specular : Int32,
-  opacity_mode : Int32,
-  ao_texture_id : Int32,
-  height_texture_id : Int32,
-  height_scale : Int32,
-) -> Unit = "agentfield" "entity"
+fn write_entity_at(
+  base : Int32,
+  cursor : Int32,
+  entity : @core.Entity,
+  model : @core.Mat4?,
+  normal_matrix : FixedArray[Float]?,
+) -> Unit {
+  let put = fn(offset : Int32, value : Int32) -> Unit {
+    memory_store_i32(base + (cursor + offset) * 4, value)
+  }
+  let position = entity.position()
+  let scale = entity.scale()
+  let rotation = entity.rotation()
+  put(@core.ENT_ID, entity.id())
+  put(@core.ENT_SHAPE, entity.shape())
+  put(@core.ENT_POS_X, f32_bits_q(position.x))
+  put(@core.ENT_POS_Y, f32_bits_q(position.y))
+  put(@core.ENT_POS_Z, f32_bits_q(position.z))
+  put(@core.ENT_SCALE_X, f32_bits_q(scale.x))
+  put(@core.ENT_SCALE_Y, f32_bits_q(scale.y))
+  put(@core.ENT_SCALE_Z, f32_bits_q(scale.z))
+  put(@core.ENT_ROT_X, f32_bits_q(rotation.x))
+  put(@core.ENT_ROT_Y, f32_bits_q(rotation.y))
+  put(@core.ENT_ROT_Z, f32_bits_q(rotation.z))
+  put(@core.ENT_COLOR, entity.color())
+  put(@core.ENT_METALLIC, f32_bits_q(entity.metallic()))
+  put(@core.ENT_ROUGHNESS, f32_bits_q(entity.roughness()))
+  put(@core.ENT_EMISSIVE, f32_bits_q(entity.emissive()))
+  put(@core.ENT_PATTERN, entity.pattern())
+  put(@core.ENT_PATTERN_SCALE, f32_bits_q(entity.pattern_scale()))
+  put(@core.ENT_CLEARCOAT, f32_bits_q(entity.clearcoat()))
+  put(@core.ENT_MESH_ID, entity.mesh_id())
+  put(@core.ENT_TEX_COLOR, entity.texture_id())
+  put(@core.ENT_TEX_NORMAL, entity.normal_texture_id())
+  put(@core.ENT_TEX_ROUGHNESS, entity.roughness_texture_id())
+  put(@core.ENT_TEX_EMISSIVE, entity.emissive_texture_id())
+  put(@core.ENT_PARENT_ID, entity.parent_id())
+  match model {
+    Some(matrix) =>
+      for index in 0..<16 {
+        put(@core.ENT_MODEL + index, matrix.values[index].reinterpret_as_int())
+      }
+    None =>
+      for index in 0..<16 {
+        put(@core.ENT_MODEL + index, 0)
+      }
+  }
+  match normal_matrix {
+    Some(matrix) =>
+      for index in 0..<9 {
+        put(@core.ENT_NORMAL_MATRIX + index, matrix[index].reinterpret_as_int())
+      }
+    None =>
+      for index in 0..<9 {
+        put(@core.ENT_NORMAL_MATRIX + index, 0)
+      }
+  }
+  put(@core.ENT_UV_SCALE_X, entity.uv_scale_x())
+  put(@core.ENT_UV_SCALE_Y, entity.uv_scale_y())
+  put(@core.ENT_UV_OFFSET_X, entity.uv_offset_x())
+  put(@core.ENT_UV_OFFSET_Y, entity.uv_offset_y())
+  put(@core.ENT_TEX_METALLIC, entity.metallic_texture_id())
+  put(@core.ENT_OPACITY, f32_bits_q(entity.opacity()))
+  put(@core.ENT_TRANSMISSION, f32_bits_q(entity.transmission()))
+  put(@core.ENT_ABSORPTION, f32_bits_q(entity.absorption()))
+  put(@core.ENT_SPECULAR, f32_bits_q(entity.specular()))
+  put(@core.ENT_OPACITY_MODE, entity.opacity_mode())
+  put(@core.ENT_TEX_AO, entity.ao_texture_id())
+  put(@core.ENT_TEX_HEIGHT, entity.height_texture_id())
+  put(@core.ENT_HEIGHT_SCALE, f32_bits_q(entity.height_scale()))
+}
 
 ///|
 priv struct Runtime {
@@ -152,6 +193,8 @@ priv struct Runtime {
   mut sky_table_key : UInt64
   meshes : @core.MeshStore
   textures : @core.TextureStore
+  sim_cache : @core.SimCache
+  staged_sim_cache : @core.SimCache
 }
 
 ///|
@@ -178,6 +221,17 @@ let runtime : Runtime = Runtime::{
   sky_table_key: 0,
   meshes: @core.MeshStore::new(),
   textures: @core.TextureStore::new(),
+  sim_cache: @core.SimCache::new(),
+  staged_sim_cache: @core.SimCache::new(),
+}
+
+///|
+fn active_sim_cache() -> @core.SimCache {
+  if staged() {
+    runtime.staged_sim_cache
+  } else {
+    runtime.sim_cache
+  }
 }
 
 ///|
@@ -276,9 +330,9 @@ pub fn plan_version() -> Int32 {
 ///|
 fn frame_size_valid(width : Int32, height : Int32) -> Bool {
   width >= @core.MIN_FRAME &&
-  width <= FRAME_WIDTH &&
+  width <= MAX_FRAME_WIDTH &&
   height >= @core.MIN_FRAME &&
-  height <= FRAME_HEIGHT &&
+  height <= MAX_FRAME_HEIGHT &&
   width % 4 == 0 &&
   height % 4 == 0
 }
@@ -326,6 +380,7 @@ pub fn begin_revision() -> Int32 {
     Some(_) => @core.ERR_BUSY
     None => {
       runtime.candidate = Some(runtime.world.copy())
+      runtime.staged_sim_cache.clear()
       @core.ERR_NONE
     }
   }
@@ -336,8 +391,18 @@ pub fn begin_revision() -> Int32 {
 pub fn commit_revision() -> Int32 {
   match runtime.candidate {
     Some(world) => {
+      let next_author = world.sim_author_hash()
       runtime.world = world
       runtime.candidate = None
+      if runtime.sim_cache.author() != next_author {
+        if runtime.staged_sim_cache.ready() &&
+          runtime.staged_sim_cache.author() == next_author {
+          runtime.sim_cache.adopt(runtime.staged_sim_cache)
+        } else {
+          runtime.sim_cache.clear()
+        }
+      }
+      runtime.staged_sim_cache.clear()
       runtime.plan_length = 0
       runtime.plan_hash = 0UL
       runtime.install_length = 0
@@ -355,6 +420,7 @@ pub fn rollback_revision() -> Int32 {
   match runtime.candidate {
     Some(_) => {
       runtime.candidate = None
+      runtime.staged_sim_cache.clear()
       @core.ERR_NONE
     }
     None => @core.ERR_NOT_FOUND
@@ -429,6 +495,7 @@ pub fn apply(length : Int32) -> Int32 {
           }
         @core.Command::Reset(_) => {
           runtime.tick = 0
+          active_sim_cache().clear()
           @core.apply(candidate, command)
         }
         @core.Command::Frame(width, height) =>
@@ -457,103 +524,104 @@ pub fn apply(length : Int32) -> Int32 {
 ///|
 fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   let state_hash = world.state_hash()
-  host_metric(1, PROTOCOL_VERSION)
-  host_metric(2, world.sequence())
-  host_metric(3, world.seed())
-  host_metric(4, hash_lo(state_hash))
-  host_metric(5, hash_hi(state_hash))
-  host_metric(6, world.entity_count())
-  host_metric(7, world.last_spawned())
-  host_metric(8, world.last_error())
-  host_metric(9, hash_lo(runtime.plan_hash))
-  host_metric(10, hash_hi(runtime.plan_hash))
-  host_metric(11, runtime.plan_length)
-  host_metric(12, world.query_id())
+  host_metric(@core.METRIC_PROTOCOL, PROTOCOL_VERSION)
+  host_metric(@core.METRIC_SEQUENCE, world.sequence())
+  host_metric(@core.METRIC_SEED, world.seed())
+  host_metric(@core.METRIC_STATE_HASH_LO, hash_lo(state_hash))
+  host_metric(@core.METRIC_STATE_HASH_HI, hash_hi(state_hash))
+  host_metric(@core.METRIC_ENTITY_COUNT, world.entity_count())
+  host_metric(@core.METRIC_LAST_SPAWNED, world.last_spawned())
+  host_metric(@core.METRIC_LAST_ERROR, world.last_error())
+  host_metric(@core.METRIC_PLAN_HASH_LO, hash_lo(runtime.plan_hash))
+  host_metric(@core.METRIC_PLAN_HASH_HI, hash_hi(runtime.plan_hash))
+  host_metric(@core.METRIC_PLAN_LENGTH, runtime.plan_length)
+  host_metric(@core.METRIC_QUERY_ID, world.query_id())
   let camera = world.camera()
-  host_metric(13, camera.position().x)
-  host_metric(14, camera.position().y)
-  host_metric(15, camera.position().z)
-  host_metric(16, camera.target().x)
-  host_metric(17, camera.target().y)
-  host_metric(18, camera.target().z)
-  host_metric(19, runtime.frame_width)
-  host_metric(20, runtime.frame_height)
-  host_metric(21, if is_staged { 1 } else { 0 })
-  host_metric(22, hash_lo(runtime.install_hash))
-  host_metric(23, hash_hi(runtime.install_hash))
-  host_metric(24, runtime.install_revision)
-  host_metric(25, world.exposure())
-  host_metric(26, world.ambient_color())
-  host_metric(27, world.ambient_intensity())
-  host_metric(28, world.ao_strength())
-  host_metric(29, world.ao_radius())
-  host_metric(30, world.bloom_strength())
-  host_metric(31, world.bloom_threshold())
-  host_metric(32, world.grade_saturation())
-  host_metric(33, world.grade_contrast())
-  host_metric(34, world.grade_vignette())
-  host_metric(35, world.grade_lift())
-  host_metric(36, world.grade_gamma())
-  host_metric(37, world.grade_gain())
-  host_metric(38, world.grade_tone())
-  host_metric(39, runtime.last_built)
-  host_metric(40, camera.focal())
-  host_metric(41, runtime.tick)
-  host_metric(42, world.track_count())
-  host_metric(43, world.sky_strength())
-  host_metric(44, world.shadow_softness())
-  host_metric(45, world.lamp_count())
-  host_metric(46, world.ssr_strength())
-  host_metric(47, world.scatter_count())
-  host_metric(48, world.ambient_model())
-  host_metric(49, world.lamp_shadows())
+  host_metric(@core.METRIC_CAMERA_X, camera.position().x)
+  host_metric(@core.METRIC_CAMERA_Y, camera.position().y)
+  host_metric(@core.METRIC_CAMERA_Z, camera.position().z)
+  host_metric(@core.METRIC_TARGET_X, camera.target().x)
+  host_metric(@core.METRIC_TARGET_Y, camera.target().y)
+  host_metric(@core.METRIC_TARGET_Z, camera.target().z)
+  host_metric(@core.METRIC_FRAME_WIDTH, runtime.frame_width)
+  host_metric(@core.METRIC_FRAME_HEIGHT, runtime.frame_height)
+  host_metric(@core.METRIC_STAGED, if is_staged { 1 } else { 0 })
+  host_metric(@core.METRIC_INSTALL_HASH_LO, hash_lo(runtime.install_hash))
+  host_metric(@core.METRIC_INSTALL_HASH_HI, hash_hi(runtime.install_hash))
+  host_metric(@core.METRIC_INSTALL_REVISION, runtime.install_revision)
+  host_metric(@core.METRIC_EXPOSURE, world.exposure())
+  host_metric(@core.METRIC_AMBIENT_COLOR, world.ambient_color())
+  host_metric(@core.METRIC_AMBIENT_INTENSITY, world.ambient_intensity())
+  host_metric(@core.METRIC_AO_STRENGTH, world.ao_strength())
+  host_metric(@core.METRIC_AO_RADIUS, world.ao_radius())
+  host_metric(@core.METRIC_BLOOM_STRENGTH, world.bloom_strength())
+  host_metric(@core.METRIC_BLOOM_THRESHOLD, world.bloom_threshold())
+  host_metric(@core.METRIC_GRADE_SATURATION, world.grade_saturation())
+  host_metric(@core.METRIC_GRADE_CONTRAST, world.grade_contrast())
+  host_metric(@core.METRIC_GRADE_VIGNETTE, world.grade_vignette())
+  host_metric(@core.METRIC_GRADE_LIFT, world.grade_lift())
+  host_metric(@core.METRIC_GRADE_GAMMA, world.grade_gamma())
+  host_metric(@core.METRIC_GRADE_GAIN, world.grade_gain())
+  host_metric(@core.METRIC_GRADE_TONE, world.grade_tone())
+  host_metric(@core.METRIC_LAST_BUILT_MESH, runtime.last_built)
+  host_metric(@core.METRIC_CAMERA_FOCAL, camera.focal())
+  host_metric(@core.METRIC_TICK, runtime.tick)
+  host_metric(@core.METRIC_TRACK_COUNT, world.track_count())
+  host_metric(@core.METRIC_SKY_STRENGTH, world.sky_strength())
+  host_metric(@core.METRIC_SHADOW_SOFTNESS, world.shadow_softness())
+  host_metric(@core.METRIC_LAMP_COUNT, world.lamp_count())
+  host_metric(@core.METRIC_SSR_STRENGTH, world.ssr_strength())
+  host_metric(@core.METRIC_SCATTER_COUNT, world.scatter_count())
+  host_metric(@core.METRIC_AMBIENT_MODEL, world.ambient_model())
+  host_metric(@core.METRIC_LAMP_SHADOWS, world.lamp_shadows())
+  let sim_cache = if is_staged {
+    runtime.staged_sim_cache
+  } else {
+    runtime.sim_cache
+  }
+  let sim_active = world.has_colliding_emitters()
+  let sim_digest = if sim_active { sim_cache.current_digest() } else { 0UL }
+  host_metric(@core.METRIC_SIM_ACTIVE, if sim_active { 1 } else { 0 })
+  host_metric(
+    @core.METRIC_SIM_TICK,
+    if sim_active {
+      sim_cache.current_tick()
+    } else {
+      0
+    },
+  )
+  host_metric(
+    @core.METRIC_SIM_CHECKPOINTS,
+    if sim_active {
+      sim_cache.checkpoint_count()
+    } else {
+      0
+    },
+  )
+  host_metric(
+    @core.METRIC_SIM_STEPS_LAST,
+    if sim_active {
+      sim_cache.last_steps()
+    } else {
+      0
+    },
+  )
+  host_metric(@core.METRIC_SIM_DIGEST_LO, hash_lo(sim_digest))
+  host_metric(@core.METRIC_SIM_DIGEST_HI, hash_hi(sim_digest))
+  let mut cursor = 0
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
-      let position = entity.position()
-      let scale = entity.scale()
-      let rotation = entity.rotation()
-      host_entity(
-        entity.id(),
-        entity.shape(),
-        position.x,
-        position.y,
-        position.z,
-        scale.x,
-        scale.y,
-        scale.z,
-        rotation.x,
-        rotation.y,
-        rotation.z,
-        entity.color(),
-        entity.metallic(),
-        entity.roughness(),
-        entity.emissive(),
-        entity.opacity(),
-        entity.transmission(),
-        entity.absorption(),
-        entity.pattern(),
-        entity.pattern_scale(),
-        entity.clearcoat(),
-        entity.mesh_id(),
-        entity.texture_id(),
-        entity.normal_texture_id(),
-        entity.roughness_texture_id(),
-        entity.emissive_texture_id(),
-        entity.metallic_texture_id(),
-        entity.parent_id(),
-        entity.uv_scale_x(),
-        entity.uv_scale_y(),
-        entity.uv_offset_x(),
-        entity.uv_offset_y(),
-        entity.specular(),
-        entity.opacity_mode(),
-        entity.ao_texture_id(),
-        entity.height_texture_id(),
-        entity.height_scale(),
-      )
+      write_entity_at(OBSERVE_ADDRESS, cursor, entity, None, None)
+      cursor += ENTITY_WORDS
     }
   }
+}
+
+///|
+#export_name("observe_address")
+pub fn observe_address() -> Int32 {
+  OBSERVE_ADDRESS
 }
 
 ///|
@@ -596,6 +664,69 @@ fn evaluated_copy(tick : Int32) -> @core.World {
 }
 
 ///|
+fn evaluated_copy_checked(tick : Int32) -> Result[@core.World, Int32] {
+  let authored = active_copy()
+  let world = authored.copy()
+  world.evaluate(tick)
+  if authored.has_colliding_emitters() {
+    match
+      active_sim_cache().evaluate(authored, tick, @core.MAX_SIM_STEPS_PER_CALL) {
+      Ok(sim) => world.attach_sim(Some(sim))
+      Err(code) => return Err(code)
+    }
+  }
+  Ok(world)
+}
+
+///|
+#export_name("warm_simulation")
+pub fn warm_simulation(target_tick : Int32, budget : Int32) -> Int32 {
+  if target_tick < 0 || target_tick > @core.MAX_TICK {
+    return @core.ERR_INVALID_VALUE
+  }
+  let authored = active_copy()
+  if !authored.has_colliding_emitters() {
+    return target_tick
+  }
+  let (reached, _, _) = active_sim_cache().warm(authored, target_tick, budget)
+  reached
+}
+
+///|
+#export_name("sim_active")
+pub fn sim_active() -> Int32 {
+  if active_copy().has_colliding_emitters() {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+#export_name("sim_checkpoints")
+pub fn sim_checkpoints() -> Int32 {
+  active_sim_cache().checkpoint_count()
+}
+
+///|
+#export_name("sim_last_steps")
+pub fn sim_last_steps() -> Int32 {
+  active_sim_cache().last_steps()
+}
+
+///|
+#export_name("sim_digest_lo")
+pub fn sim_digest_lo() -> Int32 {
+  hash_lo(active_sim_cache().current_digest())
+}
+
+///|
+#export_name("sim_digest_hi")
+pub fn sim_digest_hi() -> Int32 {
+  hash_hi(active_sim_cache().current_digest())
+}
+
+///|
 #export_name("tick")
 pub fn tick() -> Int32 {
   runtime.tick
@@ -622,18 +753,23 @@ pub fn render_at(tick : Int32) -> Int32 {
   if tick < 0 || tick > @core.MAX_TICK {
     return @core.ERR_INVALID_VALUE
   }
+  let previous = runtime.tick
   runtime.tick = tick
-  render()
+  let code = render()
+  if code < 0 {
+    runtime.tick = previous
+  }
+  code
 }
 
 ///|
-const TIME_MAGIC : Int32 = 0x54494D45
+const TIME_MAGIC : Int32 = @core.TIME_MAGIC
 
 ///|
 const TIME_VERSION : Int32 = 1
 
 ///|
-const TIME_ADDRESS : Int32 = 6_815_744
+const TIME_ADDRESS : Int32 = @core.TIME_ADDRESS
 
 ///|
 fn write_time_word(index : Int32, value : Int32) -> Unit {
@@ -647,18 +783,18 @@ pub fn time_address() -> Int32 {
 }
 
 ///|
-const PARTICLE_MAGIC : Int32 = 0x50525443
+const PARTICLE_MAGIC : Int32 = @core.PARTICLE_MAGIC
 
 ///|
 const PARTICLE_VERSION : Int32 = 1
 
 ///|
-const PARTICLE_ADDRESS : Int32 = 1_114_112
+const PARTICLE_ADDRESS : Int32 = @core.PARTICLE_ADDRESS
 
 ///|
 const PARTICLE_CAPACITY : Int32 = 5 +
   2 * @core.MAX_ENTITIES +
-  4 * @core.MAX_PARTICLE_TOTAL * 25
+  4 * @core.MAX_PARTICLE_TOTAL * @core.PARTICLE_FLOATS
 
 ///|
 #export_name("particles_address")
@@ -673,10 +809,10 @@ pub fn particles_length() -> Int32 {
 }
 
 ///|
-const PHYSICS_MAGIC : Int32 = 0x50485953
+const PHYSICS_MAGIC : Int32 = @core.PHYSICS_MAGIC
 
 ///|
-const PHYSICS_ADDRESS : Int32 = 7_864_320
+const PHYSICS_ADDRESS : Int32 = @core.PHYSICS_ADDRESS
 
 ///|
 #export_name("physics_address")
@@ -710,10 +846,10 @@ pub fn physics_report(tick : Int32) -> Int32 {
 }
 
 ///|
-const SCATTER_MAGIC : Int32 = 0x53435446
+const SCATTER_MAGIC : Int32 = @core.SCATTER_MAGIC
 
 ///|
-const SCATTER_ADDRESS : Int32 = 7_442_432
+const SCATTER_ADDRESS : Int32 = @core.SCATTER_ADDRESS
 
 ///|
 #export_name("scatter_address")
@@ -749,7 +885,7 @@ fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
     0.0F,
   )
   memory_store_i32(SCATTER_ADDRESS, SCATTER_MAGIC)
-  memory_store_i32(SCATTER_ADDRESS + 4, 2)
+  memory_store_i32(SCATTER_ADDRESS + 4, 3)
   memory_store_i32(SCATTER_ADDRESS + 8, moment)
   memory_store_i32(SCATTER_ADDRESS + 12, slots.length())
   let mut cursor = SCATTER_ADDRESS + 16
@@ -789,6 +925,8 @@ fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
       scatter.extinction(),
       scatter.emission(),
       scatter.operator(),
+      scatter.anisotropy(),
+      scatter.light_steps(),
     ]
     for index in 0..<@core.SCATTER_HEADER_WORDS {
       memory_store_i32(cursor + index * 4, header[index])
@@ -810,7 +948,10 @@ pub fn scatter_evaluate(tick : Int32) -> Int32 {
   if moment > @core.MAX_TICK {
     return @core.ERR_INVALID_VALUE
   }
-  let world = evaluated_copy(moment)
+  let world = match evaluated_copy_checked(moment) {
+    Ok(evaluated) => evaluated
+    Err(code) => return code
+  }
   ignore(emit_scatter(world, moment))
   runtime.scatter_length
 }
@@ -840,10 +981,10 @@ pub fn lamp_shadows() -> Int32 {
 }
 
 ///|
-const SKY_TABLE_MAGIC : Int32 = 0x534B5954
+const SKY_TABLE_MAGIC : Int32 = @core.SKY_TABLE_MAGIC
 
 ///|
-const SKY_TABLE_ADDRESS : Int32 = 7_856_128
+const SKY_TABLE_ADDRESS : Int32 = @core.SKY_TABLE_ADDRESS
 
 ///|
 const SKY_COLUMNS : Int32 = 16
@@ -1436,67 +1577,16 @@ fn emit_install() -> UInt64 {
       hash = hash_i32(hash, entity.roughness_texture_id())
       hash = hash_i32(hash, entity.emissive_texture_id())
       hash = hash_i32(hash, entity.metallic_texture_id())
-      if entity.texture_id() > 0 {
-        match runtime.textures.get(entity.texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+      for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+        let texture_id = entity.texture_slot(slot)
+        if texture_id > 0 {
+          match runtime.textures.get(texture_id) {
+            Some(texture) => {
+              hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+              hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+            }
+            None => ()
           }
-          None => ()
-        }
-      }
-      if entity.normal_texture_id() > 0 {
-        match runtime.textures.get(entity.normal_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.roughness_texture_id() > 0 {
-        match runtime.textures.get(entity.roughness_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.emissive_texture_id() > 0 {
-        match runtime.textures.get(entity.emissive_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.metallic_texture_id() > 0 {
-        match runtime.textures.get(entity.metallic_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.ao_texture_id() > 0 {
-        match runtime.textures.get(entity.ao_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.height_texture_id() > 0 {
-        match runtime.textures.get(entity.height_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
         }
       }
       if entity.shape() == @core.SHAPE_MESH {
@@ -1573,60 +1663,14 @@ fn emit_install() -> UInt64 {
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
-      let position = entity.position()
-      let scale = entity.scale()
-      let rotation = entity.rotation()
-      write_install_word(cursor, entity.id())
-      write_install_word(cursor + 1, entity.shape())
-      write_install_word(cursor + 2, f32_bits_q(position.x))
-      write_install_word(cursor + 3, f32_bits_q(position.y))
-      write_install_word(cursor + 4, f32_bits_q(position.z))
-      write_install_word(cursor + 5, f32_bits_q(scale.x))
-      write_install_word(cursor + 6, f32_bits_q(scale.y))
-      write_install_word(cursor + 7, f32_bits_q(scale.z))
-      write_install_word(cursor + 8, f32_bits_q(rotation.x))
-      write_install_word(cursor + 9, f32_bits_q(rotation.y))
-      write_install_word(cursor + 10, f32_bits_q(rotation.z))
-      write_install_word(cursor + 11, entity.color())
-      write_install_word(cursor + 12, f32_bits_q(entity.metallic()))
-      write_install_word(cursor + 13, f32_bits_q(entity.roughness()))
-      write_install_word(cursor + 14, f32_bits_q(entity.emissive()))
-      write_install_word(cursor + 15, entity.pattern())
-      write_install_word(cursor + 16, f32_bits_q(entity.pattern_scale()))
-      write_install_word(cursor + 17, f32_bits_q(entity.clearcoat()))
-      write_install_word(cursor + 18, entity.mesh_id())
-      write_install_word(cursor + 19, entity.texture_id())
-      write_install_word(cursor + 20, entity.normal_texture_id())
-      write_install_word(cursor + 21, entity.roughness_texture_id())
-      write_install_word(cursor + 22, entity.emissive_texture_id())
-      write_install_word(cursor + 23, entity.parent_id())
       let model = world.world_matrix(i)
-      let normal_matrix = model.normal_matrix()
-      for index in 0..<16 {
-        write_install_word(
-          cursor + 24 + index,
-          model.values[index].reinterpret_as_int(),
-        )
-      }
-      for index in 0..<9 {
-        write_install_word(
-          cursor + 40 + index,
-          normal_matrix[index].reinterpret_as_int(),
-        )
-      }
-      write_install_word(cursor + 49, entity.uv_scale_x())
-      write_install_word(cursor + 50, entity.uv_scale_y())
-      write_install_word(cursor + 51, entity.uv_offset_x())
-      write_install_word(cursor + 52, entity.uv_offset_y())
-      write_install_word(cursor + 53, entity.metallic_texture_id())
-      write_install_word(cursor + 54, f32_bits_q(entity.opacity()))
-      write_install_word(cursor + 55, f32_bits_q(entity.transmission()))
-      write_install_word(cursor + 56, f32_bits_q(entity.absorption()))
-      write_install_word(cursor + 57, f32_bits_q(entity.specular()))
-      write_install_word(cursor + 58, entity.opacity_mode())
-      write_install_word(cursor + 59, entity.ao_texture_id())
-      write_install_word(cursor + 60, entity.height_texture_id())
-      write_install_word(cursor + 61, f32_bits_q(entity.height_scale()))
+      write_entity_at(
+        INSTALL_ADDRESS,
+        cursor,
+        entity,
+        Some(model),
+        Some(model.normal_matrix()),
+      )
       cursor += ENTITY_WORDS
     }
   }
@@ -1639,9 +1683,11 @@ fn emit_install() -> UInt64 {
 ///|
 #export_name("render")
 pub fn render() -> Int32 {
+  let world = match evaluated_copy_checked(runtime.tick) {
+    Ok(evaluated) => evaluated
+    Err(code) => return code
+  }
   let install_hash = emit_install()
-  let world = active_copy()
-  world.evaluate(runtime.tick)
   let particle_triangles = emit_particles(world, runtime.tick)
   let scatter_hash = emit_scatter(world, runtime.tick)
   emit_sky_table(world)
@@ -1759,67 +1805,16 @@ pub fn render() -> Int32 {
       hash = hash_i32(hash, entity.roughness_texture_id())
       hash = hash_i32(hash, entity.emissive_texture_id())
       hash = hash_i32(hash, entity.metallic_texture_id())
-      if entity.texture_id() > 0 {
-        match runtime.textures.get(entity.texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+      for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+        let texture_id = entity.texture_slot(slot)
+        if texture_id > 0 {
+          match runtime.textures.get(texture_id) {
+            Some(texture) => {
+              hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+              hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+            }
+            None => ()
           }
-          None => ()
-        }
-      }
-      if entity.normal_texture_id() > 0 {
-        match runtime.textures.get(entity.normal_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.roughness_texture_id() > 0 {
-        match runtime.textures.get(entity.roughness_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.emissive_texture_id() > 0 {
-        match runtime.textures.get(entity.emissive_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.metallic_texture_id() > 0 {
-        match runtime.textures.get(entity.metallic_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.ao_texture_id() > 0 {
-        match runtime.textures.get(entity.ao_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      if entity.height_texture_id() > 0 {
-        match runtime.textures.get(entity.height_texture_id()) {
-          Some(texture) => {
-            hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-          }
-          None => ()
         }
       }
       if entity.shape() == @core.SHAPE_MESH {
@@ -1914,60 +1909,14 @@ pub fn render() -> Int32 {
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
-      let position = entity.position()
-      let scale = entity.scale()
-      let rotation = entity.rotation()
-      write_word(cursor, entity.id())
-      write_word(cursor + 1, entity.shape())
-      write_word(cursor + 2, f32_bits_q(position.x))
-      write_word(cursor + 3, f32_bits_q(position.y))
-      write_word(cursor + 4, f32_bits_q(position.z))
-      write_word(cursor + 5, f32_bits_q(scale.x))
-      write_word(cursor + 6, f32_bits_q(scale.y))
-      write_word(cursor + 7, f32_bits_q(scale.z))
-      write_word(cursor + 8, f32_bits_q(rotation.x))
-      write_word(cursor + 9, f32_bits_q(rotation.y))
-      write_word(cursor + 10, f32_bits_q(rotation.z))
-      write_word(cursor + 11, entity.color())
-      write_word(cursor + 12, f32_bits_q(entity.metallic()))
-      write_word(cursor + 13, f32_bits_q(entity.roughness()))
-      write_word(cursor + 14, f32_bits_q(entity.emissive()))
-      write_word(cursor + 15, entity.pattern())
-      write_word(cursor + 16, f32_bits_q(entity.pattern_scale()))
-      write_word(cursor + 17, f32_bits_q(entity.clearcoat()))
-      write_word(cursor + 18, entity.mesh_id())
-      write_word(cursor + 19, entity.texture_id())
-      write_word(cursor + 20, entity.normal_texture_id())
-      write_word(cursor + 21, entity.roughness_texture_id())
-      write_word(cursor + 22, entity.emissive_texture_id())
-      write_word(cursor + 23, entity.parent_id())
       let model = matrices[i]
-      let normal_matrix = model.normal_matrix()
-      for index in 0..<16 {
-        write_word(
-          cursor + 24 + index,
-          model.values[index].reinterpret_as_int(),
-        )
-      }
-      for index in 0..<9 {
-        write_word(
-          cursor + 40 + index,
-          normal_matrix[index].reinterpret_as_int(),
-        )
-      }
-      write_word(cursor + 49, entity.uv_scale_x())
-      write_word(cursor + 50, entity.uv_scale_y())
-      write_word(cursor + 51, entity.uv_offset_x())
-      write_word(cursor + 52, entity.uv_offset_y())
-      write_word(cursor + 53, entity.metallic_texture_id())
-      write_word(cursor + 54, f32_bits_q(entity.opacity()))
-      write_word(cursor + 55, f32_bits_q(entity.transmission()))
-      write_word(cursor + 56, f32_bits_q(entity.absorption()))
-      write_word(cursor + 57, f32_bits_q(entity.specular()))
-      write_word(cursor + 58, entity.opacity_mode())
-      write_word(cursor + 59, entity.ao_texture_id())
-      write_word(cursor + 60, entity.height_texture_id())
-      write_word(cursor + 61, f32_bits_q(entity.height_scale()))
+      write_entity_at(
+        PLAN_ADDRESS,
+        cursor,
+        entity,
+        Some(model),
+        Some(model.normal_matrix()),
+      )
       cursor += ENTITY_WORDS
     }
   }
@@ -2083,10 +2032,117 @@ pub fn mesh_read(id : Int32) -> Int32 {
           mesh.indices[index].reinterpret_as_int(),
         )
       }
-      MESH_HEADER_BYTES + (float_count + index_count) * 4
+      let plain = MESH_HEADER_BYTES + (float_count + index_count) * 4
+      match mesh.bake() {
+        None => plain
+        Some(baked) => {
+          // the baked fields follow the indices: a four-word header, then one
+          // array per channel, each a value per vertex
+          let base = MESH_INPUT_ADDRESS + plain
+          memory_store_i32(base, baked.channels)
+          memory_store_i32(base + 4, baked.rays)
+          memory_store_i32(base + 8, baked.seed)
+          memory_store_f32(base + 12, baked.max_thickness)
+          let count = vertex_count
+          for index in 0..<count {
+            memory_store_f32(base + 16 + index * 4, baked.ao[index])
+            memory_store_f32(
+              base + 16 + (count + index) * 4,
+              baked.curvature[index],
+            )
+            memory_store_f32(
+              base + 16 + (2 * count + index) * 4,
+              baked.thickness[index],
+            )
+          }
+          plain + (4 + 3 * count) * 4
+        }
+      }
     }
     None => 0
   }
+}
+
+///|
+#export_name("mesh_paint")
+pub fn mesh_paint(spec_words : Int32) -> Int32 {
+  if spec_words < 8 {
+    return @core.ERR_MALFORMED
+  }
+  let word = fn(offset : Int32) -> Int32 {
+    memory_load_u32(MODEL_INPUT_ADDRESS + offset * 4).reinterpret_as_int()
+  }
+  let mesh_id = word(0)
+  let seed_count = word(6)
+  if spec_words != 8 + seed_count * 5 ||
+    seed_count < 0 ||
+    seed_count > @core.MAX_PAINT_SEEDS {
+    return @core.ERR_MALFORMED
+  }
+  let unit = fn(offset : Int32) -> Float {
+    Float::from_int(word(offset)) / 65536.0F
+  }
+  let seeds = FixedArray::makei(seed_count, fn(
+    index : Int32,
+  ) -> @core.PaintSeed {
+    let base = 8 + index * 5
+    @core.PaintSeed::{
+      u: unit(base),
+      v: unit(base + 1),
+      color: word(base + 2),
+      roughness: unit(base + 3),
+      height: unit(base + 4),
+    }
+  })
+  match runtime.meshes.get(mesh_id) {
+    None => @core.ERR_NOT_FOUND
+    Some(mesh) =>
+      match
+        @core.paint_surface(mesh, mesh.bake(), @core.PaintSpec::{
+          resolution: word(1),
+          iterations: word(2),
+          diffusivity: unit(3),
+          edge: unit(4),
+          channel: word(5),
+          seeds,
+        }) {
+        Err(code) => code
+        Ok(pixels) =>
+          if pixels.length() > @core.MAX_TEXTURE_BYTES {
+            @core.ERR_CAPACITY
+          } else {
+            // one pixel is one little-endian word: red in the lowest byte
+            for index in 0..<(pixels.length() / 4) {
+              memory_store_i32(
+                TEXTURE_INPUT_ADDRESS + index * 4,
+                pixels[index * 4].to_int() |
+                (pixels[index * 4 + 1].to_int() << 8) |
+                (pixels[index * 4 + 2].to_int() << 16) |
+                (pixels[index * 4 + 3].to_int() << 24),
+              )
+            }
+            pixels.length()
+          }
+      }
+  }
+}
+
+///|
+#export_name("mesh_bake")
+pub fn mesh_bake(
+  id : Int32,
+  channels : Int32,
+  rays : Int32,
+  seed : Int32,
+  max_thickness : Int32,
+) -> Int32 {
+  runtime.meshes.bake(
+    id,
+    channels,
+    rays,
+    seed,
+    Float::from_int(max_thickness) / 65536.0F,
+  )
 }
 
 ///|

@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create_agent_field } from "../_build/js/release/build/runtime/runtime.js";
+import { create_agent_field, simulate_quality_auto } from "../_build/js/release/build/runtime/runtime.js";
 import { bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
   const engine = create_agent_field(bytes);
-  assert.equal(engine.exports.protocol_version(), 39);
-  assert.equal(engine.exports.plan_version(), 40);
+  assert.equal(engine.exports.protocol_version(), 41);
+  assert.equal(engine.exports.plan_version(), 42);
   assert.equal(engine.exports.frame_width(), 768);
   assert.equal(engine.exports.frame_height(), 480);
   assert.ok(engine.exports.memory instanceof WebAssembly.Memory);
@@ -279,7 +279,7 @@ test("the frame size is runtime state that plans are laid out for", () => {
   assert.deepEqual([plan.width, plan.height], [768, 480]);
   assert.deepEqual([engine.observe().frameWidth, engine.observe().frameHeight], [768, 480]);
   // only whole multiples of four no larger than the full frame: a smaller frame is a lower internal resolution
-  for (const [width, height] of [[60, 480], [772, 480], [768, 40], [382, 240], [768, 484], [0, 0]]) {
+  for (const [width, height] of [[60, 480], [1924, 1080], [768, 40], [382, 240], [1920, 1084], [1922, 1080], [0, 0]]) {
     assert.equal(engine.frameSize(width, height).lastError, -5, `${width}x${height}`);
   }
   assert.deepEqual([engine.observe().frameWidth, engine.observe().frameHeight], [768, 480]);
@@ -306,6 +306,11 @@ test("the frame size is runtime state that plans are laid out for", () => {
   assert.deepEqual([engine.renderPlan().width, engine.renderPlan().height], [384, 240]);
   assert.equal(engine.frameSize(768, 480).lastError, 0);
   assert.deepEqual([engine.renderPlan().width, engine.renderPlan().height], [768, 480]);
+  // the cap is 1920 by 1080
+  assert.equal(engine.frameSize(1920, 1080).lastError, 0);
+  assert.deepEqual([engine.renderPlan().width, engine.renderPlan().height], [1920, 1080]);
+  assert.equal(engine.frameSize(3840, 2160).lastError, -5);
+  assert.equal(engine.frameSize(768, 480).lastError, 0);
 });
 
 test("still renders a tick on the bound renderer and validates like a command", () => {
@@ -340,4 +345,56 @@ test("still renders a tick on the bound renderer and validates like a command", 
   assert.equal(warned.lastError, 0);
   assert.ok(warned.diagnostics.some((entry) => entry.code === "AF201" && /did you mean samples\?/.test(entry.message)));
   assert.equal(calls.length, 3);
+});
+
+test("a plan is evaluated once per tick and revision", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(11);
+  const orb = engine.spawn({ shape: "orb" }).lastSpawned;
+  engine.emitter({ target: orb, count: 8, speed: 1, spread: 0.2, tilt: 0.1, gravity: 1, life: 30, period: 60, seed: 1, floor: -1, trail: 0, burst: 0, stretch: 0, phase: 0 });
+  engine.scatter({ target: orb, resolution: 8, iterations: 4, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [1, 1, 1] });
+  // the field's cells are a view on wasm memory: the same view means nothing was evaluated again
+  const first = engine.renderPlan();
+  assert.ok(engine.renderPlan().scatters[0].data === first.scatters[0].data);
+  assert.ok(engine.renderAt(0).scatters[0].data === first.scatters[0].data);
+  // another tick evaluates again, and so does the same tick after anything that can change the plan
+  const fifth = engine.renderAt(5);
+  assert.ok(fifth.scatters[0].data !== first.scatters[0].data);
+  assert.ok(engine.renderAt(5).scatters[0].data === fifth.scatters[0].data);
+  engine.scale(orb, [0.5, 0.5, 0.5]);
+  const scaled = engine.renderPlan();
+  assert.ok(scaled.scatters[0].data !== fifth.scatters[0].data);
+  engine.query(384, 240);
+  const picked = engine.renderPlan();
+  assert.ok(picked.scatters[0].data !== scaled.scatters[0].data);
+  // a revision that is rolled back leaves the published world as it was, so its plan is still the one held
+  engine.beginRevision();
+  engine.rollbackRevision();
+  const rolled = engine.renderPlan();
+  assert.ok(rolled.scatters[0].data === picked.scatters[0].data);
+  assert.equal(rolled.hashHex, picked.hashHex);
+  // while the revision is staged the candidate world is evaluated, and it is a different plan even before any command
+  engine.beginRevision();
+  const staged = engine.renderPlan();
+  assert.ok(staged.scatters[0].data !== picked.scatters[0].data);
+  engine.rollbackRevision();
+});
+
+test("auto quality hysteresis ignores single bursts and spikes, steps down on sustained load, and climbs back after four fast windows", () => {
+  const fill = (n, value) => Array.from({ length: n }, () => value);
+  const burst = simulate_quality_auto("final", [...fill(12, 55), ...fill(12, 22)]);
+  assert.equal(burst.tier, "final");
+  assert.equal(burst.switches, 0);
+  const spike = simulate_quality_auto("final", [22, 22, 22, 22, 22, 1000, ...fill(18, 22)]);
+  assert.equal(spike.tier, "final");
+  assert.equal(spike.switches, 0);
+  const slow = simulate_quality_auto("final", fill(24, 55));
+  assert.equal(slow.tier, "preview");
+  assert.equal(slow.switches, 1);
+  const almost = simulate_quality_auto("preview", fill(36, 12));
+  assert.equal(almost.tier, "preview");
+  assert.equal(almost.switches, 0);
+  const recovered = simulate_quality_auto("preview", fill(48, 12));
+  assert.equal(recovered.tier, "final");
+  assert.equal(recovered.switches, 1);
 });

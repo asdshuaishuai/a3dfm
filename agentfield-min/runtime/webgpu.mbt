@@ -419,6 +419,8 @@ const SHADER : String =
   #|@fragment
   #|fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
   #|  var uv = input.uv;
+  #|  var bumped = input.normal;
+  #|  var hasBump = false;
   #|  if (uniforms.heightScale > 0.0) {
   #|    let nGeo = normalize(input.normal);
   #|    let dp1 = dpdx(input.worldPosition);
@@ -426,14 +428,31 @@ const SHADER : String =
   #|    let duv1 = dpdx(input.uv);
   #|    let duv2 = dpdy(input.uv);
   #|    let jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
-  #|    let tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
-  #|    let bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
-  #|    let toEye = uniforms.cameraPosition.xyz - input.worldPosition;
-  #|    let facing = max(dot(toEye, nGeo), 0.05);
-  #|    let slide = (toEye - nGeo * facing) * (textureSample(heightMap, heightSampler, input.uv).r * uniforms.heightScale / facing);
-  #|    uv -= vec2f(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|    if (abs(jacobian) > 1e-8) {
+  #|      let tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
+  #|      let bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
+  #|      let toEye = uniforms.cameraPosition.xyz - input.worldPosition;
+  #|      let facing = max(dot(toEye, nGeo), 0.05);
+  #|      let slide = (toEye - nGeo * facing) * (textureSampleLevel(heightMap, heightSampler, input.uv, 0.0).r * uniforms.heightScale / facing);
+  #|      uv -= vec2f(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      let texelStep = vec2f(1.0) / max(vec2f(textureDimensions(heightMap)), vec2f(1.0));
+  #|      let hL = textureSampleLevel(heightMap, heightSampler, uv - vec2f(texelStep.x, 0.0), 0.0).r;
+  #|      let hR = textureSampleLevel(heightMap, heightSampler, uv + vec2f(texelStep.x, 0.0), 0.0).r;
+  #|      let hD = textureSampleLevel(heightMap, heightSampler, uv - vec2f(0.0, texelStep.y), 0.0).r;
+  #|      let hU = textureSampleLevel(heightMap, heightSampler, uv + vec2f(0.0, texelStep.y), 0.0).r;
+  #|      let dhdu = (hR - hL) / (2.0 * texelStep.x);
+  #|      let dhdv = (hU - hD) / (2.0 * texelStep.y);
+  #|      let tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      let bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uniforms.heightScale) - (bitangent / bLen2) * (dhdv * uniforms.heightScale));
+  #|      hasBump = true;
+  #|    }
   #|  }
-  #|  let n = normalize(mix(input.normal, perturbNormal(normalize(input.normal), input.worldPosition, uv), uniforms.textureFlags.y));
+  #|  let n = select(
+  #|    normalize(mix(input.normal, perturbNormal(normalize(input.normal), input.worldPosition, uv), uniforms.textureFlags.y)),
+  #|    normalize(mix(bumped, perturbNormal(bumped, input.worldPosition, uv), uniforms.textureFlags.y)),
+  #|    hasBump,
+  #|  );
   #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
   #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
   #|  let texel = textureSample(baseTexture, baseSampler, uv);
@@ -849,6 +868,16 @@ extern "js" fn gpu_create_command_encoder(
   #| (device) => device.createCommandEncoder()
 
 ///|
+extern "js" fn gpu_copy_texture_to_texture(
+  encoder : GpuCommandEncoder,
+  source : JsValue,
+  destination : JsValue,
+  width : Int32,
+  height : Int32,
+) -> Unit =
+  #| (encoder, source, destination, width, height) => encoder.copyTextureToTexture({ texture: source }, { texture: destination }, [width, height, 1])
+
+///|
 extern "js" fn gpu_encoder_finish(
   encoder : GpuCommandEncoder,
 ) -> GpuCommandBuffer =
@@ -995,6 +1024,8 @@ priv struct GpuRenderer {
   hdr_pipeline : GpuRenderPipeline
   hdr_alpha_pipeline : GpuRenderPipeline
   hdr_reflect_pipeline : GpuRenderPipeline
+  hdr_single_pipeline : GpuRenderPipeline
+  hdr_single_alpha_pipeline : GpuRenderPipeline
   scene_sampler : GpuSampler
   slots : Array[GpuSlot]
   mut width : Int32
@@ -1016,6 +1047,10 @@ priv struct GpuRenderer {
   mut quality_ssr : Float
   mut quality_ao : Float
   mut quality_bloom : Float
+  mut profile_stop : Int32
+  mut profile_step : Int32
+  mut encoder_flushed : Bool
+  profile_names : Array[String]
   mut anisotropy : Int32
   mut sampler_version : Int32
   mut jitter_x : Float
@@ -1039,9 +1074,7 @@ priv struct GpuRenderer {
   mut scene_version : Int32
   mut scene_depth_texture : JsValue
   mut scene_depth_view : JsValue
-  mut overlay_texture : JsValue
   mut overlay_depth_texture : JsValue
-  mut overlay_view : JsValue
   mut overlay_depth_view : JsValue
   mut overlay_frame : JsValue
   mut overlay_frame_view : JsValue
@@ -1235,6 +1268,7 @@ fn create_color_pipeline(
   layout : JsValue,
   compare : String,
   blend_depth_write : Bool,
+  depth_format~ : String = "depth24plus",
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
@@ -1252,6 +1286,7 @@ fn create_color_pipeline(
   let target = js_object_new()
   js_set(target, "format", to_js(format))
   let depth = depth_stencil_descriptor()
+  js_set(depth, "format", to_js(depth_format))
   js_set(depth, "depthCompare", to_js(compare))
   if blended {
     let color_blend = js_object_new()
@@ -1501,7 +1536,7 @@ fn ensure_gpu_instance(
   group : DrawGroup,
 ) -> WebGpuInstance {
   let key = "\{js_string(plan, "installHashHex")}|\{group.key}"
-  let snapshot = js_string(plan, "snapshotHashHex")
+  let snapshot = group_snapshot_hash(group)
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
     let instance : WebGpuInstance = from_js(cached)
@@ -1621,22 +1656,8 @@ fn sync_gpu_custom_textures(
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
-    for slot in 0..<7 {
-      let id = if slot == 0 {
-        js_int(entity, "textureId")
-      } else if slot == 1 {
-        js_int(entity, "normalTextureId")
-      } else if slot == 2 {
-        js_int(entity, "roughnessTextureId")
-      } else if slot == 3 {
-        js_int(entity, "emissiveTextureId")
-      } else if slot == 4 {
-        js_int(entity, "metallicTextureId")
-      } else if slot == 5 {
-        js_int(entity, "aoTextureId")
-      } else {
-        js_int(entity, "heightTextureId")
-      }
+    for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+      let id = js_int(entity, @core.texture_slot_field(slot))
       if id == 0 {
         continue
       }
@@ -2050,6 +2071,28 @@ fn create_webgpu_renderer_state(
     "less-equal",
     false,
   )
+  let hdr_single_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    "rgba16float",
+    false,
+    1,
+    to_js(layout),
+    "less",
+    false,
+    depth_format="depth32float",
+  )
+  let hdr_single_alpha_pipeline = create_color_pipeline(
+    device,
+    shader_module,
+    "rgba16float",
+    true,
+    1,
+    to_js(layout),
+    "less",
+    false,
+    depth_format="depth32float",
+  )
   let scene_sampler = gpu_create_sampler_filtered(device, 1, 1)
   let gpu_meshes : Array[WebGpuMesh] = []
   let meshes = create_meshes()
@@ -2092,6 +2135,8 @@ fn create_webgpu_renderer_state(
     hdr_pipeline,
     hdr_alpha_pipeline,
     hdr_reflect_pipeline,
+    hdr_single_pipeline,
+    hdr_single_alpha_pipeline,
     scene_sampler,
     slots,
     width: 0,
@@ -2113,6 +2158,10 @@ fn create_webgpu_renderer_state(
     quality_ssr: 1.0,
     quality_ao: 1.0,
     quality_bloom: 1.0,
+    profile_stop: -1,
+    profile_step: 0,
+    encoder_flushed: false,
+    profile_names: [],
     anisotropy: 1,
     sampler_version: 0,
     jitter_x: 0.0,
@@ -2128,9 +2177,7 @@ fn create_webgpu_renderer_state(
     scene_version: 0,
     scene_depth_texture: js_null(),
     scene_depth_view: js_null(),
-    overlay_texture: js_null(),
     overlay_depth_texture: js_null(),
-    overlay_view: js_null(),
     overlay_depth_view: js_null(),
     overlay_frame: js_null(),
     overlay_frame_view: js_null(),
@@ -2328,6 +2375,22 @@ fn create_webgpu_renderer_state(
     }),
   )
   js_set(api, "profileReport", to_js(fn() -> JsArray { js_array_new() }))
+  js_set(
+    api,
+    "profilePasses",
+    to_js(fn(
+      plan : JsValue,
+      graph : JsValue,
+      frames : Int32,
+    ) -> JsPromise[JsValue] {
+      let resolved = if js_is_undefined(graph) {
+        build_render_graph(plan)
+      } else {
+        from_js(graph)
+      }
+      gpu_profile_passes(renderer, plan, resolved, frames)
+    }),
+  )
   to_js(api)
 }
 
@@ -2386,12 +2449,7 @@ fn resize_renderer(
     let texture : GpuTexture = from_js(renderer.scene_depth_texture)
     gpu_texture_destroy(texture)
   }
-  for
-    name in [
-      renderer.overlay_texture,
-      renderer.overlay_depth_texture,
-      renderer.overlay_frame,
-    ] {
+  for name in [renderer.overlay_depth_texture, renderer.overlay_frame] {
     if !js_is_null(name) {
       let texture : GpuTexture = from_js(name)
       gpu_texture_destroy(texture)
@@ -2447,20 +2505,14 @@ fn resize_renderer(
   renderer.scene_view = to_js(gpu_texture_view(scene_texture))
   renderer.scene_depth_texture = to_js(scene_depth_texture)
   renderer.scene_depth_view = to_js(gpu_texture_view(scene_depth_texture))
-  let overlay_texture = gpu_create_texture(
-    renderer.device,
-    width,
-    height,
-    "rgba16float",
-    4,
-    0x10,
-  )
+  // the reflection source is single-sample, like the WebGL2 one: a copy of the
+  // resolved opaque frame, the opaque depth, then the other groups
   let overlay_depth_texture = gpu_create_texture(
     renderer.device,
     width,
     height,
-    "depth24plus",
-    4,
+    "depth32float",
+    1,
     0x10,
   )
   let overlay_frame = gpu_create_texture(
@@ -2469,10 +2521,8 @@ fn resize_renderer(
     height,
     "rgba16float",
     1,
-    0x10 | 0x04,
+    0x10 | 0x04 | 0x02,
   )
-  renderer.overlay_texture = to_js(overlay_texture)
-  renderer.overlay_view = to_js(gpu_texture_view(overlay_texture))
   renderer.overlay_depth_texture = to_js(overlay_depth_texture)
   renderer.overlay_depth_view = to_js(gpu_texture_view(overlay_depth_texture))
   renderer.overlay_frame = to_js(overlay_frame)
@@ -2853,6 +2903,7 @@ fn draw_color_range(
   ssr : Float,
   reflect_pass : Bool,
   hdr : Bool,
+  single_sample~ : Bool = false,
 ) -> Unit raise {
   for index in start..<end {
     let group = groups[index]
@@ -2886,7 +2937,9 @@ fn draw_color_range(
       js_string(draw, "opacityMode") == "auto" {
       gpu_pass_set_pipeline(
         render_pass,
-        if hdr {
+        if single_sample {
+          renderer.hdr_single_alpha_pipeline
+        } else if hdr {
           renderer.hdr_alpha_pipeline
         } else {
           renderer.alpha_pipeline
@@ -2895,7 +2948,9 @@ fn draw_color_range(
     } else {
       gpu_pass_set_pipeline(
         render_pass,
-        if hdr {
+        if single_sample {
+          renderer.hdr_single_pipeline
+        } else if hdr {
           renderer.hdr_pipeline
         } else {
           renderer.pipeline
@@ -3036,6 +3091,10 @@ fn render_webgpu_color(
     !has_volume &&
     !has_overlay &&
     !renderer.still {
+    if gpu_profile_step(renderer, "color") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     let attachment = color_attachment(
       renderer.color_view,
       to_js(gpu_current_texture_view(renderer.context)),
@@ -3079,6 +3138,10 @@ fn render_webgpu_color(
     to_js(renderer.white_texture.view)
   }
   if has_transmission || has_ao || has_ssr || has_volume {
+    if gpu_profile_step(renderer, "depth") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     render_webgpu_depth(
       renderer,
       encoder,
@@ -3089,10 +3152,19 @@ fn render_webgpu_color(
       } else {
         opaque_count
       },
+      target=renderer.scene_depth_view,
     )
   }
   if has_ao {
+    if gpu_profile_step(renderer, "ao") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     render_webgpu_ao(renderer, encoder, plan, width, height)
+  }
+  if gpu_profile_step(renderer, "opaque") {
+    gpu_flush(renderer, encoder)
+    return
   }
   let scene_attachment = color_attachment(
     renderer.hdr_color_view,
@@ -3153,12 +3225,31 @@ fn render_webgpu_color(
     renderer.scene_view
   }
   if reflect_overlay {
+    if gpu_profile_step(renderer, "overlay") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    gpu_copy_texture_to_texture(
+      encoder,
+      renderer.scene_texture,
+      renderer.overlay_frame,
+      width,
+      height,
+    )
+    render_webgpu_depth(
+      renderer,
+      encoder,
+      plan,
+      groups,
+      opaque_count,
+      target=renderer.overlay_depth_view,
+    )
     let overlay_attachment = color_attachment(
-      renderer.overlay_view,
       renderer.overlay_frame_view,
+      js_null(),
       clear,
-      "clear",
-      "discard",
+      "load",
+      "store",
     )
     let overlay_descriptor = js_object_new()
     js_set(
@@ -3169,7 +3260,13 @@ fn render_webgpu_color(
     js_set(
       overlay_descriptor,
       "depthStencilAttachment",
-      to_js(depth_attachment(to_js(renderer.overlay_depth_view), "discard")),
+      to_js(
+        depth_attachment(
+          to_js(renderer.overlay_depth_view),
+          "discard",
+          load_op="load",
+        ),
+      ),
     )
     let overlay_pass = gpu_begin_render_pass(encoder, overlay_descriptor)
     draw_color_range(
@@ -3179,17 +3276,22 @@ fn render_webgpu_color(
       light,
       light_vp,
       groups,
-      0,
+      opaque_count,
       groups.length(),
       scene_key,
       renderer.scene_view,
       0.0F,
       false,
       true,
+      single_sample=true,
     )
     gpu_pass_end(overlay_pass)
   }
   if has_ssr {
+    if gpu_profile_step(renderer, "reflect") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     let reflect_attachment = color_attachment(
       renderer.hdr_color_view,
       renderer.post.final_frame.view,
@@ -3235,9 +3337,17 @@ fn render_webgpu_color(
     final_key = "final"
   }
   if has_volume {
+    if gpu_profile_step(renderer, "volume") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     render_webgpu_volumes(renderer, encoder, plan)
   }
   if has_transmission || has_overlay || has_volume {
+    if gpu_profile_step(renderer, "composite") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     let composite_attachment = color_attachment(
       renderer.hdr_color_view,
       renderer.post.final_frame.view,
@@ -3311,12 +3421,20 @@ fn render_webgpu_color(
     return
   }
   if has_bloom {
+    if gpu_profile_step(renderer, "bloom") {
+      gpu_flush(renderer, encoder)
+      return
+    }
     render_webgpu_bloom(
       renderer,
       encoder,
       final_view,
       from_js(js_get(environment, "bloomThreshold")),
     )
+  }
+  if gpu_profile_step(renderer, "present") {
+    gpu_flush(renderer, encoder)
+    return
   }
   render_webgpu_present(
     renderer,
@@ -3330,6 +3448,161 @@ fn render_webgpu_color(
     bloom_strength,
     final_key,
   )
+}
+
+///|
+fn gpu_flush(renderer : GpuRenderer, encoder : GpuCommandEncoder) -> Unit {
+  gpu_queue_submit(
+    renderer.device,
+    js_array_from([to_js(gpu_encoder_finish(encoder))]),
+  )
+  renderer.encoder_flushed = true
+}
+
+///|
+// Prefix timing: every pass counts one step; when the profiler's stop is
+// reached the frame ends there, so the difference between two prefixes that
+// each waited for the GPU is the cost of the pass between them.
+fn gpu_profile_step(renderer : GpuRenderer, name : String) -> Bool {
+  if renderer.profile_stop < 0 {
+    return false
+  }
+  renderer.profile_step = renderer.profile_step + 1
+  if renderer.profile_step > renderer.profile_stop {
+    return true
+  }
+  if renderer.profile_step == renderer.profile_names.length() + 1 {
+    renderer.profile_names.push(name)
+  }
+  false
+}
+
+///|
+priv struct GpuProfileRun {
+  renderer : GpuRenderer
+  plan : JsValue
+  graph : JsObject
+  names : Array[String]
+  totals : Array[Float]
+  count : Int32
+  mut baseline : Float
+  mut prefix : Int32
+  mut frame : Int32
+}
+
+///|
+fn gpu_profile_next(run : GpuProfileRun) -> JsPromise[JsValue] {
+  if run.prefix > run.names.length() {
+    run.renderer.profile_stop = -1
+    let frames = Float::from_int(run.count)
+    let frame_total = run.totals[run.names.length() - 1] / frames
+    // prefix 0 is an empty submission: the round trip to the GPU that every
+    // prefix pays, taken off the first pass
+    let baseline = run.baseline / frames
+    let passes : Array[JsObject] = []
+    for index in 0..<run.names.length() {
+      let before = if index == 0 {
+        baseline
+      } else {
+        run.totals[index - 1] / frames
+      }
+      let entry = js_object_new()
+      js_set(entry, "name", to_js(run.names[index]))
+      js_set(entry, "ms", to_js(run.totals[index] / frames - before))
+      passes.push(entry)
+    }
+    let report = js_object_new()
+    js_set(report, "frameMs", to_js(frame_total))
+    js_set(report, "passes", to_js(js_array_from(passes)))
+    return js_promise_resolve(to_js(report))
+  }
+  run.renderer.profile_step = 0
+  run.renderer.profile_stop = run.prefix
+  let started = performance_now()
+  let failure = gpu_profile_render(run.renderer, run.plan, run.graph)
+  if failure != "" {
+    run.renderer.profile_stop = -1
+    return js_promise_reject(js_error(failure))
+  }
+  js_promise_then(
+    to_js(gpu_queue_done(run.renderer.device)),
+    fn(_ : JsValue) -> JsValue {
+      // the first frame of every prefix warms the caches up and is not counted
+      if run.frame > 0 {
+        let spent = performance_now() - started
+        if run.prefix == 0 {
+          run.baseline = run.baseline + spent
+        } else {
+          run.totals[run.prefix - 1] = run.totals[run.prefix - 1] + spent
+        }
+      }
+      run.frame = run.frame + 1
+      if run.frame > run.count {
+        run.frame = 0
+        run.prefix = run.prefix + 1
+      }
+      let next = gpu_profile_next(run)
+      to_js(next)
+    },
+    fn(error : JsValue) -> JsValue {
+      run.renderer.profile_stop = -1
+      js_throw(error)
+      js_undefined()
+    },
+  )
+}
+
+///|
+fn gpu_profile_render(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  graph : JsObject,
+) -> String {
+  let failure = try {
+    render_webgpu_plan(renderer, plan, graph)
+    ""
+  } catch {
+    error => error.to_string()
+  }
+  failure
+}
+
+///|
+fn gpu_profile_passes(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  graph : JsObject,
+  frames : Int32,
+) -> JsPromise[JsValue] {
+  let count = if frames < 1 { 1 } else if frames > 60 { 60 } else { frames }
+  renderer.profile_names.clear()
+  renderer.profile_step = 0
+  renderer.profile_stop = 999
+  let failure = gpu_profile_render(renderer, plan, graph)
+  renderer.profile_stop = -1
+  if failure != "" {
+    return js_promise_reject(js_error(failure))
+  }
+  let names : Array[String] = []
+  for name in renderer.profile_names {
+    names.push(name)
+  }
+  renderer.profile_stop = -1
+  let totals : Array[Float] = []
+  for _ in 0..<names.length() {
+    totals.push(0.0F)
+  }
+  gpu_profile_next(GpuProfileRun::{
+    renderer,
+    plan,
+    graph,
+    names,
+    totals,
+    count,
+    baseline: 0.0F,
+    prefix: 0,
+    frame: 0,
+  })
 }
 
 ///|
@@ -3415,6 +3688,7 @@ fn render_webgpu_plan(
   let height : Int32 = from_js(js_get(plan, "height"))
   resize_renderer(renderer, width, height)
   let encoder = gpu_create_command_encoder(renderer.device)
+  renderer.encoder_flushed = false
   let light_color : String = from_js(js_get(js_get(plan, "light"), "color"))
   let light = linear_color(light_color)
   let light_vp = light_view_projection(plan)
@@ -3446,10 +3720,18 @@ fn render_webgpu_plan(
       if renderer.still && !renderer.still_shadows {
         continue
       }
+      if gpu_profile_step(renderer, "shadow") {
+        gpu_flush(renderer, encoder)
+        return
+      }
       render_webgpu_shadow(renderer, encoder, plan, light_vp, pass, groups)
     } else if js_string(pass, "kind") == "lampShadow" {
       if renderer.still && !renderer.still_shadows {
         continue
+      }
+      if gpu_profile_step(renderer, "lampShadow") {
+        gpu_flush(renderer, encoder)
+        return
       }
       render_webgpu_lamp_shadow(
         renderer,
@@ -3464,6 +3746,9 @@ fn render_webgpu_plan(
         renderer, encoder, plan, light, light_vp, pass, groups,
       )
     }
+  }
+  if renderer.encoder_flushed {
+    return
   }
   gpu_queue_submit(
     renderer.device,

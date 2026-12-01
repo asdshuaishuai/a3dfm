@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render thirty-five analytic oracles on
+//   node scripts/check/gpu.mjs physics   render thirty-eight analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -39,6 +39,10 @@
 // because the backends round mip levels differently when minifying.
 //
 // Environment:
+//   Start the browser with scripts/check/browser.mjs first: `software` is the
+//   SwiftShader reference on port 9333 (the default below), `hardware` is this
+//   machine's real GPU on port 9334. Pixel digests differ between the two; judge
+//   a change against the record of the environment it runs in.
 //   CDP_URL   DevTools endpoint of the browser   (default http://127.0.0.1:9333)
 //   DEMO_URL  demo page as seen by that browser  (default http://127.0.0.1:4173/)
 //   DUMP       with physics: prefix for labelled WebGPU frames written as raw rgba
@@ -994,14 +998,14 @@ async function pageOracles(config) {
   // marcher over the very texture the renderer was handed: same ray, same 48
   // steps, same quantised density, so the oracle pins the lowering, not the
   // field (which the Node tests already pin against closed forms).
-  const volumeScene = (engine, withWall, withBox, withField) => {
+  const volumeScene = (engine, withWall, withBox, withField, shading) => {
     engine.reset(83);
     const nozzle = engine.spawn({ shape: "orb", position: [0, 2.2, 0], scale: [0.04, 0.04, 0.04], color: 0xffa040 }).lastSpawned;
     engine.emitter({ target: nozzle, count: 128, speed: 2, spread: 0, tilt: Math.PI, gravity: 0, life: 40, period: 40, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
     // the particles themselves sit on the centre ray: hide the geometry so the
     // oracle sees the volume alone
     engine.opacity(nozzle, 0);
-    engine.scatter({ target: nozzle, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1 });
+    engine.scatter({ target: nozzle, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1, ...(shading ? { anisotropy: shading.anisotropy, lightSteps: shading.lightSteps } : {}) });
     if (!withField) engine.clearScatter(nozzle);
     if (withWall) {
       const wall = engine.spawn({ shape: "cube", position: [0, 1.2, -2.4], scale: [5, 5, 0.05], color: 0xffffff }).lastSpawned;
@@ -1009,7 +1013,7 @@ async function pageOracles(config) {
     }
     if (withBox) engine.spawn({ shape: "cube", position: [0, 1.2, 2.5], scale: [0.6, 0.6, 0.6], color: 0x202020 });
     engine.camera([0, 1.2, 6], [0, 1.2, 0]);
-    engine.light([-3, 6, 4], 0xfff1d6);
+    engine.light(shading ? shading.light : [-3, 6, 4], 0xfff1d6);
     engine.renderAt(20);
     return nozzle;
   };
@@ -1074,6 +1078,103 @@ async function pageOracles(config) {
       if (transmit < 0.01) break;
     }
     return 1 - transmit;
+  };
+  // The same march, accumulating the colour the volume shader adds along the
+  // centre ray: its light is ambient * intensity * 0.6 plus the key light *
+  // 0.5, and with anisotropy or lightSteps set the key light is attenuated
+  // along its own march through the field (Beer-Lambert) and weighted by the
+  // Henyey-Greenstein phase, scaled so isotropic reads 1.
+  const volumeRadiance = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
+    const field = plan.scatters[0];
+    const density = plan.frameTextures.find((texture) => texture.key.endsWith("-density"));
+    const colour = plan.frameTextures.find((texture) => texture.key.endsWith("-colour"));
+    const n = field.resolution;
+    const eye = [plan.camera.position.x, plan.camera.position.y, plan.camera.position.z];
+    const ndc = [(pixelX + 0.5) / frameWidth * 2 - 1, 1 - (pixelY + 0.5) / frameHeight * 2];
+    const forward = vector.norm(vector.sub([plan.camera.target.x, plan.camera.target.y, plan.camera.target.z], eye));
+    const right = vector.norm(vector.cross(forward, [0, 1, 0]));
+    const up = vector.cross(right, forward);
+    const focal = plan.camera.focal;
+    const direction = vector.norm(vector.add(vector.add(forward, vector.scale(right, ndc[0] * frameWidth / frameHeight / focal)), vector.scale(up, ndc[1] / focal)));
+    const corner = [field.centre.x - field.halfExtent.x, field.centre.y - field.halfExtent.y, field.centre.z - field.halfExtent.z];
+    const size = [2 * field.halfExtent.x, 2 * field.halfExtent.y, 2 * field.halfExtent.z];
+    let entry = -Infinity;
+    let exit = Infinity;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const safe = Math.abs(direction[axis]) < 1e-5 ? (direction[axis] < 0 ? -1e-5 : 1e-5) : direction[axis];
+      const near = (corner[axis] - eye[axis]) / safe;
+      const far = (corner[axis] + size[axis] - eye[axis]) / safe;
+      entry = Math.max(entry, Math.min(near, far));
+      exit = Math.min(exit, Math.max(near, far));
+    }
+    const start = Math.max(entry, 0);
+    if (exit <= start) return [0, 0, 0];
+    const stepLength = (exit - start) / 48;
+    const trilinear = (texture, channels, uvw) => {
+      const axes = uvw.map((value) => value * n - 0.5);
+      const lower = axes.map((value) => clamp(Math.floor(value), 0, n - 1));
+      const upper = axes.map((value) => clamp(Math.floor(value) + 1, 0, n - 1));
+      const fraction = axes.map((value) => clamp(value - Math.floor(value), 0, 1));
+      const sum = new Array(channels).fill(0);
+      for (let dz = 0; dz < 2; dz += 1) {
+        for (let dy = 0; dy < 2; dy += 1) {
+          for (let dx = 0; dx < 2; dx += 1) {
+            const weight = (dx ? fraction[0] : 1 - fraction[0]) * (dy ? fraction[1] : 1 - fraction[1]) * (dz ? fraction[2] : 1 - fraction[2]);
+            const x = dx ? upper[0] : lower[0];
+            const y = dy ? upper[1] : lower[1];
+            const z = dz ? upper[2] : lower[2];
+            for (let channel = 0; channel < channels; channel += 1) sum[channel] += weight * texture.pixels[((z * n + y) * n + x) * channels + channel] / 255;
+          }
+        }
+      }
+      return sum;
+    };
+    const lightPosition = [plan.light.position.x, plan.light.position.y, plan.light.position.z];
+    // the shaders take both colours to linear with a 2.2 curve; the scene's ambient is white
+    const linearHex = (hex) => [16, 8, 0].map((shift) => Math.pow(((hex >> shift) & 255) / 255, 2.2));
+    const keyLinear = linearHex(0xfff1d6);
+    const ambientTerm = linearHex(Number.parseInt(plan.environment.ambientColor.replace("#", ""), 16)).map((value) => value * plan.environment.ambientIntensity * 0.6);
+    const steps = field.lightSteps;
+    const g = field.anisotropy;
+    let transmit = 1;
+    const accumulated = [0, 0, 0];
+    for (let step = 0; step < 48; step += 1) {
+      const position = vector.add(eye, vector.scale(direction, start + (step + 0.5) * stepLength));
+      const uvw = [(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]];
+      const rho = trilinear(density, 1, uvw)[0] * field.maxDensity;
+      if (rho > 0) {
+        const alpha = 1 - Math.exp(-rho * field.extinction * stepLength);
+        const tint = trilinear(colour, 4, uvw).slice(0, 3);
+        let shadow = 1;
+        let phase = 1;
+        if (steps > 0 || g > 0) {
+          const toLight = vector.sub(lightPosition, position);
+          const lightDistance = Math.hypot(...toLight);
+          const lightDirection = vector.scale(toLight, 1 / Math.max(lightDistance, 1e-4));
+          let lightExit = Infinity;
+          for (let axis = 0; axis < 3; axis += 1) {
+            const safe = Math.abs(lightDirection[axis]) < 1e-5 ? (lightDirection[axis] < 0 ? -1e-5 : 1e-5) : lightDirection[axis];
+            lightExit = Math.min(lightExit, Math.max((corner[axis] - position[axis]) / safe, (corner[axis] + size[axis] - position[axis]) / safe));
+          }
+          const march = Math.min(lightExit, lightDistance);
+          const lightStep = march / steps;
+          let opticalDepth = 0;
+          for (let j = 0; j < steps; j += 1) {
+            const point = vector.add(position, vector.scale(lightDirection, (j + 0.5) * lightStep));
+            opticalDepth += trilinear(density, 1, [(point[0] - corner[0]) / size[0], (point[1] - corner[1]) / size[1], (point[2] - corner[2]) / size[2]])[0] * field.maxDensity * lightStep;
+          }
+          shadow = Math.exp(-opticalDepth * field.extinction);
+          const cosTheta = direction[0] * lightDirection[0] + direction[1] * lightDirection[1] + direction[2] * lightDirection[2];
+          phase = (1 - g * g) / Math.pow(Math.max(1 + g * g - 2 * g * cosTheta, 1e-4), 1.5);
+        }
+        for (let channel = 0; channel < 3; channel += 1) {
+          accumulated[channel] += transmit * alpha * tint[channel] * (ambientTerm[channel] + keyLinear[channel] * 0.5 * shadow * phase) * field.emission * plan.environment.exposure;
+        }
+        transmit *= 1 - alpha;
+        if (transmit < 0.01) break;
+      }
+    }
+    return accumulated;
   };
   const backends = [["webgl2", glEngine], ["webgpu", gpuEngine]];
   const results = {};
@@ -1215,8 +1316,8 @@ async function pageOracles(config) {
       }
     }
     const centrePixel = (pixels, frameWidth, frameHeight) => Array.from(pixels.subarray(Math.floor(frameHeight / 2) * frameWidth * 4 + Math.floor(frameWidth / 2) * 4, Math.floor(frameHeight / 2) * frameWidth * 4 + Math.floor(frameWidth / 2) * 4 + 3));
-    const volumeShot = async (withWall, withBox, withField) => {
-      volumeScene(engine, withWall, withBox, withField);
+    const volumeShot = async (withWall, withBox, withField, shading) => {
+      volumeScene(engine, withWall, withBox, withField, shading);
       const currentPlan = engine.renderPlan();
       const shot = await capture(engine, backend, `volume-${withWall ? "wall" : "dark"}-${withField ? "field" : "bare"}`);
       const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
@@ -1239,6 +1340,27 @@ async function pageOracles(config) {
     }
     const volumeBox = await volumeShot(false, true, true);
     const bareBox = await volumeShot(false, true, false);
+    // Volume shading. The volume's own radiance at the centre pixel is what the
+    // dark render holds over the bare dark render: V = dark - (1 - alpha) * bare.
+    const volumeLight = async (shading) => {
+      const lit = await volumeShot(false, false, true, shading);
+      const bare = await volumeShot(false, false, false, shading);
+      const cx = Math.floor(lit.frameWidth / 2);
+      const cy = Math.floor(lit.frameHeight / 2);
+      const alpha = volumeAlpha(lit.plan, cx, cy, lit.frameWidth, lit.frameHeight);
+      const measured = [0, 1, 2].map((channel) => toRadiance(lit.centre[channel]) - (1 - alpha) * toRadiance(bare.centre[channel]));
+      const expected = volumeRadiance(lit.plan, cx, cy, lit.frameWidth, lit.frameHeight);
+      const mean = (values) => (values[0] + values[1] + values[2]) / 3;
+      return { measured, expected, luminance: mean(measured), reference: mean(expected), alpha };
+    };
+    const behind = [0, 1.2, -6];
+    const front = [-3, 6, 4];
+    const shadowBack = await volumeLight({ lightSteps: 8, light: behind });
+    const plainBack = await volumeLight({ lightSteps: 0, light: behind });
+    const phaseBack = await volumeLight({ anisotropy: 0.6, light: behind });
+    const phaseFront = await volumeLight({ anisotropy: 0.6, light: front });
+    const isoBack = await volumeLight({ anisotropy: 0, light: behind });
+    const isoFront = await volumeLight({ anisotropy: 0, light: front });
     // The occlusion map caps the screen-space occlusion and touches nothing else.
     // A floor carrying a constant map of 128 halves the indirect diffuse light
     // at an open point, leaves its direct light alone, and at the occluded corner
@@ -1316,6 +1438,142 @@ async function pageOracles(config) {
     const heightSlide = [0, 0, heightView[2] * heightScaleValue / heightView[1]];
     const heightExpected = [-heightSlide[0] * 4 / 16, -heightSlide[2] * 4 / 16];
     const heightParallax = { flat: heightFlat.slice(0, 2), shifted: heightShifted.slice(0, 2), measured: [heightShifted[0] - heightFlat[0], heightShifted[1] - heightFlat[1]], expected: heightExpected };
+    // Height-map normal perturbation: the same linear u-ramp as the height map
+    // (dh/du = 1 on a 4x4 plane, so the surface tilts toward -x by slope
+    // dh/du * heightScale / |d(world)/du| = 1 * 1 / 4 = 0.25), with the
+    // camera at 45 degrees along -z so the parallax slide moves only v and
+    // leaves dh/du untouched. Light from [-3, 3, 0] then beats light from
+    // [3, 3, 0] by the exact Lambert ratio of the tilted normal. The ramp is
+    // quantised to 8 bits, and the central difference at the centre pixel
+    // (texels 31 and 32, a short step of 3 instead of 4) reads 0.878 rather
+    // than 1, so the expected slope comes from the quantised ramp itself.
+    const bumpRadiance = async (scale, lightX) => {
+      engine.reset(90);
+      const rampId = engine.uploadTexture({ width: 64, height: 64, pixels: ramp, wrap: 0, filter: 1 }).id;
+      const plane = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const spawned = engine.spawnMesh({ meshId: plane.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0xcccccc });
+      engine.material(spawned.lastSpawned, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(spawned.lastSpawned, 0);
+      engine.heightTexture(spawned.lastSpawned, rampId);
+      engine.heightScale(spawned.lastSpawned, scale);
+      engine.camera([0, 3, 3], [0, 0, 0]);
+      engine.light([lightX, 3, 0], 0x606060);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      const plan = engine.renderPlan();
+      const shot = await capture(engine, backend);
+      const centre = project(plan, [0, 0, 0]);
+      return patchRadiance(shot, centre);
+    };
+    const bumpRampAt = (u) => {
+      const position = u * 64 - 0.5;
+      const index = Math.floor(position);
+      const blend = position - index;
+      const level = (x) => Math.round(255 * (x + 0.5) / 64) / 255;
+      const low = level(Math.max(0, Math.min(63, index)));
+      const high = level(Math.max(0, Math.min(63, index + 1)));
+      return low * (1 - blend) + high * blend;
+    };
+    const bumpDhdu = (bumpRampAt(0.5 + 1 / 64) - bumpRampAt(0.5 - 1 / 64)) / (2 / 64);
+    const bumpSlope = bumpDhdu / 4;
+    const bumpNormal = [-bumpSlope, 1, 0];
+    const bumpUnit = (v) => { const length = Math.hypot(...v); return v.map((value) => value / length); };
+    const bumpDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const bumpN = bumpUnit(bumpNormal);
+    const bumpExpected = Math.max(bumpDot(bumpN, bumpUnit([-3, 3, 0])), 0) / Math.max(bumpDot(bumpN, bumpUnit([3, 3, 0])), 0);
+    const bumpFlatLeft = await bumpRadiance(0, -3);
+    const bumpFlatRight = await bumpRadiance(0, 3);
+    const bumpTiltLeft = await bumpRadiance(1, -3);
+    const bumpTiltRight = await bumpRadiance(1, 3);
+    const heightBump = {
+      ratio: bumpTiltLeft / Math.max(bumpTiltRight, 1e-6),
+      expected: bumpExpected,
+      dhdu: bumpDhdu,
+      slope: bumpSlope,
+      flatRatio: bumpFlatLeft / Math.max(bumpFlatRight, 1e-6),
+    };
+    // Stateful colliding particles: a drop emitter above a static box floor collider
+    // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
+    const collideProbe = async (collide) => {
+      engine.reset(93);
+      const floor = engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [4, 0.5, 4], color: 0x050505 }).lastSpawned;
+      engine.material(floor, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.collider({ target: floor, kind: "box", isStatic: true });
+      const drop = engine.spawn({ shape: "orb", position: [0, 1.5, 0], scale: [0.35, 0.35, 0.35], color: 0xffffff }).lastSpawned;
+      engine.material(drop, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.emitter({
+        target: drop, count: 1, speed: 0, spread: 0, tilt: 0, gravity: 10,
+        life: 300, period: 300, seed: 7, floor: -16, burst: 1, phase: 0,
+        collide, restitution: 0.25, friction: 0.25, settleSpeed: 0.125,
+      });
+      engine.camera([0, 0.5, 5], [0, 0, 0]);
+      engine.light([0, 6, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      engine.renderAt(200);
+      const shot = await capture(engine, backend);
+      const above = project(engine.renderPlan(), [0, 0.05, 0]);
+      const below = project(engine.renderPlan(), [0, -1.5, 0]);
+      return { above: patchRadiance(shot, above), below: patchRadiance(shot, below) };
+    };
+    const collideOn = await collideProbe(true);
+    const collideOff = await collideProbe(false);
+    const particleCollide = { onAbove: collideOn.above, onBelow: collideOn.below, offAbove: collideOff.above };
+    // A baked occlusion map reaches the surface: the floor of a corner mesh
+    // (a wall in the z = 0 plane, a floor from z = 0.1 to 2.1, split uv
+    // layout) carries the map painted from its own bake. Under ambient light
+    // alone a point near the wall is darker than one far from it, in the ratio
+    // of the two texels; under the key light alone the map changes nothing.
+    const cornerVertex = (p, n, uv) => [...p, ...n, ...uv];
+    const cornerVertices = [
+      cornerVertex([0, 0, 0.1], [0, 1, 0], [0, 0]), cornerVertex([2, 0, 0.1], [0, 1, 0], [1, 0]), cornerVertex([2, 0, 2.1], [0, 1, 0], [1, 0.5]), cornerVertex([0, 0, 2.1], [0, 1, 0], [0, 0.5]),
+      cornerVertex([-1, 0, 0], [0, 0, 1], [0, 0.5]), cornerVertex([3, 0, 0], [0, 0, 1], [1, 0.5]), cornerVertex([3, 2.1, 0], [0, 0, 1], [1, 1]), cornerVertex([-1, 2.1, 0], [0, 0, 1], [0, 1]),
+    ].flat();
+    const bakeMap = {};
+    {
+      engine.reset(91);
+      const cornerMesh = engine.uploadMesh(cornerVertices, [0, 1, 2, 0, 2, 3, 4, 7, 6, 4, 6, 5]);
+      const baked = engine.bakeMesh(cornerMesh.id, { ao: true, rays: 32, seed: 3 });
+      const painted = engine.paint({ meshId: cornerMesh.id, channel: "ao", resolution: 32 });
+      const floor = engine.spawnMesh({ meshId: cornerMesh.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0x808080 }).lastSpawned;
+      engine.material(floor, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.camera([1, 2.6, 4.2], [1, 0, 0.9]);
+      const near = [1, 0, 0.3];
+      const far = [1, 0, 1.9];
+      const shot = async (light, ambient, withMap) => {
+        engine.environment({ aoStrength: 0, ambientColor: 0xffffff, ambientIntensity: ambient, ssrStrength: 0 });
+        engine.light([1, 4, 3], light);
+        if (withMap) engine.aoTexture(floor, painted.id);
+        else engine.aoTexture(floor, 0);
+        const frame = await capture(engine, backend);
+        const plan = engine.renderPlan();
+        return { near: patchRadiance(frame, project(plan, near)), far: patchRadiance(frame, project(plan, far)) };
+      };
+      const shadeMap = await shot(0x000000, 1, true);
+      const shadeBare = await shot(0x000000, 1, false);
+      const litMap = await shot(0xfff1d6, 0, true);
+      const litBare = await shot(0xfff1d6, 0, false);
+      // the texels the two points sample: v runs from the wall (0) outwards
+      // the manifest lists the textures an entity draws
+      engine.aoTexture(floor, painted.id);
+      const manifestTexture = engine.installManifest().textures.find((texture) => texture.id === painted.id);
+      const mapTexel = (z) => manifestTexture.pixels[(Math.floor(((z - 0.1) / 2) * 32) * 32 + 16) * 4] / 255;
+      // the map darkens the diffuse albedo alone; the specular environment share stays
+      const bakeCamera = [1, 2.6, 4.2];
+      const shares = (point) => {
+        const view = [bakeCamera[0] - point[0], bakeCamera[1] - point[1], bakeCamera[2] - point[2]];
+        const env = envBRDF(1, view[1] / Math.hypot(...view));
+        const fenv = clamp(0.04 * env[0] + env[1], 0, 1);
+        return { diffuse: albedo * 0.65 * (1 - fenv), fenv };
+      };
+      const nearShares = shares(near);
+      const farShares = shares(far);
+      // patchRadiance is one luminance per point
+      bakeMap.ambient = shadeMap.near / shadeMap.far;
+      bakeMap.expected = ((nearShares.diffuse * mapTexel(0.3) + nearShares.fenv) / (nearShares.diffuse + nearShares.fenv)) / ((farShares.diffuse * mapTexel(1.9) + farShares.fenv) / (farShares.diffuse + farShares.fenv));
+      bakeMap.bare = shadeBare.near / shadeBare.far;
+      bakeMap.direct = Math.abs(litMap.near - litBare.near) / litBare.near;
+      bakeMap.texels = [mapTexel(0.3), mapTexel(1.9)];
+      bakeMap.raw = { shadeMap, shadeBare, litMap, litBare, baked: baked.lastError, painted: painted.code };
+    }
     // Static accumulation. The plain frame of this scene is a direct render
     // with the canvas's own 4x multisampling and nothing else.
     stillScene(engine, Math.PI * 50 / 180);
@@ -1343,8 +1601,11 @@ async function pageOracles(config) {
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
       stillLevel: { measured: faceLevel(stillAa), expected: faceLevel(stillPlain) },
+      bakeMap,
       aoMap,
       heightParallax,
+      heightBump,
+      particleCollide,
       anisotropy: { far: sharpnessRatio(anisotropy[16].far, anisotropy[1].far), near: sharpnessRatio(anisotropy[16].near, anisotropy[1].near), applied: anisotropy.maximum, raw: anisotropy },
       specularLevel: { levels: [gloss[0], gloss[0.5], gloss[1]] },
       cutoutBelow: { measured: card.below / card.bare, expected: 1 },
@@ -1363,6 +1624,14 @@ async function pageOracles(config) {
       ambientMonotonic: { measured: blockTop / ((blockSideX + blockSideZ) / 2), limit: 1.2, sideGap: Math.abs(blockSideX - blockSideZ) / blockSideX },
       volumeAlpha: { measured: alphaSum / Math.max(alphaCount, 1), expected: volumeAlpha(volumeDark.plan, Math.floor(volumeDark.frameWidth / 2), Math.floor(volumeDark.frameHeight / 2), volumeDark.frameWidth, volumeDark.frameHeight) },
       volumeOcclusion: { measured: Math.max(...volumeBox.centre.map((value, channel) => Math.abs(value - bareBox.centre[channel]))), limit: 2 },
+      volumeLight: { measured: shadowBack.luminance, expected: shadowBack.reference, unshadowed: plainBack.luminance, unshadowedReference: plainBack.reference, raw: shadowBack, plainRaw: plainBack },
+      volumePhase: {
+        back: phaseBack.luminance / isoBack.luminance,
+        front: phaseFront.luminance / isoFront.luminance,
+        expectedBack: phaseBack.reference / isoBack.reference,
+        expectedFront: phaseFront.reference / isoFront.reference,
+        raw: { phaseBack, phaseFront, isoBack, isoFront },
+      },
       falloff: { measured: near[0] / far[0], expected: attenuation(8) / attenuation(16) },
       lambert: { measured: near[0] / tilted[0], expected: radiance(8, 1) / radiance(8, 0.5) },
       level: { measured: near[0], expected: radiance(8, 1) },
@@ -1531,6 +1800,28 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"heightParallax".padEnd(17)} ${ok ? "pass" : "FAIL"}  ramp-textured plane at the centre pixel, lookup shift with a constant height map and scale 0.2: measured u ${finding.measured[0].toFixed(4)}, v ${finding.measured[1].toFixed(4)} against the closed form u ${finding.expected[0].toFixed(4)}, v ${finding.expected[1].toFixed(4)} (within 0.01); flat lookup u ${finding.flat[0].toFixed(3)}, v ${finding.flat[1].toFixed(3)} (0.5)`);
       }
+      {
+        const finding = entry.heightBump;
+        const error = Math.abs(finding.ratio - finding.expected) / finding.expected;
+        const ok = error <= 0.04 && Math.abs(finding.flatRatio - 1) <= 0.02;
+        failed ||= !ok;
+        console.log(`  ${"heightBump".padEnd(17)} ${ok ? "pass" : "FAIL"}  linear height ramp (dh/du ${finding.dhdu.toFixed(4)} at the centre pixel after 8-bit quantisation, slope ${finding.slope.toFixed(4)} on a 4x4 plane, scale 1): left/right lit ratio ${finding.ratio.toFixed(3)} against closed form ${finding.expected.toFixed(3)} (error ${(error * 100).toFixed(1)}%, tolerance 4%); flat ratio ${finding.flatRatio.toFixed(3)} (1)`);
+      }
+      {
+        const finding = entry.particleCollide;
+        const ok = finding.onAbove > 0.5 && finding.onBelow < 0.05 && finding.offAbove < 0.05;
+        failed ||= !ok;
+        console.log(`  ${"particleCollide".padEnd(17)} ${ok ? "pass" : "FAIL"}  drop emitter over static floor at tick 200: collide=true radiance above floor ${finding.onAbove.toFixed(3)} (>0.5), below ${finding.onBelow.toFixed(3)} (<0.05); collide=false above ${finding.offAbove.toFixed(3)} (<0.05)`);
+      }
+      {
+        const finding = entry.bakeMap;
+        if (process.env.TRACE) console.log(`  bake map entry ${JSON.stringify(finding).slice(0, 900)}`);
+        const error = Math.abs((finding.ambient ?? 0) / (finding.expected ?? 1) - 1);
+        const ok = error <= 0.1 && Math.abs(finding.bare - 1) <= 0.05 && finding.direct <= 0.02;
+        failed ||= !ok;
+        console.log(`  ${"bakeMap".padEnd(17)} ${ok ? "pass" : "FAIL"}  a floor wearing the occlusion map painted from its own bake: under ambient light alone near the wall over far ${(finding.ambient ?? 0).toFixed(3)} against the texel ratio ${(finding.expected ?? 0).toFixed(3)} (texels ${(finding.texels ?? [0, 0]).map((value) => value.toFixed(3)).join(" / ")}), error ${(100 * error).toFixed(1)}% (tolerance 10%); without the map the same ratio ${(finding.bare ?? 0).toFixed(3)}; under the key light alone the map shifts the point by ${(100 * (finding.direct ?? 0)).toFixed(1)}% (below 2%)`);
+        if (process.env.TRACE) console.log(`  bake map raw ${JSON.stringify(finding.raw)}`);
+      }
       for (const [name, text] of [["stillRepeat", "two stills of one tick byte-identical, and the plain frame after them identical to the one before: largest difference"], ["stillLevel", "face radiance of the accumulated frame against the plain one, green channel"]]) {
         const finding = entry[name];
         const ok = name === "stillRepeat" ? finding.measured <= finding.limit : Math.abs(finding.measured / finding.expected - 1) <= 0.02;
@@ -1543,6 +1834,24 @@ async function checkPhysics() {
         failed ||= !ok;
         const gap = below ? "" : ` (the two side faces differ by ${(100 * finding.sideGap).toFixed(1)}%)`;
         console.log(`  ${name.padEnd(17)} ${ok ? "pass" : "FAIL"}  ${text} ${finding.measured.toFixed(3)}, limit ${finding.limit}${gap}`);
+      }
+      {
+        const finding = entry.volumeLight;
+        const error = Math.abs(finding.measured / finding.expected - 1);
+        const darkening = finding.measured / finding.unshadowed;
+        const ok = error <= 0.12 && darkening < 0.9;
+        failed ||= !ok;
+        console.log(`  ${"volumeLight".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light behind the field and marched through it (8 steps): the volume's radiance at the centre ${finding.measured.toFixed(4)} against the reference marcher ${finding.expected.toFixed(4)}, error ${(100 * error).toFixed(1)}% (tolerance 12%); with the march off the same point reads ${finding.unshadowed.toFixed(4)}, so the self-shadow takes it down to ${(100 * darkening).toFixed(0)}%`);
+        if (process.env.TRACE) console.log(`  volume light raw ${JSON.stringify(finding.raw)} plain ${JSON.stringify(finding.plainRaw)}`);
+        if (process.env.TRACE) console.log(`  volume phase raw ${JSON.stringify(finding.raw)}`);
+      }
+      {
+        const finding = entry.volumePhase;
+        const errorBack = Math.abs(finding.back / finding.expectedBack - 1);
+        const errorFront = Math.abs(finding.front / finding.expectedFront - 1);
+        const ok = errorBack <= 0.15 && errorFront <= 0.15 && finding.back / finding.front > 3;
+        failed ||= !ok;
+        console.log(`  ${"volumePhase".padEnd(17)} ${ok ? "pass" : "FAIL"}  Henyey-Greenstein g = 0.6: the volume's radiance towards the light over isotropic ${finding.back.toFixed(2)} (reference ${finding.expectedBack.toFixed(2)}), away from the light ${finding.front.toFixed(2)} (reference ${finding.expectedFront.toFixed(2)}); towards is ${(finding.back / finding.front).toFixed(1)}x brighter (above 3)`);
       }
       const occlusion = entry.volumeOcclusion;
       const occlusionOk = occlusion.measured <= occlusion.limit;

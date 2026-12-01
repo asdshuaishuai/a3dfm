@@ -1,8 +1,8 @@
 ///|
-const SCATTER_MAGIC : Int32 = 0x53435446
+const SCATTER_MAGIC : Int32 = @core.SCATTER_MAGIC
 
 ///|
-const SKY_TABLE_MAGIC : Int32 = 0x534B5954
+const SKY_TABLE_MAGIC : Int32 = @core.SKY_TABLE_MAGIC
 
 ///|
 fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
@@ -34,6 +34,8 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
     _ => return Err(@core.ERR_INVALID_VALUE)
   }
   put_i32(command, 49, operator)
+  put_i32(command, 53, cfg_fixed(config, "anisotropy", 0.0F))
+  put_i32(command, 57, cfg_int(config, "lightSteps", 0))
   Ok(command)
 }
 
@@ -109,6 +111,12 @@ fn scatter_fields(state : EngineState, length : Int32) -> Array[JsObject] {
       "operator",
       to_js(scatter_operator_name(word(view, cursor + 16))),
     )
+    js_set(
+      field,
+      "anisotropy",
+      to_js(Float::from_int(word(view, cursor + 17)) / 65536.0F),
+    )
+    js_set(field, "lightSteps", to_js(word(view, cursor + 18)))
     js_set(field, "channels", to_js(@core.SCATTER_CHANNELS))
     js_set(
       field,
@@ -165,7 +173,7 @@ fn read_scatter(state : EngineState) -> (JsArray, JsArray) raise {
     wasm_scatter_address(state.exports),
     length,
   )
-  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 2 {
+  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 3 {
     raise BridgeError("Invalid scatter buffer")
   }
   for field in scatter_fields(state, length) {

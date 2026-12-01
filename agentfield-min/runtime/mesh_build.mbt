@@ -506,7 +506,133 @@ fn cache_built_mesh(state : EngineState, id : Int32) -> Unit {
     indices: js_array_from(indices),
     vertexCount: vertex_count,
     indexCount: index_count,
+    bake: mesh_bake_view(state, id, vertex_count, index_count),
   })
+}
+
+///|
+// The baked fields of a mesh as the manifest carries them, or null when the
+// mesh was never baked: `mesh_read` appends them to the geometry, four words
+// of header and then one value per vertex per channel.
+fn mesh_bake_view(
+  state : EngineState,
+  id : Int32,
+  vertex_count : Int32,
+  index_count : Int32,
+) -> JsValue {
+  let length = wasm_mesh_read(state.exports, id)
+  let plain = 8 + vertex_count * @core.MESH_VERTEX_FLOATS + index_count
+  if length <= plain * 4 {
+    return js_null()
+  }
+  let view = memory_data_view(
+    state.memory,
+    wasm_mesh_address(state.exports),
+    length,
+  )
+  let base = plain
+  let arrays : Array[JsArray] = []
+  for channel in 0..<3 {
+    let values : Array[Float] = []
+    for index in 0..<vertex_count {
+      values.push(float_word(view, base + 4 + channel * vertex_count + index))
+    }
+    arrays.push(js_array_from(values))
+  }
+  let bake = js_object_new()
+  js_set(bake, "channels", to_js(word(view, base)))
+  js_set(bake, "rays", to_js(word(view, base + 1)))
+  js_set(bake, "seed", to_js(word(view, base + 2)))
+  js_set(bake, "maxThickness", to_js(float_word(view, base + 3)))
+  js_set(bake, "vertexCount", to_js(vertex_count))
+  js_set(bake, "ao", to_js(arrays[0]))
+  js_set(bake, "curvature", to_js(arrays[1]))
+  js_set(bake, "thickness", to_js(arrays[2]))
+  to_js(bake)
+}
+
+///|
+fn mesh_bake_channels(config : JsObject) -> Int32 {
+  let mut channels = 0
+  for index in 0..<3 {
+    let key = ["ao", "curvature", "thickness"][index]
+    let value = js_get(to_js(config), key)
+    let enabled : Bool = if js_is_undefined(value) {
+      false
+    } else {
+      from_js(value)
+    }
+    if enabled {
+      channels = channels | (1 << index)
+    }
+  }
+  channels
+}
+
+///|
+// Bakes geometry-derived fields per vertex, or clears them when no channel is
+// asked for. The bake is part of the mesh's content hash and follows updateMesh.
+fn mesh_bake_state(
+  state : EngineState,
+  id : Int32,
+  config : JsObject,
+) -> Observation {
+  let channels = mesh_bake_channels(config)
+  let rays = cfg_int(config, "rays", 16)
+  let seed = cfg_int(config, "seed", 1)
+  let max_thickness = cfg_fixed(config, "maxThickness", 1.0F)
+  let started = performance_now()
+  state.last_code = wasm_mesh_bake(
+    state.exports,
+    id,
+    channels,
+    rays,
+    seed,
+    max_thickness,
+  )
+  state.bake_ms = performance_now() - started
+  if state.last_code >= 0 {
+    let mut found = -1
+    for index in 0..<state.host.meshes.length() {
+      if state.host.meshes[index].id == id {
+        found = index
+      }
+    }
+    if found >= 0 {
+      let previous = state.host.meshes[found]
+      state.host.meshes[found] = MeshResource::{
+        ..previous,
+        hashHex: mesh_hash_hex(state, id),
+        bake: mesh_bake_view(
+          state,
+          id,
+          previous.vertexCount,
+          previous.indexCount,
+        ),
+      }
+    }
+    // the bake is part of the install manifest
+    state.manifest_revision = -1
+    state.plan_valid = false
+  }
+  let observation = observe_state(state, true)
+  let diagnostics = diagnostics_for(state, state.last_code)
+  if state.last_code < 0 && state.tx_error == 0 {
+    state.tx_error = state.last_code
+    state.tx_message = state.last_message
+  }
+  // the bake is not a protocol command, so the observation's error slot holds
+  // the last command's code; a failed bake carries its own instead
+  if state.last_code < 0 {
+    Observation::{
+      ..observation,
+      lastError: state.last_code,
+      error: error_message(state.last_code),
+      diagnostics,
+    }
+  } else {
+    Observation::{ ..observation, diagnostics, }
+  }
 }
 
 ///|
@@ -534,6 +660,7 @@ fn build_mesh_state(
   write_command(state, command)
   let code = wasm_apply(state.exports, @core.MESH_BUILD_BYTES)
   state.manifest_revision = -1
+  state.plan_valid = false
   ignore(observe_state(state, true))
   if code < 0 {
     state.last_code = code
@@ -565,5 +692,33 @@ fn register_mesh_build(api : JsObject, state : EngineState) -> Unit {
     api,
     "meshInfo",
     to_js(fn(id : Int32) -> MeshBuildResult { mesh_info_state(state, id) }),
+  )
+  js_set(
+    api,
+    "bakeMesh",
+    to_js(fn(id : Int32, value : JsValue) -> Observation {
+      note_config(state, "bakeMesh", value)
+      let config = config_object(value)
+      let observation = mesh_bake_state(state, id, config)
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "meshBake",
+    to_js(fn(id : Int32) -> JsValue {
+      let mut found = -1
+      for index in 0..<state.host.meshes.length() {
+        if state.host.meshes[index].id == id {
+          found = index
+        }
+      }
+      if found < 0 {
+        js_null()
+      } else {
+        state.host.meshes[found].bake
+      }
+    }),
   )
 }

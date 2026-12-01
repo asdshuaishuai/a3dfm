@@ -305,3 +305,107 @@ test("relative tracks add to the absolute result and jets remember their launch 
   }
   assert.ok(bearings.size >= 3, Array.from(bearings).join(","));
 });
+
+test("stateful colliding particles are deterministic, seek via checkpoints, respect budgets, and isolate rendering edits", () => {
+  const build = () => {
+    const engine = create_agent_field(bytes);
+    engine.reset(71);
+    const floor = engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [4, 0.5, 4] }).lastSpawned;
+    engine.collider({ target: floor, kind: "box", isStatic: true });
+    const drop = engine.spawn({ shape: "orb", position: [0, 2, 0], scale: [0.08, 0.08, 0.08] }).lastSpawned;
+    const result = engine.emitter({
+      target: drop,
+      count: 4,
+      speed: 0.5,
+      spread: 0.2,
+      tilt: 0,
+      gravity: 10,
+      life: 300,
+      period: 300,
+      seed: 9,
+      floor: -16,
+      burst: 1,
+      phase: 0,
+      collide: true,
+      restitution: 0.5,
+      friction: 0.25,
+      drag: 0,
+      settleSpeed: 0.0625,
+    });
+    assert.equal(result.lastError, 0);
+    return { engine, drop };
+  };
+  const a = build();
+  const b = build();
+  const planA = a.engine.renderAt(120);
+  assert.equal(planA.timeMode, "stateful");
+  assert.equal(planA.simVersion, 1);
+  assert.equal(planA.externalFeedDigest, null);
+  assert.notEqual(planA.simDigestHex, "0000000000000000");
+  // particles stay on or above the floor y = 0
+  const drawA = planA.draws.find((entry) => entry.id === a.drop);
+  let aliveCount = 0;
+  for (let i = 0; i < drawA.particleCount; i += 1) {
+    if (drawA.particleMatrices[i * 25] > 0) {
+      aliveCount += 1;
+      assert.ok(drawA.particleMatrices[i * 25 + 13] >= -0.001, `particle fell through floor: ${drawA.particleMatrices[i * 25 + 13]}`);
+    }
+  }
+  assert.equal(aliveCount, 4);
+  // cross-engine replay + backward seek from checkpoint matches direct replay bit-for-bit
+  b.engine.renderAt(300);
+  assert.ok(b.engine.observe().simCheckpoints > 0);
+  const rewoundB = b.engine.renderAt(120);
+  assert.equal(rewoundB.simDigestHex, planA.simDigestHex);
+  assert.equal(rewoundB.snapshotHashHex, planA.snapshotHashHex);
+  assert.ok(b.engine.observe().simStepsLast < 120);
+  // rendering-only edits do not invalidate physics cache
+  a.engine.camera([1, 3, 6], [0, 0, 0]);
+  a.engine.light([2, 6, 3], 0xffe0c0);
+  a.engine.color(a.drop, 0x33aa66);
+  const afterRenderEdit = a.engine.renderAt(120);
+  assert.equal(afterRenderEdit.simDigestHex, planA.simDigestHex);
+  assert.equal(a.engine.observe().simStepsLast, 0);
+  // transact rollback leaves published simulation cache & digest intact
+  assert.throws(() => a.engine.transact(() => {
+    a.engine.emitter({ target: a.drop, count: 4, speed: 0, gravity: 20, life: 300, period: 300, collide: true });
+    a.engine.renderAt(60);
+    a.engine.delete(999);
+  }));
+  assert.equal(a.engine.renderAt(120).simDigestHex, planA.simDigestHex);
+  assert.equal(a.engine.observe().simStepsLast, 0);
+  // budget protection on huge jumps + chunked warmSimulation
+  assert.throws(() => a.engine.renderAt(5000), /AF206/);
+  const chunk1 = a.engine.warmSimulation(4000, 2000);
+  assert.equal(chunk1.code, 0);
+  assert.equal(chunk1.done, false);
+  const chunk2 = a.engine.warmSimulation(4000, 2000);
+  assert.equal(chunk2.code, 0);
+  assert.equal(chunk2.done, true);
+  assert.equal(chunk2.reachedTick, 4000);
+  const at4000 = a.engine.renderAt(4000);
+  assert.equal(at4000.tick, 4000);
+  assert.equal(at4000.simDigestHex, chunk2.digestHex);
+  // colliding particles feed scatter fields without changing the field interface
+  a.engine.scatter({ target: a.drop, resolution: 8, iterations: 4, diffusivity: 0.5, centre: [0, 0.5, 0], halfExtent: [2, 1, 2] });
+  const fields = a.engine.sampleScatter(120);
+  assert.equal(fields.length, 1);
+  assert.ok(fields[0].maxDensity > 0);
+  // external updateMesh pushes record into replay envelope (timeMode + externalFeedDigest)
+  const ext = create_agent_field(bytes);
+  ext.reset(72);
+  const plane = ext.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 1, segmentsZ: 1 });
+  ext.spawnMesh({ meshId: plane.id, position: [0, 0, 0] });
+  assert.equal(ext.renderPlan().timeMode, "analytic");
+  assert.equal(ext.renderPlan().externalFeedDigest, null);
+  const vertices = ext.installManifest().meshes[0].vertices.slice();
+  vertices[1] += 0.25;
+  assert.equal(ext.updateMesh(plane.id, vertices), 0);
+  const extPlan = ext.renderPlan();
+  assert.equal(extPlan.timeMode, "external-driven");
+  assert.ok(typeof extPlan.externalFeedDigest === "string" && extPlan.externalFeedDigest.length === 16);
+  const firstDigest = extPlan.externalFeedDigest;
+  vertices[1] += 0.25;
+  assert.equal(ext.updateMesh(plane.id, vertices), 0);
+  assert.notEqual(ext.renderPlan().externalFeedDigest, firstDigest);
+});

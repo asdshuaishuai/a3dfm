@@ -1,5 +1,5 @@
 ///|
-const INSTANCE_FLOATS : Int32 = 25
+const INSTANCE_FLOATS : Int32 = @core.PARTICLE_FLOATS
 
 ///|
 const INSTANCE_CACHE_LIMIT : Int32 = 32
@@ -28,7 +28,11 @@ fn group_key(draw : JsValue, plan : JsValue) -> String {
   let uv_scale = js_vec2(js_get(draw, "uvScale"))
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
   let color = if selected { "selected" } else { js_string(draw, "color") }
-  "\{mesh}|t\{js_int(draw, "textureId")}|n\{js_int(draw, "normalTextureId")}|r\{js_int(draw, "roughnessTextureId")}|e\{js_int(draw, "emissiveTextureId")}|m\{js_int(draw, "metallicTextureId")}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|\{js_float(draw, "specular")}|\{js_string(draw, "opacityMode")}|a\{js_int(draw, "aoTextureId")}|h\{js_int(draw, "heightTextureId")},\{js_float(draw, "heightScale")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
+  let mut textures = ""
+  for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+    textures = "\{textures}|s\{slot}:\{js_int(draw, @core.texture_slot_field(slot))}"
+  }
+  "\{mesh}\{textures}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|\{js_float(draw, "specular")}|\{js_string(draw, "opacityMode")}|hs\{js_float(draw, "heightScale")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
 }
 
 ///|
@@ -158,12 +162,48 @@ fn instance_matrices(group : DrawGroup) -> Array[Float] {
 }
 
 ///|
+fn group_mix_i32(hash : UInt64, value : Int32) -> UInt64 {
+  (hash ^ value.reinterpret_as_uint().to_uint64()) * 1_099_511_628_211UL
+}
+
+///|
+fn group_snapshot_hash(group : DrawGroup) -> String {
+  let mut hash = 14_695_981_039_346_656_037UL
+  hash = group_mix_i32(hash, group.draws.length())
+  for draw in group.draws {
+    hash = group_mix_i32(hash, js_int(draw, "id"))
+    let particles = js_int(draw, "particleCount")
+    hash = group_mix_i32(hash, particles)
+    if particles > 0 {
+      let matrices : JsFloat32Array = from_js(js_get(draw, "particleMatrices"))
+      for index in 0..<(particles * INSTANCE_FLOATS) {
+        hash = group_mix_i32(
+          hash,
+          float_get(matrices, index).reinterpret_as_int(),
+        )
+      }
+    } else {
+      let model = js_numbers(js_get(draw, "model"))
+      let normal = js_numbers(js_get(draw, "normalMatrix"))
+      for index in 0..<16 {
+        hash = group_mix_i32(hash, model[index].reinterpret_as_int())
+      }
+      for index in 0..<9 {
+        hash = group_mix_i32(hash, normal[index].reinterpret_as_int())
+      }
+    }
+  }
+  hash_hex(hash)
+}
+
+///|
 fn group_object(group : DrawGroup) -> JsObject {
   let object = js_object_new()
   js_set(object, "key", to_js(group.key))
   js_set(object, "first", group.first)
   js_set(object, "draws", to_js(js_array_from(group.draws)))
   js_set(object, "count", to_js(group.draws.length()))
+  js_set(object, "snapshotHash", to_js(group_snapshot_hash(group)))
   object
 }
 

@@ -347,22 +347,34 @@ const FRAGMENT_SOURCE : String =
   #|
   #|void main() {
   #|  vec2 uv = vUv;
+  #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
   #|  if (uHeightScale > 0.0) {
   #|    vec3 nGeo = normalize(vNormal);
   #|    vec3 dp1 = dFdx(vWorldPosition);
   #|    vec3 dp2 = dFdy(vWorldPosition);
   #|    vec2 duv1 = dFdx(vUv);
   #|    vec2 duv2 = dFdy(vUv);
-  #|    // the surface moves by `tangent` per unit of u and by `bitangent` per unit of v
   #|    float jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
-  #|    vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
-  #|    vec3 bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
-  #|    vec3 toEye = uCameraPosition - vWorldPosition;
-  #|    float facing = max(dot(toEye, nGeo), 0.05);
-  #|    vec3 slide = (toEye - nGeo * facing) * (texture(uHeightMap, vUv).r * uHeightScale / facing);
-  #|    uv -= vec2(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|    if (abs(jacobian) > 1e-8) {
+  #|      vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
+  #|      vec3 bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
+  #|      vec3 toEye = uCameraPosition - vWorldPosition;
+  #|      float facing = max(dot(toEye, nGeo), 0.05);
+  #|      vec3 slide = (toEye - nGeo * facing) * (textureLod(uHeightMap, vUv, 0.0).r * uHeightScale / facing);
+  #|      uv -= vec2(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      vec2 texelStep = 1.0 / max(vec2(textureSize(uHeightMap, 0)), vec2(1.0));
+  #|      float hL = textureLod(uHeightMap, uv - vec2(texelStep.x, 0.0), 0.0).r;
+  #|      float hR = textureLod(uHeightMap, uv + vec2(texelStep.x, 0.0), 0.0).r;
+  #|      float hD = textureLod(uHeightMap, uv - vec2(0.0, texelStep.y), 0.0).r;
+  #|      float hU = textureLod(uHeightMap, uv + vec2(0.0, texelStep.y), 0.0).r;
+  #|      float dhdu = (hR - hL) / (2.0 * texelStep.x);
+  #|      float dhdv = (hU - hD) / (2.0 * texelStep.y);
+  #|      float tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      float bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      vec3 bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uHeightScale) - (bitangent / bLen2) * (dhdv * uHeightScale));
+  #|      n = normalize(mix(bumped, perturbNormal(bumped, vWorldPosition, uv), uTextureFlags.y));
+  #|    }
   #|  }
-  #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
   #|  vec3 v = normalize(uCameraPosition - vWorldPosition);
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
   #|  vec4 texel = texture(uTexture, uv);
@@ -519,6 +531,9 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|uniform vec3 uLightColor;
   #|uniform float uExposure;
   #|uniform float uLinear;
+  #|uniform vec3 uLightPosition;
+  #|uniform float uAnisotropy;
+  #|uniform int uLightSteps;
   #|out vec4 outColor;
   #|float transmission_depth(float d) {
   #|  float z = d * 2.0 - 1.0;
@@ -562,6 +577,8 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|  if (end <= start) discard;
   #|  float stepLength = (end - start) / 48.0;
   #|  vec3 light = uAmbientColor * uAmbientIntensity * 0.6 + uLightColor * 0.5;
+  #|  vec3 ambientLight = uAmbientColor * uAmbientIntensity * 0.6;
+  #|  bool shaped = uLightSteps > 0 || uAnisotropy > 0.0;
   #|  float transmit = 1.0;
   #|  vec3 accumulated = vec3(0.0);
   #|  for (int i = 0; i < 48; i++) {
@@ -571,7 +588,31 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|    if (density > 0.0) {
   #|      float alpha = 1.0 - exp(-density * uExtinction * stepLength);
   #|      vec3 colour = texture(uColour, uvw).rgb;
-  #|      vec3 lit = colour * light * uEmission * uExposure;
+  #|      vec3 sampleLight = light;
+  #|      if (shaped) {
+  #|        // the key light is marched through the field from the sample: Beer-Lambert along that
+  #|        // ray, then the Henyey-Greenstein phase (scaled so isotropic scattering reads 1)
+  #|        vec3 toLight = uLightPosition - position;
+  #|        float lightDistance = length(toLight);
+  #|        vec3 lightDirection = toLight / max(lightDistance, 1e-4);
+  #|        vec3 lightSafe = sign(lightDirection + vec3(1e-9)) * max(abs(lightDirection), vec3(1e-5));
+  #|        vec3 lightNear = (corner - position) / lightSafe;
+  #|        vec3 lightFar = (corner + size - position) / lightSafe;
+  #|        vec3 lightLarge = max(lightNear, lightFar);
+  #|        float lightMarch = min(min(min(lightLarge.x, lightLarge.y), lightLarge.z), lightDistance);
+  #|        float lightStep = lightMarch / float(uLightSteps);
+  #|        float opticalDepth = 0.0;
+  #|        for (int j = 0; j < uLightSteps; j++) {
+  #|          vec3 lightPoint = position + lightDirection * ((float(j) + 0.5) * lightStep);
+  #|          opticalDepth += textureLod(uDensity, (lightPoint - corner) / size, 0.0).r * uMaxDensity * lightStep;
+  #|        }
+  #|        float shadow = exp(-opticalDepth * uExtinction);
+  #|        float cosTheta = dot(direction, lightDirection);
+  #|        float g = uAnisotropy;
+  #|        float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4), 1.5);
+  #|        sampleLight = ambientLight + uLightColor * (0.5 * shadow * phase);
+  #|      }
+  #|      vec3 lit = colour * sampleLight * uEmission * uExposure;
   #|      if (uLinear < 0.5) {
   #|        lit = toSrgb(acesFilm(lit));
   #|      }
@@ -1735,22 +1776,8 @@ fn sync_custom_textures(
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
-    for slot in 0..<7 {
-      let id = if slot == 0 {
-        js_int(entity, "textureId")
-      } else if slot == 1 {
-        js_int(entity, "normalTextureId")
-      } else if slot == 2 {
-        js_int(entity, "roughnessTextureId")
-      } else if slot == 3 {
-        js_int(entity, "emissiveTextureId")
-      } else if slot == 4 {
-        js_int(entity, "metallicTextureId")
-      } else if slot == 5 {
-        js_int(entity, "aoTextureId")
-      } else {
-        js_int(entity, "heightTextureId")
-      }
+    for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+      let id = js_int(entity, @core.texture_slot_field(slot))
       if id == 0 {
         continue
       }
@@ -2104,7 +2131,7 @@ fn ensure_gl_instance(
 ) -> GlInstance raise {
   let gl = renderer.gl
   let key = "\{js_string(plan, "installHashHex")}|\{group.key}"
-  let snapshot = js_string(plan, "snapshotHashHex")
+  let snapshot = group_snapshot_hash(group)
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
     let instance : GlInstance = from_js(cached)
@@ -2277,6 +2304,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "uDensity", "uColour", "uSceneDepth", "uCameraPosition", "uCameraTarget", "uViewport",
     "uFocal", "uCentre", "uHalfExtent", "uMaxDensity", "uExtinction", "uEmission",
     "uAmbientColor", "uAmbientIntensity", "uLightColor", "uExposure", "uLinear",
+    "uLightPosition", "uAnisotropy", "uLightSteps",
   ])
   gl_pixel_storei(gl, gl_const(gl, "UNPACK_ALIGNMENT"), 1)
   let (_, profile_target) = create_color_target(gl, 1, 1, false)
@@ -4422,6 +4450,11 @@ fn render_volumes(
   gl_uniform1i(gl, js_get(uniforms, "uSceneDepth"), 0)
   gl_uniform1i(gl, js_get(uniforms, "uDensity"), 1)
   gl_uniform1i(gl, js_get(uniforms, "uColour"), 2)
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uLightPosition"),
+    to_js(raw_vec3(js_get(js_get(plan, "light"), "position"))),
+  )
   for index in 0..<js_array_length(scatters) {
     let field = js_array_get(scatters, index)
     let density = frame_texture_gl(renderer, js_get(field, "density"))
@@ -4455,6 +4488,16 @@ fn render_volumes(
       js_float(field, "extinction"),
     )
     gl_uniform1f(gl, js_get(uniforms, "uEmission"), js_float(field, "emission"))
+    gl_uniform1f(
+      gl,
+      js_get(uniforms, "uAnisotropy"),
+      js_float(field, "anisotropy"),
+    )
+    gl_uniform1i(
+      gl,
+      js_get(uniforms, "uLightSteps"),
+      js_int(field, "lightSteps"),
+    )
     gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
   }
   gl_enable(gl, gl_const(gl, "DEPTH_TEST"))

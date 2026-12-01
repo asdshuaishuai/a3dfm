@@ -245,6 +245,8 @@ const VOLUME_SHADER : String =
   #|  density: vec4f,
   #|  ambient: vec4f,
   #|  light: vec4f,
+  #|  shading: vec4f,
+  #|  lightPosition: vec4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> volume: VolumeUniforms;
@@ -308,6 +310,8 @@ const VOLUME_SHADER : String =
   #|  }
   #|  let stepLength = (end - start) / 48.0;
   #|  let light = volume.ambient.rgb * volume.ambient.w * 0.6 + volume.light.rgb * 0.5;
+  #|  let ambientLight = volume.ambient.rgb * volume.ambient.w * 0.6;
+  #|  let shaped = volume.shading.y > 0.0 || volume.shading.x > 0.0;
   #|  var transmit = 1.0;
   #|  var accumulated = vec3f(0.0);
   #|  for (var i = 0; i < 48; i++) {
@@ -317,7 +321,32 @@ const VOLUME_SHADER : String =
   #|    if (density > 0.0) {
   #|      let alpha = 1.0 - exp(-density * volume.density.y * stepLength);
   #|      let colour = textureSampleLevel(volumeColour, volumeSampler, uvw, 0.0).rgb;
-  #|      let lit = colour * light * volume.density.z * volume.viewport.w;
+  #|      var sampleLight = light;
+  #|    if shaped {
+  #|      // the key light is marched through the field from the sample: Beer-Lambert along that
+  #|      // ray, then the Henyey-Greenstein phase (scaled so isotropic scattering reads 1)
+  #|      let toLight = volume.lightPosition.xyz - location;
+  #|      let lightDistance = length(toLight);
+  #|      let lightDirection = toLight / max(lightDistance, 1e-4);
+  #|      let lightSafe = select(vec3f(1e-5), lightDirection, abs(lightDirection) >= vec3f(1e-5));
+  #|      let lightNear = (corner - location) / lightSafe;
+  #|      let lightFar = (corner + size - location) / lightSafe;
+  #|      let lightLarge = max(lightNear, lightFar);
+  #|      let lightMarch = min(min(min(lightLarge.x, lightLarge.y), lightLarge.z), lightDistance);
+  #|      let steps = i32(volume.shading.y + 0.5);
+  #|      let lightStep = lightMarch / f32(steps);
+  #|      var opticalDepth = 0.0;
+  #|      for (var j = 0; j < steps; j++) {
+  #|        let lightPoint = location + lightDirection * ((f32(j) + 0.5) * lightStep);
+  #|        opticalDepth += textureSampleLevel(volumeDensity, volumeSampler, (lightPoint - corner) / size, 0.0).r * volume.density.x * lightStep;
+  #|      }
+  #|      let shadow = exp(-opticalDepth * volume.density.y);
+  #|      let cosTheta = dot(direction, lightDirection);
+  #|      let g = volume.shading.x;
+  #|      let phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4), 1.5);
+  #|      sampleLight = ambientLight + volume.light.rgb * (0.5 * shadow * phase);
+  #|    }
+  #|      let lit = colour * sampleLight * volume.density.z * volume.viewport.w;
   #|      accumulated += transmit * alpha * select(volumeSrgb(volumeAces(lit)), lit, volume.density.w > 0.5);
   #|      transmit *= 1.0 - alpha;
   #|      if (transmit < 0.01) {
@@ -377,7 +406,7 @@ const POST_PASS_ACCUMULATE : Int32 = 13
 const POST_PASS_COUNT : Int32 = 14
 
 ///|
-const POST_UNIFORM_FLOATS : Int32 = 32
+const POST_UNIFORM_FLOATS : Int32 = 40
 
 ///|
 priv struct GpuTarget {
@@ -840,6 +869,7 @@ fn volume_uniforms(
   let extent = js_vec3(js_get(field, "halfExtent"))
   let ambient = linear_color(js_string(environment, "ambientColor"))
   let light_color = linear_color(js_string(light, "color"))
+  let light_position = js_vec3(js_get(light, "position"))
   let values = [
     eye.x,
     eye.y,
@@ -872,6 +902,14 @@ fn volume_uniforms(
     from_js(js_array_get(to_js(light_color), 0)),
     from_js(js_array_get(to_js(light_color), 1)),
     from_js(js_array_get(to_js(light_color), 2)),
+    0.0F,
+    js_float(field, "anisotropy"),
+    Float::from_int(js_int(field, "lightSteps")),
+    0.0F,
+    0.0F,
+    light_position.x,
+    light_position.y,
+    light_position.z,
     0.0F,
   ]
   values
@@ -1486,6 +1524,7 @@ fn render_webgpu_depth(
   plan : JsValue,
   groups : Array[DrawGroup],
   count : Int32,
+  target~ : JsValue,
 ) -> Unit raise {
   let camera_vp = camera_view_projection(plan)
   for index in 0..<16 {
@@ -1502,7 +1541,7 @@ fn render_webgpu_depth(
   js_set(
     descriptor,
     "depthStencilAttachment",
-    to_js(depth_attachment(renderer.scene_depth_view, "store")),
+    to_js(depth_attachment(target, "store")),
   )
   let pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(pass, renderer.post.depth_pipeline)

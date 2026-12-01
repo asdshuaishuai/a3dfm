@@ -63,3 +63,24 @@ test("a shadow pass per lamp joins the graph only while lamp shadows are on", ()
   engine.clearLamp(second);
   assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
 });
+
+test("instance groups track per-group snapshot hashes so static groups stay untouched", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const moving = engine.spawn({ shape: "cube", position: [-1, 0, 0], color: 0xff4040 }).lastSpawned;
+  engine.spawn({ shape: "orb", position: [1, 0, 0], color: 0x4080ff });
+  const tracked = engine.track({
+    id: 1,
+    target: moving,
+    property: "position",
+    kind: "keys",
+    length: 60,
+    keys: [[0, -1, 0, 0], [60, 1, 0, 0]],
+  });
+  assert.equal(tracked.lastError, 0);
+  const at0 = build_instance_groups(engine.renderAt(0));
+  const at30 = build_instance_groups(engine.renderAt(30));
+  const hashOf = (groups, shape) => groups.find((group) => group.first.shape === shape).snapshotHash;
+  assert.notEqual(hashOf(at0, 0), hashOf(at30, 0));
+  assert.equal(hashOf(at0, 1), hashOf(at30, 1));
+});

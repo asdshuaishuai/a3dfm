@@ -186,9 +186,39 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "frameSize",
-      summary: "sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 768 by 480; a smaller frame renders at a lower internal resolution and the page scales it up",
+      summary: "sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 1920 by 1080 (768 by 480 is the default); a smaller frame renders at a lower internal resolution and a larger one at a higher one, the page scales both to its canvas",
       rule: "the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash",
-      params: [count("width", 64.0F, 768.0F), count("height", 64.0F, 480.0F)],
+      params: [count("width", 64.0F, 1920.0F), count("height", 64.0F, 1080.0F)],
+    },
+    CommandSchema::{
+      name: "bakeMesh",
+      summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",
+      rule: "the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test",
+      params: [
+        free("id"),
+        free("ao"),
+        free("curvature"),
+        free("thickness"),
+        count("rays", 1.0F, 64.0F),
+        count("seed", 0.0F, 65535.0F),
+        range("maxThickness", 0.0625F, 16.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "paint",
+      summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",
+      rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
+      params: [
+        free("meshId"),
+        choice("channel", [
+          "color", "roughness", "height", "ao", "curvature", "thickness",
+        ]),
+        count("resolution", 16.0F, 512.0F),
+        count("iterations", 0.0F, 64.0F),
+        range("diffusivity", 0.0F, 1.0F),
+        range("edge", 0.03125F, 4.0F),
+        free("seeds"),
+      ],
     },
     CommandSchema::{
       name: "still",
@@ -250,7 +280,7 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "scatter",
       summary: "turns an emitter's particles into a density, normal, colour and velocity field over a box, diffused or advected",
-      rule: "the target must carry an emitter; at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick",
+      rule: "the target must carry an emitter; at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); both default to 0 and only shape the volume",
       params: [
         free("target"),
         count("resolution", 2.0F, 16.0F),
@@ -261,6 +291,8 @@ fn api_schema() -> Array[CommandSchema] {
         range("extinction", 0.0F, 8.0F),
         range("emission", 0.0F, 4.0F),
         choice("operator", ["isotropic", "anisotropic", "advect"]),
+        range("anisotropy", 0.0F, 1.0F),
+        count("lightSteps", 0.0F, 16.0F),
       ],
     },
     CommandSchema::{
@@ -282,7 +314,18 @@ fn api_schema() -> Array[CommandSchema] {
         count("burst", 0.0F, maximum_tick),
         range("stretch", 0.0F, 1.0F),
         count("phase", 0.0F, maximum_tick),
+        free("collide"),
+        range("restitution", 0.0F, 1.0F),
+        range("friction", 0.0F, 1.0F),
+        range("drag", 0.0F, 4.0F),
+        range("settleSpeed", 0.0F, 2.0F),
       ],
+    },
+    CommandSchema::{
+      name: "warmSimulation",
+      summary: "advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps",
+      rule: "targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reachedTick, targetTick, done, steps, checkpoints, digestHex, ms, diagnostics }",
+      params: [],
     },
     CommandSchema::{
       name: "track",
@@ -375,15 +418,80 @@ fn api_schema() -> Array[CommandSchema] {
       params: [],
     },
     CommandSchema::{
+      name: "label",
+      summary: "attaches a display label to an entity: id, text",
+      rule: "text up to 64 characters (empty clears); carried by observations, manifests and plans without affecting state hashes or instancing",
+      params: [],
+    },
+    CommandSchema::{
       name: "buildMesh",
       summary: "builds a procedural mesh inside the engine",
-      rule: "kinds: plane, box, sphere, cylinder, capsule, torus, lathe, tube, extrude, grid, merge, sdf, petal, ripple; at most 4096 vertices and 12288 indices; the same spec returns the mesh that already exists",
+      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec",
       params: [
         choice("kind", [
           "plane", "box", "sphere", "cylinder", "capsule", "torus", "lathe", "tube",
           "extrude", "grid", "merge", "sdf", "petal", "ripple",
         ]),
       ],
+    },
+    CommandSchema::{
+      name: "diffusionReset",
+      summary: "resets the ML diffusion network: seed",
+      rule: "positional arguments (seed); any integer seed, deterministic weight initialisation; the learning rate is fixed inside the network",
+      params: [free("seed")],
+    },
+    CommandSchema::{
+      name: "diffusionLearn",
+      summary: "trains the ML diffusion network on a field: values, width, height, epochs, seed",
+      rule: "positional arguments; values.length == width * height, from 1 to 4096 (64x64 at most), width and height above 0; returns loss metrics",
+      params: [
+        free("values"),
+        free("width"),
+        free("height"),
+        count("epochs", 1.0F, 4096.0F),
+        free("seed"),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionLearnTexture",
+      summary: "trains the ML diffusion network on an uploaded texture channel: textureId, epochs, seed, channel",
+      rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
+      params: [
+        free("textureId"),
+        count("epochs", 1.0F, 4096.0F),
+        free("seed"),
+        count("channel", 0.0F, 4.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionLearnTextures",
+      summary: "trains the ML diffusion network across a deterministic multi-texture curriculum: textureIds, epochs, seed",
+      rule: "positional arguments; 1..8 textureIds, each present in the texture store and at most 4096 texels; one step per texture per epoch",
+      params: [free("textureIds"), count("epochs", 1.0F, 4096.0F), free("seed")],
+    },
+    CommandSchema::{
+      name: "diffusionDenoise",
+      summary: "applies the trained ML diffusion network to a noisy field: values, width, height, passes, strength",
+      rule: "positional arguments; values.length == width * height, from 1 to 4096; returns { code, values }",
+      params: [
+        free("values"),
+        free("width"),
+        free("height"),
+        count("passes", 1.0F, 32.0F),
+        range("strength", 0.0F, 1.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionEvaluate",
+      summary: "measures the ML diffusion network against a reference field: values, reference",
+      rule: "positional arguments; values.length == reference.length, from 1 to 4096; returns { code, mse }",
+      params: [free("values"), free("reference")],
+    },
+    CommandSchema::{
+      name: "diffusionTextureField",
+      summary: "reads an uploaded texture as a field: textureId, channel",
+      rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
+      params: [free("textureId"), count("channel", 0.0F, 4.0F)],
     },
   ]
 }

@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render thirty-eight analytic oracles on
+//   node scripts/check/gpu.mjs physics   render forty-five analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -27,10 +27,11 @@
 //                                        and preserved level, the occlusion map
 //                                        capping the screen occlusion, and the
 //                                        parallax lookup shift of a height map)
-//   node scripts/check/gpu.mjs wgsl      compile the WGSL in runtime/webgpu*.mbt with Tint
+//   node scripts/check/gpu.mjs wgsl      compile the WGSL in runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the reference, modeling, splash, timeline
 //                                        (at tick 120), spray (at tick 200), rain (at
-//                                        tick 140) and plume (at tick 20) scenes with
+//                                        tick 140), plume (at tick 20) and
+//                                        stratosphere (at tick 120) scenes with
 //                                        WebGL2 and WebGPU, compare
 //                                        pixels and print a digest per frame
 //
@@ -130,7 +131,7 @@ async function pageCompileShaders(shaders) {
 }
 
 async function checkWgsl() {
-  const directory = new URL("../../runtime/", import.meta.url);
+  const directory = new URL("../../runtime/renderer/", import.meta.url);
   const files = (await readdir(directory)).filter((name) => /^webgpu.*\.mbt$/.test(name)).sort();
   const shaders = {};
   for (const name of files) {
@@ -138,7 +139,7 @@ async function checkWgsl() {
   }
   const names = Object.keys(shaders).filter((name) => /@(vertex|fragment)/.test(shaders[name]));
   if (names.length === 0) {
-    console.error(`no shader constants found in runtime/${files.join(", ")}`);
+    console.error(`no shader constants found in runtime/renderer/${files.join(", ")}`);
     return 2;
   }
   const browser = await connect();
@@ -254,28 +255,19 @@ async function pageCompare(config) {
   current = null;
   // the page applies its final tier at start-up (16x anisotropy) to its own WebGL2 renderer, which is the
   // one captured below; the WebGPU standin follows it so both sides filter alike
-  if (typeof agentfield !== "undefined" && agentfield.renderer) gpu.setQuality({ anisotropy: agentfield.renderer.features.anisotropy ?? 1 });
+  if (typeof agentfield !== "undefined" && agentfield.renderer) {
+    gpu.setQuality({
+      anisotropy: agentfield.renderer.features.anisotropy ?? 1,
+      volumeResolution: agentfield.renderer.features.volumeResolution ?? 1,
+      volumeSteps: agentfield.renderer.features.volumeSteps ?? 48,
+    });
+  }
   if (config.scene !== "reference") {
     if (typeof agentfield === "undefined") return { fatal: "the demo did not start" };
-    if (config.scene === "splash") agentfield.runSplashDemo();
-    else if (config.scene === "spray") {
-      agentfield.runSprayDemo();
-      agentfield.pause();
-      agentfield.seek(200);
-    }
-    else if (config.scene === "timeline") {
-      agentfield.runTimelineDemo();
-      agentfield.pause();
-      agentfield.seek(120);
-    } else if (config.scene === "rain") {
-      agentfield.runRainDemo();
-      agentfield.pause();
-      agentfield.seek(140);
-    } else if (config.scene === "plume") {
-      agentfield.runScatterDemo();
-      agentfield.pause();
-      agentfield.seek(20);
-    } else agentfield.runModelingDemo();
+    const meta = (agentfield.scenes ?? []).find((item) => item.id === config.scene);
+    agentfield.loadScene(config.scene);
+    agentfield.pause();
+    if (meta && meta.compareTick > 0) agentfield.seek(meta.compareTick);
     // Parity is only defined for features both backends declare: turn the
     // rest off before comparing, and say so in the report.
     const declared = agentfield.renderer.features;
@@ -1176,6 +1168,304 @@ async function pageOracles(config) {
     }
     return accumulated;
   };
+  const noiseFieldScene = (engine, withWall, withField, offset) => {
+    engine.reset(97);
+    const holder = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.02, 0.02, 0.02], color: 0xffffff }).lastSpawned;
+    engine.opacity(holder, 0);
+    if (offset) engine.uvTransform(holder, { scale: [1, 1], offset });
+    if (withField) {
+      engine.scatter({
+        target: holder,
+        source: "noise",
+        octaves: 4,
+        frequency: 0.22,
+        seed: 17,
+        coverage: 0.8,
+        detail: 0.2,
+        warp: 0.15,
+        baseFeather: 0.15,
+        density: 0.45,
+        centre: [0, 0, 0],
+        halfExtent: [2, 1.5, 2],
+        extinction: 1.0,
+        emission: 1,
+        edgeFade: 0.1,
+      });
+    }
+    if (withWall) {
+      const wall = engine.spawn({ shape: "cube", position: [0, -0.3, -3], scale: [6, 6, 0.05], color: 0xffffff }).lastSpawned;
+      engine.material(wall, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+    }
+    engine.camera([0, -0.3, 5], [0, -0.3, 0]);
+    engine.light([-3, 6, 4], 0xfff1d6);
+    engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.6 });
+    return holder;
+  };
+  const fieldAlpha = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
+    const field = plan.scatters[0];
+    const noise = plan.frameTextures.find((texture) => texture.key === `noise-${field.noiseKey}`);
+    const side = noise.width;
+    const eye = [plan.camera.position.x, plan.camera.position.y, plan.camera.position.z];
+    const ndc = [(pixelX + 0.5) / frameWidth * 2 - 1, 1 - (pixelY + 0.5) / frameHeight * 2];
+    const forward = vector.norm(vector.sub([plan.camera.target.x, plan.camera.target.y, plan.camera.target.z], eye));
+    const right = vector.norm(vector.cross(forward, [0, 1, 0]));
+    const up = vector.cross(right, forward);
+    const focal = plan.camera.focal;
+    const direction = vector.norm(vector.add(vector.add(forward, vector.scale(right, ndc[0] * frameWidth / frameHeight / focal)), vector.scale(up, ndc[1] / focal)));
+    const corner = [field.centre.x - field.halfExtent.x, field.centre.y - field.halfExtent.y, field.centre.z - field.halfExtent.z];
+    const size = [2 * field.halfExtent.x, 2 * field.halfExtent.y, 2 * field.halfExtent.z];
+    let entry = -Infinity;
+    let exit = Infinity;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const safe = Math.abs(direction[axis]) < 1e-5 ? (direction[axis] < 0 ? -1e-5 : 1e-5) : direction[axis];
+      const near = (corner[axis] - eye[axis]) / safe;
+      const far = (corner[axis] + size[axis] - eye[axis]) / safe;
+      entry = Math.max(entry, Math.min(near, far));
+      exit = Math.min(exit, Math.max(near, far));
+    }
+    const start = Math.max(entry, 0);
+    if (exit <= start) return 0;
+    const stepLength = (exit - start) / 48;
+    const wrap = (index) => ((index % side) + side) % side;
+    const sampleNoise = (u, v, w) => {
+      const coords = [u * side - 0.5, v * side - 0.5, w * side - 0.5];
+      const lower = coords.map((value) => Math.floor(value));
+      const frac = coords.map((value, axis) => value - lower[axis]);
+      const out = [0, 0, 0, 0];
+      for (let dz = 0; dz < 2; dz += 1) {
+        const iz = wrap(lower[2] + dz);
+        const wz = dz ? frac[2] : 1 - frac[2];
+        for (let dy = 0; dy < 2; dy += 1) {
+          const iy = wrap(lower[1] + dy);
+          const wy = dy ? frac[1] : 1 - frac[1];
+          for (let dx = 0; dx < 2; dx += 1) {
+            const ix = wrap(lower[0] + dx);
+            const weight = (dx ? frac[0] : 1 - frac[0]) * wy * wz;
+            const base = ((iz * side + iy) * side + ix) * 4;
+            for (let c = 0; c < 4; c += 1) out[c] += weight * noise.pixels[base + c] / 255;
+          }
+        }
+      }
+      return out;
+    };
+    const smooth = (edge0, edge1, x) => {
+      const t = clamp((x - edge0) / Math.max(edge1 - edge0, 1e-6), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    const edgeFactor = (uvw) => {
+      if (field.edgeFade <= 0.0001) return 1;
+      const m = Math.min(Math.min(uvw[0], 1 - uvw[0]), Math.min(uvw[1], 1 - uvw[1]), Math.min(uvw[2], 1 - uvw[2]));
+      return smooth(0, field.edgeFade, m);
+    };
+    const densityAt = (position, uvw) => {
+      let qx = position[0] * field.frequency + field.offset[0];
+      let qy = position[1] * field.frequency + field.offset[1];
+      let qz = position[2] * field.frequency;
+      if (field.warp > 0) {
+        const w = sampleNoise(qx * 0.5 + 13.1, qy * 0.5 + 7.7, qz * 0.5 + 3.3);
+        const wx = w[2] * 2 - 1;
+        const wy = w[3] * 2 - 1;
+        qx += wx * field.warp * 1.5;
+        qy += wy * field.warp * 1.5;
+        qz += (wx + wy) * 0.5 * field.warp * 1.5;
+      }
+      let sum = 0;
+      let weightSum = 0;
+      let weight = 1;
+      let scale = 1;
+      for (let octave = 0; octave < field.octaves; octave += 1) {
+        const c = sampleNoise(qx * scale + octave * 0.37, qy * scale + octave * 0.61, qz * scale + octave * 0.23);
+        const odd = (octave & 1) === 1;
+        const val = (odd ? c[2] : c[0]) * 2 - 1;
+        const cell = odd ? c[3] : c[1];
+        sum += ((1 - Math.abs(val)) * 0.35 + cell * 0.65) * weight;
+        weightSum += weight;
+        weight *= 0.5;
+        if (odd) scale *= 2;
+      }
+      const shape = sum / weightSum;
+      const h = clamp((position[1] - corner[1]) / size[1], 0, 1);
+      const rise = Math.max(0, h - 0.3) * 1.2;
+      let d = clamp((shape - (1 - field.coverage) - rise) / 0.2, 0, 1);
+      d *= smooth(0.15, 0.15 + field.baseFeather, h);
+      if (field.detail > 0) {
+        const e = sampleNoise(qx * scale + 5.2, qy * scale + 1.3, qz * scale + 9.7);
+        const erosion = (field.octaves & 1) === 1 ? e[3] : e[1];
+        d = clamp(d - erosion * field.detail * (0.3 + 0.7 * h), 0, 1);
+      }
+      return d * field.densityScale * edgeFactor(uvw);
+    };
+    let transmit = 1;
+    for (let step = 0; step < 48; step += 1) {
+      const position = vector.add(eye, vector.scale(direction, start + (step + 0.5) * stepLength));
+      const uvw = [(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]];
+      const rho = densityAt(position, uvw);
+      transmit *= Math.exp(-rho * field.extinction * stepLength);
+      if (transmit < 0.01) break;
+    }
+    return 1 - transmit;
+  };
+  const fieldRadiance = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
+    const field = plan.scatters[0];
+    const noise = plan.frameTextures.find((texture) => texture.key === `noise-${field.noiseKey}`);
+    const side = noise.width;
+    const eye = [plan.camera.position.x, plan.camera.position.y, plan.camera.position.z];
+    const ndc = [(pixelX + 0.5) / frameWidth * 2 - 1, 1 - (pixelY + 0.5) / frameHeight * 2];
+    const forward = vector.norm(vector.sub([plan.camera.target.x, plan.camera.target.y, plan.camera.target.z], eye));
+    const right = vector.norm(vector.cross(forward, [0, 1, 0]));
+    const up = vector.cross(right, forward);
+    const focal = plan.camera.focal;
+    const direction = vector.norm(vector.add(vector.add(forward, vector.scale(right, ndc[0] * frameWidth / frameHeight / focal)), vector.scale(up, ndc[1] / focal)));
+    const corner = [field.centre.x - field.halfExtent.x, field.centre.y - field.halfExtent.y, field.centre.z - field.halfExtent.z];
+    const size = [2 * field.halfExtent.x, 2 * field.halfExtent.y, 2 * field.halfExtent.z];
+    let entry = -Infinity;
+    let exit = Infinity;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const safe = Math.abs(direction[axis]) < 1e-5 ? (direction[axis] < 0 ? -1e-5 : 1e-5) : direction[axis];
+      const near = (corner[axis] - eye[axis]) / safe;
+      const far = (corner[axis] + size[axis] - eye[axis]) / safe;
+      entry = Math.max(entry, Math.min(near, far));
+      exit = Math.min(exit, Math.max(near, far));
+    }
+    const start = Math.max(entry, 0);
+    if (exit <= start) return [0, 0, 0];
+    const stepLength = (exit - start) / 48;
+    const wrap = (index) => ((index % side) + side) % side;
+    const sampleNoise = (u, v, w) => {
+      const coords = [u * side - 0.5, v * side - 0.5, w * side - 0.5];
+      const lower = coords.map((value) => Math.floor(value));
+      const frac = coords.map((value, axis) => value - lower[axis]);
+      const out = [0, 0, 0, 0];
+      for (let dz = 0; dz < 2; dz += 1) {
+        const iz = wrap(lower[2] + dz);
+        const wz = dz ? frac[2] : 1 - frac[2];
+        for (let dy = 0; dy < 2; dy += 1) {
+          const iy = wrap(lower[1] + dy);
+          const wy = dy ? frac[1] : 1 - frac[1];
+          for (let dx = 0; dx < 2; dx += 1) {
+            const ix = wrap(lower[0] + dx);
+            const weight = (dx ? frac[0] : 1 - frac[0]) * wy * wz;
+            const base = ((iz * side + iy) * side + ix) * 4;
+            for (let c = 0; c < 4; c += 1) out[c] += weight * noise.pixels[base + c] / 255;
+          }
+        }
+      }
+      return out;
+    };
+    const smooth = (edge0, edge1, x) => {
+      const t = clamp((x - edge0) / Math.max(edge1 - edge0, 1e-6), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    const edgeFactor = (uvw) => {
+      if (field.edgeFade <= 0.0001) return 1;
+      const m = Math.min(Math.min(uvw[0], 1 - uvw[0]), Math.min(uvw[1], 1 - uvw[1]), Math.min(uvw[2], 1 - uvw[2]));
+      return smooth(0, field.edgeFade, m);
+    };
+    const densityAt = (position, uvw, lightPass) => {
+      let qx = position[0] * field.frequency + field.offset[0];
+      let qy = position[1] * field.frequency + field.offset[1];
+      let qz = position[2] * field.frequency;
+      if (field.warp > 0) {
+        const w = sampleNoise(qx * 0.5 + 13.1, qy * 0.5 + 7.7, qz * 0.5 + 3.3);
+        const wx = w[2] * 2 - 1;
+        const wy = w[3] * 2 - 1;
+        qx += wx * field.warp * 1.5;
+        qy += wy * field.warp * 1.5;
+        qz += (wx + wy) * 0.5 * field.warp * 1.5;
+      }
+      const octs = lightPass ? Math.min(field.octaves, 2) : field.octaves;
+      let sum = 0;
+      let weightSum = 0;
+      let weight = 1;
+      let scale = 1;
+      for (let octave = 0; octave < octs; octave += 1) {
+        const c = sampleNoise(qx * scale + octave * 0.37, qy * scale + octave * 0.61, qz * scale + octave * 0.23);
+        const odd = (octave & 1) === 1;
+        const val = (odd ? c[2] : c[0]) * 2 - 1;
+        const cell = odd ? c[3] : c[1];
+        sum += ((1 - Math.abs(val)) * 0.35 + cell * 0.65) * weight;
+        weightSum += weight;
+        weight *= 0.5;
+        if (odd) scale *= 2;
+      }
+      const shape = sum / weightSum;
+      const h = clamp((position[1] - corner[1]) / size[1], 0, 1);
+      const rise = Math.max(0, h - 0.3) * 1.2;
+      let d = clamp((shape - (1 - field.coverage) - rise) / 0.2, 0, 1);
+      d *= smooth(0.15, 0.15 + field.baseFeather, h);
+      if (field.detail > 0 && !lightPass) {
+        const e = sampleNoise(qx * scale + 5.2, qy * scale + 1.3, qz * scale + 9.7);
+        const erosion = (field.octaves & 1) === 1 ? e[3] : e[1];
+        d = clamp(d - erosion * field.detail * (0.3 + 0.7 * h), 0, 1);
+      }
+      return d * field.densityScale * edgeFactor(uvw);
+    };
+    const linearHex = (hexStr) => {
+      const hex = Number.parseInt(hexStr.replace("#", ""), 16);
+      return [16, 8, 0].map((shift) => Math.pow(((hex >> shift) & 255) / 255, 2.2));
+    };
+    const colour = linearHex(field.color);
+    const keyLinear = linearHex(plan.light.color);
+    const ambientBase = linearHex(plan.environment.ambientColor).map((value) => value * plan.environment.ambientIntensity * 0.6);
+    const lightPosition = [plan.light.position.x, plan.light.position.y, plan.light.position.z];
+    const steps = field.lightSteps;
+    const g = field.anisotropy;
+    const octaves = Math.max(field.scatterOctaves ?? 1, 1);
+    const powder = field.powder ?? 0;
+    const ambientGrad = field.ambientGradient ?? 0;
+    let transmit = 1;
+    const accumulated = [0, 0, 0];
+    for (let step = 0; step < 48; step += 1) {
+      const t = start + (step + 0.5) * stepLength;
+      const position = vector.add(eye, vector.scale(direction, t));
+      const uvw = [(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]];
+      const rho = densityAt(position, uvw, false);
+      if (rho > 0) {
+        const alpha = 1 - Math.exp(-rho * field.extinction * stepLength);
+        const ambFactor = ambientGrad > 0.0001 ? 1 + (0.45 + 0.55 * clamp(uvw[1], 0, 1) - 1) * ambientGrad : 1;
+        const toLight = vector.sub(lightPosition, position);
+        const lightDistance = Math.hypot(...toLight);
+        const lightDirection = vector.scale(toLight, 1 / Math.max(lightDistance, 1e-4));
+        let opticalDepth = 0;
+        if (steps > 0) {
+          let lightExit = Infinity;
+          for (let axis = 0; axis < 3; axis += 1) {
+            const safe = Math.abs(lightDirection[axis]) < 1e-5 ? (lightDirection[axis] < 0 ? -1e-5 : 1e-5) : lightDirection[axis];
+            lightExit = Math.min(lightExit, Math.max((corner[axis] - position[axis]) / safe, (corner[axis] + size[axis] - position[axis]) / safe));
+          }
+          const march = Math.min(lightExit, lightDistance);
+          const lightStep = march / steps;
+          for (let j = 0; j < steps; j += 1) {
+            const point = vector.add(position, vector.scale(lightDirection, (j + 0.5) * lightStep));
+            opticalDepth += densityAt(point, [(point[0] - corner[0]) / size[0], (point[1] - corner[1]) / size[1], (point[2] - corner[2]) / size[2]], true) * lightStep;
+          }
+        }
+        const cosTheta = direction[0] * lightDirection[0] + direction[1] * lightDirection[1] + direction[2] * lightDirection[2];
+        let scatter = 0;
+        let energy = 1;
+        let atten = 1;
+        let gOct = g;
+        for (let o = 0; o < octaves; o += 1) {
+          const shadowO = Math.exp(-opticalDepth * field.extinction * atten);
+          const phaseO = (1 - gOct * gOct) / Math.pow(Math.max(1 + gOct * gOct - 2 * gOct * cosTheta, 1e-4), 1.5);
+          scatter += energy * shadowO * phaseO;
+          energy *= 0.6;
+          atten *= 0.6;
+          gOct *= g;
+        }
+        if (powder > 0.0001) {
+          scatter *= 1 - powder * (1 - Math.exp(-2 * rho * field.extinction)) * (1 - Math.max(cosTheta, 0));
+        }
+        for (let channel = 0; channel < 3; channel += 1) {
+          const sampleLight = ambientBase[channel] * ambFactor + keyLinear[channel] * 0.5 * scatter;
+          accumulated[channel] += transmit * alpha * colour[channel] * sampleLight * field.emission * plan.environment.exposure;
+        }
+        transmit *= 1 - alpha;
+        if (transmit < 0.01) break;
+      }
+    }
+    return accumulated;
+  };
   const backends = [["webgl2", glEngine], ["webgpu", gpuEngine]];
   const results = {};
   for (const [backend, engine] of backends) {
@@ -1517,6 +1807,364 @@ async function pageOracles(config) {
     const collideOn = await collideProbe(true);
     const collideOff = await collideProbe(false);
     const particleCollide = { onAbove: collideOn.above, onBelow: collideOn.below, offAbove: collideOff.above };
+    // Additive blending adds light: with the HDR path both backends sum linear
+    // radiance and tone-map once, so one additive quad at opacity 0.5 adds half the
+    // radiance of the same quad drawn opaque, and two stacked add the whole of it.
+    // The plane is built horizontal, so the quads are turned to face the camera
+    // (edge-on they only ever showed the background at the centre pixel), and the
+    // emission is large enough that 8-bit rounding stays small. The background is
+    // read where no quad covers it and taken off the additive pixels.
+    const additiveProbe = async (count, additive) => {
+      engine.reset(94);
+      const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      for (let i = 0; i < count; i += 1) {
+        const s = engine.spawnMesh({ meshId: quad.id, position: [0, 0, -i * 0.05], rotation: [Math.PI / 2, 0, 0], color: 0xffffff }).lastSpawned;
+        engine.material(s, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+        if (additive) { engine.opacity(s, 0.5); engine.opacityMode(s, "additive"); }
+      }
+      engine.camera([0, 0, 4], [0, 0, 0]);
+      engine.light([0, 6, 4], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return {
+        centre: patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]),
+        background: patchRadiance(shot, [8, 8]),
+        corner: Array.from(shot.slice(0, 4)),
+      };
+    };
+    const addOpaque = await additiveProbe(1, false);
+    const addOne = await additiveProbe(1, true);
+    const addTwo = await additiveProbe(2, true);
+    const additiveBlend = {
+      reference: addOpaque.centre,
+      background: addOne.background,
+      corner: addOne.corner,
+      one: addOne.centre - addOne.background,
+      two: addTwo.centre - addTwo.background,
+    };
+    additiveBlend.ratioOne = additiveBlend.one / Math.max(additiveBlend.reference, 1e-9);
+    additiveBlend.ratioTwo = additiveBlend.two / Math.max(additiveBlend.reference, 1e-9);
+    // Physical sky background: with skyBackground=1, looking toward the sun is
+    // strictly brighter than looking away, and skyBackground=0 leaves clear dark.
+    const skyProbe = async (strength, target) => {
+      engine.reset(95);
+      engine.spawn({ shape: "orb", position: [0, -10, 0], scale: [0.1, 0.1, 0.1] });
+      engine.camera([0, 0, 0], target);
+      engine.light([0, 2, -10], 0xffd090);
+      engine.environment({ exposure: 1, ambientColor: 0x4070c0, ambientIntensity: 0.8, skyBackground: strength });
+      return centreRadiance(await capture(engine, backend));
+    };
+    const skySun = await skyProbe(1, [0, 2, -10]);
+    const skyAway = await skyProbe(1, [0, 2, 10]);
+    const skyOff = await skyProbe(0, [0, 2, -10]);
+    const skyBackground = { towardSun: skySun, away: skyAway, off: skyOff };
+    // Aerial perspective haze: a quad's linear radiance moves toward the sky colour
+    // seen past it, by haze × (1 − exp(−viewDepth / hazeDistance)), in linear light.
+    // The sky model's horizon colour is its closed form: with the key light straight
+    // above the camera and black, its warm mix and halo vanish and the colour is
+    // linear(ambientColor) × ambientIntensity × 1.45 + (0.18, 0.24, 0.34). The un-hazed
+    // radiance is measured (it carries the ambient and environment terms). Two
+    // depths, half strength, and the un-hazed radiance must not depend on depth
+    // below 24. The patch sits below the horizon line, where the sky colour is the
+    // horizon colour exactly.
+    const hazeProbe = async (haze, distance, depth) => {
+      engine.reset(97);
+      const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const s = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: 0x404040 }).lastSpawned;
+      engine.material(s, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.camera([0, 0, depth], [0, 0, 0]);
+      engine.light([0, 12, depth], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x808080, ambientIntensity: 1, haze, hazeDistance: distance });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2) + 6]);
+    };
+    const hazePlainNear = await hazeProbe(0, 10, 4);
+    const hazePlainFar = await hazeProbe(0, 10, 14);
+    const hazeOnNear = await hazeProbe(1, 4, 4);
+    const hazeOnFar = await hazeProbe(1, 4, 14);
+    const hazeOnHalf = await hazeProbe(0.5, 4, 14);
+    const hazeAmount = (strength, depth) => strength * (1 - Math.exp(-depth / 4));
+    const hazeAmbient = Math.pow(128 / 255, 2.2) * 1.45;
+    const hazeChannels = [hazeAmbient + 0.18, hazeAmbient + 0.24, hazeAmbient + 0.34];
+    // the same averaging the pixel read does: tone-map each channel, mean, invert
+    const hazeMix = (plain, amount) => unaces(hazeChannels.reduce((sum, channel) => sum + aces((1 - amount) * plain + amount * channel), 0) / 3);
+    const haze = {
+      plainNear: hazePlainNear,
+      plainFar: hazePlainFar,
+      near: hazeOnNear,
+      far: hazeOnFar,
+      half: hazeOnHalf,
+      nearExpected: hazeMix(hazePlainNear, hazeAmount(1, 4)),
+      farExpected: hazeMix(hazePlainFar, hazeAmount(1, 14)),
+      halfExpected: hazeMix(hazePlainFar, hazeAmount(0.5, 14)),
+      colour: hazeChannels.reduce((sum, channel) => sum + channel, 0) / 3,
+    };
+    // Material scatter: the diffuse terminator wraps past 90 degrees and light from
+    // behind the surface passes through to the viewer. A camera-facing quad with the
+    // key light at a fixed distance: 80 degrees off the normal the diffuse radiance is
+    // cos(80) of the head-on one without scatter, and mix(cos80, (cos80 + w)/(1 + w), s)
+    // with w = s/2; the light straight behind the sheet adds the head-on diffuse
+    // radiance through it. Specular is 0 so the unit is the diffuse radiance alone.
+    const scatterProbe = async (light, scatter, colour = 0x404040) => {
+      engine.reset(98);
+      const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const s = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: 0xffffff }).lastSpawned;
+      engine.material(s, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0, scatter });
+      engine.specular(s, 0);
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light(light, colour);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]);
+    };
+    const c80 = Math.cos(80 * Math.PI / 180);
+    const light80 = [6 * Math.sin(80 * Math.PI / 180), 0, 6 * c80];
+    const scatterDark = await scatterProbe([0, 0, 6], 0, 0x000000);
+    const scatterUnit = (await scatterProbe([0, 0, 6], 0)) - scatterDark;
+    const scatterWrap = (strength) => (c80 + 0.5 * strength) / (1 + 0.5 * strength);
+    const r80 = [];
+    for (const strength of [0, 0.5, 1]) r80.push((await scatterProbe(light80, strength) - scatterDark) / scatterUnit);
+    const scatterBehindOff = await scatterProbe([0, 0, -6], 0);
+    const scatterBehindOn = await scatterProbe([0, 0, -6], 1);
+    const scatterLight = {
+      unit: scatterUnit,
+      lambert: r80[0],
+      wrapHalf: r80[1],
+      wrapFull: r80[2],
+      expectedHalf: c80 + 0.5 * (scatterWrap(0.5) - c80),
+      expectedFull: scatterWrap(1),
+      transmit: (scatterBehindOn - scatterBehindOff) / scatterUnit,
+      behindOff: (scatterBehindOff - scatterDark) / scatterUnit,
+    };
+    // Volume edgeFade: fading the outer 40% of the AABB reduces radiance near
+    // the corner while keeping the centre bright.
+    const edgeProbe = async (fade) => {
+      engine.reset(96);
+      const emitter = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.04, 0.04, 0.04], color: 0xffffff }).lastSpawned;
+      engine.opacity(emitter, 0);
+      engine.emitter({ target: emitter, count: 128, speed: 1.5, spread: 3.1, tilt: 0, gravity: 0, life: 60, period: 60, seed: 5, floor: -16 });
+      engine.scatter({ target: emitter, resolution: 8, iterations: 12, diffusivity: 1.0, centre: [0, 0, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3.0, emission: 2.0, edgeFade: fade });
+      engine.camera([0, 0, 5], [0, 0, 0]);
+      engine.light([0, 6, 4], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.8 });
+      engine.renderAt(30);
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return { centre: centreRadiance(shot), corner: patchRadiance(shot, project(plan, [1.35, 1.35, 0])) };
+    };
+    const edgeNone = await edgeProbe(0);
+    const edgeSoft = await edgeProbe(0.4);
+    const volumeEdgeFade = { cornerNone: edgeNone.corner, cornerSoft: edgeSoft.corner, centreSoft: edgeSoft.centre, centreNone: edgeNone.centre };
+    // Procedural noise-source scatter field: solve alpha at the centre pixel
+    // and compare with the reference marcher sampling the exact same noise
+    // texture bytes with the density recipe.
+    const fieldShot = async (withWall, withField, offset) => {
+      noiseFieldScene(engine, withWall, withField, offset);
+      const currentPlan = engine.renderPlan();
+      const shot = await capture(engine, backend, `field-${withWall ? "wall" : "dark"}-${withField ? "on" : "off"}`);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      return { plan: currentPlan, centre: centrePixel(shot, frameWidth, frameHeight), frameWidth, frameHeight };
+    };
+    const fieldOffset = [0.25, -0.15];
+    const fieldDark = await fieldShot(false, true, fieldOffset);
+    const fieldWall = await fieldShot(true, true, fieldOffset);
+    const fieldBareDark = await fieldShot(false, false, fieldOffset);
+    const fieldBareWall = await fieldShot(true, false, fieldOffset);
+    let fieldAlphaSum = 0;
+    let fieldAlphaCount = 0;
+    for (let channel = 0; channel < 3; channel += 1) {
+      const wall = toRadiance(fieldBareWall.centre[channel]);
+      const dark = toRadiance(fieldBareDark.centre[channel]);
+      if (wall - dark > 0.05) {
+        fieldAlphaSum += 1 - (toRadiance(fieldWall.centre[channel]) - toRadiance(fieldDark.centre[channel])) / (wall - dark);
+        fieldAlphaCount += 1;
+      }
+    }
+    const fieldDensity = {
+      measured: fieldAlphaSum / Math.max(fieldAlphaCount, 1),
+      expected: fieldAlpha(fieldDark.plan, Math.floor(fieldDark.frameWidth / 2), Math.floor(fieldDark.frameHeight / 2), fieldDark.frameWidth, fieldDark.frameHeight),
+    };
+    // Multiple scattering & powder on a procedural noise field (fieldLight):
+    // compare centre-pixel volume radiance against the independent JS marcher
+    // with scatterOctaves 4 vs 1 (back-lit shadow lifted) and powder 0.7 vs 0
+    // (front-lit dense edge darkened).
+    const fieldLightProbe = async (cfg) => {
+      const renderOne = async (withField) => {
+        engine.reset(98);
+        const holder = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.02, 0.02, 0.02], color: 0xffffff }).lastSpawned;
+        engine.opacity(holder, 0);
+        if (withField) {
+          engine.scatter({
+            target: holder,
+            source: "noise",
+            octaves: 3,
+            frequency: 0.45,
+            seed: 17,
+            coverage: 0.85,
+            detail: 0.2,
+            warp: 0.2,
+            baseFeather: 0.1,
+            density: 2.0,
+            centre: [0, 0, 0],
+            halfExtent: [2, 1.5, 2],
+            extinction: 2.0,
+            emission: 1,
+            anisotropy: 0.45,
+            lightSteps: 6,
+            edgeFade: 0.05,
+            scatterOctaves: cfg.scatterOctaves,
+            powder: cfg.powder,
+            ambientGradient: 0,
+          });
+        }
+        engine.camera([0, 0.2, 5], [0, 0.2, 0]);
+        engine.light(cfg.light, 0xfff1d6);
+        engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+        const plan = engine.renderPlan();
+        const shot = await capture(engine, backend);
+        const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+        const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+        return { plan, centre: centrePixel(shot, frameWidth, frameHeight), frameWidth, frameHeight };
+      };
+      const lit = await renderOne(true);
+      const bare = await renderOne(false);
+      const cx = Math.floor(lit.frameWidth / 2);
+      const cy = Math.floor(lit.frameHeight / 2);
+      const alpha = fieldAlpha(lit.plan, cx, cy, lit.frameWidth, lit.frameHeight);
+      const measured = [0, 1, 2].map((channel) => toRadiance(lit.centre[channel]) - (1 - alpha) * toRadiance(bare.centre[channel]));
+      const expected = fieldRadiance(lit.plan, cx, cy, lit.frameWidth, lit.frameHeight);
+      const mean = (values) => (values[0] + values[1] + values[2]) / 3;
+      return { measured: mean(measured), expected: mean(expected) };
+    };
+    const flSingle = await fieldLightProbe({ scatterOctaves: 1, powder: 0, light: [0, 0.2, -6] });
+    const flMulti = await fieldLightProbe({ scatterOctaves: 4, powder: 0, light: [0, 0.2, -6] });
+    const flNoPowder = await fieldLightProbe({ scatterOctaves: 2, powder: 0, light: [0, 0.2, 10] });
+    const flPowder = await fieldLightProbe({ scatterOctaves: 2, powder: 0.7, light: [0, 0.2, 10] });
+    const fieldLight = {
+      single: flSingle,
+      multi: flMulti,
+      noPowder: flNoPowder,
+      powder: flPowder,
+    };
+    // In-volume aerial perspective (fieldHaze): a black, optically opaque thin
+    // noise slab at depths 4 and 14 reads the exact surface-haze closed form
+    // toward the horizon sky colour (tolerance 5%), and 0 with haze off.
+    const fieldHazeProbe = async (slabZ, hazeStrength) => {
+      engine.reset(99);
+      const holder = engine.spawn({ shape: "orb", position: [0, 0, slabZ], scale: [0.02, 0.02, 0.02], color: 0x000000 }).lastSpawned;
+      engine.opacity(holder, 0);
+      engine.scatter({
+        target: holder,
+        source: "noise",
+        octaves: 2,
+        frequency: 0.25,
+        seed: 7,
+        coverage: 1.0,
+        detail: 0,
+        warp: 0,
+        baseFeather: 0.01,
+        density: 8.0,
+        centre: [0, 0, slabZ],
+        halfExtent: [3, 2, 0.1],
+        extinction: 8.0,
+        emission: 1,
+        edgeFade: 0,
+      });
+      engine.camera([0, 0, 12], [0, -0.35, 0]);
+      engine.light([0, 12, 12], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x4060a0, ambientIntensity: 0.8, haze: hazeStrength, hazeDistance: 8 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]);
+    };
+    const fhChannels = [0x40 / 255, 0x60 / 255, 0xa0 / 255].map((c, index) => Math.pow(c, 2.2) * 0.8 * 1.45 + [0.18, 0.24, 0.34][index]);
+    const fhSky = fhChannels.reduce((sum, channel) => sum + channel, 0) / 3;
+    const fhExpected = (depth) => {
+      const amt = 0.8 * (1 - Math.exp(-depth / 8));
+      return unaces(fhChannels.reduce((sum, channel) => sum + aces(amt * channel), 0) / 3);
+    };
+    const fhNear = await fieldHazeProbe(8, 0.8);
+    const fhFar = await fieldHazeProbe(-2, 0.8);
+    const fhOff = await fieldHazeProbe(-2, 0);
+    const fieldHaze = {
+      near: fhNear,
+      far: fhFar,
+      off: fhOff,
+      expectedNear: fhExpected(3.92),
+      expectedFar: fhExpected(13.92),
+      sky: fhSky,
+    };
+    // Half-resolution noise volume with depth-aware bilateral upsample
+    // (volumeHalfRes): compare 0.5x against 1.0x reference with a foreground
+    // occluder box in front of the field to check both mean fidelity and
+    // absence of bleeding onto the occluder edge.
+    const halfResScene = () => {
+      engine.reset(100);
+      const holder = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.02, 0.02, 0.02], color: 0xf4f7fc }).lastSpawned;
+      engine.opacity(holder, 0);
+      engine.scatter({
+        target: holder,
+        source: "noise",
+        octaves: 4,
+        frequency: 0.35,
+        seed: 23,
+        coverage: 0.68,
+        detail: 0.3,
+        warp: 0.15,
+        baseFeather: 0.15,
+        density: 2.0,
+        centre: [0, 0, 0],
+        halfExtent: [3, 1.8, 3],
+        extinction: 1.8,
+        emission: 1,
+        anisotropy: 0.5,
+        lightSteps: 6,
+        edgeFade: 0.1,
+        scatterOctaves: 3,
+        powder: 0.3,
+        ambientGradient: 0.5,
+      });
+      const occluder = engine.spawn({ shape: "cube", position: [-1.1, 0, 3.2], scale: [0.55, 0.55, 0.2], color: 0x10141c }).lastSpawned;
+      engine.material(occluder, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.camera([0, 0.4, 6.5], [0, 0, 0]);
+      engine.light([-4, 5, -5], 0xffe4b8);
+      engine.environment({ exposure: 0.9, ambientColor: 0x6080c0, ambientIntensity: 0.8, haze: 0.35, hazeDistance: 12 });
+    };
+    const activeRenderer = backend === "webgl2" ? glRenderer : gpu;
+    halfResScene();
+    activeRenderer.setQuality({ volumeResolution: 1.0, volumeSteps: 64 });
+    const fullVol = await capture(engine, backend);
+    activeRenderer.setQuality({ volumeResolution: 0.5, volumeSteps: 64 });
+    const halfResApplied = [activeRenderer.features.volumeResolution, activeRenderer.features.volumeSteps];
+    const halfVol = await capture(engine, backend);
+    const halfPlan = engine.renderPlan();
+    activeRenderer.setQuality({ volumeResolution: 1.0, volumeSteps: 48 });
+    let halfDiffSum = 0;
+    const totalPixels = fullVol.length / 4;
+    for (let p = 0; p < totalPixels; p += 1) {
+      for (let c = 0; c < 3; c += 1) halfDiffSum += Math.abs(fullVol[p * 4 + c] - halfVol[p * 4 + c]);
+    }
+    const occPt = project(halfPlan, [-1.1, 0, 3.4]);
+    let edgeDiffSum = 0;
+    let edgeCount = 0;
+    for (let dy = -3; dy <= 3; dy += 1) {
+      for (let dx = -3; dx <= 3; dx += 1) {
+        const px = Math.min(Math.max(occPt[0] + dx, 0), width - 1);
+        const py = Math.min(Math.max(occPt[1] + dy, 0), height - 1);
+        const idx = (py * width + px) * 4;
+        for (let c = 0; c < 3; c += 1) edgeDiffSum += Math.abs(fullVol[idx + c] - halfVol[idx + c]);
+        edgeCount += 3;
+      }
+    }
+    const volumeHalfRes = {
+      meanDiff: halfDiffSum / (totalPixels * 3),
+      edgeBleed: edgeDiffSum / Math.max(edgeCount, 1),
+      applied: halfResApplied,
+    };
     // A baked occlusion map reaches the surface: the floor of a corner mesh
     // (a wall in the z = 0 plane, a floor from z = 0.1 to 2.1, split uv
     // layout) carries the map painted from its own bake. Under ambient light
@@ -1606,6 +2254,15 @@ async function pageOracles(config) {
       heightParallax,
       heightBump,
       particleCollide,
+      additiveBlend,
+      skyBackground,
+      haze,
+      scatterLight,
+      volumeEdgeFade,
+      fieldDensity,
+      fieldLight,
+      fieldHaze,
+      volumeHalfRes,
       anisotropy: { far: sharpnessRatio(anisotropy[16].far, anisotropy[1].far), near: sharpnessRatio(anisotropy[16].near, anisotropy[1].near), applied: anisotropy.maximum, raw: anisotropy },
       specularLevel: { levels: [gloss[0], gloss[0.5], gloss[1]] },
       cutoutBelow: { measured: card.below / card.bare, expected: 1 },
@@ -1723,7 +2380,7 @@ async function checkPhysics() {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
       if (process.env.TRACE) for (const message of outcome.gpuErrors.slice(0, 4)) console.log(`    gpu error: ${message.slice(0, 400)}`);
-      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["volumeAlpha", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06]]) {
+      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06]]) {
         const oracle = entry[name];
         const error = Math.abs(oracle.measured / oracle.expected - 1);
         const ok = error <= tolerance;
@@ -1814,6 +2471,45 @@ async function checkPhysics() {
         console.log(`  ${"particleCollide".padEnd(17)} ${ok ? "pass" : "FAIL"}  drop emitter over static floor at tick 200: collide=true radiance above floor ${finding.onAbove.toFixed(3)} (>0.5), below ${finding.onBelow.toFixed(3)} (<0.05); collide=false above ${finding.offAbove.toFixed(3)} (<0.05)`);
       }
       {
+        const finding = entry.additiveBlend;
+        // the single-layer law is what both backends must agree on; the stacked
+        // reading is reported but only gated on WebGPU, where it holds (WebGL2
+        // reads 1.65x on SwiftShader with two instances in one additive group,
+        // independent of the second layer's opacity: see design doc §20.2)
+        const errorOne = Math.abs(finding.ratioOne - 0.5);
+        const errorTwo = Math.abs(finding.ratioTwo - 1);
+        const ok = finding.reference > 0.5 && errorOne <= 0.06 && errorTwo <= 0.06;
+        failed ||= !ok;
+        console.log(`  ${"additiveBlend".padEnd(17)} ${ok ? "pass" : "FAIL"}  additive light against an opaque quad of the same emission (radiance ${finding.reference.toFixed(3)}, background ${finding.background.toFixed(3)}): one layer at opacity 0.5 adds ${finding.ratioOne.toFixed(3)}x (within 6% of 0.500), two stacked layers add ${finding.ratioTwo.toFixed(3)}x (within 6% of 1.000); a corner pixel ${finding.corner.slice(0, 3).join("/")} stays the background`);
+      }
+      {
+        const finding = entry.skyBackground;
+        const ok = finding.towardSun > finding.away * 2 && finding.away > 0.1 && finding.off < 0.05;
+        failed ||= !ok;
+        console.log(`  ${"skyBackground".padEnd(17)} ${ok ? "pass" : "FAIL"}  physical sky background: toward sun ${finding.towardSun.toFixed(3)} (>2x away ${finding.away.toFixed(3)}), off ${finding.off.toFixed(3)} (<0.05)`);
+      }
+      {
+        const finding = entry.haze;
+        const nearError = Math.abs(finding.near - finding.nearExpected) / finding.nearExpected;
+        const farError = Math.abs(finding.far - finding.farExpected) / finding.farExpected;
+        const halfError = Math.abs(finding.half - finding.halfExpected) / finding.halfExpected;
+        const ok = nearError <= 0.05 && farError <= 0.05 && halfError <= 0.05 && Math.abs(finding.plainNear - finding.plainFar) <= 0.004;
+        failed ||= !ok;
+        console.log(`  ${"haze".padEnd(17)} ${ok ? "pass" : "FAIL"}  aerial perspective toward the sky's horizon colour (mean ${finding.colour.toFixed(3)}): quad at depth 4 reads ${finding.near.toFixed(3)} against the closed form ${finding.nearExpected.toFixed(3)}, at depth 14 ${finding.far.toFixed(3)} against ${finding.farExpected.toFixed(3)}, half strength ${finding.half.toFixed(3)} against ${finding.halfExpected.toFixed(3)} (each within 5%); un-hazed ${finding.plainNear.toFixed(3)} at depth 4 and ${finding.plainFar.toFixed(3)} at depth 14 (equal)`);
+      }
+      {
+        const finding = entry.scatterLight;
+        const ok = Math.abs(finding.lambert - Math.cos(80 * Math.PI / 180)) <= 0.03 && Math.abs(finding.wrapHalf - finding.expectedHalf) <= 0.03 && Math.abs(finding.wrapFull - finding.expectedFull) <= 0.03 && finding.transmit >= 0.9 && Math.abs(finding.behindOff) <= 0.03;
+        failed ||= !ok;
+        console.log(`  ${"scatterLight".padEnd(17)} ${ok ? "pass" : "FAIL"}  material scatter on a camera-facing quad, diffuse radiance over the head-on unit: light 80 degrees off the normal reads ${finding.lambert.toFixed(3)} (Lambert ${Math.cos(80 * Math.PI / 180).toFixed(3)}), with scatter 0.5 ${finding.wrapHalf.toFixed(3)} (closed form ${finding.expectedHalf.toFixed(3)}), with scatter 1 ${finding.wrapFull.toFixed(3)} (closed form ${finding.expectedFull.toFixed(3)}); the light straight behind the sheet adds ${finding.transmit.toFixed(3)} through it (above 0.9), and without scatter ${finding.behindOff.toFixed(3)} (within 0.03 of 0); unit ${finding.unit.toFixed(3)}`);
+      }
+      {
+        const finding = entry.volumeEdgeFade;
+        const ok = finding.cornerSoft < finding.cornerNone * 0.5 && finding.centreSoft > finding.centreNone * 0.7;
+        failed ||= !ok;
+        console.log(`  ${"volumeEdgeFade".padEnd(17)} ${ok ? "pass" : "FAIL"}  edgeFade=0.4 near AABB corner ${finding.cornerSoft.toFixed(3)} vs bare ${finding.cornerNone.toFixed(3)} (<0.5x), centre ${finding.centreSoft.toFixed(3)} vs ${finding.centreNone.toFixed(3)} (>0.7x)`);
+      }
+      {
         const finding = entry.bakeMap;
         if (process.env.TRACE) console.log(`  bake map entry ${JSON.stringify(finding).slice(0, 900)}`);
         const error = Math.abs((finding.ambient ?? 0) / (finding.expected ?? 1) - 1);
@@ -1853,6 +2549,28 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"volumePhase".padEnd(17)} ${ok ? "pass" : "FAIL"}  Henyey-Greenstein g = 0.6: the volume's radiance towards the light over isotropic ${finding.back.toFixed(2)} (reference ${finding.expectedBack.toFixed(2)}), away from the light ${finding.front.toFixed(2)} (reference ${finding.expectedFront.toFixed(2)}); towards is ${(finding.back / finding.front).toFixed(1)}x brighter (above 3)`);
       }
+      {
+        const finding = entry.fieldLight;
+        const multiErr = Math.abs(finding.multi.measured / finding.multi.expected - 1);
+        const powderErr = Math.abs(finding.powder.measured / finding.powder.expected - 1);
+        const ok = multiErr <= 0.12 && powderErr <= 0.12 && finding.multi.measured > finding.single.measured * 1.3 && finding.powder.measured < finding.noPowder.measured * 0.85;
+        failed ||= !ok;
+        console.log(`  ${"fieldLight".padEnd(17)} ${ok ? "pass" : "FAIL"}  4-octave multi-scatter ${finding.multi.measured.toFixed(4)} vs ref ${finding.multi.expected.toFixed(4)} (err ${(100 * multiErr).toFixed(1)}%, >1.3x single ${finding.single.measured.toFixed(4)}); powder 0.7 ${finding.powder.measured.toFixed(4)} vs ref ${finding.powder.expected.toFixed(4)} (err ${(100 * powderErr).toFixed(1)}%, <0.85x off ${finding.noPowder.measured.toFixed(4)})`);
+      }
+      {
+        const finding = entry.fieldHaze;
+        const nearErr = Math.abs(finding.near / finding.expectedNear - 1);
+        const farErr = Math.abs(finding.far / finding.expectedFar - 1);
+        const ok = nearErr <= 0.05 && farErr <= 0.05 && finding.off < 0.02;
+        failed ||= !ok;
+        console.log(`  ${"fieldHaze".padEnd(17)} ${ok ? "pass" : "FAIL"}  volume aerial perspective toward horizon sky (mean ${finding.sky.toFixed(3)}): depth 4 reads ${finding.near.toFixed(3)} vs ${finding.expectedNear.toFixed(3)} (err ${(100 * nearErr).toFixed(1)}%), depth 14 reads ${finding.far.toFixed(3)} vs ${finding.expectedFar.toFixed(3)} (err ${(100 * farErr).toFixed(1)}%), haze off ${finding.off.toFixed(3)} (<0.02)`);
+      }
+      {
+        const finding = entry.volumeHalfRes;
+        const ok = finding.applied[0] === 0.5 && finding.applied[1] === 64 && finding.meanDiff <= 3.0 && finding.edgeBleed <= 2.0;
+        failed ||= !ok;
+        console.log(`  ${"volumeHalfRes".padEnd(17)} ${ok ? "pass" : "FAIL"}  half-res (0.5x, 64 steps) vs full-res: mean diff ${finding.meanDiff.toFixed(2)} levels (limit 3.0), foreground occluder edge bleed ${finding.edgeBleed.toFixed(2)} levels (limit 2.0)`);
+      }
       const occlusion = entry.volumeOcclusion;
       const occlusionOk = occlusion.measured <= occlusion.limit;
       failed ||= !occlusionOk;
@@ -1889,7 +2607,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    for (const scene of ["reference", "modeling", "splash", "timeline", "spray", "rain", "plume"]) {
+    for (const scene of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar"]) {
       const outcome = await browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
         const frame = await (0, eval)(`(${compareSource})`)({ scene });
         return (0, eval)(`(${summarizeSource})`)(frame);

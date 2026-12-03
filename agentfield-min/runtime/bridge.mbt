@@ -6,17 +6,6 @@ priv struct TxState {
 }
 
 ///|
-fn[T] js_result(result : Result[T, Error]) -> JsValue {
-  match result {
-    Ok(value) => to_js(value)
-    Err(error) => {
-      js_throw(js_error(error.to_string()))
-      js_undefined()
-    }
-  }
-}
-
-///|
 fn create_state(bytes : Bytes) -> EngineState {
   let host = HostState::{
     metrics: FixedArray::make(METRIC_SLOTS, 0),
@@ -56,6 +45,8 @@ fn create_state(bytes : Bytes) -> EngineState {
     staged_labels: None,
     external_feed_hash: 14_695_981_039_346_656_037UL,
     external_feed_count: 0,
+    noise_keys: [],
+    noise_textures: [],
   }
 }
 
@@ -319,6 +310,9 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       ssrStrength: fixed_point(metrics[@core.METRIC_SSR_STRENGTH]),
       ambientModel: ambient_model_name(metrics[@core.METRIC_AMBIENT_MODEL]),
       lampShadows: fixed_point(metrics[@core.METRIC_LAMP_SHADOWS]),
+      skyBackground: fixed_point(metrics[@core.METRIC_SKY_BACKGROUND]),
+      haze: fixed_point(metrics[@core.METRIC_HAZE]),
+      hazeDistance: fixed_point(metrics[@core.METRIC_HAZE_DISTANCE]),
     },
     entities: js_array_from(entities),
     diagnostics: js_array_new(),
@@ -364,15 +358,15 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
   let length = wasm_install_length(state.exports)
   let view = memory_data_view(state.memory, address, length)
   if view_u32(view, 0) != INSTALL_MAGIC {
-    raise BridgeError("Invalid install manifest magic")
+    raise bridge_error("Invalid install manifest magic")
   }
   if view_u32(view, 4) != 1 {
-    raise BridgeError("Unsupported install manifest version")
+    raise bridge_error("Unsupported install manifest version")
   }
   let count = word(view, 3)
   let expected = (INSTALL_HEADER_WORDS + count * ENTITY_WORDS) * 4
   if length != expected {
-    raise BridgeError(
+    raise bridge_error(
       "Invalid install manifest length: \{length} != \{expected}",
     )
   }
@@ -395,7 +389,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       }
     }
     if found < 0 {
-      raise BridgeError("Lamp target is missing from installation: \{lamp_id}")
+      raise bridge_error("Lamp target is missing from installation: \{lamp_id}")
     }
     lamps.push(Lamp::{
       id: lamp_id,
@@ -450,6 +444,9 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       ssrStrength: fixed_point(word(view, 38)),
       ambientModel: ambient_model_name(wasm_ambient_model(state.exports)),
       lampShadows: fixed_point(wasm_lamp_shadows(state.exports)),
+      skyBackground: fixed_point(wasm_sky_background(state.exports)),
+      haze: fixed_point(wasm_haze(state.exports)),
+      hazeDistance: fixed_point(wasm_haze_distance(state.exports)),
     },
     hash,
     hashHex: hash_hex(hash),
@@ -493,12 +490,12 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
   }
   let render_code = wasm_render(state.exports)
   if render_code == @core.ERR_SIM_BUDGET {
-    raise BridgeError(
+    raise bridge_error(
       "AF206: simulation step budget exceeded (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation first",
     )
   }
   if render_code < 0 {
-    raise BridgeError("Failed to render plan: \{render_code}")
+    raise bridge_error("Failed to render plan: \{render_code}")
   }
   let plan = read_plan(state, manifest, installation)
   state.plan_valid = true
@@ -518,19 +515,19 @@ fn read_plan(
   let length = wasm_plan_length(state.exports)
   let view = memory_data_view(state.memory, address, length)
   if view_u32(view, 0) != PLAN_MAGIC {
-    raise BridgeError("Invalid frame request magic")
+    raise bridge_error("Invalid frame request magic")
   }
   if view_u32(view, 4) != @core.PLAN_VERSION {
-    raise BridgeError("Unsupported frame request version")
+    raise bridge_error("Unsupported frame request version")
   }
   let count = word(view, 19)
   let expected = (REQUEST_HEADER_WORDS + count * ENTITY_WORDS) * 4
   if length != expected {
-    raise BridgeError("Invalid frame request length: \{length} != \{expected}")
+    raise bridge_error("Invalid frame request length: \{length} != \{expected}")
   }
   let install_hash = hash_u64(word(view, 3), word(view, 4))
   if install_hash != manifest.hash {
-    raise BridgeError("Frame request does not match install manifest")
+    raise bridge_error("Frame request does not match install manifest")
   }
   let draws : Array[Entity] = []
   let mut cursor = REQUEST_HEADER_WORDS
@@ -583,6 +580,9 @@ fn read_plan(
       ssrStrength: fixed_point(word(view, 63)),
       ambientModel: ambient_model_name(word(view, 64)),
       lampShadows: fixed_point(word(view, 65)),
+      skyBackground: fixed_point(word(view, 66)),
+      haze: fixed_point(word(view, 67)),
+      hazeDistance: fixed_point(word(view, 68)),
     },
     entityCount: count,
     lamps: js_array_from(frame_lamps(view)),
@@ -610,28 +610,6 @@ fn read_plan(
       ),
     ),
     externalFeedDigest: external_feed_digest(state),
-  }
-}
-
-///|
-fn opacity_mode_name(code : Int32) -> String {
-  if code == @core.OPACITY_OPAQUE {
-    "opaque"
-  } else if code == @core.OPACITY_CUTOUT {
-    "cutout"
-  } else {
-    "auto"
-  }
-}
-
-///|
-fn opacity_mode_code(name : String) -> Int32 {
-  if name == "opaque" {
-    @core.OPACITY_OPAQUE
-  } else if name == "cutout" {
-    @core.OPACITY_CUTOUT
-  } else {
-    @core.OPACITY_AUTO
   }
 }
 
@@ -669,7 +647,7 @@ fn attach_particles(state : EngineState, draws : Array[Entity]) -> Unit raise {
   let address = wasm_particles_address(state.exports)
   let view = memory_data_view(state.memory, address, length)
   if word(view, 0) != PARTICLE_MAGIC || word(view, 1) != 1 {
-    raise BridgeError("Invalid particle buffer")
+    raise bridge_error("Invalid particle buffer")
   }
   let systems = word(view, 3)
   let mut offset = 5 + 2 * systems
@@ -814,8 +792,9 @@ fn material_command(
   pattern : Int32,
   pattern_scale : Float,
   clearcoat : Float,
+  scatter : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(29)
+  let command = command_buffer(33)
   put_u8(command, 0, @core.CMD_MATERIAL)
   put_i32(command, 1, id)
   put_i32(command, 5, fixed(metallic))
@@ -824,6 +803,7 @@ fn material_command(
   put_i32(command, 17, pattern)
   put_i32(command, 21, fixed(pattern_scale))
   put_i32(command, 25, fixed(clearcoat))
+  put_i32(command, 29, fixed(scatter))
   command
 }
 
@@ -848,8 +828,11 @@ fn environment_command(
   ssr_strength : Float,
   ambient_model : Int32,
   lamp_shadows : Float,
+  sky_background : Float,
+  haze : Float,
+  haze_distance : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(76)
+  let command = command_buffer(88)
   put_u8(command, 0, @core.CMD_ENVIRONMENT)
   put_i32(command, 1, fixed(exposure))
   put_color(command, 5, ambient_color)
@@ -870,6 +853,9 @@ fn environment_command(
   put_i32(command, 64, fixed(ssr_strength))
   put_i32(command, 68, ambient_model)
   put_i32(command, 72, fixed(lamp_shadows))
+  put_i32(command, 76, fixed(sky_background))
+  put_i32(command, 80, fixed(haze))
+  put_i32(command, 84, fixed(haze_distance))
   command
 }
 
@@ -1711,10 +1697,11 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         1.0F,
       )
       let clearcoat = js_float_or(js_get(to_js(config), "clearcoat"), 0.0F)
+      let scatter = js_float_or(js_get(to_js(config), "scatter"), 0.0F)
       let observation = execute_command(
         state,
         material_command(
-          id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat,
+          id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat, scatter,
         ),
       )
       sync_last_code(api, state)
@@ -2007,7 +1994,10 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "opacityMode",
     to_js(fn(id : Int32, mode : String) -> Observation {
       note_config(state, "opacityMode", js_undefined())
-      if mode != "auto" && mode != "opaque" && mode != "cutout" {
+      if mode != "auto" &&
+        mode != "opaque" &&
+        mode != "cutout" &&
+        mode != "additive" {
         return failed_command(state, @core.ERR_INVALID_VALUE)
       }
       let code = opacity_mode_code(mode)
@@ -2281,13 +2271,22 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         _ => return failed_command(state, @core.ERR_INVALID_VALUE)
       }
       let lamp_shadows = js_float_or(js_get(to_js(config), "lampShadows"), 0.0F)
+      let sky_background = js_float_or(
+        js_get(to_js(config), "skyBackground"),
+        0.0F,
+      )
+      let haze = js_float_or(js_get(to_js(config), "haze"), 0.0F)
+      let haze_distance = js_float_or(
+        js_get(to_js(config), "hazeDistance"),
+        10.0F,
+      )
       let observation = execute_command(
         state,
         environment_command(
           exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength,
           bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
           grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
-          ambient_model, lamp_shadows,
+          ambient_model, lamp_shadows, sky_background, haze, haze_distance,
         ),
       )
       sync_last_code(api, state)
@@ -2562,4 +2561,25 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
 #export_name("load_agent_field")
 pub fn load_agent_field(url : String) -> JsPromise[JsObject] {
   load_agent_field_ffi(url, create_agent_field)
+}
+
+///|
+fn register_authoring(api : JsObject, state : EngineState) -> Unit {
+  js_set(api, "apiSchema", to_js(fn() -> JsArray { api_schema_objects() }))
+  js_set(
+    api,
+    "diagnosticCodes",
+    to_js(fn() -> JsArray { diagnostics_schema() }),
+  )
+  js_set(
+    api,
+    "lint",
+    to_js(fn() -> JsValue {
+      js_result(
+        Ok(lint_scene(install_manifest(state), render_plan(state))) catch {
+          error => Err(error)
+        },
+      )
+    }),
+  )
 }

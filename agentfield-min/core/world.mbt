@@ -29,33 +29,6 @@ pub const PATTERN_GRID : Int32 = 2
 pub const PATTERN_SLOPE : Int32 = 3
 
 ///|
-pub const ERR_NONE : Int32 = 0
-
-///|
-pub const ERR_MALFORMED : Int32 = -1
-
-///|
-pub const ERR_UNKNOWN_COMMAND : Int32 = -2
-
-///|
-pub const ERR_CAPACITY : Int32 = -3
-
-///|
-pub const ERR_NOT_FOUND : Int32 = -4
-
-///|
-pub const ERR_INVALID_VALUE : Int32 = -5
-
-///|
-pub const ERR_CAMERA : Int32 = -6
-
-///|
-pub const ERR_BUSY : Int32 = -7
-
-///|
-pub const ERR_SIM_BUDGET : Int32 = -8
-
-///|
 pub const CAMERA_FOCAL : Int32 = 88_474
 
 ///|
@@ -95,6 +68,7 @@ pub struct Entity {
   ao_texture_id : Int32
   height_texture_id : Int32
   height_scale : Int32
+  scatter : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -132,6 +106,7 @@ pub fn Entity::empty() -> Entity {
     ao_texture_id: 0,
     height_texture_id: 0,
     height_scale: 0,
+    scatter: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -178,6 +153,9 @@ pub struct World {
   mut ssr_strength : Int32
   mut ambient_model : Int32
   mut lamp_shadows : Int32
+  mut sky_background : Int32
+  mut haze : Int32
+  mut haze_distance : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -232,6 +210,9 @@ pub fn World::new() -> World {
     ssr_strength: 0,
     ambient_model: 0,
     lamp_shadows: 0,
+    sky_background: 0,
+    haze: 0,
+    haze_distance: 10 * ONE,
     last_spawned: 0,
     last_error: ERR_NONE,
     query_id: 0,
@@ -270,6 +251,9 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.ssr_strength = 0
   self.ambient_model = 0
   self.lamp_shadows = 0
+  self.sky_background = 0
+  self.haze = 0
+  self.haze_distance = 10 * ONE
   self.last_spawned = 0
   self.last_error = ERR_NONE
   self.query_id = 0
@@ -352,6 +336,9 @@ pub fn World::copy(self : World) -> World {
     ssr_strength: self.ssr_strength,
     ambient_model: self.ambient_model,
     lamp_shadows: self.lamp_shadows,
+    sky_background: self.sky_background,
+    haze: self.haze,
+    haze_distance: self.haze_distance,
     last_spawned: self.last_spawned,
     last_error: self.last_error,
     query_id: self.query_id,
@@ -511,6 +498,21 @@ pub fn World::lamp_shadows(self : World) -> Int32 {
 }
 
 ///|
+pub fn World::sky_background(self : World) -> Int32 {
+  self.sky_background
+}
+
+///|
+pub fn World::haze(self : World) -> Int32 {
+  self.haze
+}
+
+///|
+pub fn World::haze_distance(self : World) -> Int32 {
+  self.haze_distance
+}
+
+///|
 pub fn World::query_id(self : World) -> Int32 {
   self.query_id
 }
@@ -617,6 +619,11 @@ pub fn Entity::height_scale(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::scatter(self : Entity) -> Int32 {
+  self.scatter
+}
+
+///|
 pub const OPACITY_AUTO : Int32 = 0
 
 ///|
@@ -624,6 +631,9 @@ pub const OPACITY_OPAQUE : Int32 = 1
 
 ///|
 pub const OPACITY_CUTOUT : Int32 = 2
+
+///|
+pub const OPACITY_ADDITIVE : Int32 = 3
 
 ///|
 pub fn Entity::absorption(self : Entity) -> Int32 {
@@ -797,6 +807,7 @@ pub fn World::spawn(
     ao_texture_id: 0,
     height_texture_id: 0,
     height_scale: 0,
+    scatter: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -858,6 +869,7 @@ pub fn World::spawn_mesh(
     ao_texture_id: 0,
     height_texture_id: 0,
     height_scale: 0,
+    scatter: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -934,10 +946,14 @@ pub fn World::set_material(
   pattern : Int32,
   pattern_scale : Int32,
   clearcoat : Int32,
+  scatter~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
+  }
+  if scatter < 0 || scatter > ONE {
+    return self.fail(ERR_INVALID_VALUE)
   }
   if metallic < 0 ||
     metallic > ONE ||
@@ -962,6 +978,7 @@ pub fn World::set_material(
     pattern,
     pattern_scale,
     clearcoat,
+    scatter,
   }
   self.succeed()
   ERR_NONE
@@ -1132,7 +1149,7 @@ pub fn World::set_opacity_mode(self : World, id : Int32, mode : Int32) -> Int32 
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if mode < OPACITY_AUTO || mode > OPACITY_CUTOUT {
+  if mode < OPACITY_AUTO || mode > OPACITY_ADDITIVE {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
@@ -1373,6 +1390,9 @@ pub fn World::set_environment(
   ssr_strength : Int32,
   ambient_model : Int32,
   lamp_shadows : Int32,
+  sky_background : Int32,
+  haze~ : Int32 = 0,
+  haze_distance~ : Int32 = 10 * ONE,
 ) -> Int32 {
   if ssr_strength < 0 || ssr_strength > ONE {
     return self.fail(ERR_INVALID_VALUE)
@@ -1381,6 +1401,15 @@ pub fn World::set_environment(
     return self.fail(ERR_INVALID_VALUE)
   }
   if lamp_shadows < 0 || lamp_shadows > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if sky_background < 0 || sky_background > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if haze < 0 || haze > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if haze_distance < ONE / 4 || haze_distance > 64 * ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if sky_strength < 0 || sky_strength > ONE {
@@ -1436,24 +1465,11 @@ pub fn World::set_environment(
   self.ssr_strength = ssr_strength
   self.ambient_model = ambient_model
   self.lamp_shadows = lamp_shadows
+  self.sky_background = sky_background
+  self.haze = haze
+  self.haze_distance = haze_distance
   self.succeed()
   ERR_NONE
-}
-
-///|
-fn hash_u64(hash : UInt64, value : UInt64) -> UInt64 {
-  (hash ^ value) * 10_995_951_162_821UL
-}
-
-///|
-fn hash_vec(hash : UInt64, value : Vec3) -> UInt64 {
-  hash_u64(
-    hash_u64(
-      hash_u64(hash, value.x.reinterpret_as_uint().to_uint64()),
-      value.y.reinterpret_as_uint().to_uint64(),
-    ),
-    value.z.reinterpret_as_uint().to_uint64(),
-  )
 }
 
 ///|
@@ -1500,6 +1516,13 @@ pub fn World::state_hash(self : World) -> UInt64 {
   if self.lamp_shadows > 0 {
     hash = hash_u64(hash, self.lamp_shadows.reinterpret_as_uint().to_uint64())
   }
+  if self.sky_background > 0 {
+    hash = hash_u64(hash, self.sky_background.reinterpret_as_uint().to_uint64())
+  }
+  if self.haze > 0 {
+    hash = hash_u64(hash, self.haze.reinterpret_as_uint().to_uint64())
+    hash = hash_u64(hash, self.haze_distance.reinterpret_as_uint().to_uint64())
+  }
   for entity in self.entities {
     if entity.alive {
       hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())
@@ -1542,6 +1565,9 @@ pub fn World::state_hash(self : World) -> UInt64 {
           hash,
           entity.height_scale.reinterpret_as_uint().to_uint64(),
         )
+      }
+      if entity.scatter > 0 {
+        hash = hash_u64(hash, entity.scatter.reinterpret_as_uint().to_uint64())
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())

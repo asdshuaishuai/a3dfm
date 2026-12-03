@@ -3,126 +3,244 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AgentField · Static Spatial Full Chain</title>
+  <title>a3dfm · Agent Operate 3D with Moon</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <main class="shell">
+  <div class="app">
     <header class="topbar">
-      <div>
-        <p class="eyebrow">MOONBIT WASM · STATIC SPATIAL FULL CHAIN</p>
-        <h1>AgentField</h1>
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>a3dfm</h1>
+        <span class="brand-sub">Agent Operate 3D with Moon · MoonBit Wasm · WebGPU / WebGL2</span>
       </div>
-      <div class="backend" id="backend">正在检测 GPU</div>
+      <div class="topbar-controls">
+        <span class="pill" id="backend">正在检测 GPU</span>
+        <button class="pill pill-btn" id="quality" title="切换渲染质量档">
+          <span id="quality-status">质量档 final</span>
+        </button>
+        <button class="btn-ghost" id="drawer-toggle" aria-expanded="false">检视抽屉</button>
+        <button class="btn-primary" id="deliver">导出 PNG</button>
+      </div>
     </header>
 
-    <section class="chain" aria-label="Agent 全链路">
-      <span data-stage="write">写入</span>
-      <span data-stage="validate">校验</span>
-      <span data-stage="render">渲染</span>
-      <span data-stage="observe">观察</span>
-      <span data-stage="revise">修订</span>
-      <span data-stage="deliver">交付</span>
-    </section>
-
-    <section class="workspace">
-      <div class="viewport-card">
-        <canvas id="viewport" width="768" height="480" aria-label="AgentField 可交互 3D 视口"></canvas>
-        <div class="viewport-overlay">
-          <span id="render-state">渲染器初始化中</span>
-          <span>768 × 480</span>
+    <div class="workspace">
+      <aside class="rail" aria-label="能力阶梯演示目录">
+        <div class="rail-header">
+          <span>演示阶梯</span>
+          <span class="rail-count">01 — 09</span>
         </div>
-      </div>
-
-      <aside class="panel">
-        <div class="panel-heading">
-          <p class="eyebrow">SPATIAL CONTROL</p>
-          <h2>空间与相机</h2>
-        </div>
-        <div class="actions">
-          <button id="rebuild" class="primary">重建空间</button>
-          <button id="replay">确定性重放</button>
-          <button id="model">运行程序化建模</button>
-          <button id="splash">运行水花验收场景</button>
-          <button id="timeline">运行时间结构演示</button>
-          <button id="spray">运行动态水花演示</button>
-          <button id="rain">运行雨滴池塘演示</button>
-          <button id="scatter">运行散点场演示</button>
-          <button id="quality">切换质量档</button>
-          <span id="quality-status">质量档 final（手动）</span>
-          <button id="still">静帧累积</button>
-          <span id="still-status"></span>
-          <button id="physics-demo">运行物理检测演示</button>
-          <button id="physics-check">检测当前场景物理</button>
-          <button id="play">播放</button>
-          <button id="rsi">运行静态 RSI</button>
-          <button id="diffusion">运行 ML 扩散学习</button>
-          <button id="deliver">交付 PNG</button>
-          <button id="query">查询画面中心</button>
-        </div>
-        <div class="hint">点击选择 · 拖拽移动 · Alt+拖拽旋转 · Shift+滚轮缩放 · 右键拖拽环绕 · 滚轮相机缩放</div>
-        <dl class="stats">
-          <div><dt>后端</dt><dd id="stat-backend">—</dd></div>
-          <div><dt>实体</dt><dd id="stat-entities">0</dd></div>
-          <div><dt>三角形</dt><dd id="stat-triangles">0</dd></div>
-          <div><dt>Revision</dt><dd id="stat-revision">0</dd></div>
-          <div><dt>Tick</dt><dd id="stat-tick">0</dd></div>
-          <div><dt>候选预览</dt><dd id="stat-staged">否</dd></div>
-          <div><dt>状态哈希</dt><dd id="stat-state-hash">—</dd></div>
-          <div><dt>计划哈希</dt><dd id="stat-plan-hash">—</dd></div>
-          <div><dt>Query ID</dt><dd id="stat-query">0</dd></div>
-          <div><dt>错误</dt><dd id="stat-error">无</dd></div>
-        </dl>
-        <div class="selection" id="selection">未选择实体</div>
-        <div class="adapter" id="adapter">等待 GPU adapter</div>
+        <nav class="scene-list" id="scene-list">
+          <button class="scene-card" data-scene="studio" data-active="true">
+            <span class="scene-code">01</span>
+            <span class="scene-info">
+              <strong class="scene-title">静态构图与 PBR 材质</strong>
+              <span class="scene-tags">GGX · 清漆 · 天空辐照度 · 软影</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="lens">
+            <span class="scene-code">02</span>
+            <span class="scene-info">
+              <strong class="scene-title">镜头语言与薄透镜景深</strong>
+              <span class="scene-tags">相机轨道 · 焦距 · 32spp DoF · Bloom</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="forge">
+            <span class="scene-code">03</span>
+            <span class="scene-info">
+              <strong class="scene-title">程序化建模与烘焙填色</strong>
+              <span class="scene-tags">Lathe · Tube · SDF · 烘焙 AO · 填色</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="gallery">
+            <span class="scene-code">04</span>
+            <span class="scene-info">
+              <strong class="scene-title">多灯投影、折射与 SSR 镜面</strong>
+              <span class="scene-tags">3 补光阴影 · 透射吸收 · SSR · SSAO</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="orrery">
+            <span class="scene-code">05</span>
+            <span class="scene-info">
+              <strong class="scene-title">确定性时间结构</strong>
+              <span class="scene-tags">层级变换 · 5 类轨道 · 相对叠加</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="physics">
+            <span class="scene-code">06</span>
+            <span class="scene-info">
+              <strong class="scene-title">碰撞粒子与状态时间</strong>
+              <span class="scene-tags">声明碰撞体 · 弹跳休眠 · 散点场</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="atmosphere">
+            <span class="scene-code">07</span>
+            <span class="scene-info">
+              <strong class="scene-title">程序化体积与大气追光</strong>
+              <span class="scene-tags">3D 噪声场 · 多次散射 · 半分辨率上采样</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="atrium">
+            <span class="scene-code">08</span>
+            <span class="scene-info">
+              <strong class="scene-title">终章 · 时空光追中庭</strong>
+              <span class="scene-tags">动态水池 SSR · 晨雾 · 32spp DoF</span>
+            </span>
+          </button>
+          <button class="scene-card" data-scene="solar">
+            <span class="scene-code">09</span>
+            <span class="scene-info">
+              <strong class="scene-title">太阳系天体系统</strong>
+              <span class="scene-tags">八大行星 · 矮行星 · 小行星带 · 巨行星环</span>
+            </span>
+          </button>
+        </nav>
       </aside>
-    </section>
 
-    <section class="observation">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">STRUCTURED OBSERVATION</p>
-          <h2>空间状态与执行回执</h2>
+      <main class="stage">
+        <div class="viewport-frame">
+          <canvas id="viewport" width="768" height="480" aria-label="AgentField 3D 渲染视口"></canvas>
+          <div class="stage-caption">
+            <div class="stage-caption-top">
+              <span class="stage-badge" id="scene-code">01 / 09</span>
+              <h2 id="scene-title">静态构图与 PBR 材质</h2>
+            </div>
+            <p id="scene-summary">影棚展台上的金属度与粗糙度矩阵、清漆陶瓷与低镜面哑光体，采用解析天空积分环境光与 PCSS 软阴影。</p>
+          </div>
+          <div class="stage-status" id="render-state">渲染器初始化中</div>
+          <div class="stage-hint">左键拾取/拖动 · Alt 旋转 · 右键环绕 · 滚轮缩放</div>
         </div>
-        <span>像素、query、revision 与交付身份同源</span>
-      </div>
-      <pre id="observation">等待引擎…</pre>
-    </section>
 
-    <section class="lower-grid">
-      <div>
-        <p class="eyebrow">RSI HISTORY</p>
-        <pre id="rsi-log">尚未运行 RSI</pre>
-      </div>
-      <div>
-        <p class="eyebrow">ML DIFFUSION</p>
-        <pre id="ml-log">尚未运行扩散学习</pre>
-      </div>
-      <div>
-        <p class="eyebrow">DELIVERY RECEIPT</p>
-        <pre id="receipt">尚未交付</pre>
-      </div>
-      <div>
-        <p class="eyebrow">PROCEDURAL MODELING</p>
-        <pre id="model-log">尚未运行程序化建模</pre>
-      </div>
-      <div>
-        <p class="eyebrow">SPLASH ACCEPTANCE</p>
-        <pre id="splash-log">尚未运行水花验收场景</pre>
-      </div>
-      <div class="span-two">
-        <p class="eyebrow">TIMELINE · CONTACT SHEET</p>
-        <div id="sheet" class="sheet"></div>
-        <pre id="time-log">尚未运行时间结构演示</pre>
-      </div>
-      <div class="span-two">
-        <p class="eyebrow">PHYSICS CHECK</p>
-        <pre id="physics-log">尚未检测：实体需要先用 collider 声明为物理体</pre>
-      </div>
-    </section>
-  </main>
+        <footer class="transport">
+          <div class="transport-group">
+            <button class="btn-subtle" id="prev-scene">上一章</button>
+            <button class="btn-subtle" id="next-scene">下一章</button>
+            <button class="btn-subtle" id="reset-scene">重置</button>
+          </div>
+          <div class="transport-timeline">
+            <button class="btn-subtle" id="play">播放</button>
+            <input id="scrubber" type="range" min="0" max="240" value="0" aria-label="时间轴 Tick">
+            <span class="tick-readout" id="tick-readout">Tick 0 / 0</span>
+          </div>
+          <div class="transport-group">
+            <button class="btn-accent" id="still">渲染静帧</button>
+            <span class="still-status" id="still-status"></span>
+          </div>
+        </footer>
+      </main>
+
+      <aside class="drawer" id="drawer" data-open="false" aria-label="引擎检视抽屉">
+        <div class="drawer-header">
+          <div class="drawer-tabs" role="tablist">
+            <button class="tab-btn" data-tab="state" data-active="true">状态</button>
+            <button class="tab-btn" data-tab="still">静帧与物理</button>
+            <button class="tab-btn" data-tab="lab">工坊与回执</button>
+          </div>
+          <button class="drawer-close" id="drawer-close" aria-label="关闭抽屉">×</button>
+        </div>
+
+        <div class="drawer-body">
+          <section class="tab-pane" data-pane="state" data-active="true">
+            <div class="chain" aria-label="Agent 全链路">
+              <span data-stage="write">写入</span>
+              <span data-stage="validate">校验</span>
+              <span data-stage="render">渲染</span>
+              <span data-stage="observe">观察</span>
+              <span data-stage="revise">修订</span>
+              <span data-stage="deliver">交付</span>
+            </div>
+            <dl class="stats">
+              <div><dt>后端</dt><dd id="stat-backend">—</dd></div>
+              <div><dt>实体</dt><dd id="stat-entities">0</dd></div>
+              <div><dt>三角形</dt><dd id="stat-triangles">0</dd></div>
+              <div><dt>Revision</dt><dd id="stat-revision">0</dd></div>
+              <div><dt>Tick</dt><dd id="stat-tick">0</dd></div>
+              <div><dt>候选预览</dt><dd id="stat-staged">否</dd></div>
+              <div><dt>状态哈希</dt><dd id="stat-state-hash">—</dd></div>
+              <div><dt>计划哈希</dt><dd id="stat-plan-hash">—</dd></div>
+              <div><dt>Query ID</dt><dd id="stat-query">0</dd></div>
+              <div><dt>错误</dt><dd id="stat-error">无</dd></div>
+            </dl>
+            <div class="inline-row">
+              <span class="meta-line" id="selection">未选择实体</span>
+              <button class="btn-subtle" id="query">拾取中心</button>
+            </div>
+            <div class="meta-line" id="adapter">等待 GPU adapter</div>
+            <details class="code-box" open>
+              <summary>结构化观察（Observation JSON）</summary>
+              <pre id="observation">等待引擎…</pre>
+            </details>
+          </section>
+
+          <section class="tab-pane" data-pane="still">
+            <div class="card-block">
+              <h3>薄透镜静帧累积（engine.still）</h3>
+              <label class="field-row">
+                <span>采样数</span>
+                <select id="still-samples">
+                  <option value="16">16 spp</option>
+                  <option value="32" selected>32 spp</option>
+                  <option value="64">64 spp</option>
+                </select>
+              </label>
+              <label class="field-row">
+                <span>光圈（Aperture）</span>
+                <input id="still-aperture" type="number" min="0" max="0.2" step="0.005" value="0.038">
+              </label>
+              <label class="field-row">
+                <span>焦距（Focus）</span>
+                <input id="still-focus" type="number" min="0.5" max="30" step="0.2" value="5.5">
+              </label>
+              <button class="btn-accent full" id="still-custom">按以上参数渲染静帧</button>
+            </div>
+
+            <div class="card-block">
+              <div class="inline-row">
+                <h3>碰撞与物理规则检测</h3>
+                <button class="btn-subtle" id="physics-check">立即检测</button>
+              </div>
+              <pre id="physics-log">尚未检测</pre>
+            </div>
+
+            <div class="card-block">
+              <div class="inline-row">
+                <h3>时间轴接触表（Contact Sheet）</h3>
+                <button class="btn-subtle" id="sheet-run">生成 6 帧</button>
+              </div>
+              <div id="sheet" class="sheet"></div>
+              <pre id="time-log">点击“生成 6 帧”按均匀步长采样当前场景</pre>
+            </div>
+          </section>
+
+          <section class="tab-pane" data-pane="lab">
+            <div class="card-block">
+              <h3>引擎工坊</h3>
+              <div class="lab-actions">
+                <button class="btn-subtle" id="replay">确定性重放</button>
+                <button class="btn-subtle" id="rsi">静态 RSI</button>
+                <button class="btn-subtle" id="diffusion">ML 扩散学习</button>
+              </div>
+            </div>
+            <details class="code-box">
+              <summary>RSI 修订历史</summary>
+              <pre id="rsi-log">尚未运行 RSI</pre>
+            </details>
+            <details class="code-box">
+              <summary>ML 扩散基准</summary>
+              <pre id="ml-log">尚未运行扩散学习</pre>
+            </details>
+            <details class="code-box" open>
+              <summary>PNG 交付回执（Receipt）</summary>
+              <pre id="receipt">点击顶部“导出 PNG”生成带 SHA-256 与哈希链的回执</pre>
+            </details>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </div>
+
   <script type="module">
-    import { start_agentfield_app } from "./runtime.js";
+    import { start_agentfield_app } from "./demo.js";
     start_agentfield_app();
   </script>
 </body>

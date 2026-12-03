@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 41
+pub const PROTOCOL_VERSION : Int32 = 44
 
 ///|
-pub const PLAN_VERSION : Int32 = 42
+pub const PLAN_VERSION : Int32 = 45
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -56,7 +56,7 @@ pub const OBSERVE_ADDRESS : Int32 = 1_752_768
 pub const MESH_INPUT_ADDRESS : Int32 = 2_500_000
 
 ///|
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_000_000
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_276_800
 
 ///|
 pub const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
@@ -72,6 +72,24 @@ pub const SKY_TABLE_ADDRESS : Int32 = 7_856_128
 
 ///|
 pub const PHYSICS_ADDRESS : Int32 = 7_864_320
+
+///|
+pub const NOISE_ADDRESS : Int32 = 5_373_952
+
+///|
+pub const NOISE_SIDE : Int32 = 48
+
+///|
+pub const NOISE_SLOTS : Int32 = 2
+
+///|
+pub const NOISE_MAGIC : Int32 = 0x4E4F4953
+
+///|
+pub const NOISE_SLOT_BYTES : Int32 = 48 * 48 * 48 * 4
+
+///|
+pub const NOISE_SLOT_STRIDE : Int32 = 16 + NOISE_SLOT_BYTES
 
 ///|
 pub const PLAN_MAGIC : Int32 = 0x31524641
@@ -98,13 +116,13 @@ pub const SKY_TABLE_MAGIC : Int32 = 0x534B5954
 pub const INSTALL_HEADER_WORDS : Int32 = 39
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = 66
+pub const REQUEST_HEADER_WORDS : Int32 = 69
 
 ///|
-pub const ENTITY_WORDS : Int32 = 62
+pub const ENTITY_WORDS : Int32 = 63
 
 ///|
-pub const METRIC_SLOTS : Int32 = 56
+pub const METRIC_SLOTS : Int32 = 59
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -225,6 +243,9 @@ pub const ENT_TEX_HEIGHT : Int32 = 60
 
 ///|
 pub const ENT_HEIGHT_SCALE : Int32 = 61
+
+///|
+pub const ENT_SCATTER : Int32 = 62
 
 ///|
 pub const METRIC_PROTOCOL : Int32 = 1
@@ -392,6 +413,15 @@ pub const METRIC_SIM_DIGEST_LO : Int32 = 54
 pub const METRIC_SIM_DIGEST_HI : Int32 = 55
 
 ///|
+pub const METRIC_SKY_BACKGROUND : Int32 = 56
+
+///|
+pub const METRIC_HAZE : Int32 = 57
+
+///|
+pub const METRIC_HAZE_DISTANCE : Int32 = 58
+
+///|
 pub const TEX_SLOT_COLOR : Int32 = 0
 
 ///|
@@ -459,8 +489,14 @@ pub fn texture_slot_field(slot : Int32) -> String {
 
 ///|
 test "abi layout constants and texture slots stay consistent" {
-  assert_eq(ENT_HEIGHT_SCALE + 1, ENTITY_WORDS)
-  assert_eq(METRIC_SIM_DIGEST_HI + 1, METRIC_SLOTS)
+  assert_eq(NOISE_SLOT_BYTES, NOISE_SIDE * NOISE_SIDE * NOISE_SIDE * 4)
+  assert_eq(NOISE_SLOT_STRIDE, 442_384)
+  assert_true(
+    TEXTURE_INPUT_ADDRESS + 2_097_152 <= NOISE_ADDRESS &&
+    NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
+  )
+  assert_eq(ENT_SCATTER + 1, ENTITY_WORDS)
+  assert_eq(METRIC_HAZE_DISTANCE + 1, METRIC_SLOTS)
   assert_true(
     INSTALL_ADDRESS + (INSTALL_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
     OBSERVE_ADDRESS,

@@ -162,6 +162,8 @@ fn mesh_build_spec(
       params[1] = cfg_int(config, "segments", 12)
       params[2] = cfg_flag(config, "closed", 0)
       params[3] = cfg_flag(config, "caps", 0)
+      params[4] = cfg_int(config, "subdivide", 0)
+      params[5] = cfg_flag(config, "miter", 0)
       let path = match
         nested_numbers(
           match required(config, "path") {

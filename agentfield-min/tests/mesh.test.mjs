@@ -25,13 +25,13 @@ test("mesh uploads have stable IDs, bounded validation and deterministic hashes"
 
 test("documented mesh and texture capacities are reachable without corruption", () => {
   const engine = create_agent_field(bytes);
-  // Every mesh at the per-mesh maximum (4096 vertices / 12288 indices), all 64 slots.
-  const vertices = new Float32Array(4096 * 8);
-  const indices = new Uint32Array(12288);
+  // Every mesh at the per-mesh maximum (8192 vertices / 49152 indices), all 64 slots.
+  const vertices = new Float32Array(8192 * 8);
+  const indices = new Uint32Array(49152);
   const meshHashes = [];
   for (let mesh = 0; mesh < 64; mesh += 1) {
     for (let i = 0; i < vertices.length; i += 1) vertices[i] = Math.sin(i * 0.01 + mesh) * 3;
-    for (let i = 0; i < indices.length; i += 1) indices[i] = (i * 7 + mesh) % 4096;
+    for (let i = 0; i < indices.length; i += 1) indices[i] = (i * 7 + mesh) % 8192;
     const upload = engine.uploadMesh(vertices, indices);
     assert.equal(upload.code, 0, `mesh ${mesh} was rejected`);
     const hash = meshContentHash(vertices, indices);
@@ -40,10 +40,10 @@ test("documented mesh and texture capacities are reachable without corruption", 
   }
   assert.equal(engine.meshCount(), 64);
   assert.equal(engine.uploadMesh(vertices, indices).code, -3);
-  // Textures up to the full 4 MiB total budget (2 MiB per texture).
+  // Textures up to the full 8 MiB total budget (2 MiB per texture).
   const pixels = new Uint8Array(512 * 512 * 4);
   const textureHashes = [];
-  for (let texture = 0; texture < 4; texture += 1) {
+  for (let texture = 0; texture < 8; texture += 1) {
     for (let i = 0; i < pixels.length; i += 1) pixels[i] = (i * 31 + texture * 17) & 255;
     const upload = engine.uploadTexture({ width: 512, height: 512, pixels, wrap: 1, filter: 1 });
     assert.equal(upload.code, 0, `texture ${texture} was rejected`);
@@ -51,7 +51,7 @@ test("documented mesh and texture capacities are reachable without corruption", 
     assert.equal(upload.hashHex, hash, `texture ${texture} stored different content than was uploaded`);
     textureHashes.push(hash);
   }
-  assert.equal(engine.textureTotalBytes(), 4 * 512 * 512 * 4);
+  assert.equal(engine.textureTotalBytes(), 8 * 512 * 512 * 4);
   assert.equal(engine.uploadTexture({ width: 512, height: 512, pixels, wrap: 1, filter: 1 }).code, -3);
   meshHashes.forEach((hash, index) => assert.equal(engine.meshHash(index + 1), hash));
   textureHashes.forEach((hash, index) => assert.equal(engine.textureHash(index + 1), hash));
@@ -309,7 +309,7 @@ test("custom meshes carry resource identity through entities and frame plans", (
   assert.equal(manifest.meshes[0].hashHex, uploaded.hashHex);
   assert.deepEqual(manifest.meshes[0].vertices, vertices);
   assert.deepEqual(manifest.meshes[0].indices, [0, 1, 2]);
-  assert.equal(engine.observe().planLength, (66 + 62) * 4);
+  assert.equal(engine.observe().planLength, (69 + 63) * 4);
   const missing = engine.spawnMesh({ meshId: 99 });
   assert.equal(missing.lastError, -4);
   assert.equal(missing.entityCount, 1);

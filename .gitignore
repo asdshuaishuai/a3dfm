@@ -3,3 +3,4 @@
 #   git clone --branch v0.6.3 https://github.com/voyager-so/vork.git reference/vork
 /reference/
 /moonbit-smoke/
+/.zcode/

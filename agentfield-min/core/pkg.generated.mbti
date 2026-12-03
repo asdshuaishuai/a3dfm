@@ -1,6 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "local/agentfield_min/core"
 
+import {
+  "local/agentfield_min/core/assets",
+  "local/agentfield_min/core/fixed",
+  "local/agentfield_min/core/ml",
+}
+
 // Values
 pub const BAKE_ALL_CHANNELS : Int32 = 7
 
@@ -118,7 +124,7 @@ pub const DIFFUSION_PARAMETERS : Int32 = 727
 
 pub const EMITTER_BYTES : Int32 = 77
 
-pub const ENTITY_WORDS : Int32 = 62
+pub const ENTITY_WORDS : Int32 = 63
 
 pub const ENT_ABSORPTION : Int32 = 56
 
@@ -169,6 +175,8 @@ pub const ENT_SCALE_X : Int32 = 5
 pub const ENT_SCALE_Y : Int32 = 6
 
 pub const ENT_SCALE_Z : Int32 = 7
+
+pub const ENT_SCATTER : Int32 = 62
 
 pub const ENT_SHAPE : Int32 = 1
 
@@ -250,15 +258,15 @@ pub const MAX_LAMPS : Int32 = 3
 
 pub const MAX_MESHES : Int32 = 64
 
-pub const MAX_MESH_BUILD_DATA : Int32 = 4_096
+pub const MAX_MESH_BUILD_DATA : Int32 = 16_384
 
 pub const MAX_MESH_BUILD_POINTS : Int32 = 256
 
-pub const MAX_MESH_INDICES : Int32 = 12_288
+pub const MAX_MESH_INDICES : Int32 = 49_152
 
 pub const MAX_MESH_SDF_CELLS : Int32 = 48
 
-pub const MAX_MESH_VERTICES : Int32 = 4_096
+pub const MAX_MESH_VERTICES : Int32 = 8_192
 
 pub const MAX_PAINT_RESOLUTION : Int32 = 512
 
@@ -278,7 +286,11 @@ pub const MAX_SCATTER_ITERATIONS : Int32 = 64
 
 pub const MAX_SCATTER_LIGHT_STEPS : Int32 = 16
 
+pub const MAX_SCATTER_OCTAVES : Int32 = 6
+
 pub const MAX_SCATTER_RESOLUTION : Int32 = 16
+
+pub const MAX_SCATTER_SCATTER_OCTAVES : Int32 = 4
 
 pub const MAX_SIM_STEPS_PER_CALL : Int32 = 3_600
 
@@ -288,7 +300,7 @@ pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
 
 pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
 
-pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 4_194_304
+pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 8_388_608
 
 pub const MAX_TICK : Int32 = 5_184_000
 
@@ -378,6 +390,10 @@ pub const METRIC_GRADE_TONE : Int32 = 38
 
 pub const METRIC_GRADE_VIGNETTE : Int32 = 34
 
+pub const METRIC_HAZE : Int32 = 57
+
+pub const METRIC_HAZE_DISTANCE : Int32 = 58
+
 pub const METRIC_INSTALL_HASH_HI : Int32 = 23
 
 pub const METRIC_INSTALL_HASH_LO : Int32 = 22
@@ -424,9 +440,11 @@ pub const METRIC_SIM_STEPS_LAST : Int32 = 53
 
 pub const METRIC_SIM_TICK : Int32 = 51
 
+pub const METRIC_SKY_BACKGROUND : Int32 = 56
+
 pub const METRIC_SKY_STRENGTH : Int32 = 43
 
-pub const METRIC_SLOTS : Int32 = 56
+pub const METRIC_SLOTS : Int32 = 59
 
 pub const METRIC_SSR_STRENGTH : Int32 = 46
 
@@ -458,9 +476,31 @@ pub const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
 
 pub const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
 
+pub const NOISE_ADDRESS : Int32 = 5_373_952
+
+pub const NOISE_CELL_PERIOD : Int32 = 12
+
+pub const NOISE_CHANNELS : Int32 = 4
+
+pub const NOISE_GENERATOR : Int32 = 1
+
+pub const NOISE_MAGIC : Int32 = 0x4E4F4953
+
+pub const NOISE_SIDE : Int32 = 48
+
+pub const NOISE_SLOTS : Int32 = 2
+
+pub const NOISE_SLOT_BYTES : Int32 = 442368
+
+pub const NOISE_SLOT_STRIDE : Int32 = 442384
+
+pub const NOISE_VALUE_PERIOD : Int32 = 6
+
 pub const OBSERVE_ADDRESS : Int32 = 1_752_768
 
 pub const ONE : Int32 = 65_536
+
+pub const OPACITY_ADDITIVE : Int32 = 3
 
 pub const OPACITY_AUTO : Int32 = 0
 
@@ -520,11 +560,11 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 42
+pub const PLAN_VERSION : Int32 = 45
 
-pub const PROTOCOL_VERSION : Int32 = 41
+pub const PROTOCOL_VERSION : Int32 = 44
 
-pub const REQUEST_HEADER_WORDS : Int32 = 66
+pub const REQUEST_HEADER_WORDS : Int32 = 69
 
 pub const RIPPLE_FIELDS : Int32 = 11
 
@@ -534,15 +574,19 @@ pub const SCATTER_ADVECT : Int32 = 2
 
 pub const SCATTER_ANISOTROPIC : Int32 = 1
 
-pub const SCATTER_BYTES : Int32 = 61
+pub const SCATTER_BYTES : Int32 = 113
 
 pub const SCATTER_CHANNELS : Int32 = 10
 
-pub const SCATTER_HEADER_WORDS : Int32 = 19
+pub const SCATTER_HEADER_WORDS : Int32 = 37
 
 pub const SCATTER_ISOTROPIC : Int32 = 0
 
 pub const SCATTER_MAGIC : Int32 = 0x53435446
+
+pub const SCATTER_SOURCE_EMITTER : Int32 = 0
+
+pub const SCATTER_SOURCE_NOISE : Int32 = 1
 
 pub const SHAPE_CUBE : Int32 = 0
 
@@ -572,7 +616,7 @@ pub const TEXTURE_FILTER_LINEAR : Int32 = 1
 
 pub const TEXTURE_FILTER_NEAREST : Int32 = 0
 
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_000_000
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_276_800
 
 pub const TEXTURE_SLOT_COUNT : Int32 = 7
 
@@ -600,6 +644,8 @@ pub const TIME_ADDRESS : Int32 = 6_815_744
 
 pub const TIME_MAGIC : Int32 = 0x54494D45
 
+pub const TRACK_AMBIENT_COLOR : Int32 = 18
+
 pub const TRACK_CAMERA_POSITION : Int32 = 5
 
 pub const TRACK_CAMERA_TARGET : Int32 = 6
@@ -617,6 +663,8 @@ pub const TRACK_EMISSIVE : Int32 = 4
 pub const TRACK_KEYS : Int32 = 0
 
 pub const TRACK_LAMP_INTENSITY : Int32 = 14
+
+pub const TRACK_LIGHT_COLOR : Int32 = 17
 
 pub const TRACK_LIGHT_POSITION : Int32 = 7
 
@@ -658,9 +706,13 @@ pub const TRACK_UV_OFFSET : Int32 = 8
 
 pub const WORLD_TARGET : Int32 = 0
 
+pub fn abs_int(Int32) -> Int32
+
 pub fn apply(World, Command) -> Int32
 
-pub fn apply_build(World, MeshStore, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
+pub fn apply_build(World, @assets.MeshStore, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
+
+pub fn build_noise_texture(Int32, Int32) -> FixedArray[Byte]
 
 pub fn clamp(Int32, Int32, Int32) -> Int32
 
@@ -670,7 +722,7 @@ pub fn decode(FixedArray[Byte]) -> Result[Command, Int32]
 
 pub fn decode_mesh_build(FixedArray[Byte]) -> Result[(Int32, FixedArray[Int32], Int32), Int32]
 
-pub fn diffusion_denoise(FixedArray[Float], Int32, Int32, DiffusionNetwork, Int32, Float) -> FixedArray[Float]
+pub fn diffusion_denoise(FixedArray[Float], Int32, Int32, @ml.DiffusionNetwork, Int32, Float) -> FixedArray[Float]
 
 pub fn diffusion_field_checker(FixedArray[Float], Int32, Int32, Int32) -> FixedArray[Float]
 
@@ -684,19 +736,39 @@ pub fn diffusion_noise_correlated(FixedArray[Float], Int32, Int32, UInt32, Float
 
 pub fn div(Int32, Int32) -> Int32
 
+pub fn entity_matrix(Entity) -> @fixed.Mat4
+
+pub fn hash_u64(UInt64, UInt64) -> UInt64
+
+pub fn hash_vec(UInt64, @fixed.Vec3) -> UInt64
+
 pub fn isqrt(Int64) -> Int64
 
 pub fn mesh_fbm(Float, Float, Int32) -> Float
 
 pub fn mesh_noise(Float, Float, Int32) -> Float
 
+pub fn mesh_noise_smooth(Float, Float, Int32) -> Float
+
 pub fn mul(Int32, Int32) -> Int32
 
-pub fn paint_surface(Mesh, MeshBake?, PaintSpec) -> Result[FixedArray[Byte], Int32]
+pub fn mul_round(Int32, Int32) -> Int32
+
+pub fn noise_density_at(Scatter, FixedArray[Byte], Float, Float, Float, Float, Float) -> Float
+
+pub fn noise_hash(Int32, Int32, Int32) -> Int32
+
+pub fn noise_texture_hash(Int32, Int32) -> UInt64
+
+pub fn noise_trilinear(FixedArray[Byte], Float, Float, Float, Int32) -> Float
+
+pub fn paint_surface(@assets.Mesh, @assets.MeshBake?, @assets.PaintSpec) -> Result[FixedArray[Byte], Int32]
 
 pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Int32, Bool) -> Int32
 
 pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
+
+pub fn scatter_edge_rate(Float, Float, Float) -> Float
 
 pub fn shape_triangles(Int32) -> Int32
 
@@ -706,17 +778,23 @@ pub fn texture_slot_field(Int32) -> String
 
 pub fn tile_noise(Float, Float, Int32, Int32, Int32) -> Float
 
+pub fn tile_noise_smooth(Float, Float, Int32, Int32, Int32) -> Float
+
+pub fn turn_cos(Double) -> Double
+
+pub fn turn_sin(Double) -> Double
+
 // Errors
 
 // Types and methods
 pub struct Camera {
-  position : Vec3
-  target : Vec3
+  position : @fixed.Vec3
+  target : @fixed.Vec3
   focal : Int32
 }
 pub fn Camera::focal(Self) -> Int32
-pub fn Camera::position(Self) -> Vec3
-pub fn Camera::target(Self) -> Vec3
+pub fn Camera::position(Self) -> @fixed.Vec3
+pub fn Camera::target(Self) -> @fixed.Vec3
 
 pub struct Collider {
   alive : Bool
@@ -730,18 +808,18 @@ pub fn Collider::kind(Self) -> Int32
 
 pub enum Command {
   Reset(UInt32)
-  Spawn(Int32, Vec3, Vec3, Vec3, Int32)
-  Move(Int32, Vec3)
-  Scale(Int32, Vec3)
-  Rotate(Int32, Vec3)
-  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  Spawn(Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32)
+  Move(Int32, @fixed.Vec3)
+  Scale(Int32, @fixed.Vec3)
+  Rotate(Int32, @fixed.Vec3)
+  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   Color(Int32, Int32)
   Delete(Int32)
-  Camera(Vec3, Vec3)
-  CameraFocal(Vec3, Vec3, Int32)
-  Light(Vec3, Int32)
-  Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
-  SpawnMesh(Int32, Vec3, Vec3, Vec3, Int32)
+  Camera(@fixed.Vec3, @fixed.Vec3)
+  CameraFocal(@fixed.Vec3, @fixed.Vec3, Int32)
+  Light(@fixed.Vec3, Int32)
+  Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  SpawnMesh(Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32)
   Texture(Int32, Int32)
   NormalTexture(Int32, Int32)
   Parent(Int32, Int32)
@@ -769,43 +847,6 @@ pub enum Command {
   Collider(Int32, Int32, Int32)
   Ping
 }
-
-pub struct DiffusionNetwork {
-  conv1_weights : FixedArray[Float]
-  conv1_bias : FixedArray[Float]
-  conv2_weights : FixedArray[Float]
-  conv2_bias : FixedArray[Float]
-  conv3_weights : FixedArray[Float]
-  conv3_bias : FixedArray[Float]
-  out_weights : FixedArray[Float]
-  mut out_bias : Float
-  conv1_weights_m : FixedArray[Float]
-  conv1_weights_v : FixedArray[Float]
-  conv1_bias_m : FixedArray[Float]
-  conv1_bias_v : FixedArray[Float]
-  conv2_weights_m : FixedArray[Float]
-  conv2_weights_v : FixedArray[Float]
-  conv2_bias_m : FixedArray[Float]
-  conv2_bias_v : FixedArray[Float]
-  conv3_weights_m : FixedArray[Float]
-  conv3_weights_v : FixedArray[Float]
-  conv3_bias_m : FixedArray[Float]
-  conv3_bias_v : FixedArray[Float]
-  out_weights_m : FixedArray[Float]
-  out_weights_v : FixedArray[Float]
-  mut out_bias_m : Float
-  mut out_bias_v : Float
-  mut adam_bias1_power : Float
-  mut adam_bias2_power : Float
-}
-pub fn DiffusionNetwork::export_parameters(Self) -> FixedArray[Float]
-pub fn DiffusionNetwork::field_error(Self, FixedArray[Float], FixedArray[Float], Int32, Int32) -> Float
-pub fn DiffusionNetwork::field_gradients(Self, FixedArray[Float], FixedArray[Float], Int32, Int32) -> (FixedArray[Float], Float)
-pub fn DiffusionNetwork::new(UInt32) -> Self
-pub fn DiffusionNetwork::parameter_hash(Self) -> UInt64
-pub fn DiffusionNetwork::predict_field(Self, FixedArray[Float], Int32, Int32) -> FixedArray[Float]
-pub fn DiffusionNetwork::restore_parameters(Self, FixedArray[Float]) -> Bool
-pub fn DiffusionNetwork::train_field(Self, FixedArray[Float], FixedArray[Float], Int32, Int32, Float) -> Float
 
 pub struct Emitter {
   alive : Bool
@@ -861,9 +902,9 @@ pub struct Entity {
   id : Int32
   alive : Bool
   shape : Int32
-  position : Vec3
-  scale : Vec3
-  rotation : Vec3
+  position : @fixed.Vec3
+  scale : @fixed.Vec3
+  rotation : @fixed.Vec3
   color : Int32
   metallic : Int32
   roughness : Int32
@@ -875,6 +916,7 @@ pub struct Entity {
   ao_texture_id : Int32
   height_texture_id : Int32
   height_scale : Int32
+  scatter : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -911,11 +953,12 @@ pub fn Entity::opacity_mode(Self) -> Int32
 pub fn Entity::parent_id(Self) -> Int32
 pub fn Entity::pattern(Self) -> Int32
 pub fn Entity::pattern_scale(Self) -> Int32
-pub fn Entity::position(Self) -> Vec3
-pub fn Entity::rotation(Self) -> Vec3
+pub fn Entity::position(Self) -> @fixed.Vec3
+pub fn Entity::rotation(Self) -> @fixed.Vec3
 pub fn Entity::roughness(Self) -> Int32
 pub fn Entity::roughness_texture_id(Self) -> Int32
-pub fn Entity::scale(Self) -> Vec3
+pub fn Entity::scale(Self) -> @fixed.Vec3
+pub fn Entity::scatter(Self) -> Int32
 pub fn Entity::shape(Self) -> Int32
 pub fn Entity::specular(Self) -> Int32
 pub fn Entity::texture_id(Self) -> Int32
@@ -936,85 +979,9 @@ pub fn Lamp::color(Self) -> Int32
 pub fn Lamp::empty() -> Self
 pub fn Lamp::intensity(Self) -> Int32
 
-pub struct Mat4 {
-  values : FixedArray[Float]
-}
-pub fn Mat4::compose((Float, Float, Float), (Float, Float, Float), (Float, Float, Float)) -> Self
-pub fn Mat4::from_entity(Entity) -> Self
-pub fn Mat4::identity() -> Self
-pub fn Mat4::inverse(Self) -> Self?
-pub fn Mat4::multiply(Self, Self) -> Self
-pub fn Mat4::normal_matrix(Self) -> FixedArray[Float]
-pub fn Mat4::transform_direction(Self, Array[Float]) -> Array[Float]
-pub fn Mat4::transform_point(Self, Array[Float]) -> Array[Float]
-
-pub(all) struct Mesh {
-  id : Int32
-  vertices : FixedArray[Float]
-  indices : FixedArray[UInt32]
-  hash : UInt64
-  bounds : MeshBounds
-  bake : MeshBake?
-}
-pub fn Mesh::bake(Self) -> MeshBake?
-pub fn Mesh::bounds(Self) -> MeshBounds
-pub fn Mesh::index_count(Self) -> Int32
-pub fn Mesh::parameter_hash(Self) -> UInt64
-pub fn Mesh::vertex_count(Self) -> Int32
-
-pub(all) struct MeshBake {
-  channels : Int32
-  rays : Int32
-  seed : Int32
-  max_thickness : Float
-  ao : FixedArray[Float]
-  curvature : FixedArray[Float]
-  thickness : FixedArray[Float]
-}
-
-pub struct MeshBounds {
-  min_x : Float
-  min_y : Float
-  min_z : Float
-  max_x : Float
-  max_y : Float
-  max_z : Float
-}
-
-pub struct MeshStore {
-  meshes : FixedArray[Mesh?]
-  mut next_id : Int32
-  mut count : Int32
-}
-pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
-pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
-pub fn MeshStore::count(Self) -> Int32
-pub fn MeshStore::get(Self, Int32) -> Mesh?
-pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
-pub fn MeshStore::new() -> Self
-pub fn MeshStore::update(Self, Int32, FixedArray[Float]) -> Int32
-pub fn MeshStore::upload(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
-
-pub(all) struct PaintSeed {
-  u : Float
-  v : Float
-  color : Int32
-  roughness : Float
-  height : Float
-}
-
-pub(all) struct PaintSpec {
-  resolution : Int32
-  iterations : Int32
-  diffusivity : Float
-  edge : Float
-  channel : Int32
-  seeds : FixedArray[PaintSeed]
-}
-
 pub struct ParticleFlight {
-  origin : Vec3
-  direction : Vec3
+  origin : @fixed.Vec3
+  direction : @fixed.Vec3
   speed : Int32
   seconds : Int32
   gravity : Int32
@@ -1048,39 +1015,78 @@ pub struct Scatter {
   resolution : Int32
   iterations : Int32
   diffusivity : Int32
-  centre : Vec3
-  half_extent : Vec3
+  centre : @fixed.Vec3
+  half_extent : @fixed.Vec3
   extinction : Int32
   emission : Int32
   operator : Int32
   anisotropy : Int32
   light_steps : Int32
+  edge_fade : Int32
+  source : Int32
+  noise_octaves : Int32
+  noise_frequency : Int32
+  noise_seed : Int32
+  coverage : Int32
+  detail : Int32
+  warp : Int32
+  base_feather : Int32
+  density : Int32
+  scatter_octaves : Int32
+  powder : Int32
+  ambient_gradient : Int32
 }
 pub fn Scatter::alive(Self) -> Bool
+pub fn Scatter::ambient_gradient(Self) -> Int32
 pub fn Scatter::anisotropy(Self) -> Int32
-pub fn Scatter::centre(Self) -> Vec3
+pub fn Scatter::base_feather(Self) -> Int32
+pub fn Scatter::centre(Self) -> @fixed.Vec3
+pub fn Scatter::coverage(Self) -> Int32
+pub fn Scatter::density(Self) -> Int32
+pub fn Scatter::detail(Self) -> Int32
 pub fn Scatter::diffusivity(Self) -> Int32
+pub fn Scatter::edge_fade(Self) -> Int32
 pub fn Scatter::emission(Self) -> Int32
 pub fn Scatter::empty() -> Self
 pub fn Scatter::extinction(Self) -> Int32
-pub fn Scatter::half_extent(Self) -> Vec3
+pub fn Scatter::half_extent(Self) -> @fixed.Vec3
 pub fn Scatter::iterations(Self) -> Int32
 pub fn Scatter::light_steps(Self) -> Int32
+pub fn Scatter::noise_frequency(Self) -> Int32
+pub fn Scatter::noise_octaves(Self) -> Int32
+pub fn Scatter::noise_seed(Self) -> Int32
 pub fn Scatter::operator(Self) -> Int32
+pub fn Scatter::powder(Self) -> Int32
 pub fn Scatter::resolution(Self) -> Int32
+pub fn Scatter::scatter_octaves(Self) -> Int32
+pub fn Scatter::source(Self) -> Int32
+pub fn Scatter::warp(Self) -> Int32
 
 pub struct ScatterSpec {
   id : Int32
   resolution : Int32
   iterations : Int32
   diffusivity : Int32
-  centre : Vec3
-  half_extent : Vec3
+  centre : @fixed.Vec3
+  half_extent : @fixed.Vec3
   extinction : Int32
   emission : Int32
   operator : Int32
   anisotropy : Int32
   light_steps : Int32
+  edge_fade : Int32
+  source : Int32
+  noise_octaves : Int32
+  noise_frequency : Int32
+  noise_seed : Int32
+  coverage : Int32
+  detail : Int32
+  warp : Int32
+  base_feather : Int32
+  density : Int32
+  scatter_octaves : Int32
+  powder : Int32
+  ambient_gradient : Int32
 }
 
 pub struct SimCache {
@@ -1107,29 +1113,6 @@ pub struct SimCheckpoint {
   digest : UInt64
   state : ParticleSimState
 }
-
-pub struct Texture {
-  id : Int32
-  width : Int32
-  height : Int32
-  wrap : Int32
-  filter : Int32
-  pixels : FixedArray[Byte]
-  hash : UInt64
-}
-pub fn Texture::parameter_hash(Self) -> UInt64
-
-pub struct TextureStore {
-  textures : FixedArray[Texture?]
-  mut next_id : Int32
-  mut count : Int32
-  mut total_bytes : Int32
-}
-pub fn TextureStore::count(Self) -> Int32
-pub fn TextureStore::get(Self, Int32) -> Texture?
-pub fn TextureStore::new() -> Self
-pub fn TextureStore::total_bytes(Self) -> Int32
-pub fn TextureStore::upload(Self, Int32, Int32, Int32, Int32, FixedArray[Byte]) -> Int32
 
 pub struct Track {
   alive : Bool
@@ -1163,30 +1146,13 @@ pub struct TrackSpec {
   keys : FixedArray[Int32]
 }
 
-pub struct Vec3 {
-  x : Int32
-  y : Int32
-  z : Int32
-}
-pub fn Vec3::add(Self, Self) -> Self
-pub fn Vec3::cross(Self, Self) -> Self
-pub fn Vec3::dot(Self, Self) -> Int32
-pub fn Vec3::inverse_rotate(Self, Self) -> Self
-pub fn Vec3::length_squared(Self) -> Int32
-pub fn Vec3::normalize(Self) -> Self
-pub fn Vec3::rotate(Self, Self) -> Self
-pub fn Vec3::scale(Self, Int32) -> Self
-pub fn Vec3::sub(Self, Self) -> Self
-pub fn Vec3::valid(Self) -> Bool
-pub fn Vec3::zero() -> Self
-
 pub struct World {
   mut entities : FixedArray[Entity]
   mut next_id : Int32
   mut seed : UInt32
   mut sequence : Int32
   mut camera : Camera
-  mut light_position : Vec3
+  mut light_position : @fixed.Vec3
   mut light_color : Int32
   mut exposure : Int32
   mut ambient_color : Int32
@@ -1207,6 +1173,9 @@ pub struct World {
   mut ssr_strength : Int32
   mut ambient_model : Int32
   mut lamp_shadows : Int32
+  mut sky_background : Int32
+  mut haze : Int32
+  mut haze_distance : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -1215,7 +1184,7 @@ pub struct World {
   mut colliders : FixedArray[Collider]
   mut lamps : FixedArray[Lamp]
   mut scatters : FixedArray[Scatter]
-  mut launch : FixedArray[Vec3]
+  mut launch : FixedArray[@fixed.Vec3]
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
 }
@@ -1240,7 +1209,7 @@ pub fn World::emitter(Self, Int32) -> Emitter
 pub fn World::emitter_count(Self) -> Int32
 pub fn World::emitter_hash(Self) -> UInt64
 pub fn World::entity(Self, Int32) -> Entity
-pub fn World::entity_bounds(Self, Int32, FixedArray[Mat4], MeshStore?) -> Array[Float]
+pub fn World::entity_bounds(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?) -> Array[Float]
 pub fn World::entity_count(Self) -> Int32
 pub fn World::evaluate(Self, Int32) -> Unit
 pub fn World::exposure(Self) -> Int32
@@ -1253,17 +1222,19 @@ pub fn World::grade_saturation(Self) -> Int32
 pub fn World::grade_tone(Self) -> Int32
 pub fn World::grade_vignette(Self) -> Int32
 pub fn World::has_colliding_emitters(Self) -> Bool
-pub fn World::inverse_world_matrix(Self, Int32) -> Mat4?
+pub fn World::haze(Self) -> Int32
+pub fn World::haze_distance(Self) -> Int32
+pub fn World::inverse_world_matrix(Self, Int32) -> @fixed.Mat4?
 pub fn World::lamp(Self, Int32) -> Lamp
 pub fn World::lamp_count(Self) -> Int32
 pub fn World::lamp_hash(Self) -> UInt64
 pub fn World::lamp_shadows(Self) -> Int32
 pub fn World::last_error(Self) -> Int32
 pub fn World::last_spawned(Self) -> Int32
-pub fn World::launch_pose(Self, Int32, Int32) -> (Vec3, Vec3)
+pub fn World::launch_pose(Self, Int32, Int32) -> (@fixed.Vec3, @fixed.Vec3)
 pub fn World::light_color(Self) -> Int32
-pub fn World::light_position(Self) -> Vec3
-pub fn World::move_entity(Self, Int32, Vec3) -> Int32
+pub fn World::light_position(Self) -> @fixed.Vec3
+pub fn World::move_entity(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::new() -> Self
 pub fn World::note_query(Self, Int32) -> Unit
 pub fn World::particle(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32)
@@ -1271,40 +1242,41 @@ pub fn World::particle_flight(Self, Int32, Int32, Int32) -> ParticleFlight
 pub fn World::particle_hash(Self, Int32) -> UInt64
 pub fn World::particle_state(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32)
 pub fn World::particle_total(Self) -> Int32
-pub fn World::physics_report(Self, Int32, FixedArray[Mat4], MeshStore?, FixedArray[Int32]) -> Int32
+pub fn World::physics_report(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?, FixedArray[Int32]) -> Int32
 pub fn World::query(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::query_id(Self) -> Int32
-pub fn World::query_meshes(Self, MeshStore, Int32, Int32, Int32, Int32) -> Int32
+pub fn World::query_meshes(Self, @assets.MeshStore, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::reset(Self, UInt32) -> Unit
 pub fn World::scatter(Self, Int32) -> Scatter
 pub fn World::scatter_count(Self) -> Int32
 pub fn World::scatter_field(Self, Int32, Int32, FixedArray[Float]) -> Int32
 pub fn World::scatter_hash(Self) -> UInt64
+pub fn World::scatter_sample(Self, Int32, Int32, FixedArray[Float], FixedArray[Byte]) -> Int32
 pub fn World::seed(Self) -> Int32
 pub fn World::sequence(Self) -> Int32
 pub fn World::set_absorption(Self, Int32, Int32) -> Int32
 pub fn World::set_ao_texture(Self, Int32, Int32) -> Int32
-pub fn World::set_camera(Self, Vec3, Vec3) -> Int32
-pub fn World::set_camera_focal(Self, Vec3, Vec3, Int32) -> Int32
+pub fn World::set_camera(Self, @fixed.Vec3, @fixed.Vec3) -> Int32
+pub fn World::set_camera_focal(Self, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
 pub fn World::set_collider(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_color(Self, Int32, Int32) -> Int32
 pub fn World::set_emissive_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_emitter(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, collide? : Int32, restitution? : Int32, friction? : Int32, drag? : Int32, settle_speed? : Int32) -> Int32
-pub fn World::set_environment(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Int32
+pub fn World::set_environment(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, haze? : Int32, haze_distance? : Int32) -> Int32
 pub fn World::set_height_scale(Self, Int32, Int32) -> Int32
 pub fn World::set_height_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_lamp(Self, Int32, Int32, Int32) -> Int32
-pub fn World::set_light(Self, Vec3, Int32) -> Int32
-pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Int32
+pub fn World::set_light(Self, @fixed.Vec3, Int32) -> Int32
+pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, scatter? : Int32) -> Int32
 pub fn World::set_metallic_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_normal_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_opacity(Self, Int32, Int32) -> Int32
 pub fn World::set_opacity_mode(Self, Int32, Int32) -> Int32
 pub fn World::set_parent(Self, Int32, Int32) -> Int32
-pub fn World::set_rotation(Self, Int32, Vec3) -> Int32
+pub fn World::set_rotation(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::set_roughness_texture(Self, Int32, Int32) -> Int32
-pub fn World::set_scale(Self, Int32, Vec3) -> Int32
-pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, Vec3, Vec3, Int32, Int32, Int32, Int32, Int32) -> Int32
+pub fn World::set_scale(Self, Int32, @fixed.Vec3) -> Int32
+pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, @fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32, Int32, Int32, edge_fade? : Int32, source? : Int32, noise_octaves? : Int32, noise_frequency? : Int32, noise_seed? : Int32, coverage? : Int32, detail? : Int32, warp? : Int32, base_feather? : Int32, density? : Int32, scatter_octaves? : Int32, powder? : Int32, ambient_gradient? : Int32) -> Int32
 pub fn World::set_specular(Self, Int32, Int32) -> Int32
 pub fn World::set_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_track(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Bool, FixedArray[Int32], Int32) -> Int32
@@ -1313,10 +1285,11 @@ pub fn World::set_uv_transform(Self, Int32, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::shadow_softness(Self) -> Int32
 pub fn World::sim_author_hash(Self) -> UInt64
 pub fn World::sim_digest(Self) -> UInt64
+pub fn World::sky_background(Self) -> Int32
 pub fn World::sky_strength(Self) -> Int32
 pub fn World::snapshot_hash(Self, Int32) -> UInt64
-pub fn World::spawn(Self, Int32, Vec3, Vec3, Vec3, Int32) -> Int32
-pub fn World::spawn_mesh(Self, Int32, Vec3, Vec3, Vec3, Int32) -> Int32
+pub fn World::spawn(Self, Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
+pub fn World::spawn_mesh(Self, Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
 pub fn World::ssr_strength(Self) -> Int32
 pub fn World::state_hash(Self) -> UInt64
 pub fn World::succeed(Self) -> Unit
@@ -1324,9 +1297,30 @@ pub fn World::temporal_hash(Self) -> UInt64
 pub fn World::track(Self, Int32) -> Track
 pub fn World::track_count(Self) -> Int32
 pub fn World::track_samples(Self, Int32, FixedArray[Int32]) -> Int32
-pub fn World::world_matrices(Self) -> FixedArray[Mat4]
-pub fn World::world_matrix(Self, Int32) -> Mat4
+pub fn World::world_matrices(Self) -> FixedArray[@fixed.Mat4]
+pub fn World::world_matrix(Self, Int32) -> @fixed.Mat4
 
 // Type aliases
+pub using @ml {type DiffusionNetwork}
+
+pub using @fixed {type Mat4}
+
+pub using @assets {type Mesh}
+
+pub using @assets {type MeshBake}
+
+pub using @assets {type MeshBounds}
+
+pub using @assets {type MeshStore}
+
+pub using @assets {type PaintSeed}
+
+pub using @assets {type PaintSpec}
+
+pub using @assets {type Texture}
+
+pub using @assets {type TextureStore}
+
+pub using @fixed {type Vec3}
 
 // Traits

@@ -34,8 +34,8 @@ id, [x, y, z]: every component within -16..16.
 ### engine.material({ ... })
 
 sets the material of an entity: id, config.
-Keys: id; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1].
-pattern is 0 solid, 1 checker, 2 grid, 3 slope.
+Keys: id; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1]; scatter: number [0, 1].
+pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface.
 
 ### engine.opacity({ ... })
 
@@ -96,7 +96,7 @@ Keys: id; specular: number [0, 1].
 ### engine.opacityMode({ ... })
 
 sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written).
-Keys: id; mode: auto | opaque | cutout.
+Keys: id; mode: auto | opaque | cutout | additive.
 
 ### engine.absorption({ ... })
 
@@ -111,9 +111,9 @@ at most 3 lamps; deleting the entity needs clearLamp first.
 
 ### engine.scatter({ ... })
 
-turns an emitter's particles into a density, normal, colour and velocity field over a box, diffused or advected.
-Keys: target; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16].
-the target must carry an emitter; at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); both default to 0 and only shape the volume.
+gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters.
+Keys: target; source: emitter | noise; octaves: integer [1, 6]; frequency: number [0.0625, 16]; seed; coverage: number [0, 1]; detail: number [0, 1]; warp: number [0, 1]; baseFeather: number [0.009999999776482582, 1]; density: number [0, 8]; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16]; edgeFade: number [0, 1]; scatterOctaves: integer [1, 4]; powder: number [0, 1]; ambientGradient: number [0, 1].
+source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume.
 
 ### engine.emitter({ ... })
 
@@ -129,13 +129,13 @@ targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reach
 ### engine.track({ ... })
 
 defines or replaces a time track bound to an entity property.
-Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
+Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition | lightColor | ambientColor; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
 keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result.
 
 ### engine.environment({ ... })
 
 replaces the whole environment.
-Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1].
+Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64].
 replaces the whole set: keys you leave out return to their defaults.
 
 ### engine.collider({ ... })

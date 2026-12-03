@@ -61,6 +61,8 @@ fn track_property(name : String) -> Int32 {
     "cameraPosition" => @core.TRACK_CAMERA_POSITION
     "cameraTarget" => @core.TRACK_CAMERA_TARGET
     "lightPosition" => @core.TRACK_LIGHT_POSITION
+    "lightColor" => @core.TRACK_LIGHT_COLOR
+    "ambientColor" => @core.TRACK_AMBIENT_COLOR
     _ => -1
   }
 }
@@ -84,6 +86,8 @@ fn track_property_name(property : Int32) -> String {
     @core.TRACK_SCATTER_DIFFUSIVITY => "scatterDiffusivity"
     @core.TRACK_CAMERA_POSITION => "cameraPosition"
     @core.TRACK_CAMERA_TARGET => "cameraTarget"
+    @core.TRACK_LIGHT_COLOR => "lightColor"
+    @core.TRACK_AMBIENT_COLOR => "ambientColor"
     _ => "lightPosition"
   }
 }
@@ -548,12 +552,12 @@ fn render_at(state : EngineState, tick : Int32) -> RenderPlan raise {
   }
   let code = wasm_render_at(state.exports, tick)
   if code == @core.ERR_SIM_BUDGET {
-    raise BridgeError(
+    raise bridge_error(
       "AF206: simulation jump to tick \{tick} exceeds the single-call step budget (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation first",
     )
   }
   if code < 0 {
-    raise BridgeError("Invalid tick: \{tick}")
+    raise bridge_error("Invalid tick: \{tick}")
   }
   let plan = read_plan(state, manifest, installation)
   state.plan_valid = true

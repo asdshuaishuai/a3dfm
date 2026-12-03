@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "moon build wasm --target wasm --release && moon build runtime --target js --release && node scripts/dev/copy-wasm.mjs",
+    "build": "moon build wasm --target wasm --release && moon build runtime --target js --release && moon build demo --target js --release && node scripts/dev/copy-wasm.mjs",
     "check": "moon check --target all",
-    "test": "moon fmt --check && moon test --target wasm && moon build wasm --target wasm --release && moon build runtime --target js --release && node --test tests/*.test.mjs && node scripts/dev/copy-wasm.mjs",
+    "test": "moon fmt --check && moon test --target wasm && moon build wasm --target wasm --release && moon build runtime --target js --release && moon build demo --target js --release && node --test tests/*.test.mjs && node scripts/dev/copy-wasm.mjs",
     "dev": "node scripts/dev/serve.mjs",
     "llms": "node scripts/agent/agent.mjs schema > llms.txt",
     "agent": "node scripts/agent/agent.mjs"

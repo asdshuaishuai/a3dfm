@@ -11,7 +11,19 @@ pub const MAX_SCATTER_ITERATIONS : Int32 = 64
 pub const SCATTER_CHANNELS : Int32 = 10
 
 ///|
-pub const SCATTER_HEADER_WORDS : Int32 = 19
+pub const SCATTER_HEADER_WORDS : Int32 = 37
+
+///|
+pub const MAX_SCATTER_OCTAVES : Int32 = 6
+
+///|
+pub const MAX_SCATTER_SCATTER_OCTAVES : Int32 = 4
+
+///|
+pub const SCATTER_SOURCE_EMITTER : Int32 = 0
+
+///|
+pub const SCATTER_SOURCE_NOISE : Int32 = 1
 
 ///|
 pub const MAX_SCATTER_LIGHT_STEPS : Int32 = 16
@@ -38,6 +50,19 @@ pub struct Scatter {
   operator : Int32
   anisotropy : Int32
   light_steps : Int32
+  edge_fade : Int32
+  source : Int32
+  noise_octaves : Int32
+  noise_frequency : Int32
+  noise_seed : Int32
+  coverage : Int32
+  detail : Int32
+  warp : Int32
+  base_feather : Int32
+  density : Int32
+  scatter_octaves : Int32
+  powder : Int32
+  ambient_gradient : Int32
 }
 
 ///|
@@ -54,6 +79,19 @@ pub fn Scatter::empty() -> Scatter {
     operator: SCATTER_ISOTROPIC,
     anisotropy: 0,
     light_steps: 0,
+    edge_fade: 0,
+    source: SCATTER_SOURCE_EMITTER,
+    noise_octaves: 0,
+    noise_frequency: 0,
+    noise_seed: 0,
+    coverage: 0,
+    detail: 0,
+    warp: 0,
+    base_feather: 0,
+    density: 0,
+    scatter_octaves: 1,
+    powder: 0,
+    ambient_gradient: 0,
   }
 }
 
@@ -65,6 +103,71 @@ pub fn Scatter::anisotropy(self : Scatter) -> Int32 {
 ///|
 pub fn Scatter::light_steps(self : Scatter) -> Int32 {
   self.light_steps
+}
+
+///|
+pub fn Scatter::edge_fade(self : Scatter) -> Int32 {
+  self.edge_fade
+}
+
+///|
+pub fn Scatter::source(self : Scatter) -> Int32 {
+  self.source
+}
+
+///|
+pub fn Scatter::noise_octaves(self : Scatter) -> Int32 {
+  self.noise_octaves
+}
+
+///|
+pub fn Scatter::noise_frequency(self : Scatter) -> Int32 {
+  self.noise_frequency
+}
+
+///|
+pub fn Scatter::noise_seed(self : Scatter) -> Int32 {
+  self.noise_seed
+}
+
+///|
+pub fn Scatter::coverage(self : Scatter) -> Int32 {
+  self.coverage
+}
+
+///|
+pub fn Scatter::detail(self : Scatter) -> Int32 {
+  self.detail
+}
+
+///|
+pub fn Scatter::warp(self : Scatter) -> Int32 {
+  self.warp
+}
+
+///|
+pub fn Scatter::base_feather(self : Scatter) -> Int32 {
+  self.base_feather
+}
+
+///|
+pub fn Scatter::density(self : Scatter) -> Int32 {
+  self.density
+}
+
+///|
+pub fn Scatter::scatter_octaves(self : Scatter) -> Int32 {
+  self.scatter_octaves
+}
+
+///|
+pub fn Scatter::powder(self : Scatter) -> Int32 {
+  self.powder
+}
+
+///|
+pub fn Scatter::ambient_gradient(self : Scatter) -> Int32 {
+  self.ambient_gradient
 }
 
 ///|
@@ -142,12 +245,55 @@ pub fn World::set_scatter(
   operator : Int32,
   anisotropy : Int32,
   light_steps : Int32,
+  edge_fade~ : Int32 = 0,
+  source~ : Int32 = SCATTER_SOURCE_EMITTER,
+  noise_octaves~ : Int32 = 1,
+  noise_frequency~ : Int32 = ONE,
+  noise_seed~ : Int32 = 0,
+  coverage~ : Int32 = ONE / 2,
+  detail~ : Int32 = 0,
+  warp~ : Int32 = 0,
+  base_feather~ : Int32 = ONE / 10,
+  density~ : Int32 = ONE,
+  scatter_octaves~ : Int32 = 1,
+  powder~ : Int32 = 0,
+  ambient_gradient~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
   if operator < SCATTER_ISOTROPIC || operator > SCATTER_ADVECT {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if source < SCATTER_SOURCE_EMITTER ||
+    source > SCATTER_SOURCE_NOISE ||
+    scatter_octaves < 1 ||
+    scatter_octaves > MAX_SCATTER_SCATTER_OCTAVES ||
+    powder < 0 ||
+    powder > ONE ||
+    ambient_gradient < 0 ||
+    ambient_gradient > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if source == SCATTER_SOURCE_NOISE &&
+    (
+      noise_octaves < 1 ||
+      noise_octaves > MAX_SCATTER_OCTAVES ||
+      noise_frequency < ONE / 16 ||
+      noise_frequency > 16 * ONE ||
+      noise_seed < 0 ||
+      coverage < 0 ||
+      coverage > ONE ||
+      detail < 0 ||
+      detail > ONE ||
+      warp < 0 ||
+      warp > ONE ||
+      base_feather < ONE / 100 ||
+      base_feather > ONE ||
+      density < 0 ||
+      density > 8 * ONE
+    ) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if extinction < 0 ||
@@ -157,7 +303,9 @@ pub fn World::set_scatter(
     anisotropy < 0 ||
     anisotropy > ONE ||
     light_steps < 0 ||
-    light_steps > MAX_SCATTER_LIGHT_STEPS {
+    light_steps > MAX_SCATTER_LIGHT_STEPS ||
+    edge_fade < 0 ||
+    edge_fade > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if resolution < 2 ||
@@ -177,7 +325,7 @@ pub fn World::set_scatter(
     centre.z + half_extent.z > MAX_COORD {
     return self.fail(ERR_INVALID_VALUE)
   }
-  if !self.emitters[index].alive {
+  if source == SCATTER_SOURCE_EMITTER && !self.emitters[index].alive {
     return self.fail(ERR_INVALID_VALUE)
   }
   if !self.scatters[index].alive && self.scatter_count() >= MAX_SCATTERS {
@@ -195,6 +343,19 @@ pub fn World::set_scatter(
     operator,
     anisotropy,
     light_steps,
+    edge_fade,
+    source,
+    noise_octaves,
+    noise_frequency,
+    noise_seed,
+    coverage,
+    detail,
+    warp,
+    base_feather,
+    density,
+    scatter_octaves,
+    powder,
+    ambient_gradient,
   }
   self.succeed()
   ERR_NONE
@@ -234,6 +395,52 @@ pub fn World::scatter_hash(self : World) -> UInt64 {
           scatter.operator,
         ] {
         hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+      }
+      if scatter.anisotropy != 0 {
+        hash = hash_u64(
+          hash,
+          scatter.anisotropy.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if scatter.light_steps != 0 {
+        hash = hash_u64(
+          hash,
+          scatter.light_steps.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if scatter.edge_fade != 0 {
+        hash = hash_u64(
+          hash,
+          scatter.edge_fade.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if scatter.source != SCATTER_SOURCE_EMITTER {
+        for
+          word in [
+            scatter.source,
+            scatter.noise_octaves,
+            scatter.noise_frequency,
+            scatter.noise_seed,
+            scatter.coverage,
+            scatter.detail,
+            scatter.warp,
+            scatter.base_feather,
+            scatter.density,
+          ] {
+          hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+        }
+      }
+      if scatter.scatter_octaves != 1 ||
+        scatter.powder != 0 ||
+        scatter.ambient_gradient != 0 {
+        for
+          word in [
+            scatter.scatter_octaves,
+            scatter.powder,
+            scatter.ambient_gradient,
+          ] {
+          hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+        }
       }
     }
   }
@@ -287,12 +494,6 @@ fn scatter_peak(value : FixedArray[Float]) -> Float {
     }
   }
   peak
-}
-
-///|
-fn scatter_edge_rate(rate : Float, difference : Float, edge : Float) -> Float {
-  let ratio = difference / edge
-  rate / (1.0F + ratio * ratio)
 }
 
 ///|
@@ -697,6 +898,28 @@ pub fn World::scatter_field(
     source = target
     target = swap
   }
+  scatter_rebuild(
+    source,
+    n,
+    scatter.operator,
+    field,
+    raw_vel_x,
+    raw_vel_y,
+    raw_vel_z,
+  )
+  cells
+}
+
+///|
+fn scatter_rebuild(
+  source : ScatterGrid,
+  n : Int32,
+  operator : Int32,
+  field : FixedArray[Float],
+  raw_vel_x : FixedArray[Float],
+  raw_vel_y : FixedArray[Float],
+  raw_vel_z : FixedArray[Float],
+) -> Unit {
   let plane = n * n
   for z in 0..<n {
     for y in 0..<n {
@@ -731,7 +954,7 @@ pub fn World::scatter_field(
           field[base + 4] = scatter_clamp(source.red[cell] * inverse)
           field[base + 5] = scatter_clamp(source.green[cell] * inverse)
           field[base + 6] = scatter_clamp(source.blue[cell] * inverse)
-          if scatter.operator == SCATTER_ADVECT {
+          if operator == SCATTER_ADVECT {
             field[base + 7] = source.vel_x[cell] * inverse
             field[base + 8] = source.vel_y[cell] * inverse
             field[base + 9] = source.vel_z[cell] * inverse
@@ -751,6 +974,256 @@ pub fn World::scatter_field(
       }
     }
   }
+}
+
+///|
+fn noise_wrap_index(index : Int32) -> Int32 {
+  (index % NOISE_SIDE + NOISE_SIDE) % NOISE_SIDE
+}
+
+///|
+fn noise_texel(
+  texture : FixedArray[Byte],
+  x : Int32,
+  y : Int32,
+  z : Int32,
+  channel : Int32,
+) -> Float {
+  Float::from_int(
+    texture[((z * NOISE_SIDE + y) * NOISE_SIDE + x) * NOISE_CHANNELS + channel].to_int(),
+  ) /
+  255.0F
+}
+
+///|
+pub fn noise_trilinear(
+  texture : FixedArray[Byte],
+  u : Float,
+  v : Float,
+  w : Float,
+  channel : Int32,
+) -> Float {
+  let side = Float::from_int(NOISE_SIDE)
+  let px = u * side - 0.5F
+  let py = v * side - 0.5F
+  let pz = w * side - 0.5F
+  let fx = px.floor()
+  let fy = py.floor()
+  let fz = pz.floor()
+  let tx = px - fx
+  let ty = py - fy
+  let tz = pz - fz
+  let ix = fx.to_int()
+  let iy = fy.to_int()
+  let iz = fz.to_int()
+  let c000 = noise_texel(
+    texture,
+    noise_wrap_index(ix),
+    noise_wrap_index(iy),
+    noise_wrap_index(iz),
+    channel,
+  )
+  let c100 = noise_texel(
+    texture,
+    noise_wrap_index(ix + 1),
+    noise_wrap_index(iy),
+    noise_wrap_index(iz),
+    channel,
+  )
+  let c010 = noise_texel(
+    texture,
+    noise_wrap_index(ix),
+    noise_wrap_index(iy + 1),
+    noise_wrap_index(iz),
+    channel,
+  )
+  let c110 = noise_texel(
+    texture,
+    noise_wrap_index(ix + 1),
+    noise_wrap_index(iy + 1),
+    noise_wrap_index(iz),
+    channel,
+  )
+  let c001 = noise_texel(
+    texture,
+    noise_wrap_index(ix),
+    noise_wrap_index(iy),
+    noise_wrap_index(iz + 1),
+    channel,
+  )
+  let c101 = noise_texel(
+    texture,
+    noise_wrap_index(ix + 1),
+    noise_wrap_index(iy),
+    noise_wrap_index(iz + 1),
+    channel,
+  )
+  let c011 = noise_texel(
+    texture,
+    noise_wrap_index(ix),
+    noise_wrap_index(iy + 1),
+    noise_wrap_index(iz + 1),
+    channel,
+  )
+  let c111 = noise_texel(
+    texture,
+    noise_wrap_index(ix + 1),
+    noise_wrap_index(iy + 1),
+    noise_wrap_index(iz + 1),
+    channel,
+  )
+  let x00 = c000 * (1.0F - tx) + c100 * tx
+  let x10 = c010 * (1.0F - tx) + c110 * tx
+  let x01 = c001 * (1.0F - tx) + c101 * tx
+  let x11 = c011 * (1.0F - tx) + c111 * tx
+  let y0 = x00 * (1.0F - ty) + x10 * ty
+  let y1 = x01 * (1.0F - ty) + x11 * ty
+  y0 * (1.0F - tz) + y1 * tz
+}
+
+///|
+fn noise_smoothstep(low : Float, high : Float, value : Float) -> Float {
+  let t = ((value - low) / (high - low)).clamp(min=0.0F, max=1.0F)
+  t * t * (3.0F - 2.0F * t)
+}
+
+///|
+pub fn noise_density_at(
+  scatter : Scatter,
+  texture : FixedArray[Byte],
+  offset_x : Float,
+  offset_y : Float,
+  x : Float,
+  y : Float,
+  z : Float,
+) -> Float {
+  let frequency = Float::from_int(scatter.noise_frequency) / 65536.0F
+  let warp = Float::from_int(scatter.warp) / 65536.0F
+  let mut qx = x * frequency + offset_x
+  let mut qy = y * frequency + offset_y
+  let mut qz = z * frequency
+  if warp > 0.0F {
+    let sx = qx * 0.5F + 13.1F
+    let sy = qy * 0.5F + 7.7F
+    let sz = qz * 0.5F + 3.3F
+    let wx = noise_trilinear(texture, sx, sy, sz, 2) * 2.0F - 1.0F
+    let wy = noise_trilinear(texture, sx, sy, sz, 3) * 2.0F - 1.0F
+    let wz = (wx + wy) * 0.5F
+    qx = qx + wx * warp * 1.5F
+    qy = qy + wy * warp * 1.5F
+    qz = qz + wz * warp * 1.5F
+  }
+  let mut sum = 0.0F
+  let mut weight_sum = 0.0F
+  let mut weight = 1.0F
+  let mut scale = 1.0F
+  for octave in 0..<scatter.noise_octaves {
+    let value_channel = if octave % 2 == 0 { 0 } else { 2 }
+    let cell_channel = if octave % 2 == 0 { 1 } else { 3 }
+    let shift = Float::from_int(octave)
+    let sx = qx * scale + shift * 0.37F
+    let sy = qy * scale + shift * 0.61F
+    let sz = qz * scale + shift * 0.23F
+    let value = noise_trilinear(texture, sx, sy, sz, value_channel) * 2.0F -
+      1.0F
+    let cell = noise_trilinear(texture, sx, sy, sz, cell_channel)
+    sum = sum + ((1.0F - value.abs()) * 0.35F + cell * 0.65F) * weight
+    weight_sum = weight_sum + weight
+    weight = weight * 0.5F
+    if octave % 2 == 1 {
+      scale = scale * 2.0F
+    }
+  }
+  let shape = sum / weight_sum
+  let bottom = Float::from_int(scatter.centre.y - scatter.half_extent.y) /
+    65536.0F
+  let height = Float::from_int(2 * scatter.half_extent.y) / 65536.0F
+  let h = ((y - bottom) / height).clamp(min=0.0F, max=1.0F)
+  let coverage = Float::from_int(scatter.coverage) / 65536.0F
+  let rise = if h > 0.3F { (h - 0.3F) * 1.2F } else { 0.0F }
+  let mut density = ((shape - (1.0F - coverage) - rise) / 0.2F).clamp(
+    min=0.0F,
+    max=1.0F,
+  )
+  let feather = Float::from_int(scatter.base_feather) / 65536.0F
+  density = density * noise_smoothstep(0.15F, 0.15F + feather, h)
+  let detail = Float::from_int(scatter.detail) / 65536.0F
+  if detail > 0.0F {
+    let erosion_channel = if scatter.noise_octaves % 2 == 0 { 1 } else { 3 }
+    let erosion = noise_trilinear(
+      texture,
+      qx * scale + 5.2F,
+      qy * scale + 1.3F,
+      qz * scale + 9.7F,
+      erosion_channel,
+    )
+    density = (density - erosion * detail * (0.3F + 0.7F * h)).clamp(
+      min=0.0F,
+      max=1.0F,
+    )
+  }
+  density * Float::from_int(scatter.density) / 65536.0F
+}
+
+///|
+pub fn World::scatter_sample(
+  self : World,
+  index : Int32,
+  tick : Int32,
+  field : FixedArray[Float],
+  texture : FixedArray[Byte],
+) -> Int32 {
+  let scatter = self.scatters[index]
+  if !scatter.alive {
+    return 0
+  }
+  if scatter.source == SCATTER_SOURCE_EMITTER {
+    return self.scatter_field(index, tick, field)
+  }
+  let n = scatter.resolution
+  let cells = n * n * n
+  let source = scatter_grid(cells)
+  let colour = self.entities[index].color()
+  let colour_r = Float::from_int((colour >> 16) & 0xFF) / 255.0F
+  let colour_g = Float::from_int((colour >> 8) & 0xFF) / 255.0F
+  let colour_b = Float::from_int(colour & 0xFF) / 255.0F
+  let origin_x = Float::from_int(scatter.centre.x - scatter.half_extent.x) /
+    65536.0F
+  let origin_y = Float::from_int(scatter.centre.y - scatter.half_extent.y) /
+    65536.0F
+  let origin_z = Float::from_int(scatter.centre.z - scatter.half_extent.z) /
+    65536.0F
+  let step_x = Float::from_int(2 * scatter.half_extent.x) /
+    65536.0F /
+    Float::from_int(n)
+  let step_y = Float::from_int(2 * scatter.half_extent.y) /
+    65536.0F /
+    Float::from_int(n)
+  let step_z = Float::from_int(2 * scatter.half_extent.z) /
+    65536.0F /
+    Float::from_int(n)
+  let entity = self.entities[index]
+  let offset_x = Float::from_int(entity.uv_offset_x()) / 65536.0F
+  let offset_y = Float::from_int(entity.uv_offset_y()) / 65536.0F
+  for z in 0..<n {
+    let pz = origin_z + (Float::from_int(z) + 0.5F) * step_z
+    for y in 0..<n {
+      let py = origin_y + (Float::from_int(y) + 0.5F) * step_y
+      for x in 0..<n {
+        let px = origin_x + (Float::from_int(x) + 0.5F) * step_x
+        let cell = (z * n + y) * n + x
+        let density = noise_density_at(
+          scatter, texture, offset_x, offset_y, px, py, pz,
+        )
+        source.density[cell] = density
+        source.red[cell] = density * colour_r
+        source.green[cell] = density * colour_g
+        source.blue[cell] = density * colour_b
+      }
+    }
+  }
+  let zero = FixedArray::make(cells, 0.0F)
+  scatter_rebuild(source, n, scatter.operator, field, zero, zero, zero)
   cells
 }
 

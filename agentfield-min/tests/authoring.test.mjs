@@ -97,7 +97,11 @@ test("the API schema is the single source of truth for what the core accepts", (
     track: (target, param) => [[{ id: 1, target, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]], ...(param === "omega" || param === "damping" ? spring : {}), ...(param === "frequency" || param === "octaves" ? noise : {}) }], 0],
     environment: () => [[{}], 0],
     collider: (target) => [[{ target, kind: "box", isStatic: false }], 0],
-    scatter: (target) => {
+    scatter: (target, param) => {
+      // the density parameters only exist for a noise-source field
+      if (["octaves", "frequency", "seed", "coverage", "detail", "warp", "baseFeather", "density"].includes(param)) {
+        return [[{ target, source: "noise", octaves: 3, frequency: 1, seed: 1, coverage: 0.5, detail: 0.2, warp: 0.2, baseFeather: 0.1, density: 1, centre: [0, 0, 0], halfExtent: [1, 1, 1] }], 0];
+      }
       engine.emitter({ target, count: 8, speed: 1, spread: 0.2, tilt: 0.1, gravity: 1, life: 30, period: 60, seed: 1, floor: -1, trail: 0, burst: 0, stretch: 0, phase: 0 });
       return [[{ target, resolution: 8, iterations: 4, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [1, 1, 1] }], 0];
     },

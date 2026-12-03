@@ -386,3 +386,183 @@ test("a field carries its volume shading: scattering anisotropy and the key ligh
   };
   assert.equal(build(), build());
 });
+
+// an independent re-statement of the noise-source density recipe over the same
+// texture bytes, so the wasm evaluation in sampleScatter is checked against it
+const NOISE_SIDE = 48;
+const noiseLerp = (a, b, t) => a * (1 - t) + b * t;
+function noiseTrilinear(pixels, u, v, w, channel) {
+  const px = u * NOISE_SIDE - 0.5;
+  const py = v * NOISE_SIDE - 0.5;
+  const pz = w * NOISE_SIDE - 0.5;
+  const fx = Math.floor(px);
+  const fy = Math.floor(py);
+  const fz = Math.floor(pz);
+  const tx = px - fx;
+  const ty = py - fy;
+  const tz = pz - fz;
+  const wrap = (index) => ((index % NOISE_SIDE) + NOISE_SIDE) % NOISE_SIDE;
+  const texel = (x, y, z) => pixels[((z * NOISE_SIDE + y) * NOISE_SIDE + x) * 4 + channel] / 255;
+  const ix = wrap(fx);
+  const iy = wrap(fy);
+  const iz = wrap(fz);
+  const jx = wrap(fx + 1);
+  const jy = wrap(fy + 1);
+  const jz = wrap(fz + 1);
+  const x00 = noiseLerp(texel(ix, iy, iz), texel(jx, iy, iz), tx);
+  const x10 = noiseLerp(texel(ix, jy, iz), texel(jx, jy, iz), tx);
+  const x01 = noiseLerp(texel(ix, iy, jz), texel(jx, iy, jz), tx);
+  const x11 = noiseLerp(texel(ix, jy, jz), texel(jx, jy, jz), tx);
+  return noiseLerp(noiseLerp(x00, x10, ty), noiseLerp(x01, x11, ty), tz);
+}
+const noiseSmooth = (low, high, value) => {
+  const t = Math.min(1, Math.max(0, (value - low) / (high - low)));
+  return t * t * (3 - 2 * t);
+};
+function noiseDensity(field, x, y, z) {
+  const pixels = field.noise.pixels;
+  let qx = x * field.frequency + field.offset[0];
+  let qy = y * field.frequency + field.offset[1];
+  let qz = z * field.frequency;
+  if (field.warp > 0) {
+    const sx = qx * 0.5 + 13.1;
+    const sy = qy * 0.5 + 7.7;
+    const sz = qz * 0.5 + 3.3;
+    const wx = noiseTrilinear(pixels, sx, sy, sz, 2) * 2 - 1;
+    const wy = noiseTrilinear(pixels, sx, sy, sz, 3) * 2 - 1;
+    const wz = (wx + wy) * 0.5;
+    qx += wx * field.warp * 1.5;
+    qy += wy * field.warp * 1.5;
+    qz += wz * field.warp * 1.5;
+  }
+  let sum = 0;
+  let weightSum = 0;
+  let weight = 1;
+  let scale = 1;
+  for (let octave = 0; octave < field.octaves; octave += 1) {
+    const even = octave % 2 === 0;
+    const sx = qx * scale + octave * 0.37;
+    const sy = qy * scale + octave * 0.61;
+    const sz = qz * scale + octave * 0.23;
+    const value = noiseTrilinear(pixels, sx, sy, sz, even ? 0 : 2) * 2 - 1;
+    const cell = noiseTrilinear(pixels, sx, sy, sz, even ? 1 : 3);
+    sum += ((1 - Math.abs(value)) * 0.35 + cell * 0.65) * weight;
+    weightSum += weight;
+    weight *= 0.5;
+    if (!even) scale *= 2;
+  }
+  const shape = sum / weightSum;
+  const bottom = field.centre.y - field.halfExtent.y;
+  const height = 2 * field.halfExtent.y;
+  const h = Math.min(1, Math.max(0, (y - bottom) / height));
+  const rise = h > 0.3 ? (h - 0.3) * 1.2 : 0;
+  let density = Math.min(1, Math.max(0, (shape - (1 - field.coverage) - rise) / 0.2));
+  density *= noiseSmooth(0.15, 0.15 + field.baseFeather, h);
+  if (field.detail > 0) {
+    const erosion = noiseTrilinear(pixels, qx * scale + 5.2, qy * scale + 1.3, qz * scale + 9.7, field.octaves % 2 === 0 ? 1 : 3);
+    density = Math.min(1, Math.max(0, density - erosion * field.detail * (0.3 + 0.7 * h)));
+  }
+  return density * field.densityScale;
+}
+
+test("a noise-source field needs no emitter, validates its parameters and matches an independent reference recipe", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(77);
+  const holder = engine.spawn({ shape: "cube" }).lastSpawned;
+  const plain = engine.observe().stateHash;
+  const plainPlan = engine.renderPlan().hashHex;
+  const base = { target: holder, source: "noise", halfExtent: [4, 1.5, 4] };
+  const rejected = [
+    { source: "zzz" }, { octaves: 7 }, { octaves: 0 }, { frequency: 17 }, { frequency: 0.01 }, { coverage: 1.5 }, { coverage: -0.1 },
+    { detail: 1.5 }, { warp: -1 }, { baseFeather: 0.005 }, { density: 9 }, { scatterOctaves: 5 }, { scatterOctaves: 0 },
+    { powder: -0.1 }, { ambientGradient: 1.2 }, { centre: [15, 0, 0] }, { halfExtent: [0, 1, 1] },
+  ];
+  for (const bad of rejected) {
+    assert.equal(engine.scatter({ ...base, ...bad }).lastError, -5, JSON.stringify(bad));
+    assert.equal(engine.observe().stateHash, plain);
+  }
+  assert.equal(engine.scatter({ ...base, target: 99 }).lastError, -4);
+  const spec = { ...base, centre: [0, 0.5, 0], octaves: 4, frequency: 1.5, seed: 5, coverage: 0.55, detail: 0.3, warp: 0.4, baseFeather: 0.12, density: 2, resolution: 12, extinction: 3, emission: 1, anisotropy: 0.5, lightSteps: 6, scatterOctaves: 2, powder: 0.3, ambientGradient: 0.5 };
+  const applied = engine.scatter(spec);
+  assert.equal(applied.lastError, 0);
+  assert.notEqual(engine.observe().stateHash, plain);
+  assert.notEqual(engine.renderPlan().hashHex, plainPlan);
+  const fields = engine.sampleScatter(0);
+  assert.equal(fields.length, 1);
+  const field = fields[0];
+  assert.equal(field.source, "noise");
+  const near = (actual, expected, tolerance = 1e-4) => Math.abs(actual - expected) <= tolerance;
+  assert.deepEqual([field.octaves, field.seed], [4, 5]);
+  assert.ok([field.frequency, field.coverage, field.detail, field.warp, field.baseFeather, field.densityScale].every((value, index) => near(value, [1.5, 0.55, 0.3, 0.4, 0.12, 2][index])), JSON.stringify([field.frequency, field.coverage, field.detail, field.warp, field.baseFeather, field.densityScale]));
+  assert.deepEqual([field.scatterOctaves, field.lightSteps], [2, 6]);
+  assert.ok(near(field.powder, 0.3) && near(field.ambientGradient, 0.5) && near(field.anisotropy, 0.5));
+  assert.deepEqual([field.offset[0], field.offset[1]], [0, 0]);
+  assert.match(field.noiseKey, /^[0-9a-f]{16}$/);
+  assert.deepEqual([field.noise.width, field.noise.height, field.noise.depth, field.noise.format, field.noise.wrap, field.noise.static], [48, 48, 48, "rgba8", "repeat", true]);
+  assert.equal(field.noise.pixels.length, 48 * 48 * 48 * 4);
+  assert.equal(field.cells, 12 * 12 * 12);
+  const n = 12;
+  let worst = 0;
+  let mean = 0;
+  let filled = 0;
+  for (let z = 0; z < n; z += 1) {
+    for (let y = 0; y < n; y += 1) {
+      for (let x = 0; x < n; x += 1) {
+        const cell = (z * n + y) * n + x;
+        const px = -4 + (x + 0.5) * (8 / n);
+        const py = 0.5 - 1.5 + (y + 0.5) * (3 / n);
+        const pz = -4 + (z + 0.5) * (8 / n);
+        const expected = noiseDensity(field, px, py, pz);
+        const actual = field.data[cell * 10];
+        worst = Math.max(worst, Math.abs(actual - expected));
+        if (expected > 0) {
+          filled += 1;
+          mean += expected;
+        }
+      }
+    }
+  }
+  assert.ok(worst <= 2e-3, `worst density error ${worst}`);
+  assert.ok(filled > 100, `only ${filled} filled cells`);
+  // the noise texture reaches the plan once per key as a static repeating frame texture
+  const plan = engine.renderPlan();
+  const noises = plan.frameTextures.filter((texture) => texture.key.startsWith("noise-"));
+  assert.equal(noises.length, 1);
+  assert.equal(noises[0].key, `noise-${field.noiseKey}`);
+  assert.equal(plan.scatters[0].cells, 0);
+  assert.deepEqual([plan.scatters[0].source, plan.scatters[0].scatterOctaves], ["noise", 2]);
+  // the same seed shares the texture; another seed gets another key
+  const twin = create_agent_field(bytes);
+  twin.reset(77);
+  const other = twin.spawn({ shape: "cube" }).lastSpawned;
+  twin.scatter({ ...spec, seed: 6 });
+  const otherField = twin.sampleScatter(0)[0];
+  assert.notEqual(otherField.noiseKey, field.noiseKey);
+  assert.notEqual(otherField.hashHex, field.hashHex);
+  // drift through the entity's uv offset moves the sampled field
+  const before = Array.from(field.data);
+  engine.uvTransform(holder, { scale: { x: 1, y: 1 }, offset: { x: 0.3, y: 0 } });
+  const drifted = engine.sampleScatter(0)[0];
+  assert.ok(near(drifted.offset[0], 0.3) && near(drifted.offset[1], 0));
+  assert.notDeepEqual(Array.from(drifted.data), before);
+  assert.equal(drifted.hashHex === field.hashHex, false);
+  // the iteration tracks do not apply to a noise field
+  assert.equal(engine.track({ id: 1, target: holder, property: "scatterIterations", kind: "keys", length: 60, keys: [[0, 2, 0, 0], [60, 4, 0, 0]] }).lastError, -5);
+  // an explicit emitter source is the default and keeps every hash of an emitter scene
+  const emitter = create_agent_field(bytes);
+  emitter.reset(5);
+  const nozzle = emitter.spawn({ shape: "orb" }).lastSpawned;
+  emitter.emitter({ target: nozzle, count: 16, speed: 1, gravity: 0, life: 60, period: 60 });
+  const implicit = emitter.scatter({ target: nozzle, resolution: 8, iterations: 2, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [1, 1, 1] });
+  const implicitHash = emitter.observe().stateHashHex;
+  const twinEmitter = create_agent_field(bytes);
+  twinEmitter.reset(5);
+  const twinNozzle = twinEmitter.spawn({ shape: "orb" }).lastSpawned;
+  twinEmitter.emitter({ target: nozzle, count: 16, speed: 1, gravity: 0, life: 60, period: 60 });
+  twinEmitter.scatter({ target: twinNozzle, source: "emitter", resolution: 8, iterations: 2, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [1, 1, 1] });
+  assert.equal(twinEmitter.observe().stateHashHex, implicitHash);
+  assert.equal(implicit.lastError, 0);
+  // clearing the field restores the plain hashes
+  engine.clearScatter(holder);
+  assert.equal(engine.sampleScatter(0).length, 0);
+});

@@ -1,4 +1,7 @@
 import {
+  "local/agentfield_min/core/assets",
+  "local/agentfield_min/core/fixed",
+  "local/agentfield_min/core/ml",
   "moonbitlang/core/builtin",
   "moonbitlang/core/math",
 }

@@ -1,0 +1,586 @@
+///|
+priv struct Param {
+  name : String
+  low : Float
+  high : Float
+  open_low : Bool
+  whole : Bool
+  vector : Bool
+  needed : Bool
+  when_kind : String
+  choices : Array[String]
+}
+
+///|
+priv struct CommandSchema {
+  name : String
+  summary : String
+  rule : String
+  params : Array[Param]
+}
+
+///|
+fn range(name : String, low : Float, high : Float) -> Param {
+  Param::{
+    name,
+    low,
+    high,
+    open_low: false,
+    whole: false,
+    vector: false,
+    needed: false,
+    when_kind: "",
+    choices: [],
+  }
+}
+
+///|
+fn count(name : String, low : Float, high : Float) -> Param {
+  Param::{ ..range(name, low, high), whole: true, }
+}
+
+///|
+fn above(name : String, low : Float, high : Float) -> Param {
+  Param::{ ..range(name, low, high), open_low: true, }
+}
+
+///|
+fn vector(name : String, low : Float, high : Float) -> Param {
+  Param::{ ..range(name, low, high), vector: true, }
+}
+
+///|
+fn choice(name : String, choices : Array[String]) -> Param {
+  Param::{
+    name,
+    low: 0.0F,
+    high: 0.0F,
+    open_low: false,
+    whole: false,
+    vector: false,
+    needed: false,
+    when_kind: "",
+    choices,
+  }
+}
+
+///|
+fn free(name : String) -> Param {
+  Param::{
+    name,
+    low: 1.0F,
+    high: 0.0F,
+    open_low: false,
+    whole: false,
+    vector: false,
+    needed: false,
+    when_kind: "",
+    choices: [],
+  }
+}
+
+///|
+fn needed(param : Param) -> Param {
+  Param::{ ..param, needed: true, }
+}
+
+///|
+fn needed_when(param : Param, kind : String) -> Param {
+  Param::{ ..param, needed: true, when_kind: kind, }
+}
+
+///|
+fn open_vector(name : String, low : Float, high : Float) -> Param {
+  Param::{ ..above(name, low, high), vector: true, }
+}
+
+///|
+fn bounded(param : Param) -> Bool {
+  param.choices.length() > 0 || param.low <= param.high
+}
+
+///|
+let coordinate_span : Float = 16.0F
+
+///|
+let maximum_tick : Float = 5_184_000.0F
+
+///|
+let half_turn : Float = 3.1415927F
+
+///|
+fn spawn_params(mesh : Bool) -> Array[Param] {
+  let params : Array[Param] = []
+  if mesh {
+    params.push(free("meshId"))
+  } else {
+    params.push(choice("shape", ["cube", "orb", "torus", "cylinder"]))
+  }
+  params.push(vector("position", -coordinate_span, coordinate_span))
+  params.push(open_vector("scale", 0.0F, coordinate_span))
+  params.push(vector("rotation", -coordinate_span, coordinate_span))
+  params.push(count("color", 0.0F, 16_777_215.0))
+  params
+}
+
+///|
+fn api_schema() -> Array[CommandSchema] {
+  let spawn_rule = "scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube"
+  let place = "id, [x, y, z]: every component within -16..16"
+  [
+    CommandSchema::{
+      name: "spawn",
+      summary: "adds a built-in shape and returns lastSpawned",
+      rule: spawn_rule,
+      params: spawn_params(false),
+    },
+    CommandSchema::{
+      name: "spawnMesh",
+      summary: "adds an entity that draws a built or uploaded mesh",
+      rule: spawn_rule,
+      params: spawn_params(true),
+    },
+    CommandSchema::{
+      name: "move",
+      summary: "sets an entity position",
+      rule: place,
+      params: [],
+    },
+    CommandSchema::{
+      name: "scale",
+      summary: "sets an entity scale",
+      rule: "id, [x, y, z]: every component above 0 and at most 16",
+      params: [],
+    },
+    CommandSchema::{
+      name: "rotate",
+      summary: "sets an entity rotation in radians",
+      rule: place,
+      params: [],
+    },
+    CommandSchema::{
+      name: "material",
+      summary: "sets the material of an entity: id, config",
+      rule: "pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface",
+      params: [
+        free("id"),
+        range("metallic", 0.0F, 1.0F),
+        range("roughness", 0.0F, 1.0F),
+        range("emissive", 0.0F, 4.0F),
+        count("pattern", 0.0F, 3.0F),
+        above("patternScale", 0.0F, coordinate_span),
+        range("clearcoat", 0.0F, 1.0F),
+        range("scatter", 0.0F, 1.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "opacity",
+      summary: "sets entity opacity: id, 0..1",
+      rule: "",
+      params: [free("id"), range("opacity", 0.0F, 1.0F)],
+    },
+    CommandSchema::{
+      name: "transmission",
+      summary: "sets entity transmission: id, 0..1",
+      rule: "",
+      params: [free("id"), range("transmission", 0.0F, 1.0F)],
+    },
+    CommandSchema::{
+      name: "frameSize",
+      summary: "sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 1920 by 1080 (768 by 480 is the default); a smaller frame renders at a lower internal resolution and a larger one at a higher one, the page scales both to its canvas",
+      rule: "the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash",
+      params: [count("width", 64.0F, 1920.0F), count("height", 64.0F, 1080.0F)],
+    },
+    CommandSchema::{
+      name: "bakeMesh",
+      summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",
+      rule: "the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test",
+      params: [
+        free("id"),
+        free("ao"),
+        free("curvature"),
+        free("thickness"),
+        count("rays", 1.0F, 64.0F),
+        count("seed", 0.0F, 65535.0F),
+        range("maxThickness", 0.0625F, 16.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "paint",
+      summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",
+      rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
+      params: [
+        free("meshId"),
+        choice("channel", [
+          "color", "roughness", "height", "ao", "curvature", "thickness",
+        ]),
+        count("resolution", 16.0F, 512.0F),
+        count("iterations", 0.0F, 64.0F),
+        range("diffusivity", 0.0F, 1.0F),
+        range("edge", 0.03125F, 4.0F),
+        free("seeds"),
+      ],
+    },
+    CommandSchema::{
+      name: "still",
+      summary: "renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance",
+      rule: "changes no state and needs setRenderer first; the tick defaults to the current one and is validated like renderAt; the blur disc of a point at depth d has the radius aperture * focal / focus * |1 - focus / d| in world units, so the frame stays sharp at the focus distance; 16 samples take about 16 frames of time",
+      params: [
+        count("tick", 0.0F, maximum_tick),
+        count("samples", 1.0F, 64.0F),
+        range("aperture", 0.0F, 1.0F),
+        range("focus", 0.25F, 200.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "aoTexture",
+      summary: "binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark",
+      rule: "0 unbinds; an unknown texture id is -4",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "heightTexture",
+      summary: "binds a height map: id, texture id; with heightScale above zero every texture lookup of the entity is offset along the view ray by the map's red channel times the scale (parallax offset mapping)",
+      rule: "0 unbinds; an unknown texture id is -4; the map does not perturb the normal",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "heightScale",
+      summary: "sets how far the height map displaces lookups: id, 0..1 in world units (0 is the default and leaves the frame unchanged)",
+      rule: "",
+      params: [free("id"), range("scale", 0.0F, 1.0F)],
+    },
+    CommandSchema::{
+      name: "specular",
+      summary: "sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe)",
+      rule: "",
+      params: [free("id"), range("specular", 0.0F, 1.0F)],
+    },
+    CommandSchema::{
+      name: "opacityMode",
+      summary: "sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written)",
+      rule: "",
+      params: [
+        free("id"),
+        choice("mode", ["auto", "opaque", "cutout", "additive"]),
+      ],
+    },
+    CommandSchema::{
+      name: "absorption",
+      summary: "sets entity absorption: id, 0..1",
+      rule: "",
+      params: [free("id"), range("absorption", 0.0F, 1.0F)],
+    },
+    CommandSchema::{
+      name: "lamp",
+      summary: "hangs a fill light on an entity",
+      rule: "at most 3 lamps; deleting the entity needs clearLamp first",
+      params: [
+        free("target"),
+        count("color", 0.0F, 16_777_215.0),
+        range("intensity", 0.0F, 8.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "scatter",
+      summary: "gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters",
+      rule: "source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume",
+      params: [
+        free("target"),
+        choice("source", ["emitter", "noise"]),
+        count("octaves", 1.0F, 6.0F),
+        range("frequency", 0.0625F, 16.0F),
+        free("seed"),
+        range("coverage", 0.0F, 1.0F),
+        range("detail", 0.0F, 1.0F),
+        range("warp", 0.0F, 1.0F),
+        range("baseFeather", 0.01F, 1.0F),
+        range("density", 0.0F, 8.0F),
+        count("resolution", 2.0F, 16.0F),
+        count("iterations", 0.0F, 64.0F),
+        range("diffusivity", 0.0F, 1.0F),
+        free("centre"),
+        free("halfExtent"),
+        range("extinction", 0.0F, 8.0F),
+        range("emission", 0.0F, 4.0F),
+        choice("operator", ["isotropic", "anisotropic", "advect"]),
+        range("anisotropy", 0.0F, 1.0F),
+        count("lightSteps", 0.0F, 16.0F),
+        range("edgeFade", 0.0F, 1.0F),
+        count("scatterOctaves", 1.0F, 4.0F),
+        range("powder", 0.0F, 1.0F),
+        range("ambientGradient", 0.0F, 1.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "emitter",
+      summary: "attaches a closed-form particle emitter to an entity",
+      rule: "period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; deleting the entity needs clearEmitter first",
+      params: [
+        free("target"),
+        count("count", 1.0F, 256.0),
+        range("speed", 0.0F, 16.0F),
+        range("spread", 0.0F, half_turn),
+        range("tilt", -half_turn, half_turn),
+        range("gravity", 0.0F, 64.0F),
+        count("life", 1.0F, maximum_tick),
+        count("period", 1.0F, maximum_tick),
+        free("seed"),
+        range("floor", -coordinate_span, coordinate_span),
+        count("trail", 0.0F, 3.0),
+        count("burst", 0.0F, maximum_tick),
+        range("stretch", 0.0F, 1.0F),
+        count("phase", 0.0F, maximum_tick),
+        free("collide"),
+        range("restitution", 0.0F, 1.0F),
+        range("friction", 0.0F, 1.0F),
+        range("drag", 0.0F, 4.0F),
+        range("settleSpeed", 0.0F, 2.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "warmSimulation",
+      summary: "advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps",
+      rule: "targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reachedTick, targetTick, done, steps, checkpoints, digestHex, ms, diagnostics }",
+      params: [],
+    },
+    CommandSchema::{
+      name: "track",
+      summary: "defines or replaces a time track bound to an entity property",
+      rule: "keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result",
+      params: [
+        needed(count("id", 1.0F, 64.0)),
+        free("target"),
+        choice("property", [
+          "position", "scale", "rotation", "opacity", "emissive", "uvOffset", "roughness",
+          "metallic", "transmission", "clearcoat", "color", "lampIntensity", "scatterIterations",
+          "scatterDiffusivity", "cameraPosition", "cameraTarget", "lightPosition",
+          "lightColor", "ambientColor",
+        ]),
+        choice("kind", ["keys", "orbit", "spring", "noise"]),
+        choice("mode", ["clamp", "loop", "pingpong"]),
+        choice("interp", ["linear", "smooth"]),
+        count("start", 0.0F, maximum_tick),
+        needed(count("length", 1.0F, maximum_tick)),
+        count("offset", -maximum_tick, maximum_tick),
+        free("relative"),
+        free("keys"),
+        free("centre"),
+        free("radii"),
+        free("period"),
+        free("phase"),
+        free("yaw"),
+        free("from"),
+        free("to"),
+        needed_when(range("omega", 0.0625F, 64.0F), "spring"),
+        needed_when(range("damping", 0.0F, 4.0F), "spring"),
+        free("base"),
+        free("amplitude"),
+        needed_when(above("frequency", 0.0F, 64.0F), "noise"),
+        needed_when(count("octaves", 1.0F, 4.0), "noise"),
+        free("seed"),
+      ],
+    },
+    CommandSchema::{
+      name: "environment",
+      summary: "replaces the whole environment",
+      rule: "replaces the whole set: keys you leave out return to their defaults",
+      params: [
+        range("exposure", 0.25F, 4.0F),
+        count("ambientColor", 0.0F, 16_777_215.0),
+        range("ambientIntensity", 0.0F, 2.0F),
+        range("aoStrength", 0.0F, 1.0F),
+        range("aoRadius", 0.0F, 4.0F),
+        range("bloomStrength", 0.0F, 1.0F),
+        range("bloomThreshold", 0.0F, 4.0F),
+        range("gradeSaturation", 0.0F, 2.0F),
+        range("gradeContrast", 0.0F, 2.0F),
+        range("gradeVignette", 0.0F, 1.0F),
+        range("gradeLift", -0.5F, 0.5F),
+        range("gradeGamma", 0.25F, 4.0F),
+        range("gradeGain", 0.0F, 2.0F),
+        range("gradeTone", 0.0F, 1.0F),
+        range("skyStrength", 0.0F, 1.0F),
+        range("shadowSoftness", 0.0F, 1.0F),
+        range("ssrStrength", 0.0F, 1.0F),
+        choice("ambientModel", ["hemisphere", "sky"]),
+        range("lampShadows", 0.0F, 1.0F),
+        range("skyBackground", 0.0F, 1.0F),
+        range("haze", 0.0F, 1.0F),
+        range("hazeDistance", 0.25F, 64.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "collider",
+      summary: "declares an entity as a physics body for checkPhysics",
+      rule: "deleting the entity needs a none collider first",
+      params: [
+        free("target"),
+        choice("kind", ["box", "sphere", "none"]),
+        free("isStatic"),
+      ],
+    },
+    CommandSchema::{
+      name: "camera",
+      summary: "sets the camera: position, target",
+      rule: "both positions within -16..16",
+      params: [],
+    },
+    CommandSchema::{
+      name: "cameraFocal",
+      summary: "sets the camera and its focal length: position, target, focal",
+      rule: "focal within 0.25..12",
+      params: [],
+    },
+    CommandSchema::{
+      name: "light",
+      summary: "sets the key light: position, color",
+      rule: "the position is within -16..16; the key light is the only shadow caster",
+      params: [],
+    },
+    CommandSchema::{
+      name: "label",
+      summary: "attaches a display label to an entity: id, text",
+      rule: "text up to 64 characters (empty clears); carried by observations, manifests and plans without affecting state hashes or instancing",
+      params: [],
+    },
+    CommandSchema::{
+      name: "buildMesh",
+      summary: "builds a procedural mesh inside the engine",
+      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec",
+      params: [
+        choice("kind", [
+          "plane", "box", "sphere", "cylinder", "capsule", "torus", "lathe", "tube",
+          "extrude", "grid", "merge", "sdf", "petal", "ripple",
+        ]),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionReset",
+      summary: "resets the ML diffusion network: seed",
+      rule: "positional arguments (seed); any integer seed, deterministic weight initialisation; the learning rate is fixed inside the network",
+      params: [free("seed")],
+    },
+    CommandSchema::{
+      name: "diffusionLearn",
+      summary: "trains the ML diffusion network on a field: values, width, height, epochs, seed",
+      rule: "positional arguments; values.length == width * height, from 1 to 4096 (64x64 at most), width and height above 0; returns loss metrics",
+      params: [
+        free("values"),
+        free("width"),
+        free("height"),
+        count("epochs", 1.0F, 4096.0F),
+        free("seed"),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionLearnTexture",
+      summary: "trains the ML diffusion network on an uploaded texture channel: textureId, epochs, seed, channel",
+      rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
+      params: [
+        free("textureId"),
+        count("epochs", 1.0F, 4096.0F),
+        free("seed"),
+        count("channel", 0.0F, 4.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionLearnTextures",
+      summary: "trains the ML diffusion network across a deterministic multi-texture curriculum: textureIds, epochs, seed",
+      rule: "positional arguments; 1..8 textureIds, each present in the texture store and at most 4096 texels; one step per texture per epoch",
+      params: [free("textureIds"), count("epochs", 1.0F, 4096.0F), free("seed")],
+    },
+    CommandSchema::{
+      name: "diffusionDenoise",
+      summary: "applies the trained ML diffusion network to a noisy field: values, width, height, passes, strength",
+      rule: "positional arguments; values.length == width * height, from 1 to 4096; returns { code, values }",
+      params: [
+        free("values"),
+        free("width"),
+        free("height"),
+        count("passes", 1.0F, 32.0F),
+        range("strength", 0.0F, 1.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "diffusionEvaluate",
+      summary: "measures the ML diffusion network against a reference field: values, reference",
+      rule: "positional arguments; values.length == reference.length, from 1 to 4096; returns { code, mse }",
+      params: [free("values"), free("reference")],
+    },
+    CommandSchema::{
+      name: "diffusionTextureField",
+      summary: "reads an uploaded texture as a field: textureId, channel",
+      rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
+      params: [free("textureId"), count("channel", 0.0F, 4.0F)],
+    },
+  ]
+}
+
+///|
+fn command_schema(name : String) -> CommandSchema? {
+  for entry in api_schema() {
+    if entry.name == name {
+      return Some(entry)
+    }
+  }
+  None
+}
+
+///|
+fn schema_object(entry : CommandSchema) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "name", to_js(entry.name))
+  js_set(object, "summary", to_js(entry.summary))
+  js_set(object, "rule", to_js(entry.rule))
+  let params : Array[JsObject] = []
+  for param in entry.params {
+    let item = js_object_new()
+    js_set(item, "name", to_js(param.name))
+    if param.choices.length() > 0 {
+      js_set(item, "choices", to_js(js_array_from(param.choices)))
+    } else if bounded(param) {
+      js_set(item, "low", to_js(param.low))
+      js_set(item, "high", to_js(param.high))
+      js_set(item, "openLow", to_js(param.open_low))
+      js_set(item, "whole", to_js(param.whole))
+      js_set(item, "vector", to_js(param.vector))
+    }
+    params.push(item)
+  }
+  js_set(object, "params", to_js(js_array_from(params)))
+  object
+}
+
+///|
+fn show_number(value : Float) -> String {
+  let whole = value.to_int()
+  if Float::from_int(whole) == value {
+    "\{whole}"
+  } else {
+    "\{value}"
+  }
+}
+
+///|
+fn param_rule(param : Param) -> String {
+  if param.choices.length() > 0 {
+    "one of " + param.choices.join(", ")
+  } else if param.whole {
+    let low = show_number(param.low)
+    let high = show_number(param.high)
+    if param.open_low {
+      "an integer above \{low} and at most \{high}"
+    } else {
+      "an integer from \{low} to \{high}"
+    }
+  } else {
+    let low = show_number(param.low)
+    let high = show_number(param.high)
+    if param.open_low {
+      "above \{low} and at most \{high}"
+    } else {
+      "from \{low} to \{high}"
+    }
+  }
+}

@@ -254,6 +254,52 @@ test("the specular level is bounded material state that leaves the default alone
   assert.equal(engine.observe().stateHash, bound);
 });
 
+test("material scatter is bounded material state that leaves the default alone and splits instance groups", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  const base = { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+  for (const target of [plain, engine]) {
+    target.reset(1);
+    const first = target.spawn({ shape: "cube" }).lastSpawned;
+    target.spawn({ shape: "cube" });
+    target.material(first, base);
+    target.material(2, base);
+  }
+  assert.equal(plain.observe().entities[0].scatter, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+  // scatter at its default on both engines: every hash stays the plain one's
+  assert.equal(plain.material(1, base).lastError, 0);
+  assert.equal(engine.material(1, { ...base, scatter: 0 }).lastError, 0);
+  assert.equal(engine.observe().stateHash, plain.observe().stateHash);
+  assert.equal(engine.installManifest().hash, plain.installManifest().hash);
+  assert.equal(engine.renderPlan().hash, plain.renderPlan().hash);
+  for (const bad of [-0.1, 1.5]) {
+    assert.equal(engine.material(1, { ...base, scatter: bad }).lastError, -5);
+    assert.equal(engine.observe().stateHash, plain.observe().stateHash);
+  }
+  assert.equal(engine.material(99, { ...base, scatter: 0.5 }).lastError, -4);
+  const applied = engine.material(1, { ...base, scatter: 0.5 });
+  assert.equal(applied.lastError, 0);
+  assert.equal(applied.entities[0].scatter, 0.5);
+  assert.equal(engine.observe().entities[0].scatter, 0.5);
+  assert.equal(engine.installManifest().entities[0].scatter, 0.5);
+  const plan = engine.renderPlan();
+  assert.equal(plan.draws[0].scatter, 0.5);
+  assert.equal(build_instance_groups(plan).length, 2);
+  assert.notEqual(engine.observe().stateHash, plain.observe().stateHash);
+  assert.notEqual(engine.installManifest().hash, plain.installManifest().hash);
+  assert.notEqual(plan.hash, plain.renderPlan().hash);
+  const boundHash = engine.observe().stateHash;
+  engine.beginRevision();
+  engine.material(1, { ...base, scatter: 1 });
+  assert.equal(engine.observeActive().entities[0].scatter, 1);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHash, boundHash);
+  // the material replaces the whole set, so a later call without scatter clears it
+  assert.equal(engine.material(1, base).lastError, 0);
+  assert.equal(engine.observe().entities[0].scatter, 0);
+});
+
 test("the opacity mode is named state that keeps opaque and cutout groups solid", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

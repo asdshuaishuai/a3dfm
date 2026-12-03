@@ -1,0 +1,10 @@
+import {
+  "local/agentfield_min/core",
+  "local/agentfield_min/runtime/ffi",
+  "moonbitlang/core/math",
+  "moonbitlang/core/string",
+}
+
+supported_targets = "js"
+
+warnings = "-unused_field"

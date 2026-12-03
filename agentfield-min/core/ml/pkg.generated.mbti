@@ -1,0 +1,69 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "local/agentfield_min/core/ml"
+
+// Values
+pub const CONV3_DILATION : Int32 = 2
+
+pub const CONV_CHANNELS : Int32 = 6
+
+pub const CONV_TAPS : Int32 = 9
+
+pub const DIFFUSION_CHECKPOINT_VERSION : Int32 = 3
+
+pub const DIFFUSION_PARAMETERS : Int32 = 727
+
+pub fn diffusion_denoise(FixedArray[Float], Int32, Int32, DiffusionNetwork, Int32, Float) -> FixedArray[Float]
+
+pub fn diffusion_field_checker(FixedArray[Float], Int32, Int32, Int32) -> FixedArray[Float]
+
+pub fn diffusion_field_stripes(FixedArray[Float], Int32, Int32, Int32) -> FixedArray[Float]
+
+pub fn diffusion_mse(FixedArray[Float], FixedArray[Float]) -> Float
+
+pub fn diffusion_noise(FixedArray[Float], UInt32, Float) -> FixedArray[Float]
+
+pub fn diffusion_noise_correlated(FixedArray[Float], Int32, Int32, UInt32, Float) -> FixedArray[Float]
+
+// Errors
+
+// Types and methods
+pub struct DiffusionNetwork {
+  conv1_weights : FixedArray[Float]
+  conv1_bias : FixedArray[Float]
+  conv2_weights : FixedArray[Float]
+  conv2_bias : FixedArray[Float]
+  conv3_weights : FixedArray[Float]
+  conv3_bias : FixedArray[Float]
+  out_weights : FixedArray[Float]
+  mut out_bias : Float
+  conv1_weights_m : FixedArray[Float]
+  conv1_weights_v : FixedArray[Float]
+  conv1_bias_m : FixedArray[Float]
+  conv1_bias_v : FixedArray[Float]
+  conv2_weights_m : FixedArray[Float]
+  conv2_weights_v : FixedArray[Float]
+  conv2_bias_m : FixedArray[Float]
+  conv2_bias_v : FixedArray[Float]
+  conv3_weights_m : FixedArray[Float]
+  conv3_weights_v : FixedArray[Float]
+  conv3_bias_m : FixedArray[Float]
+  conv3_bias_v : FixedArray[Float]
+  out_weights_m : FixedArray[Float]
+  out_weights_v : FixedArray[Float]
+  mut out_bias_m : Float
+  mut out_bias_v : Float
+  mut adam_bias1_power : Float
+  mut adam_bias2_power : Float
+}
+pub fn DiffusionNetwork::export_parameters(Self) -> FixedArray[Float]
+pub fn DiffusionNetwork::field_error(Self, FixedArray[Float], FixedArray[Float], Int32, Int32) -> Float
+pub fn DiffusionNetwork::field_gradients(Self, FixedArray[Float], FixedArray[Float], Int32, Int32) -> (FixedArray[Float], Float)
+pub fn DiffusionNetwork::new(UInt32) -> Self
+pub fn DiffusionNetwork::parameter_hash(Self) -> UInt64
+pub fn DiffusionNetwork::predict_field(Self, FixedArray[Float], Int32, Int32) -> FixedArray[Float]
+pub fn DiffusionNetwork::restore_parameters(Self, FixedArray[Float]) -> Bool
+pub fn DiffusionNetwork::train_field(Self, FixedArray[Float], FixedArray[Float], Int32, Int32, Float) -> Float
+
+// Type aliases
+
+// Traits

@@ -36,6 +36,24 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 49, operator)
   put_i32(command, 53, cfg_fixed(config, "anisotropy", 0.0F))
   put_i32(command, 57, cfg_int(config, "lightSteps", 0))
+  put_i32(command, 61, cfg_fixed(config, "edgeFade", 0.0F))
+  let source = match js_string_or(js_get(value, "source"), "emitter") {
+    "emitter" => @core.SCATTER_SOURCE_EMITTER
+    "noise" => @core.SCATTER_SOURCE_NOISE
+    _ => return Err(@core.ERR_INVALID_VALUE)
+  }
+  put_i32(command, 65, source)
+  put_i32(command, 69, cfg_int(config, "octaves", 1))
+  put_i32(command, 73, cfg_fixed(config, "frequency", 1.0F))
+  put_i32(command, 77, cfg_int(config, "seed", 0))
+  put_i32(command, 81, cfg_fixed(config, "coverage", 0.5F))
+  put_i32(command, 85, cfg_fixed(config, "detail", 0.0F))
+  put_i32(command, 89, cfg_fixed(config, "warp", 0.0F))
+  put_i32(command, 93, cfg_fixed(config, "baseFeather", 0.1F))
+  put_i32(command, 97, cfg_fixed(config, "density", 1.0F))
+  put_i32(command, 101, cfg_int(config, "scatterOctaves", 1))
+  put_i32(command, 105, cfg_fixed(config, "powder", 0.0F))
+  put_i32(command, 109, cfg_fixed(config, "ambientGradient", 0.0F))
   Ok(command)
 }
 
@@ -117,6 +135,72 @@ fn scatter_fields(state : EngineState, length : Int32) -> Array[JsObject] {
       to_js(Float::from_int(word(view, cursor + 17)) / 65536.0F),
     )
     js_set(field, "lightSteps", to_js(word(view, cursor + 18)))
+    js_set(
+      field,
+      "edgeFade",
+      to_js(Float::from_int(word(view, cursor + 19)) / 65536.0F),
+    )
+    let source = word(view, cursor + 20)
+    let noise = source == @core.SCATTER_SOURCE_NOISE
+    js_set(field, "source", to_js(if noise { "noise" } else { "emitter" }))
+    js_set(field, "octaves", to_js(word(view, cursor + 21)))
+    js_set(
+      field,
+      "frequency",
+      to_js(Float::from_int(word(view, cursor + 22)) / 65536.0F),
+    )
+    js_set(field, "seed", to_js(word(view, cursor + 23)))
+    js_set(
+      field,
+      "coverage",
+      to_js(Float::from_int(word(view, cursor + 24)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "detail",
+      to_js(Float::from_int(word(view, cursor + 25)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "warp",
+      to_js(Float::from_int(word(view, cursor + 26)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "baseFeather",
+      to_js(Float::from_int(word(view, cursor + 27)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "densityScale",
+      to_js(Float::from_int(word(view, cursor + 28)) / 65536.0F),
+    )
+    let noise_key = hash_hex(
+      hash_u64(word(view, cursor + 29), word(view, cursor + 30)),
+    )
+    js_set(field, "noiseKey", to_js(noise_key))
+    js_set(field, "scatterOctaves", to_js(word(view, cursor + 31)))
+    js_set(
+      field,
+      "powder",
+      to_js(Float::from_int(word(view, cursor + 32)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "ambientGradient",
+      to_js(Float::from_int(word(view, cursor + 33)) / 65536.0F),
+    )
+    let offset = js_array_new()
+    js_array_push(
+      offset,
+      to_js(Float::from_int(word(view, cursor + 34)) / 65536.0F),
+    )
+    js_array_push(
+      offset,
+      to_js(Float::from_int(word(view, cursor + 35)) / 65536.0F),
+    )
+    js_set(field, "offset", to_js(offset))
+    js_set(field, "color", to_js(color_hex(word(view, cursor + 36))))
     js_set(field, "channels", to_js(@core.SCATTER_CHANNELS))
     js_set(
       field,
@@ -154,10 +238,59 @@ fn scatter_fields(state : EngineState, length : Int32) -> Array[JsObject] {
         ),
       ),
     )
+    if noise {
+      js_set(field, "noise", to_js(noise_frame_texture(state, noise_key)))
+    }
     fields.push(field)
     cursor += @core.SCATTER_HEADER_WORDS + cells * @core.SCATTER_CHANNELS
   }
   fields
+}
+
+///|
+fn noise_frame_texture(state : EngineState, key : String) -> JsObject {
+  for index in 0..<state.noise_keys.length() {
+    if state.noise_keys[index] == key {
+      return state.noise_textures[index]
+    }
+  }
+  let base = wasm_noise_address(state.exports)
+  let mut found = -1
+  for slot in 0..<@core.NOISE_SLOTS {
+    let header = memory_data_view(
+      state.memory,
+      base + slot * @core.NOISE_SLOT_STRIDE,
+      16,
+    )
+    let slot_key = hash_hex(hash_u64(word(header, 2), word(header, 3)))
+    if word(header, 0) == @core.NOISE_MAGIC && slot_key == key {
+      found = slot
+    }
+  }
+  if found < 0 {
+    js_throw(js_error("the noise texture for field key \{key} is not emitted"))
+    return js_object_new()
+  }
+  let pixels = u8_array_copy(
+    memory_bytes(
+      state.memory,
+      base + found * @core.NOISE_SLOT_STRIDE + 16,
+      @core.NOISE_SLOT_BYTES,
+    ),
+  )
+  let texture = frame_texture_sampled(
+    "noise-\{key}",
+    @core.NOISE_SIDE,
+    @core.NOISE_SIDE,
+    @core.NOISE_SIDE,
+    "rgba8",
+    pixels,
+    "repeat",
+    true,
+  )
+  state.noise_keys.push(key)
+  state.noise_textures.push(texture)
+  texture
 }
 
 ///|
@@ -173,12 +306,22 @@ fn read_scatter(state : EngineState) -> (JsArray, JsArray) raise {
     wasm_scatter_address(state.exports),
     length,
   )
-  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 3 {
-    raise BridgeError("Invalid scatter buffer")
+  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 5 {
+    raise bridge_error("Invalid scatter buffer")
   }
+  let emitted : Array[String] = []
   for field in scatter_fields(state, length) {
-    js_array_push(frame_textures, js_get(to_js(field), "density"))
-    js_array_push(frame_textures, js_get(to_js(field), "colour"))
+    if js_string(to_js(field), "source") == "noise" {
+      let noise = js_get(to_js(field), "noise")
+      let key = js_string(noise, "key")
+      if !emitted.any(fn(item : String) -> Bool { item == key }) {
+        emitted.push(key)
+        js_array_push(frame_textures, noise)
+      }
+    } else {
+      js_array_push(frame_textures, js_get(to_js(field), "density"))
+      js_array_push(frame_textures, js_get(to_js(field), "colour"))
+    }
     js_array_push(scatters, to_js(field))
   }
   (scatters, frame_textures)
@@ -196,7 +339,7 @@ fn read_sky_table(
   let address = wasm_sky_table_address(state.exports)
   let view = memory_data_view(state.memory, address, length)
   if word(view, 0) != SKY_TABLE_MAGIC || word(view, 1) != 1 {
-    raise BridgeError("Invalid sky table buffer")
+    raise bridge_error("Invalid sky table buffer")
   }
   let columns = word(view, 2)
   let rows = word(view, 3)

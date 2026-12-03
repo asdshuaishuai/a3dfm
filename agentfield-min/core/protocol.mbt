@@ -107,7 +107,7 @@ pub const CMD_LAMP_CLEAR : Int32 = 0x22
 pub const CMD_SCATTER : Int32 = 0x23
 
 ///|
-pub const SCATTER_BYTES : Int32 = 61
+pub const SCATTER_BYTES : Int32 = 113
 
 ///|
 pub const CMD_SCATTER_CLEAR : Int32 = 0x24
@@ -146,13 +146,16 @@ pub enum Command {
   Move(Int32, Vec3)
   Scale(Int32, Vec3)
   Rotate(Int32, Vec3)
-  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   Color(Int32, Int32)
   Delete(Int32)
   Camera(Vec3, Vec3)
   CameraFocal(Vec3, Vec3, Int32)
   Light(Vec3, Int32)
   Environment(
+    Int32,
+    Int32,
+    Int32,
     Int32,
     Int32,
     Int32,
@@ -238,6 +241,19 @@ pub struct ScatterSpec {
   operator : Int32
   anisotropy : Int32
   light_steps : Int32
+  edge_fade : Int32
+  source : Int32
+  noise_octaves : Int32
+  noise_frequency : Int32
+  noise_seed : Int32
+  coverage : Int32
+  detail : Int32
+  warp : Int32
+  base_feather : Int32
+  density : Int32
+  scatter_octaves : Int32
+  powder : Int32
+  ambient_gradient : Int32
 }
 
 ///|
@@ -332,6 +348,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         reader.i32(),
         reader.i32(),
         reader.i32(),
+        reader.i32(),
       )
     CMD_COLOR => Command::Color(reader.i32(), reader.color())
     CMD_DELETE => Command::Delete(reader.i32())
@@ -343,6 +360,9 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       Command::Environment(
         reader.i32(),
         reader.color(),
+        reader.i32(),
+        reader.i32(),
+        reader.i32(),
         reader.i32(),
         reader.i32(),
         reader.i32(),
@@ -473,6 +493,19 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         operator: reader.i32(),
         anisotropy: reader.i32(),
         light_steps: reader.i32(),
+        edge_fade: reader.i32(),
+        source: reader.i32(),
+        noise_octaves: reader.i32(),
+        noise_frequency: reader.i32(),
+        noise_seed: reader.i32(),
+        coverage: reader.i32(),
+        detail: reader.i32(),
+        warp: reader.i32(),
+        base_feather: reader.i32(),
+        density: reader.i32(),
+        scatter_octaves: reader.i32(),
+        powder: reader.i32(),
+        ambient_gradient: reader.i32(),
       })
     CMD_SCATTER_CLEAR => Command::ScatterClear(reader.i32())
     CMD_COLLIDER => {
@@ -514,9 +547,17 @@ pub fn apply(world : World, command : Command) -> Int32 {
       pattern,
       pattern_scale,
       clearcoat,
+      scatter,
     ) =>
       world.set_material(
-        id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat,
+        id,
+        metallic,
+        roughness,
+        emissive,
+        pattern,
+        pattern_scale,
+        clearcoat,
+        scatter~,
       )
     Command::Color(id, color) => world.set_color(id, color)
     Command::Delete(id) => world.delete_entity(id)
@@ -544,12 +585,33 @@ pub fn apply(world : World, command : Command) -> Int32 {
       ssr_strength,
       ambient_model,
       lamp_shadows,
+      sky_background,
+      haze,
+      haze_distance,
     ) =>
       world.set_environment(
-        exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength,
-        bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
-        grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
-        ambient_model, lamp_shadows,
+        exposure,
+        ambient_color,
+        ambient_intensity,
+        ao_strength,
+        ao_radius,
+        bloom_strength,
+        bloom_threshold,
+        grade_saturation,
+        grade_contrast,
+        grade_vignette,
+        grade_lift,
+        grade_gamma,
+        grade_gain,
+        grade_tone,
+        sky_strength,
+        shadow_softness,
+        ssr_strength,
+        ambient_model,
+        lamp_shadows,
+        sky_background,
+        haze~,
+        haze_distance~,
       )
     Command::SpawnMesh(mesh_id, position, scale, rotation, color) =>
       world.spawn_mesh(mesh_id, position, scale, rotation, color)
@@ -629,6 +691,19 @@ pub fn apply(world : World, command : Command) -> Int32 {
         spec.operator,
         spec.anisotropy,
         spec.light_steps,
+        edge_fade=spec.edge_fade,
+        source=spec.source,
+        noise_octaves=spec.noise_octaves,
+        noise_frequency=spec.noise_frequency,
+        noise_seed=spec.noise_seed,
+        coverage=spec.coverage,
+        detail=spec.detail,
+        warp=spec.warp,
+        base_feather=spec.base_feather,
+        density=spec.density,
+        scatter_octaves=spec.scatter_octaves,
+        powder=spec.powder,
+        ambient_gradient=spec.ambient_gradient,
       )
     Command::ScatterClear(id) => world.clear_scatter(id)
     Command::Collider(id, kind, flags) => world.set_collider(id, kind, flags)

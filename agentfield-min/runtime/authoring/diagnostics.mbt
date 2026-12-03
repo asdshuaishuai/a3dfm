@@ -1,0 +1,408 @@
+///|
+pub(all) struct Finding {
+  code : String
+  severity : String
+  command : String
+  param : String
+  message : String
+}
+
+///|
+pub fn finding_object(finding : Finding) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "code", to_js(finding.code))
+  js_set(object, "severity", to_js(finding.severity))
+  js_set(object, "command", to_js(finding.command))
+  js_set(object, "param", to_js(finding.param))
+  js_set(object, "message", to_js(finding.message))
+  object
+}
+
+///|
+fn config_value(config : JsValue, key : String) -> JsValue {
+  if js_is_undefined(config) ||
+    js_is_array(config) ||
+    js_is_string(config) ||
+    js_is_number(config) {
+    js_undefined()
+  } else {
+    js_get(config, key)
+  }
+}
+
+///|
+pub fn colour_ok(color : Int32) -> Bool {
+  color >= 0 && color <= 0xFFFFFF
+}
+
+///|
+pub fn note_config(state : EngineState, name : String, value : JsValue) -> Unit {
+  state.last_command = name
+  state.last_config = value
+}
+
+///|
+fn edit_distance(a : String, b : String) -> Int32 {
+  let left = a.to_array()
+  let right = b.to_array()
+  let width = right.length() + 1
+  let mut previous : FixedArray[Int32] = FixedArray::make(width, 0)
+  for j in 0..<width {
+    previous[j] = j
+  }
+  for i in 1..<=left.length() {
+    let current : FixedArray[Int32] = FixedArray::make(width, 0)
+    current[0] = i
+    for j in 1..<width {
+      let cost = if left[i - 1] == right[j - 1] { 0 } else { 1 }
+      let mut best = previous[j] + 1
+      if current[j - 1] + 1 < best {
+        best = current[j - 1] + 1
+      }
+      if previous[j - 1] + cost < best {
+        best = previous[j - 1] + cost
+      }
+      current[j] = best
+    }
+    previous = current
+  }
+  previous[right.length()]
+}
+
+///|
+fn closest(word : String, candidates : Array[String]) -> String? {
+  let mut best : String? = None
+  let mut distance = 3
+  for candidate in candidates {
+    if candidate == word {
+      continue
+    }
+    let far = edit_distance(word, candidate)
+    let limit = if candidate.length() > 4 { 2 } else { 1 }
+    if far <= limit && far < distance {
+      best = Some(candidate)
+      distance = far
+    }
+  }
+  best
+}
+
+///|
+fn known_param(params : Array[Param], name : String) -> Bool {
+  for param in params {
+    if param.name == name {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn param_names(params : Array[Param]) -> Array[String] {
+  let names : Array[String] = []
+  for param in params {
+    names.push(param.name)
+  }
+  names
+}
+
+///|
+fn outside(param : Param, number : Float) -> Bool {
+  number < param.low ||
+  (param.open_low && number == param.low) ||
+  number > param.high
+}
+
+///|
+fn value_violates(param : Param, value : JsValue) -> Bool {
+  if js_is_undefined(value) || !bounded(param) {
+    return false
+  }
+  if param.choices.length() > 0 {
+    if js_is_string(value) {
+      let text : String = from_js(value)
+      return !param.choices.contains(text)
+    }
+    return false
+  }
+  if js_is_array(value) {
+    for number in js_numbers(value) {
+      if outside(param, number) {
+        return true
+      }
+    }
+    return false
+  }
+  if js_is_number(value) {
+    let number : Float = from_js(value)
+    return outside(param, number)
+  }
+  false
+}
+
+///|
+fn suggest(word : String, choices : Array[String]) -> String {
+  let near = closest(word, choices)
+  match near {
+    Some(found) => "; did you mean \{found}?"
+    None => ""
+  }
+}
+
+///|
+fn show_value(value : JsValue) -> String {
+  if js_is_string(value) {
+    let text : String = from_js(value)
+    text
+  } else if js_is_number(value) {
+    let number : Float = from_js(value)
+    show_number(number)
+  } else if js_is_array(value) {
+    let parts : Array[String] = []
+    for number in js_numbers(value) {
+      parts.push(show_number(number))
+    }
+    "[" + parts.join(", ") + "]"
+  } else {
+    "an unsupported value"
+  }
+}
+
+///|
+fn capacity_rule(command : String) -> String {
+  if command == "track" {
+    "all 64 track ids are in use: clear one with clearTrack, or reuse an id"
+  } else if command == "lamp" {
+    "all 3 lamps are in use: clear one with clearLamp"
+  } else if command == "emitter" {
+    "the particle budget is full: 256 per emitter and 1024 in total"
+  } else {
+    "a resource limit is full"
+  }
+}
+
+///|
+pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
+  let command = state.last_command
+  let config = state.last_config
+  state.last_command = ""
+  state.last_config = js_undefined()
+  if command == "" {
+    return js_array_new()
+  }
+  let findings : Array[Finding] = []
+  let params : Array[Param] = match command_schema(command) {
+    Some(entry) => entry.params
+    None => []
+  }
+  let names = param_names(params)
+  if !js_is_undefined(config) &&
+    !js_is_array(config) &&
+    !js_is_string(config) &&
+    !js_is_number(config) {
+    let keys = js_keys(config)
+    for index in 0..<js_array_length(keys) {
+      let name : String = from_js(js_array_get(keys, index))
+      if known_param(params, name) {
+        continue
+      }
+      let hint = suggest(name, names)
+      findings.push(Finding::{
+        code: "AF201",
+        severity: "warning",
+        command,
+        param: name,
+        message: "unknown key \{name}; it is ignored\{hint}",
+      })
+    }
+  }
+  if code == @core.ERR_INVALID_VALUE {
+    let mut explained = false
+    for param in params {
+      let kind : String = if js_is_undefined(config) {
+        ""
+      } else {
+        from_js(config_value(config, "kind"))
+      }
+      if param.needed &&
+        js_is_undefined(config_value(config, param.name)) &&
+        (param.when_kind == "" || param.when_kind == kind) {
+        explained = true
+        findings.push(Finding::{
+          code: "AF202",
+          severity: "error",
+          command,
+          param: param.name,
+          message: "\{param.name} is missing: it must be \{param_rule(param)}",
+        })
+        continue
+      }
+      if value_violates(param, config_value(config, param.name)) {
+        explained = true
+        findings.push(Finding::{
+          code: "AF202",
+          severity: "error",
+          command,
+          param: param.name,
+          message: "\{param.name} must be \{param_rule(param)}; got \{show_value(config_value(config, param.name))}",
+        })
+      }
+    }
+    if !explained {
+      let rules : Array[String] = []
+      for param in params {
+        if bounded(param) {
+          rules.push("\{param.name}: \{param_rule(param)}")
+        }
+      }
+      let rule = match command_schema(command) {
+        Some(entry) => entry.rule
+        None => ""
+      }
+      findings.push(Finding::{
+        code: "AF200",
+        severity: "error",
+        command,
+        param: "",
+        message: "a value is outside what \{command} accepts. \{rule}. Accepted: \{rules.join("; ")}",
+      })
+    }
+  } else if code == @core.ERR_UNKNOWN_COMMAND {
+    let mut explained = false
+    for param in params {
+      let value = config_value(config, param.name)
+      if !value_violates(param, value) {
+        continue
+      }
+      if param.choices.length() > 0 {
+        explained = true
+        let shown = show_value(value)
+        let hint = suggest(shown, param.choices)
+        findings.push(Finding::{
+          code: "AF101",
+          severity: "error",
+          command,
+          param: param.name,
+          message: "\{param.name} must be one of \{param.choices.join(", ")}; got \{shown}\{hint}",
+        })
+      } else {
+        findings.push(Finding::{
+          code: "AF202",
+          severity: "error",
+          command,
+          param: param.name,
+          message: "\{param.name} must be \{param_rule(param)}; got \{show_value(value)}",
+        })
+      }
+    }
+    if !explained {
+      findings.push(Finding::{
+        code: "AF101",
+        severity: "error",
+        command,
+        param: "",
+        message: "\{command} does not know that command, kind or property",
+      })
+    }
+  } else if code == @core.ERR_NOT_FOUND {
+    let mut target = ""
+    for param in params {
+      if param.name == "target" || param.name == "id" || param.name == "meshId" {
+        target = "\{param.name} \{show_value(config_value(config, param.name))}: "
+      }
+    }
+    findings.push(Finding::{
+      code: "AF204",
+      severity: "error",
+      command,
+      param: "",
+      message: "there is no entity or resource with that id (\{target}ids come from lastSpawned, buildMesh or reset)",
+    })
+  } else if code == @core.ERR_CAPACITY {
+    findings.push(Finding::{
+      code: "AF301",
+      severity: "error",
+      command,
+      param: "",
+      message: capacity_rule(command),
+    })
+  } else if code == @core.ERR_BUSY {
+    findings.push(Finding::{
+      code: "AF302",
+      severity: "error",
+      command,
+      param: "target",
+      message: "the entity is still referenced: clear its track, emitter, collider or lamp first",
+    })
+  } else if code == @core.ERR_MALFORMED {
+    findings.push(Finding::{
+      code: "AF102",
+      severity: "error",
+      command,
+      param: "",
+      message: "the command could not be decoded",
+    })
+  } else if code == @core.ERR_CAMERA {
+    findings.push(Finding::{
+      code: "AF203",
+      severity: "error",
+      command,
+      param: "",
+      message: "the camera position and target must differ",
+    })
+  } else if code == @core.ERR_SIM_BUDGET {
+    findings.push(Finding::{
+      code: "AF206",
+      severity: "error",
+      command,
+      param: "tick",
+      message: "simulation requires more steps than the single-call budget (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation in chunks first",
+    })
+  }
+  let objects : Array[JsObject] = []
+  for finding in findings {
+    if finding.severity == "error" && state.last_message == "" {
+      state.last_message = finding.message
+    }
+    objects.push(finding_object(finding))
+  }
+  js_array_from(objects)
+}
+
+///|
+pub fn diagnostics_schema() -> JsArray {
+  let rows : Array[JsObject] = []
+  let codes = [
+    ("AF101", "error", "unknown command, kind or property"),
+    ("AF102", "error", "malformed command"),
+    ("AF200", "error", "a value is outside what the command accepts"),
+    ("AF201", "warning", "unknown key in a config object; it is ignored"),
+    ("AF202", "error", "a parameter is outside its range or enum"),
+    ("AF203", "error", "camera position and target coincide"),
+    ("AF204", "error", "no entity or resource with that id"),
+    (
+      "AF205", "error", "external mesh feed digest diverged from the recorded replay envelope",
+    ),
+    (
+      "AF206", "error", "simulation jump exceeds the single-call step budget; warmSimulation first",
+    ),
+    ("AF301", "error", "a resource limit is full"),
+    (
+      "AF302", "error", "the entity is still referenced by a track, emitter, collider or lamp",
+    ),
+    ("AF311", "error", "the scene has nothing to draw"),
+    ("AF312", "warning", "the camera sits inside an entity"),
+    ("AF313", "warning", "an entity is outside the camera frustum"),
+    ("AF314", "error", "nothing is in view"),
+    ("AF315", "warning", "the scene covers too little of the frame"),
+    ("AF316", "warning", "the camera is too close to what it is looking at"),
+  ]
+  for row in codes {
+    let object = js_object_new()
+    js_set(object, "code", to_js(row.0))
+    js_set(object, "severity", to_js(row.1))
+    js_set(object, "meaning", to_js(row.2))
+    rows.push(object)
+  }
+  js_array_from(rows)
+}

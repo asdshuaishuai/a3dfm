@@ -12,7 +12,7 @@ const TEXTURE_TWO_PI : Float = 6.283185307179586
 const WOOD_PLANKS : Int32 = 4
 
 ///|
-const WOOD_TILE_UNITS : Float = 4.2
+pub const WOOD_TILE_UNITS : Float = 4.2
 
 ///|
 const WOOD_BASE_RED : Float = 0.1F

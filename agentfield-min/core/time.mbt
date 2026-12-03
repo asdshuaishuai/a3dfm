@@ -77,6 +77,12 @@ pub const TRACK_SCATTER_ITERATIONS : Int32 = 15
 pub const TRACK_SCATTER_DIFFUSIVITY : Int32 = 16
 
 ///|
+pub const TRACK_LIGHT_COLOR : Int32 = 17
+
+///|
+pub const TRACK_AMBIENT_COLOR : Int32 = 18
+
+///|
 pub const TRACK_CLAMP : Int32 = 0
 
 ///|
@@ -153,7 +159,7 @@ fn track_value_valid(property : Int32, x : Int32, y : Int32, z : Int32) -> Bool 
     TRACK_UV_OFFSET => abs_int(x) <= 16 * ONE && abs_int(y) <= 16 * ONE
     TRACK_ROUGHNESS | TRACK_METALLIC | TRACK_TRANSMISSION | TRACK_CLEARCOAT =>
       x >= 0 && x <= ONE
-    TRACK_COLOR =>
+    TRACK_COLOR | TRACK_LIGHT_COLOR | TRACK_AMBIENT_COLOR =>
       x >= 0 && x <= ONE && y >= 0 && y <= ONE && z >= 0 && z <= ONE
     TRACK_LAMP_INTENSITY => x >= 0 && x <= 8 * ONE
     TRACK_SCATTER_ITERATIONS => x >= 0 && x <= MAX_SCATTER_ITERATIONS * ONE
@@ -181,7 +187,9 @@ fn track_range_valid(
 fn track_world_property(property : Int32) -> Bool {
   property == TRACK_CAMERA_POSITION ||
   property == TRACK_CAMERA_TARGET ||
-  property == TRACK_LIGHT_POSITION
+  property == TRACK_LIGHT_POSITION ||
+  property == TRACK_LIGHT_COLOR ||
+  property == TRACK_AMBIENT_COLOR
 }
 
 ///|
@@ -328,7 +336,10 @@ pub fn World::set_track(
       property == TRACK_SCATTER_DIFFUSIVITY
     ) &&
     target != WORLD_TARGET &&
-    !self.scatters[self.find_index(target)].alive() {
+    (
+      !self.scatters[self.find_index(target)].alive() ||
+      self.scatters[self.find_index(target)].source() != SCATTER_SOURCE_EMITTER
+    ) {
     return self.fail(ERR_INVALID_VALUE)
   }
   let stored = FixedArray::make(MAX_TRACK_KEYS * 4, 0)
@@ -795,6 +806,26 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
           MAX_COORD,
         ),
       }
+    } else if track.property == TRACK_LIGHT_COLOR {
+      let current = Vec3::{
+        x: ((self.light_color >> 16) & 0xFF) * ONE / 255,
+        y: ((self.light_color >> 8) & 0xFF) * ONE / 255,
+        z: (self.light_color & 0xFF) * ONE / 255,
+      }
+      let next = track_combine(current, value, relative, 0, ONE)
+      self.light_color = (mul_round(clamp(next.x, 0, ONE), 255) << 16) |
+        (mul_round(clamp(next.y, 0, ONE), 255) << 8) |
+        mul_round(clamp(next.z, 0, ONE), 255)
+    } else if track.property == TRACK_AMBIENT_COLOR {
+      let current = Vec3::{
+        x: ((self.ambient_color >> 16) & 0xFF) * ONE / 255,
+        y: ((self.ambient_color >> 8) & 0xFF) * ONE / 255,
+        z: (self.ambient_color & 0xFF) * ONE / 255,
+      }
+      let next = track_combine(current, value, relative, 0, ONE)
+      self.ambient_color = (mul_round(clamp(next.x, 0, ONE), 255) << 16) |
+        (mul_round(clamp(next.y, 0, ONE), 255) << 8) |
+        mul_round(clamp(next.z, 0, ONE), 255)
     } else {
       self.light_position = track_combine(
         self.light_position,

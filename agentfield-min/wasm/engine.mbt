@@ -167,6 +167,7 @@ fn write_entity_at(
   put(@core.ENT_TEX_AO, entity.ao_texture_id())
   put(@core.ENT_TEX_HEIGHT, entity.height_texture_id())
   put(@core.ENT_HEIGHT_SCALE, f32_bits_q(entity.height_scale()))
+  put(@core.ENT_SCATTER, f32_bits_q(entity.scatter()))
 }
 
 ///|
@@ -189,6 +190,9 @@ priv struct Runtime {
   mut frame_height : Int32
   mut particle_length : Int32
   mut scatter_length : Int32
+  noise_seeds : FixedArray[Int32]
+  noise_textures : FixedArray[FixedArray[Byte]]
+  mut noise_next : Int32
   mut sky_table_length : Int32
   mut sky_table_key : UInt64
   meshes : @core.MeshStore
@@ -217,6 +221,12 @@ let runtime : Runtime = Runtime::{
   frame_height: FRAME_HEIGHT,
   particle_length: 0,
   scatter_length: 0,
+  noise_seeds: FixedArray::make(@core.NOISE_SLOTS, -1),
+  noise_textures: FixedArray::make(
+    @core.NOISE_SLOTS,
+    FixedArray::make(0, (0).to_byte()),
+  ),
+  noise_next: 0,
   sky_table_length: 0,
   sky_table_key: 0,
   meshes: @core.MeshStore::new(),
@@ -574,6 +584,9 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_SCATTER_COUNT, world.scatter_count())
   host_metric(@core.METRIC_AMBIENT_MODEL, world.ambient_model())
   host_metric(@core.METRIC_LAMP_SHADOWS, world.lamp_shadows())
+  host_metric(@core.METRIC_SKY_BACKGROUND, world.sky_background())
+  host_metric(@core.METRIC_HAZE, world.haze())
+  host_metric(@core.METRIC_HAZE_DISTANCE, world.haze_distance())
   let sim_cache = if is_staged {
     runtime.staged_sim_cache
   } else {
@@ -852,6 +865,12 @@ const SCATTER_MAGIC : Int32 = @core.SCATTER_MAGIC
 const SCATTER_ADDRESS : Int32 = @core.SCATTER_ADDRESS
 
 ///|
+#export_name("noise_address")
+pub fn noise_address() -> Int32 {
+  @core.NOISE_ADDRESS
+}
+
+///|
 #export_name("scatter_address")
 pub fn scatter_address() -> Int32 {
   SCATTER_ADDRESS
@@ -872,7 +891,46 @@ fn scatter_slots(world : @core.World) -> FixedArray[Int32] {
 }
 
 ///|
-fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
+
+///|
+fn noise_slot_address(slot : Int32) -> Int32 {
+  @core.NOISE_ADDRESS + slot * @core.NOISE_SLOT_STRIDE
+}
+
+///|
+fn emit_noise(seed : Int32) -> Int32 {
+  let seeds = runtime.noise_seeds
+  let mut slot = -1
+  for index in 0..<@core.NOISE_SLOTS {
+    if seeds[index] == seed {
+      slot = index
+    }
+  }
+  if slot < 0 {
+    slot = runtime.noise_next % @core.NOISE_SLOTS
+    runtime.noise_next += 1
+    let texture = @core.build_noise_texture(@core.NOISE_SIDE, seed)
+    runtime.noise_textures[slot] = texture
+    seeds[slot] = seed
+    let key = @core.noise_texture_hash(@core.NOISE_SIDE, seed)
+    let base = noise_slot_address(slot)
+    memory_store_i32(base, @core.NOISE_MAGIC)
+    memory_store_i32(base + 4, seed)
+    memory_store_i32(base + 8, hash_lo(key))
+    memory_store_i32(base + 12, hash_hi(key))
+    for index in 0..<(@core.NOISE_SLOT_BYTES / 4) {
+      let word = texture[index * 4].to_int() |
+        (texture[index * 4 + 1].to_int() << 8) |
+        (texture[index * 4 + 2].to_int() << 16) |
+        (texture[index * 4 + 3].to_int() << 24)
+      memory_store_i32(base + 16 + index * 4, word)
+    }
+  }
+  slot
+}
+
+///|
+fn emit_scatter(world : @core.World, moment : Int32, sampling : Bool) -> UInt64 {
   let slots = scatter_slots(world)
   runtime.scatter_length = 0
   let mut hash = 0x8F3C2A71D54B9E60UL
@@ -885,15 +943,29 @@ fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
     0.0F,
   )
   memory_store_i32(SCATTER_ADDRESS, SCATTER_MAGIC)
-  memory_store_i32(SCATTER_ADDRESS + 4, 3)
+  memory_store_i32(SCATTER_ADDRESS + 4, 5)
   memory_store_i32(SCATTER_ADDRESS + 8, moment)
   memory_store_i32(SCATTER_ADDRESS + 12, slots.length())
   let mut cursor = SCATTER_ADDRESS + 16
   for slot in slots {
     let scatter = world.scatter(slot)
+    let entity = world.entity(slot)
     let centre = scatter.centre()
     let extent = scatter.half_extent()
-    let cells = world.scatter_field(slot, moment, field)
+    let noise = scatter.source() == @core.SCATTER_SOURCE_NOISE
+    let noise_slot = if noise { emit_noise(scatter.noise_seed()) } else { -1 }
+    let cells = if noise && !sampling {
+      0
+    } else if noise {
+      world.scatter_sample(
+        slot,
+        moment,
+        field,
+        runtime.noise_textures[noise_slot],
+      )
+    } else {
+      world.scatter_field(slot, moment, field)
+    }
     let words = cells * @core.SCATTER_CHANNELS
     let mut field_hash = 0xcbf29ce484222325UL
     let mut peak = 0.0F
@@ -904,11 +976,21 @@ fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
         peak = value
       }
     }
-    hash = hash_i32(hash, world.entity(slot).id())
-    hash = hash_i32(hash, hash_lo(field_hash))
-    hash = hash_i32(hash, hash_hi(field_hash))
+    let noise_key = if noise {
+      @core.noise_texture_hash(@core.NOISE_SIDE, scatter.noise_seed())
+    } else {
+      0UL
+    }
+    hash = hash_i32(hash, entity.id())
+    if noise {
+      hash = hash_i32(hash, hash_lo(noise_key))
+      hash = hash_i32(hash, hash_hi(noise_key))
+    } else {
+      hash = hash_i32(hash, hash_lo(field_hash))
+      hash = hash_i32(hash, hash_hi(field_hash))
+    }
     let header = [
-      world.entity(slot).id(),
+      entity.id(),
       scatter.resolution(),
       scatter.iterations(),
       scatter.diffusivity(),
@@ -927,6 +1009,24 @@ fn emit_scatter(world : @core.World, moment : Int32) -> UInt64 {
       scatter.operator(),
       scatter.anisotropy(),
       scatter.light_steps(),
+      scatter.edge_fade(),
+      scatter.source(),
+      scatter.noise_octaves(),
+      scatter.noise_frequency(),
+      scatter.noise_seed(),
+      scatter.coverage(),
+      scatter.detail(),
+      scatter.warp(),
+      scatter.base_feather(),
+      scatter.density(),
+      hash_lo(noise_key),
+      hash_hi(noise_key),
+      scatter.scatter_octaves(),
+      scatter.powder(),
+      scatter.ambient_gradient(),
+      entity.uv_offset_x(),
+      entity.uv_offset_y(),
+      entity.color(),
     ]
     for index in 0..<@core.SCATTER_HEADER_WORDS {
       memory_store_i32(cursor + index * 4, header[index])
@@ -952,7 +1052,7 @@ pub fn scatter_evaluate(tick : Int32) -> Int32 {
     Ok(evaluated) => evaluated
     Err(code) => return code
   }
-  ignore(emit_scatter(world, moment))
+  ignore(emit_scatter(world, moment, true))
   runtime.scatter_length
 }
 
@@ -977,6 +1077,33 @@ pub fn lamp_shadows() -> Int32 {
   match runtime.candidate {
     Some(world) => world.lamp_shadows()
     None => runtime.world.lamp_shadows()
+  }
+}
+
+///|
+#export_name("sky_background")
+pub fn sky_background() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.sky_background()
+    None => runtime.world.sky_background()
+  }
+}
+
+///|
+#export_name("haze")
+pub fn haze() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.haze()
+    None => runtime.world.haze()
+  }
+}
+
+///|
+#export_name("haze_distance")
+pub fn haze_distance() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.haze_distance()
+    None => runtime.world.haze_distance()
   }
 }
 
@@ -1568,6 +1695,9 @@ fn emit_install() -> UInt64 {
       if entity.height_scale() != 0 {
         hash = hash_i32(hash, entity.height_scale())
       }
+      if entity.scatter() > 0 {
+        hash = hash_i32(hash, entity.scatter())
+      }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())
       hash = hash_i32(hash, entity.clearcoat())
@@ -1689,7 +1819,7 @@ pub fn render() -> Int32 {
   }
   let install_hash = emit_install()
   let particle_triangles = emit_particles(world, runtime.tick)
-  let scatter_hash = emit_scatter(world, runtime.tick)
+  let scatter_hash = emit_scatter(world, runtime.tick, false)
   emit_sky_table(world)
   let snapshot = world.snapshot_hash(runtime.tick)
   let is_staged = staged()
@@ -1749,6 +1879,13 @@ pub fn render() -> Int32 {
   if world.lamp_shadows() > 0 {
     hash = hash_i32(hash, world.lamp_shadows())
   }
+  if world.sky_background() > 0 {
+    hash = hash_i32(hash, world.sky_background())
+  }
+  if world.haze() > 0 {
+    hash = hash_i32(hash, world.haze())
+    hash = hash_i32(hash, world.haze_distance())
+  }
   hash = hash_i32(hash, camera.focal())
   let lamps = lamp_slots(world)
   hash = hash_i32(hash, lamps.length())
@@ -1795,6 +1932,9 @@ pub fn render() -> Int32 {
       }
       if entity.height_scale() != 0 {
         hash = hash_i32(hash, entity.height_scale())
+      }
+      if entity.scatter() > 0 {
+        hash = hash_i32(hash, entity.scatter())
       }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())
@@ -1905,6 +2045,9 @@ pub fn render() -> Int32 {
   write_word(63, world.ssr_strength())
   write_word(64, world.ambient_model())
   write_word(65, world.lamp_shadows())
+  write_word(66, world.sky_background())
+  write_word(67, world.haze())
+  write_word(68, world.haze_distance())
   let mut cursor = REQUEST_HEADER_WORDS
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)

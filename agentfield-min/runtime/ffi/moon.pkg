@@ -1,0 +1,8 @@
+import {
+  "local/agentfield_min/core",
+  "moonbitlang/core/math",
+}
+
+supported_targets = "js"
+
+warnings = "-unused_field"

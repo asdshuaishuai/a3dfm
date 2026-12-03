@@ -363,6 +363,7 @@ test "rotated box query uses local bounds" {
     ao_texture_id: 0,
     height_texture_id: 0,
     height_scale: 0,
+    scatter: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -493,6 +494,7 @@ test "affine box query accepts off-center rays" {
     ao_texture_id: 0,
     height_texture_id: 0,
     height_scale: 0,
+    scatter: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -509,7 +511,7 @@ test "affine box query accepts off-center rays" {
     uv_offset_x: 0,
     uv_offset_y: 0,
   }
-  let scaled = Mat4::from_entity(entity)
+  let scaled = entity_matrix(entity)
   let inverse = match scaled.inverse() {
     Some(value) => value
     None => abort("singular scale matrix")

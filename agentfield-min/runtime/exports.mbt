@@ -1,0 +1,72 @@
+///|
+pub using @renderer {normalize, orb_mesh, subtract}
+
+///|
+#export_name("build_render_graph")
+pub fn build_render_graph(plan : JsValue) -> JsObject {
+  @renderer.build_render_graph(plan)
+}
+
+///|
+#export_name("linear_color")
+pub fn linear_color(hex : String) -> JsArray {
+  @renderer.linear_color(hex)
+}
+
+///|
+#export_name("draw_base_color")
+pub fn draw_base_color(draw : JsValue, selected : JsValue) -> JsArray {
+  @renderer.draw_base_color(draw, selected)
+}
+
+///|
+#export_name("light_view_projection")
+pub fn light_view_projection(light : JsValue) -> JsFloat32Array {
+  @renderer.light_view_projection(light)
+}
+
+///|
+#export_name("camera_view_projection")
+pub fn camera_view_projection(plan : JsValue) -> JsFloat32Array {
+  @renderer.camera_view_projection(plan)
+}
+
+///|
+#export_name("build_mip_chain")
+pub fn build_mip_chain(
+  pixels : JsValue,
+  width : Int32,
+  height : Int32,
+) -> JsArray {
+  @renderer.build_mip_chain(pixels, width, height)
+}
+
+///|
+#export_name("build_instance_groups")
+pub fn build_instance_groups(plan : JsValue) -> JsArray {
+  @renderer.build_instance_groups(plan)
+}
+
+///|
+#export_name("shadow_instance_groups")
+pub fn shadow_instance_groups(plan : JsValue) -> JsArray {
+  @renderer.shadow_instance_groups(plan)
+}
+
+///|
+#export_name("create_meshes")
+pub fn create_meshes() -> JsArray {
+  @renderer.create_meshes()
+}
+
+///|
+#export_name("create_webgpu_renderer")
+pub fn create_webgpu_renderer(canvas : JsValue) -> JsPromise[JsValue] {
+  @renderer.create_webgpu_renderer(canvas)
+}
+
+///|
+#export_name("create_webgl2_renderer")
+pub fn create_webgl2_renderer(canvas : JsValue) -> JsValue {
+  @renderer.create_webgl2_renderer(canvas)
+}

@@ -12,9 +12,9 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 42
+pub const PLAN_VERSION : Int32 = 45
 
-pub const PROTOCOL_VERSION : Int32 = 41
+pub const PROTOCOL_VERSION : Int32 = 44
 
 pub fn ambient_model() -> Int32
 
@@ -58,6 +58,10 @@ pub fn frame_height() -> Int32
 
 pub fn frame_width() -> Int32
 
+pub fn haze() -> Int32
+
+pub fn haze_distance() -> Int32
+
 pub fn install() -> Int32
 
 pub fn install_address() -> Int32
@@ -85,6 +89,8 @@ pub fn mesh_read(Int32) -> Int32
 pub fn mesh_update(Int32) -> Int32
 
 pub fn mesh_upload(Int32, Int32) -> Int32
+
+pub fn noise_address() -> Int32
 
 pub fn observe() -> Int32
 
@@ -133,6 +139,8 @@ pub fn sim_digest_hi() -> Int32
 pub fn sim_digest_lo() -> Int32
 
 pub fn sim_last_steps() -> Int32
+
+pub fn sky_background() -> Int32
 
 pub fn sky_table_address() -> Int32
 

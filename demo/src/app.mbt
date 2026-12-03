@@ -293,6 +293,14 @@ fn sync_scene_chrome(state : AppState, meta : SceneMeta) -> Unit {
   dom_set_text(state.still_status, "")
   let max_tick = if meta.play_length > 1 { meta.play_length } else { 0 }
   dom_set_attr(state.scrubber, "max", max_tick.to_string())
+  dom_set_text(
+    document_query("#stage-hint"),
+    if meta.animated {
+      "左/右键拖动环绕视角 · 滚轮缩放 · 点击「重置」恢复默认运镜"
+    } else {
+      "右键/空白拖动环绕视角 · 滚轮缩放 · 左键拖拽实体 / Alt 旋转"
+    },
+  )
   let cards = document_query_all(".scene-card")
   for i in 0..<js_array_length(to_js(cards)) {
     let card : JsObject = from_js(js_array_get(to_js(cards), i))
@@ -1100,22 +1108,123 @@ fn ground_point(origin : Vec3F, direction : Vec3F, plane_y : Float) -> Vec3F? {
 }
 
 ///|
+fn is_animated_scene(state : AppState) -> Bool {
+  find_scene(state.current_scene).animated
+}
+
+///|
+fn fit_camera_position(target : Vec3F, offset : Vec3F) -> Vec3F {
+  let limit = 15.75F
+  let mut k = 1.0F
+  let cand_x = target.x + offset.x
+  if cand_x > limit && offset.x > 0.001F {
+    let s = (limit - target.x) / offset.x
+    if s < k {
+      k = s
+    }
+  } else if cand_x < -limit && offset.x < -0.001F {
+    let s = (-limit - target.x) / offset.x
+    if s < k {
+      k = s
+    }
+  }
+  let cand_y = target.y + offset.y
+  if cand_y > limit && offset.y > 0.001F {
+    let s = (limit - target.y) / offset.y
+    if s < k {
+      k = s
+    }
+  } else if cand_y < -limit && offset.y < -0.001F {
+    let s = (-limit - target.y) / offset.y
+    if s < k {
+      k = s
+    }
+  }
+  let cand_z = target.z + offset.z
+  if cand_z > limit && offset.z > 0.001F {
+    let s = (limit - target.z) / offset.z
+    if s < k {
+      k = s
+    }
+  } else if cand_z < -limit && offset.z < -0.001F {
+    let s = (-limit - target.z) / offset.z
+    if s < k {
+      k = s
+    }
+  }
+  let safe_k = clamp_float(k, 0.05F, 1.0F)
+  clamp_camera_position(vector_add(target, vector_scale(offset, safe_k)))
+}
+
+///|
+fn clamp_camera_position(v : Vec3F) -> Vec3F {
+  Vec3F::{
+    x: clamp_float(v.x, -15.75F, 15.75F),
+    y: clamp_float(v.y, -15.75F, 15.75F),
+    z: clamp_float(v.z, -15.75F, 15.75F),
+  }
+}
+
+///|
+fn release_camera_tracks(state : AppState) -> Unit {
+  let tick = current_tick(state)
+  let samples = call_engine(state, "sampleTracks", [to_js(tick)])
+  let count = js_array_length(samples)
+  let to_clear : Array[Int32] = []
+  for i in 0..<count {
+    let sample = js_array_get(samples, i)
+    let target = js_int(sample, "target")
+    let prop = js_string(sample, "property")
+    if target == 0 && (prop == "cameraPosition" || prop == "cameraTarget") {
+      to_clear.push(js_int(sample, "id"))
+    }
+  }
+  if to_clear.is_empty() {
+    return
+  }
+  let plan = call_engine(state, "renderPlan", [])
+  let cam = js_get(plan, "camera")
+  let pos = clamp_camera_position(js_vec3(js_get(cam, "position")))
+  let target = js_vec3(js_get(cam, "target"))
+  let focal = js_float(cam, "focal")
+  for id in to_clear {
+    engine_do(state, "clearTrack", [to_js(id)])
+  }
+  engine_do(state, "cameraFocal", [
+    to_js(vec3_array(pos)),
+    to_js(vec3_array(target)),
+    to_js(focal),
+  ])
+}
+
+///|
+fn start_camera_orbit(state : AppState, event : JsValue) -> Unit {
+  release_camera_tracks(state)
+  let plan = call_engine(state, "renderPlan", [])
+  let camera = js_get(plan, "camera")
+  let pointer = js_object_new()
+  js_set(pointer, "mode", to_js("orbit"))
+  js_set(pointer, "x", to_js(event_client_x(event)))
+  js_set(pointer, "y", to_js(event_client_y(event)))
+  js_set(pointer, "camera", camera)
+  state.pointer = to_js(pointer)
+  canvas_set_pointer_capture(state.canvas, event_pointer_id(event))
+}
+
+///|
 fn pointer_down(state : AppState, event : JsValue) -> Unit {
   if event_button(event) == 2 {
     event_prevent_default(event)
-    engine_do(state, "beginRevision", [])
-    let active = call_engine(state, "observeActive", [])
-    let pointer = js_object_new()
-    js_set(pointer, "mode", to_js("orbit"))
-    js_set(pointer, "x", to_js(event_client_x(event)))
-    js_set(pointer, "y", to_js(event_client_y(event)))
-    js_set(pointer, "camera", js_get(active, "camera"))
-    state.pointer = to_js(pointer)
-    canvas_set_pointer_capture(state.canvas, event_pointer_id(event))
+    start_camera_orbit(state, event)
+    return
+  }
+  if is_animated_scene(state) {
+    start_camera_orbit(state, event)
     return
   }
   let hit = query_at(state, event_client_x(event), event_client_y(event))
   if js_int(hit, "id") == 0 {
+    start_camera_orbit(state, event)
     return
   }
   let entity = find_entity(
@@ -1174,21 +1283,22 @@ fn pointer_move(state : AppState, event : JsValue) -> Unit {
     let radius = (offset.x * offset.x +
     offset.y * offset.y +
     offset.z * offset.z).sqrt()
+    let safe_radius = if radius < 0.25F { 0.25F } else { radius }
     let theta = Float::from_double(
         @math.atan2(offset.x.to_double(), offset.z.to_double()),
       ) -
       dx * 0.008F
     let phi = Float::from_double(
-        @math.acos(clamp_float(offset.y / radius, -1.0F, 1.0F).to_double()),
+        @math.acos(clamp_float(offset.y / safe_radius, -1.0F, 1.0F).to_double()),
       ) +
       dy * 0.008F
-    let clamped_phi = clamp_float(phi, 0.15F, 3.14159265359F - 0.15F)
-    let position = vector_add(camera_target, Vec3F::{
-      x: radius *
+    let clamped_phi = clamp_float(phi, 0.12F, 3.14159265359F - 0.12F)
+    let position = fit_camera_position(camera_target, Vec3F::{
+      x: safe_radius *
       Float::from_double(@math.sin(clamped_phi.to_double())) *
       Float::from_double(@math.sin(theta.to_double())),
-      y: radius * Float::from_double(@math.cos(clamped_phi.to_double())),
-      z: radius *
+      y: safe_radius * Float::from_double(@math.cos(clamped_phi.to_double())),
+      z: safe_radius *
       Float::from_double(@math.sin(clamped_phi.to_double())) *
       Float::from_double(@math.cos(theta.to_double())),
     })
@@ -1196,6 +1306,10 @@ fn pointer_move(state : AppState, event : JsValue) -> Unit {
       to_js(vec3_array(position)),
       to_js(vec3_array(camera_target)),
     ])
+    if !state.playing {
+      ignore(show_tick(state, current_tick(state)))
+    }
+    return
   } else if mode == "move" {
     let entity = js_get(pointer, "entity")
     let plan = call_engine(state, "renderPlan", [])
@@ -1248,28 +1362,42 @@ fn finish_pointer(state : AppState) -> Unit {
   if js_is_null(state.pointer) {
     return
   }
+  let mode = js_string(state.pointer, "mode")
+  state.pointer = js_null()
+  if mode == "orbit" {
+    if !state.playing {
+      ignore(show_tick(state, current_tick(state)))
+    }
+    return
+  }
   if js_int(state.engine, "lastCode") >= 0 {
     engine_do(state, "commitRevision", [])
   } else {
     engine_do(state, "rollbackRevision", [])
   }
-  state.pointer = js_null()
   ignore(draw_state(state, false))
 }
 
 ///|
 fn pointer_cancel(state : AppState) -> Unit {
-  if !js_is_null(state.pointer) {
-    engine_do(state, "rollbackRevision", [])
+  if js_is_null(state.pointer) {
+    return
   }
+  let mode = js_string(state.pointer, "mode")
   state.pointer = js_null()
+  if mode == "orbit" {
+    return
+  }
+  engine_do(state, "rollbackRevision", [])
   ignore(draw_state(state, false))
 }
 
 ///|
 fn wheel(state : AppState, event : JsValue) -> Unit {
   event_prevent_default(event)
-  if event_shift_key(event) && state.selected_id != 0 {
+  if !is_animated_scene(state) &&
+    event_shift_key(event) &&
+    state.selected_id != 0 {
     let current = call_engine(state, "observe", [])
     let entity = find_entity(js_get(current, "entities"), state.selected_id)
     if js_is_null(entity) {
@@ -1286,28 +1414,26 @@ fn wheel(state : AppState, event : JsValue) -> Unit {
         ])
       }),
     )
-  } else {
-    let current = call_engine(state, "observe", [])
-    let camera = js_get(current, "camera")
-    let factor = if event_delta_y(event) < 0.0F { 0.92F } else { 1.08F }
-    let target = js_vec3(js_get(camera, "target"))
-    let position = vector_add(
-      target,
-      vector_scale(
-        vector_sub(js_vec3(js_get(camera, "position")), target),
-        factor,
-      ),
-    )
-    ignore(
-      transact(state, fn() -> Unit {
-        engine_do(state, "camera", [
-          to_js(vec3_array(position)),
-          to_js(vec3_array(target)),
-        ])
-      }),
-    )
+    ignore(draw_state(state, false))
+    return
   }
-  ignore(draw_state(state, false))
+  release_camera_tracks(state)
+  let plan = call_engine(state, "renderPlan", [])
+  let camera = js_get(plan, "camera")
+  let factor = if event_delta_y(event) < 0.0F { 0.92F } else { 1.08F }
+  let target = js_vec3(js_get(camera, "target"))
+  let offset = vector_sub(js_vec3(js_get(camera, "position")), target)
+  let dist = (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z).sqrt()
+  let next_dist = clamp_float(dist * factor, 1.4F, 24.0F)
+  let scale = if dist > 0.001F { next_dist / dist } else { 1.0F }
+  let position = fit_camera_position(target, vector_scale(offset, scale))
+  engine_do(state, "camera", [
+    to_js(vec3_array(position)),
+    to_js(vec3_array(target)),
+  ])
+  if !state.playing {
+    ignore(show_tick(state, current_tick(state)))
+  }
 }
 
 ///|
@@ -1722,7 +1848,14 @@ fn setup_button_events(state : AppState) -> Unit {
   })
   dom_on(state.scrubber, "input", fn(_ : JsValue) -> Unit {
     let tick = dom_get_int(state.scrubber, 0)
-    ignore(seek(state, tick))
+    if state.playing {
+      state.play_from = tick
+      state.play_started = performance_now()
+      state.shown_tick = -1
+      ignore(show_tick(state, tick))
+    } else {
+      ignore(seek(state, tick))
+    }
   })
   dom_on(document_query("#play"), "click", fn(_ : JsValue) -> Unit {
     ignore(toggle_playback(state))

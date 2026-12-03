@@ -1083,6 +1083,8 @@ AgentField 的“相反方向”是：
 
 - **独立根仓库 `a3dfm` 标准化工程重构（2026-12-03，Protocol 44 / Plan 45 不变；零行为变更）**。彻底弃用外层旧工作区与 `agentfield-min/` 套娃目录，在 `/home/superShuai/code/3dEngie/a3dfm/` 建立独立根仓库（对应 `https://github.com/asdshuaishuai/a3dfm` 仓根），将工程按职责规范划分为 `packages/{core,wasm,runtime}`（纯引擎模块）、`demo/{src,web}`（独立演示工程与静态展厅）、`docs/`、`scripts/{dev,check,agent}` 与 `tests/`；MoonBit 模块名升级为 `asdshuaishuai/a3dfm`，npm 包名升级为 `a3dfm`，同步更新全部 10 份 `moon.pkg`、构建与校验脚本、11 份 Node 测试及 `.github/workflows/deploy-pages.yml`（直接在仓根运行并部署 `demo/web`）。验证：`moon fmt --check` 通过、MoonBit 101/101、Node 104/104、`wgsl` 4/4、双环境（SwiftShader 与 Intel UHD 730）`compare` 九场景全部 36 份像素摘要与重构前逐位一致。
 
+- **动态演示无缝循环、相机视角交互改造与 AGPL-3.0 协议切换（2026-12-03，Protocol 44 / Plan 45 不变；不改 `core/` 与着色器）**。① **无缝循环播放**（`demo/src/app_time.mbt`）：`playback_frame` 改为连续递增 tick（`% 5_184_000`），不再在进度条到达 `play_length` 处硬复位到 0，消除 `pingpong` 轨道与碰撞粒子在末尾的跳变；进度条以 `tick % play_length` 周期映射，拖动进度条在播放中保持继续播放。② **视角交互与防误暂停**（`demo/src/app.mbt`、`demo/web/index.html`）：动态场景下左/右键拖动直接环绕相机、滚轮缩放、彻底禁止实体拖拽/旋转/缩放，且鼠标点击、拖动与滚轮绝不暂停播放；用户接管相机时自动清除场景的 `cameraPosition`/`cameraTarget` 轨道并以等比向量钳制在 `±15.75` 内防越界，点击「重置」恢复默认自动运镜；静态场景保留实体拖拽并支持空白处/右键环绕。③ **开源协议**：`LICENSE`、`package.json`、`README.md` 切换为 **GNU AGPL-3.0（`AGPL-3.0-only`）**。验证：真实浏览器（Intel UHD 730 WebGPU）模拟左键拖动、滚轮缩放与跨末尾循环全部通过；MoonBit 101/101、Node 104/104、`wgsl` 4/4、双环境九场景 `compare` 全部 36 份摘要逐位不变。
+
 ### 20.2 未覆盖项
 
 - **演示暴露的引擎缺口（2026-12-02 记录；第 2–5 项已在同日修复，见 20.1；其余仍开）**：

@@ -84,4 +84,4 @@ npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构
 
 ## License
 
-[Apache-2.0](LICENSE)
+本项目采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 强传染性开源协议：任何分发、修改或通过网络/Web 服务向用户提供本引擎衍生作品的商业或非商业项目，均须在同等 AGPL-3.0 协议下完整公开其源代码。

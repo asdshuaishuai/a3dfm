@@ -6,9 +6,17 @@ fn current_tick(state : AppState) -> Int32 {
 ///|
 fn sync_timeline_ui(state : AppState, tick : Int32) -> Unit {
   let max_tick = if state.play_length > 1 { state.play_length } else { 0 }
+  let bar_value = if max_tick > 0 { tick % max_tick } else { 0 }
   dom_set_text(state.tick_text, tick.to_string())
-  dom_set_value(state.scrubber, tick.to_string())
-  dom_set_text(state.tick_readout, "Tick \{tick} / \{max_tick}")
+  dom_set_value(state.scrubber, bar_value.to_string())
+  dom_set_text(
+    state.tick_readout,
+    if max_tick > 0 {
+      "Tick \{tick} · 循环"
+    } else {
+      "静态场景"
+    },
+  )
 }
 
 ///|
@@ -30,8 +38,7 @@ fn playback_frame(state : AppState) -> Unit {
   }
   let elapsed = performance_now() - state.play_started
   let step = (elapsed / 1000.0F * Float::from_int(@core.TICK_RATE)).to_int()
-  let span = if state.play_length > 1 { state.play_length } else { 1 }
-  let tick = (state.play_from + step) % span
+  let tick = (state.play_from + step) % 5_184_000
   if tick != state.shown_tick {
     ignore(show_tick(state, tick))
     quality_frame(state)

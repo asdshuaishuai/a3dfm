@@ -364,6 +364,22 @@ pub fn MeshStore::count(self : MeshStore) -> Int32 {
 }
 
 ///|
+pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
+  let target = if keep_count < 0 {
+    0
+  } else if keep_count > self.count {
+    self.count
+  } else {
+    keep_count
+  }
+  for index in target..<self.count {
+    self.meshes[index] = None
+  }
+  self.count = target
+  self.next_id = target + 1
+}
+
+///|
 pub fn Mesh::vertex_count(self : Mesh) -> Int32 {
   self.vertices.length() / MESH_VERTEX_FLOATS
 }

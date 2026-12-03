@@ -2607,7 +2607,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    for (const scene of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar"]) {
+    for (const scene of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly"]) {
       const outcome = await browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
         const frame = await (0, eval)(`(${compareSource})`)({ scene });
         return (0, eval)(`(${summarizeSource})`)(frame);

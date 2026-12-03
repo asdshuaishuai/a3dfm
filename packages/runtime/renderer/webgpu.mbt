@@ -991,6 +991,7 @@ extern "js" fn gpu_queue_done(device : GpuDevice) -> JsPromise[JsValue] =
 priv struct WebGpuMesh {
   vertex_buffer : GpuBuffer
   index_buffer : GpuBuffer
+  vertex_count : Int32
   index_count : Int32
   mut digest : String
 }
@@ -1004,6 +1005,7 @@ priv struct WebGpuTexture {
   wrap : Int32
   filter : Int32
   anisotropy : Int32
+  digest : String
 }
 
 ///|
@@ -1453,6 +1455,7 @@ fn create_webgpu_mesh(
   WebGpuMesh::{
     vertex_buffer,
     index_buffer,
+    vertex_count: js_array_length(to_js(vertices)),
     index_count: js_array_length(to_js(indices)),
     digest: "",
   }
@@ -1489,6 +1492,11 @@ fn create_webgpu_texture(
   }
   let wrap = js_int(resource, "wrap")
   let filter = js_int(resource, "filter")
+  let digest = if js_is_undefined(js_get(resource, "hashHex")) {
+    ""
+  } else {
+    js_string(resource, "hashHex")
+  }
   WebGpuTexture::{
     id,
     texture,
@@ -1497,6 +1505,7 @@ fn create_webgpu_texture(
     wrap,
     filter,
     anisotropy: 1,
+    digest,
   }
 }
 
@@ -1658,12 +1667,23 @@ fn sync_gpu_custom_meshes(
       match renderer.custom_meshes[id] {
         Some(mesh) =>
           if mesh.digest != js_string(resource, "hashHex") {
-            gpu_queue_write_buffer_float(
-              renderer.device,
-              mesh.vertex_buffer,
-              0,
-              mesh_vertices(resource, 8),
-            )
+            let vertices = mesh_vertices(resource, 8)
+            let indices = mesh_indices(resource)
+            if mesh.vertex_count == js_array_length(to_js(vertices)) &&
+              mesh.index_count == js_array_length(to_js(indices)) {
+              gpu_queue_write_buffer_float(
+                renderer.device,
+                mesh.vertex_buffer,
+                0,
+                vertices,
+              )
+            } else {
+              gpu_buffer_destroy(mesh.vertex_buffer)
+              gpu_buffer_destroy(mesh.index_buffer)
+              renderer.custom_meshes[id] = Some(
+                create_webgpu_mesh(renderer.device, resource, 8),
+              )
+            }
           }
         None =>
           renderer.custom_meshes[id] = Some(
@@ -1718,19 +1738,27 @@ fn sync_gpu_custom_textures(
       if id < 1 || id > @core.MAX_TEXTURES {
         raise bridge_error("Invalid texture identity: \{id}")
       }
-      if renderer.custom_textures[id] is Some(_) {
-        continue
-      }
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
-          renderer.custom_textures[id] = Some(
-            with_gpu_anisotropy(
-              renderer,
-              create_webgpu_texture(renderer.device, resource, id),
-              renderer.anisotropy,
-            ),
-          )
+          let hash = js_string(resource, "hashHex")
+          let replaced = match renderer.custom_textures[id] {
+            Some(existing) => if existing.digest == hash { false } else { true }
+            None => true
+          }
+          if replaced {
+            let had_old = renderer.custom_textures[id] is Some(_)
+            renderer.custom_textures[id] = Some(
+              with_gpu_anisotropy(
+                renderer,
+                create_webgpu_texture(renderer.device, resource, id),
+                renderer.anisotropy,
+              ),
+            )
+            if had_old {
+              renderer.sampler_version += 1
+            }
+          }
           break
         }
       }

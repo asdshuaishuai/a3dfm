@@ -1766,6 +1766,7 @@ priv struct GpuMesh {
   vao : GlVao
   vertex_buffer : GlBuffer
   index_buffer : GlBuffer
+  vertex_count : Int32
   index_count : Int32
   mut digest : String
 }
@@ -1789,6 +1790,7 @@ priv struct GlRenderer {
   gpu_meshes : Array[GpuMesh]
   custom_meshes : FixedArray[GpuMesh?]
   custom_textures : FixedArray[GlTexture?]
+  custom_texture_digests : FixedArray[String]
   white_texture : GlTexture
   flat_normal_texture : GlTexture
   shadow_texture : GlTexture
@@ -1983,6 +1985,7 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     vao,
     vertex_buffer,
     index_buffer,
+    vertex_count: js_array_length(to_js(vertices)),
     index_count: js_array_length(to_js(indices)),
     digest: "",
   }
@@ -2105,15 +2108,18 @@ fn sync_custom_textures(
       if id < 1 || id > @core.MAX_TEXTURES {
         raise bridge_error("Invalid texture identity: \{id}")
       }
-      if renderer.custom_textures[id] is Some(_) {
-        continue
-      }
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
+          let hash = js_string(resource, "hashHex")
+          if renderer.custom_textures[id] is Some(_) &&
+            renderer.custom_texture_digests[id] == hash {
+            break
+          }
           let texture = create_gl_texture(renderer.gl, resource)
           set_gl_anisotropy(renderer, texture, renderer.anisotropy)
           renderer.custom_textures[id] = Some(texture)
+          renderer.custom_texture_digests[id] = hash
           break
         }
       }
@@ -2239,18 +2245,27 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
       match renderer.custom_meshes[id] {
         Some(mesh) =>
           if mesh.digest != js_string(resource, "hashHex") {
-            gl_bind_buffer(
-              renderer.gl,
-              gl_const(renderer.gl, "ARRAY_BUFFER"),
-              to_js(mesh.vertex_buffer),
-            )
-            gl_buffer_sub_data_float(
-              renderer.gl,
-              gl_const(renderer.gl, "ARRAY_BUFFER"),
-              0,
-              mesh_vertices(resource, 8),
-            )
-            mesh.digest = js_string(resource, "hashHex")
+            let vertices = mesh_vertices(resource, 8)
+            let indices = mesh_indices(resource)
+            if mesh.vertex_count == js_array_length(to_js(vertices)) &&
+              mesh.index_count == js_array_length(to_js(indices)) {
+              gl_bind_buffer(
+                renderer.gl,
+                gl_const(renderer.gl, "ARRAY_BUFFER"),
+                to_js(mesh.vertex_buffer),
+              )
+              gl_buffer_sub_data_float(
+                renderer.gl,
+                gl_const(renderer.gl, "ARRAY_BUFFER"),
+                0,
+                vertices,
+              )
+              mesh.digest = js_string(resource, "hashHex")
+            } else {
+              renderer.custom_meshes[id] = Some(
+                create_gpu_mesh(renderer.gl, resource, 8),
+              )
+            }
           }
         None =>
           renderer.custom_meshes[id] = Some(
@@ -2682,6 +2697,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     gpu_meshes,
     custom_meshes: FixedArray::make(65, None),
     custom_textures: FixedArray::make(@core.MAX_TEXTURES + 1, None),
+    custom_texture_digests: FixedArray::make(@core.MAX_TEXTURES + 1, ""),
     white_texture,
     flat_normal_texture,
     shadow_texture,

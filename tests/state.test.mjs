@@ -399,3 +399,50 @@ test("auto quality hysteresis ignores single bursts and spikes, steps down on su
   assert.equal(recovered.tier, "final");
   assert.equal(recovered.switches, 1);
 });
+
+test("rolling back a transaction reclaims staged mesh and texture quotas and clears procedural caches", async () => {
+  const engine = await create_agent_field(bytes);
+  const committedMesh = engine.buildMesh({ kind: "box", width: 1, height: 1, depth: 1 });
+  const committedTex = engine.uploadTexture({
+    width: 2,
+    height: 2,
+    pixels: new Uint8Array(16).fill(255),
+  });
+  assert.equal(committedMesh.id, 1);
+  assert.equal(committedTex.id, 1);
+  let stagedMeshId = 0;
+  let stagedTexId = 0;
+  let stagedProcTexId = 0;
+  assert.throws(() => {
+    engine.transact(() => {
+      stagedMeshId = engine.buildMesh({ kind: "sphere", radius: 0.5, segments: 12, rings: 8 }).id;
+      stagedTexId = engine.uploadTexture({
+        width: 2,
+        height: 2,
+        pixels: new Uint8Array(16).fill(120),
+      }).id;
+      stagedProcTexId = engine.uploadProceduralTexture({ kind: "wood", width: 16, height: 16, seed: 5 }).id;
+      engine.spawn({ shape: "cube", position: [999, 0, 0] });
+    });
+  }, /position must be from -16 to 16/);
+  assert.equal(stagedMeshId, 2);
+  assert.equal(stagedTexId, 2);
+  assert.equal(stagedProcTexId, 3);
+  // Staged IDs must be gone and reclaimed on the next real upload/build
+  const nextMesh = engine.buildMesh({ kind: "sphere", radius: 0.5, segments: 12, rings: 8 });
+  const nextTex = engine.uploadTexture({
+    width: 2,
+    height: 2,
+    pixels: new Uint8Array(16).fill(80),
+  });
+  const nextProc = engine.uploadProceduralTexture({ kind: "wood", width: 16, height: 16, seed: 5 });
+  assert.equal(nextMesh.id, 2);
+  assert.equal(nextTex.id, 2);
+  assert.equal(nextProc.id, 3);
+  const spawned = engine.spawnMesh({ meshId: nextMesh.id, position: [0, 0, 0] });
+  assert.equal(spawned.lastError, 0);
+  assert.equal(engine.texture(spawned.lastSpawned, nextProc.id).lastError, 0);
+  assert.equal(engine.installManifest().textures.length, 1);
+  assert.equal(engine.installManifest().textures[0].id, 3);
+});
+

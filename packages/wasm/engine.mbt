@@ -197,6 +197,8 @@ priv struct Runtime {
   mut sky_table_key : UInt64
   meshes : @core.MeshStore
   textures : @core.TextureStore
+  mut staged_mesh_count : Int32
+  mut staged_texture_count : Int32
   sim_cache : @core.SimCache
   staged_sim_cache : @core.SimCache
 }
@@ -231,6 +233,8 @@ let runtime : Runtime = Runtime::{
   sky_table_key: 0,
   meshes: @core.MeshStore::new(),
   textures: @core.TextureStore::new(),
+  staged_mesh_count: 0,
+  staged_texture_count: 0,
   sim_cache: @core.SimCache::new(),
   staged_sim_cache: @core.SimCache::new(),
 }
@@ -390,6 +394,8 @@ pub fn begin_revision() -> Int32 {
     Some(_) => @core.ERR_BUSY
     None => {
       runtime.candidate = Some(runtime.world.copy())
+      runtime.staged_mesh_count = runtime.meshes.count()
+      runtime.staged_texture_count = runtime.textures.count()
       runtime.staged_sim_cache.clear()
       @core.ERR_NONE
     }
@@ -430,7 +436,14 @@ pub fn rollback_revision() -> Int32 {
   match runtime.candidate {
     Some(_) => {
       runtime.candidate = None
+      let had_resources = runtime.meshes.count() > runtime.staged_mesh_count ||
+        runtime.textures.count() > runtime.staged_texture_count
+      runtime.meshes.truncate(runtime.staged_mesh_count)
+      runtime.textures.truncate(runtime.staged_texture_count)
       runtime.staged_sim_cache.clear()
+      if had_resources {
+        runtime.install_revision = 0
+      }
       @core.ERR_NONE
     }
     None => @core.ERR_NOT_FOUND

@@ -229,6 +229,46 @@ fn solar_saturn_texture(state : AppState) -> Int32 {
 }
 
 ///|
+fn solar_venus_texture(state : AppState) -> Int32 {
+  s_upload_rgba_cached(
+    state,
+    "solar-venus",
+    128,
+    64,
+    @core.TEXTURE_WRAP_REPEAT,
+    fn() -> Array[Int32] {
+      let px : Array[Int32] = []
+      for y in 0..<64 {
+        let v = Float::from_int(y) / 64.0F
+        let lat = abs_float(v * 2.0F - 1.0F)
+        for x in 0..<128 {
+          let u = Float::from_int(x) / 128.0F
+          let chevron = u + lat * lat * 0.36F
+          let n1 = solar_noise2(chevron * 2.0F, v * 5.0F, 37)
+          let n2 = solar_noise2(chevron * 4.0F + 0.17F, v * 9.0F, 43)
+          let band = s_sin((v * 14.0F + n1 * 1.1F) * 1.0F) * 0.5F + 0.5F
+          let haze = clamp_float(
+            band * 0.42F + n1 * 0.36F + n2 * 0.22F,
+            0.0F,
+            1.0F,
+          )
+          let pt = clamp_float((lat - 0.66F) / 0.30F, 0.0F, 1.0F)
+          let pole = pt * pt * (3.0F - 2.0F * pt) * 0.10F
+          let r = 0.84F + haze * 0.13F - pole * 0.4F
+          let g = 0.70F + haze * 0.18F - pole * 0.2F
+          let b = 0.42F + haze * 0.20F + pole * 0.3F
+          px.push(s_clamp_byte(r))
+          px.push(s_clamp_byte(g))
+          px.push(s_clamp_byte(b))
+          px.push(255)
+        }
+      }
+      px
+    },
+  )
+}
+
+///|
 fn solar_ice_band_texture(state : AppState) -> Int32 {
   s_upload_rgba_cached(
     state,
@@ -587,26 +627,118 @@ fn solar_asteroid_belt_mesh(
 }
 
 ///|
-fn solar_append_orbit_ribbon(
+priv struct SolarOrbit {
+  a : Float
+  e : Float
+  inc : Float
+  omega : Float
+  node : Float
+  m0 : Float
+  period : Int32
+  retrograde : Bool
+}
+
+///|
+fn solar_kepler_point(orbit : SolarOrbit, mean_anomaly : Float) -> Vec3F {
+  let e = orbit.e.to_double()
+  let mut m = mean_anomaly.to_double() % 6.283185307179586
+  if m < 0.0 {
+    m += 6.283185307179586
+  }
+  let mut ea = m + e * @math.sin(m)
+  for _ in 0..<7 {
+    let f = ea - e * @math.sin(ea) - m
+    let df = 1.0 - e * @math.cos(ea)
+    ea = ea - f / df
+  }
+  let a = orbit.a.to_double()
+  let cos_e = @math.cos(ea)
+  let sin_e = @math.sin(ea)
+  let p = a * (cos_e - e)
+  let q_mag = a * (1.0 - e * e).sqrt() * sin_e
+  let q = if orbit.retrograde { -q_mag } else { q_mag }
+  let cw = @math.cos(orbit.omega.to_double())
+  let sw = @math.sin(orbit.omega.to_double())
+  let x1 = p * cw - q * sw
+  let y1 = p * sw + q * cw
+  let ci = @math.cos(orbit.inc.to_double())
+  let si = @math.sin(orbit.inc.to_double())
+  let y2 = y1 * ci
+  let z2 = y1 * si
+  let cn = @math.cos(orbit.node.to_double())
+  let sn = @math.sin(orbit.node.to_double())
+  let xa = x1 * cn - y2 * sn
+  let ya = x1 * sn + y2 * cn
+  Vec3F::{
+    x: Float::from_double(xa),
+    y: Float::from_double(z2),
+    z: Float::from_double(-ya),
+  }
+}
+
+///|
+fn solar_orbit_normal(orbit : SolarOrbit) -> Vec3F {
+  let ci = @math.cos(orbit.inc.to_double())
+  let si = @math.sin(orbit.inc.to_double())
+  let cn = @math.cos(orbit.node.to_double())
+  let sn = @math.sin(orbit.node.to_double())
+  let nx = si * sn
+  let ny = -si * cn
+  Vec3F::{
+    x: Float::from_double(nx),
+    y: Float::from_double(ci),
+    z: Float::from_double(-ny),
+  }
+}
+
+///|
+fn solar_append_kepler_ribbon(
   vertices : Array[Float],
   indices : Array[Int32],
-  rx : Float,
-  rz : Float,
+  orbit : SolarOrbit,
   half_width : Float,
   segs : Int32,
 ) -> Unit {
   let base = vertices.length() / 8
+  let normal = solar_orbit_normal(orbit)
   for i in 0..<=segs {
     let t = Float::from_int(i) / Float::from_int(segs)
-    let angle = t * 6.2831853F
-    let c = s_cos(angle)
-    let s = s_sin(angle)
-    let ix = c * (rx - half_width)
-    let iz = s * (rz - half_width)
-    let ox = c * (rx + half_width)
-    let oz = s * (rz + half_width)
-    solar_push_vertex(vertices, ix, 0.0F, iz, 0.0F, 1.0F, 0.0F, 0.0F, t)
-    solar_push_vertex(vertices, ox, 0.0F, oz, 0.0F, 1.0F, 0.0F, 1.0F, t)
+    let m = t * 6.2831853F
+    let pos = solar_kepler_point(orbit, m)
+    let next_pos = solar_kepler_point(orbit, m + 0.02F)
+    let tx = next_pos.x - pos.x
+    let ty = next_pos.y - pos.y
+    let tz = next_pos.z - pos.z
+    let rx = ty * normal.z - tz * normal.y
+    let ry = tz * normal.x - tx * normal.z
+    let rz = tx * normal.y - ty * normal.x
+    let rlen = (rx * rx + ry * ry + rz * rz).sqrt()
+    let inv = if rlen > 0.0001F { 1.0F / rlen } else { 1.0F }
+    let ox = rx * inv * half_width
+    let oy = ry * inv * half_width
+    let oz = rz * inv * half_width
+    solar_push_vertex(
+      vertices,
+      pos.x - ox,
+      pos.y - oy,
+      pos.z - oz,
+      normal.x,
+      normal.y,
+      normal.z,
+      0.0F,
+      t,
+    )
+    solar_push_vertex(
+      vertices,
+      pos.x + ox,
+      pos.y + oy,
+      pos.z + oz,
+      normal.x,
+      normal.y,
+      normal.z,
+      1.0F,
+      t,
+    )
   }
   for i in 0..<segs {
     let a = base + i * 2
@@ -623,34 +755,107 @@ fn solar_append_orbit_ribbon(
 }
 
 ///|
-fn solar_ecliptic_orbits_mesh(state : AppState) -> Int32 {
-  s_upload_mesh_cached(state, "solar-orbits-ecliptic", fn() -> (
+fn solar_ecliptic_orbits_mesh(
+  state : AppState,
+  orbits : Array[SolarOrbit],
+) -> Int32 {
+  s_upload_mesh_cached(state, "solar-orbits-kepler-v2", fn() -> (
     Array[Float],
     Array[Int32],
   ) {
     let vertices : Array[Float] = []
     let indices : Array[Int32] = []
-    let radii = [
-      2.05F, 2.85F, 3.75F, 4.70F, 5.90F, 7.75F, 10.05F, 12.15F, 13.50F,
-    ]
-    for r in radii {
-      solar_append_orbit_ribbon(vertices, indices, r, r, 0.036F, 88)
+    for orbit in orbits {
+      solar_append_kepler_ribbon(vertices, indices, orbit, 0.036F, 92)
     }
     (vertices, indices)
   })
 }
 
 ///|
-fn solar_unit_orbit_mesh(state : AppState) -> Int32 {
-  s_upload_mesh_cached(state, "solar-orbit-unit", fn() -> (
+fn solar_single_orbit_mesh(
+  state : AppState,
+  key : String,
+  orbit : SolarOrbit,
+) -> Int32 {
+  s_upload_mesh_cached(state, key, fn() -> (Array[Float], Array[Int32]) {
+    let vertices : Array[Float] = []
+    let indices : Array[Int32] = []
+    solar_append_kepler_ribbon(vertices, indices, orbit, 0.036F, 96)
+    (vertices, indices)
+  })
+}
+
+///|
+fn solar_anchor_mesh(state : AppState) -> Int32 {
+  s_upload_mesh_cached(state, "solar-orbit-anchor", fn() -> (
     Array[Float],
     Array[Int32],
   ) {
     let vertices : Array[Float] = []
-    let indices : Array[Int32] = []
-    solar_append_orbit_ribbon(vertices, indices, 1.0F, 1.0F, 0.0028F, 96)
+    let indices : Array[Int32] = [0, 1, 2]
+    solar_push_vertex(vertices, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F)
+    solar_push_vertex(
+      vertices, 0.001F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.0F,
+    )
+    solar_push_vertex(
+      vertices, 0.0F, 0.0F, 0.001F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F,
+    )
     (vertices, indices)
   })
+}
+
+///|
+fn solar_track_kepler(
+  state : AppState,
+  id : Int32,
+  target : Int32,
+  orbit : SolarOrbit,
+  segments : Int32,
+) -> Unit {
+  let keys : Array[JsValue] = []
+  let period_f = Float::from_int(orbit.period)
+  for k in 0..<=segments {
+    let tick_k = if k == segments {
+      orbit.period
+    } else {
+      orbit.period * k / segments
+    }
+    let m = orbit.m0 + 6.2831853F * Float::from_int(tick_k) / period_f
+    let pos = solar_kepler_point(orbit, m)
+    keys.push(s_key4(Float::from_int(tick_k), pos.x, pos.y, pos.z))
+  }
+  s_track_keys(
+    state,
+    id,
+    target,
+    "position",
+    "loop",
+    "linear",
+    orbit.period,
+    keys,
+  )
+}
+
+///|
+fn solar_spawn_anchor(
+  state : AppState,
+  anchor_mesh : Int32,
+  pos : Vec3F,
+  label : String,
+) -> Int32 {
+  let anchor = s_spawn_mesh(
+    state,
+    anchor_mesh,
+    pos,
+    Vec3F::one(),
+    Vec3F::zero(),
+    0x000000,
+    label~,
+  )
+  engine_do(state, "opacity", [to_js(anchor), to_js(0.0F)])
+  engine_do(state, "opacityMode", [to_js(anchor), to_js("additive")])
+  anchor
 }
 
 ///|
@@ -725,6 +930,7 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(109)])
   let sphere = s_build_sphere(state, 0.5F, 36, 22)
   let ring_mesh = solar_ring_disc_mesh(state)
+  let anchor_mesh = solar_anchor_mesh(state)
   let belt_inner_mesh = solar_asteroid_belt_mesh(
     state, "solar-belt-inner", 220, 5.30F, 6.02F, 0.24F, 0.032F, 0.115F, 4100,
   )
@@ -734,10 +940,179 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   let kuiper_mesh = solar_asteroid_belt_mesh(
     state, "solar-belt-kuiper", 220, 14.05F, 15.25F, 0.58F, 0.042F, 0.135F, 8200,
   )
-  let ecliptic_orbits = solar_ecliptic_orbits_mesh(state)
-  let unit_orbit = solar_unit_orbit_mesh(state)
+  let mercury_orbit = SolarOrbit::{
+    a: 2.08F,
+    e: 0.2056F,
+    inc: 0.1222F,
+    omega: 0.508F,
+    node: 0.843F,
+    m0: 4.35F,
+    period: 101,
+    retrograde: false,
+  }
+  let venus_orbit = SolarOrbit::{
+    a: 2.85F,
+    e: 0.0068F,
+    inc: 0.0592F,
+    omega: 0.958F,
+    node: 1.338F,
+    m0: 1.85F,
+    period: 162,
+    retrograde: false,
+  }
+  let earth_orbit = SolarOrbit::{
+    a: 3.70F,
+    e: 0.0167F,
+    inc: 0.0F,
+    omega: 1.796F,
+    node: 0.0F,
+    m0: 0.45F,
+    period: 240,
+    retrograde: false,
+  }
+  let moon_orbit = SolarOrbit::{
+    a: 0.56F,
+    e: 0.0549F,
+    inc: 0.0898F,
+    omega: 0.4F,
+    node: 0.2F,
+    m0: 0.6F,
+    period: 56,
+    retrograde: false,
+  }
+  let mars_orbit = SolarOrbit::{
+    a: 4.68F,
+    e: 0.0934F,
+    inc: 0.0323F,
+    omega: 5.000F,
+    node: 0.865F,
+    m0: 5.10F,
+    period: 341,
+    retrograde: false,
+  }
+  let ceres_orbit = SolarOrbit::{
+    a: 5.88F,
+    e: 0.0758F,
+    inc: 0.1848F,
+    omega: 1.284F,
+    node: 1.402F,
+    m0: 2.30F,
+    period: 481,
+    retrograde: false,
+  }
+  let jupiter_orbit = SolarOrbit::{
+    a: 7.70F,
+    e: 0.0489F,
+    inc: 0.0227F,
+    omega: 4.779F,
+    node: 1.755F,
+    m0: 1.25F,
+    period: 721,
+    retrograde: false,
+  }
+  let io_orbit = SolarOrbit::{
+    a: 1.22F,
+    e: 0.0041F,
+    inc: 0.01F,
+    omega: 0.0F,
+    node: 0.0F,
+    m0: 1.1F,
+    period: 48,
+    retrograde: false,
+  }
+  let saturn_orbit = SolarOrbit::{
+    a: 9.85F,
+    e: 0.0565F,
+    inc: 0.0434F,
+    omega: 5.924F,
+    node: 1.984F,
+    m0: 0.65F,
+    period: 1043,
+    retrograde: false,
+  }
+  let titan_orbit = SolarOrbit::{
+    a: 1.98F,
+    e: 0.0288F,
+    inc: 0.02F,
+    omega: 0.5F,
+    node: 0.3F,
+    m0: 2.1F,
+    period: 84,
+    retrograde: false,
+  }
+  let uranus_orbit = SolarOrbit::{
+    a: 11.75F,
+    e: 0.0457F,
+    inc: 0.0134F,
+    omega: 1.692F,
+    node: 1.292F,
+    m0: 3.15F,
+    period: 1359,
+    retrograde: false,
+  }
+  let neptune_orbit = SolarOrbit::{
+    a: 13.25F,
+    e: 0.0113F,
+    inc: 0.0309F,
+    omega: 4.770F,
+    node: 2.299F,
+    m0: 5.15F,
+    period: 1627,
+    retrograde: false,
+  }
+  let triton_orbit = SolarOrbit::{
+    a: 1.04F,
+    e: 0.0001F,
+    inc: 0.40F,
+    omega: 0.2F,
+    node: 1.1F,
+    m0: 1.4F,
+    period: 76,
+    retrograde: true,
+  }
+  let pluto_orbit = SolarOrbit::{
+    a: 13.45F,
+    e: 0.135F,
+    inc: 0.2995F,
+    omega: 1.986F,
+    node: 1.925F,
+    m0: 3.75F,
+    period: 1664,
+    retrograde: false,
+  }
+  let charon_orbit = SolarOrbit::{
+    a: 0.50F,
+    e: 0.002F,
+    inc: 0.05F,
+    omega: 0.0F,
+    node: 0.4F,
+    m0: 1.6F,
+    period: 52,
+    retrograde: false,
+  }
+  let eris_orbit = SolarOrbit::{
+    a: 13.85F,
+    e: 0.125F,
+    inc: 0.4538F,
+    omega: 2.643F,
+    node: 0.626F,
+    m0: 1.70F,
+    period: 1740,
+    retrograde: false,
+  }
+  let ecliptic_orbits = solar_ecliptic_orbits_mesh(state, [
+    mercury_orbit, venus_orbit, earth_orbit, mars_orbit, ceres_orbit, jupiter_orbit,
+    saturn_orbit, uranus_orbit, neptune_orbit,
+  ])
+  let pluto_orbit_mesh = solar_single_orbit_mesh(
+    state, "solar-orbit-pluto-kepler", pluto_orbit,
+  )
+  let eris_orbit_mesh = solar_single_orbit_mesh(
+    state, "solar-orbit-eris-kepler", eris_orbit,
+  )
   let starfield_mesh = solar_starfield_mesh(state)
   let sun_tex = solar_sun_texture(state)
+  let venus_tex = solar_venus_texture(state)
   let earth_tex = solar_earth_texture(state)
   let mars_tex = solar_mars_texture(state)
   let jupiter_tex = solar_jupiter_texture(state)
@@ -770,10 +1145,10 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   engine_do(state, "opacityMode", [to_js(orbits), to_js("additive")])
   let pluto_guide = s_spawn_mesh(
     state,
-    unit_orbit,
-    Vec3F::{ x: 0.6F, y: 0.0F, z: -0.3F, },
-    Vec3F::{ x: 14.2F, y: 1.0F, z: 13.1F, },
-    Vec3F::{ x: 0.14F, y: 0.0F, z: -0.10F, },
+    pluto_orbit_mesh,
+    Vec3F::zero(),
+    Vec3F::one(),
+    Vec3F::zero(),
     0xA48CE0,
     label="pluto-inclined-orbit",
   )
@@ -782,10 +1157,10 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   engine_do(state, "opacityMode", [to_js(pluto_guide), to_js("additive")])
   let eris_guide = s_spawn_mesh(
     state,
-    unit_orbit,
-    Vec3F::{ x: -0.4F, y: 0.0F, z: 0.4F, },
-    Vec3F::{ x: 14.9F, y: 1.0F, z: 13.8F, },
-    Vec3F::{ x: -0.18F, y: 0.0F, z: 0.14F, },
+    eris_orbit_mesh,
+    Vec3F::zero(),
+    Vec3F::one(),
+    Vec3F::zero(),
     0x7CC0E0,
     label="eris-inclined-orbit",
   )
@@ -871,7 +1246,7 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   let mercury = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 2.05F, y: 0.0F, z: 0.0F, },
+    solar_kepler_point(mercury_orbit, mercury_orbit.m0),
     Vec3F::{ x: 0.34F, y: 0.34F, z: 0.34F, },
     Vec3F::zero(),
     0xB6ABA0,
@@ -879,126 +1254,78 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, mercury, 0.05F, 0.88F)
   engine_do(state, "texture", [to_js(mercury), to_js(rock_tex)])
-  s_track_orbit(
-    state,
-    5,
-    mercury,
-    "position",
-    Vec3F::zero(),
-    2.05F,
-    2.05F,
-    90,
-    62.0F,
-    0.0F,
-  )
-  s_track_keys(state, 6, mercury, "rotation", "loop", "linear", 180, [
+  solar_track_kepler(state, 5, mercury, mercury_orbit, 48)
+  s_track_keys(state, 6, mercury, "rotation", "loop", "linear", 67, [
     s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(180.0F, 0.0F, 6.28318F, 0.0F),
+    s_key4(67.0F, 0.0F, 6.28318F, 0.0F),
   ])
   let venus = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 2.85F, y: 0.0F, z: 0.0F, },
+    solar_kepler_point(venus_orbit, venus_orbit.m0),
     Vec3F::{ x: 0.50F, y: 0.50F, z: 0.50F, },
-    Vec3F::zero(),
-    0xECCD8E,
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 3.095F, },
+    0xFFFFFF,
     label="venus",
   )
-  s_mat(state, venus, 0.0F, 0.64F, scatter=0.28F)
-  engine_do(state, "texture", [to_js(venus), to_js(ice_tex)])
-  s_track_orbit(
-    state,
-    7,
-    venus,
-    "position",
-    Vec3F::zero(),
-    2.85F,
-    2.85F,
-    120,
-    35.0F,
-    0.0F,
-  )
-  s_track_keys(state, 8, venus, "rotation", "loop", "linear", 360, [
-    s_key4(0.0F, 0.0F, 6.28318F, 0.0F),
-    s_key4(360.0F, 0.0F, 0.0F, 0.0F),
+  s_mat(state, venus, 0.0F, 0.58F, scatter=0.34F)
+  engine_do(state, "texture", [to_js(venus), to_js(venus_tex)])
+  solar_track_kepler(state, 7, venus, venus_orbit, 48)
+  s_track_keys(state, 8, venus, "rotation", "loop", "linear", 175, [
+    s_key4(0.0F, 0.0F, 6.28318F, 3.095F),
+    s_key4(175.0F, 0.0F, 0.0F, 3.095F),
   ])
+  let earth_anchor = solar_spawn_anchor(
+    state,
+    anchor_mesh,
+    solar_kepler_point(earth_orbit, earth_orbit.m0),
+    "earth-orbit-anchor",
+  )
+  solar_track_kepler(state, 9, earth_anchor, earth_orbit, 48)
   let earth = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 3.75F, y: 0.0F, z: 0.0F, },
+    Vec3F::zero(),
     Vec3F::{ x: 0.56F, y: 0.56F, z: 0.56F, },
-    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.41F, },
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.409F, },
     0xFFFFFF,
     label="earth",
   )
   s_mat(state, earth, 0.04F, 0.42F, clearcoat=0.45F, scatter=0.14F)
   engine_do(state, "texture", [to_js(earth), to_js(earth_tex)])
-  s_track_orbit(
-    state,
-    9,
-    earth,
-    "position",
-    Vec3F::zero(),
-    3.75F,
-    3.75F,
-    180,
-    15.0F,
-    0.0F,
-  )
-  s_track_keys(state, 10, earth, "rotation", "loop", "linear", 120, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.41F),
-    s_key4(120.0F, 0.0F, 6.28318F, 0.41F),
+  engine_do(state, "parent", [to_js(earth), to_js(earth_anchor)])
+  s_track_keys(state, 10, earth, "rotation", "loop", "linear", 80, [
+    s_key4(0.0F, 0.0F, 0.0F, 0.409F),
+    s_key4(80.0F, 0.0F, 6.28318F, 0.409F),
   ])
   let moon = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 0.92F, y: 0.0F, z: 0.0F, },
-    Vec3F::{ x: 0.28F, y: 0.28F, z: 0.28F, },
+    solar_kepler_point(moon_orbit, moon_orbit.m0),
+    Vec3F::{ x: 0.16F, y: 0.16F, z: 0.16F, },
     Vec3F::zero(),
     0xD0D6DE,
     label="earth-moon",
   )
   s_mat(state, moon, 0.0F, 0.90F)
   engine_do(state, "texture", [to_js(moon), to_js(rock_tex)])
-  engine_do(state, "parent", [to_js(moon), to_js(earth)])
-  s_track_orbit(
-    state,
-    11,
-    moon,
-    "position",
-    Vec3F::zero(),
-    0.92F,
-    0.92F,
-    60,
-    10.0F,
-    0.0F,
-  )
+  engine_do(state, "parent", [to_js(moon), to_js(earth_anchor)])
+  solar_track_kepler(state, 11, moon, moon_orbit, 24)
   let mars = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 4.70F, y: 0.0F, z: 0.0F, },
+    solar_kepler_point(mars_orbit, mars_orbit.m0),
     Vec3F::{ x: 0.42F, y: 0.42F, z: 0.42F, },
-    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.44F, },
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.440F, },
     0xFFFFFF,
     label="mars",
   )
   s_mat(state, mars, 0.0F, 0.82F)
   engine_do(state, "texture", [to_js(mars), to_js(mars_tex)])
-  s_track_orbit(
-    state,
-    12,
-    mars,
-    "position",
-    Vec3F::zero(),
-    4.70F,
-    4.70F,
-    240,
-    185.0F,
-    0.0F,
-  )
-  s_track_keys(state, 13, mars, "rotation", "loop", "linear", 120, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.44F),
-    s_key4(120.0F, 0.0F, 6.28318F, 0.44F),
+  solar_track_kepler(state, 12, mars, mars_orbit, 48)
+  s_track_keys(state, 13, mars, "rotation", "loop", "linear", 82, [
+    s_key4(0.0F, 0.0F, 0.0F, 0.440F),
+    s_key4(82.0F, 0.0F, 6.28318F, 0.440F),
   ])
   let belt_inner = s_spawn_mesh(
     state,
@@ -1011,9 +1338,9 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, belt_inner, 0.06F, 0.86F)
   engine_do(state, "texture", [to_js(belt_inner), to_js(rock_tex)])
-  s_track_keys(state, 14, belt_inner, "rotation", "loop", "linear", 360, [
+  s_track_keys(state, 14, belt_inner, "rotation", "loop", "linear", 480, [
     s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(360.0F, 0.0F, 6.28318F, 0.0F),
+    s_key4(480.0F, 0.0F, 6.28318F, 0.0F),
   ])
   let belt_outer = s_spawn_mesh(
     state,
@@ -1026,14 +1353,14 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, belt_outer, 0.08F, 0.88F)
   engine_do(state, "texture", [to_js(belt_outer), to_js(rock_tex)])
-  s_track_keys(state, 15, belt_outer, "rotation", "loop", "linear", 720, [
+  s_track_keys(state, 15, belt_outer, "rotation", "loop", "linear", 560, [
     s_key4(0.0F, 0.0F, 0.6F, 0.0F),
-    s_key4(720.0F, 0.0F, 6.88318F, 0.0F),
+    s_key4(560.0F, 0.0F, 6.88318F, 0.0F),
   ])
   let ceres = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 5.90F, y: 0.0F, z: 0.0F, },
+    solar_kepler_point(ceres_orbit, ceres_orbit.m0),
     Vec3F::{ x: 0.34F, y: 0.32F, z: 0.34F, },
     Vec3F::zero(),
     0xCEC4B6,
@@ -1041,61 +1368,29 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, ceres, 0.04F, 0.84F)
   engine_do(state, "texture", [to_js(ceres), to_js(rock_tex)])
-  s_track_orbit(
+  solar_track_kepler(state, 16, ceres, ceres_orbit, 48)
+  let jupiter_anchor = solar_spawn_anchor(
     state,
-    16,
-    ceres,
-    "position",
-    Vec3F::zero(),
-    5.90F,
-    5.90F,
-    360,
-    40.0F,
-    0.0F,
+    anchor_mesh,
+    solar_kepler_point(jupiter_orbit, jupiter_orbit.m0),
+    "jupiter-orbit-anchor",
   )
-  s_track_keys(
-    state,
-    17,
-    ceres,
-    "position",
-    "loop",
-    "smooth",
-    360,
-    [
-      s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(90.0F, 0.0F, 0.38F, 0.0F),
-      s_key4(180.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(270.0F, 0.0F, -0.38F, 0.0F),
-      s_key4(360.0F, 0.0F, 0.0F, 0.0F),
-    ],
-    relative=true,
-  )
+  solar_track_kepler(state, 17, jupiter_anchor, jupiter_orbit, 48)
   let jupiter = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 7.75F, y: 0.0F, z: 0.0F, },
+    Vec3F::zero(),
     Vec3F::{ x: 1.52F, y: 1.44F, z: 1.52F, },
-    Vec3F::{ x: 0.05F, y: 0.0F, z: 0.0F, },
+    Vec3F::{ x: 0.055F, y: 0.0F, z: 0.0F, },
     0xFFFFFF,
     label="jupiter",
   )
   s_mat(state, jupiter, 0.0F, 0.62F, scatter=0.18F)
   engine_do(state, "texture", [to_js(jupiter), to_js(jupiter_tex)])
-  s_track_orbit(
-    state,
-    18,
-    jupiter,
-    "position",
-    Vec3F::zero(),
-    7.75F,
-    7.75F,
-    360,
-    95.0F,
-    0.0F,
-  )
-  s_track_keys(state, 19, jupiter, "rotation", "loop", "linear", 90, [
-    s_key4(0.0F, 0.05F, 0.0F, 0.0F),
-    s_key4(90.0F, 0.05F, 6.28318F, 0.0F),
+  engine_do(state, "parent", [to_js(jupiter), to_js(jupiter_anchor)])
+  s_track_keys(state, 18, jupiter, "rotation", "loop", "linear", 48, [
+    s_key4(0.0F, 0.055F, 0.0F, 0.0F),
+    s_key4(48.0F, 0.055F, 6.28318F, 0.0F),
   ])
   let jupiter_ring = s_spawn_mesh(
     state,
@@ -1113,31 +1408,27 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   let io = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 0.80F, y: 0.0F, z: 0.0F, },
-    Vec3F::{ x: 0.16F, y: 0.16F, z: 0.16F, },
+    solar_kepler_point(io_orbit, io_orbit.m0),
+    Vec3F::{ x: 0.24F, y: 0.24F, z: 0.24F, },
     Vec3F::zero(),
     0xE8C858,
     label="jupiter-io",
   )
   s_mat(state, io, 0.0F, 0.78F)
   engine_do(state, "texture", [to_js(io), to_js(rock_tex)])
-  engine_do(state, "parent", [to_js(io), to_js(jupiter)])
-  s_track_orbit(
+  engine_do(state, "parent", [to_js(io), to_js(jupiter_anchor)])
+  solar_track_kepler(state, 19, io, io_orbit, 24)
+  let saturn_anchor = solar_spawn_anchor(
     state,
-    20,
-    io,
-    "position",
-    Vec3F::zero(),
-    0.80F,
-    0.80F,
-    60,
-    18.0F,
-    0.0F,
+    anchor_mesh,
+    solar_kepler_point(saturn_orbit, saturn_orbit.m0),
+    "saturn-orbit-anchor",
   )
+  solar_track_kepler(state, 20, saturn_anchor, saturn_orbit, 48)
   let saturn = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 10.05F, y: 0.0F, z: 0.0F, },
+    Vec3F::zero(),
     Vec3F::{ x: 1.30F, y: 1.20F, z: 1.30F, },
     Vec3F::{ x: 0.466F, y: 0.0F, z: 0.0F, },
     0xFFFFFF,
@@ -1145,21 +1436,10 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, saturn, 0.0F, 0.64F, scatter=0.22F)
   engine_do(state, "texture", [to_js(saturn), to_js(saturn_tex)])
-  s_track_orbit(
-    state,
-    21,
-    saturn,
-    "position",
-    Vec3F::zero(),
-    10.05F,
-    10.05F,
-    720,
-    65.0F,
-    0.0F,
-  )
-  s_track_keys(state, 22, saturn, "rotation", "loop", "linear", 120, [
+  engine_do(state, "parent", [to_js(saturn), to_js(saturn_anchor)])
+  s_track_keys(state, 21, saturn, "rotation", "loop", "linear", 54, [
     s_key4(0.0F, 0.466F, 0.0F, 0.0F),
-    s_key4(120.0F, 0.466F, 6.28318F, 0.0F),
+    s_key4(54.0F, 0.466F, 6.28318F, 0.0F),
   ])
   let saturn_ring = s_spawn_mesh(
     state,
@@ -1177,53 +1457,31 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   let titan = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 1.56F, y: 0.0F, z: 0.0F, },
-    Vec3F::{ x: 0.21F, y: 0.21F, z: 0.21F, },
+    solar_kepler_point(titan_orbit, titan_orbit.m0),
+    Vec3F::{ x: 0.26F, y: 0.26F, z: 0.26F, },
     Vec3F::zero(),
     0xE4AC5C,
     label="saturn-titan",
   )
   s_mat(state, titan, 0.0F, 0.66F, scatter=0.35F)
   engine_do(state, "texture", [to_js(titan), to_js(ice_tex)])
-  engine_do(state, "parent", [to_js(titan), to_js(saturn)])
-  s_track_orbit(
-    state,
-    23,
-    titan,
-    "position",
-    Vec3F::zero(),
-    1.56F,
-    1.56F,
-    90,
-    30.0F,
-    0.0F,
-  )
+  engine_do(state, "parent", [to_js(titan), to_js(saturn_anchor)])
+  solar_track_kepler(state, 22, titan, titan_orbit, 24)
   let uranus = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 12.15F, y: 0.0F, z: 0.0F, },
+    solar_kepler_point(uranus_orbit, uranus_orbit.m0),
     Vec3F::{ x: 0.92F, y: 0.90F, z: 0.92F, },
-    Vec3F::{ x: 0.12F, y: 0.35F, z: 1.54F, },
+    Vec3F::{ x: 0.12F, y: 0.35F, z: 1.706F, },
     0x8CE4EC,
     label="uranus",
   )
   s_mat(state, uranus, 0.02F, 0.48F, clearcoat=0.25F, scatter=0.24F)
   engine_do(state, "texture", [to_js(uranus), to_js(ice_tex)])
-  s_track_orbit(
-    state,
-    24,
-    uranus,
-    "position",
-    Vec3F::zero(),
-    12.15F,
-    12.15F,
-    720,
-    345.0F,
-    0.0F,
-  )
-  s_track_keys(state, 25, uranus, "uvOffset", "loop", "linear", 180, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(180.0F, 1.0F, 0.0F, 0.0F),
+  solar_track_kepler(state, 23, uranus, uranus_orbit, 48)
+  s_track_keys(state, 24, uranus, "uvOffset", "loop", "linear", 140, [
+    s_key4(0.0F, 1.0F, 0.0F, 0.0F),
+    s_key4(140.0F, 0.0F, 0.0F, 0.0F),
   ])
   let uranus_ring = s_spawn_mesh(
     state,
@@ -1238,32 +1496,28 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   engine_do(state, "texture", [to_js(uranus_ring), to_js(faint_ring_tex)])
   engine_do(state, "opacity", [to_js(uranus_ring), to_js(0.54F)])
   engine_do(state, "parent", [to_js(uranus_ring), to_js(uranus)])
+  let neptune_anchor = solar_spawn_anchor(
+    state,
+    anchor_mesh,
+    solar_kepler_point(neptune_orbit, neptune_orbit.m0),
+    "neptune-orbit-anchor",
+  )
+  solar_track_kepler(state, 25, neptune_anchor, neptune_orbit, 48)
   let neptune = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 13.50F, y: 0.0F, z: 0.0F, },
+    Vec3F::zero(),
     Vec3F::{ x: 0.88F, y: 0.86F, z: 0.88F, },
-    Vec3F::{ x: 0.49F, y: 0.0F, z: 0.0F, },
+    Vec3F::{ x: 0.494F, y: 0.0F, z: 0.0F, },
     0x3B72F2,
     label="neptune",
   )
   s_mat(state, neptune, 0.04F, 0.46F, clearcoat=0.3F, scatter=0.24F)
   engine_do(state, "texture", [to_js(neptune), to_js(ice_tex)])
-  s_track_orbit(
-    state,
-    26,
-    neptune,
-    "position",
-    Vec3F::zero(),
-    13.50F,
-    13.50F,
-    720,
-    585.0F,
-    0.0F,
-  )
-  s_track_keys(state, 27, neptune, "rotation", "loop", "linear", 180, [
-    s_key4(0.0F, 0.49F, 0.0F, 0.0F),
-    s_key4(180.0F, 0.49F, 6.28318F, 0.0F),
+  engine_do(state, "parent", [to_js(neptune), to_js(neptune_anchor)])
+  s_track_keys(state, 26, neptune, "rotation", "loop", "linear", 72, [
+    s_key4(0.0F, 0.494F, 0.0F, 0.0F),
+    s_key4(72.0F, 0.494F, 6.28318F, 0.0F),
   ])
   let neptune_ring = s_spawn_mesh(
     state,
@@ -1281,27 +1535,16 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   let triton = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 1.15F, y: 0.0F, z: 0.0F, },
-    Vec3F::{ x: 0.25F, y: 0.25F, z: 0.25F, },
+    solar_kepler_point(triton_orbit, triton_orbit.m0),
+    Vec3F::{ x: 0.22F, y: 0.22F, z: 0.22F, },
     Vec3F::zero(),
     0xD2C4D4,
     label="neptune-triton",
   )
   s_mat(state, triton, 0.0F, 0.72F)
   engine_do(state, "texture", [to_js(triton), to_js(rock_tex)])
-  engine_do(state, "parent", [to_js(triton), to_js(neptune)])
-  s_track_orbit(
-    state,
-    28,
-    triton,
-    "position",
-    Vec3F::zero(),
-    1.15F,
-    1.15F,
-    90,
-    20.0F,
-    0.0F,
-  )
+  engine_do(state, "parent", [to_js(triton), to_js(neptune_anchor)])
+  solar_track_kepler(state, 27, triton, triton_orbit, 24)
   let kuiper = s_spawn_mesh(
     state,
     kuiper_mesh,
@@ -1313,14 +1556,21 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, kuiper, 0.06F, 0.78F)
   engine_do(state, "texture", [to_js(kuiper), to_js(rock_tex)])
-  s_track_keys(state, 29, kuiper, "rotation", "loop", "linear", 720, [
+  s_track_keys(state, 28, kuiper, "rotation", "loop", "linear", 1860, [
     s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(720.0F, 0.0F, 6.28318F, 0.0F),
+    s_key4(1860.0F, 0.0F, 6.28318F, 0.0F),
   ])
+  let pluto_anchor = solar_spawn_anchor(
+    state,
+    anchor_mesh,
+    solar_kepler_point(pluto_orbit, pluto_orbit.m0),
+    "pluto-orbit-anchor",
+  )
+  solar_track_kepler(state, 29, pluto_anchor, pluto_orbit, 48)
   let pluto = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 14.2F, y: 0.0F, z: 0.0F, },
+    Vec3F::zero(),
     Vec3F::{ x: 0.38F, y: 0.38F, z: 0.38F, },
     Vec3F::zero(),
     0xE6D0B4,
@@ -1328,63 +1578,24 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, pluto, 0.02F, 0.72F, emissive=0.06F)
   engine_do(state, "texture", [to_js(pluto), to_js(rock_tex)])
-  s_track_orbit(
-    state,
-    30,
-    pluto,
-    "position",
-    Vec3F::{ x: 0.6F, y: 0.0F, z: -0.3F, },
-    14.2F,
-    13.1F,
-    720,
-    435.0F,
-    0.0F,
-  )
-  s_track_keys(
-    state,
-    31,
-    pluto,
-    "position",
-    "loop",
-    "smooth",
-    720,
-    [
-      s_key4(0.0F, 0.0F, 0.8F, 0.0F),
-      s_key4(180.0F, 0.0F, 1.85F, 0.0F),
-      s_key4(360.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(540.0F, 0.0F, -1.85F, 0.0F),
-      s_key4(720.0F, 0.0F, 0.8F, 0.0F),
-    ],
-    relative=true,
-  )
+  engine_do(state, "parent", [to_js(pluto), to_js(pluto_anchor)])
   let charon = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 1.32F, y: 0.0F, z: 0.0F, },
-    Vec3F::{ x: 0.54F, y: 0.54F, z: 0.54F, },
+    solar_kepler_point(charon_orbit, charon_orbit.m0),
+    Vec3F::{ x: 0.20F, y: 0.20F, z: 0.20F, },
     Vec3F::zero(),
     0xB6B0AE,
     label="pluto-charon",
   )
   s_mat(state, charon, 0.0F, 0.84F)
   engine_do(state, "texture", [to_js(charon), to_js(rock_tex)])
-  engine_do(state, "parent", [to_js(charon), to_js(pluto)])
-  s_track_orbit(
-    state,
-    32,
-    charon,
-    "position",
-    Vec3F::zero(),
-    1.32F,
-    1.32F,
-    60,
-    15.0F,
-    0.0F,
-  )
+  engine_do(state, "parent", [to_js(charon), to_js(pluto_anchor)])
+  solar_track_kepler(state, 30, charon, charon_orbit, 24)
   let eris = s_spawn_mesh(
     state,
     sphere,
-    Vec3F::{ x: 14.9F, y: 0.0F, z: 0.0F, },
+    solar_kepler_point(eris_orbit, eris_orbit.m0),
     Vec3F::{ x: 0.38F, y: 0.38F, z: 0.38F, },
     Vec3F::zero(),
     0xE4F0FF,
@@ -1392,41 +1603,13 @@ fn build_scene_09_solar(state : AppState) -> Unit {
   )
   s_mat(state, eris, 0.04F, 0.50F, emissive=0.08F, clearcoat=0.35F)
   engine_do(state, "texture", [to_js(eris), to_js(rock_tex)])
-  s_track_orbit(
-    state,
-    33,
-    eris,
-    "position",
-    Vec3F::{ x: -0.4F, y: 0.0F, z: 0.4F, },
-    14.9F,
-    13.8F,
-    720,
-    215.0F,
-    0.0F,
-  )
-  s_track_keys(
-    state,
-    34,
-    eris,
-    "position",
-    "loop",
-    "smooth",
-    720,
-    [
-      s_key4(0.0F, 0.0F, -0.8F, 0.0F),
-      s_key4(180.0F, 0.0F, -2.25F, 0.0F),
-      s_key4(360.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(540.0F, 0.0F, 2.25F, 0.0F),
-      s_key4(720.0F, 0.0F, -0.8F, 0.0F),
-    ],
-    relative=true,
-  )
-  s_track_keys(state, 35, 0, "cameraPosition", "pingpong", "smooth", 720, [
+  solar_track_kepler(state, 31, eris, eris_orbit, 48)
+  s_track_keys(state, 32, 0, "cameraPosition", "pingpong", "smooth", 720, [
     s_key4(0.0F, -0.8F, 9.2F, 15.6F),
     s_key4(360.0F, 4.4F, 7.8F, 15.0F),
     s_key4(720.0F, -3.6F, 9.8F, 14.9F),
   ])
-  s_track_keys(state, 36, 0, "cameraTarget", "pingpong", "smooth", 720, [
+  s_track_keys(state, 33, 0, "cameraTarget", "pingpong", "smooth", 720, [
     s_key4(0.0F, 0.0F, -0.4F, 0.2F),
     s_key4(360.0F, 0.8F, -0.3F, 0.4F),
     s_key4(720.0F, -0.6F, -0.4F, 0.1F),

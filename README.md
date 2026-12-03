@@ -6,6 +6,7 @@
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
+- **直达第 10 章 · 机械臂自动化封装产线**：<https://asdshuaishuai.github.io/a3dfm/?scene=assembly>
 
 ---
 
@@ -29,7 +30,7 @@
 
 ---
 
-## 9 阶内置演示展厅
+## 10 阶内置演示展厅
 
 打开在线展厅后可通过左侧目录或 `?scene=<id>` 直达任一章节：
 
@@ -43,7 +44,31 @@
 | 06 | `physics` | 声明式静/动碰撞体、定点碰撞粒子弹跳休眠与各向异性散点场薄雾 |
 | 07 | `atmosphere` | 舷窗俯瞰 48³ 程序化噪声体积云海、4 八度多次散射、半分辨率双边上采样与三轨追光 |
 | 08 | `atrium` | 终章时空光追中庭：动态水池 `updateMesh` + 焦散 + SSR + 体积晨雾 + 32spp DoF |
-| 09 | `solar` | 太阳系天体系统：太阳日冕与中心光照、八大行星与卫星、土星卡西尼环与天王星垂直环、谷神星/冥王星/阋神星、660 颗 3D 主小行星带与柯伊伯带 |
+| 09 | `solar` | 太阳系天体系统：开普勒方程 3D 椭圆倾角轨道（全员逆时针公转、太阳居焦点、$T \propto a^{3/2}$ 递减）、金星 177.4° 超慢逆向自转、解耦轨道锚点与海卫一逆行卫星、四大巨行星环系与 660 颗 3D 小行星带 |
+| 10 | `assembly` | 工业机械臂自动化封装产线：双轨滚动传送带、4 轴逆运动学（IK）多关节机械臂与气动双指平行夹爪同步抓取装盒、龙门自动压合封箱与激光扫码站 |
+
+---
+
+## 设计边界、一致性说明与实测基准
+
+为避免概念混淆，明确当前 v0.1（Protocol 44 / Plan 45）的工程边界与实测结果：
+
+1. **确定性真值与 PNG 回执的区别**：
+   - `stateHash` / `planHash` 由 `engine.wasm` 内的 Q16.16 定点权威世界产生，跨浏览器、跨 GPU 逐位一致；内部采用高速 64 位非密码学乘法摘要（详见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md)），用于变更检测、缓存键与确定性回归，不作为密码学防篡改签名。
+   - 导出的 PNG 回执中的 `output.sha256` 是对本次生成的 PNG 文件字节流计算的标准 SHA-256，用于验证交付文件完整性；跨机器复现一致性请比对同回执中的 `stateHash` 与 `planHash`。
+2. **双后端“物理一致”的精确粒度**：
+   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **49 项解析物理判据（双后端共 98 项，线性辐射度与几何闭式解容差 1%–5%，0 失败）** 以及两档像素比对容差门禁（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）。
+   - Agent 决策所依赖的 `observe()`、`query()`、`lint()`、`checkPhysics()` 与 `renderPlan()` 全部来自 `engine.wasm`，与 GPU 后端无关。
+3. **两类扩散能力的状态区分**：
+   - **已交付可用**：2D 参数域几何引导边缘保持扩散填色（`engine.paint`）与 3D 散点/噪声体积场（`engine.scatter`：`isotropic / anisotropic / advect / noise`），均为纯确定性数学算子并通过双后端物理判据。
+   - **实验性研究**：`packages/core/ml/ml_diffusion.mbt` 中的 727 参数学习型扩散网络目前处于实验阶段（实测未达到替代固定扩散算子的质量门槛），不参与场景渲染。
+4. **当前空间、资源与事务边界**：
+   - **空间范围**：当前权威坐标采用 Q16.16 定点并主动限幅在 `±16.0` 世界单位（最小步长 `1.526e-5`），面向中小型展台与归一化场景；**大世界扩展（64 位 `Q32.32` + 相机相对浮动原点）已列入 [V2 架构路线图](docs/agentfield-v2-roadmap.md)**。
+   - **事务回滚**：`engine.transact()` 与 `beginRevision/rollbackRevision` 覆盖 `World` 状态、实体标签以及事务内新建的网格/贴图配额（失败回滚自动回收 ID 与字节配额，双后端 GPU 缓存按内容哈希校验）。
+   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 101 项 MoonBit 内核测试 + 104 项无头 Node 桥接/协议/契约测试（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行。
+5. **实测性能基准**：
+   - **CPU 计划求值与分组**（`node scripts/check/plan-bench.mjs`，Node 22）：16 实体静态 `66 µs/帧`；64 实体静态 `242 µs/帧`；64 实体全动态 `625 µs/帧`。
+   - **真实核显帧时间**（Intel UHD Graphics 730，Mesa 24.3.0，768×480 `final` 档，WebGPU 30 帧中位数）：`solar` `9.3 ms`、`forge` `16.7 ms`、`studio` `16.8 ms`、`physics` `19.9 ms`、`atmosphere` `20.3 ms`、`atrium` `35.1 ms`、`orrery` `45.8 ms`、`lens` `48.8 ms`、`gallery` `61.9 ms`（重 SSR 场景优化见 [V2 路线图](docs/agentfield-v2-roadmap.md)）。
 
 ---
 

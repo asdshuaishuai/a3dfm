@@ -136,6 +136,29 @@ pub fn TextureStore::total_bytes(self : TextureStore) -> Int32 {
 }
 
 ///|
+pub fn TextureStore::truncate(self : TextureStore, keep_count : Int32) -> Unit {
+  let target = if keep_count < 0 {
+    0
+  } else if keep_count > self.count {
+    self.count
+  } else {
+    keep_count
+  }
+  for index in target..<self.count {
+    match self.textures[index] {
+      Some(texture) => self.total_bytes -= texture.pixels.length()
+      None => ()
+    }
+    self.textures[index] = None
+  }
+  if self.total_bytes < 0 {
+    self.total_bytes = 0
+  }
+  self.count = target
+  self.next_id = target + 1
+}
+
+///|
 pub fn Texture::parameter_hash(self : Texture) -> UInt64 {
   self.hash
 }

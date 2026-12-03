@@ -391,8 +391,12 @@ pub(all) struct EngineState {
   mut tx_error : Int32
   mut tx_message : String
   mut renderer : JsValue
-  texture_specs : JsObject
-  paint_specs : JsObject
+  mut texture_specs : JsObject
+  mut paint_specs : JsObject
+  mut staged_mesh_count : Int32
+  mut staged_texture_count : Int32
+  mut staged_texture_specs : JsObject?
+  mut staged_paint_specs : JsObject?
   mut paint_ms : Float
   mut manifest_revision : Int32
   mut manifest : InstallManifest?

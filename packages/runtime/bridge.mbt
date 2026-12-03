@@ -33,6 +33,10 @@ fn create_state(bytes : Bytes) -> EngineState {
     renderer: js_undefined(),
     texture_specs: js_object_new(),
     paint_specs: js_object_new(),
+    staged_mesh_count: 0,
+    staged_texture_count: 0,
+    staged_texture_specs: None,
+    staged_paint_specs: None,
     paint_ms: 0.0,
     manifest_revision: -1,
     bake_ms: 0.0,
@@ -2037,13 +2041,55 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "observeActive",
     to_js(fn() -> Observation { observe_state(state, true) }),
   )
+  fn stage_revision_state() -> Unit {
+    state.staged_labels = Some(clone_labels(state.labels))
+    state.staged_mesh_count = state.host.meshes.length()
+    state.staged_texture_count = state.host.textures.length()
+    state.staged_texture_specs = Some(@ffi.js_clone_object(state.texture_specs))
+    state.staged_paint_specs = Some(@ffi.js_clone_object(state.paint_specs))
+  }
+  fn commit_revision_state() -> Unit {
+    match state.staged_labels {
+      Some(staged) => state.labels = staged
+      None => ()
+    }
+    state.staged_labels = None
+    state.staged_texture_specs = None
+    state.staged_paint_specs = None
+  }
+  fn rollback_revision_state() -> Unit {
+    state.staged_labels = None
+    let had_resources = state.host.meshes.length() > state.staged_mesh_count ||
+      state.host.textures.length() > state.staged_texture_count
+    while state.host.meshes.length() > state.staged_mesh_count {
+      ignore(state.host.meshes.pop())
+    }
+    while state.host.textures.length() > state.staged_texture_count {
+      ignore(state.host.textures.pop())
+    }
+    match state.staged_texture_specs {
+      Some(previous) => state.texture_specs = previous
+      None => ()
+    }
+    match state.staged_paint_specs {
+      Some(previous) => state.paint_specs = previous
+      None => ()
+    }
+    state.staged_texture_specs = None
+    state.staged_paint_specs = None
+    if had_resources {
+      state.manifest = None
+      state.manifest_revision = -1
+      state.plan_valid = false
+    }
+  }
   js_set(
     api,
     "beginRevision",
     to_js(fn() -> Int32 {
       state.last_code = wasm_begin_revision(state.exports)
       if state.last_code == 0 {
-        state.staged_labels = Some(clone_labels(state.labels))
+        stage_revision_state()
       }
       sync_last_code(api, state)
       state.last_code
@@ -2056,11 +2102,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       state.last_code = wasm_commit_revision(state.exports)
       sync_last_code(api, state)
       if state.last_code == 0 {
-        match state.staged_labels {
-          Some(staged) => state.labels = staged
-          None => ()
-        }
-        state.staged_labels = None
+        commit_revision_state()
         to_js(observe_state(state, false))
       } else {
         to_js(state.last_code)
@@ -2073,7 +2115,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     to_js(fn() -> Int32 {
       state.last_code = wasm_rollback_revision(state.exports)
       if state.last_code == 0 {
-        state.staged_labels = None
+        rollback_revision_state()
       }
       sync_last_code(api, state)
       state.last_code
@@ -2090,7 +2132,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_throw(js_error("revision already active"))
         ignore(js_undefined())
       }
-      state.staged_labels = Some(clone_labels(state.labels))
+      stage_revision_state()
       state.tx_error = 0
       state.tx_message = ""
       let transaction = TxState::{
@@ -2108,7 +2150,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       )
       if transaction.failed {
         let _ = wasm_rollback_revision(state.exports)
-        state.staged_labels = None
+        rollback_revision_state()
         state.last_code = 0
         sync_last_code(api, state)
         js_throw(transaction.error)
@@ -2116,7 +2158,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       if state.last_code < 0 || state.tx_error < 0 {
         let _ = wasm_rollback_revision(state.exports)
-        state.staged_labels = None
+        rollback_revision_state()
         state.last_code = 0
         sync_last_code(api, state)
         let reason = if state.tx_message != "" {
@@ -2132,11 +2174,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       state.last_code = wasm_commit_revision(state.exports)
       if state.last_code == 0 {
-        match state.staged_labels {
-          Some(staged) => state.labels = staged
-          None => ()
-        }
-        state.staged_labels = None
+        commit_revision_state()
       }
       sync_last_code(api, state)
       to_js(TransactionResult::{

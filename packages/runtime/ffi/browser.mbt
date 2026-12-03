@@ -64,6 +64,9 @@ pub extern "js" fn js_is_null(value : JsValue) -> Bool = "(value) => value === n
 pub extern "js" fn js_object_new() -> JsObject = "() => ({})"
 
 ///|
+pub extern "js" fn js_clone_object(value : JsObject) -> JsObject = "(value) => ({ ...value })"
+
+///|
 pub extern "js" fn js_set(
   object : JsObject,
   key : String,

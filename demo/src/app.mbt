@@ -278,13 +278,14 @@ fn build_showcase_scene(state : AppState, id : String) -> Unit {
     "atmosphere" => build_scene_07_atmosphere(state)
     "atrium" => build_scene_08_atrium(state)
     "solar" => build_scene_09_solar(state)
+    "assembly" => build_scene_10_assembly(state)
     _ => build_scene_01_studio(state)
   }
 }
 
 ///|
 fn sync_scene_chrome(state : AppState, meta : SceneMeta) -> Unit {
-  dom_set_text(state.scene_code, "\{meta.code} / 09")
+  dom_set_text(state.scene_code, "\{meta.code} / 10")
   dom_set_text(state.scene_title, meta.title)
   dom_set_text(state.scene_summary, meta.summary)
   dom_set_value(state.still_samples, meta.still_samples.to_string())

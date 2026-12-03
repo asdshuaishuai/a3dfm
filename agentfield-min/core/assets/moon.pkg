@@ -1,5 +1,0 @@
-import {
-  "local/agentfield_min/core/fixed",
-  "moonbitlang/core/builtin",
-  "moonbitlang/core/math",
-}

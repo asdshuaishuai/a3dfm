@@ -1,37 +1,34 @@
 # AGENTS.md
 
-Workspace for **AgentField-min**, a static 3D spatial engine written entirely in MoonBit that runs in a browser WebView. Nearly all work happens in `agentfield-min/`; run every command below from that directory.
+Workspace for **a3dfm** (*Agent Operate 3D with Moon*, formerly `AgentField-min`), a deterministic 3D spatial engine written entirely in MoonBit that runs in a browser WebView (Wasm + WebGPU / WebGL2). Run every command below from the repository root (`a3dfm/`).
 
-Snapshot verified 2026-12-02: protocol 44 / plan 45, MoonBit tests 101/101, Node tests 104/104 (eleven files), tree `moon fmt`-clean, `compare` (eight scenes) and the forty-nine `physics` oracles passing on both backends, on SwiftShader and once more on real hardware (Intel UHD 730, Mesa 24.3.0).
+Snapshot verified 2026-12-03: protocol 44 / plan 45, MoonBit module `asdshuaishuai/a3dfm`, MoonBit tests 101/101, Node tests 104/104 (eleven files), tree `moon fmt`-clean, `compare` (nine scenes, including `solar`) and the forty-nine `physics` oracles passing on both backends, on SwiftShader and once more on real hardware (Intel UHD 730, Mesa 24.3.0).
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `agentfield-min/core/` | Backend-agnostic core, organized into four MoonBit packages: `core/fixed/` (Q16.16 fixed-point math, `Vec3`, `Mat4`, `ERR_*`, hashing, `scatter_edge_rate`), `core/assets/` (mesh/texture stores, procedural mesh builders, BVH per-vertex `mesh_bake.mbt`, 2D diffusion `mesh_paint.mbt` + tests), `core/ml/` (`ml_diffusion.mbt`), and root `core/` (authoritative `World`, `abi.mbt`, `protocol.mbt`, `query.mbt`, `transform.mbt`, `time.mbt`, `particles.mbt`, `sim.mbt`, `scatter.mbt`, `lamp.mbt`, `physics.mbt`, `reexports.mbt` + tests). Target `wasm`. |
-| `agentfield-min/wasm/` | `engine.mbt` is the core's only public surface: scalar exports, fixed linear-memory layout, single `agentfield.metric` host import. Builds to `web/engine.wasm`. |
-| `agentfield-min/runtime/` | Pure JS-backend engine runtime (ESM, zero page/demo code), organized into four packages: `runtime/ffi/` (`browser.mbt`, `model.mbt`: `#external` FFI, memory views, shared bridge types), `runtime/authoring/` (`schema.mbt`, `diagnostics.mbt`, `lint.mbt`), `runtime/renderer/` (`webgpu.mbt`, `webgpu_post.mbt`, `webgl2.mbt`, `instancing.mbt`, `render_graph.mbt`, `render_math.mbt`, `meshes.mbt`, `texture.mbt`, `installation.mbt`), and root `runtime/` (`bridge.mbt`, `exports.mbt`, `time.mbt`, `lamp.mbt`, `scatter.mbt`, `frame_texture.mbt`, `mesh_build.mbt`, `mesh_paint.mbt`, `texture_gen.mbt`). Builds to `web/runtime.js`. |
-| `agentfield-min/demo/` | Standalone dark-studio showcase shell and progressive 9-stage demo suite (separated from `runtime/`): `app.mbt`, `app_dom.mbt`, `app_time.mbt`, `app_quality.mbt`, `app_physics.mbt`, `scene_common.mbt`, `scene_01_studio.mbt`, `scene_02_lens.mbt`, `scene_03_forge.mbt`, `scene_04_gallery.mbt`, `scene_05_orrery.mbt`, `scene_06_physics.mbt`, `scene_07_atmosphere.mbt`, `scene_08_atrium.mbt`, `scene_09_solar.mbt`. Builds to `web/demo.js`. The page takes `?scene=<id>` to open on a given scene. |
-| `agentfield-min/web/` | Demo page. `index.html` (imports `./demo.js`) and `style.css` are source; `engine.wasm`, `runtime.js` and `demo.js` are **generated, never edit them**. |
-| `agentfield-min/scripts/` | Toolchain only, grouped by purpose: `dev/` (`serve.mjs`, `copy-wasm.mjs`), `check/` (`browser.mjs`, the verification browser launcher; `gpu.mjs`, the render checks through a browser's DevTools port: `wgsl`, `compare`, `physics`; `plan-bench.mjs`, planning throughput), `agent/` (`agent.mjs`, the agent tools `schema`, `lint`, `gym`, `sheet`, with its example scenes in `agent/scenes/`). |
-| `agentfield-min/tests/` | Node tests, one file per area (`state`, `mesh`, `material`, `time`, `environment`, `lighting`, `physics`, `scatter`, `ml`, `authoring`, `render-graph`) plus `helpers.mjs` (the wasm bytes, the reference `scene`, the content-hash mirrors). They run in one process per file, so nothing may be shared between files through module state. |
-| `agentfield-min/llms.txt` | **Generated** by `npm run llms` from the schema table; a Node test fails when it is stale. Edit `runtime/schema.mbt`, not this file. |
+| `packages/core/` | Backend-agnostic core, organized into four MoonBit packages: `packages/core/fixed/` (Q16.16 fixed-point math, `Vec3`, `Mat4`, `ERR_*`, hashing, `scatter_edge_rate`), `packages/core/assets/` (mesh/texture stores, procedural mesh builders, BVH per-vertex `mesh_bake.mbt`, 2D diffusion `mesh_paint.mbt`, 3D noise `noise.mbt` + tests), `packages/core/ml/` (`ml_diffusion.mbt`), and root `packages/core/` (authoritative `World`, `abi.mbt`, `protocol.mbt`, `query.mbt`, `transform.mbt`, `time.mbt`, `particles.mbt`, `sim.mbt`, `scatter.mbt`, `lamp.mbt`, `physics.mbt`, `reexports.mbt` + tests). Target `wasm`. |
+| `packages/wasm/` | `engine.mbt` is the core's only public surface: scalar exports, fixed linear-memory layout, single `agentfield.metric` host import. Builds to `demo/web/engine.wasm`. |
+| `packages/runtime/` | Pure JS-backend engine runtime (ESM, zero page/demo code), organized into four packages: `packages/runtime/ffi/` (`browser.mbt`, `model.mbt`: `#external` FFI, memory views, shared bridge types), `packages/runtime/authoring/` (`schema.mbt`, `diagnostics.mbt`, `lint.mbt`), `packages/runtime/renderer/` (`webgpu.mbt`, `webgpu_post.mbt`, `webgl2.mbt`, `instancing.mbt`, `render_graph.mbt`, `render_math.mbt`, `meshes.mbt`, `texture.mbt`, `installation.mbt`), and root `packages/runtime/` (`bridge.mbt`, `exports.mbt`, `time.mbt`, `lamp.mbt`, `scatter.mbt`, `frame_texture.mbt`, `mesh_build.mbt`, `mesh_paint.mbt`, `texture_gen.mbt`). Builds to `demo/web/runtime.js`. |
+| `demo/src/` | Standalone dark-studio showcase shell and progressive 9-stage demo suite (separated from `packages/runtime/`): `app.mbt`, `app_dom.mbt`, `app_time.mbt`, `app_quality.mbt`, `app_physics.mbt`, `scene_common.mbt`, `scene_01_studio.mbt` .. `scene_09_solar.mbt`. Builds to `demo/web/demo.js`. The page takes `?scene=<id>` to open on a given scene. |
+| `demo/web/` | Demo page. `index.html` (imports `./demo.js`) and `style.css` are source; `engine.wasm`, `runtime.js` and `demo.js` are **generated, never edit them**. Deployed to GitHub Pages via `.github/workflows/deploy-pages.yml`. |
+| `scripts/` | Toolchain only, grouped by purpose: `dev/` (`serve.mjs`, `copy-wasm.mjs`), `check/` (`browser.mjs`, the verification browser launcher; `gpu.mjs`, the render checks through a browser's DevTools port: `wgsl`, `compare`, `physics`; `plan-bench.mjs`, planning throughput), `agent/` (`agent.mjs`, the agent tools `schema`, `lint`, `gym`, `sheet`, with its example scenes in `agent/scenes/`). |
+| `tests/` | Node tests, one file per area (`state`, `mesh`, `material`, `time`, `environment`, `lighting`, `physics`, `scatter`, `ml`, `authoring`, `render-graph`) plus `helpers.mjs` (the wasm bytes, the reference `scene`, the content-hash mirrors). They run in one process per file, so nothing may be shared between files through module state. |
+| `llms.txt` | **Generated** by `npm run llms` from the schema table; a Node test fails when it is stale. Edit `packages/runtime/authoring/schema.mbt`, not this file. |
 | `docs/` | Design docs, written in Chinese; `docs/README.md` is the index. See "Read first". |
-| `moonbit-smoke/` | Separate MoonBit project with its own git repo and `AGENTS.md`: a wasm host-import spike that reuses the `agentfield` import module name. |
-| `reference/vork/` | Unmodified upstream clone of `voyager-so/vork` v0.6.3 (Rust). Read-only: `docs/vork-source-analysis.md` cites its file and line numbers, so don't update or edit it. |
 
-The workspace root (`/home/superShuai/code/3dEngie`) is a git repository (branch `fix/basics`) that tracks `agentfield-min/`, `docs/` and this file. Commit or push only when asked.
+This directory (`/home/superShuai/code/3dEngie/a3dfm`) is the standalone root git repository for `https://github.com/asdshuaishuai/a3dfm` (branch `main`). Commit or push only when asked.
 
 ## Commands
 
 Verified with `moon 0.1.20261126` and Node 22:
 
 ```sh
-cd agentfield-min
 moon fmt                     # run after edits: the gate below starts with moon fmt --check
 npm run check                # moon check --target all (the default target skips the js-only runtime package)
-moon test --target wasm      # 97 `test` blocks, all in core/ and core/assets/ (there are no *_test.mjs files), about 1 s; `-f <file>` selects nothing, run the package
-npm run build                # release-build both artifacts, then copy them into web/
+moon test --target wasm      # 101 `test` blocks, all in packages/core/ and packages/core/assets/ (there are no *_test.mjs files), about 1 s
+npm run build                # release-build wasm/runtime/demo artifacts, then copy them into demo/web/
 npm test                     # full gate: fmt --check → moon test → release builds → node tests → copy (about 2 min)
 node --test --test-name-pattern "<part of a test name>" tests/*.test.mjs   # focused; needs a release build first
 node scripts/check/plan-bench.mjs   # per-frame planning cost (wasm / bridge / grouping); no browser needed
@@ -45,20 +42,21 @@ npm run llms              # regenerate llms.txt from the schema table
 
 - There is no linter and no TypeScript.
 - The Node tests import the release build from `_build/` directly, with no browser or GPU. The ML-diffusion tests account for most of the runtime.
-- `web/` only changes when the copy step runs, so rebuild before judging a change in the demo.
+- `demo/web/` only changes when the copy step runs, so rebuild before judging a change in the demo.
 
 ## Directory conventions
 
 Put a new file where its job is, and keep the command entry points in exactly one place:
 
-- `core/`: modular packages — `core/fixed/` (math, errors, hashes), `core/assets/` (meshes, textures, bake, paint), `core/ml/` (diffusion network), and root `core/` (`World` + component methods + `reexports.mbt`). A dedicated test file is `<mechanism>_tests.mbt`; everything else uses inline `test` blocks.
-- `wasm/`: only `engine.mbt`.
-- `runtime/`: pure JS-backend engine split into `runtime/ffi/`, `runtime/authoring/`, `runtime/renderer/`, and root `runtime/` (`bridge`, `exports`, command modules). Builds to `web/runtime.js`.
-- `demo/`: standalone page shell (`app*.mbt`) and all demo scenes (`*_demo.mbt`), importing `runtime` via JS API. Builds to `web/demo.js`.
+- `packages/core/`: modular packages — `packages/core/fixed/` (math, errors, hashes), `packages/core/assets/` (meshes, textures, bake, paint, noise), `packages/core/ml/` (diffusion network), and root `packages/core/` (`World` + component methods + `reexports.mbt`). A dedicated test file is `<mechanism>_tests.mbt`; everything else uses inline `test` blocks.
+- `packages/wasm/`: only `engine.mbt`.
+- `packages/runtime/`: pure JS-backend engine split into `packages/runtime/ffi/`, `packages/runtime/authoring/`, `packages/runtime/renderer/`, and root `packages/runtime/` (`bridge`, `exports`, command modules). Builds to `demo/web/runtime.js`.
+- `demo/src/`: standalone page shell (`app*.mbt`) and all demo scenes (`scene_*.mbt`), importing `runtime` via JS API. Builds to `demo/web/demo.js`.
+- `demo/web/`: static showcase page (`index.html`, `style.css`, plus generated bundles).
 - `scripts/<purpose>/`: `dev` (the local server and the copy step), `check` (verification and benchmarks, with or without a browser), `agent` (the agent tools and their data). Classify a new script before adding it, and keep the usage text in its header in sync.
 - `tests/<area>.test.mjs`: `area` matches a mechanism of `core` or `runtime`. Fixtures and hash mirrors shared by more than one file go into `tests/helpers.mjs` and nowhere else; a file imports only what it uses.
 - `docs/<topic>.md`, in Chinese, indexed in `docs/README.md`.
-- Generated files are never edited by hand: `web/engine.wasm`, `web/runtime.js`, `web/demo.js`, `llms.txt`, `pkg.generated.mbti`.
+- Generated files are never edited by hand: `demo/web/engine.wasm`, `demo/web/runtime.js`, `demo/web/demo.js`, `llms.txt`, `pkg.generated.mbti`.
 - When a script, test or doc moves, update `package.json`, the usage text in the script headers, the tests that spawn it and every path in this file and in `docs/` in the same change.
 
 ## Hard rules

@@ -15,5 +15,5 @@
 
 - **审计日志只追加**：每个落地的功能在权威文档 §20.1 加一条，带证据（哈希、像素读回、GL error），后面依次是 §20.2（未覆盖）与 §20.3（恢复顺序）。总目标在 §20.2 还有条目时视为未完成，没有证据不要改这一点。
 - **引用章节时带文档名**：三份文档都有 §1、§2……，写“设计文档 §20.2”而不是只写“§20.2”。
-- **脚本与测试的路径**以 `agentfield-min/package.json` 和 `AGENTS.md` 的 Commands 为准；文档里的路径改动时一起改。2026-11-30 的目录整理把 `scripts/gpu/check.mjs` 移到了 `scripts/check/gpu.mjs`、`scripts/agent.mjs` 移到了 `scripts/agent/agent.mjs`、`scripts/scenes/` 移到了 `scripts/agent/scenes/`、`scripts/plan-bench.mjs` 移到了 `scripts/check/plan-bench.mjs`、`scripts/serve.mjs` 与 `scripts/copy-wasm.mjs` 移到了 `scripts/dev/`，并把 `tests/engine.test.mjs` 拆成了按领域的文件。
+- **脚本与测试的路径**以仓库根目录的 `package.json` 和 `AGENTS.md` 的 Commands 为准；文档里的路径改动时一起改。2026-12-03 完成独立根仓 `a3dfm` 目录标准化：拆掉原 `agentfield-min/` 套娃层，划分为 `packages/{core,wasm,runtime}`、`demo/{src,web}`、`docs/`、`scripts/{dev,check,agent}` 与 `tests/`。
 - **不改 `reference/vork/`**：`vork-source-analysis.md` 引用了它的行号。

@@ -25,7 +25,7 @@
   - 整数 tick（60 Hz）闭式轨道（`keys / orbit / spring / noise / relative`）+ 事务暂存/提交/回滚 + 确定性内容哈希
   - Q16.16 定点碰撞粒子与指数间距 Checkpoint 回退
 - **面向 Agent 的操控接口**：
-  - 强类型原子命令与结构化诊断（`AF101`–`AF316`）、自动生成 [`llms.txt`](agentfield-min/llms.txt)、场景 Lint、确定性 `gym` 步进与 Contact Sheet 工具。
+  - 强类型原子命令与结构化诊断（`AF101`–`AF316`）、自动生成 [`llms.txt`](llms.txt)、场景 Lint、确定性 `gym` 步进与 Contact Sheet 工具。
 
 ---
 
@@ -50,16 +50,20 @@
 ## 目录结构
 
 ```text
-.
-├── agentfield-min/
-│   ├── core/        # 权威世界（Wasm）：fixed / assets / ml / world / protocol / time / sim / scatter
-│   ├── wasm/        # Wasm ABI 出口（编译为 web/engine.wasm）
-│   ├── runtime/     # 纯引擎运行时：ffi / authoring / renderer(webgpu & webgl2) / bridge
-│   ├── demo/        # 暗色展厅外壳与 01–09 演示场景（编译为 web/demo.js）
-│   ├── web/         # 静态站点入口（index.html / style.css）
-│   ├── scripts/     # 本地服务、GPU 一致性与物理判据验证、Agent CLI 工具
-│   └── tests/       # Node 自动化测试（104 项）
-├── docs/            # 中文设计与演进文档（见 docs/README.md）
+a3dfm/
+├── moon.mod                 # MoonBit 模块清单（asdshuaishuai/a3dfm）
+├── package.json             # 根级脚本入口（check / build / test / dev / llms / agent）
+├── llms.txt                 # Agent API 规格（自动生成）
+├── packages/                # 引擎核心模块（纯引擎，零演示代码）
+│   ├── core/                #   后端无关权威世界（fixed / assets / ml / world / protocol / time / sim / scatter）
+│   ├── wasm/                #   Wasm ABI 出口（编译为 demo/web/engine.wasm）
+│   └── runtime/             #   纯 JS/ESM 运行时（ffi / authoring / renderer[webgpu & webgl2] / bridge）
+├── demo/                    # 独立演示工程与静态展厅
+│   ├── src/                 #   暗色展厅外壳与 01–09 渐进场景（编译为 demo/web/demo.js）
+│   └── web/                 #   静态站点入口（index.html / style.css）
+├── docs/                    # 中文设计与演进文档（见 docs/README.md）
+├── scripts/                 # 工具链：dev / check / agent
+├── tests/                   # Node 领域自动化测试（104 项）
 └── .github/workflows/deploy-pages.yml
 ```
 
@@ -70,9 +74,8 @@
 环境要求：**MoonBit CLI**（`moon`）与 **Node.js 22+**。
 
 ```sh
-cd agentfield-min
 npm run check   # 全目标类型检查
-npm run build   # 编译 engine.wasm / runtime.js / demo.js 并复制到 web/
+npm run build   # 编译 engine.wasm / runtime.js / demo.js 并复制到 demo/web/
 npm run dev     # 启动本地展厅服务：http://127.0.0.1:4173/
 npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构建 → Node 测试
 ```

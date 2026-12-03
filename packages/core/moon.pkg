@@ -1,0 +1,7 @@
+import {
+  "asdshuaishuai/a3dfm/packages/core/assets",
+  "asdshuaishuai/a3dfm/packages/core/fixed",
+  "asdshuaishuai/a3dfm/packages/core/ml",
+  "moonbitlang/core/builtin",
+  "moonbitlang/core/math",
+}

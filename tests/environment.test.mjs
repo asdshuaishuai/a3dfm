@@ -1,0 +1,552 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { bytes } from "./helpers.mjs";
+
+const linear = (colour, shift) => (((colour >> shift) & 255) / 255) ** 2.2;
+const normalise = (vector) => {
+  const length = Math.hypot(...vector);
+  return vector.map((value) => value / length);
+};
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const smooth = (low, high, value) => {
+  const t = Math.min(Math.max((value - low) / (high - low), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+// the analytic sky both shaders evaluate for one direction
+const skyRadiance = (direction, sky) => {
+  const upper = sky.ambient.map((value) => value * (0.6 + 0.8 * smooth(-0.15, 0.65, direction[1])));
+  const ground = sky.ambient.map((value) => value * 0.32);
+  const hemisphere = upper.map((value, k) => (ground[k] + (value - ground[k]) * smooth(-0.35, 0.05, direction[1])) * sky.intensity);
+  if (sky.dome === 0) {
+    return hemisphere;
+  }
+  const lift = Math.pow(smooth(0, 1, direction[1]), 0.55);
+  const blend = smooth(-0.06, 0.05, direction[1]);
+  const facing = direction.reduce((sum, value, k) => sum + value * sky.toward[k], 0);
+  const sunglow = Math.pow(Math.max(facing, 0), 160);
+  const bounce = [0.5, 0.4, 0.32];
+  const zenith = [0.55, 0.72, 1];
+  const physical = sky.ambient.map((value, k) => {
+    const horizon = value * 1.25;
+    const low = value * bounce[k];
+    return low + (horizon + (value * zenith[k] - horizon) * lift - low) * blend;
+  });
+  return hemisphere.map((value, k) => value + ((physical[k] + sky.light[k] * sunglow * 2.5) * sky.intensity - value) * sky.dome);
+};
+
+// the cosine-weighted mean of the sky over the hemisphere around a normal, on a
+// stratified grid with another count and exact trigonometry
+const irradiance = (normal, sky) => {
+  const reference = Math.abs(normal[1]) > 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const tangent = normalise(cross(reference, normal));
+  const bitangent = cross(normal, tangent);
+  const rings = 48;
+  const turns = 24;
+  const sum = [0, 0, 0];
+  for (let ring = 0; ring < rings; ring += 1) {
+    const cosine = Math.sqrt((ring + 0.5) / rings);
+    const sine = Math.sqrt(1 - cosine * cosine);
+    for (let turn = 0; turn < turns; turn += 1) {
+      const angle = (2 * Math.PI * (turn + 0.5)) / turns;
+      const direction = normal.map((value, k) => (tangent[k] * Math.cos(angle) + bitangent[k] * Math.sin(angle)) * sine + value * cosine);
+      const radiance = skyRadiance(direction, sky);
+      for (let k = 0; k < 3; k += 1) {
+        sum[k] += radiance[k];
+      }
+    }
+  }
+  return sum.map((value) => value / (rings * turns));
+};
+
+// the table's layout is the contract with both shaders: rows climb with the
+// normal's height, columns turn around it starting opposite the light, and the
+// last column repeats the first so the seam interpolates
+const SKY_COLUMNS = 17;
+const SKY_ROWS = 32;
+const skyByte = (table, row, column, channel) => table.pixels[(row * SKY_COLUMNS + column) * 4 + channel];
+const skyValue = (plan, row, column) => [0, 1, 2].map((channel) => (skyByte(plan.skyTable, row, column, channel) / 255) * plan.skyScale);
+const skyNormal = (row, column, toward) => {
+  const height = -1 + (2 * (row + 0.5)) / SKY_ROWS;
+  const ring = Math.sqrt(1 - height * height);
+  const [x, , z] = normalise([toward[0], 0, toward[2]]);
+  const angle = -Math.PI + (2 * Math.PI * column) / (SKY_COLUMNS - 1);
+  return [ring * (x * Math.cos(angle) - z * Math.sin(angle)), height, ring * (x * Math.sin(angle) + z * Math.cos(angle))];
+};
+
+test("environment controls are part of observation, installation and plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const before = engine.observe().stateHash;
+  engine.environment({ exposure: 1.25, ambientColor: 0x112233, ambientIntensity: 0.6 });
+  const state = engine.observe();
+  const manifest = engine.installManifest();
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(state.environment.exposure - 1.25) < 0.0001);
+  assert.equal(state.environment.ambientColor, "#112233");
+  assert.ok(Math.abs(state.environment.ambientIntensity - 0.6) < 0.0001);
+  assert.deepEqual(manifest.environment, state.environment);
+  assert.deepEqual(plan.environment, state.environment);
+  assert.notEqual(state.stateHash, before);
+  const validHash = state.stateHash;
+  engine.environment({ exposure: 0.1 });
+  assert.equal(engine.lastCode, -5);
+  assert.equal(engine.observe().stateHash, validHash);
+});
+
+test("ambient occlusion parameters flow through observation, installation and plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const before = engine.observe().stateHash;
+  engine.environment({ aoStrength: 0.75, aoRadius: 1.5 });
+  const state = engine.observe();
+  const manifest = engine.installManifest();
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(state.environment.aoStrength - 0.75) < 0.0001);
+  assert.ok(Math.abs(state.environment.aoRadius - 1.5) < 0.0001);
+  assert.deepEqual(manifest.environment, state.environment);
+  assert.deepEqual(plan.environment, state.environment);
+  assert.notEqual(state.stateHash, before);
+  const validHash = state.stateHash;
+  engine.environment({ aoStrength: 1.5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ aoRadius: 9 });
+  assert.equal(engine.lastCode, -5);
+  assert.equal(engine.observe().stateHash, validHash);
+  engine.environment({});
+  assert.ok(Math.abs(engine.observe().environment.aoStrength) < 0.0001);
+});
+
+test("bloom parameters flow through observation, installation and plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const defaults = engine.observe().environment;
+  assert.ok(Math.abs(defaults.bloomStrength) < 0.0001);
+  assert.ok(Math.abs(defaults.bloomThreshold - 0.75) < 0.0001);
+  const before = engine.observe().stateHash;
+  engine.environment({ bloomStrength: 0.8, bloomThreshold: 0.5 });
+  const state = engine.observe();
+  const manifest = engine.installManifest();
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(state.environment.bloomStrength - 0.8) < 0.0001);
+  assert.ok(Math.abs(state.environment.bloomThreshold - 0.5) < 0.0001);
+  assert.deepEqual(manifest.environment, state.environment);
+  assert.deepEqual(plan.environment, state.environment);
+  assert.notEqual(state.stateHash, before);
+  const validHash = state.stateHash;
+  engine.environment({ bloomStrength: 1.5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ bloomThreshold: 5 });
+  assert.equal(engine.lastCode, -5);
+  assert.equal(engine.observe().stateHash, validHash);
+  engine.environment({ bloomStrength: 0 });
+  const restored = engine.observe();
+  assert.ok(Math.abs(restored.environment.bloomStrength) < 0.0001);
+  assert.ok(Math.abs(restored.environment.bloomThreshold - 0.75) < 0.0001);
+});
+
+test("color grading parameters flow through observation, installation and plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const defaults = engine.observe().environment;
+  assert.ok(Math.abs(defaults.gradeSaturation - 1) < 0.0001);
+  assert.ok(Math.abs(defaults.gradeContrast - 1) < 0.0001);
+  assert.ok(Math.abs(defaults.gradeVignette) < 0.0001);
+  assert.ok(Math.abs(defaults.gradeLift) < 0.0001);
+  assert.ok(Math.abs(defaults.gradeGamma - 1) < 0.0001);
+  assert.ok(Math.abs(defaults.gradeGain - 1) < 0.0001);
+  assert.ok(Math.abs(defaults.gradeTone) < 0.0001);
+  const before = engine.observe().stateHash;
+  engine.environment({ gradeSaturation: 0.25, gradeContrast: 1.5, gradeVignette: 0.5, gradeLift: -0.2, gradeGamma: 2, gradeGain: 1.4, gradeTone: 1 });
+  const state = engine.observe();
+  const manifest = engine.installManifest();
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(state.environment.gradeSaturation - 0.25) < 0.0001);
+  assert.ok(Math.abs(state.environment.gradeContrast - 1.5) < 0.0001);
+  assert.ok(Math.abs(state.environment.gradeVignette - 0.5) < 0.0001);
+  assert.ok(Math.abs(state.environment.gradeLift + 0.2) < 0.0001);
+  assert.ok(Math.abs(state.environment.gradeGamma - 2) < 0.0001);
+  assert.ok(Math.abs(state.environment.gradeGain - 1.4) < 0.0001);
+  assert.ok(Math.abs(state.environment.gradeTone - 1) < 0.0001);
+  assert.deepEqual(manifest.environment, state.environment);
+  assert.deepEqual(plan.environment, state.environment);
+  assert.notEqual(state.stateHash, before);
+  const validHash = state.stateHash;
+  engine.environment({ gradeSaturation: 2.5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeContrast: -0.5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeVignette: 1.5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeLift: 0.75 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeLift: -0.75 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeGamma: 0.1 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeGamma: 5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeGain: -0.1 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeGain: 2.5 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeTone: -0.1 });
+  assert.equal(engine.lastCode, -5);
+  engine.environment({ gradeTone: 1.5 });
+  assert.equal(engine.lastCode, -5);
+  assert.equal(engine.observe().stateHash, validHash);
+  engine.environment({});
+  const restored = engine.observe().environment;
+  assert.ok(Math.abs(restored.gradeSaturation - 1) < 0.0001);
+  assert.ok(Math.abs(restored.gradeContrast - 1) < 0.0001);
+  assert.ok(Math.abs(restored.gradeVignette) < 0.0001);
+  assert.ok(Math.abs(restored.gradeLift) < 0.0001);
+  assert.ok(Math.abs(restored.gradeGamma - 1) < 0.0001);
+  assert.ok(Math.abs(restored.gradeGain - 1) < 0.0001);
+  assert.ok(Math.abs(restored.gradeTone) < 0.0001);
+});
+
+test("sky strength is gated environment state that leaves default hashes alone", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  const twin = create_agent_field(bytes);
+  for (const target of [plain, engine, twin]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+    target.cameraFocal([6, 4, 8], [0, 0, 0], 3.361);
+  }
+  // the sequence is part of every hash, so the control engine runs the same command count
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(twin.environment({}).lastError, 0);
+  assert.equal(engine.environment({ skyStrength: 0 }).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  assert.equal(engine.environment({ skyStrength: 1.5 }).lastError, -5);
+  assert.equal(engine.environment({ skyStrength: -0.1 }).lastError, -5);
+  assert.equal(engine.observe().environment.skyStrength, 0);
+  assert.equal(engine.environment({ skyStrength: 0.6, aoStrength: 0.4, bloomStrength: 0.2 }).lastError, 0);
+  const observation = engine.observe();
+  assert.ok(Math.abs(observation.environment.skyStrength - 0.6) < 0.0001);
+  assert.notEqual(observation.stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.ok(Math.abs(engine.installManifest().environment.skyStrength - 0.6) < 0.0001);
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(plan.environment.skyStrength - 0.6) < 0.0001);
+  assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
+  assert.equal(engine.environment({ skyStrength: 1 }).lastError, 0);
+  assert.equal(engine.renderPlan().environment.skyStrength, 1);
+  twin.environment({ skyStrength: 0.6, aoStrength: 0.4, bloomStrength: 0.2 });
+  assert.equal(twin.renderPlan().hashHex, plan.hashHex);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  engine.environment({ skyStrength: 0.2 });
+  assert.ok(Math.abs(engine.observeActive().environment.skyStrength - 0.2) < 0.0001);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
+});
+
+test("screen-space reflection strength is gated environment state like the other effects", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  const twin = create_agent_field(bytes);
+  for (const target of [plain, engine, twin]) {
+    target.reset(3);
+    target.spawn({ shape: "cube" });
+    target.cameraFocal([6, 4, 8], [0, 0, 0], 3.361);
+  }
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(twin.environment({}).lastError, 0);
+  assert.equal(engine.environment({ ssrStrength: 0 }).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  assert.equal(engine.environment({ ssrStrength: 1.5 }).lastError, -5);
+  assert.equal(engine.environment({ ssrStrength: -0.1 }).lastError, -5);
+  assert.equal(engine.observe().environment.ssrStrength, 0);
+  assert.equal(engine.environment({ ssrStrength: 0.8 }).lastError, 0);
+  const observation = engine.observe();
+  assert.ok(Math.abs(observation.environment.ssrStrength - 0.8) < 0.0001);
+  assert.notEqual(observation.stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.ok(Math.abs(engine.installManifest().environment.ssrStrength - 0.8) < 0.0001);
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(plan.environment.ssrStrength - 0.8) < 0.0001);
+  assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
+  assert.equal(observation.planLength, (69 + 63) * 4);
+  twin.environment({ ssrStrength: 0.8 });
+  assert.equal(twin.renderPlan().hashHex, plan.hashHex);
+});
+
+test("shadow softness is gated environment state that leaves default hashes alone", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  const twin = create_agent_field(bytes);
+  for (const target of [plain, engine, twin]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+    target.cameraFocal([6, 4, 8], [0, 0, 0], 3.361);
+  }
+  // the sequence is part of every hash, so the control engine runs the same command count
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(twin.environment({}).lastError, 0);
+  assert.equal(engine.environment({ shadowSoftness: 0 }).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  assert.equal(engine.environment({ shadowSoftness: 1.5 }).lastError, -5);
+  assert.equal(engine.environment({ shadowSoftness: -0.1 }).lastError, -5);
+  assert.equal(engine.observe().environment.shadowSoftness, 0);
+  assert.equal(engine.environment({ shadowSoftness: 0.6 }).lastError, 0);
+  const observation = engine.observe();
+  assert.ok(Math.abs(observation.environment.shadowSoftness - 0.6) < 0.0001);
+  assert.notEqual(observation.stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.ok(Math.abs(engine.installManifest().environment.shadowSoftness - 0.6) < 0.0001);
+  const plan = engine.renderPlan();
+  assert.ok(Math.abs(plan.environment.shadowSoftness - 0.6) < 0.0001);
+  assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
+  // the plan header grew by one word for the parameter
+  assert.equal(observation.planLength, (69 + 63) * 4);
+  twin.environment({ shadowSoftness: 0.6 });
+  assert.equal(twin.renderPlan().hashHex, plan.hashHex);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  engine.environment({ shadowSoftness: 0.2 });
+  assert.ok(Math.abs(engine.observeActive().environment.shadowSoftness - 0.2) < 0.0001);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
+});
+
+test("the ambient model is gated environment state that leaves default hashes alone", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  const twin = create_agent_field(bytes);
+  for (const target of [plain, engine, twin]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+    target.cameraFocal([6, 4, 8], [0, 0, 0], 3.361);
+  }
+  // the sequence is part of every hash, so the control engine runs the same command count
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(plain.observe().environment.ambientModel, "hemisphere");
+  assert.equal(twin.environment({}).lastError, 0);
+  assert.equal(engine.environment({ ambientModel: "hemisphere" }).lastError, 0);
+  assert.equal(engine.observe().environment.ambientModel, "hemisphere");
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.installManifest().environment.ambientModel, "hemisphere");
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  // the hemisphere model is what the shaders already evaluate, so it ships no table
+  assert.equal(engine.renderPlan().skyTable, null);
+  assert.equal(engine.renderPlan().frameTextures.length, 0);
+  assert.equal(engine.environment({ ambientModel: "dome" }).lastError, -5);
+  assert.equal(engine.environment({ ambientModel: 1 }).lastError, -5);
+  assert.equal(engine.observe().environment.ambientModel, "hemisphere");
+  assert.equal(engine.environment({ ambientModel: "sky" }).lastError, 0);
+  const observation = engine.observe();
+  assert.equal(observation.environment.ambientModel, "sky");
+  assert.notEqual(observation.stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().environment.ambientModel, "sky");
+  assert.notEqual(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  const plan = engine.renderPlan();
+  assert.equal(plan.environment.ambientModel, "sky");
+  assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
+  // the plan header grew by one word for the parameter
+  assert.equal(observation.planLength, (69 + 63) * 4);
+  assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", SKY_COLUMNS, SKY_ROWS, 1, "rgba8"]);
+  assert.equal(plan.skyTable.pixels.length, SKY_COLUMNS * SKY_ROWS * 4);
+  assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
+  assert.ok(plan.skyScale > 0);
+  // the table is stored relative to its peak, which travels beside it
+  assert.equal(Math.max(...plan.skyTable.pixels), 255);
+  twin.environment({ ambientModel: "sky" });
+  assert.equal(twin.renderPlan().hashHex, plan.hashHex);
+  assert.deepEqual([...twin.renderPlan().skyTable.pixels], [...plan.skyTable.pixels]);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  engine.environment({ ambientModel: "hemisphere" });
+  assert.equal(engine.observeActive().environment.ambientModel, "hemisphere");
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
+});
+
+test("the sky irradiance table is the cosine-weighted integral of the analytic sky for every normal it indexes", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const position = [-5, 9, 3];
+  const light = 0xFFE0B0;
+  const ambient = 0xC0D8FF;
+  engine.light(position, light);
+  for (const [dome, tolerance] of [[0, 0.06], [1, 0.1]]) {
+    assert.equal(engine.environment({ ambientModel: "sky", ambientColor: ambient, ambientIntensity: 0.8, skyStrength: dome }).lastError, 0);
+    const plan = engine.renderPlan();
+    const sky = {
+      ambient: [16, 8, 0].map((shift) => linear(ambient, shift)),
+      intensity: 0.8,
+      light: [16, 8, 0].map((shift) => linear(light, shift)),
+      toward: normalise(position),
+      dome,
+    };
+    let worst = 0;
+    let where = "";
+    for (let row = 0; row < SKY_ROWS; row += 1) {
+      for (let column = 0; column < SKY_COLUMNS; column += 1) {
+        const want = irradiance(skyNormal(row, column, sky.toward), sky);
+        const got = skyValue(plan, row, column);
+        for (let channel = 0; channel < 3; channel += 1) {
+          const error = Math.abs(got[channel] - want[channel]) / Math.max(want[channel], 0.05);
+          if (error > worst) {
+            worst = error;
+            where = `row ${row} column ${column} channel ${channel}: ${got[channel].toFixed(4)} against ${want[channel].toFixed(4)}`;
+          }
+        }
+      }
+      // the last column repeats the first
+      for (let channel = 0; channel < 3; channel += 1) {
+        assert.equal(skyByte(plan.skyTable, row, SKY_COLUMNS - 1, channel), skyByte(plan.skyTable, row, 0, channel));
+      }
+      if (dome === 0) {
+        // without the dome the sky is the same in every azimuth
+        for (let column = 1; column < SKY_COLUMNS - 1; column += 1) {
+          for (let channel = 0; channel < 3; channel += 1) {
+            assert.ok(Math.abs(skyByte(plan.skyTable, row, column, channel) - skyByte(plan.skyTable, row, 0, channel)) <= 1, `row ${row} column ${column} channel ${channel} differs from column 0`);
+          }
+        }
+        // and rises with the normal's height
+        if (row > 0) {
+          for (let channel = 0; channel < 3; channel += 1) {
+            assert.ok(skyByte(plan.skyTable, row, 0, channel) >= skyByte(plan.skyTable, row - 1, 0, channel) - 1, `row ${row} channel ${channel} is darker than the row below`);
+          }
+        }
+      } else if (row > 0) {
+        // with the dome the side that faces the light receives at least what the far side does
+        for (let channel = 0; channel < 3; channel += 1) {
+          assert.ok(skyByte(plan.skyTable, row, 8, channel) >= skyByte(plan.skyTable, row, 0, channel) - 1, `row ${row} channel ${channel}: facing the light ${skyByte(plan.skyTable, row, 8, channel)} against ${skyByte(plan.skyTable, row, 0, channel)} away`);
+        }
+      }
+    }
+    assert.ok(worst < tolerance, `skyStrength ${dome}: worst relative error ${worst.toFixed(4)} at ${where}`);
+  }
+});
+
+test("lamp shadows are gated environment state that leaves default hashes alone", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  const twin = create_agent_field(bytes);
+  for (const target of [plain, engine, twin]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+    const holder = target.spawn({ shape: "orb", position: [0, 1.2, 0], scale: [0.05, 0.05, 0.05] }).lastSpawned;
+    target.lamp({ target: holder, color: 0xffffff, intensity: 1 });
+    target.cameraFocal([6, 4, 8], [0, 0, 0], 3.361);
+  }
+  // the sequence is part of every hash, so the control engine runs the same command count
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(plain.observe().environment.lampShadows, 0);
+  assert.equal(twin.environment({}).lastError, 0);
+  assert.equal(engine.environment({ lampShadows: 0 }).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  // the plan header grew by one word for the parameter
+  assert.equal(engine.observe().planLength, (69 + 2 * 63) * 4);
+  assert.equal(engine.environment({ lampShadows: 1.5 }).lastError, -5);
+  assert.equal(engine.environment({ lampShadows: -0.1 }).lastError, -5);
+  assert.equal(engine.observe().environment.lampShadows, 0);
+  assert.equal(engine.environment({ lampShadows: 0.75 }).lastError, 0);
+  const observation = engine.observe();
+  assert.equal(observation.environment.lampShadows, 0.75);
+  assert.notEqual(observation.stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.installManifest().environment.lampShadows, 0.75);
+  const plan = engine.renderPlan();
+  assert.equal(plan.environment.lampShadows, 0.75);
+  assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
+  twin.environment({ lampShadows: 0.75 });
+  assert.equal(twin.renderPlan().hashHex, plan.hashHex);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  engine.environment({ lampShadows: 0.5 });
+  assert.equal(engine.observeActive().environment.lampShadows, 0.5);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
+});
+
+test("additive opacityMode, scatter edgeFade, lightColor/ambientColor tracks, and skyBackground are validated and gated", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(88);
+  const orb = engine.spawn({ shape: "orb", position: [0, 0, 0] }).lastSpawned;
+  const plainHash = engine.observe().stateHash;
+  assert.equal(engine.opacityMode(orb, "additive").lastError, 0);
+  assert.equal(engine.observe().entities[0].opacityMode, "additive");
+  assert.equal(engine.renderPlan().draws[0].opacityMode, "additive");
+  assert.equal(engine.opacityMode(orb, "auto").lastError, 0);
+  assert.equal(engine.environment({ skyBackground: 0 }).lastError, 0);
+  assert.equal(engine.environment({ skyBackground: 1.5 }).lastError, -5);
+  assert.equal(engine.environment({ skyBackground: 0.75 }).lastError, 0);
+  assert.equal(engine.observe().environment.skyBackground, 0.75);
+  assert.equal(engine.renderPlan().environment.skyBackground, 0.75);
+  engine.emitter({ target: orb, count: 16, speed: 1, gravity: 0, life: 60, period: 60 });
+  assert.equal(engine.scatter({ target: orb, resolution: 8, iterations: 2, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [1, 1, 1], edgeFade: 1.5 }).lastError, -5);
+  assert.equal(engine.scatter({ target: orb, resolution: 8, iterations: 2, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [1, 1, 1], edgeFade: 0.25 }).lastError, 0);
+  assert.equal(engine.renderPlan().scatters[0].edgeFade, 0.25);
+  assert.equal(engine.track({ id: 1, target: 0, property: "lightColor", kind: "keys", length: 60, keys: [[0, 1, 0.5, 0.25], [60, 0.5, 0.75, 1]] }).lastError, 0);
+  assert.equal(engine.track({ id: 2, target: 0, property: "ambientColor", kind: "keys", length: 60, keys: [[0, 0.25, 0.25, 0.5], [60, 0.5, 0.75, 1]] }).lastError, 0);
+  const at0 = engine.renderAt(0);
+  const at60 = engine.renderAt(60);
+  assert.notEqual(at0.light.color, at60.light.color);
+  assert.notEqual(at0.environment.ambientColor, at60.environment.ambientColor);
+  assert.notEqual(at0.snapshotHashHex, at60.snapshotHashHex);
+  assert.ok(plainHash !== 0n);
+});
+
+test("aerial perspective haze is validated, hashed only when on, and reaches observe and the plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(89);
+  engine.spawn({ shape: "cube", position: [0, 0, 0] });
+  const plain = engine.observe();
+  const plainPlan = engine.renderPlan();
+  assert.equal(plain.environment.haze, 0);
+  assert.equal(plain.environment.hazeDistance, 10);
+  for (const bad of [{ haze: 1.5 }, { haze: -0.1 }, { haze: 0.5, hazeDistance: 0.2 }, { haze: 0.5, hazeDistance: 65 }]) {
+    assert.equal(engine.environment(bad).lastError, -5, JSON.stringify(bad));
+  }
+  assert.equal(engine.observe().stateHash, plain.stateHash);
+  assert.equal(engine.renderPlan().hashHex, plainPlan.hashHex);
+  assert.equal(engine.environment({ haze: 0.5, hazeDistance: 12 }).lastError, 0);
+  assert.equal(engine.observe().environment.haze, 0.5);
+  assert.equal(engine.observe().environment.hazeDistance, 12);
+  assert.equal(engine.renderPlan().environment.haze, 0.5);
+  assert.equal(engine.renderPlan().environment.hazeDistance, 12);
+  assert.equal(engine.installManifest().environment.haze, 0.5);
+  assert.notEqual(engine.observe().stateHashHex, plain.stateHashHex);
+  assert.notEqual(engine.renderPlan().installHashHex, plainPlan.installHashHex);
+  assert.notEqual(engine.renderPlan().hashHex, plainPlan.hashHex);
+  const twin = create_agent_field(bytes);
+  twin.reset(89);
+  twin.spawn({ shape: "cube", position: [0, 0, 0] });
+  twin.environment({ haze: 0.5, hazeDistance: 12 });
+  assert.equal(twin.renderPlan().hashHex, engine.renderPlan().hashHex);
+  assert.equal(engine.environment({ haze: 0 }).lastError, 0);
+  const off = create_agent_field(bytes);
+  off.reset(89);
+  off.spawn({ shape: "cube", position: [0, 0, 0] });
+  off.environment({ haze: 0.5, hazeDistance: 12 });
+  off.environment({ haze: 0 });
+  assert.equal(engine.observe().stateHash, off.observe().stateHash);
+  assert.equal(engine.renderPlan().installHashHex, off.installManifest().hashHex);
+  assert.equal(engine.environment({ haze: 1, hazeDistance: 0.25 }).lastError, 0);
+  assert.equal(engine.environment({ haze: 1, hazeDistance: 64 }).lastError, 0);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  engine.environment({ haze: 0.25 });
+  assert.equal(engine.observeActive().environment.haze, 0.25);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
+});

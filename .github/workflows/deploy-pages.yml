@@ -39,23 +39,21 @@ jobs:
           node -v
 
       - name: Check formatting, types, tests, and build
-        working-directory: agentfield-min
         run: |
           moon fmt --check
           npm run check
           npm test
 
       - name: Prepare static site for GitHub Pages
-        working-directory: agentfield-min
         run: |
-          touch web/.nojekyll
-          ls -lh web/
+          touch demo/web/.nojekyll
+          ls -lh demo/web/
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: agentfield-min/web
+          path: demo/web
 
   deploy:
     if: github.event_name != 'pull_request'

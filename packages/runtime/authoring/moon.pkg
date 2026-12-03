@@ -1,0 +1,8 @@
+import {
+  "asdshuaishuai/a3dfm/packages/core",
+  "asdshuaishuai/a3dfm/packages/runtime/ffi",
+}
+
+supported_targets = "js"
+
+warnings = "-unused_field"

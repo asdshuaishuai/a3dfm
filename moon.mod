@@ -1,0 +1,7 @@
+name = "asdshuaishuai/a3dfm"
+
+version = "0.1.0"
+
+preferred_target = "wasm"
+
+description = "a3dfm (Agent Operate 3D with Moon): deterministic 3D spatial engine in MoonBit (Wasm + WebGPU/WebGL2)"

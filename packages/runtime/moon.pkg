@@ -1,0 +1,17 @@
+import {
+  "asdshuaishuai/a3dfm/packages/core",
+  "asdshuaishuai/a3dfm/packages/runtime/authoring",
+  "asdshuaishuai/a3dfm/packages/runtime/ffi",
+  "asdshuaishuai/a3dfm/packages/runtime/renderer",
+  "moonbitlang/core/math",
+}
+
+pkgtype(kind: "foreign_library")
+
+supported_targets = "js"
+
+warnings = "-unused_field"
+
+options(
+  link: { "js": { "format": "esm" } },
+)

@@ -1,0 +1,8 @@
+import {
+  "asdshuaishuai/a3dfm/packages/core",
+  "moonbitlang/core/math",
+}
+
+supported_targets = "js"
+
+warnings = "-unused_field"

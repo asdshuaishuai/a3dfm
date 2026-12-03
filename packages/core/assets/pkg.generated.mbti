@@ -1,0 +1,248 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "asdshuaishuai/a3dfm/packages/core/assets"
+
+import {
+  "asdshuaishuai/a3dfm/packages/core/fixed",
+}
+
+// Values
+pub const BAKE_ALL_CHANNELS : Int32 = 7
+
+pub const BAKE_AO : Int32 = 1
+
+pub const BAKE_CURVATURE : Int32 = 2
+
+pub const BAKE_THICKNESS : Int32 = 4
+
+pub const ERR_CAPACITY : Int32 = -3
+
+pub const ERR_INVALID_VALUE : Int32 = -5
+
+pub const ERR_NONE : Int32 = 0
+
+pub const ERR_NOT_FOUND : Int32 = -4
+
+pub const ERR_UNKNOWN_COMMAND : Int32 = -2
+
+pub const MAX_BAKE_RAYS : Int32 = 64
+
+pub const MAX_MESHES : Int32 = 64
+
+pub const MAX_MESH_BUILD_DATA : Int32 = 16_384
+
+pub const MAX_MESH_BUILD_POINTS : Int32 = 256
+
+pub const MAX_MESH_INDICES : Int32 = 49_152
+
+pub const MAX_MESH_SDF_CELLS : Int32 = 48
+
+pub const MAX_MESH_VERTICES : Int32 = 8_192
+
+pub const MAX_PAINT_RESOLUTION : Int32 = 512
+
+pub const MAX_PAINT_SEEDS : Int32 = 64
+
+pub const MAX_TEXTURES : Int32 = 32
+
+pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
+
+pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
+
+pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 8_388_608
+
+pub const MAX_TUBE_POINTS : Int32 = 1_024
+
+pub const MAX_TUBE_SUBDIVIDE : Int32 = 16
+
+pub const MESH_BOX : Int32 = 2
+
+pub const MESH_BUILD_PARAM_WORDS : Int32 = 16
+
+pub const MESH_CAPSULE : Int32 = 5
+
+pub const MESH_CYLINDER : Int32 = 4
+
+pub const MESH_EXTRUDE : Int32 = 9
+
+pub const MESH_GRID : Int32 = 10
+
+pub const MESH_LATHE : Int32 = 7
+
+pub const MESH_MERGE : Int32 = 11
+
+pub const MESH_PETAL : Int32 = 13
+
+pub const MESH_PLANE : Int32 = 1
+
+pub const MESH_RIPPLE : Int32 = 14
+
+pub const MESH_SDF : Int32 = 12
+
+pub const MESH_SPHERE : Int32 = 3
+
+pub const MESH_TORUS : Int32 = 6
+
+pub const MESH_TUBE : Int32 = 8
+
+pub const MESH_VERTEX_FLOATS : Int32 = 8
+
+pub const NOISE_CELL_PERIOD : Int32 = 12
+
+pub const NOISE_CHANNELS : Int32 = 4
+
+pub const NOISE_GENERATOR : Int32 = 1
+
+pub const NOISE_SIDE : Int32 = 48
+
+pub const NOISE_VALUE_PERIOD : Int32 = 6
+
+pub const ONE : Int32 = 65_536
+
+pub const PAINT_AO : Int32 = 3
+
+pub const PAINT_COLOR : Int32 = 0
+
+pub const PAINT_CURVATURE : Int32 = 4
+
+pub const PAINT_HEIGHT : Int32 = 2
+
+pub const PAINT_ROUGHNESS : Int32 = 1
+
+pub const PAINT_THICKNESS : Int32 = 5
+
+pub const RIPPLE_FIELDS : Int32 = 11
+
+pub const TEXTURE_FILTER_LINEAR : Int32 = 1
+
+pub const TEXTURE_FILTER_NEAREST : Int32 = 0
+
+pub const TEXTURE_WRAP_CLAMP : Int32 = 1
+
+pub const TEXTURE_WRAP_REPEAT : Int32 = 0
+
+pub fn build_noise_texture(Int32, Int32) -> FixedArray[Byte]
+
+pub fn hash_u64(UInt64, UInt64) -> UInt64
+
+pub fn mesh_fbm(Float, Float, Int32) -> Float
+
+pub fn mesh_noise(Float, Float, Int32) -> Float
+
+pub fn mesh_noise_smooth(Float, Float, Int32) -> Float
+
+pub fn noise_hash(Int32, Int32, Int32) -> Int32
+
+pub fn noise_hash3(Int32, Int32, Int32, Int32) -> Int32
+
+pub fn noise_texture_hash(Int32, Int32) -> UInt64
+
+pub fn paint_surface(Mesh, MeshBake?, PaintSpec) -> Result[FixedArray[Byte], Int32]
+
+pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Int32, Bool) -> Int32
+
+pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
+
+pub fn scatter_edge_rate(Float, Float, Float) -> Float
+
+pub fn tile_noise(Float, Float, Int32, Int32, Int32) -> Float
+
+pub fn tile_noise_smooth(Float, Float, Int32, Int32, Int32) -> Float
+
+pub fn tile_value_noise3(Float, Float, Float, Int32, Int32) -> Float
+
+pub fn tile_worley3(Float, Float, Float, Int32, Int32) -> Float
+
+// Errors
+
+// Types and methods
+pub(all) struct Mesh {
+  id : Int32
+  vertices : FixedArray[Float]
+  indices : FixedArray[UInt32]
+  hash : UInt64
+  bounds : MeshBounds
+  bake : MeshBake?
+}
+pub fn Mesh::bake(Self) -> MeshBake?
+pub fn Mesh::bounds(Self) -> MeshBounds
+pub fn Mesh::index_count(Self) -> Int32
+pub fn Mesh::parameter_hash(Self) -> UInt64
+pub fn Mesh::vertex_count(Self) -> Int32
+
+pub(all) struct MeshBake {
+  channels : Int32
+  rays : Int32
+  seed : Int32
+  max_thickness : Float
+  ao : FixedArray[Float]
+  curvature : FixedArray[Float]
+  thickness : FixedArray[Float]
+}
+
+pub struct MeshBounds {
+  min_x : Float
+  min_y : Float
+  min_z : Float
+  max_x : Float
+  max_y : Float
+  max_z : Float
+}
+
+pub struct MeshStore {
+  meshes : FixedArray[Mesh?]
+  mut next_id : Int32
+  mut count : Int32
+}
+pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
+pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
+pub fn MeshStore::count(Self) -> Int32
+pub fn MeshStore::get(Self, Int32) -> Mesh?
+pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
+pub fn MeshStore::new() -> Self
+pub fn MeshStore::update(Self, Int32, FixedArray[Float]) -> Int32
+pub fn MeshStore::upload(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
+
+pub(all) struct PaintSeed {
+  u : Float
+  v : Float
+  color : Int32
+  roughness : Float
+  height : Float
+}
+
+pub(all) struct PaintSpec {
+  resolution : Int32
+  iterations : Int32
+  diffusivity : Float
+  edge : Float
+  channel : Int32
+  seeds : FixedArray[PaintSeed]
+}
+
+pub struct Texture {
+  id : Int32
+  width : Int32
+  height : Int32
+  wrap : Int32
+  filter : Int32
+  pixels : FixedArray[Byte]
+  hash : UInt64
+}
+pub fn Texture::parameter_hash(Self) -> UInt64
+
+pub struct TextureStore {
+  textures : FixedArray[Texture?]
+  mut next_id : Int32
+  mut count : Int32
+  mut total_bytes : Int32
+}
+pub fn TextureStore::count(Self) -> Int32
+pub fn TextureStore::get(Self, Int32) -> Texture?
+pub fn TextureStore::new() -> Self
+pub fn TextureStore::total_bytes(Self) -> Int32
+pub fn TextureStore::upload(Self, Int32, Int32, Int32, Int32, FixedArray[Byte]) -> Int32
+
+// Type aliases
+pub using @fixed {type Mat4}
+
+// Traits

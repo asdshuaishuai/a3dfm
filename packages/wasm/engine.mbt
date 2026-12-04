@@ -203,6 +203,12 @@ priv struct Runtime {
   mut scatter_length : Int32
   mut palette_length : Int32
   staged_meshes : Array[@core.Mesh]
+  staged_released_meshes : Array[@core.Mesh]
+  staged_released_textures : Array[@core.Texture]
+  mut staged_mesh_live : Int32
+  mut staged_texture_live : Int32
+  staged_mesh_holes : FixedArray[Bool]
+  staged_texture_holes : FixedArray[Bool]
   noise_seeds : FixedArray[Int32]
   noise_textures : FixedArray[FixedArray[Byte]]
   mut noise_next : Int32
@@ -238,6 +244,12 @@ let runtime : Runtime = Runtime::{
   scatter_length: 0,
   palette_length: 0,
   staged_meshes: [],
+  staged_released_meshes: [],
+  staged_released_textures: [],
+  staged_mesh_live: 0,
+  staged_texture_live: 0,
+  staged_mesh_holes: FixedArray::make(@core.MAX_MESHES, false),
+  staged_texture_holes: FixedArray::make(@core.MAX_TEXTURES, false),
   noise_seeds: FixedArray::make(@core.NOISE_SLOTS, -1),
   noise_textures: FixedArray::make(
     @core.NOISE_SLOTS,
@@ -394,6 +406,60 @@ fn staged() -> Bool {
 }
 
 ///|
+// the slots that are free when a revision starts: a rolled-back revision leaves
+// them free again, whatever it put into them
+fn remember_holes() -> Unit {
+  for index in 0..<@core.MAX_MESHES {
+    runtime.staged_mesh_holes[index] = runtime.meshes.get(index + 1) is None
+  }
+  for index in 0..<@core.MAX_TEXTURES {
+    runtime.staged_texture_holes[index] = runtime.textures.get(index + 1)
+      is None
+  }
+}
+
+///|
+// a mesh as it is before the revision releases it, once per revision
+fn stage_release_mesh(id : Int32) -> Unit {
+  if staged() {
+    match runtime.meshes.get(id) {
+      Some(mesh) => {
+        let mut known = false
+        for saved in runtime.staged_released_meshes {
+          if saved.id == id {
+            known = true
+          }
+        }
+        if !known {
+          runtime.staged_released_meshes.push(mesh)
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
+fn stage_release_texture(id : Int32) -> Unit {
+  if staged() {
+    match runtime.textures.get(id) {
+      Some(texture) => {
+        let mut known = false
+        for saved in runtime.staged_released_textures {
+          if saved.id == id {
+            known = true
+          }
+        }
+        if !known {
+          runtime.staged_released_textures.push(texture)
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
 // remember a mesh as it is before the revision changes it, once per revision
 fn stage_mesh(id : Int32) -> Unit {
   if staged() {
@@ -537,6 +603,11 @@ pub fn begin_revision() -> Int32 {
       runtime.staged_mesh_count = runtime.meshes.count()
       runtime.staged_texture_count = runtime.textures.count()
       runtime.staged_meshes.clear()
+      runtime.staged_released_meshes.clear()
+      runtime.staged_released_textures.clear()
+      runtime.staged_mesh_live = runtime.meshes.live()
+      runtime.staged_texture_live = runtime.textures.live()
+      remember_holes()
       runtime.staged_sim_cache.clear()
       @core.ERR_NONE
     }
@@ -561,6 +632,8 @@ pub fn commit_revision() -> Int32 {
       }
       runtime.staged_sim_cache.clear()
       runtime.staged_meshes.clear()
+      runtime.staged_released_meshes.clear()
+      runtime.staged_released_textures.clear()
       runtime.plan_length = 0
       runtime.plan_hash = 0UL
       runtime.install_length = 0
@@ -578,16 +651,37 @@ pub fn rollback_revision() -> Int32 {
   match runtime.candidate {
     Some(_) => {
       runtime.candidate = None
-      let had_resources = runtime.meshes.count() > runtime.staged_mesh_count ||
-        runtime.textures.count() > runtime.staged_texture_count ||
+      let had_resources = runtime.meshes.live() != runtime.staged_mesh_live ||
+        runtime.textures.live() != runtime.staged_texture_live ||
         runtime.staged_meshes.length() > 0
+      // what the revision put into a slot that was free goes, then what it added on top
+      for index in 0..<@core.MAX_MESHES {
+        if runtime.staged_mesh_holes[index] {
+          runtime.meshes.forget(index + 1)
+        }
+      }
+      for index in 0..<@core.MAX_TEXTURES {
+        if runtime.staged_texture_holes[index] {
+          runtime.textures.forget(index + 1)
+        }
+      }
       runtime.meshes.truncate(runtime.staged_mesh_count)
       runtime.textures.truncate(runtime.staged_texture_count)
-      // a mesh the revision baked, coloured or skinned goes back to what it was
+      // one the revision released is back in its slot, as it was right before
+      for mesh in runtime.staged_released_meshes {
+        runtime.meshes.restore(mesh)
+      }
+      for texture in runtime.staged_released_textures {
+        runtime.textures.restore(texture)
+      }
+      // then a mesh the revision baked, coloured or skinned goes back to what it
+      // was at the start, which wins when the revision did both
       for mesh in runtime.staged_meshes {
         runtime.meshes.restore(mesh)
       }
       runtime.staged_meshes.clear()
+      runtime.staged_released_meshes.clear()
+      runtime.staged_released_textures.clear()
       runtime.staged_sim_cache.clear()
       if had_resources {
         runtime.install_revision = 0
@@ -2358,9 +2452,39 @@ pub fn mesh_update(id : Int32) -> Int32 {
 }
 
 ///|
+// the meshes the store holds: a released slot is not one
 #export_name("mesh_count")
 pub fn mesh_count() -> Int32 {
-  runtime.meshes.count()
+  runtime.meshes.live()
+}
+
+///|
+// the first entity that draws the mesh, 0 when none does
+#export_name("mesh_referrer")
+pub fn mesh_referrer(id : Int32) -> Int32 {
+  let world = active_world()
+  let mut found = 0
+  for index in 0..<@core.MAX_ENTITIES {
+    let entity = world.entity(index)
+    if entity.alive() && entity.mesh_id() == id {
+      found = entity.id()
+      break
+    }
+  }
+  found
+}
+
+///|
+#export_name("mesh_release")
+pub fn mesh_release(id : Int32) -> Int32 {
+  if runtime.meshes.get(id) is None {
+    return @core.ERR_NOT_FOUND
+  }
+  if mesh_referrer(id) != 0 {
+    return @core.ERR_BUSY
+  }
+  stage_release_mesh(id)
+  runtime.meshes.release(id)
 }
 
 ///|
@@ -2709,9 +2833,46 @@ pub fn texture_upload(
 }
 
 ///|
+// the textures the store holds: a released slot is not one
 #export_name("texture_count")
 pub fn texture_count() -> Int32 {
-  runtime.textures.count()
+  runtime.textures.live()
+}
+
+///|
+// the first entity that uses the texture in any slot, 0 when none does
+#export_name("texture_referrer")
+pub fn texture_referrer(id : Int32) -> Int32 {
+  let world = active_world()
+  let mut found = 0
+  for index in 0..<@core.MAX_ENTITIES {
+    let entity = world.entity(index)
+    if entity.alive() {
+      for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+        if entity.texture_slot(slot) == id {
+          found = entity.id()
+          break
+        }
+      }
+      if found != 0 {
+        break
+      }
+    }
+  }
+  found
+}
+
+///|
+#export_name("texture_release")
+pub fn texture_release(id : Int32) -> Int32 {
+  if runtime.textures.get(id) is None {
+    return @core.ERR_NOT_FOUND
+  }
+  if texture_referrer(id) != 0 {
+    return @core.ERR_BUSY
+  }
+  stage_release_texture(id)
+  runtime.textures.release(id)
 }
 
 ///|

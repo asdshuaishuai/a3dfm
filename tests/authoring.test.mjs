@@ -182,7 +182,7 @@ test("the API schema is the single source of truth for what the core accepts", (
     assert.ok(names.includes(required), required);
   }
   // every command a batch accepts is in the table: an agent cannot use what the reference does not say
-  const batchMethods = ["absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "roughnessTexture", "rotate", "scale", "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours"];
+  const batchMethods = ["absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours"];
   assert.deepEqual(batchMethods.filter((method) => !names.includes(method)), []);
   engine.reset(2);
   const mesh = engine.buildMesh({ kind: "box" });
@@ -194,6 +194,16 @@ test("the API schema is the single source of truth for what the core accepts", (
     color: () => [[1, 0x808080], 1],
     uploadTexture: () => [[{ width: 1, height: 1, pixels: [0, 0, 0, 255], wrap: 0, filter: 0 }], 0],
     uploadProceduralTexture: () => [[{ kind: "wood", width: 4, height: 4, seed: 1 }], 0],
+    releaseMesh: () => {
+      // the upper bound is the store's last slot, so the store is full when it is probed
+      const triangle = [0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1];
+      while (engine.meshCount() < 128) engine.uploadMesh(triangle, [0, 1, 2]);
+      return [[128], 0];
+    },
+    releaseTexture: () => {
+      while (engine.textureCount() < 64) engine.uploadTexture({ width: 1, height: 1, pixels: [0, 0, 0, 255], wrap: 0, filter: 0 });
+      return [[64], 0];
+    },
     material: (target) => [[target, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], 1],
     lamp: (target) => [[{ target, color: 0xffffff, intensity: 1 }], 0],
     spaceTime: (target) => [[{ target, radius: 0.5 }], 0],

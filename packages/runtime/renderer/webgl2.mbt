@@ -2279,6 +2279,10 @@ extern "js" fn gl_delete_buffer(gl : Gl, buffer : GlBuffer) -> Unit =
   #| (gl, buffer) => gl.deleteBuffer(buffer)
 
 ///|
+extern "js" fn gl_delete_texture(gl : Gl, texture : GlTexture) -> Unit =
+  #| (gl, texture) => gl.deleteTexture(texture)
+
+///|
 extern "js" fn gl_read_pixel(gl : Gl, out : JsUint8Array) -> Unit =
   #| (gl, out) => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
 
@@ -2293,6 +2297,7 @@ priv struct GpuMesh {
   index_buffer : GlBuffer
   vertex_count : Int32
   index_count : Int32
+  index_source : JsValue
   mut digest : String
   mut coloured : Bool
 }
@@ -2663,6 +2668,7 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     index_buffer,
     vertex_count: js_array_length(to_js(vertices)),
     index_count: js_array_length(to_js(indices)),
+    index_source: js_get(mesh, "indices"),
     digest: "",
     coloured: mesh_coloured(mesh),
   }
@@ -2769,11 +2775,38 @@ fn create_flat_normal_texture(gl : Gl) -> GlTexture {
 }
 
 ///|
+// a GPU record is kept for what the manifest lists and nothing else: a texture
+// that was released, or whose last entity went away, gives its memory back
+fn sweep_custom_textures(renderer : GlRenderer, resources : JsValue) -> Unit {
+  let wanted = FixedArray::make(@core.MAX_TEXTURES + 1, false)
+  for index in 0..<js_array_length(resources) {
+    let id = js_int(js_array_get(resources, index), "id")
+    if id >= 1 && id <= @core.MAX_TEXTURES {
+      wanted[id] = true
+    }
+  }
+  for id in 1..<=@core.MAX_TEXTURES {
+    if wanted[id] {
+      continue
+    }
+    match renderer.custom_textures[id] {
+      Some(texture) => {
+        gl_delete_texture(renderer.gl, texture)
+        renderer.custom_textures[id] = None
+        renderer.custom_texture_digests[id] = ""
+      }
+      None => ()
+    }
+  }
+}
+
+///|
 fn sync_custom_textures(
   renderer : GlRenderer,
   manifest : JsValue,
 ) -> Unit raise {
   let resources = js_get(manifest, "textures")
+  sweep_custom_textures(renderer, resources)
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
@@ -2795,6 +2828,11 @@ fn sync_custom_textures(
           }
           let texture = create_gl_texture(renderer.gl, resource)
           set_gl_anisotropy(renderer, texture, renderer.anisotropy)
+          match renderer.custom_textures[id] {
+            // the id may hold another texture now
+            Some(old) => gl_delete_texture(renderer.gl, old)
+            None => ()
+          }
           renderer.custom_textures[id] = Some(texture)
           renderer.custom_texture_digests[id] = hash
           break
@@ -2902,8 +2940,63 @@ fn create_shadow_resources(gl : Gl) -> (GlTexture, GlFramebuffer, Int32) raise {
 }
 
 ///|
+// every cached instance VAO points at the buffers of the mesh its group drew:
+// once one of those is gone none of them can be told apart, so all go
+fn flush_gl_instances(renderer : GlRenderer) -> Unit {
+  for key in renderer.instance_order {
+    let value = js_get(to_js(renderer.instance_entries), key)
+    if !js_is_undefined(value) && !js_is_null(value) {
+      retire_gl_instance(renderer, from_js(value))
+    }
+    js_delete(renderer.instance_entries, key)
+  }
+  renderer.instance_order.clear()
+}
+
+///|
+fn retire_gl_mesh(renderer : GlRenderer, mesh : GpuMesh) -> Unit {
+  gl_delete_vertex_array(renderer.gl, mesh.vao)
+  gl_delete_buffer(renderer.gl, mesh.vertex_buffer)
+  gl_delete_buffer(renderer.gl, mesh.index_buffer)
+  flush_gl_instances(renderer)
+}
+
+///|
+// a GPU record is kept for what the manifest lists and nothing else: a mesh
+// that was released, or whose last entity went away, gives its buffers back
+fn sweep_custom_meshes(renderer : GlRenderer, resources : JsValue) -> Unit {
+  let wanted = FixedArray::make(@core.MAX_MESHES + 1, false)
+  let mut swept = false
+  for index in 0..<js_array_length(resources) {
+    let id = js_int(js_array_get(resources, index), "id")
+    if id >= 1 && id <= @core.MAX_MESHES {
+      wanted[id] = true
+    }
+  }
+  for id in 1..<=@core.MAX_MESHES {
+    if wanted[id] {
+      continue
+    }
+    match renderer.custom_meshes[id] {
+      Some(mesh) => {
+        gl_delete_vertex_array(renderer.gl, mesh.vao)
+        gl_delete_buffer(renderer.gl, mesh.vertex_buffer)
+        gl_delete_buffer(renderer.gl, mesh.index_buffer)
+        renderer.custom_meshes[id] = None
+        swept = true
+      }
+      None => ()
+    }
+  }
+  if swept {
+    flush_gl_instances(renderer)
+  }
+}
+
+///|
 fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
   let resources = js_get(manifest, "meshes")
+  sweep_custom_meshes(renderer, resources)
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
@@ -2924,7 +3017,11 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
           if mesh.digest != js_string(resource, "hashHex") {
             let vertices = mesh_vertices(resource, 8)
             let indices = mesh_indices(resource)
-            if mesh.vertex_count == js_array_length(to_js(vertices)) &&
+            // updateMesh keeps the index array of a mesh, and that is the one
+            // case for writing into the buffers: a record built from another
+            // array is another mesh in this id, whatever the counts say
+            if js_same_object(mesh.index_source, js_get(resource, "indices")) &&
+              mesh.vertex_count == js_array_length(to_js(vertices)) &&
               mesh.index_count == js_array_length(to_js(indices)) {
               gl_bind_buffer(
                 renderer.gl,
@@ -2939,6 +3036,7 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
               )
               mesh.digest = js_string(resource, "hashHex")
             } else {
+              retire_gl_mesh(renderer, mesh)
               renderer.custom_meshes[id] = Some(
                 create_gpu_mesh(renderer.gl, resource, 8),
               )

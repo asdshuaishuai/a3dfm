@@ -537,7 +537,7 @@ fn cache_built_mesh(state : EngineState, id : Int32) -> Unit {
   if found >= 0 {
     state.host.meshes[found] = mesh
   } else {
-    state.host.meshes.push(mesh)
+    host_mesh_store(state, mesh)
   }
 }
 

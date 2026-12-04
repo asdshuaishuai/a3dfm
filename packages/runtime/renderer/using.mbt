@@ -92,6 +92,7 @@ pub using @ffi {
   js_is_number,
   js_is_string,
   js_is_undefined,
+  js_same_object,
   js_keys,
   js_null,
   js_numbers,

@@ -67,6 +67,13 @@ pub extern "js" fn js_object_new() -> JsObject = "() => ({})"
 pub extern "js" fn js_clone_object(value : JsObject) -> JsObject = "(value) => ({ ...value })"
 
 ///|
+pub extern "js" fn js_delete(object : JsObject, key : String) -> Unit =
+  #| (object, key) => { delete object[key]; }
+
+///|
+pub extern "js" fn js_same_object(left : JsValue, right : JsValue) -> Bool = "(left, right) => left === right"
+
+///|
 pub extern "js" fn js_set(
   object : JsObject,
   key : String,
@@ -565,6 +572,14 @@ pub extern "js" fn wasm_mesh_count(exports : JsObject) -> Int32 =
   #| (exports) => exports.mesh_count()
 
 ///|
+pub extern "js" fn wasm_mesh_release(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_release(id)
+
+///|
+pub extern "js" fn wasm_mesh_referrer(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_referrer(id)
+
+///|
 pub extern "js" fn wasm_mesh_hash_low(exports : JsObject, id : Int32) -> Int32 =
   #| (exports, id) => exports.mesh_hash_low(id)
 
@@ -656,6 +671,20 @@ pub extern "js" fn wasm_texture_count(exports : JsObject) -> Int32 =
 ///|
 pub extern "js" fn wasm_texture_total_bytes(exports : JsObject) -> Int32 =
   #| (exports) => exports.texture_total_bytes()
+
+///|
+pub extern "js" fn wasm_texture_release(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.texture_release(id)
+
+///|
+pub extern "js" fn wasm_texture_referrer(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.texture_referrer(id)
 
 ///|
 pub extern "js" fn wasm_texture_hash_low(

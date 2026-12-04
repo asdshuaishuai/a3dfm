@@ -1,6 +1,6 @@
 // Store budget of the showcase, without a browser or GPU. It builds every
 // chapter in one engine, the way a visitor's page session does, and prints what
-// each one adds to the stores that are never released, so a new chapter can be
+// each one adds to the stores the page never releases, so a new chapter can be
 // planned against what is left instead of raising a cap when it fails. The caps
 // are measured on throwaway engines rather than copied out of `core`.
 //

@@ -691,14 +691,14 @@ fn api_schema() -> Array[CommandSchema] {
       name: "uploadMesh",
       topic: "mesh",
       summary: "uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }",
-      rule: "3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh and nothing is released, unlike buildMesh, which answers a repeated spec with the mesh that exists",
+      rule: "3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists",
       params: [free("vertices"), free("indices")],
     },
     CommandSchema::{
       name: "uploadTexture",
       topic: "mesh",
       summary: "uploads an RGBA texture: { width, height, pixels, wrap, filter }, pixels being width * height * 4 bytes; returns { code, id, hashHex, width, height }",
-      rule: "at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture and nothing is released, so budget the 32 textures and 8 MiB of a scene",
+      rule: "at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture in the lowest free id, so budget the 64 textures and 8 MiB of a scene",
       params: [
         count("width", 1.0F, 1024.0F),
         count("height", 1.0F, 1024.0F),
@@ -706,6 +706,20 @@ fn api_schema() -> Array[CommandSchema] {
         count("wrap", 0.0F, 1.0),
         count("filter", 0.0F, 1.0),
       ],
+    },
+    CommandSchema::{
+      name: "releaseMesh",
+      topic: "mesh",
+      summary: "releases a mesh no entity draws: mesh id; returns { code, diagnostics }; the next upload or build takes the lowest free id",
+      rule: "a mesh an entity still draws is -7 and the finding names that entity; an unknown id is -4; inside a revision a rollback brings the mesh back",
+      params: [count("id", 1.0F, 128.0F)],
+    },
+    CommandSchema::{
+      name: "releaseTexture",
+      topic: "mesh",
+      summary: "releases a texture no entity uses and hands its bytes back to the budget: texture id; returns { code, diagnostics }; the next upload takes the lowest free id",
+      rule: "a texture an entity still uses in any slot is -7 and the finding names that entity; an unknown id is -4; inside a revision a rollback brings the texture back",
+      params: [count("id", 1.0F, 64.0F)],
     },
     CommandSchema::{
       name: "uploadProceduralTexture",

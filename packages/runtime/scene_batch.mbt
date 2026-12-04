@@ -7,10 +7,10 @@ let batch_methods : Array[String] = [
   "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime",
   "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment",
   "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture",
-  "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "roughnessTexture",
-  "rotate", "scale", "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular",
-  "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture",
-  "uvTransform", "vertexColours",
+  "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh",
+  "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "skin", "spaceTime",
+  "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
+  "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours",
 ]
 
 ///|

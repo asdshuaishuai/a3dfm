@@ -36,7 +36,6 @@ pub struct Texture {
 ///|
 pub struct TextureStore {
   textures : FixedArray[Texture?]
-  mut next_id : Int32
   mut count : Int32
   mut total_bytes : Int32
 }
@@ -69,7 +68,6 @@ fn texture_hash(
 pub fn TextureStore::new() -> TextureStore {
   TextureStore::{
     textures: FixedArray::make(MAX_TEXTURES, None),
-    next_id: 1,
     count: 0,
     total_bytes: 0,
   }
@@ -96,12 +94,23 @@ pub fn TextureStore::upload(
   if pixels.length() != byte_count {
     return ERR_INVALID_VALUE
   }
-  if self.count >= MAX_TEXTURES ||
-    self.total_bytes + byte_count > MAX_TEXTURE_TOTAL_BYTES {
+  if self.total_bytes + byte_count > MAX_TEXTURE_TOTAL_BYTES {
     return ERR_CAPACITY
   }
-  let id = self.next_id
-  self.next_id += 1
+  // the lowest free id, so a released slot is used again before a new one
+  let mut id = 0
+  for index in 0..<MAX_TEXTURES {
+    if self.textures[index] is None {
+      id = index + 1
+      break
+    }
+  }
+  if id == 0 {
+    return ERR_CAPACITY
+  }
+  if id > self.count {
+    self.count = id
+  }
   self.textures[id - 1] = Some(Texture::{
     id,
     width,
@@ -111,7 +120,6 @@ pub fn TextureStore::upload(
     pixels,
     hash: texture_hash(width, height, wrap, filter, pixels),
   })
-  self.count += 1
   self.total_bytes += byte_count
   id
 }
@@ -136,6 +144,63 @@ pub fn TextureStore::total_bytes(self : TextureStore) -> Int32 {
 }
 
 ///|
+pub fn TextureStore::release(self : TextureStore, id : Int32) -> Int32 {
+  if id < 1 || id > self.count || self.textures[id - 1] is None {
+    ERR_NOT_FOUND
+  } else {
+    match self.textures[id - 1] {
+      Some(texture) => {
+        self.textures[id - 1] = None
+        self.total_bytes -= texture.pixels.length()
+        ERR_NONE
+      }
+      None => ERR_NOT_FOUND
+    }
+  }
+}
+
+///|
+// empty a slot whatever it holds, its bytes leaving with it: what a rolled-back
+// revision put into a hole
+pub fn TextureStore::forget(self : TextureStore, id : Int32) -> Unit {
+  if id >= 1 && id <= MAX_TEXTURES {
+    match self.textures[id - 1] {
+      Some(texture) => {
+        self.textures[id - 1] = None
+        self.total_bytes -= texture.pixels.length()
+      }
+      None => ()
+    }
+  }
+}
+
+///|
+// put back a texture as an earlier revision left it
+pub fn TextureStore::restore(self : TextureStore, texture : Texture) -> Unit {
+  if texture.id >= 1 && texture.id <= self.count {
+    // the revision may have put a new texture into the released slot
+    match self.textures[texture.id - 1] {
+      Some(held) => self.total_bytes -= held.pixels.length()
+      None => ()
+    }
+    self.textures[texture.id - 1] = Some(texture)
+    self.total_bytes += texture.pixels.length()
+  }
+}
+
+///|
+// the textures the store holds, a released slot not counted
+pub fn TextureStore::live(self : TextureStore) -> Int32 {
+  let mut total = 0
+  for slot in self.textures {
+    if slot is Some(_) {
+      total += 1
+    }
+  }
+  total
+}
+
+///|
 pub fn TextureStore::truncate(self : TextureStore, keep_count : Int32) -> Unit {
   let target = if keep_count < 0 {
     0
@@ -151,11 +216,7 @@ pub fn TextureStore::truncate(self : TextureStore, keep_count : Int32) -> Unit {
     }
     self.textures[index] = None
   }
-  if self.total_bytes < 0 {
-    self.total_bytes = 0
-  }
   self.count = target
-  self.next_id = target + 1
 }
 
 ///|

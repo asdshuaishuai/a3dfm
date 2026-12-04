@@ -448,6 +448,12 @@ pub(all) struct MeshBuildResult {
 }
 
 ///|
+pub(all) struct ReleaseResult {
+  code : Int32
+  diagnostics : JsArray
+}
+
+///|
 pub(all) struct PaintResult {
   code : Int32
   id : Int32
@@ -506,8 +512,9 @@ pub(all) struct EngineState {
   mut renderer : JsValue
   mut texture_specs : JsObject
   mut paint_specs : JsObject
-  mut staged_mesh_count : Int32
-  mut staged_texture_count : Int32
+  mut staged_host_meshes : Array[MeshResource]?
+  mut staged_host_textures : Array[TextureResource]?
+  mut staged_release : Bool
   mut staged_texture_specs : JsObject?
   mut staged_paint_specs : JsObject?
   mut paint_ms : Float
@@ -658,7 +665,7 @@ pub fn error_message(code : Int32) -> String? {
         @core.ERR_NOT_FOUND => "entity not found"
         @core.ERR_INVALID_VALUE => "invalid value"
         @core.ERR_CAMERA => "invalid camera"
-        @core.ERR_BUSY => "revision already active"
+        @core.ERR_BUSY => "still in use"
         @core.ERR_SIM_BUDGET => "simulation step budget exceeded"
         _ => "unknown error"
       },

@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render fifty-eight analytic oracles on
+//   node scripts/check/gpu.mjs physics   render fifty-nine analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -2211,6 +2211,69 @@ async function pageOracles(config) {
     flagScene([].concat(crimson, crimson, crimson, crimson, ivory, ivory, ivory, ivory), 0x000000);
     const black = await halves();
     const vertexColour = { left: coloured.left, right: coloured.right, plainLeft: plain.left, blackLeft: black.left, blackRight: black.right };
+    // Resource release: the id a release frees is the lowest free one for the next upload, and
+    // the renderer has to take the new content for it. The two sheets have equal vertex and
+    // index counts and differ in their index lists: the left one is a fan about the diagonal
+    // 1-2, the right one about the diagonal 0-2, so with the left one's indices left in the
+    // index buffer the right sheet loses the wedge at its left edge, where it is read.
+    const reuseScene = () => {
+      engine.reset(93);
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([0, 0, 6], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+    };
+    const unlit = (id) => {
+      engine.material(id, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(id, 0);
+    };
+    const sheetOf = (meshId) => {
+      const id = engine.spawnMesh({ meshId, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+      unlit(id);
+      return id;
+    };
+    const at = (x, y) => [x, y, 0, 0, 0, 1, 0, 0];
+    const leftSheet = { vertices: new Float32Array([].concat(at(-2, -1), at(-2, 1), at(-0.5, -1), at(-0.5, 1))), indices: new Uint32Array([0, 1, 2, 1, 2, 3]) };
+    const rightSheet = { vertices: new Float32Array([].concat(at(0.5, -1), at(2, -1), at(2, 1), at(0.5, 1))), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
+    const solid = (r, g, b) => {
+      const pixels = new Uint8Array(16);
+      for (let index = 0; index < 4; index += 1) pixels.set([r, g, b, 255], index * 4);
+      return { width: 2, height: 2, pixels, wrap: 1, filter: 0 };
+    };
+    reuseScene();
+    const reuseLeft = engine.uploadMesh(leftSheet.vertices, leftSheet.indices);
+    const reuseHolder = sheetOf(reuseLeft.id);
+    let reuseShot = await capture(engine, backend, "reuse-left");
+    let reusePlan = engine.renderPlan();
+    const leftFirst = patchMean(reuseShot, project(reusePlan, [-1, 0, 0]));
+    const rightFirst = patchMean(reuseShot, project(reusePlan, [0.7, 0, 0]));
+    const busyWhileDrawn = engine.releaseMesh(reuseLeft.id).code;
+    engine.delete(reuseHolder);
+    const meshReleased = engine.releaseMesh(reuseLeft.id).code;
+    const reuseRight = engine.uploadMesh(rightSheet.vertices, rightSheet.indices);
+    sheetOf(reuseRight.id);
+    reuseShot = await capture(engine, backend, "reuse-right");
+    reusePlan = engine.renderPlan();
+    const leftSecond = patchMean(reuseShot, project(reusePlan, [-1, 0, 0]));
+    const rightSecond = patchMean(reuseShot, project(reusePlan, [0.7, 0, 0]));
+    // the same for a texture whose id held another texture the frame before
+    reuseScene();
+    const reuseWall = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+    const reuseCard = engine.spawnMesh({ meshId: reuseWall.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: 0xffffff }).lastSpawned;
+    unlit(reuseCard);
+    const reuseRed = engine.uploadTexture(solid(255, 0, 0));
+    engine.emissiveTexture(reuseCard, reuseRed.id);
+    reuseShot = await capture(engine, backend, "reuse-red");
+    reusePlan = engine.renderPlan();
+    const redRead = patchMean(reuseShot, project(reusePlan, [0, 0, 0]));
+    const busyWhileUsed = engine.releaseTexture(reuseRed.id).code;
+    engine.emissiveTexture(reuseCard, 0);
+    const textureReleased = engine.releaseTexture(reuseRed.id).code;
+    const reuseBlue = engine.uploadTexture(solid(0, 0, 255));
+    engine.emissiveTexture(reuseCard, reuseBlue.id);
+    reuseShot = await capture(engine, backend, "reuse-blue");
+    reusePlan = engine.renderPlan();
+    const blueRead = patchMean(reuseShot, project(reusePlan, [0, 0, 0]));
+    const releaseReuse = { busyWhileDrawn, meshReleased, sameMeshId: reuseRight.id === reuseLeft.id, leftFirst, rightFirst, leftSecond, rightSecond, busyWhileUsed, textureReleased, sameTextureId: reuseBlue.id === reuseRed.id, red: redRead, blue: blueRead };
     // Procedural noise-source scatter field: solve alpha at the centre pixel
     // and compare with the reference marcher sampling the exact same noise
     // texture bytes with the density recipe.
@@ -2779,6 +2842,7 @@ async function pageOracles(config) {
       skinTurn,
       skinShadow,
       vertexColour,
+      releaseReuse,
       volumeAlpha: { measured: alphaSum / Math.max(alphaCount, 1), expected: volumeAlpha(volumeDark.plan, Math.floor(volumeDark.frameWidth / 2), Math.floor(volumeDark.frameHeight / 2), volumeDark.frameWidth, volumeDark.frameHeight) },
       volumeOcclusion: { measured: Math.max(...volumeBox.centre.map((value, channel) => Math.abs(value - bareBox.centre[channel]))), limit: 2 },
       volumeLight: { measured: shadowBack.luminance, expected: shadowBack.reference, unshadowed: plainBack.luminance, unshadowedReference: plainBack.reference, raw: shadowBack, plainRaw: plainBack },
@@ -2960,6 +3024,15 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"anisotropy".padEnd(17)} ${ok ? "pass" : "FAIL"}  checkerboard floor at a grazing angle, horizontal gradient at 16x over 1x: far rows ${finding.far.toFixed(2)}, near rows ${finding.near.toFixed(2)} (far above 1.5, near within 0.8 to 1.25)`);
         if (process.env.TRACE) console.log(`  anisotropy raw ${JSON.stringify(finding.raw)}`);
+      }
+      {
+        const finding = entry.releaseReuse;
+        const white = (channels) => channels.every((value) => value >= 180);
+        // the page's own background is a dark blue, not black
+        const dark = (channels) => channels.every((value) => value <= 30);
+        const ok = finding.busyWhileDrawn === -7 && finding.meshReleased === 0 && finding.sameMeshId && white(finding.leftFirst) && dark(finding.rightFirst) && dark(finding.leftSecond) && white(finding.rightSecond) && finding.busyWhileUsed === -7 && finding.textureReleased === 0 && finding.sameTextureId && finding.red[0] >= 180 && finding.red[1] <= 8 && finding.blue[2] >= 180 && finding.blue[0] <= 8;
+        failed ||= !ok;
+        console.log(`  ${"releaseReuse".padEnd(17)} ${ok ? "pass" : "FAIL"}  a sheet released and another uploaded into its id, equal vertex and index counts and another index list: the old sheet's half reads [${finding.leftSecond.map((v) => v.toFixed(0)).join(", ")}] and the wedge only the new index list covers [${finding.rightSecond.map((v) => v.toFixed(0)).join(", ")}] against [${finding.rightFirst.map((v) => v.toFixed(0)).join(", ")}] before (dark, white, dark); a red emissive map released and a blue one in its id reads [${finding.blue.map((v) => v.toFixed(0)).join(", ")}] against [${finding.red.map((v) => v.toFixed(0)).join(", ")}] before; a drawn mesh and a used texture are refused with -7 (${finding.busyWhileDrawn}, ${finding.busyWhileUsed})`);
       }
       {
         const levels = entry.specularLevel.levels;

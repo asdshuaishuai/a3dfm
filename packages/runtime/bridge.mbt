@@ -33,8 +33,9 @@ fn create_state(bytes : Bytes) -> EngineState {
     renderer: js_undefined(),
     texture_specs: js_object_new(),
     paint_specs: js_object_new(),
-    staged_mesh_count: 0,
-    staged_texture_count: 0,
+    staged_host_meshes: None,
+    staged_host_textures: None,
+    staged_release: false,
     staged_texture_specs: None,
     staged_paint_specs: None,
     paint_ms: 0.0,
@@ -1279,7 +1280,7 @@ fn mesh_upload_state(
       id: state.last_code,
       hashHex: mesh_hash_hex(state, state.last_code),
     }
-    state.host.meshes.push(MeshResource::{
+    host_mesh_store(state, MeshResource::{
       id: result.id,
       hashHex: result.hashHex,
       vertices: js_numbers_copy(vertices),
@@ -1375,7 +1376,7 @@ fn cache_host_texture(state : EngineState, texture : TextureResource) -> Unit {
   if found >= 0 {
     state.host.textures[found] = texture
   } else {
-    state.host.textures.push(texture)
+    host_texture_store(state, texture)
   }
 }
 
@@ -1793,8 +1794,9 @@ fn diffusion_evaluate_state(
 ///|
 fn stage_revision_state(state : EngineState) -> Unit {
   state.staged_labels = Some(clone_labels(state.labels))
-  state.staged_mesh_count = state.host.meshes.length()
-  state.staged_texture_count = state.host.textures.length()
+  state.staged_host_meshes = Some(state.host.meshes.copy())
+  state.staged_host_textures = Some(state.host.textures.copy())
+  state.staged_release = false
   state.staged_texture_specs = Some(@ffi.js_clone_object(state.texture_specs))
   state.staged_paint_specs = Some(@ffi.js_clone_object(state.paint_specs))
   // the core's revision does not carry the runtime tick nor the external feed digest
@@ -1810,6 +1812,9 @@ fn commit_revision_state(state : EngineState) -> Unit {
     None => ()
   }
   state.staged_labels = None
+  state.staged_host_meshes = None
+  state.staged_host_textures = None
+  state.staged_release = false
   state.staged_texture_specs = None
   state.staged_paint_specs = None
 }
@@ -1817,28 +1822,28 @@ fn commit_revision_state(state : EngineState) -> Unit {
 ///|
 fn rollback_revision_state(state : EngineState) -> Unit {
   state.staged_labels = None
-  let had_resources = state.host.meshes.length() > state.staged_mesh_count ||
-    state.host.textures.length() > state.staged_texture_count
-  while state.host.meshes.length() > state.staged_mesh_count {
-    ignore(state.host.meshes.pop())
-  }
-  while state.host.textures.length() > state.staged_texture_count {
-    ignore(state.host.textures.pop())
-  }
-  // a mesh the revision baked, coloured or skinned is back to what it was
-  for index in 0..<state.host.meshes.length() {
-    let id = state.host.meshes[index].id
-    let previous = state.host.meshes[index]
-    let (colours, bones, skin) = mesh_attributes(state, id)
-    state.host.meshes[index] = MeshResource::{
-      ..previous,
-      hashHex: mesh_hash_hex(state, id),
-      bake: mesh_bake_view(state, id, previous.vertexCount, previous.indexCount),
-      colours,
-      bones,
-      skin,
+  // the host's records go back to the lists the revision started from: what it
+  // added, what it released and the meshes it baked, coloured or skinned alike
+  let mut had_resources = state.staged_release
+  match state.staged_host_meshes {
+    Some(previous) => {
+      had_resources = had_resources ||
+        previous.length() != state.host.meshes.length()
+      host_restore(state.host.meshes, previous)
     }
+    None => ()
   }
+  match state.staged_host_textures {
+    Some(previous) => {
+      had_resources = had_resources ||
+        previous.length() != state.host.textures.length()
+      host_restore(state.host.textures, previous)
+    }
+    None => ()
+  }
+  state.staged_host_meshes = None
+  state.staged_host_textures = None
+  state.staged_release = false
   match state.staged_texture_specs {
     Some(previous) => state.texture_specs = previous
     None => ()
@@ -2673,6 +2678,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_observe(api, state)
   register_scene_batch(api, state)
   register_rsi(api, state)
+  register_release(api, state)
   js_set(
     api,
     "uploadMesh",

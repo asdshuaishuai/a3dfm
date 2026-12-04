@@ -66,7 +66,10 @@ lint, physics), never pixels, so it needs no `sheet`.
 - **Coordinates stay within -16..16**, the camera and the light included. A camera outside is refused
   with the same code as a camera that coincides with its target (AF203).
 - **Ids.** After a replace, entity ids run 1, 2, ... in spawn order. Mesh and texture ids keep growing
-  across scenes: read them from `created:` and draw them in a later op.
+  across scenes until one is released: read them from `created:` and draw them in a later op.
+- **`releaseMesh` / `releaseTexture` free what nothing uses.** A mesh an entity draws or a texture an
+  entity uses is `-7` (AF302, the finding names the entity): delete the entity or rebind it first. The next
+  upload takes the lowest free id, so an id means whatever was put into it last.
 - **`environment` replaces the whole set.** Keys left out return to their defaults, so send every key the
   scene relies on in the same call.
 - **Tracks.** `id` is 1..64, every track needs `length`, and `mode: "loop"` keeps it going after that. An

@@ -291,13 +291,25 @@ kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,s
 
 uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }.
 Keys: vertices; indices.
-3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh and nothing is released, unlike buildMesh, which answers a repeated spec with the mesh that exists.
+3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists.
 
 ### engine.uploadTexture({ ... })
 
 uploads an RGBA texture: { width, height, pixels, wrap, filter }, pixels being width * height * 4 bytes; returns { code, id, hashHex, width, height }.
 Keys: width: integer [1, 1024]; height: integer [1, 1024]; pixels; wrap: integer [0, 1]; filter: integer [0, 1].
-at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture and nothing is released, so budget the 32 textures and 8 MiB of a scene.
+at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture in the lowest free id, so budget the 64 textures and 8 MiB of a scene.
+
+### engine.releaseMesh({ ... })
+
+releases a mesh no entity draws: mesh id; returns { code, diagnostics }; the next upload or build takes the lowest free id.
+Keys: id: integer [1, 128].
+a mesh an entity still draws is -7 and the finding names that entity; an unknown id is -4; inside a revision a rollback brings the mesh back.
+
+### engine.releaseTexture({ ... })
+
+releases a texture no entity uses and hands its bytes back to the budget: texture id; returns { code, diagnostics }; the next upload takes the lowest free id.
+Keys: id: integer [1, 64].
+a texture an entity still uses in any slot is -7 and the finding names that entity; an unknown id is -4; inside a revision a rollback brings the texture back.
 
 ### engine.uploadProceduralTexture({ ... })
 
@@ -399,7 +411,7 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF205 (error): external mesh feed digest diverged from the recorded replay envelope
 - AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
 - AF301 (error): a resource limit is full
-- AF302 (error): the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole
+- AF302 (error): the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole, or a mesh or texture is still used by an entity
 - AF311 (error): the scene has nothing to draw
 - AF312 (warning): the camera sits inside an entity
 - AF313 (warning): an entity is outside the camera frustum

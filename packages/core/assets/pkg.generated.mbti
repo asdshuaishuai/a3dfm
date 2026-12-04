@@ -202,15 +202,17 @@ pub struct MeshBounds {
 
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
-  mut next_id : Int32
   mut count : Int32
 }
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
 pub fn MeshStore::count(Self) -> Int32
+pub fn MeshStore::forget(Self, Int32) -> Unit
 pub fn MeshStore::get(Self, Int32) -> Mesh?
 pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
+pub fn MeshStore::live(Self) -> Int32
 pub fn MeshStore::new() -> Self
+pub fn MeshStore::release(Self, Int32) -> Int32
 pub fn MeshStore::restore(Self, Mesh) -> Unit
 pub fn MeshStore::set_colours(Self, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::set_skin(Self, Int32, FixedArray[Int32], FixedArray[Int32]) -> Int32
@@ -248,13 +250,16 @@ pub fn Texture::parameter_hash(Self) -> UInt64
 
 pub struct TextureStore {
   textures : FixedArray[Texture?]
-  mut next_id : Int32
   mut count : Int32
   mut total_bytes : Int32
 }
 pub fn TextureStore::count(Self) -> Int32
+pub fn TextureStore::forget(Self, Int32) -> Unit
 pub fn TextureStore::get(Self, Int32) -> Texture?
+pub fn TextureStore::live(Self) -> Int32
 pub fn TextureStore::new() -> Self
+pub fn TextureStore::release(Self, Int32) -> Int32
+pub fn TextureStore::restore(Self, Texture) -> Unit
 pub fn TextureStore::total_bytes(Self) -> Int32
 pub fn TextureStore::truncate(Self, Int32) -> Unit
 pub fn TextureStore::upload(Self, Int32, Int32, Int32, Int32, FixedArray[Byte]) -> Int32

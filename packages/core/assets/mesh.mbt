@@ -45,7 +45,6 @@ pub(all) struct Mesh {
 ///|
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
-  mut next_id : Int32
   mut count : Int32
 }
 
@@ -126,11 +125,7 @@ fn mesh_mix_u64(hash : UInt64, value : UInt64) -> UInt64 {
 
 ///|
 pub fn MeshStore::new() -> MeshStore {
-  MeshStore::{
-    meshes: FixedArray::make(MAX_MESHES, None),
-    next_id: 1,
-    count: 0,
-  }
+  MeshStore::{ meshes: FixedArray::make(MAX_MESHES, None), count: 0, }
 }
 
 ///|
@@ -275,11 +270,20 @@ pub fn MeshStore::insert(
       return ERR_INVALID_VALUE
     }
   }
-  if self.count >= MAX_MESHES {
+  // the lowest free id, so a released slot is used again before a new one
+  let mut id = 0
+  for index in 0..<MAX_MESHES {
+    if self.meshes[index] is None {
+      id = index + 1
+      break
+    }
+  }
+  if id == 0 {
     return ERR_CAPACITY
   }
-  let id = self.next_id
-  self.next_id += 1
+  if id > self.count {
+    self.count = id
+  }
   self.meshes[id - 1] = Some(Mesh::{
     id,
     vertices,
@@ -292,7 +296,6 @@ pub fn MeshStore::insert(
     bones: no_attributes,
     skin: no_attributes,
   })
-  self.count += 1
   id
 }
 
@@ -528,6 +531,36 @@ pub fn MeshStore::restore(self : MeshStore, mesh : Mesh) -> Unit {
 }
 
 ///|
+pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
+  if id < 1 || id > self.count || self.meshes[id - 1] is None {
+    ERR_NOT_FOUND
+  } else {
+    self.meshes[id - 1] = None
+    ERR_NONE
+  }
+}
+
+///|
+// empty a slot whatever it holds: what a rolled-back revision put into a hole
+pub fn MeshStore::forget(self : MeshStore, id : Int32) -> Unit {
+  if id >= 1 && id <= MAX_MESHES {
+    self.meshes[id - 1] = None
+  }
+}
+
+///|
+// the meshes the store holds, a released slot not counted
+pub fn MeshStore::live(self : MeshStore) -> Int32 {
+  let mut total = 0
+  for slot in self.meshes {
+    if slot is Some(_) {
+      total += 1
+    }
+  }
+  total
+}
+
+///|
 pub fn MeshStore::count(self : MeshStore) -> Int32 {
   self.count
 }
@@ -545,7 +578,6 @@ pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
     self.meshes[index] = None
   }
   self.count = target
-  self.next_id = target + 1
 }
 
 ///|

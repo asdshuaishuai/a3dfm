@@ -411,7 +411,7 @@ pub fn diagnostics_schema() -> JsArray {
     ),
     ("AF301", "error", "a resource limit is full"),
     (
-      "AF302", "error", "the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole",
+      "AF302", "error", "the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole, or a mesh or texture is still used by an entity",
     ),
     ("AF311", "error", "the scene has nothing to draw"),
     ("AF312", "warning", "the camera sits inside an entity"),

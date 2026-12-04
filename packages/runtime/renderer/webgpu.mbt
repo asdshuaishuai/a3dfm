@@ -1079,6 +1079,7 @@ priv struct WebGpuMesh {
   index_buffer : GpuBuffer
   vertex_count : Int32
   index_count : Int32
+  index_source : JsValue
   mut digest : String
   mut coloured : Bool
 }
@@ -1608,6 +1609,7 @@ fn create_webgpu_mesh(
     index_buffer,
     vertex_count: js_array_length(to_js(vertices)),
     index_count: js_array_length(to_js(indices)),
+    index_source: js_get(mesh, "indices"),
     digest: "",
     coloured: mesh_coloured(mesh),
   }
@@ -1809,11 +1811,38 @@ fn ensure_gpu_instance(
 }
 
 ///|
+// a GPU record is kept for what the manifest lists and nothing else: a mesh
+// that was released, or whose last entity went away, gives its buffers back
+fn sweep_gpu_meshes(renderer : GpuRenderer, resources : JsValue) -> Unit {
+  let wanted = FixedArray::make(@core.MAX_MESHES + 1, false)
+  for index in 0..<js_array_length(resources) {
+    let id = js_int(js_array_get(resources, index), "id")
+    if id >= 1 && id <= @core.MAX_MESHES {
+      wanted[id] = true
+    }
+  }
+  for id in 1..<=@core.MAX_MESHES {
+    if wanted[id] {
+      continue
+    }
+    match renderer.custom_meshes[id] {
+      Some(mesh) => {
+        gpu_buffer_destroy(mesh.vertex_buffer)
+        gpu_buffer_destroy(mesh.index_buffer)
+        renderer.custom_meshes[id] = None
+      }
+      None => ()
+    }
+  }
+}
+
+///|
 fn sync_gpu_custom_meshes(
   renderer : GpuRenderer,
   manifest : JsValue,
 ) -> Unit raise {
   let resources = js_get(manifest, "meshes")
+  sweep_gpu_meshes(renderer, resources)
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
@@ -1834,7 +1863,11 @@ fn sync_gpu_custom_meshes(
           if mesh.digest != js_string(resource, "hashHex") {
             let vertices = mesh_vertices(resource, 8)
             let indices = mesh_indices(resource)
-            if mesh.vertex_count == js_array_length(to_js(vertices)) &&
+            // updateMesh keeps the index array of a mesh, and that is the one
+            // case for writing into the buffers: a record built from another
+            // array is another mesh in this id, whatever the counts say
+            if js_same_object(mesh.index_source, js_get(resource, "indices")) &&
+              mesh.vertex_count == js_array_length(to_js(vertices)) &&
               mesh.index_count == js_array_length(to_js(indices)) {
               gpu_queue_write_buffer_float(
                 renderer.device,
@@ -1892,11 +1925,43 @@ fn gpu_renderer_mesh(
 }
 
 ///|
+// a GPU record is kept for what the manifest lists and nothing else: a texture
+// that was released, or whose last entity went away, gives its memory back;
+// the cached bind groups hold the old views, so they are all rebuilt
+fn sweep_gpu_textures(renderer : GpuRenderer, resources : JsValue) -> Unit {
+  let wanted = FixedArray::make(@core.MAX_TEXTURES + 1, false)
+  let mut swept = false
+  for index in 0..<js_array_length(resources) {
+    let id = js_int(js_array_get(resources, index), "id")
+    if id >= 1 && id <= @core.MAX_TEXTURES {
+      wanted[id] = true
+    }
+  }
+  for id in 1..<=@core.MAX_TEXTURES {
+    if wanted[id] {
+      continue
+    }
+    match renderer.custom_textures[id] {
+      Some(texture) => {
+        gpu_texture_destroy(texture.texture)
+        renderer.custom_textures[id] = None
+        swept = true
+      }
+      None => ()
+    }
+  }
+  if swept {
+    renderer.sampler_version += 1
+  }
+}
+
+///|
 fn sync_gpu_custom_textures(
   renderer : GpuRenderer,
   manifest : JsValue,
 ) -> Unit raise {
   let resources = js_get(manifest, "textures")
+  sweep_gpu_textures(renderer, resources)
   let entities = js_get(manifest, "entities")
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
@@ -1918,6 +1983,11 @@ fn sync_gpu_custom_textures(
           }
           if replaced {
             let had_old = renderer.custom_textures[id] is Some(_)
+            // the id may hold another texture now
+            match renderer.custom_textures[id] {
+              Some(old) => gpu_texture_destroy(old.texture)
+              None => ()
+            }
             renderer.custom_textures[id] = Some(
               with_gpu_anisotropy(
                 renderer,

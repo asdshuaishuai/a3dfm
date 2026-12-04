@@ -7,3 +7,6 @@ demo/web/engine.wasm
 demo/web/runtime.js
 demo/web/demo.js
 demo/web/.nojekyll
+
+# Scratch space for agent sessions (reference clones, logs, probes); never committed
+/tmp/

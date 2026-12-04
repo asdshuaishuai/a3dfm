@@ -57,6 +57,7 @@ Put a new file where its job is, and keep the command entry points in exactly on
 - `scripts/<purpose>/`: `dev` (the local server and the copy step), `check` (verification and benchmarks, with or without a browser), `agent` (the agent tools and their data). Classify a new script before adding it, and keep the usage text in its header in sync.
 - `tests/<area>.test.mjs`: `area` matches a mechanism of `core` or `runtime`. Fixtures and hash mirrors shared by more than one file go into `tests/helpers.mjs` and nowhere else; a file imports only what it uses.
 - `docs/<topic>.md`, in Chinese, indexed in `docs/README.md`.
+- `tmp/` (repository root, git-ignored) is the scratch space for a session: reference clones, logs, probe scripts. Don't use `/tmp` — it is a tmpfs shared with other sessions on this machine and fills up, which loses command output. A cloned repository is read-only reference material: read it, never build or run it.
 - Generated files are never edited by hand: `demo/web/engine.wasm`, `demo/web/runtime.js`, `demo/web/demo.js`, `llms.txt`, `pkg.generated.mbti`.
 - When a script, test or doc moves, update `package.json`, the usage text in the script headers, the tests that spawn it and every path in this file and in `docs/` in the same change.
 
@@ -305,6 +306,7 @@ Then record the feature in §20.1 of the design doc (see "Read first").
 - `docs/agentfield-renderer-gap-analysis.md` is the renderer roadmap. Its §2 snapshot of current capability predates most of §20.1, so use it for direction only.
 - `docs/vork-source-analysis.md` explains vork. vork is a philosophical reference only: never replicate its protocol, Slang, or native runtime.
 - `google/three-live` (Apache-2.0, not in the workspace) is the reference for the *agent authoring loop*: structured diagnostics with typo suggestions, scene lint, headless contact sheets, a deterministic reset/step observation loop and an `llms.txt`. §20.1 of the design doc records what was adopted and what was deliberately not: it has agents write Three.js code and degrades hallucinated names silently, this engine has agents write typed intent and rejects with a diagnostic.
+- `wrong-nebula/forma` (GPL-3.0-or-later, not in the workspace; read on 2026-12-04 without running it, its numbers are its own) is the reference for *the agent surface on a token budget*: a stdio MCP server with four tools (`eval`, `inspect`, `tx`, `export`) under 800 tokens, progressive disclosure through `inspect(topic)`, a delta-first observation of about 100 tokens, an embedded GBNF grammar for constrained decoding, and LLM pass-rate benchmarks (twelve models, nine labs, against headless Blender's `bpy`). It covers the static half only: f64 polyhedral solids, no time, animation or physics, and a CPU preview rasterizer; its own roadmap defers rendering, rigging and animation to companion apps. Take its discipline on tool schemas, observations and agent benchmarks (V2 roadmap D1, D3, D6, D7); never its software rasterizer (rejected here on 2026-11-30).
 
 ## Conventions and gotchas
 

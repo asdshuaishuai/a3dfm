@@ -95,6 +95,18 @@ returns the observed state as compact text: a delta against the previous observe
 Keys: all.
 the first call, or all: true, lists every entity; after a failed command it prints only that error and its diagnostics and keeps the baseline, so nothing that changed before is lost; a sync line appears when the last frame plan or still is older than the current revision; it changes nothing.
 
+### engine.applyScene({ ... })
+
+replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name.
+Keys: ops; seed.
+every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, diagnostics, state }, each diagnostic carrying the index of its op.
+
+### engine.patchScene({ ... })
+
+patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name.
+Keys: ops.
+like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, diagnostics, state }, each diagnostic carrying the index of its op.
+
 ### engine.aoTexture({ ... })
 
 binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark.

@@ -1148,7 +1148,7 @@ world(p)      = model_root(t) × ( Σ w_i × palette_i(t) × p )        （p 在
 
 | # | 遗留问题 | 去向 |
 |---|---|---|
-| AGT-1 | 没有批量场景协议（`applyScene` / `patchScene`），Agent 建一张场景要几十次调用 | D1 |
+| AGT-1 | 没有批量场景协议（`applyScene` / `patchScene`），Agent 建一张场景要几十次调用 | D1（**已落地**，V2.1 工作包 1.2，2026-12-04：`engine.applyScene` / `engine.patchScene`，证据见权威文档 §20.1） |
 | AGT-2 | 闭环的缺口：内核错误码不带字段名（解释在 JS 边界）；没有 MCP 服务器、`SKILL.md`、参考图对比、带自动修复的编辑循环、像素级帧门禁；lint 是保守的包围盒估计，不看遮挡与光照；`llms.txt` 是参考不是教程 | D3 |
 | AGT-3 | CI 没有 GPU 门禁，也没有多硬件基准表；WebGPU 只在 SwiftShader/Dawn 与 Intel UHD 730 上验证过，其他 GPU 与目标 WebView 未验证；`solar` 的 WebGPU 摘要在核显上运行间不稳定 | D4 |
 | AGT-4 | 没有规范化的密码学回执摘要（内部摘要用于缓存与回归，不是签名） | D5 |

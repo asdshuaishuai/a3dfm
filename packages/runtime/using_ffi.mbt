@@ -33,6 +33,7 @@ pub using @ffi {
   type MeshUploadResult,
   type Observation,
   type ObservationText,
+  type SceneBatch,
   type PaintResult,
   type QueryResult,
   type RenderPlan,
@@ -250,4 +251,5 @@ pub using @authoring {
   finding_object,
   lint_scene,
   note_config,
+  suggest,
 }

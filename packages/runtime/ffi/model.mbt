@@ -196,6 +196,19 @@ pub(all) struct Observation {
 }
 
 ///|
+// the outcome of a batch: every op ran and the revision was committed, or the
+// op at failedOp was rejected and the whole revision went back
+pub(all) struct SceneBatch {
+  code : Int32
+  ops : Int32
+  failedOp : Int32
+  failedMethod : String
+  error : String?
+  diagnostics : JsArray
+  state : Observation
+}
+
+///|
 pub(all) struct Camera {
   position : Vec3F
   target : Vec3F

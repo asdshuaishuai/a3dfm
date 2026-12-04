@@ -153,7 +153,7 @@ fn violates(param : Param, value : JsValue, nested : Bool) -> Bool {
 }
 
 ///|
-fn suggest(word : String, choices : Array[String]) -> String {
+pub fn suggest(word : String, choices : Array[String]) -> String {
   let near = closest(word, choices)
   match near {
     Some(found) => "; did you mean \{found}?"

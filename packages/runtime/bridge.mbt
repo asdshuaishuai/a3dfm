@@ -1787,6 +1787,68 @@ fn diffusion_evaluate_state(
 }
 
 ///|
+fn stage_revision_state(state : EngineState) -> Unit {
+  state.staged_labels = Some(clone_labels(state.labels))
+  state.staged_mesh_count = state.host.meshes.length()
+  state.staged_texture_count = state.host.textures.length()
+  state.staged_texture_specs = Some(@ffi.js_clone_object(state.texture_specs))
+  state.staged_paint_specs = Some(@ffi.js_clone_object(state.paint_specs))
+}
+
+///|
+fn commit_revision_state(state : EngineState) -> Unit {
+  match state.staged_labels {
+    Some(staged) => state.labels = staged
+    None => ()
+  }
+  state.staged_labels = None
+  state.staged_texture_specs = None
+  state.staged_paint_specs = None
+}
+
+///|
+fn rollback_revision_state(state : EngineState) -> Unit {
+  state.staged_labels = None
+  let had_resources = state.host.meshes.length() > state.staged_mesh_count ||
+    state.host.textures.length() > state.staged_texture_count
+  while state.host.meshes.length() > state.staged_mesh_count {
+    ignore(state.host.meshes.pop())
+  }
+  while state.host.textures.length() > state.staged_texture_count {
+    ignore(state.host.textures.pop())
+  }
+  // a mesh the revision baked, coloured or skinned is back to what it was
+  for index in 0..<state.host.meshes.length() {
+    let id = state.host.meshes[index].id
+    let previous = state.host.meshes[index]
+    let (colours, bones, skin) = mesh_attributes(state, id)
+    state.host.meshes[index] = MeshResource::{
+      ..previous,
+      hashHex: mesh_hash_hex(state, id),
+      bake: mesh_bake_view(state, id, previous.vertexCount, previous.indexCount),
+      colours,
+      bones,
+      skin,
+    }
+  }
+  match state.staged_texture_specs {
+    Some(previous) => state.texture_specs = previous
+    None => ()
+  }
+  match state.staged_paint_specs {
+    Some(previous) => state.paint_specs = previous
+    None => ()
+  }
+  state.staged_texture_specs = None
+  state.staged_paint_specs = None
+  if had_resources {
+    state.manifest = None
+    state.manifest_revision = -1
+    state.plan_valid = false
+  }
+}
+
+///|
 #export_name("create_agent_field")
 pub fn create_agent_field(bytes : Bytes) -> JsObject {
   let state = create_state(bytes)
@@ -2315,74 +2377,13 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "observeActive",
     to_js(fn() -> Observation { observe_state(state, true) }),
   )
-  fn stage_revision_state() -> Unit {
-    state.staged_labels = Some(clone_labels(state.labels))
-    state.staged_mesh_count = state.host.meshes.length()
-    state.staged_texture_count = state.host.textures.length()
-    state.staged_texture_specs = Some(@ffi.js_clone_object(state.texture_specs))
-    state.staged_paint_specs = Some(@ffi.js_clone_object(state.paint_specs))
-  }
-  fn commit_revision_state() -> Unit {
-    match state.staged_labels {
-      Some(staged) => state.labels = staged
-      None => ()
-    }
-    state.staged_labels = None
-    state.staged_texture_specs = None
-    state.staged_paint_specs = None
-  }
-  fn rollback_revision_state() -> Unit {
-    state.staged_labels = None
-    let had_resources = state.host.meshes.length() > state.staged_mesh_count ||
-      state.host.textures.length() > state.staged_texture_count
-    while state.host.meshes.length() > state.staged_mesh_count {
-      ignore(state.host.meshes.pop())
-    }
-    while state.host.textures.length() > state.staged_texture_count {
-      ignore(state.host.textures.pop())
-    }
-    // a mesh the revision baked, coloured or skinned is back to what it was
-    for index in 0..<state.host.meshes.length() {
-      let id = state.host.meshes[index].id
-      let previous = state.host.meshes[index]
-      let (colours, bones, skin) = mesh_attributes(state, id)
-      state.host.meshes[index] = MeshResource::{
-        ..previous,
-        hashHex: mesh_hash_hex(state, id),
-        bake: mesh_bake_view(
-          state,
-          id,
-          previous.vertexCount,
-          previous.indexCount,
-        ),
-        colours,
-        bones,
-        skin,
-      }
-    }
-    match state.staged_texture_specs {
-      Some(previous) => state.texture_specs = previous
-      None => ()
-    }
-    match state.staged_paint_specs {
-      Some(previous) => state.paint_specs = previous
-      None => ()
-    }
-    state.staged_texture_specs = None
-    state.staged_paint_specs = None
-    if had_resources {
-      state.manifest = None
-      state.manifest_revision = -1
-      state.plan_valid = false
-    }
-  }
   js_set(
     api,
     "beginRevision",
     to_js(fn() -> Int32 {
       state.last_code = wasm_begin_revision(state.exports)
       if state.last_code == 0 {
-        stage_revision_state()
+        stage_revision_state(state)
         state.failed_command = ""
       }
       sync_last_code(api, state)
@@ -2396,7 +2397,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       state.last_code = wasm_commit_revision(state.exports)
       sync_last_code(api, state)
       if state.last_code == 0 {
-        commit_revision_state()
+        commit_revision_state(state)
         state.failed_command = ""
         to_js(observe_state(state, false))
       } else {
@@ -2410,7 +2411,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     to_js(fn() -> Int32 {
       state.last_code = wasm_rollback_revision(state.exports)
       if state.last_code == 0 {
-        rollback_revision_state()
+        rollback_revision_state(state)
         state.failed_command = ""
       }
       sync_last_code(api, state)
@@ -2428,7 +2429,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_throw(js_error("revision already active"))
         ignore(js_undefined())
       }
-      stage_revision_state()
+      stage_revision_state(state)
       state.tx_error = 0
       state.tx_message = ""
       let transaction = TxState::{
@@ -2446,7 +2447,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       )
       if transaction.failed {
         let _ = wasm_rollback_revision(state.exports)
-        rollback_revision_state()
+        rollback_revision_state(state)
         if state.tx_error == 0 {
           state.failed_command = "transact"
           state.failed_message = "the transaction threw"
@@ -2460,7 +2461,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       if state.last_code < 0 || state.tx_error < 0 {
         let _ = wasm_rollback_revision(state.exports)
-        rollback_revision_state()
+        rollback_revision_state(state)
         state.last_code = 0
         sync_last_code(api, state)
         let reason = if state.tx_message != "" {
@@ -2476,7 +2477,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       state.last_code = wasm_commit_revision(state.exports)
       if state.last_code == 0 {
-        commit_revision_state()
+        commit_revision_state(state)
         state.failed_command = ""
       }
       sync_last_code(api, state)
@@ -2648,6 +2649,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_skin(api, state)
   register_authoring(api, state)
   register_observe(api, state)
+  register_scene_batch(api, state)
   js_set(
     api,
     "uploadMesh",

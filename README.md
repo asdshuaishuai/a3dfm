@@ -2,7 +2,7 @@
 
 [![Deploy Demo to GitHub Pages](https://github.com/asdshuaishuai/a3dfm/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/asdshuaishuai/a3dfm/actions/workflows/deploy-pages.yml)
 
-**a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写、面向 AI Agent 操控的确定性 3D 空间渲染引擎，运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
+**a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写、面向 AI Agent 操控的确定性 3D 空间引擎——更底层的建模、渲染与物理规则保障引擎，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
@@ -57,6 +57,8 @@
 ---
 
 ## 设计边界、一致性说明与实测基准
+
+**v0.1 收尾（2026-12-04）**：当前目标已达成——初级建模、时空结构的动画效果、游戏制作的基础能力（现阶段指骨骼动画，以及动植物和人物的精细化建模）。遗留问题已写进 V2 计划，V2 的开发近期起步，见[下一版设计文档 §18](docs/agentfield-next-version-design.md)与 [V2 路线图](docs/agentfield-v2-roadmap.md)。
 
 为避免概念混淆，明确当前 v0.1（Protocol 46 / Plan 47）的工程边界与实测结果：
 

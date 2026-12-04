@@ -11,6 +11,7 @@
     "dev": "node scripts/dev/serve.mjs",
     "llms": "node scripts/agent/agent.mjs schema > llms.txt",
     "agent": "node scripts/agent/agent.mjs",
-    "mcp": "node scripts/agent/mcp.mjs"
+    "mcp": "node scripts/agent/mcp.mjs",
+    "bench": "node scripts/agent/bench.mjs"
   }
 }

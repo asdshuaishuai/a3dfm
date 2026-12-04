@@ -178,9 +178,12 @@ test("the API schema is the single source of truth for what the core accepts", (
   const engine = create_agent_field(bytes);
   const schema = engine.apiSchema();
   const names = schema.map((entry) => entry.name);
-  for (const required of ["spawn", "lamp", "emitter", "track", "environment", "collider", "material", "spaceTime", "celestial", "skin", "clearSkin", "vertexColours"]) {
+  for (const required of ["spawn", "lamp", "emitter", "track", "environment", "collider", "material", "spaceTime", "celestial", "skin", "clearSkin", "vertexColours", "parent", "delete", "color"]) {
     assert.ok(names.includes(required), required);
   }
+  // every command a batch accepts is in the table: an agent cannot use what the reference does not say
+  const batchMethods = ["absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "roughnessTexture", "rotate", "scale", "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours"];
+  assert.deepEqual(batchMethods.filter((method) => !names.includes(method)), []);
   engine.reset(2);
   const mesh = engine.buildMesh({ kind: "box" });
   const spring = { kind: "spring", from: [0, 0, 0], to: [1, 0, 0], omega: 16, damping: 0.5 };
@@ -188,6 +191,9 @@ test("the API schema is the single source of truth for what the core accepts", (
   const bases = {
     spawn: () => [[{ shape: "orb" }], 0],
     spawnMesh: () => [[{ meshId: mesh.id }], 0],
+    color: () => [[1, 0x808080], 1],
+    uploadTexture: () => [[{ width: 1, height: 1, pixels: [0, 0, 0, 255], wrap: 0, filter: 0 }], 0],
+    uploadProceduralTexture: () => [[{ kind: "wood", width: 4, height: 4, seed: 1 }], 0],
     material: (target) => [[target, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], 1],
     lamp: (target) => [[{ target, color: 0xffffff, intensity: 1 }], 0],
     spaceTime: (target) => [[{ target, radius: 0.5 }], 0],
@@ -209,14 +215,15 @@ test("the API schema is the single source of truth for what the core accepts", (
     },
   };
   // these depend on another parameter and are covered by their own tests
-  const relational = new Set(["emitter.life", "emitter.period", "emitter.burst", "emitter.phase", "track.start", "track.length", "track.offset", "spaceTime.extent", "celestial.outer"]);
+  const relational = new Set(["emitter.life", "emitter.period", "emitter.burst", "emitter.phase", "track.start", "track.length", "track.offset", "spaceTime.extent", "celestial.outer", "uploadTexture.width", "uploadTexture.height", "uploadProceduralTexture.width", "uploadProceduralTexture.height"]);
   const vectors = new Set(["spawn.position", "spawn.scale", "spawn.rotation", "spawnMesh.position", "spawnMesh.scale", "spawnMesh.rotation", "track.wrap", "vertexColours.colours"]);
   const run = (name, param, value) => {
     engine.reset(9);
     const target = engine.spawn({ shape: "orb" }).lastSpawned;
     const [args, configIndex] = bases[name](target, param.name);
-    if (param.vector && Array.isArray(value)) args[configIndex][param.name] = value;
-    else args[configIndex][param.name] = value;
+    // a positional parameter replaces its argument; a key goes into the config
+    if (args[configIndex] !== null && typeof args[configIndex] === "object") args[configIndex][param.name] = value;
+    else args[configIndex] = value;
     const result = engine[name](...args);
     return result.lastError ?? result.code;
   };
@@ -249,6 +256,23 @@ test("the API schema is the single source of truth for what the core accepts", (
   // every bounded parameter of every covered command was probed, except the relational ones
   const boundedTotal = schema.filter((entry) => bases[entry.name]).flatMap((entry) => entry.params).filter((param) => !param.choices && param.low !== undefined && !relational.has(`${schema.find((e) => e.params.includes(param)).name}.${param.name}`)).length;
   assert.equal(probed, boundedTotal, `probed ${probed} of ${boundedTotal} bounded parameters`);
+});
+
+test("an upload takes the sides the schema table declares, its pixels and nothing wider", () => {
+  const engine = create_agent_field(bytes);
+  const row = engine.apiSchema().find((entry) => entry.name === "uploadTexture");
+  const width = row.params.find((param) => param.name === "width");
+  assert.deepEqual([width.low, width.high, width.whole], [1, 1024, true]);
+  assert.equal(engine.uploadTexture({ width: 1024, height: 1, pixels: new Uint8Array(1024 * 4) }).code, 0);
+  assert.equal(engine.uploadTexture({ width: 1, height: 1024, pixels: new Uint8Array(1024 * 4) }).code, 0);
+  assert.ok(engine.uploadTexture({ width: 1025, height: 1, pixels: new Uint8Array(1025 * 4) }).code < 0);
+  assert.ok(engine.uploadTexture({ width: 0, height: 1, pixels: new Uint8Array(4) }).code < 0);
+  // the byte budget is the other bound: 1024 by 1024 is 4 MiB of the 2 MiB a texture may hold
+  assert.ok(engine.uploadTexture({ width: 1024, height: 1024, pixels: new Uint8Array(1024 * 1024 * 4) }).code < 0);
+  assert.equal(engine.uploadTexture({ width: 1, height: 1, pixels: new Uint8Array(4), wrap: 2, filter: 1 }).code, -5);
+  assert.equal(engine.uploadProceduralTexture({ kind: "wood", width: 1024, height: 1, seed: 1 }).code, 0);
+  assert.ok(engine.uploadProceduralTexture({ kind: "wood", width: 1025, height: 1, seed: 1 }).code < 0);
+  assert.ok(engine.uploadProceduralTexture({ kind: "parquet", width: 4, height: 4, seed: 1 }).code < 0);
 });
 
 test("the ML diffusion interfaces accept exactly the ranges the schema table declares", () => {

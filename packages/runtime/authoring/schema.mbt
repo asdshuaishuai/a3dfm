@@ -126,7 +126,7 @@ fn spawn_params(mesh : Bool) -> Array[Param] {
 
 ///|
 fn api_schema() -> Array[CommandSchema] {
-  let spawn_rule = "scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube"
+  let spawn_rule = "scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical"
   let place = "id, [x, y, z]: every component within -16..16"
   [
     CommandSchema::{
@@ -161,7 +161,21 @@ fn api_schema() -> Array[CommandSchema] {
       name: "rotate",
       topic: "scene",
       summary: "sets an entity rotation in radians",
-      rule: place,
+      rule: "id, [x, y, z]: every component within -16..16; Euler angles applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical",
+      params: [],
+    },
+    CommandSchema::{
+      name: "parent",
+      topic: "scene",
+      summary: "makes an entity a child of another: id, parentId; from then on its position, rotation and scale are taken in the parent frame, the parent scale included, so it follows every track that moves the parent",
+      rule: "parentId 0 detaches it; an unknown parent is -4 and a cycle (its own ancestor) is -5; a parent that still has children cannot be deleted (-7): detach or delete them first",
+      params: [],
+    },
+    CommandSchema::{
+      name: "delete",
+      topic: "scene",
+      summary: "deletes an entity: id; its id is not given out again at once",
+      rule: "an entity that still carries a track, emitter, collider, lamp, scatter field, skin, children or a space-time structure is refused (-7): clear those first; its label goes with it",
       params: [],
     },
     CommandSchema::{
@@ -179,6 +193,55 @@ fn api_schema() -> Array[CommandSchema] {
         range("clearcoat", 0.0F, 1.0F),
         range("scatter", 0.0F, 1.0F),
       ],
+    },
+    CommandSchema::{
+      name: "color",
+      topic: "material",
+      summary: "sets the base colour of an entity: id, 0xRRGGBB",
+      rule: "a colour map multiplies it",
+      params: [free("id"), count("color", 0.0F, 16_777_215.0)],
+    },
+    CommandSchema::{
+      name: "texture",
+      topic: "material",
+      summary: "binds a colour map to an entity: id, texture id; the map multiplies the base colour",
+      rule: "0 unbinds; an unknown texture id is -4",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "normalTexture",
+      topic: "material",
+      summary: "binds a tangent-space normal map to an entity: id, texture id; keep a procedural normal map smooth at the texel scale",
+      rule: "0 unbinds; an unknown texture id is -4",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "roughnessTexture",
+      topic: "material",
+      summary: "binds a roughness map to an entity: id, texture id; its green channel multiplies the roughness",
+      rule: "0 unbinds; an unknown texture id is -4",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "metallicTexture",
+      topic: "material",
+      summary: "binds a metallic map to an entity: id, texture id; its blue channel multiplies the metallic value",
+      rule: "0 unbinds; an unknown texture id is -4",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "emissiveTexture",
+      topic: "material",
+      summary: "binds an emissive map to an entity: id, texture id; the colour of the map replaces the emissive colour and is scaled by emissive",
+      rule: "0 unbinds; an unknown texture id is -4",
+      params: [free("id"), free("textureId")],
+    },
+    CommandSchema::{
+      name: "uvTransform",
+      topic: "material",
+      summary: "scales and offsets the texture coordinates of an entity: id, { scale: [x, y], offset: [x, y] }; a uvOffset track adds to the offset",
+      rule: "scale components above 0 and at most 16, offset components within -16..16; the defaults are scale [1, 1] and offset [0, 0]",
+      params: [free("id"), free("scale"), free("offset")],
     },
     CommandSchema::{
       name: "opacity",
@@ -227,7 +290,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "skin",
       topic: "mesh",
       summary: "binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick",
-      rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw)",
+      rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw); the bind position of a vertex is in the coordinates of the mesh (installManifest().meshes[].vertices: eight floats per vertex, x, y, z, nx, ny, nz, u, v)",
       params: [
         free("id"),
         needed(free("bones")),
@@ -349,6 +412,13 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "clearLamp",
+      topic: "light",
+      summary: "removes the lamp of an entity: target",
+      rule: "",
+      params: [free("target")],
+    },
+    CommandSchema::{
       name: "spaceTime",
       topic: "spacetime",
       summary: "makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is",
@@ -376,6 +446,20 @@ fn api_schema() -> Array[CommandSchema] {
         count("loop", 0.0F, maximum_tick),
         range("turbulence", 0.0F, 1.0F),
       ],
+    },
+    CommandSchema::{
+      name: "clearCelestial",
+      topic: "spacetime",
+      summary: "removes the celestial matter from the carrier of a structure: target",
+      rule: "",
+      params: [free("target")],
+    },
+    CommandSchema::{
+      name: "clearSpaceTime",
+      topic: "spacetime",
+      summary: "removes the space-time structure from its carrier: target",
+      rule: "clear the celestial matter first",
+      params: [free("target")],
     },
     CommandSchema::{
       name: "scatter",
@@ -437,6 +521,20 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "clearTrack",
+      topic: "time",
+      summary: "removes a track: track id",
+      rule: "",
+      params: [free("id")],
+    },
+    CommandSchema::{
+      name: "clearEmitter",
+      topic: "time",
+      summary: "removes the emitter of an entity: target",
+      rule: "a scatter field over it is refused until clearScatter",
+      params: [free("target")],
+    },
+    CommandSchema::{
       name: "warmSimulation",
       topic: "time",
       summary: "advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps",
@@ -447,7 +545,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "track",
       topic: "time",
       summary: "defines or replaces a time track bound to an entity property",
-      rule: "keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32)",
+      rule: "keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds",
       params: [
         needed(count("id", 1.0F, 64.0)),
         free("target"),
@@ -515,6 +613,13 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "clearScatter",
+      topic: "volume",
+      summary: "removes the scatter field of an entity: target",
+      rule: "",
+      params: [free("target")],
+    },
+    CommandSchema::{
       name: "collider",
       topic: "scene",
       summary: "declares an entity as a physics body for checkPhysics",
@@ -563,6 +668,46 @@ fn api_schema() -> Array[CommandSchema] {
           "plane", "box", "sphere", "cylinder", "capsule", "torus", "lathe", "tube",
           "extrude", "grid", "merge", "sdf", "petal", "ripple",
         ]),
+      ],
+    },
+    CommandSchema::{
+      name: "uploadMesh",
+      topic: "mesh",
+      summary: "uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }",
+      rule: "3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh and nothing is released, unlike buildMesh, which answers a repeated spec with the mesh that exists",
+      params: [free("vertices"), free("indices")],
+    },
+    CommandSchema::{
+      name: "uploadTexture",
+      topic: "mesh",
+      summary: "uploads an RGBA texture: { width, height, pixels, wrap, filter }, pixels being width * height * 4 bytes; returns { code, id, hashHex, width, height }",
+      rule: "at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture and nothing is released, so budget the 32 textures and 8 MiB of a scene",
+      params: [
+        count("width", 1.0F, 1024.0F),
+        count("height", 1.0F, 1024.0F),
+        free("pixels"),
+        count("wrap", 0.0F, 1.0),
+        count("filter", 0.0F, 1.0),
+      ],
+    },
+    CommandSchema::{
+      name: "uploadProceduralTexture",
+      topic: "mesh",
+      summary: "generates a tiling texture inside the engine and uploads it: { kind, width, height, seed }; kinds: wood, woodNormal, waterNormal (tileUnits, strength), caustics (the ripple field, radius, depth, gain and light of the water it refracts); returns { code, id, hashHex, width, height }",
+      rule: "clamp: true for edge clamping (repeat by default), linear filtering and a mip chain built in the engine; the same spec answers the texture that already exists",
+      params: [
+        choice("kind", ["wood", "woodNormal", "waterNormal", "caustics"]),
+        count("width", 1.0F, 1024.0F),
+        count("height", 1.0F, 1024.0F),
+        free("seed"),
+        free("tileUnits"),
+        free("strength"),
+        free("field"),
+        free("radius"),
+        free("depth"),
+        free("gain"),
+        free("light"),
+        free("clamp"),
       ],
     },
     CommandSchema::{

@@ -44,6 +44,10 @@ test("a skin names bones that exist and vertices take indices and weights that a
   const missing = engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 0]) });
   assert.equal(missing.lastError, -5);
   assert.match(missing.diagnostics[0].message, /weights is missing/);
+  // the keys passed positionally instead of in one config object: refused, not thrown
+  const positional = engine.skin(mesh.id, bones, perVertex([0, 0, 0, 0]), perVertex([1, 0, 0, 0]));
+  assert.equal(positional.lastError, -5);
+  assert.match(positional.diagnostics[0].message, /bones is missing/);
   assert.equal(engine.clearSkin(99).lastError, -4);
   assert.equal(manifestMesh(engine, mesh.id).skin, null);
   assert.equal(skin().lastError, 0);

@@ -328,7 +328,7 @@ test("gym moves time and inspect discloses the reference one topic at a time", a
     const topics = index.structuredContent.topics;
     assert.ok(topics.includes("time") && topics.includes("examples") && topics.includes("lint"));
     for (const topic of topics) assert.ok(index.content[0].text.includes(`- ${topic}:`), topic);
-    assert.match(index.content[0].text, /- time: .* \(emitter, warmSimulation, track\)/);
+    assert.match(index.content[0].text, /- time: .* \(emitter, clearTrack, clearEmitter, warmSimulation, track\)/);
     const time = await call(client, "inspect", { topic: "time" });
     assert.match(time.content[0].text, /^## time: /);
     assert.match(time.content[0].text, /### engine\.track\(/);
@@ -343,6 +343,19 @@ test("gym moves time and inspect discloses the reference one topic at a time", a
     const lost = await call(client, "inspect", { topic: "tim" });
     assert.equal(lost.isError, true);
     assert.match(lost.content[0].text, /unknown topic "tim"/);
+    // a mesh is listed by its vertex positions: what skin weights follow
+    // (mesh ids keep growing across resets, so the box is spawned in a patch that names the id it got)
+    const built = await call(client, "applyScene", { ops: [{ method: "buildMesh", args: [{ kind: "box", width: 0.2, height: 2, depth: 0.2, segmentsY: 2 }] }] });
+    const box = built.structuredContent.created[0].id;
+    const rod = await call(client, "applyScene", { mode: "patch", ops: [{ method: "spawnMesh", args: [{ meshId: box }] }] });
+    assert.equal(rod.isError, false);
+    const mesh = await call(client, "observe", { mesh: box });
+    assert.equal(mesh.isError, false);
+    assert.match(mesh.content[0].text, new RegExp(`^mesh ${box}: 32 vertices, 60 indices, bounds -0\\.1 -1 -0\\.1 0\\.1 1 0\\.1, skin none\\nv0 0\\.1 -1 -0\\.1\\n`));
+    assert.equal(mesh.structuredContent.mesh.vertices.length, 32);
+    const unseen = await call(client, "observe", { mesh: 99 });
+    assert.equal(unseen.isError, true);
+    assert.match(unseen.content[0].text, /mesh 99 is not in the scene/);
   } finally {
     await client.close();
   }

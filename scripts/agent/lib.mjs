@@ -167,7 +167,8 @@ export function failures(report) {
   return [...lint, ...diagnostics];
 }
 
-const INTRO = "Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; coordinates stay within -16..16. A command takes one config object with the keys listed (`Keys:`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops `{ method, args }`: the config is the one argument, positional arguments follow in order.";
+const INTRO_BASE = "Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; coordinates stay within -16..16.";
+const INTRO = `${INTRO_BASE} A command takes one config object with the keys listed (\`Keys:\`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops \`{ method, args }\`: the config is the one argument, positional arguments follow in order.`;
 
 function entryLines(entry) {
   const lines = [entry.params.length ? `### engine.${entry.name}({ ... })` : `### engine.${entry.name}(…)`, "", entry.summary + "."];
@@ -324,6 +325,15 @@ export function schemaText(schema, codes) {
   lines.push(scenesText().join("\n").trimEnd(), "");
   lines.push(repairsText().join("\n").trimEnd(), "");
   return lines.join("\n");
+}
+
+// the reference as one flat list, the shape it had before the topics and the
+// worked examples: the benchmark's control surface puts all of it in the context
+export function flatReference(schema, codes, skip = []) {
+  const lines = ["# AgentField-min engine API", "", INTRO_BASE, "", "## Commands", ""];
+  for (const entry of schema.filter((item) => !skip.includes(item.name))) lines.push(...entryLines(entry));
+  lines.push(...diagnosticLines(codes));
+  return lines.join("\n").trimEnd();
 }
 
 export function diagnosticsText(codes) {

@@ -34,7 +34,8 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
   hashes. The same ops with the same seed always give the same hashes, so a hash is the name of a scene.
 - A refused op rolls the whole batch back: nothing changed. The answer names the op, the code and the
   parameter: `error patchScene op 3 (lamp) (code -5)` and below it the diagnostic.
-- `observe` is a delta against the previous answer. Pass `all: true` for the whole scene.
+- `observe` is a delta against the previous answer. Pass `all: true` for the whole scene, or `mesh: id` for
+  the vertex positions of a mesh an entity draws (what skin weights follow).
 
 ## Trying a change
 
@@ -44,7 +45,12 @@ A refused batch inside an open revision rolls the whole revision back and closes
 
 ## Common pitfalls
 
-- **Built-in shapes are two units wide.** A scale of 1 is a 2x2x2 cube, an orb of radius 1.
+- **Built-in shapes are two units wide.** A scale of 1 is a 2x2x2 cube, an orb of radius 1; a cylinder's
+  radius is `scale.x = scale.z` and its half-height `scale.y`. A centred shape stands on the ground when its
+  position is half its height.
+- **Rotation is applied Z, then X, then Y** (`R = Ry * Rx * Rz`): `[0, yaw, 0]` turns about the vertical.
+- **A child's pose is local.** `parent(id, parentId)` takes the child's position, rotation and scale in the
+  parent's frame, the parent's scale included, so it follows every track that moves the parent.
 - **Coordinates stay within -16..16**, the camera and the light included. A camera outside is refused
   with the same code as a camera that coincides with its target (AF203).
 - **Ids.** After a replace, entity ids run 1, 2, ... in spawn order. Mesh and texture ids keep growing

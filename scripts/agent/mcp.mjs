@@ -69,7 +69,7 @@ const op = { type: "object", properties: { method: { type: "string" }, args: { t
 // reached through inspect(topic), never spelled out here
 const TOOL_LIST = [
   { name: "applyScene", description: "Build or edit the scene atomically. Each op is { method, args }: an engine command and its arguments as inspect(topic) documents them. mode replace (default) resets first and starts at tick 0; patch edits the current scene. The first rejected op rolls everything back and is named. The answer is the observation delta plus what each op created.", inputSchema: { type: "object", properties: { ops: { type: "array", items: op }, mode: { type: "string", enum: ["replace", "patch"] }, seed: { type: "integer" } }, required: ["ops"] } },
-  { name: "observe", description: "The scene as a delta since the previous observe: changed entities and fields at four decimals, camera, light, environment, hashes, tick. all: true lists everything. Changes nothing.", inputSchema: { type: "object", properties: { all: { type: "boolean" } }, additionalProperties: false } },
+  { name: "observe", description: "The scene as a delta since the previous observe: changed entities and fields at four decimals, camera, light, environment, hashes, tick. all: true lists everything. mesh: a mesh id lists its vertex positions, for skin weights. Changes nothing.", inputSchema: { type: "object", properties: { all: { type: "boolean" }, mesh: { type: "integer" } }, additionalProperties: false } },
   { name: "inspect", description: "Progressive disclosure. No topic: what there is to ask. One topic: that part of the API (keys, ranges, rules); read it before guessing a parameter. examples: worked scenes and repairs. lint: framing and physics findings of the scene.", inputSchema: { type: "object", properties: { topic: { type: "string" } }, additionalProperties: false } },
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
@@ -77,9 +77,12 @@ const TOOL_LIST = [
 ];
 
 const MUTATING = new Set(["applyScene", "tx", "gym"]);
+const MESH_LISTED = 512;
+
+export { INSTRUCTIONS, TOOL_LIST, TOOLS };
 const COMPARED = ["ok", "code", "failedOp", "tick", "staged", "stateHash", "planHash", "installHash"];
 
-function createSession(record) {
+export function createSession(record) {
   return { engine: loadEngine(), legacy: null, tx: null, history: [], seq: 0, record };
 }
 
@@ -151,6 +154,28 @@ const TOOLS = {
   },
 
   async observe(session, args) {
+    if (args.mesh !== undefined) {
+      const id = integer(args.mesh, "mesh");
+      const engine = await session.engine;
+      const mesh = engine.installManifest().meshes.find((item) => item.id === id);
+      if (!mesh) throw new ToolError(`mesh ${id} is not in the scene: the manifest lists the meshes an entity draws, so spawnMesh it first`);
+      // the positions only (eight floats per vertex in the manifest), capped: a skin is bound to a small mesh
+      const vertices = [];
+      const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let index = 0; index < mesh.vertexCount; index += 1) {
+        const at = index * 8;
+        for (let axis = 0; axis < 3; axis += 1) {
+          bounds[axis] = Math.min(bounds[axis], mesh.vertices[at + axis]);
+          bounds[axis + 3] = Math.max(bounds[axis + 3], mesh.vertices[at + axis]);
+        }
+        if (index < MESH_LISTED) vertices.push([0, 1, 2].map((axis) => +mesh.vertices[at + axis].toFixed(4)));
+      }
+      const listed = vertices.length;
+      const lines = [`mesh ${id}: ${mesh.vertexCount} vertices, ${mesh.indexCount} indices, bounds ${bounds.map((value) => +value.toFixed(4)).join(" ")}, skin ${mesh.bones ? `bound to bones ${mesh.bones.join(" ")}` : "none"}`];
+      vertices.forEach((vertex, index) => lines.push(`v${index} ${vertex.join(" ")}`));
+      if (mesh.vertexCount > listed) lines.push(`... ${mesh.vertexCount - listed} more`);
+      return { text: lines.join("\n"), structured: { code: 0, mesh: { id, vertexCount: mesh.vertexCount, indexCount: mesh.indexCount, bounds, vertices, bones: mesh.bones } }, failed: false };
+    }
     const engine = await session.engine;
     const result = delta(engine, args.all === true);
     const structured = { code: result.lastError, diagnostics: result.diagnostics, changed: result.changed, added: result.added, removed: result.removed, unchanged: result.unchanged };
@@ -307,7 +332,7 @@ function toolResult(call, era) {
 // runs one tool. Everything a tool throws is reported inside the result, since
 // a model can act on it; only an unknown tool or unusable arguments are a
 // JSON-RPC error, raised before this is called.
-async function callTool(session, params, era) {
+export async function callTool(session, params, era) {
   const name = params?.name;
   if (typeof name !== "string" || !TOOLS[name]) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
   const args = params.arguments;

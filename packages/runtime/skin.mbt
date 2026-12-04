@@ -141,11 +141,15 @@ fn mesh_skin_state(
   let bones = js_get(to_js(config), "bones")
   let indices = js_get(to_js(config), "indices")
   let weights = js_get(to_js(config), "weights")
-  let bone_count = js_array_length(bones)
+  // a missing key is refused with its diagnostic, not thrown: the lengths
+  // of undefined arrays cannot be read
   if js_is_undefined(bones) ||
     js_is_undefined(indices) ||
-    js_is_undefined(weights) ||
-    bone_count < 1 ||
+    js_is_undefined(weights) {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
+  let bone_count = js_array_length(bones)
+  if bone_count < 1 ||
     bone_count > @core.MAX_SKIN_BONES ||
     js_array_length(indices) != 4 * vertex_count ||
     js_array_length(weights) != 4 * vertex_count {

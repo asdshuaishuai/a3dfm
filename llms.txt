@@ -8,13 +8,13 @@ Every command returns an observation with `lastError` (0 on success) and `diagno
 
 adds a built-in shape and returns lastSpawned.
 Keys: shape: cube | orb | torus | cylinder; position: [x, y, z]: number [-16, 16]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
-scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube.
+scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
 
 ### engine.spawnMesh({ ... })
 
 adds an entity that draws a built or uploaded mesh.
 Keys: meshId; position: [x, y, z]: number [-16, 16]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
-scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube.
+scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
 
 ### engine.move(…)
 
@@ -29,7 +29,17 @@ id, [x, y, z]: every component above 0 and at most 16.
 ### engine.rotate(…)
 
 sets an entity rotation in radians.
-id, [x, y, z]: every component within -16..16.
+id, [x, y, z]: every component within -16..16; Euler angles applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
+
+### engine.parent(…)
+
+makes an entity a child of another: id, parentId; from then on its position, rotation and scale are taken in the parent frame, the parent scale included, so it follows every track that moves the parent.
+parentId 0 detaches it; an unknown parent is -4 and a cycle (its own ancestor) is -5; a parent that still has children cannot be deleted (-7): detach or delete them first.
+
+### engine.delete(…)
+
+deletes an entity: id; its id is not given out again at once.
+an entity that still carries a track, emitter, collider, lamp, scatter field, skin, children or a space-time structure is refused (-7): clear those first; its label goes with it.
 
 ### engine.collider({ ... })
 
@@ -61,6 +71,48 @@ focal within 0.25..12.
 sets the material of an entity: id, config.
 Keys: id; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1]; scatter: number [0, 1].
 pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface.
+
+### engine.color({ ... })
+
+sets the base colour of an entity: id, 0xRRGGBB.
+Keys: id; color: integer [0, 16777215].
+a colour map multiplies it.
+
+### engine.texture({ ... })
+
+binds a colour map to an entity: id, texture id; the map multiplies the base colour.
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4.
+
+### engine.normalTexture({ ... })
+
+binds a tangent-space normal map to an entity: id, texture id; keep a procedural normal map smooth at the texel scale.
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4.
+
+### engine.roughnessTexture({ ... })
+
+binds a roughness map to an entity: id, texture id; its green channel multiplies the roughness.
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4.
+
+### engine.metallicTexture({ ... })
+
+binds a metallic map to an entity: id, texture id; its blue channel multiplies the metallic value.
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4.
+
+### engine.emissiveTexture({ ... })
+
+binds an emissive map to an entity: id, texture id; the colour of the map replaces the emissive colour and is scaled by emissive.
+Keys: id; textureId.
+0 unbinds; an unknown texture id is -4.
+
+### engine.uvTransform({ ... })
+
+scales and offsets the texture coordinates of an entity: id, { scale: [x, y], offset: [x, y] }; a uvOffset track adds to the offset.
+Keys: id; scale; offset.
+scale components above 0 and at most 16, offset components within -16..16; the defaults are scale [1, 1] and offset [0, 0].
 
 ### engine.opacity({ ... })
 
@@ -113,6 +165,11 @@ hangs a fill light on an entity.
 Keys: target; color: integer [0, 16777215]; intensity: number [0, 8].
 at most 3 lamps; deleting the entity needs clearLamp first.
 
+### engine.clearLamp({ ... })
+
+removes the lamp of an entity: target.
+Keys: target.
+
 ### engine.environment({ ... })
 
 replaces the whole environment.
@@ -132,6 +189,17 @@ attaches a closed-form particle emitter to an entity.
 Keys: target; count: integer [1, 256]; speed: number [0, 16]; spread: number [0, 3.1415927410125732]; tilt: number [-3.1415927410125732, 3.1415927410125732]; gravity: number [0, 64]; life: integer [1, 5184000]; period: integer [1, 5184000]; seed; floor: number [-16, 16]; trail: integer [0, 3]; burst: integer [0, 5184000]; stretch: number [0, 1]; phase: integer [0, 5184000]; collide; restitution: number [0, 1]; friction: number [0, 1]; drag: number [0, 4]; settleSpeed: number [0, 2].
 period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; deleting the entity needs clearEmitter first.
 
+### engine.clearTrack({ ... })
+
+removes a track: track id.
+Keys: id.
+
+### engine.clearEmitter({ ... })
+
+removes the emitter of an entity: target.
+Keys: target.
+a scatter field over it is refused until clearScatter.
+
 ### engine.warmSimulation(…)
 
 advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps.
@@ -141,7 +209,7 @@ targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reach
 
 defines or replaces a time track bound to an entity property.
 Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition | lightColor | ambientColor; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; angles; wrap: [x, y, z]: number [0, 32]; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
-keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32).
+keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds.
 
 ## volume: scatter fields: clouds, plumes, fog
 
@@ -150,6 +218,11 @@ keys are [tick, x, y, z] with ticks non-negative, at most length and strictly in
 gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters.
 Keys: target; source: emitter | noise; octaves: integer [1, 6]; frequency: number [0.0625, 16]; seed; coverage: number [0, 1]; detail: number [0, 1]; warp: number [0, 1]; baseFeather: number [0.009999999776482582, 1]; density: number [0, 8]; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16]; edgeFade: number [0, 1]; scatterOctaves: integer [1, 4]; powder: number [0, 1]; ambientGradient: number [0, 1].
 source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume.
+
+### engine.clearScatter({ ... })
+
+removes the scatter field of an entity: target.
+Keys: target.
 
 ## spacetime: gravitational lensing and accretion disks
 
@@ -164,6 +237,17 @@ one structure per world; it replaces the one before it, and it cannot move to an
 puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow.
 Keys: target; kind: accretionDisk; inner: number [1.5, 8]; outer: number [2, 16]; temperature: integer [1000, 40000]; brightness: number [0, 16]; timeScale: number [0, 64]; loop: integer [0, 5184000]; turbulence: number [0, 1].
 the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first.
+
+### engine.clearCelestial({ ... })
+
+removes the celestial matter from the carrier of a structure: target.
+Keys: target.
+
+### engine.clearSpaceTime({ ... })
+
+removes the space-time structure from its carrier: target.
+Keys: target.
+clear the celestial matter first.
 
 ## mesh: procedural meshes, baking, vertex colours, skinning, paint
 
@@ -183,7 +267,7 @@ id is a built or uploaded mesh; pass exactly three numbers per vertex or none; t
 
 binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick.
 Keys: id; bones; indices; weights.
-id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw).
+id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw); the bind position of a vertex is in the coordinates of the mesh (installManifest().meshes[].vertices: eight floats per vertex, x, y, z, nx, ny, nz, u, v).
 
 ### engine.clearSkin({ ... })
 
@@ -202,6 +286,24 @@ meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512;
 builds a procedural mesh inside the engine.
 Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple.
 kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec.
+
+### engine.uploadMesh({ ... })
+
+uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }.
+Keys: vertices; indices.
+3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh and nothing is released, unlike buildMesh, which answers a repeated spec with the mesh that exists.
+
+### engine.uploadTexture({ ... })
+
+uploads an RGBA texture: { width, height, pixels, wrap, filter }, pixels being width * height * 4 bytes; returns { code, id, hashHex, width, height }.
+Keys: width: integer [1, 1024]; height: integer [1, 1024]; pixels; wrap: integer [0, 1]; filter: integer [0, 1].
+at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture and nothing is released, so budget the 32 textures and 8 MiB of a scene.
+
+### engine.uploadProceduralTexture({ ... })
+
+generates a tiling texture inside the engine and uploads it: { kind, width, height, seed }; kinds: wood, woodNormal, waterNormal (tileUnits, strength), caustics (the ripple field, radius, depth, gain and light of the water it refracts); returns { code, id, hashHex, width, height }.
+Keys: kind: wood | woodNormal | waterNormal | caustics; width: integer [1, 1024]; height: integer [1, 1024]; seed; tileUnits; strength; field; radius; depth; gain; light; clamp.
+clamp: true for edge clamping (repeat by default), linear filtering and a mip chain built in the engine; the same spec answers the texture that already exists.
 
 ## authoring: batches, the compact observation, stills, frame size
 

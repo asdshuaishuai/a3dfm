@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { readFile } from "node:fs/promises";
 import { bytes } from "./helpers.mjs";
 
 test("lamps are entity components whose evaluated position reaches the frame plan", () => {
@@ -54,4 +55,42 @@ test("lamps are entity components whose evaluated position reaches the frame pla
   assert.equal(engine.delete(bulb).lastError, -7);
   engine.clearTrack(1);
   assert.equal(engine.delete(bulb).lastError, 0);
+});
+
+test("both shader sets carry the same soft-shadow disk and fetch each tap by texel index", async () => {
+  const sources = {};
+  for (const file of ["webgl2.mbt", "webgpu.mbt"]) {
+    sources[file] = await readFile(new URL(`../packages/runtime/renderer/${file}`, import.meta.url), "utf8");
+  }
+  // the table holds Vogel's spiral: xy is the tap on it, z its radius, w the radius squared
+  const disk = (source) => {
+    const table = source.slice(source.indexOf("shadowDisk"), source.indexOf(");", source.indexOf("shadowDisk")));
+    return [...table.matchAll(/vec4f?\(\s*([-\d.]+)f?,\s*([-\d.]+)f?,\s*([-\d.]+)f?,\s*([-\d.]+)f?\)/g)].map((match) => match.slice(1, 5).map(Number));
+  };
+  const points = disk(sources["webgl2.mbt"]);
+  assert.deepEqual(points, disk(sources["webgpu.mbt"]));
+  assert.equal(points.length, 16);
+  points.forEach(([x, y, radius, squared], index) => {
+    assert.ok(Math.abs(Math.hypot(x, y) - radius) < 1e-6, `tap ${index} lies off its radius`);
+    assert.ok(Math.abs(radius * radius - squared) < 1e-6, `tap ${index} radius squared`);
+    assert.ok(Math.abs(radius - Math.sqrt((index + 0.5) / 16)) < 1e-8, `tap ${index} radius`);
+    if (index > 0) {
+      let turn = Math.atan2(y, x) - Math.atan2(points[index - 1][1], points[index - 1][0]);
+      if (turn < 0) turn += Math.PI * 2;
+      assert.ok(Math.abs(turn - 2.3999632) < 1e-5, `tap ${index} turns ${turn} from its neighbour`);
+    }
+  });
+  const bodies = Object.values(sources).map((source) => {
+    const start = Math.max(source.indexOf("float softShadow("), source.indexOf("fn softShadow("));
+    return source.slice(start, source.indexOf("shadowFactor(", start));
+  });
+  for (const body of bodies) {
+    // one divide by facing per fragment, not one per tap, and no snap left to undo the fetch by index
+    assert.equal(body.split("0.0000275 / facing").length - 1, 1);
+    assert.equal(body.split("1023.9999").length - 1, 2);
+    assert.equal(body.includes("snapShadowTexel"), false);
+    assert.equal(body.includes("tapAllowance"), false);
+  }
+  assert.equal(bodies[0].split("texelFetch(uShadowMap").length - 1, 2);
+  assert.equal(bodies[1].split("textureLoad(shadowMap").length - 1, 2);
 });

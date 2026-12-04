@@ -368,40 +368,47 @@ const SHADER : String =
   #|  return vec4f(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
   #|}
   #|
-  #|fn shadowDepth(uv: vec2f) -> f32 {
-  #|  let clamped = clamp(uv, vec2f(0.0), vec2f(1.0));
-  #|  let flipped = vec2f(clamped.x, 1.0 - clamped.y);
-  #|  let texel = min(vec2i(flipped * 1024.0), vec2i(1023));
-  #|  return textureLoad(shadowMap, texel, 0);
-  #|}
-  #|
-  #|fn snapShadowTexel(uv: vec2f) -> vec2f {
-  #|  return (min(floor(clamp(uv, vec2f(0.0), vec2f(1.0)) * 1024.0), vec2f(1023.0)) + vec2f(0.5)) / 1024.0;
-  #|}
-  #|
-  #|fn tapAllowance(r: f32, facing: f32, slopeBias: f32) -> f32 {
-  #|  let curved = r * 0.0002069 + r * r * 0.0000275 / facing;
-  #|  return min(min(curved, 0.02), r * slopeBias);
-  #|}
+  #|const shadowDisk = array<vec4f, 16>(
+  #|  vec4f(0.064059438, 0.164761611, 0.176776695, 0.031250000),
+  #|  vec4f(-0.274582547, -0.135478504, 0.306186218, 0.093750000),
+  #|  vec4f(0.379530468, -0.110483591, 0.395284708, 0.156250000),
+  #|  vec4f(-0.242823545, 0.399733319, 0.467707173, 0.218750000),
+  #|  vec4f(-0.103145143, -0.520202921, 0.530330086, 0.281250000),
+  #|  vec4f(0.472561602, 0.347038229, 0.586301970, 0.343750000),
+  #|  vec4f(-0.633649943, 0.068831318, 0.637377439, 0.406250000),
+  #|  vec4f(0.451946018, -0.514290576, 0.684653197, 0.468750000),
+  #|  vec4f(0.015061041, 0.728713363, 0.728868987, 0.531250000),
+  #|  vec4f(-0.532129760, -0.557304152, 0.770551750, 0.593750000),
+  #|  vec4f(0.808281930, 0.054132445, 0.810092587, 0.656250000),
+  #|  vec4f(-0.662005194, 0.529621679, 0.847791248, 0.718750000),
+  #|  vec4f(0.135938573, -0.873367451, 0.883883476, 0.781250000),
+  #|  vec4f(0.508926118, 0.764685691, 0.918558654, 0.843750000),
+  #|  vec4f(-0.924243824, -0.228086287, 0.951971638, 0.906250000),
+  #|  vec4f(0.863911398, -0.471600568, 0.984250984, 0.968750000)
+  #|);
   #|
   #|fn softShadow(projected: vec3f, bias: f32, grad: vec2f, facing: f32, position: vec3f) -> f32 {
   #|  let softness = uniforms.shadowSoftness * 0.3;
   #|  let slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * 0.0234 * 1.2 / 39.9;
   #|  let angle = shadowRotation(vec2f(position.x, uniforms.viewport.y - position.y)) * 6.2831853;
   #|  let searchRadius = softness * 2.5 * 42.6666667;
-  #|  let cosA = cos(angle);
-  #|  let sinA = sin(angle);
+  #|  let cosS = cos(angle) * searchRadius;
+  #|  let sinS = sin(angle) * searchRadius;
+  #|  let curvedK = 0.0000275 / facing;
+  #|  let linearK = searchRadius * 0.0002069;
+  #|  let squareK = searchRadius * searchRadius * curvedK;
+  #|  let slopeK = searchRadius * slopeBias;
+  #|  let texel = projected.xy * 1024.0;
   #|  var blockerSum = 0.0;
   #|  var blockerCount = 0.0;
   #|  for (var i: i32 = 0; i < 16; i = i + 1) {
-  #|    let fi = f32(i) + 0.5;
-  #|    let r = sqrt(fi / 16.0) * searchRadius;
-  #|    let a = fi * 2.3999632;
-  #|    let disk = vec2f(cos(a), sin(a)) * r;
-  #|    let offset = vec2f(disk.x * cosA - disk.y * sinA, disk.x * sinA + disk.y * cosA);
-  #|    let centre = snapShadowTexel(projected.xy + offset / 1024.0);
-  #|    let depth = shadowDepth(centre);
-  #|    if (depth < projected.z + dot(centre - projected.xy, grad) - bias - tapAllowance(r, facing, slopeBias)) {
+  #|    let tap = shadowDisk[i];
+  #|    let offset = vec2f(tap.x * cosS - tap.y * sinS, tap.x * sinS + tap.y * cosS);
+  #|    let index = floor(clamp(texel + offset, vec2f(0.0), vec2f(1023.9999)));
+  #|    let depth = textureLoad(shadowMap, vec2i(vec2f(index.x, 1023.0 - index.y)), 0);
+  #|    let centre = (index + vec2f(0.5)) * 0.0009765625;
+  #|    let curved = tap.z * linearK + tap.w * squareK;
+  #|    if (depth < projected.z + dot(centre - projected.xy, grad) - bias - min(min(curved, 0.02), tap.z * slopeK)) {
   #|      blockerSum = blockerSum + depth;
   #|      blockerCount = blockerCount + 1.0;
   #|    }
@@ -411,14 +418,16 @@ const SHADER : String =
   #|  }
   #|  let blocker = blockerSum / blockerCount;
   #|  let radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
-  #|  let filterBias = bias + tapAllowance(radius, facing, slopeBias);
+  #|  let filterBias = bias + min(min(radius * 0.0002069 + radius * radius * curvedK, 0.02), radius * slopeBias);
+  #|  let cosF = cos(angle) * radius;
+  #|  let sinF = sin(angle) * radius;
   #|  var visibility = 0.0;
   #|  for (var i: i32 = 0; i < 16; i = i + 1) {
-  #|    let fi = f32(i) + 0.5;
-  #|    let r = sqrt(fi / 16.0) * radius;
-  #|    let a = fi * 2.3999632 + angle;
-  #|    let centre = snapShadowTexel(projected.xy + vec2f(cos(a), sin(a)) * r / 1024.0);
-  #|    let depth = shadowDepth(centre);
+  #|    let tap = shadowDisk[i];
+  #|    let offset = vec2f(tap.x * cosF - tap.y * sinF, tap.x * sinF + tap.y * cosF);
+  #|    let index = floor(clamp(texel + offset, vec2f(0.0), vec2f(1023.9999)));
+  #|    let depth = textureLoad(shadowMap, vec2i(vec2f(index.x, 1023.0 - index.y)), 0);
+  #|    let centre = (index + vec2f(0.5)) * 0.0009765625;
   #|    visibility = visibility + select(0.0, 1.0, projected.z + dot(centre - projected.xy, grad) - filterBias <= depth);
   #|  }
   #|  return visibility / 16.0;

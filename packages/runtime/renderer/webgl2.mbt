@@ -291,31 +291,46 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
   #|}
-  #|vec2 snapShadowTexel(vec2 uv) {
-  #|  return (min(floor(clamp(uv, vec2(0.0), vec2(1.0)) * 1024.0), vec2(1023.0)) + 0.5) / 1024.0;
-  #|}
-  #|float tapAllowance(float r, float facing, float slopeBias) {
-  #|  float curved = r * 0.0002069 + r * r * 0.0000275 / facing;
-  #|  return min(min(curved, 0.02), r * slopeBias);
-  #|}
+  #|const vec4 shadowDisk[16] = vec4[16](
+  #|  vec4(0.064059438f, 0.164761611f, 0.176776695f, 0.031250000f),
+  #|  vec4(-0.274582547f, -0.135478504f, 0.306186218f, 0.093750000f),
+  #|  vec4(0.379530468f, -0.110483591f, 0.395284708f, 0.156250000f),
+  #|  vec4(-0.242823545f, 0.399733319f, 0.467707173f, 0.218750000f),
+  #|  vec4(-0.103145143f, -0.520202921f, 0.530330086f, 0.281250000f),
+  #|  vec4(0.472561602f, 0.347038229f, 0.586301970f, 0.343750000f),
+  #|  vec4(-0.633649943f, 0.068831318f, 0.637377439f, 0.406250000f),
+  #|  vec4(0.451946018f, -0.514290576f, 0.684653197f, 0.468750000f),
+  #|  vec4(0.015061041f, 0.728713363f, 0.728868987f, 0.531250000f),
+  #|  vec4(-0.532129760f, -0.557304152f, 0.770551750f, 0.593750000f),
+  #|  vec4(0.808281930f, 0.054132445f, 0.810092587f, 0.656250000f),
+  #|  vec4(-0.662005194f, 0.529621679f, 0.847791248f, 0.718750000f),
+  #|  vec4(0.135938573f, -0.873367451f, 0.883883476f, 0.781250000f),
+  #|  vec4(0.508926118f, 0.764685691f, 0.918558654f, 0.843750000f),
+  #|  vec4(-0.924243824f, -0.228086287f, 0.951971638f, 0.906250000f),
+  #|  vec4(0.863911398f, -0.471600568f, 0.984250984f, 0.968750000f)
+  #|);
   #|float softShadow(vec3 projected, float bias, vec2 grad, float facing) {
   #|  float softness = uShadowSoftness * 0.3;
   #|  float slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * 0.0234 * 1.2 / 39.9;
   #|  float angle = shadowRotation(gl_FragCoord.xy) * 6.2831853;
   #|  float searchRadius = softness * 2.5 * 42.6666667;
-  #|  float cosA = cos(angle);
-  #|  float sinA = sin(angle);
+  #|  float cosS = cos(angle) * searchRadius;
+  #|  float sinS = sin(angle) * searchRadius;
+  #|  float curvedK = 0.0000275 / facing;
+  #|  float linearK = searchRadius * 0.0002069;
+  #|  float squareK = searchRadius * searchRadius * curvedK;
+  #|  float slopeK = searchRadius * slopeBias;
+  #|  vec2 texel = projected.xy * 1024.0;
   #|  float blockerSum = 0.0;
   #|  float blockerCount = 0.0;
   #|  for (int i = 0; i < 16; i++) {
-  #|    float fi = float(i) + 0.5;
-  #|    float r = sqrt(fi / 16.0) * searchRadius;
-  #|    float a = fi * 2.3999632;
-  #|    vec2 disk = vec2(cos(a), sin(a)) * r;
-  #|    vec2 offset = vec2(disk.x * cosA - disk.y * sinA, disk.x * sinA + disk.y * cosA);
-  #|    vec2 uv = snapShadowTexel(projected.xy + offset / 1024.0);
-  #|    float depth = texture(uShadowMap, uv).r;
-  #|    if (depth < projected.z + dot(uv - projected.xy, grad) - bias - tapAllowance(r, facing, slopeBias)) {
+  #|    vec4 tap = shadowDisk[i];
+  #|    vec2 offset = vec2(tap.x * cosS - tap.y * sinS, tap.x * sinS + tap.y * cosS);
+  #|    vec2 index = floor(clamp(texel + offset, vec2(0.0), vec2(1023.9999)));
+  #|    float depth = texelFetch(uShadowMap, ivec2(index), 0).r;
+  #|    vec2 uv = (index + 0.5) * 0.0009765625;
+  #|    float curved = tap.z * linearK + tap.w * squareK;
+  #|    if (depth < projected.z + dot(uv - projected.xy, grad) - bias - min(min(curved, 0.02), tap.z * slopeK)) {
   #|      blockerSum += depth;
   #|      blockerCount += 1.0;
   #|    }
@@ -325,14 +340,16 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  float blocker = blockerSum / blockerCount;
   #|  float radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
-  #|  float filterBias = bias + tapAllowance(radius, facing, slopeBias);
+  #|  float filterBias = bias + min(min(radius * 0.0002069 + radius * radius * curvedK, 0.02), radius * slopeBias);
+  #|  float cosF = cos(angle) * radius;
+  #|  float sinF = sin(angle) * radius;
   #|  float visibility = 0.0;
   #|  for (int i = 0; i < 16; i++) {
-  #|    float fi = float(i) + 0.5;
-  #|    float r = sqrt(fi / 16.0) * radius;
-  #|    float a = fi * 2.3999632 + angle;
-  #|    vec2 uv = snapShadowTexel(projected.xy + vec2(cos(a), sin(a)) * r / 1024.0);
-  #|    float depth = texture(uShadowMap, uv).r;
+  #|    vec4 tap = shadowDisk[i];
+  #|    vec2 offset = vec2(tap.x * cosF - tap.y * sinF, tap.x * sinF + tap.y * cosF);
+  #|    vec2 index = floor(clamp(texel + offset, vec2(0.0), vec2(1023.9999)));
+  #|    float depth = texelFetch(uShadowMap, ivec2(index), 0).r;
+  #|    vec2 uv = (index + 0.5) * 0.0009765625;
   #|    visibility += projected.z + dot(uv - projected.xy, grad) - filterBias <= depth ? 1.0 : 0.0;
   #|  }
   #|  return visibility / 16.0;
@@ -6400,6 +6417,7 @@ fn render_color(
     for group in groups {
       draw_color_group(renderer, plan, group, 0.0F)
     }
+    profile_mark(renderer, "opaque")
   } else {
     ensure_scene_resources(renderer, width, height)
     if linear {

@@ -45,6 +45,11 @@
 //                                        through blackhole, each at its compareTick)
 //                                        with WebGL2 and WebGPU, compare pixels and
 //                                        print a digest per frame
+//   node scripts/check/gpu.mjs cost      what one frame of the reference scene
+//                                        costs at each shadow softness (--soft
+//                                        0,0.8), on both backends, measured after
+//                                        completion; --limit webgl2=3.9,webgpu=5.3
+//                                        fails the last softness over those
 //
 // Parity is judged on what both backends declare: features one backend lacks
 // are switched off before comparing, and textured scenes get a wider tolerance
@@ -3189,11 +3194,210 @@ async function checkCompare() {
   return failed ? 1 : 0;
 }
 
+// ---------------------------------------------------------------- cost
+
+// Runs inside the page. What one frame costs at each shadow softness: the
+// reference scene (floor, twelve orbs, three shapes; no SSR, AO or bloom), a
+// detached canvas for WebGL2 and an offscreen texture for WebGPU, one fixed
+// plan per softness. A frame is measured after completion (WebGL2 by reading
+// one pixel, because its finish() only waits for a frame callback; WebGPU by
+// finish), never at submission, and is reported as the median of the measured
+// frames and as the fastest one: this machine's GPU is shared with the user's
+// desktop, so the median moves with whatever else is running and the fastest
+// frame is the number to compare between builds. The per-pass numbers come
+// from each backend's own profile, whose syncs make them a ruler of their
+// own: compare them with each other, not with the frame time.
+async function pageCost(config) {
+  const runtime = await import(`./runtime.js?check=${Date.now()}`);
+  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?check=${Date.now()}`)).arrayBuffer());
+  const scene = (engine) => {
+    engine.reset(9);
+    engine.spawn({ shape: "cube", position: [0, -0.75, 0], scale: [12, 0.5, 12], color: 0x26344a });
+    for (let index = 0; index < 12; index += 1) {
+      const angle = index * Math.PI * 2 / 12;
+      engine.spawn({ shape: "orb", position: [Math.cos(angle) * 3.5, 0.5, Math.sin(angle) * 3.5], scale: [0.5, 0.5, 0.5], color: 0x55ddff });
+    }
+    engine.spawn({ shape: "cube", position: [0, 1.4, 0], scale: [1.2, 1.2, 1.2], color: 0xffa94d });
+    engine.spawn({ shape: "orb", position: [-2, 1.5, 1], scale: [0.7, 0.7, 0.7], color: 0xff6f91 });
+    engine.spawn({ shape: "cube", position: [2, 1.8, -1], scale: [0.65, 0.65, 0.65], color: 0x9cf27d });
+    engine.camera([8, 6, 10], [0, 0.5, 0]);
+    engine.light([-4, 8, 5], 0xfff1d6);
+  };
+  const frames = config.frames;
+  const median = (values) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
+  // the plan is fixed, so every frame submits the same work
+  const measure = async (draw) => {
+    for (let frame = 0; frame < 8; frame += 1) await draw();
+    const times = [];
+    for (let frame = 0; frame < frames; frame += 1) {
+      const started = performance.now();
+      await draw();
+      times.push(performance.now() - started);
+    }
+    return { median: median(times), fastest: Math.min(...times) };
+  };
+  const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
+  const glEngine = runtime.create_agent_field(engineBytes);
+  scene(glEngine);
+  glEngine.setRenderer(glRenderer);
+  const gl = glRenderer.gl;
+  const scratch = new Uint8Array(4);
+  const webgl2 = [];
+  let size = null;
+  let count = null;
+  for (const softness of config.softness) {
+    glEngine.environment({ shadowSoftness: softness });
+    const plan = glEngine.renderPlan();
+    const graph = runtime.build_render_graph(plan);
+    size = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    count = [plan.draws.length, plan.triangles];
+    const frame = await measure(() => {
+      glRenderer.render(plan, graph);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
+    });
+    glRenderer.setProfile(true);
+    const samples = new Map();
+    for (let frame = 0; frame < frames; frame += 1) {
+      glRenderer.render(plan, graph);
+      for (const mark of glRenderer.profileReport()) {
+        if (!samples.has(mark.name)) samples.set(mark.name, []);
+        samples.get(mark.name).push(mark.ms);
+      }
+    }
+    glRenderer.setProfile(false);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
+    webgl2.push({ softness, ...frame, passes: [...samples].map(([name, times]) => ({ name, ms: median(times) })), error: glRenderer.getError() });
+  }
+  const gpuErrors = [];
+  const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+  let configuration = null;
+  let current = null;
+  const context = {
+    configure(descriptor) { configuration = descriptor; },
+    getCurrentTexture() {
+      if (!current) {
+        current = configuration.device.createTexture({
+          size: [standin.width, standin.height],
+          format: configuration.format,
+          usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
+        });
+      }
+      return current;
+    },
+    getCanvas() { return standin; },
+  };
+  standin.getContext = (kind) => (kind === "webgpu" ? context : null);
+  const gpu = await runtime.create_webgpu_renderer(standin);
+  if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
+  gpu.device.addEventListener("uncapturederror", (event) => gpuErrors.push(String(event.error?.message ?? event.error)));
+  let deviceState = "alive";
+  gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
+  current = null;
+  const gpuEngine = runtime.create_agent_field(engineBytes);
+  scene(gpuEngine);
+  gpuEngine.setRenderer(gpu);
+  const webgpu = [];
+  for (const softness of config.softness) {
+    gpuEngine.environment({ shadowSoftness: softness });
+    const plan = gpuEngine.renderPlan();
+    const graph = runtime.build_render_graph(plan);
+    const frame = await measure(async () => {
+      gpu.render(plan, graph);
+      await gpu.finish();
+    });
+    // the first profile of a page warms the caches, so it is run once before it is read
+    await gpu.profilePasses(plan, graph, 2);
+    const profiled = await gpu.profilePasses(plan, graph, Math.min(frames, 60));
+    webgpu.push({ softness, ...frame, passes: profiled.passes });
+  }
+  return { size, count, webgl2, webgpu, gpuErrors, deviceState };
+}
+
+async function checkCost() {
+  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3]";
+  let softness = [0, 0.8];
+  let frames = 40;
+  const limits = {};
+  for (let index = 3; index < process.argv.length; index += 2) {
+    const flag = process.argv[index];
+    const value = process.argv[index + 1];
+    if (flag === "--soft" && value) {
+      softness = value.split(",").map(Number);
+    } else if (flag === "--frames" && value) {
+      frames = Number(value);
+    } else if (flag === "--limit" && value) {
+      for (const entry of value.split(",")) {
+        const [backend, ms] = entry.split("=");
+        limits[backend] = Number(ms);
+      }
+    } else {
+      console.error(usage);
+      return 2;
+    }
+  }
+  if (softness.length === 0 || softness.some((value) => !Number.isFinite(value) || value < 0 || value > 1) || !Number.isInteger(frames) || frames < 1) {
+    console.error(usage);
+    return 2;
+  }
+  const browser = await connect();
+  let outcome;
+  try {
+    await browser.send("Page.enable");
+    await browser.send("Network.enable");
+    await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
+    // Same reason as in compare: the page must not try to present WebGPU to
+    // its own canvas on a software adapter, or it loses its WebGPU instance.
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+    });
+    await browser.send("Page.navigate", { url: DEMO_URL });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    // the page's own demo must not compete for the GPU while the cost is measured
+    await browser.evaluate(() => {
+      if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
+    });
+    outcome = await browser.evaluate(pageCost, { softness, frames });
+  } finally {
+    await browser.close();
+  }
+  if (outcome.fatal) {
+    console.error(`environment: ${outcome.fatal}`);
+    return 2;
+  }
+  console.log(`cost: reference scene at ${outcome.size.join("x")}, ${outcome.count[0]} draws, ${outcome.count[1]} triangles, ${frames} frames after completion (median, fastest)`);
+  let failed = outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
+  const passes = (list) => list.length === 0 ? "" : `   ${list.map((entry) => `${entry.name} ${entry.ms.toFixed(2)}`).join("  ")}`;
+  for (const [backend, results] of [["webgl2", outcome.webgl2], ["webgpu", outcome.webgpu]]) {
+    for (const entry of results) {
+      const limit = limits[backend];
+      const over = entry === results[results.length - 1] && limit !== undefined && entry.median > limit;
+      failed ||= over;
+      const error = entry.error > 0 ? `   GL error ${entry.error}` : "";
+      console.log(`  ${backend.padEnd(6)} softness ${entry.softness.toFixed(1)}   frame ${entry.median.toFixed(2)} ms, fastest ${entry.fastest.toFixed(2)}${limit !== undefined && entry === results[results.length - 1] ? ` (limit ${limit})` : ""}${over ? "   OVER THE LIMIT" : ""}${error}${passes(entry.passes)}`);
+      failed ||= entry.error > 0;
+    }
+    const first = results[0];
+    const last = results[results.length - 1];
+    if (first !== last) {
+      const added = last.median - first.median;
+      const gained = last.fastest - first.fastest;
+      console.log(`  ${backend.padEnd(6)} softness ${last.softness.toFixed(1)} against ${first.softness.toFixed(1)}: median ${added >= 0 ? "+" : ""}${added.toFixed(2)} ms, fastest ${gained >= 0 ? "+" : ""}${gained.toFixed(2)} ms (${added >= 0 ? "+" : ""}${(added / first.median * 100).toFixed(0)}%)`);
+    }
+  }
+  for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
+  if (outcome.deviceState !== "alive") console.log(`  WebGPU device ${outcome.deviceState}`);
+  return failed ? 1 : 0;
+}
+
 // ---------------------------------------------------------------- entry
 
-const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics };
+const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics, cost: checkCost };
 if (!modes[MODE]) {
-  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics>");
+  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics|cost>");
   process.exit(2);
 }
 try {

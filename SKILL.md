@@ -1,6 +1,6 @@
 ---
 name: a3dfm-scene-authoring
-description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym and sheet.
+description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi and sheet.
 ---
 
 # AgentField-min scene authoring
@@ -43,6 +43,18 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
 staged scene (`staged` in the header). `tx` with `action: "commit"` publishes it, `"rollback"` discards it.
 A refused batch inside an open revision rolls the whole revision back and closes it.
 
+## Improving a scene
+
+When the goal can be written as numbers (the subject at the camera target, a roughness of 0.35, the
+centre probe on the subject), let the engine search instead of looping by hand: `rsi` with `{ spec }`.
+The spec names the `target` entity, the `metrics` (each a distance from its objective, with a `weight`
+and a `goal`), the allowed `mutations`, a `budget` and an `acceptance`; `inspect({ topic: "authoring" })`
+has all of it under `rsi`. A candidate is kept only when it scores better than what is there, so a run
+never leaves the scene worse than it found it, and it stops at the goal, the threshold or the budget.
+`history` says what each candidate did and why one was rejected (`score`, `pareto`, `hard: inView`,
+`refused`); `best.planHash` is the plan hash the next `observe` reports. It scores structure (picking,
+lint, physics), never pixels, so it needs no `sheet`.
+
 ## Common pitfalls
 
 - **Built-in shapes are two units wide.** A scale of 1 is a 2x2x2 cube, an orb of radius 1; a cylinder's
@@ -66,6 +78,10 @@ A refused batch inside an open revision rolls the whole revision back and closes
   space-time structure, 64 tracks, 512 ops per batch.
 - **`plane` lies in XZ.** A flat quad facing the camera needs a rotation or a mesh.
 - **Nothing animates by moving entities per tick.** A moving entity is a track; `gym` moves time.
+- **A run owns its revisions.** `rsi` is refused while `tx` has a revision open: commit or roll back first.
+- **A hard constraint needs a mutation that can repair it.** Each candidate is one mutation, so a
+  constraint no single mutation can satisfy (the subject on the centre probe while two mutations are
+  needed to get it there) leaves the run where it is: make it a metric instead.
 
 ## Sessions
 

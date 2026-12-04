@@ -1,11 +1,11 @@
 // The two tool surfaces a model can author a scene through. `mcp` is the
-// server's six tools with the reference reached by inspect(topic), in process:
+// server's seven tools with the reference reached by inspect(topic), in process:
 // the same callTool the stdio server runs. `raw` is the control, the surface as
 // it was before the batch protocol, the compact observation and the topics: one
 // generic tool that runs any engine method and answers with its whole result
 // as JSON, and the flat reference in the system prompt. Both answer a tool call
 // with { text, isError }; both hand the run the engine to judge.
-import { flatReference, loadEngine } from "../lib.mjs";
+import { flatReference, loadEngine, plain } from "../lib.mjs";
 import { callTool, createSession, INSTRUCTIONS, TOOL_LIST } from "../mcp.mjs";
 
 const MODERN = "2026-07-28";
@@ -20,19 +20,6 @@ const RAW_INSTRUCTIONS = "You author deterministic 3D scenes in AgentField-min t
 const RAW_TOOLS = [
   { name: "call", description: "Run one engine method: method is its name, args the list of its arguments in order. Returns the whole result as JSON: an observation with lastError and diagnostics, or what a read reports.", inputSchema: { type: "object", properties: { method: { type: "string" }, args: { type: "array" } }, required: ["method"] } },
 ];
-
-// a result as text a model can read: typed arrays become lists, a 64-bit hash
-// its hex digits, a function or an undefined nothing
-function plain(value) {
-  if (value === null || typeof value !== "object") return typeof value === "bigint" ? value.toString(16).padStart(16, "0") : value;
-  if (ArrayBuffer.isView(value)) return Array.from(value, plain);
-  if (Array.isArray(value)) return value.map(plain);
-  const out = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (item !== undefined && typeof item !== "function") out[key] = plain(item);
-  }
-  return out;
-}
 
 function json(value) {
   const text = JSON.stringify(plain(value));

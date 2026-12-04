@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
 
@@ -68,7 +67,7 @@ function direct(tick = 0) {
   return { state: engine.observe().stateHashHex, plan: plan.hashHex, install: plan.installHashHex, created: batch.created };
 }
 
-test("a modern client discovers the server and lists six tools inside the token budget", async () => {
+test("a modern client discovers the server and lists seven tools inside the token budget", async () => {
   const client = start();
   try {
     const discovered = await client.send("server/discover", modern);
@@ -80,7 +79,7 @@ test("a modern client discovers the server and lists six tools inside the token 
     const listed = await client.send("tools/list", modern);
     assert.equal(listed.result.resultType, "complete");
     const tools = listed.result.tools;
-    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "sheet"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet"]);
     for (const tool of tools) {
       assert.match(tool.name, /^[A-Za-z0-9_.-]{1,128}$/);
       assert.equal(tool.inputSchema.type, "object");
@@ -112,10 +111,10 @@ test("a legacy client shakes hands and gets the same tools without _meta", async
     client.notify("notifications/initialized");
     assert.equal((await client.send("ping", {})).id, client.seq);
     const listed = await client.send("tools/list", {});
-    assert.equal(listed.result.tools.length, 6);
+    assert.equal(listed.result.tools.length, 7);
     assert.equal(listed.result.nextCursor, undefined);
     // a request without a params field at all is a listing too
-    assert.equal((await client.send("tools/list")).result.tools.length, 6);
+    assert.equal((await client.send("tools/list")).result.tools.length, 7);
     const built = await call(client, "applyScene", { ops: stage }, {});
     assert.equal(built.isError, false);
     assert.ok(built.structuredContent.planHash);
@@ -361,8 +360,58 @@ test("gym moves time and inspect discloses the reference one topic at a time", a
   }
 });
 
+test("rsi runs one improvement through the server, and is refused while a revision is open", async () => {
+  const client = start();
+  try {
+    const ops = [
+      { method: "spawn", args: [{ shape: "orb", position: [2, 0.7, 1], scale: [0.5, 0.5, 0.5], color: 0xff8552 }] },
+      { method: "camera", args: [[4, 3, 7], [0, 0.5, 0]] },
+    ];
+    await call(client, "applyScene", { ops });
+    const spec = { target: 1, metrics: [{ kind: "distance" }, { kind: "picking" }], mutations: [{ op: "cameraFocus", rate: 0.5 }, { op: "move", rate: 0.5 }], acceptance: { threshold: 98_500 } };
+    const run = await call(client, "rsi", { spec });
+    assert.equal(run.isError, false);
+    assert.equal(run.structuredContent.code, 0);
+    assert.equal(run.structuredContent.stopped, "threshold");
+    assert.ok(run.structuredContent.candidates <= 2 && run.structuredContent.accepted > 0);
+    assert.match(run.content[0].text, /^rsi threshold: [12] candidates, [12] accepted, 1 round\(s\), \d+ ms\nbaseline +\d+: distance [\d.]+, picking [\d.]+\nbest +\d+: distance [\d.]+, picking [\d.]+(?:\n +\d+ \w+ accepted \d+)*$/);
+    // the same run through the API reaches the same hashes
+    const reference = create_agent_field(bytes);
+    assert.equal(reference.applyScene({ ops }).code, 0);
+    const expected = reference.rsi(spec);
+    assert.equal(JSON.stringify(run.structuredContent.history), JSON.stringify(expected.history));
+    assert.equal(run.structuredContent.best.stateHash, expected.state.stateHashHex);
+    assert.equal(run.structuredContent.stateHash, expected.state.stateHashHex);
+    // the next observation sees the improved scene
+    const seen = await call(client, "observe", {});
+    assert.match(seen.content[0].text, /~ e1 position=\[-?[\d.]+, [\d.]+, -?[\d.]+\]/);
+    // a wrong spec is a refused run, and a wrong argument is the tool's own error
+    const refused = await call(client, "rsi", { spec: { metrics: [{ kind: "distance" }], mutations: [{ op: "move" }] } });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent.code, -5);
+    assert.equal(refused.structuredContent.stopped, "refused");
+    assert.match(refused.content[0].text, /AF202 rsi target: spec: target is missing/);
+    const careless = await call(client, "rsi", { spec: "frame it" });
+    assert.equal(careless.isError, true);
+    assert.match(careless.content[0].text, /error rsi: spec must be the objective spec/);
+    await call(client, "tx", { action: "begin" });
+    const busy = await call(client, "rsi", { spec });
+    assert.equal(busy.isError, true);
+    assert.match(busy.content[0].text, /error rsi: a revision is open: tx commit or tx rollback first/);
+    await call(client, "tx", { action: "rollback" });
+    // the reference names the spec where the other authoring commands are
+    const authoring = await call(client, "inspect", { topic: "authoring" });
+    assert.match(authoring.content[0].text, /### engine\.rsi\(/);
+    assert.match(authoring.content[0].text, /mutations is one to 64 of cameraFocus, move, scale, rotate, material, light, environment/);
+  } finally {
+    await client.close();
+  }
+});
+
 test("a logged session replays with identical answers, and a tampered log is caught", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "a3dfm-mcp-"));
+  // the session log is scratch: the repository's own tmp, not the system's
+  mkdirSync("tmp", { recursive: true });
+  const dir = mkdtempSync(join("tmp", "a3dfm-mcp-"));
   const log = join(dir, "session.jsonl");
   const client = start("--log", log);
   try {
@@ -371,6 +420,7 @@ test("a logged session replays with identical answers, and a tampered log is cau
     await call(client, "tx", { action: "begin" });
     await call(client, "applyScene", { mode: "patch", ops: [{ method: "scale", args: [3, [0.5, 0.5, 0.5]] }] });
     await call(client, "tx", { action: "commit" });
+    await call(client, "rsi", { spec: { target: 3, metrics: [{ kind: "field", field: "roughness", to: 0.3 }], mutations: [{ op: "material", roughness: 0.3, rate: 1 }] } });
     await call(client, "applyScene", { mode: "patch", ops: [{ method: "delete", args: [99] }] });
     await call(client, "observe", {});
     await call(client, "inspect", { topic: "lint" });
@@ -378,17 +428,17 @@ test("a logged session replays with identical answers, and a tampered log is cau
     await client.close();
   }
   const entries = readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  assert.deepEqual(entries.map((entry) => [entry.tool, entry.ok]), [["applyScene", true], ["gym", true], ["tx", true], ["applyScene", true], ["tx", true], ["applyScene", false], ["observe", true], ["inspect", true]]);
+  assert.deepEqual(entries.map((entry) => [entry.tool, entry.ok]), [["applyScene", true], ["gym", true], ["tx", true], ["applyScene", true], ["tx", true], ["rsi", true], ["applyScene", false], ["observe", true], ["inspect", true]]);
   assert.deepEqual(Object.keys(entries[0]).sort(), ["args", "code", "failedOp", "installHash", "ms", "ok", "planHash", "seq", "staged", "stateHash", "tick", "tool"]);
   const replay = (...args) => spawnSync(process.execPath, ["scripts/agent/mcp.mjs", ...args], { encoding: "utf8" });
   const good = replay("--replay", log);
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout, /6 calls replayed into a fresh engine, every code and hash identical/);
+  assert.match(good.stdout, /7 calls replayed into a fresh engine, every code and hash identical/);
   // the log of a session is never appended to or replaced
   const again = start("--log", log);
   assert.equal(await again.close(), 2);
   assert.match(again.stderr, /cannot start: EEXIST/);
-  assert.equal(readFileSync(log, "utf8").split("\n").filter(Boolean).length, 8);
+  assert.equal(readFileSync(log, "utf8").split("\n").filter(Boolean).length, 9);
   const tampered = join(dir, "tampered.jsonl");
   entries[3].stateHash = "0000000000000000";
   writeFileSync(tampered, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
@@ -396,4 +446,5 @@ test("a logged session replays with identical answers, and a tampered log is cau
   assert.equal(caught.status, 1);
   assert.match(caught.stdout, /applyScene\) answers differently after replay\n  stateHash: logged "0000000000000000", replayed "[0-9a-f]{16}"/);
   assert.equal(replay("--replay", join(dir, "missing.jsonl")).status, 2);
+  rmSync(dir, { recursive: true, force: true });
 });

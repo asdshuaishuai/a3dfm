@@ -24,7 +24,7 @@ export const TOPICS = [
   { name: "volume", about: "scatter fields: clouds, plumes, fog" },
   { name: "spacetime", about: "gravitational lensing and accretion disks" },
   { name: "mesh", about: "procedural meshes, baking, vertex colours, skinning, paint" },
-  { name: "authoring", about: "batches, the compact observation, stills, frame size" },
+  { name: "authoring", about: "batches, the compact observation, stills, frame size, improvement runs (rsi)" },
   { name: "diffusion", about: "the ML diffusion network" },
 ];
 
@@ -159,6 +159,34 @@ export async function replay(session, watch, { compact = false, project = true }
     observation: project ? observe(engine, tick, watch) : undefined,
     compact: compact ? engine.observeText() : undefined,
   };
+}
+
+// an improvement run as text: what stopped it, the baseline and the best score
+// with their metrics, one line per candidate (the first few) and the diagnostics
+export function rsiLines(result, listed = 32) {
+  const four = (value) => Math.abs(value) < 1e-9 ? "0" : value.toFixed(4).replace(/\.?0+$/, "");
+  const score = (label, item) => `${label.padEnd(8)} ${item.score}: ${item.metrics.map((metric) => `${metric.name} ${four(metric.value)}${metric.goal ? ` (goal ${four(metric.goal / 1000)})` : ""}`).join(", ")}`;
+  const lines = [`rsi ${result.stopped}: ${result.candidates} candidates, ${result.accepted} accepted, ${result.rounds} round(s), ${Math.round(result.ms)} ms`];
+  if (result.code === 0) {
+    lines.push(score("baseline", result.baseline), score("best", result.best));
+    result.history.slice(0, listed).forEach((entry) => lines.push(`${String(entry.index).padStart(3)} ${entry.op}${entry.step ? ` step ${entry.step}` : ""} ${entry.accepted ? "accepted" : `rejected (${entry.rejected})`}${entry.score !== undefined ? ` ${entry.score}` : ""}${entry.message ? `: ${entry.message}` : ""}`));
+    if (result.history.length > listed) lines.push(`... ${result.history.length - listed} more`);
+  }
+  for (const item of result.diagnostics ?? []) lines.push(`${item.severity} ${item.code} rsi${item.param ? ` ${item.param}` : ""}: ${item.message}`);
+  return lines;
+}
+
+// a value as JSON text can carry it: typed arrays become lists, a 64-bit hash
+// its hex digits, a function or an undefined nothing
+export function plain(value) {
+  if (value === null || typeof value !== "object") return typeof value === "bigint" ? value.toString(16).padStart(16, "0") : value;
+  if (ArrayBuffer.isView(value)) return Array.from(value, plain);
+  if (Array.isArray(value)) return value.map(plain);
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined && typeof item !== "function") out[key] = plain(item);
+  }
+  return out;
 }
 
 export function failures(report) {

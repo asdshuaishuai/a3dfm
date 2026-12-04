@@ -850,6 +850,18 @@ pub fn query(pixel_x : Int32, pixel_y : Int32) -> Int32 {
 }
 
 ///|
+// the selection a run of picking probes leaves behind is put back: the
+// improvement loop samples the frame without an entity ending up selected
+#export_name("note_query")
+pub fn note_query(id : Int32) -> Int32 {
+  match runtime.candidate {
+    Some(candidate) => candidate.note_query(id)
+    None => runtime.world.note_query(id)
+  }
+  0
+}
+
+///|
 fn evaluated_copy(tick : Int32) -> @core.World {
   let world = active_copy()
   world.evaluate(tick)

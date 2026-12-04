@@ -211,6 +211,25 @@ pub(all) struct SceneBatch {
 }
 
 ///|
+// the outcome of an improvement run: how many candidates were tried and taken,
+// what stopped it, the baseline and the best score with their metrics, and one
+// entry per candidate with its verdict and hashes
+pub(all) struct RsiResult {
+  code : Int32
+  error : String?
+  candidates : Int32
+  accepted : Int32
+  rounds : Int32
+  stopped : String
+  baseline : JsValue
+  best : JsValue
+  history : JsArray
+  state : Observation
+  diagnostics : JsArray
+  ms : Float
+}
+
+///|
 pub(all) struct Camera {
   position : Vec3F
   target : Vec3F

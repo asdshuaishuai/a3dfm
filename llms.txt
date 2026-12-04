@@ -305,7 +305,7 @@ generates a tiling texture inside the engine and uploads it: { kind, width, heig
 Keys: kind: wood | woodNormal | waterNormal | caustics; width: integer [1, 1024]; height: integer [1, 1024]; seed; tileUnits; strength; field; radius; depth; gain; light; clamp.
 clamp: true for edge clamping (repeat by default), linear filtering and a mip chain built in the engine; the same spec answers the texture that already exists.
 
-## authoring: batches, the compact observation, stills, frame size
+## authoring: batches, the compact observation, stills, frame size, improvement runs (rsi)
 
 ### engine.frameSize({ ... })
 
@@ -336,6 +336,12 @@ every op runs on a staged revision that is committed once at the end; the first 
 patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name.
 Keys: ops.
 like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the patch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
+
+### engine.rsi({ ... })
+
+runs one controlled improvement: the mutations build candidates, each is tried on a staged revision and scored by the metrics, and only one that beats the incumbent is committed, so the scene moves towards the objective within the budget.
+Keys: target: integer [0, 64]; tick: integer [-1, 5184000]; seed: integer [0, 65535]; metrics; hard; mutations; rounds: integer [1, 512]; budget; acceptance.
+target is the entity the metrics and mutations are about; metrics is one to sixteen of { kind: distance (from and to are target, camera, cameraTarget, light or [x, y, z], plus offset), field (of target or environment: the number to), picking (a columns x rows grid of probes over the frame: miss, offTarget and the middle probe's centre), lint (error findings and entities out of view), coverage (the shortfall under min), physics (the findings), clearance (the shortfall under min against every other entity) }, each with weight (default 1), goal (default 0) and its own name; a metric is worth round(value * 1000) and the score is 100000 minus their weighted sum; hard is any of lint, inView, physics, targetHit: a candidate that breaks one is rejected whatever it scores, and one that keeps them beats an incumbent that breaks them; mutations is one to 64 of cameraFocus, move, scale, rotate, material, light, environment (each stepping by rate towards to), sweep (steps candidates from..to of one field), jitter (steps offsets of at most amount, drawn from seed) and set (ops: an explicit candidate of scene commands); the schedule is tried in order, rounds (default 1) times, and the first budget that runs out ends the run: candidates (default 16), or ms (default 0, none); acceptance is score (strictly better by tolerance, the default) or pareto (that, and no metric worse by more than slack), and threshold is a score to stop at; a run needs no renderer, leaves the tick and the selection where they were, and is refused (-7) while a revision is open, inside transact included; it returns { code, candidates, accepted, rounds, stopped: goal, threshold, budget, time, done or refused, baseline, best, history, state, diagnostics, ms }, where baseline and best carry { score, metrics: [{ name, value, term, goal }], stateHash, planHash } with the planHash of the published plan, and each history entry carries { index, mutation, op, step, accepted, rejected: invalid, refused, hard: <name>, score or pareto, code, message, score, metrics, stateHash, planHash } with the planHash of the staged candidate.
 
 ## diffusion: the ML diffusion network
 

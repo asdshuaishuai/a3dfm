@@ -111,18 +111,18 @@ test("the judges pass every reference and fail every near miss on the check writ
   }
 });
 
-test("a model builds three columns through the six tools in one round and the judge passes it", async () => {
+test("a model builds three columns through the seven tools in one round and the judge passes it", async () => {
   const result = await drive(task("m1").script, "m1");
   assert.equal(result.passed, true, JSON.stringify(result.checks));
   assert.deepEqual([result.rounds, result.calls, result.refused], [2, 1, 0]);
-  // what the endpoint was asked: the six tools, no temperature, the instructions and the task
+  // what the endpoint was asked: the seven tools, no temperature, the instructions and the task
   const [first, second] = result.requests;
   assert.equal(first.url, "/v1/chat/completions");
   assert.equal(first.authorization, "Bearer test-key");
   assert.equal(first.body.model, "fake");
   assert.equal(first.body.temperature, 0);
   assert.equal(first.body.tool_choice, "auto");
-  assert.deepEqual(first.body.tools.map((tool) => tool.function.name), ["applyScene", "observe", "inspect", "tx", "gym", "sheet"]);
+  assert.deepEqual(first.body.tools.map((tool) => tool.function.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet"]);
   assert.ok(first.body.messages[0].content.includes(task("m1").spec));
   assert.ok(first.body.messages[0].content.includes("inspect({ topic })"));
   assert.deepEqual(first.body.messages.map((message) => message.role), ["system"]);
@@ -163,7 +163,7 @@ test("on the control surface the same columns take a call per command and a far 
   assert.ok(context(mcp) < 2_000, `${context(mcp)}`);
   assert.ok(raw.requests[0].body.messages[0].content.includes("### engine.parent") && !raw.requests[0].body.messages[0].content.includes("### engine.applyScene"));
   assert.deepEqual(raw.requests[0].body.tools.map((tool) => tool.function.name), ["call"]);
-  // and every answer is the whole observation where the six tools answer a delta
+  // and every answer is the whole observation where the seven tools answer a delta
   const first = raw.messages.find((message) => message.role === "tool").content;
   assert.ok(first.startsWith("{") && first.includes('"lastError":0'), first.slice(0, 80));
   assert.ok(mcp.messages.find((message) => message.role === "tool").content.startsWith("ok "));

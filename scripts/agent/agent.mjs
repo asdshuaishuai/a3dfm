@@ -7,6 +7,8 @@
 //   node scripts/agent/agent.mjs observe scene.mjs [--tick N] [--json]
 //   node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
 //   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
+//   node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--json]
+//                                        run one controlled improvement; the spec is a JSON file or inline JSON
 //   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 --out sheet.png
 //                                        [--backend webgl2|webgpu] [--session ep.json]
 //                                        [--width 768] [--height 480] [--columns 3]
@@ -27,12 +29,17 @@
 // and the logged steps from tick 0, so the same session always gives the same
 // observation. `--compact` prints the step as engine.observeText() text (what
 // changed since the previous step) instead of the full projection, and `observe`
-// prints the scene as one compact listing.
+// prints the scene as one compact listing. `rsi` is the improvement loop of
+// design doc §11 without a page: the scene is replayed to --tick (default 0),
+// then engine.rsi runs the objective spec (target entity id, metrics, hard
+// constraints, mutations, budget, acceptance; see `agent.mjs schema`) and the
+// answer is printed: what stopped the run, the baseline and the best score, one
+// line per candidate. --target overrides spec.target; it needs no browser.
 //
 // Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable.
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { failures, loadEngine, parse, replay, renderSheet, sceneSource, schemaText } from "./lib.mjs";
+import { failures, loadEngine, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText } from "./lib.mjs";
 
 async function commandSchema(options) {
   const engine = await loadEngine();
@@ -107,6 +114,28 @@ async function commandObserve(options) {
   return problems.length || (result.lastError ?? 0) < 0 ? 1 : 0;
 }
 
+async function commandRsi(options) {
+  const [path] = options.positionals;
+  if (!path) throw new Error("rsi needs a scene file");
+  if (!options.spec) throw new Error("rsi needs --spec: a JSON file, or inline JSON, holding the objective spec");
+  const { engine, log } = await replay({ scene: resolve(path), steps: [{ ticks: Number(options.tick ?? 0), actions: [] }] }, [], { project: false });
+  const text = String(options.spec).trimStart().startsWith("{") ? String(options.spec) : await readFile(resolve(String(options.spec)), "utf8");
+  let spec;
+  try {
+    spec = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`the spec is not JSON: ${error.message}`);
+  }
+  if (options.target !== undefined) spec = { ...spec, target: Number(options.target) };
+  const result = engine.rsi(spec);
+  if (options.json) console.log(JSON.stringify(plain(result), null, 2));
+  else {
+    for (const entry of log) for (const item of entry.diagnostics) console.log(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
+    console.log(rsiLines(result).join("\n"));
+  }
+  return result.code < 0 ? 1 : 0;
+}
+
 async function commandSheet(options) {
   const [path] = options.positionals;
   if (!path) throw new Error("sheet needs a scene file");
@@ -136,11 +165,11 @@ async function commandSheet(options) {
   }
 }
 
-const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, sheet: commandSheet };
+const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet };
 
 const { command, options } = parse(process.argv.slice(2));
 if (!commands[command]) {
-  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|sheet> ... (see the header of this file)");
+  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|rsi|sheet> ... (see the header of this file)");
   process.exit(2);
 }
 try {

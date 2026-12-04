@@ -388,6 +388,10 @@ pub extern "js" fn wasm_query(
   #| (exports, x, y) => exports.query(x, y)
 
 ///|
+pub extern "js" fn wasm_note_query(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.note_query(id)
+
+///|
 pub extern "js" fn wasm_install(exports : JsObject) -> Unit =
   #| (exports) => exports.install()
 

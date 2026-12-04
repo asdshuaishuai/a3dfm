@@ -106,6 +106,8 @@ pub fn mesh_upload(Int32, Int32) -> Int32
 
 pub fn noise_address() -> Int32
 
+pub fn note_query(Int32) -> Int32
+
 pub fn observe() -> Int32
 
 pub fn observe_active() -> Int32

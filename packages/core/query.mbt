@@ -341,6 +341,16 @@ test "center ray hits an orb" {
   )
   assert_eq(world.query(384, 240, 768, 480), id)
   assert_eq(world.query_id(), id)
+  // the selection a caller set is put back as it was, without another query
+  world.note_query(0)
+  assert_eq(world.query_id(), 0)
+  assert_eq(world.query(384, 240, 768, 480), id)
+  world.note_query(0)
+  assert_eq(world.query_id(), 0)
+  // and it is not part of the state: the same state hashes the same either way
+  let plain = world.state_hash()
+  world.note_query(id)
+  assert_eq(world.state_hash(), plain)
 }
 
 ///|

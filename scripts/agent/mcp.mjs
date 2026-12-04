@@ -1,5 +1,5 @@
 // The engine as an MCP server over stdio: a Node process that runs the headless
-// runtime (runtime.js + engine.wasm, no browser) and exposes six tools. Zero
+// runtime (runtime.js + engine.wasm, no browser) and exposes seven tools. Zero
 // dependencies: JSON-RPC 2.0, one message per line.
 //
 //   node scripts/agent/mcp.mjs [--log session.jsonl]    serve a client on stdin/stdout
@@ -13,8 +13,9 @@
 // It needs a release build (`npm run build`). The tools: applyScene (build or
 // edit the scene atomically), observe (the compact delta), inspect (the API by
 // topic, worked examples, lint), tx (stage, then commit or rollback), gym (move
-// time) and sheet (a contact sheet; it starts the verification browser and the
-// demo server when they are not up).
+// time), rsi (one controlled improvement run of a spec) and sheet (a contact
+// sheet; it starts the verification browser and the demo server when they are
+// not up).
 //
 // Protocol revisions. The server is dual-era (MCP 2026-07-28): a request that
 // carries params._meta["io.modelcontextprotocol/protocolVersion"] is served
@@ -40,7 +41,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { CDP_URL, DEMO_URL, TOPICS, answering, indexText, loadEngine, parse, renderSheet, topicText } from "./lib.mjs";
+import { CDP_URL, DEMO_URL, TOPICS, answering, indexText, loadEngine, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -49,7 +50,7 @@ const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const ROOT = new URL("../../", import.meta.url);
 const SERVER = { name: "a3dfm", version: JSON.parse(await readFile(new URL("package.json", ROOT), "utf8")).version };
 const MAX_TICK = 5_184_000;
-const INSTRUCTIONS = "You author deterministic 3D scenes in AgentField-min. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit.";
+const INSTRUCTIONS = "You author deterministic 3D scenes in AgentField-min. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit. When a goal can be stated as metrics (frame a subject, bring a material to given values), rsi searches for you: write the spec instead of looping by hand.";
 
 class RpcError extends Error {
   constructor(code, message, data) {
@@ -73,10 +74,11 @@ const TOOL_LIST = [
   { name: "inspect", description: "Progressive disclosure. No topic: what there is to ask. One topic: that part of the API (keys, ranges, rules); read it before guessing a parameter. examples: worked scenes and repairs. lint: framing and physics findings of the scene.", inputSchema: { type: "object", properties: { topic: { type: "string" } }, additionalProperties: false } },
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
+  { name: "rsi", description: "One controlled improvement run. spec: the target entity, the metrics, the allowed mutations, the budget and the acceptance, as inspect({ topic: \"authoring\" }) describes under rsi. Each candidate is tried on a staged revision and only a better one is committed. Scores structure (picking, lint, physics), never pixels.", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"], additionalProperties: false } },
   { name: "sheet", description: "Contact sheet of the session at the given ticks (default: now) on the verification browser, started if needed. Slow: seconds a frame. For checking framing and light. image: true returns the PNG too.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] } }, additionalProperties: false } },
 ];
 
-const MUTATING = new Set(["applyScene", "tx", "gym"]);
+const MUTATING = new Set(["applyScene", "tx", "gym", "rsi"]);
 const MESH_LISTED = 512;
 
 export { INSTRUCTIONS, TOOL_LIST, TOOLS };
@@ -253,6 +255,20 @@ const TOOLS = {
     session.history.push({ method: "renderAt", args: [target] });
     const result = delta(engine);
     return { text: `${result.text}\ntick ${target}`, structured: { code: 0, diagnostics: result.diagnostics }, failed: false };
+  },
+
+  // one improvement run. The scene it leaves is the engine's own work, so the
+  // run itself is what the session replays, with the spec it was given
+  async rsi(session, args) {
+    const spec = args.spec;
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new ToolError("spec must be the objective spec, an object: target, metrics and mutations, with hard, budget and acceptance as needed; inspect({ topic: \"authoring\" }) has it under rsi");
+    if (session.tx) throw new ToolError("a revision is open: tx commit or tx rollback first, a run owns its revisions");
+    const engine = await session.engine;
+    const result = engine.rsi(spec);
+    const structured = { code: result.code, stopped: result.stopped, candidates: result.candidates, accepted: result.accepted, rounds: result.rounds, baseline: result.baseline, best: result.best, history: result.history, diagnostics: result.diagnostics, ms: result.ms };
+    if (result.code < 0) return { text: rsiLines(result).join("\n"), structured, failed: true };
+    session.history.push({ method: "rsi", args: [spec] });
+    return { text: rsiLines(result).join("\n"), structured, failed: false };
   },
 
   // the session replayed in the demo page: the published calls, then the open

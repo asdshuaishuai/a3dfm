@@ -15,7 +15,6 @@ priv struct AppState {
   mut renderer : JsValue
   mut selected_id : Int32
   mut receipt : JsValue
-  mut rsi_history : JsArray
   mut pointer : JsValue
   mut webgpu_error : JsValue
   mut recovering : Bool
@@ -247,25 +246,6 @@ fn shape_label(shape : Int32) -> String {
 }
 
 ///|
-fn material_config(
-  metallic : Float,
-  roughness : Float,
-  emissive : Float,
-  pattern : Int32,
-  pattern_scale : Float,
-  clearcoat~ : Float = 0.0F,
-) -> JsObject {
-  let config = js_object_new()
-  js_set(config, "metallic", to_js(metallic))
-  js_set(config, "roughness", to_js(roughness))
-  js_set(config, "emissive", to_js(emissive))
-  js_set(config, "pattern", to_js(pattern))
-  js_set(config, "patternScale", to_js(pattern_scale))
-  js_set(config, "clearcoat", to_js(clearcoat))
-  config
-}
-
-///|
 fn transact(state : AppState, action : () -> Unit) -> JsValue {
   call_engine(state, "transact", [to_js(action)])
 }
@@ -332,7 +312,6 @@ fn load_scene(state : AppState, id : String) -> JsValue {
   state.pelican = None
   state.selected_id = 0
   state.receipt = js_null()
-  state.rsi_history = js_array_new()
   state.pointer = js_null()
   state.render_graph = js_null()
   state.play_length = meta.play_length
@@ -441,144 +420,6 @@ fn query_at(state : AppState, client_x : Float, client_y : Float) -> JsValue {
 }
 
 ///|
-fn score_object(
-  score : Int32,
-  distance : Float,
-  average_scale : Float,
-  scale_error : Float,
-  rotation_error : Float,
-  roughness_error : Float,
-  pattern_error : Float,
-  light_distance : Float,
-  exposure_error : Float,
-  ambient_error : Float,
-  clearcoat_error : Float,
-  center_id : Int32,
-  hits : Int32,
-  target_hits : Int32,
-  plan_hash : String,
-  staged : Bool,
-) -> JsObject {
-  let result = js_object_new()
-  js_set(result, "score", to_js(score))
-  js_set(result, "distance", to_js(distance))
-  js_set(result, "averageScale", to_js(average_scale))
-  js_set(result, "scaleError", to_js(scale_error))
-  js_set(result, "rotationError", to_js(rotation_error))
-  js_set(result, "roughnessError", to_js(roughness_error))
-  js_set(result, "patternError", to_js(pattern_error))
-  js_set(result, "lightDistance", to_js(light_distance))
-  js_set(result, "exposureError", to_js(exposure_error))
-  js_set(result, "ambientError", to_js(ambient_error))
-  js_set(result, "clearcoatError", to_js(clearcoat_error))
-  js_set(result, "centerId", to_js(center_id))
-  js_set(result, "hits", to_js(hits))
-  js_set(result, "targetHits", to_js(target_hits))
-  js_set(result, "planHash", to_js(plan_hash))
-  js_set(result, "staged", to_js(staged))
-  result
-}
-
-///|
-fn score_active(state : AppState, target_id : Int32) -> JsValue raise {
-  let plan = call_engine(state, "renderPlan", [])
-  render_frame(state, plan)
-  let active = call_engine(state, "observeActive", [])
-  let target = find_entity(js_get(active, "entities"), target_id)
-  if js_is_null(target) {
-    raise bridge_error("Target entity \{target_id} not found")
-  }
-  let center = call_engine(state, "query", [
-    to_js(Float::from_int(js_int(plan, "width")) / 2.0F),
-    to_js(Float::from_int(js_int(plan, "height")) / 2.0F),
-  ])
-  let center_id = js_int(center, "id")
-  let mut hits = 0
-  let mut target_hits = 0
-  for y in [120, 240, 360] {
-    for x in [192, 384, 576] {
-      let query = call_engine(state, "query", [
-        to_js(Float::from_int(x)),
-        to_js(Float::from_int(y)),
-      ])
-      let id = js_int(query, "id")
-      if id != 0 {
-        hits += 1
-      }
-      if id == target_id {
-        target_hits += 1
-      }
-    }
-  }
-  let camera_target = js_get(js_get(plan, "camera"), "target")
-  let position = js_get(target, "position")
-  let dx = js_float(camera_target, "x") - js_float(position, "x")
-  let dy = js_float(camera_target, "y") - js_float(position, "y")
-  let dz = js_float(camera_target, "z") - js_float(position, "z")
-  let distance = (dx * dx + dy * dy + dz * dz).sqrt()
-  let scale = js_get(target, "scale")
-  let average_scale = (
-      js_float(scale, "x") + js_float(scale, "y") + js_float(scale, "z")
-    ) /
-    3.0F
-  let scale_error = abs_float(average_scale - 1.0F)
-  let rotation_error = abs_float(js_float(js_get(target, "rotation"), "y"))
-  let roughness_error = abs_float(js_float(target, "roughness") - 0.35F)
-  let pattern_error = abs_float(
-    Float::from_int(js_int(target, "pattern")) - 2.0F,
-  )
-  let light_position = js_vec3(js_get(js_get(plan, "light"), "position"))
-  let light_target = Vec3F::{
-    x: js_float(position, "x") - 3.0F,
-    y: js_float(position, "y") + 6.0F,
-    z: js_float(position, "z") + 4.0F,
-  }
-  let light_delta = vector_sub(light_position, light_target)
-  let light_distance = (light_delta.x * light_delta.x +
-  light_delta.y * light_delta.y +
-  light_delta.z * light_delta.z).sqrt()
-  let environment = js_get(plan, "environment")
-  let exposure_error = abs_float(js_float(environment, "exposure") - 1.1F)
-  let ambient_error = abs_float(
-    js_float(environment, "ambientIntensity") - 0.9F,
-  )
-  let clearcoat_error = abs_float(js_float(target, "clearcoat") - 0.4F)
-  let score = 100_000 -
-    @math.round(distance.to_double() * 1_000.0).to_int() -
-    @math.round(scale_error.to_double() * 3_000.0).to_int() -
-    @math.round(rotation_error.to_double() * 500.0).to_int() -
-    @math.round(roughness_error.to_double() * 2_000.0).to_int() -
-    @math.round(pattern_error.to_double() * 500.0).to_int() -
-    @math.round(light_distance.to_double() * 100.0).to_int() -
-    @math.round(exposure_error.to_double() * 1_000.0).to_int() -
-    @math.round(ambient_error.to_double() * 500.0).to_int() -
-    @math.round(clearcoat_error.to_double() * 1_000.0).to_int() +
-    (if center_id == target_id { 1_000 } else { 0 }) +
-    hits * 10 +
-    target_hits * 25
-  to_js(
-    score_object(
-      score,
-      distance,
-      average_scale,
-      scale_error,
-      rotation_error,
-      roughness_error,
-      pattern_error,
-      light_distance,
-      exposure_error,
-      ambient_error,
-      clearcoat_error,
-      center_id,
-      hits,
-      target_hits,
-      js_string(plan, "hashHex"),
-      js_bool(plan, "staged"),
-    ),
-  )
-}
-
-///|
 fn abs_float(value : Float) -> Float {
   if value < 0.0F {
     -value
@@ -633,124 +474,137 @@ fn vector_normalize(value : Vec3F) -> Vec3F {
 }
 
 ///|
-fn apply_mutation(
-  state : AppState,
-  index : Int32,
-  active : JsValue,
-  entity : JsValue,
-) -> Unit {
-  let position = js_vec3(js_get(entity, "position"))
-  let camera = js_get(active, "camera")
-  let camera_target = js_vec3(js_get(camera, "target"))
-  let light_target = Vec3F::{
-    x: position.x - 3.0F,
-    y: position.y + 6.0F,
-    z: position.z + 4.0F,
+// a metric of the page's fixed spec: one number of the target or of the
+// environment, and how far it may sit from its objective
+fn rsi_field(
+  field : String,
+  to : Float,
+  weight : Int32,
+  goal : Float,
+  of_environment~ : Bool = false,
+) -> JsObject {
+  let metric = js_object_new()
+  js_set(metric, "kind", to_js("field"))
+  js_set(metric, "field", to_js(field))
+  js_set(metric, "to", to_js(to))
+  js_set(metric, "weight", to_js(weight))
+  js_set(metric, "goal", to_js(goal))
+  if of_environment {
+    js_set(metric, "of", to_js("environment"))
   }
-  match index % 9 {
-    0 => {
-      let next = vector_add(
-        camera_target,
-        vector_scale(vector_sub(position, camera_target), 0.35F),
-      )
-      engine_do(state, "camera", [
-        to_js(vec3_array(js_vec3(js_get(camera, "position")))),
-        to_js(vec3_array(next)),
-      ])
-    }
-    1 => {
-      let next = vector_add(
-        position,
-        vector_scale(vector_sub(camera_target, position), 0.35F),
-      )
-      engine_do(state, "move", [
-        to_js(js_int(entity, "id")),
-        to_js(vec3_array(next)),
-      ])
-    }
-    2 => {
-      let scale = js_vec3(js_get(entity, "scale"))
-      let average = (scale.x + scale.y + scale.z) / 3.0F
-      let factor = 1.0F + (1.0F - average) * 0.35F
-      engine_do(state, "scale", [
-        to_js(js_int(entity, "id")),
-        to_js(vec3_array(vector_scale(scale, factor))),
-      ])
-    }
-    3 => {
-      let rotation = js_vec3(js_get(entity, "rotation"))
-      engine_do(state, "rotate", [
-        to_js(js_int(entity, "id")),
-        to_js(vec3_array(vector_scale(rotation, 0.65F))),
-      ])
-    }
-    4 => {
-      let roughness = js_float(entity, "roughness")
-      let next = roughness + (0.35F - roughness) * 0.35F
-      let config = material_config(
-        js_float(entity, "metallic"),
-        next,
-        js_float(entity, "emissive"),
-        js_int(entity, "pattern"),
-        js_float(entity, "patternScale"),
-        clearcoat=js_float(entity, "clearcoat"),
-      )
-      engine_do(state, "material", [to_js(js_int(entity, "id")), to_js(config)])
-    }
-    5 => {
-      let pattern = js_int(entity, "pattern")
-      let next_pattern = if pattern < 2 { pattern + 1 } else { pattern - 1 }
-      let pattern_scale = js_float(entity, "patternScale")
-      let next_scale = pattern_scale + (1.5F - pattern_scale) * 0.35F
-      let config = material_config(
-        js_float(entity, "metallic"),
-        js_float(entity, "roughness"),
-        js_float(entity, "emissive"),
-        next_pattern,
-        next_scale,
-        clearcoat=js_float(entity, "clearcoat"),
-      )
-      engine_do(state, "material", [to_js(js_int(entity, "id")), to_js(config)])
-    }
-    6 => {
-      let plan = call_engine(state, "renderPlan", [])
-      let current = js_vec3(js_get(js_get(plan, "light"), "position"))
-      let next = vector_add(
-        current,
-        vector_scale(vector_sub(light_target, current), 0.35F),
-      )
-      engine_do(state, "light", [to_js(vec3_array(next)), to_js(0xFFF1D6)])
-    }
-    7 => {
-      let clearcoat = js_float(entity, "clearcoat")
-      let next = clearcoat + (0.4F - clearcoat) * 0.35F
-      let config = material_config(
-        js_float(entity, "metallic"),
-        js_float(entity, "roughness"),
-        js_float(entity, "emissive"),
-        js_int(entity, "pattern"),
-        js_float(entity, "patternScale"),
-        clearcoat=next,
-      )
-      engine_do(state, "material", [to_js(js_int(entity, "id")), to_js(config)])
-    }
-    _ => {
-      let plan = call_engine(state, "renderPlan", [])
-      let environment = js_get(plan, "environment")
-      let exposure = js_float(environment, "exposure")
-      let ambient = js_float(environment, "ambientIntensity")
-      let next_exposure = exposure + (1.1F - exposure) * 0.35F
-      let next_ambient = ambient + (0.9F - ambient) * 0.35F
-      let config = js_object_new()
-      js_set(config, "exposure", to_js(next_exposure))
-      js_set(config, "ambientColor", to_js(0xFFFFFF))
-      js_set(config, "ambientIntensity", to_js(next_ambient))
-      engine_do(state, "environment", [to_js(config)])
-    }
-  }
+  metric
 }
 
 ///|
+fn rsi_gap(
+  name : String,
+  from : String,
+  to : String,
+  offset : Vec3F,
+  goal : Float,
+) -> JsObject {
+  let metric = js_object_new()
+  js_set(metric, "name", to_js(name))
+  js_set(metric, "kind", to_js("distance"))
+  js_set(metric, "from", to_js(from))
+  js_set(metric, "to", to_js(to))
+  if offset.x != 0.0F || offset.y != 0.0F || offset.z != 0.0F {
+    js_set(metric, "offset", to_js(vec3_array(offset)))
+  }
+  js_set(metric, "goal", to_js(goal))
+  metric
+}
+
+///|
+fn rsi_mutation(op : String, keys : Array[(String, JsValue)]) -> JsObject {
+  let mutation = js_object_new()
+  js_set(mutation, "op", to_js(op))
+  for index in 0..<keys.length() {
+    js_set(mutation, keys[index].0, keys[index].1)
+  }
+  mutation
+}
+
+///|
+// the page's fixed objective: the target and the camera target meet, the scale,
+// the yaw, the roughness, the pattern and the clearcoat take the values a
+// showcase wants, the key light hangs where it lights the target, the exposure
+// and the ambient light settle, and the target sits under the centre probe
+fn rsi_spec(target_id : Int32) -> JsObject {
+  let spec = js_object_new()
+  js_set(spec, "target", to_js(target_id))
+  let metrics = js_array_new()
+  js_array_push(
+    metrics,
+    to_js(rsi_gap("distance", "target", "cameraTarget", Vec3F::zero(), 0.25F)),
+  )
+  js_array_push(metrics, to_js(rsi_field("scaleAverage", 1.0F, 3, 0.05F)))
+  js_array_push(metrics, to_js(rsi_field("rotationY", 0.0F, 1, 0.03F)))
+  js_array_push(metrics, to_js(rsi_field("roughness", 0.35F, 2, 0.03F)))
+  js_array_push(metrics, to_js(rsi_field("pattern", 2.0F, 1, 0.0F)))
+  js_array_push(metrics, to_js(rsi_field("clearcoat", 0.4F, 1, 0.05F)))
+  js_array_push(
+    metrics,
+    to_js(
+      rsi_gap(
+        "light",
+        "light",
+        "target",
+        Vec3F::{ x: -3.0F, y: 6.0F, z: 4.0F, },
+        0.5F,
+      ),
+    ),
+  )
+  js_array_push(
+    metrics,
+    to_js(rsi_field("exposure", 1.1F, 1, 0.03F, of_environment=true)),
+  )
+  js_array_push(
+    metrics,
+    to_js(rsi_field("ambientIntensity", 0.9F, 1, 0.03F, of_environment=true)),
+  )
+  let centre = js_object_new()
+  js_set(centre, "name", to_js("centre"))
+  js_set(centre, "kind", to_js("picking"))
+  js_set(centre, "columns", to_js(1))
+  js_set(centre, "rows", to_js(1))
+  js_set(centre, "miss", to_js(0.0F))
+  js_set(centre, "offTarget", to_js(0.0F))
+  js_set(centre, "centre", to_js(1.0F))
+  js_array_push(metrics, to_js(centre))
+  js_set(spec, "metrics", to_js(metrics))
+  js_set(spec, "hard", to_js(js_array_from([to_js("inView")])))
+  let mutations = js_array_new()
+  for
+    mutation in [
+      rsi_mutation("cameraFocus", []),
+      rsi_mutation("move", []),
+      rsi_mutation("scale", [("to", to_js(1.0F))]),
+      rsi_mutation("rotate", [("to", to_js(0.0F))]),
+      rsi_mutation("material", [("roughness", to_js(0.35F))]),
+      rsi_mutation("material", [
+        ("pattern", to_js(2)),
+        ("patternScale", to_js(1.5F)),
+      ]),
+      rsi_mutation("light", []),
+      rsi_mutation("material", [("clearcoat", to_js(0.4F))]),
+      rsi_mutation("environment", [
+        ("exposure", to_js(1.1F)),
+        ("ambientIntensity", to_js(0.9F)),
+      ]),
+    ] {
+    js_array_push(mutations, to_js(mutation))
+  }
+  js_set(spec, "mutations", to_js(mutations))
+  js_set(spec, "rounds", to_js(6))
+  let budget = js_object_new()
+  js_set(budget, "candidates", to_js(54))
+  js_set(spec, "budget", to_js(budget))
+  spec
+}
+
+///|
+// the button runs the engine's improvement loop with the page's fixed spec
 fn run_rsi(state : AppState) -> JsValue raise {
   let active = call_engine(state, "observeActive", [])
   if js_bool(active, "staged") {
@@ -774,74 +628,31 @@ fn run_rsi(state : AppState) -> JsValue raise {
     raise bridge_error("Target entity \{target_id} not found")
   }
   set_stage(state, "revise", "active")
-  let mut best_value = score_active(state, target_id)
-  state.rsi_history = js_array_new()
-  let baseline = js_clone_object(best_value)
-  js_set(baseline, "iteration", to_js(0))
-  js_set(baseline, "mutation", to_js("baseline"))
-  js_set(baseline, "accepted", to_js(true))
-  js_array_push(state.rsi_history, to_js(baseline))
-  let mut best_score = js_int(best_value, "score")
-  for iteration in 1..<=9 {
-    let mutation_index = (iteration - 1) % 9
-    engine_do(state, "beginRevision", [])
-    let active = call_engine(state, "observeActive", [])
-    let entity = find_entity(js_get(active, "entities"), target_id)
-    apply_mutation(state, mutation_index, active, entity)
-    if js_int(state.engine, "lastCode") < 0 {
-      engine_do(state, "rollbackRevision", [])
-      break
-    }
-    let candidate = score_active(state, target_id)
-    let candidate_score = js_int(candidate, "score")
-    let accepted = candidate_score > best_score
-    if accepted {
-      engine_do(state, "commitRevision", [])
-      best_score = candidate_score
-      best_value = candidate
-      let candidate_object : JsObject = from_js(candidate)
-      js_set(candidate_object, "staged", to_js(false))
+  let result = call_engine(state, "rsi", [to_js(rsi_spec(target_id))])
+  if js_int(result, "code") < 0 {
+    let diagnostics = js_get(result, "diagnostics")
+    let message = if js_array_length(diagnostics) > 0 {
+      js_string(js_array_get(diagnostics, 0), "message")
     } else {
-      engine_do(state, "rollbackRevision", [])
+      js_string(result, "error")
     }
-    let history = js_clone_object(candidate)
-    let mutation_name = match mutation_index {
-      0 => "camera-focus"
-      1 => "entity-toward-target"
-      2 => "scale-normalize"
-      3 => "rotation-normalize"
-      4 => "roughness-normalize"
-      5 => "pattern-step"
-      6 => "light-focus"
-      7 => "clearcoat-normalize"
-      _ => "environment-normalize"
-    }
-    js_set(history, "iteration", to_js(iteration))
-    js_set(history, "mutation", to_js(mutation_name))
-    js_set(history, "accepted", to_js(accepted))
-    js_array_push(state.rsi_history, to_js(history))
-    ignore(draw_state(state, false))
-    if accepted &&
-      js_int(candidate, "centerId") == target_id &&
-      js_float(candidate, "scaleError") < 0.03F &&
-      js_float(candidate, "rotationError") < 0.03F &&
-      js_float(candidate, "roughnessError") < 0.03F &&
-      js_float(candidate, "patternError") == 0.0F &&
-      js_float(candidate, "lightDistance") < 0.5F &&
-      js_float(candidate, "exposureError") < 0.03F &&
-      js_float(candidate, "ambientError") < 0.03F &&
-      js_float(candidate, "clearcoatError") < 0.03F {
-      break
-    }
+    set_stage(state, "revise", "done")
+    raise bridge_error(
+      "rsi was refused (\{js_int(result, "code")}): \{message}",
+    )
   }
+  ignore(draw_state(state, false))
   set_stage(state, "revise", "done")
-  dom_set_text(state.rsi_text, json_stringify(to_js(state.rsi_history)))
-  let result = js_object_new()
-  let final_state = call_engine(state, "observe", [])
-  js_set(result, "best", best_value)
-  js_set(result, "history", to_js(state.rsi_history))
-  js_set(result, "state", final_state)
-  to_js(result)
+  // the log carries the run without the whole scene the result also holds
+  let log = js_object_new()
+  js_set(log, "stopped", js_get(result, "stopped"))
+  js_set(log, "candidates", js_get(result, "candidates"))
+  js_set(log, "accepted", js_get(result, "accepted"))
+  js_set(log, "baseline", js_get(result, "baseline"))
+  js_set(log, "best", js_get(result, "best"))
+  js_set(log, "history", js_get(result, "history"))
+  dom_set_text(state.rsi_text, json_stringify(to_js(log)))
+  result
 }
 
 ///|
@@ -1784,7 +1595,6 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     renderer: js_null(),
     selected_id: 0,
     receipt: js_null(),
-    rsi_history: js_array_new(),
     pointer: js_null(),
     webgpu_error: js_null(),
     recovering: false,

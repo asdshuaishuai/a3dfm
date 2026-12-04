@@ -16,7 +16,7 @@
 // chat-completions API: A3DFM_BENCH_URL (default https://api.openai.com/v1)
 // and A3DFM_BENCH_KEY, or the names a configuration file gives.
 //
-// `mcp` is the server's six tools in process (the reference by inspect topic,
+// `mcp` is the server's seven tools in process (the reference by inspect topic,
 // the observation as a delta); `raw` is the control, the surface as it was
 // before the batch protocol and the compact observation: one generic tool that
 // runs any engine method and answers with its whole result, the flat reference

@@ -356,6 +356,23 @@ fn api_schema() -> Array[CommandSchema] {
       params: [free("ops")],
     },
     CommandSchema::{
+      name: "rsi",
+      topic: "authoring",
+      summary: "runs one controlled improvement: the mutations build candidates, each is tried on a staged revision and scored by the metrics, and only one that beats the incumbent is committed, so the scene moves towards the objective within the budget",
+      rule: "target is the entity the metrics and mutations are about; metrics is one to sixteen of { kind: distance (from and to are target, camera, cameraTarget, light or [x, y, z], plus offset), field (of target or environment: the number to), picking (a columns x rows grid of probes over the frame: miss, offTarget and the middle probe's centre), lint (error findings and entities out of view), coverage (the shortfall under min), physics (the findings), clearance (the shortfall under min against every other entity) }, each with weight (default 1), goal (default 0) and its own name; a metric is worth round(value * 1000) and the score is 100000 minus their weighted sum; hard is any of lint, inView, physics, targetHit: a candidate that breaks one is rejected whatever it scores, and one that keeps them beats an incumbent that breaks them; mutations is one to 64 of cameraFocus, move, scale, rotate, material, light, environment (each stepping by rate towards to), sweep (steps candidates from..to of one field), jitter (steps offsets of at most amount, drawn from seed) and set (ops: an explicit candidate of scene commands); the schedule is tried in order, rounds (default 1) times, and the first budget that runs out ends the run: candidates (default 16), or ms (default 0, none); acceptance is score (strictly better by tolerance, the default) or pareto (that, and no metric worse by more than slack), and threshold is a score to stop at; a run needs no renderer, leaves the tick and the selection where they were, and is refused (-7) while a revision is open, inside transact included; it returns { code, candidates, accepted, rounds, stopped: goal, threshold, budget, time, done or refused, baseline, best, history, state, diagnostics, ms }, where baseline and best carry { score, metrics: [{ name, value, term, goal }], stateHash, planHash } with the planHash of the published plan, and each history entry carries { index, mutation, op, step, accepted, rejected: invalid, refused, hard: <name>, score or pareto, code, message, score, metrics, stateHash, planHash } with the planHash of the staged candidate",
+      params: [
+        count("target", 0.0F, 64.0F),
+        count("tick", -1.0F, maximum_tick),
+        count("seed", 0.0F, 65_535.0F),
+        needed(free("metrics")),
+        free("hard"),
+        needed(free("mutations")),
+        count("rounds", 1.0F, 512.0F),
+        free("budget"),
+        free("acceptance"),
+      ],
+    },
+    CommandSchema::{
       name: "aoTexture",
       topic: "material",
       summary: "binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark",

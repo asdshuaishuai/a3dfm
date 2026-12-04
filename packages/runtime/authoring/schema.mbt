@@ -256,6 +256,12 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "observeText",
+      summary: "returns the observed state as compact text: a delta against the previous observeText that lists only the entities and fields that changed, every number at four decimals",
+      rule: "the first call, or all: true, lists every entity; after a failed command it prints only that error and its diagnostics and keeps the baseline, so nothing that changed before is lost; a sync line appears when the last frame plan or still is older than the current revision; it changes nothing",
+      params: [free("all")],
+    },
+    CommandSchema::{
       name: "aoTexture",
       summary: "binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark",
       rule: "0 unbinds; an unknown texture id is -4",

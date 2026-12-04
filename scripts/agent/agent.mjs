@@ -4,8 +4,9 @@
 //
 //   node scripts/agent/agent.mjs schema [--json]        API reference (llms.txt style) or JSON
 //   node scripts/agent/agent.mjs lint scene.mjs [--tick N] [--json]
-//   node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id]
-//   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id]
+//   node scripts/agent/agent.mjs observe scene.mjs [--tick N] [--json]
+//   node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
+//   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
 //   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 --out sheet.png
 //                                        [--backend webgl2|webgpu] [--session ep.json]
 //                                        [--width 768] [--height 480] [--columns 3]
@@ -18,12 +19,14 @@
 //     engine.camera([4, 3, 6], [0, 0.5, 0]);
 //   };
 //
-// schema, lint and gym need Node and a release build (`npm run build`) and no
-// browser. sheet also needs the demo server and a browser with a DevTools port
-// (CDP_URL, DEMO_URL, as for scripts/check/gpu.mjs). A gym step applies its
+// schema, lint, observe and gym need Node and a release build (`npm run build`)
+// and no browser. sheet also needs the demo server and a browser with a DevTools
+// port (CDP_URL, DEMO_URL, as for scripts/check/gpu.mjs). A gym step applies its
 // actions (`[{ method, args }]`) and then advances; every call replays the scene
 // and the logged steps from tick 0, so the same session always gives the same
-// observation.
+// observation. `--compact` prints the step as engine.observeText() text (what
+// changed since the previous step) instead of the full projection, and `observe`
+// prints the scene as one compact listing.
 //
 // Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable.
 import { readFile, writeFile } from "node:fs/promises";
@@ -116,13 +119,17 @@ function observe(engine, tick, watch) {
   };
 }
 
-async function replay(session, watch) {
+// `compact` takes the compact baseline right before the last step, so the text
+// it returns is that step's own delta; without `project` lint and physics are
+// not run.
+async function replay(session, watch, { compact = false, project = true } = {}) {
   const engine = await loadEngine();
   const { proxy, log } = observed(engine);
   const build = await loadScene(session.scene);
   build(proxy);
   let tick = 0;
-  for (const step of session.steps) {
+  for (const [index, step] of session.steps.entries()) {
+    if (compact && index === session.steps.length - 1) engine.observeText();
     for (const action of step.actions ?? []) {
       if (typeof engine[action.method] !== "function") throw new Error(`no engine method ${action.method}`);
       proxy[action.method](...(action.args ?? []));
@@ -144,11 +151,16 @@ async function replay(session, watch) {
       step.expectedFeedDigest = plan.externalFeedDigest;
     }
   }
-  return { engine, log, observation: observe(engine, tick, watch) };
+  return {
+    engine,
+    log,
+    observation: project ? observe(engine, tick, watch) : undefined,
+    compact: compact ? engine.observeText() : undefined,
+  };
 }
 
 function failures(report) {
-  const lint = report.lint.findings.filter((finding) => finding.severity === "error").map((finding) => `${finding.code} ${finding.message}`);
+  const lint = (report.lint ? report.lint.findings : []).filter((finding) => finding.severity === "error").map((finding) => `${finding.code} ${finding.message}`);
   const diagnostics = report.diagnostics.filter((entry) => entry.diagnostics.some((item) => item.severity === "error")).map((entry) => `${entry.method}: ${entry.diagnostics.filter((item) => item.severity === "error").map((item) => item.message).join("; ")}`);
   return [...lint, ...diagnostics];
 }
@@ -220,11 +232,32 @@ async function commandGym(options) {
   } else {
     throw new Error("gym needs reset or step");
   }
-  const { log, observation } = await replay(session, options.watch);
+  const { log, observation, compact } = await replay(session, options.watch, { compact: options.compact === true });
   await writeFile(sessionPath, JSON.stringify(session, null, 2));
   const report = { ...observation, diagnostics: log, failures: failures({ ...observation, diagnostics: log }) };
+  if (compact) {
+    console.log(compact.text);
+    for (const finding of report.lint.findings) {
+      if (finding.severity === "error") console.log(`lint ${finding.code} ${finding.message}${finding.entities?.length ? ` [${finding.entities.join(", ")}]` : ""}`);
+    }
+    return report.failures.length || (compact.lastError ?? 0) < 0 ? 1 : 0;
+  }
   console.log(JSON.stringify(report, null, 2));
   return report.failures.length ? 1 : 0;
+}
+
+async function commandObserve(options) {
+  const [path] = options.positionals;
+  if (!path) throw new Error("observe needs a scene file");
+  const { engine, log } = await replay({ scene: resolve(path), steps: [{ ticks: Number(options.tick ?? 0), actions: [] }] }, [], { project: false });
+  const result = engine.observeText();
+  const problems = failures({ diagnostics: log });
+  if (options.json) console.log(JSON.stringify({ ...result, diagnostics: log, failures: problems }, null, 2));
+  else {
+    console.log(result.text);
+    for (const entry of log) for (const item of entry.diagnostics) console.log(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
+  }
+  return problems.length || (result.lastError ?? 0) < 0 ? 1 : 0;
 }
 
 // Runs inside the demo page: builds the scene from its source text, replays
@@ -462,11 +495,11 @@ async function commandSheet(options) {
   }
 }
 
-const commands = { schema: commandSchema, lint: commandLint, gym: commandGym, sheet: commandSheet };
+const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, sheet: commandSheet };
 
 const { command, options } = parse(process.argv.slice(2));
 if (!commands[command]) {
-  console.error("usage: node scripts/agent/agent.mjs <schema|lint|gym|sheet> ... (see the header of this file)");
+  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|sheet> ... (see the header of this file)");
   process.exit(2);
 }
 try {

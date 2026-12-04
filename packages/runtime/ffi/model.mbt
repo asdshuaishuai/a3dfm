@@ -490,6 +490,45 @@ pub(all) struct EngineState {
   mut external_feed_count : Int32
   noise_keys : Array[String]
   noise_textures : Array[JsObject]
+  mut observed : FixedArray[Int32]
+  mut observed_labels : FixedArray[String]
+  mut observed_valid : Bool
+  mut last_diagnostics : JsArray
+  mut failed_command : String
+  mut failed_message : String
+  mut failed_code : Int32
+  mut served_revision : Int32
+  mut served_tick : Int32
+  mut served_install : UInt64
+  mut still_revision : Int32
+  mut still_tick : Int32
+  mut still_install : UInt64
+}
+
+///|
+// the compact observation: the state as text, a delta against the previous one
+pub(all) struct ObservationText {
+  text : String
+  sequence : Int32
+  revision : Int32
+  tick : Int32
+  staged : Bool
+  stateHashHex : String
+  planHashHex : String
+  installHashHex : String
+  lastError : Int32
+  error : String?
+  diagnostics : JsArray
+  changed : JsArray
+  added : JsArray
+  removed : JsArray
+  unchanged : Int32
+  planRevision : Int32
+  planTick : Int32
+  planStale : Bool
+  stillRevision : Int32
+  stillTick : Int32
+  stillStale : Bool
 }
 
 ///|

@@ -504,7 +504,9 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
     "renderAt",
     to_js(fn(tick_raw : JsValue) -> JsValue {
       let tick = js_whole(tick_raw)
-      js_result(Ok(render_at(state, tick)) catch { error => Err(error) })
+      let served = Ok(render_at(state, tick)) catch { error => Err(error) }
+      mark_served(state)
+      js_result(served)
     }),
   )
   js_set(

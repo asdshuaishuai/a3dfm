@@ -164,6 +164,7 @@ pub(all) struct Mesh {
   vertices : FixedArray[Float]
   indices : FixedArray[UInt32]
   hash : UInt64
+  geometry : UInt64
   bounds : MeshBounds
   bake : MeshBake?
   colours : FixedArray[Int32]

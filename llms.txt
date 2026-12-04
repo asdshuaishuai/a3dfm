@@ -89,6 +89,12 @@ renders one tick on the bound renderer as a still frame: samples jittered frames
 Keys: tick: integer [0, 5184000]; samples: integer [1, 64]; aperture: number [0, 1]; focus: number [0.25, 200].
 changes no state and needs setRenderer first; the tick defaults to the current one and is validated like renderAt; the blur disc of a point at depth d has the radius aperture * focal / focus * |1 - focus / d| in world units, so the frame stays sharp at the focus distance; 16 samples take about 16 frames of time.
 
+### engine.observeText({ ... })
+
+returns the observed state as compact text: a delta against the previous observeText that lists only the entities and fields that changed, every number at four decimals.
+Keys: all.
+the first call, or all: true, lists every entity; after a failed command it prints only that error and its diagnostics and keeps the baseline, so nothing that changed before is lost; a sync line appears when the last frame plan or still is older than the current revision; it changes nothing.
+
 ### engine.aoTexture({ ... })
 
 binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark.

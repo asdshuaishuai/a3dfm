@@ -51,6 +51,19 @@ fn create_state(bytes : Bytes) -> EngineState {
     external_feed_count: 0,
     noise_keys: [],
     noise_textures: [],
+    observed: FixedArray::make(observe_snapshot_words(), 0),
+    observed_labels: FixedArray::make(@core.MAX_ENTITIES + 1, ""),
+    observed_valid: false,
+    last_diagnostics: js_array_new(),
+    failed_command: "",
+    failed_message: "",
+    failed_code: 0,
+    served_revision: -1,
+    served_tick: 0,
+    served_install: 0UL,
+    still_revision: -1,
+    still_tick: 0,
+    still_install: 0UL,
   }
 }
 
@@ -148,12 +161,39 @@ fn execute_command(
   state.manifest_revision = -1
   state.plan_valid = false
   let observation = observe_state(state, true)
+  let command = state.last_command
+  state.last_message = ""
   let diagnostics = diagnostics_for(state, state.last_code)
-  if state.last_code < 0 && state.tx_error == 0 {
-    state.tx_error = state.last_code
-    state.tx_message = state.last_message
+  state.last_diagnostics = diagnostics
+  if state.last_code < 0 {
+    note_failure(state, command)
+    if state.tx_error == 0 {
+      state.tx_error = state.last_code
+      state.tx_message = state.last_message
+    }
+  } else {
+    state.failed_command = ""
   }
   Observation::{ ..observation, diagnostics, }
+}
+
+///|
+fn note_failure(state : EngineState, command : String) -> Unit {
+  state.failed_command = command
+  state.failed_message = state.last_message
+  state.failed_code = state.last_code
+}
+
+///|
+fn mark_served(state : EngineState) -> Unit {
+  if state.plan_valid {
+    state.served_revision = state.plan_revision
+    state.served_tick = state.plan_tick
+    match state.plan_cache {
+      Some(plan) => state.served_install = plan.installHash
+      None => ()
+    }
+  }
 }
 
 ///|
@@ -210,7 +250,10 @@ fn failed_command(state : EngineState, code : Int32) -> Observation {
   state.last_code = code
   state.last_message = ""
   let observation = observe_state(state, true)
+  let command = state.last_command
   let diagnostics = diagnostics_for(state, code)
+  state.last_diagnostics = diagnostics
+  note_failure(state, command)
   if state.tx_error == 0 {
     state.tx_error = code
     state.tx_message = state.last_message
@@ -2340,6 +2383,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       state.last_code = wasm_begin_revision(state.exports)
       if state.last_code == 0 {
         stage_revision_state()
+        state.failed_command = ""
       }
       sync_last_code(api, state)
       state.last_code
@@ -2353,6 +2397,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       sync_last_code(api, state)
       if state.last_code == 0 {
         commit_revision_state()
+        state.failed_command = ""
         to_js(observe_state(state, false))
       } else {
         to_js(state.last_code)
@@ -2366,6 +2411,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       state.last_code = wasm_rollback_revision(state.exports)
       if state.last_code == 0 {
         rollback_revision_state()
+        state.failed_command = ""
       }
       sync_last_code(api, state)
       state.last_code
@@ -2401,6 +2447,12 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       if transaction.failed {
         let _ = wasm_rollback_revision(state.exports)
         rollback_revision_state()
+        if state.tx_error == 0 {
+          state.failed_command = "transact"
+          state.failed_message = "the transaction threw"
+          state.failed_code = -1
+          state.last_diagnostics = js_array_new()
+        }
         state.last_code = 0
         sync_last_code(api, state)
         js_throw(transaction.error)
@@ -2425,6 +2477,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       state.last_code = wasm_commit_revision(state.exports)
       if state.last_code == 0 {
         commit_revision_state()
+        state.failed_command = ""
       }
       sync_last_code(api, state)
       to_js(TransactionResult::{
@@ -2452,7 +2505,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "renderPlan",
     to_js(fn() -> JsValue {
-      js_result(Ok(render_plan(state)) catch { error => Err(error) })
+      let served = Ok(render_plan(state)) catch { error => Err(error) }
+      mark_served(state)
+      js_result(served)
     }),
   )
   js_set(
@@ -2484,8 +2539,11 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         return failed_command(state, @core.ERR_INVALID_VALUE)
       }
       match still_frame(state, tick, samples, aperture, focus) {
-        Ok(_) => {
+        Ok(plan) => {
           state.last_code = 0
+          state.still_revision = wasm_revision(state.exports)
+          state.still_tick = tick
+          state.still_install = plan.installHash
           let observation = observe_state(state, true)
           sync_last_code(api, state)
           Observation::{
@@ -2589,6 +2647,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_space_time(api, state)
   register_skin(api, state)
   register_authoring(api, state)
+  register_observe(api, state)
   js_set(
     api,
     "uploadMesh",

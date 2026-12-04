@@ -1,0 +1,68 @@
+---
+name: a3dfm-scene-authoring
+description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym and sheet.
+---
+
+# AgentField-min scene authoring
+
+The engine is a space-time structure evaluator: a scene is state, motion is a track sampled at a tick, and
+the same commands always give the same hashes. Work with it in rounds, not in edits.
+
+## The loop
+
+1. `inspect` once, without a topic: the list of what can be asked.
+2. `inspect({ topic })` for what this scene needs, and only that. Read a topic before writing an op that
+   uses it; never guess a key, an enum or a range. `examples` holds three complete scenes and the common
+   repairs.
+3. Send the whole scene in **one** `applyScene`: ops in dependency order (a mesh before what draws it, a
+   lamp or track after its target, camera and light last).
+4. Read the answer. It is the delta: `+` added, `~` changed, `-` removed, then camera, light, environment,
+   counts, and `created:` with the id of everything the ops made. Then `inspect({ topic: "lint" })`.
+5. Fix what the answer names, in one `applyScene` with `mode: "patch"`.
+6. Motion: define tracks in the scene, then `gym` with `action: "step"` and read what moved.
+7. `sheet` only to judge framing and light. It takes seconds per frame.
+
+## What an op is
+
+`{ method, args }` calls an engine command. A command that takes a config has it as the one argument
+(`{ method: "material", args: [id, { roughness: 0.3 }] }`); a positional one lists its arguments in order
+(`{ method: "camera", args: [[6, 4, 8], [0, 1, 0]] }`).
+
+## Reading an answer
+
+- The last word of the header is `state=<hash>`; the structured result also carries the plan and install
+  hashes. The same ops with the same seed always give the same hashes, so a hash is the name of a scene.
+- A refused op rolls the whole batch back: nothing changed. The answer names the op, the code and the
+  parameter: `error patchScene op 3 (lamp) (code -5)` and below it the diagnostic.
+- `observe` is a delta against the previous answer. Pass `all: true` for the whole scene.
+
+## Trying a change
+
+`tx` with `action: "begin"`, then `applyScene` calls: they join the open revision and `observe` shows the
+staged scene (`staged` in the header). `tx` with `action: "commit"` publishes it, `"rollback"` discards it.
+A refused batch inside an open revision rolls the whole revision back and closes it.
+
+## Common pitfalls
+
+- **Built-in shapes are two units wide.** A scale of 1 is a 2x2x2 cube, an orb of radius 1.
+- **Coordinates stay within -16..16**, the camera and the light included. A camera outside is refused
+  with the same code as a camera that coincides with its target (AF203).
+- **Ids.** After a replace, entity ids run 1, 2, ... in spawn order. Mesh and texture ids keep growing
+  across scenes: read them from `created:` and draw them in a later op.
+- **`environment` replaces the whole set.** Keys left out return to their defaults, so send every key the
+  scene relies on in the same call.
+- **Tracks.** `id` is 1..64, every track needs `length`, and `mode: "loop"` keeps it going after that. An
+  orbit's `phase` counts ticks (a quarter of the period is a quarter turn), not radians.
+- **Integer parameters take integers.** A fractional value is cut to its whole part without a diagnostic.
+- **A busy entity cannot be deleted** (`-7`, AF302): clear its track, lamp, emitter, collider, scatter
+  field or skin first.
+- **Limits.** 3 lamps with intensity 0..8, 2 scatter fields (each needs an emitter on its target), one
+  space-time structure, 64 tracks, 512 ops per batch.
+- **`plane` lies in XZ.** A flat quad facing the camera needs a rotation or a mesh.
+- **Nothing animates by moving entities per tick.** A moving entity is a track; `gym` moves time.
+
+## Sessions
+
+Start the server with `--log session.jsonl` and every call is recorded with its hashes;
+`node scripts/agent/mcp.mjs --replay session.jsonl` replays the calls that changed something into a fresh
+engine and fails on the first hash that differs.

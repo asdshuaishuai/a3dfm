@@ -203,6 +203,8 @@ pub(all) struct SceneBatch {
   ops : Int32
   failedOp : Int32
   failedMethod : String
+  joined : Bool
+  created : JsArray
   error : String?
   diagnostics : JsArray
   state : Observation
@@ -516,6 +518,10 @@ pub(all) struct EngineState {
   mut still_revision : Int32
   mut still_tick : Int32
   mut still_install : UInt64
+  mut staged_tick : Int32
+  mut staged_feed_hash : UInt64
+  mut staged_feed_count : Int32
+  mut tx_open : Bool
 }
 
 ///|

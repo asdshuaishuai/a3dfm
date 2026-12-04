@@ -273,13 +273,15 @@ v0.1（Protocol 46 / Plan 47，2026-12-04 收尾）的核心天花板来自两�
 
 - 落地时与上文不同的四处（原因都记在权威文档 §20.1）：① 没有字面上“在 `transact` 里”调用，而是共用 `transact` 的修订生命周期（暂存、提交、回滚三个辅助函数提到包级别），这样第一个失败的 op 触发回滚后可以**返回**带序号与诊断的结果，而不是抛异常；② `applyScene` = 事务内 `reset` + ops，失败时连 `reset` 一起回滚，tick 与外部馈送哈希由批量协议自己恢复；③ 方法名走 50 个场景命令的白名单，`reset` / `frameSize` / `updateMesh` 与只读、渲染、训练类不收；④ 整批先校验再执行，在 JS 侧抛异常的 op 也按拒绝处理。
 
-**1.3 MCP 服务器（D3，中）— 关闭 AGT-2 的一部分**
+**1.3 MCP 服务器（D3，中）— 关闭 AGT-2 的一部分**（已完成，2026-12-04；记录见权威文档 §20.1）
 
 - `CommandSchema` 加 `topic` 字段（`packages/runtime/authoring/schema.mbt`），`llms.txt` 与 `inspect(topic)` 同源分组。
 - 把 `agent.mjs` 里可复用的部分（`loadEngine`、`loadScene`、`replay`、`observe`、`pageSheet`、CDP `connect`）抽到 `scripts/agent/lib.mjs`，`agent.mjs` 改为引用。
 - 新文件 `scripts/agent/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0；工具 `applyScene`、`observe`、`inspect`、`tx`、`sheet`、`gym`；`--log` 记 JSONL 会话。
 - 新增仓库根的 `SKILL.md`；`llms.txt` 末尾加 few-shot 与自修复示例。
 - 测试：`tests/mcp.test.mjs` 起子进程握手；`tools/list` 的 schema 在预算内（≤ 1,200 token，按字节 / 4 估）；一次 `applyScene` + `observe` 往返得到的哈希与直接调 API 相同。
+
+- 落地时与上文不同的五处（原因都记在权威文档 §20.1）：① 规范在 2026-07-28 改成了每个请求带 `_meta`、没有协商握手、`server/discover` 必须实现，服务器做成双时代（旧版客户端仍走 `initialize`）；规范站讲 `_meta` 必填字段的那一页当天取不到，“缺 `_meta` 怎么回”是自己的选择。② 工具里没有单独的 `patchScene`：它是 `applyScene` 的 `mode: patch`；`inspect` 另有 `examples`、`diagnostics`、`lint` 三个非规格专题。③ `tx` 要能用，批量协议必须能加入 `beginRevision` 打开的修订（成功留在暂存态，失败把整个修订回滚），并让回滚恢复 tick 与外部馈送摘要；批量结果多了 `created`。④ 示例不止写在文档里：三个场景模板与六条自修复由测试在引擎上跑过。⑤ 顺手补了诊断的四处缺口（AF203 / AF204 的话术、`camera` / `cameraFocal` 没有诊断、修订命令残留上一条诊断）与 `sheet` 对自定义网格的顺序问题；本工作包没有动着色器与通道，没有重跑 `compare`。
 
 **1.4 Agent 行为基准（D7，中）— 关闭 AGT-8**
 
@@ -329,7 +331,8 @@ v0.1（Protocol 46 / Plan 47，2026-12-04 收尾）的核心天花板来自两�
 
 ### 7.6 排到时需要用户拍板的决策
 
-- 1.4 基准用的模型端点与密钥；1.3 的 token 预算 1,200 是否合适。
+- 1.4 基准用的模型端点与密钥；1.3 的 token 预算 1,200 是否合适（实测六个工具合计约 640 token，预算没有动）。
+- 规格表标为整数的参数被传成小数时的处理：现状是静默截断（AGT-10），改为拒绝会让传入小数的既有场景失败。
 - 1.7 释放后的槽位是否复用。
 - 2.1 轨道上限怎么动（量级预测之后）；2.3 第二类角色做哪一个。
 - 1.5 `compare` 在 CI 里是每次推送都跑还是只在里程碑前跑。

@@ -1,8 +1,8 @@
 # AgentField-min engine API
 
-Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second.
+Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; coordinates stay within -16..16. A command takes one config object with the keys listed (`Keys:`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops `{ method, args }`: the config is the one argument, positional arguments follow in order.
 
-## Commands
+## scene: entities: shapes, transforms, parents, labels, colliders
 
 ### engine.spawn({ ... })
 
@@ -31,6 +31,31 @@ id, [x, y, z]: every component above 0 and at most 16.
 sets an entity rotation in radians.
 id, [x, y, z]: every component within -16..16.
 
+### engine.collider({ ... })
+
+declares an entity as a physics body for checkPhysics.
+Keys: target; kind: box | sphere | none; isStatic.
+deleting the entity needs a none collider first.
+
+### engine.label(…)
+
+attaches a display label to an entity: id, text.
+text up to 64 characters (empty clears); carried by observations, manifests and plans without affecting state hashes or instancing.
+
+## camera: where the scene is seen from
+
+### engine.camera(…)
+
+sets the camera: position, target.
+both positions within -16..16.
+
+### engine.cameraFocal(…)
+
+sets the camera and its focal length: position, target, focal.
+focal within 0.25..12.
+
+## material: surfaces: PBR parameters, opacity, maps, parallax
+
 ### engine.material({ ... })
 
 sets the material of an entity: id, config.
@@ -46,66 +71,6 @@ Keys: id; opacity: number [0, 1].
 
 sets entity transmission: id, 0..1.
 Keys: id; transmission: number [0, 1].
-
-### engine.frameSize({ ... })
-
-sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 1920 by 1080 (768 by 480 is the default); a smaller frame renders at a lower internal resolution and a larger one at a higher one, the page scales both to its canvas.
-Keys: width: integer [64, 1920]; height: integer [64, 1080].
-the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash.
-
-### engine.bakeMesh({ ... })
-
-bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared.
-Keys: id; ao; curvature; thickness; rays: integer [1, 64]; seed: integer [0, 65535]; maxThickness: number [0.0625, 16].
-the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test.
-
-### engine.vertexColours({ ... })
-
-gives a mesh a colour per vertex (rgb in 0..1, three numbers per vertex) that multiplies the base colour, so one draw shades a beak, an eye and feathers differently; none clears them.
-Keys: id; colours: [x, y, z]: number [0, 1].
-id is a built or uploaded mesh; pass exactly three numbers per vertex or none; the colours are part of the mesh content hash and of the install manifest (meshes[].colours, packed words with red in the low byte); updateMesh keeps them.
-
-### engine.skin({ ... })
-
-binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick.
-Keys: id; bones; indices; weights.
-id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw).
-
-### engine.clearSkin({ ... })
-
-unbinds a mesh from its bones: the vertices are drawn as authored again.
-Keys: id.
-id is a built or uploaded mesh.
-
-### engine.paint({ ... })
-
-paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges.
-Keys: meshId; channel: color | roughness | height | ao | curvature | thickness; resolution: integer [16, 512]; iterations: integer [0, 64]; diffusivity: number [0, 1]; edge: number [0.03125, 4]; seeds.
-meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again.
-
-### engine.still({ ... })
-
-renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance.
-Keys: tick: integer [0, 5184000]; samples: integer [1, 64]; aperture: number [0, 1]; focus: number [0.25, 200].
-changes no state and needs setRenderer first; the tick defaults to the current one and is validated like renderAt; the blur disc of a point at depth d has the radius aperture * focal / focus * |1 - focus / d| in world units, so the frame stays sharp at the focus distance; 16 samples take about 16 frames of time.
-
-### engine.observeText({ ... })
-
-returns the observed state as compact text: a delta against the previous observeText that lists only the entities and fields that changed, every number at four decimals.
-Keys: all.
-the first call, or all: true, lists every entity; after a failed command it prints only that error and its diagnostics and keeps the baseline, so nothing that changed before is lost; a sync line appears when the last frame plan or still is older than the current revision; it changes nothing.
-
-### engine.applyScene({ ... })
-
-replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name.
-Keys: ops; seed.
-every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, diagnostics, state }, each diagnostic carrying the index of its op.
-
-### engine.patchScene({ ... })
-
-patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name.
-Keys: ops.
-like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, diagnostics, state }, each diagnostic carrying the index of its op.
 
 ### engine.aoTexture({ ... })
 
@@ -140,29 +105,26 @@ a hidden entity is a pose: it keeps its transform, tracks, children, lamp and co
 sets entity absorption: id, 0..1.
 Keys: id; absorption: number [0, 1].
 
+## light: key light, lamps, environment (exposure, grading, sky, haze, stars)
+
 ### engine.lamp({ ... })
 
 hangs a fill light on an entity.
 Keys: target; color: integer [0, 16777215]; intensity: number [0, 8].
 at most 3 lamps; deleting the entity needs clearLamp first.
 
-### engine.spaceTime({ ... })
+### engine.environment({ ... })
 
-makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is.
-Keys: target; metric: schwarzschild; radius: number [0.0625, 2]; extent: number [0.25, 32].
-one structure per world; it replaces the one before it, and it cannot move to another entity while celestial matter is still on the old one; radius is the Schwarzschild radius in world units, where rays terminate; extent is how far out the structure bends light, from four radii to 32 units, by default thirty-two radii; the carrier is a pose, not a body: hide it with opacityMode hidden unless you want a body drawn there; deleting it needs clearSpaceTime first.
+replaces the whole environment.
+Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64]; starField: number [0, 1].
+replaces the whole set: keys you leave out return to their defaults.
 
-### engine.celestial({ ... })
+### engine.light(…)
 
-puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow.
-Keys: target; kind: accretionDisk; inner: number [1.5, 8]; outer: number [2, 16]; temperature: integer [1000, 40000]; brightness: number [0, 16]; timeScale: number [0, 64]; loop: integer [0, 5184000]; turbulence: number [0, 1].
-the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first.
+sets the key light: position, color.
+the position is within -16..16; the key light is the only shadow caster.
 
-### engine.scatter({ ... })
-
-gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters.
-Keys: target; source: emitter | noise; octaves: integer [1, 6]; frequency: number [0.0625, 16]; seed; coverage: number [0, 1]; detail: number [0, 1]; warp: number [0, 1]; baseFeather: number [0.009999999776482582, 1]; density: number [0, 8]; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16]; edgeFade: number [0, 1]; scatterOctaves: integer [1, 4]; powder: number [0, 1]; ambientGradient: number [0, 1].
-source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume.
+## time: tracks, emitters, stateful simulation: motion as structure
 
 ### engine.emitter({ ... })
 
@@ -181,43 +143,99 @@ defines or replaces a time track bound to an entity property.
 Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition | lightColor | ambientColor; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; angles; wrap: [x, y, z]: number [0, 32]; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
 keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32).
 
-### engine.environment({ ... })
+## volume: scatter fields: clouds, plumes, fog
 
-replaces the whole environment.
-Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64]; starField: number [0, 1].
-replaces the whole set: keys you leave out return to their defaults.
+### engine.scatter({ ... })
 
-### engine.collider({ ... })
+gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters.
+Keys: target; source: emitter | noise; octaves: integer [1, 6]; frequency: number [0.0625, 16]; seed; coverage: number [0, 1]; detail: number [0, 1]; warp: number [0, 1]; baseFeather: number [0.009999999776482582, 1]; density: number [0, 8]; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16]; edgeFade: number [0, 1]; scatterOctaves: integer [1, 4]; powder: number [0, 1]; ambientGradient: number [0, 1].
+source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume.
 
-declares an entity as a physics body for checkPhysics.
-Keys: target; kind: box | sphere | none; isStatic.
-deleting the entity needs a none collider first.
+## spacetime: gravitational lensing and accretion disks
 
-### engine.camera(…)
+### engine.spaceTime({ ... })
 
-sets the camera: position, target.
-both positions within -16..16.
+makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is.
+Keys: target; metric: schwarzschild; radius: number [0.0625, 2]; extent: number [0.25, 32].
+one structure per world; it replaces the one before it, and it cannot move to another entity while celestial matter is still on the old one; radius is the Schwarzschild radius in world units, where rays terminate; extent is how far out the structure bends light, from four radii to 32 units, by default thirty-two radii; the carrier is a pose, not a body: hide it with opacityMode hidden unless you want a body drawn there; deleting it needs clearSpaceTime first.
 
-### engine.cameraFocal(…)
+### engine.celestial({ ... })
 
-sets the camera and its focal length: position, target, focal.
-focal within 0.25..12.
+puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow.
+Keys: target; kind: accretionDisk; inner: number [1.5, 8]; outer: number [2, 16]; temperature: integer [1000, 40000]; brightness: number [0, 16]; timeScale: number [0, 64]; loop: integer [0, 5184000]; turbulence: number [0, 1].
+the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first.
 
-### engine.light(…)
+## mesh: procedural meshes, baking, vertex colours, skinning, paint
 
-sets the key light: position, color.
-the position is within -16..16; the key light is the only shadow caster.
+### engine.bakeMesh({ ... })
 
-### engine.label(…)
+bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared.
+Keys: id; ao; curvature; thickness; rays: integer [1, 64]; seed: integer [0, 65535]; maxThickness: number [0.0625, 16].
+the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test.
 
-attaches a display label to an entity: id, text.
-text up to 64 characters (empty clears); carried by observations, manifests and plans without affecting state hashes or instancing.
+### engine.vertexColours({ ... })
+
+gives a mesh a colour per vertex (rgb in 0..1, three numbers per vertex) that multiplies the base colour, so one draw shades a beak, an eye and feathers differently; none clears them.
+Keys: id; colours: [x, y, z]: number [0, 1].
+id is a built or uploaded mesh; pass exactly three numbers per vertex or none; the colours are part of the mesh content hash and of the install manifest (meshes[].colours, packed words with red in the low byte); updateMesh keeps them.
+
+### engine.skin({ ... })
+
+binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick.
+Keys: id; bones; indices; weights.
+id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw).
+
+### engine.clearSkin({ ... })
+
+unbinds a mesh from its bones: the vertices are drawn as authored again.
+Keys: id.
+id is a built or uploaded mesh.
+
+### engine.paint({ ... })
+
+paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges.
+Keys: meshId; channel: color | roughness | height | ao | curvature | thickness; resolution: integer [16, 512]; iterations: integer [0, 64]; diffusivity: number [0, 1]; edge: number [0.03125, 4]; seeds.
+meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again.
 
 ### engine.buildMesh({ ... })
 
 builds a procedural mesh inside the engine.
 Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple.
 kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec.
+
+## authoring: batches, the compact observation, stills, frame size
+
+### engine.frameSize({ ... })
+
+sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 1920 by 1080 (768 by 480 is the default); a smaller frame renders at a lower internal resolution and a larger one at a higher one, the page scales both to its canvas.
+Keys: width: integer [64, 1920]; height: integer [64, 1080].
+the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash.
+
+### engine.still({ ... })
+
+renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance.
+Keys: tick: integer [0, 5184000]; samples: integer [1, 64]; aperture: number [0, 1]; focus: number [0.25, 200].
+changes no state and needs setRenderer first; the tick defaults to the current one and is validated like renderAt; the blur disc of a point at depth d has the radius aperture * focal / focus * |1 - focus / d| in world units, so the frame stays sharp at the focus distance; 16 samples take about 16 frames of time.
+
+### engine.observeText({ ... })
+
+returns the observed state as compact text: a delta against the previous observeText that lists only the entities and fields that changed, every number at four decimals.
+Keys: all.
+the first call, or all: true, lists every entity; after a failed command it prints only that error and its diagnostics and keeps the baseline, so nothing that changed before is lost; a sync line appears when the last frame plan or still is older than the current revision; it changes nothing.
+
+### engine.applyScene({ ... })
+
+replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name.
+Keys: ops; seed.
+every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
+
+### engine.patchScene({ ... })
+
+patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name.
+Keys: ops.
+like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the patch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
+
+## diffusion: the ML diffusion network
 
 ### engine.diffusionReset({ ... })
 
@@ -268,7 +286,7 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF200 (error): a value is outside what the command accepts
 - AF201 (warning): unknown key in a config object; it is ignored
 - AF202 (error): a parameter is outside its range or enum
-- AF203 (error): camera position and target coincide
+- AF203 (error): camera position and target coincide or leave -16..16
 - AF204 (error): no entity or resource with that id
 - AF205 (error): external mesh feed digest diverged from the recorded replay envelope
 - AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
@@ -281,3 +299,77 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF315 (warning): the scene covers too little of the frame
 - AF316 (warning): the camera is too close to what it is looking at
 - AF317 (warning): the carrier of a space-time structure is drawn as a body: hide it with opacityMode hidden unless it is one
+
+## Worked scenes
+
+Each is one applyScene call: `{ ops }` in mode replace. Entity ids after a replace run 1, 2, ... in spawn order. A fresh engine numbers meshes and textures from 1 as well; in a longer session they keep growing, so read the id the answer reports (`created`) and spawn it in a patch.
+
+### A framed stage
+
+A ground plane, a pedestal and an orb on it, the camera and the key light: the smallest scene that passes `inspect lint`. A built-in shape is two units wide, so the cylinder scaled 0.75 tall stands on y = 0.75.
+
+```js
+[
+  {"method":"buildMesh","args":[{"kind":"plane","width":12,"depth":12}]},
+  {"method":"spawnMesh","args":[{"meshId":1,"color":2503754}]},
+  {"method":"spawn","args":[{"shape":"cylinder","position":[0,0.75,0],"scale":[0.6,0.75,0.6],"color":9081766}]},
+  {"method":"spawn","args":[{"shape":"orb","position":[0,2.2,0],"scale":[0.7,0.7,0.7],"color":16745810}]},
+  {"method":"material","args":[3,{"metallic":0.8,"roughness":0.25}]},
+  {"method":"label","args":[3,"hero"]},
+  {"method":"camera","args":[[6,4,8],[0,1.2,0]]},
+  {"method":"light","args":[[-6,9,5],16773590]},
+]
+```
+
+### An orbit in time
+
+Motion is a track bound to an entity and sampled at a tick; nothing moves per frame. `mode: loop` keeps the orbit going after its length; `phase` counts ticks (a quarter of the period is a quarter turn), not radians.
+
+```js
+[
+  {"method":"spawn","args":[{"shape":"orb","position":[0,1,0],"scale":[0.8,0.8,0.8],"color":16762460}]},
+  {"method":"spawn","args":[{"shape":"orb","position":[3,1,0],"scale":[0.35,0.35,0.35],"color":7321599}]},
+  {"method":"track","args":[{"id":1,"target":2,"property":"position","kind":"orbit","mode":"loop","length":240,"centre":[0,1,0],"radii":[3,3],"period":240}]},
+  {"method":"camera","args":[[0,3.5,6],[0,1,0]]},
+  {"method":"light","args":[[5,8,4],16777215]},
+]
+```
+
+### A plume
+
+A scatter field is a volume built from an emitter's particles. The field is a pure function of the tick; `gym` steps time and `observe` reports what moved.
+
+```js
+[
+  {"method":"buildMesh","args":[{"kind":"plane","width":10,"depth":10}]},
+  {"method":"spawnMesh","args":[{"meshId":1,"color":2106412}]},
+  {"method":"spawn","args":[{"shape":"cylinder","position":[0,0.3,0],"scale":[0.15,0.3,0.15],"color":4475477}]},
+  {"method":"emitter","args":[{"target":2,"count":48,"speed":2.5,"spread":0.15,"tilt":0,"gravity":0.4,"life":90,"period":90,"seed":7,"floor":0}]},
+  {"method":"scatter","args":[{"target":2,"resolution":8,"iterations":6,"diffusivity":0.5,"centre":[0,1.5,0],"halfExtent":[1.5,1.8,1.5]}]},
+  {"method":"camera","args":[[5,3.5,6],[0,1.2,0]]},
+  {"method":"light","args":[[-4,8,6],16769720]},
+]
+```
+
+## Self-repair
+
+A rejected command changes nothing, so fix it and send the batch again. The diagnostic names the parameter and the range. The common ones, each with the call that works:
+
+- `AF202 lamp: intensity must be from 0 to 8; got 9`
+  a parameter out of range: the message names the parameter and the range. Use at most 8; for more light add lamps (at most 3) or move the key light.
+  `{"method":"lamp","args":[{"target":1,"color":16777215,"intensity":2}]}`
+- `AF204 material: there is no entity or resource with that id`
+  an id that does not exist. After a replace the entity ids run 1, 2, ... in spawn order and a patch reports each spawn in `created`; read them instead of guessing.
+  `{"method":"material","args":[1,{"roughness":0.2}]}`
+- `AF202 track: length is missing: it must be an integer from 1 to 5184000`
+  every track needs length, even an orbit: how many ticks it spans. mode loop repeats it. An orbit's phase is ticks, not radians: a quarter turn is a quarter of the period.
+  `{"method":"track","args":[{"id":1,"target":1,"property":"position","kind":"orbit","mode":"loop","length":240,"centre":[0,1,0],"radii":[3,3],"period":240}]}`
+- `AF101 track: kind must be one of keys, orbit, spring, noise; got obit; did you mean orbit?`
+  a misspelt key or value: the message offers the name it knows.
+  `{"method":"track","args":[{"id":1,"target":1,"property":"position","kind":"orbit","mode":"loop","length":240,"centre":[0,1,0],"radii":[3,3],"period":240}]}`
+- `error patchScene op 0 (delete) (code -7)`
+  code -7 is busy: the entity still carries a track, lamp, emitter, collider or skin. Clear them first, then delete.
+  `{"method":"clearTrack","args":[1]}` then `{"method":"delete","args":[1]}`
+- `AF314 nothing in view`
+  the scene is fine and the camera looks the wrong way: camera takes position, then target, both within -16..16. Run inspect lint after placing the camera.
+  `{"method":"camera","args":[[0,1,8],[0,1,0]]}`

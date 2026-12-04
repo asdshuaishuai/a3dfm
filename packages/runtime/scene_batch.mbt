@@ -184,6 +184,8 @@ fn batch_rejected(
     ops: declared,
     failedOp: -1,
     failedMethod: "",
+    joined: false,
+    created: js_array_new(),
     error: error_message(code),
     diagnostics: merged,
     state: Observation::{
@@ -201,6 +203,29 @@ priv struct BatchRun {
   mut code : Int32
   mut threw : Bool
   mut error : JsValue
+  mut result : JsValue
+}
+
+///|
+// what an op made: the entity a spawn added or the resource a build or upload returned
+fn batch_created(
+  created : JsArray,
+  result : JsValue,
+  op : Int32,
+  called : String,
+) -> Unit {
+  let raw = if called == "spawn" || called == "spawnMesh" {
+    js_get(result, "lastSpawned")
+  } else {
+    js_get(result, "id")
+  }
+  if js_is_number(raw) {
+    let entry = js_object_new()
+    js_set(entry, "op", to_js(op))
+    js_set(entry, "method", to_js(called))
+    js_set(entry, "id", raw)
+    js_array_push(created, to_js(entry))
+  }
 }
 
 ///|
@@ -209,6 +234,7 @@ fn batch_call(
   state : EngineState,
   run : BatchRun,
   diagnostics : JsArray,
+  created : JsArray,
   index : Int32,
   called : String,
   args : JsArray,
@@ -217,6 +243,7 @@ fn batch_call(
   js_try(
     to_js(fn() -> JsValue {
       let result = js_apply(js_get(to_js(api), called), to_js(api), args)
+      run.result = result
       batch_collect(diagnostics, result, index)
       js_undefined()
     }),
@@ -253,6 +280,8 @@ fn batch_call(
     run.failed = index
     run.called = called
     run.code = state.last_code
+  } else {
+    batch_created(created, run.result, index, called)
   }
 }
 
@@ -277,25 +306,28 @@ fn run_scene_batch(
   let begin = wasm_begin_revision(state.exports)
   state.last_code = begin
   sync_last_code(api, state)
-  if begin != 0 {
+  // transact owns its revision: its callback reports a failure by throwing
+  if begin != 0 && state.tx_open {
     return Err("revision already active")
   }
-  stage_revision_state(state)
-  state.tx_error = 0
-  state.tx_message = ""
-  let saved_tick = wasm_tick(state.exports)
-  let saved_feed = state.external_feed_hash
-  let saved_count = state.external_feed_count
+  let joined = begin != 0
+  if !joined {
+    stage_revision_state(state)
+    state.tx_error = 0
+    state.tx_message = ""
+  }
   let diagnostics = js_array_new()
   for finding in findings {
     js_array_push(diagnostics, to_js(finding))
   }
+  let created = js_array_new()
   let run = BatchRun::{
     failed: -1,
     called: "",
     code: 0,
     threw: false,
     error: js_undefined(),
+    result: js_undefined(),
   }
   if reset {
     let seed = js_int_or(js_get(to_js(config), "seed"), 1)
@@ -317,6 +349,7 @@ fn run_scene_batch(
         state,
         run,
         diagnostics,
+        created,
         0,
         "reset",
         js_array_from([to_js(seed)]),
@@ -333,34 +366,36 @@ fn run_scene_batch(
     } else {
       from_js(raw_args)
     }
-    batch_call(api, state, run, diagnostics, index, called, args)
+    batch_call(api, state, run, diagnostics, created, index, called, args)
     index += 1
   }
   if run.failed < 0 {
-    state.last_code = wasm_commit_revision(state.exports)
-    if state.last_code == 0 {
-      commit_revision_state(state)
-      state.failed_command = ""
-      state.last_diagnostics = diagnostics
+    if joined {
+      state.last_code = 0
+    } else {
+      state.last_code = wasm_commit_revision(state.exports)
+      if state.last_code == 0 {
+        commit_revision_state(state)
+      }
     }
+    state.failed_command = ""
+    state.last_diagnostics = diagnostics
     sync_last_code(api, state)
     return Ok(SceneBatch::{
       code: state.last_code,
       ops: count,
       failedOp: -1,
       failedMethod: "",
+      joined,
+      created,
       error: error_message(state.last_code),
       diagnostics,
-      state: observe_state(state, false),
+      state: observe_state(state, joined),
     })
   }
+  // a joined batch cannot undo its own ops alone, so the revision it joined goes whole
   let _ = wasm_rollback_revision(state.exports)
   rollback_revision_state(state)
-  state.external_feed_hash = saved_feed
-  state.external_feed_count = saved_count
-  if wasm_tick(state.exports) != saved_tick {
-    ignore(wasm_render_at(state.exports, saved_tick))
-  }
   state.last_code = run.code
   state.failed_command = "\{name} op \{run.failed} (\{run.called})"
   state.failed_code = run.code
@@ -371,6 +406,8 @@ fn run_scene_batch(
     ops: count,
     failedOp: run.failed,
     failedMethod: run.called,
+    joined,
+    created: js_array_new(),
     error: error_message(run.code),
     diagnostics,
     state: observe_state(state, false),

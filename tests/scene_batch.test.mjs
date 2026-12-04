@@ -267,6 +267,48 @@ test("a batch cannot nest in a transaction, and a transaction cannot nest in a b
   assert.equal(engine.observe().staged, false);
 });
 
+test("a batch joins a revision that beginRevision opened: it stays staged on success and takes the whole revision down on failure", () => {
+  const engine = fresh();
+  scene(engine);
+  engine.renderAt(120);
+  const before = engine.observeActive();
+  const added = before.entityCount + 1;
+  assert.equal(engine.beginRevision(), 0);
+  const staged = engine.patchScene({ ops: [{ method: "spawn", args: [{ shape: "orb" }] }, { method: "label", args: [added, "staged"] }] });
+  assert.deepEqual([staged.code, staged.joined, staged.state.staged, staged.state.entityCount], [0, true, true, added]);
+  // the published world waits for the owner to commit; what reads the active world sees the candidate
+  assert.equal(engine.observe().entityCount, before.entityCount);
+  assert.match(engine.observeText({ all: true }).text, new RegExp(`e${added} "staged" shape=orb`));
+  assert.equal(engine.commitRevision().entityCount, added);
+  assert.equal(engine.observe().entities.find((entity) => entity.id === added).label, "staged");
+  const committed = engine.observeActive();
+  const plan = engine.renderPlan().hashHex;
+  // a failed batch inside the revision undoes all of it, not only its own ops
+  assert.equal(engine.beginRevision(), 0);
+  const replaced = engine.applyScene({ seed: 4, ops: [{ method: "spawn", args: [{ shape: "torus" }] }] });
+  assert.deepEqual([replaced.code, replaced.joined, replaced.state.tick, replaced.state.staged], [0, true, 0, true]);
+  const failed = engine.patchScene({ ops: [{ method: "spawn", args: [{ shape: "orb" }] }, { method: "move", args: [99, [0, 0, 0]] }] });
+  assert.deepEqual([failed.code, failed.joined, failed.failedOp, failed.state.staged], [-4, true, 1, false]);
+  const after = engine.observeActive();
+  assert.equal(after.stateHashHex, committed.stateHashHex);
+  assert.equal(after.entityCount, added);
+  assert.equal(after.tick, 120);
+  assert.equal(engine.renderPlan().hashHex, plan);
+  // rolling back by hand brings back the tick a staged reset moved
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(engine.applyScene({ ops: [] }).state.tick, 0);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.observeActive().tick, 120);
+  assert.equal(engine.renderPlan().hashHex, plan);
+  // and a transaction whose reset is followed by a rejected command ends where it began
+  assert.throws(() => engine.transact(() => {
+    engine.reset(7);
+    engine.move(99, [0, 0, 0]);
+  }), /there is no entity or resource with that id/);
+  assert.equal(engine.observeActive().tick, 120);
+  assert.equal(engine.renderPlan().hashHex, plan);
+});
+
 test("the batch methods are exactly the scene commands", () => {
   const engine = fresh();
   const names = Object.keys(engine).filter((key) => typeof engine[key] === "function").sort();

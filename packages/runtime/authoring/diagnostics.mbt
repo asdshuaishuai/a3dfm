@@ -271,12 +271,19 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
         Some(entry) => entry.rule
         None => ""
       }
+      // a positional command has no keys to list and may have no rule either
+      let accepted = if rules.length() > 0 {
+        " Accepted: \{rules.join("; ")}"
+      } else {
+        ""
+      }
+      let spoken = if rule == "" { "" } else { " \{rule}." }
       findings.push(Finding::{
         code: "AF200",
         severity: "error",
         command,
         param: "",
-        message: "a value is outside what \{command} accepts. \{rule}. Accepted: \{rules.join("; ")}",
+        message: "a value is outside what \{command} accepts.\{spoken}\{accepted}",
       })
     }
   } else if code == @core.ERR_UNKNOWN_COMMAND {
@@ -320,7 +327,11 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
     let mut target = ""
     for param in params {
       if param.name == "target" || param.name == "id" || param.name == "meshId" {
-        target = "\{param.name} \{show_value(config_value(config, param.name))}: "
+        // an id given positionally (material, opacity, bakeMesh) is not in the config
+        let value = config_value(config, param.name)
+        if !js_is_undefined(value) {
+          target = "\{param.name} \{show_value(value)}: "
+        }
       }
     }
     findings.push(Finding::{
@@ -360,7 +371,7 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       severity: "error",
       command,
       param: "",
-      message: "the camera position and target must differ",
+      message: "the camera position and target must differ, and both lie within -16..16",
     })
   } else if code == @core.ERR_SIM_BUDGET {
     findings.push(Finding::{
@@ -390,7 +401,7 @@ pub fn diagnostics_schema() -> JsArray {
     ("AF200", "error", "a value is outside what the command accepts"),
     ("AF201", "warning", "unknown key in a config object; it is ignored"),
     ("AF202", "error", "a parameter is outside its range or enum"),
-    ("AF203", "error", "camera position and target coincide"),
+    ("AF203", "error", "camera position and target coincide or leave -16..16"),
     ("AF204", "error", "no entity or resource with that id"),
     (
       "AF205", "error", "external mesh feed digest diverged from the recorded replay envelope",

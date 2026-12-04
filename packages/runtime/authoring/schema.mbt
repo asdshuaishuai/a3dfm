@@ -14,6 +14,7 @@ priv struct Param {
 ///|
 priv struct CommandSchema {
   name : String
+  topic : String
   summary : String
   rule : String
   params : Array[Param]
@@ -130,36 +131,42 @@ fn api_schema() -> Array[CommandSchema] {
   [
     CommandSchema::{
       name: "spawn",
+      topic: "scene",
       summary: "adds a built-in shape and returns lastSpawned",
       rule: spawn_rule,
       params: spawn_params(false),
     },
     CommandSchema::{
       name: "spawnMesh",
+      topic: "scene",
       summary: "adds an entity that draws a built or uploaded mesh",
       rule: spawn_rule,
       params: spawn_params(true),
     },
     CommandSchema::{
       name: "move",
+      topic: "scene",
       summary: "sets an entity position",
       rule: place,
       params: [],
     },
     CommandSchema::{
       name: "scale",
+      topic: "scene",
       summary: "sets an entity scale",
       rule: "id, [x, y, z]: every component above 0 and at most 16",
       params: [],
     },
     CommandSchema::{
       name: "rotate",
+      topic: "scene",
       summary: "sets an entity rotation in radians",
       rule: place,
       params: [],
     },
     CommandSchema::{
       name: "material",
+      topic: "material",
       summary: "sets the material of an entity: id, config",
       rule: "pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface",
       params: [
@@ -175,24 +182,28 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "opacity",
+      topic: "material",
       summary: "sets entity opacity: id, 0..1",
       rule: "",
       params: [free("id"), range("opacity", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "transmission",
+      topic: "material",
       summary: "sets entity transmission: id, 0..1",
       rule: "",
       params: [free("id"), range("transmission", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "frameSize",
+      topic: "authoring",
       summary: "sets the frame the plans are laid out for: width and height in pixels, multiples of 4 from 64 up to 1920 by 1080 (768 by 480 is the default); a smaller frame renders at a lower internal resolution and a larger one at a higher one, the page scales both to its canvas",
       rule: "the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash",
       params: [count("width", 64.0F, 1920.0F), count("height", 64.0F, 1080.0F)],
     },
     CommandSchema::{
       name: "bakeMesh",
+      topic: "mesh",
       summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",
       rule: "the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test",
       params: [
@@ -207,12 +218,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "vertexColours",
+      topic: "mesh",
       summary: "gives a mesh a colour per vertex (rgb in 0..1, three numbers per vertex) that multiplies the base colour, so one draw shades a beak, an eye and feathers differently; none clears them",
       rule: "id is a built or uploaded mesh; pass exactly three numbers per vertex or none; the colours are part of the mesh content hash and of the install manifest (meshes[].colours, packed words with red in the low byte); updateMesh keeps them",
       params: [free("id"), vector("colours", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "skin",
+      topic: "mesh",
       summary: "binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick",
       rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw)",
       params: [
@@ -224,12 +237,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "clearSkin",
+      topic: "mesh",
       summary: "unbinds a mesh from its bones: the vertices are drawn as authored again",
       rule: "id is a built or uploaded mesh",
       params: [free("id")],
     },
     CommandSchema::{
       name: "paint",
+      topic: "mesh",
       summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",
       rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
       params: [
@@ -246,6 +261,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "still",
+      topic: "authoring",
       summary: "renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance",
       rule: "changes no state and needs setRenderer first; the tick defaults to the current one and is validated like renderAt; the blur disc of a point at depth d has the radius aperture * focal / focus * |1 - focus / d| in world units, so the frame stays sharp at the focus distance; 16 samples take about 16 frames of time",
       params: [
@@ -257,48 +273,56 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "observeText",
+      topic: "authoring",
       summary: "returns the observed state as compact text: a delta against the previous observeText that lists only the entities and fields that changed, every number at four decimals",
       rule: "the first call, or all: true, lists every entity; after a failed command it prints only that error and its diagnostics and keeps the baseline, so nothing that changed before is lost; a sync line appears when the last frame plan or still is older than the current revision; it changes nothing",
       params: [free("all")],
     },
     CommandSchema::{
       name: "applyScene",
+      topic: "authoring",
       summary: "replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name",
-      rule: "every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, diagnostics, state }, each diagnostic carrying the index of its op",
+      rule: "every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused",
       params: [free("ops"), free("seed")],
     },
     CommandSchema::{
       name: "patchScene",
+      topic: "authoring",
       summary: "patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name",
-      rule: "like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, diagnostics, state }, each diagnostic carrying the index of its op",
+      rule: "like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the patch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused",
       params: [free("ops")],
     },
     CommandSchema::{
       name: "aoTexture",
+      topic: "material",
       summary: "binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark",
       rule: "0 unbinds; an unknown texture id is -4",
       params: [free("id"), free("textureId")],
     },
     CommandSchema::{
       name: "heightTexture",
+      topic: "material",
       summary: "binds a height map: id, texture id; with heightScale above zero every texture lookup of the entity is offset along the view ray by the map's red channel times the scale (parallax offset mapping)",
       rule: "0 unbinds; an unknown texture id is -4; the map does not perturb the normal",
       params: [free("id"), free("textureId")],
     },
     CommandSchema::{
       name: "heightScale",
+      topic: "material",
       summary: "sets how far the height map displaces lookups: id, 0..1 in world units (0 is the default and leaves the frame unchanged)",
       rule: "",
       params: [free("id"), range("scale", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "specular",
+      topic: "material",
       summary: "sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe)",
       rule: "",
       params: [free("id"), range("specular", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "opacityMode",
+      topic: "material",
       summary: "sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written), additive (light adds, no depth), hidden (not drawn at all)",
       rule: "a hidden entity is a pose: it keeps its transform, tracks, children, lamp and collider, and draws nothing",
       params: [
@@ -308,12 +332,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "absorption",
+      topic: "material",
       summary: "sets entity absorption: id, 0..1",
       rule: "",
       params: [free("id"), range("absorption", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "lamp",
+      topic: "light",
       summary: "hangs a fill light on an entity",
       rule: "at most 3 lamps; deleting the entity needs clearLamp first",
       params: [
@@ -324,6 +350,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "spaceTime",
+      topic: "spacetime",
       summary: "makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is",
       rule: "one structure per world; it replaces the one before it, and it cannot move to another entity while celestial matter is still on the old one; radius is the Schwarzschild radius in world units, where rays terminate; extent is how far out the structure bends light, from four radii to 32 units, by default thirty-two radii; the carrier is a pose, not a body: hide it with opacityMode hidden unless you want a body drawn there; deleting it needs clearSpaceTime first",
       params: [
@@ -335,6 +362,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "celestial",
+      topic: "spacetime",
       summary: "puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow",
       rule: "the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first",
       params: [
@@ -351,6 +379,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "scatter",
+      topic: "volume",
       summary: "gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters",
       rule: "source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume",
       params: [
@@ -382,6 +411,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "emitter",
+      topic: "time",
       summary: "attaches a closed-form particle emitter to an entity",
       rule: "period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; deleting the entity needs clearEmitter first",
       params: [
@@ -408,12 +438,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "warmSimulation",
+      topic: "time",
       summary: "advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps",
       rule: "targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reachedTick, targetTick, done, steps, checkpoints, digestHex, ms, diagnostics }",
       params: [],
     },
     CommandSchema::{
       name: "track",
+      topic: "time",
       summary: "defines or replaces a time track bound to an entity property",
       rule: "keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32)",
       params: [
@@ -453,6 +485,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "environment",
+      topic: "light",
       summary: "replaces the whole environment",
       rule: "replaces the whole set: keys you leave out return to their defaults",
       params: [
@@ -483,6 +516,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "collider",
+      topic: "scene",
       summary: "declares an entity as a physics body for checkPhysics",
       rule: "deleting the entity needs a none collider first",
       params: [
@@ -493,30 +527,35 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "camera",
+      topic: "camera",
       summary: "sets the camera: position, target",
       rule: "both positions within -16..16",
       params: [],
     },
     CommandSchema::{
       name: "cameraFocal",
+      topic: "camera",
       summary: "sets the camera and its focal length: position, target, focal",
       rule: "focal within 0.25..12",
       params: [],
     },
     CommandSchema::{
       name: "light",
+      topic: "light",
       summary: "sets the key light: position, color",
       rule: "the position is within -16..16; the key light is the only shadow caster",
       params: [],
     },
     CommandSchema::{
       name: "label",
+      topic: "scene",
       summary: "attaches a display label to an entity: id, text",
       rule: "text up to 64 characters (empty clears); carried by observations, manifests and plans without affecting state hashes or instancing",
       params: [],
     },
     CommandSchema::{
       name: "buildMesh",
+      topic: "mesh",
       summary: "builds a procedural mesh inside the engine",
       rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec",
       params: [
@@ -528,12 +567,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "diffusionReset",
+      topic: "diffusion",
       summary: "resets the ML diffusion network: seed",
       rule: "positional arguments (seed); any integer seed, deterministic weight initialisation; the learning rate is fixed inside the network",
       params: [free("seed")],
     },
     CommandSchema::{
       name: "diffusionLearn",
+      topic: "diffusion",
       summary: "trains the ML diffusion network on a field: values, width, height, epochs, seed",
       rule: "positional arguments; values.length == width * height, from 1 to 4096 (64x64 at most), width and height above 0; returns loss metrics",
       params: [
@@ -546,6 +587,7 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "diffusionLearnTexture",
+      topic: "diffusion",
       summary: "trains the ML diffusion network on an uploaded texture channel: textureId, epochs, seed, channel",
       rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
       params: [
@@ -557,12 +599,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "diffusionLearnTextures",
+      topic: "diffusion",
       summary: "trains the ML diffusion network across a deterministic multi-texture curriculum: textureIds, epochs, seed",
       rule: "positional arguments; 1..8 textureIds, each present in the texture store and at most 4096 texels; one step per texture per epoch",
       params: [free("textureIds"), count("epochs", 1.0F, 4096.0F), free("seed")],
     },
     CommandSchema::{
       name: "diffusionDenoise",
+      topic: "diffusion",
       summary: "applies the trained ML diffusion network to a noisy field: values, width, height, passes, strength",
       rule: "positional arguments; values.length == width * height, from 1 to 4096; returns { code, values }",
       params: [
@@ -575,12 +619,14 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "diffusionEvaluate",
+      topic: "diffusion",
       summary: "measures the ML diffusion network against a reference field: values, reference",
       rule: "positional arguments; values.length == reference.length, from 1 to 4096; returns { code, mse }",
       params: [free("values"), free("reference")],
     },
     CommandSchema::{
       name: "diffusionTextureField",
+      topic: "diffusion",
       summary: "reads an uploaded texture as a field: textureId, channel",
       rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
       params: [free("textureId"), count("channel", 0.0F, 4.0F)],
@@ -602,6 +648,7 @@ fn command_schema(name : String) -> CommandSchema? {
 fn schema_object(entry : CommandSchema) -> JsObject {
   let object = js_object_new()
   js_set(object, "name", to_js(entry.name))
+  js_set(object, "topic", to_js(entry.topic))
   js_set(object, "summary", to_js(entry.summary))
   js_set(object, "rule", to_js(entry.rule))
   let params : Array[JsObject] = []

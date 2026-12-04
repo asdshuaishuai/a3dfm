@@ -1,0 +1,386 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { bytes } from "./helpers.mjs";
+
+// one MCP server over its stdio pipes, with a small client: requests are
+// answered in order, every stdout line must be a JSON-RPC message
+function start(...flags) {
+  const child = spawn(process.execPath, ["scripts/agent/mcp.mjs", ...flags], { stdio: ["pipe", "pipe", "pipe"] });
+  const client = { child, stderr: "", seq: 0, pending: new Map(), lines: [] };
+  let buffer = "";
+  child.stderr.on("data", (chunk) => { client.stderr += chunk; });
+  child.stdin.on("error", () => { /* the server is gone already */ });
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let cut;
+    while ((cut = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 1);
+      client.lines.push(line);
+      const message = JSON.parse(line);
+      if (client.pending.has(message.id)) {
+        client.pending.get(message.id)(message);
+        client.pending.delete(message.id);
+      }
+    }
+  });
+  client.send = (method, params) => {
+    const id = ++client.seq;
+    const answer = new Promise((resolve) => client.pending.set(id, resolve));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) })}\n`);
+    return answer;
+  };
+  // a line that is not a request is written as it is; it is answered with id null
+  client.raw = (line) => child.stdin.write(`${line}\n`);
+  client.notify = (method, params) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+  client.close = () => new Promise((resolve) => {
+    if (child.exitCode !== null) { resolve(child.exitCode); return; }
+    child.on("exit", resolve);
+    child.stdin.end();
+  });
+  return client;
+}
+
+const VERSION = "io.modelcontextprotocol/protocolVersion";
+const modern = { _meta: { [VERSION]: "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" }, "io.modelcontextprotocol/clientCapabilities": {} } };
+const call = (client, name, args, meta = modern) => client.send("tools/call", { ...meta, name, arguments: args }).then((message) => message.result);
+const stage = [
+  { method: "buildMesh", args: [{ kind: "plane", width: 12, depth: 12 }] },
+  { method: "spawnMesh", args: [{ meshId: 1, color: 0x26344a }] },
+  { method: "spawn", args: [{ shape: "orb", position: [0, 1, 0], scale: [0.8, 0.8, 0.8], color: 0xffc65c }] },
+  { method: "spawn", args: [{ shape: "orb", position: [3, 1, 0], scale: [0.35, 0.35, 0.35], color: 0x6fb7ff }] },
+  { method: "track", args: [{ id: 1, target: 3, property: "position", kind: "orbit", mode: "loop", length: 240, centre: [0, 1, 0], radii: [3, 3], period: 240 }] },
+  { method: "camera", args: [[0, 3.5, 6], [0, 1, 0]] },
+  { method: "light", args: [[5, 8, 4], 0xffffff] },
+];
+
+// the same scene through the API, for the hashes the server must reach
+function direct(tick = 0) {
+  const engine = create_agent_field(bytes);
+  const batch = engine.applyScene({ ops: stage });
+  assert.equal(batch.code, 0);
+  const plan = engine.renderAt(tick);
+  return { state: engine.observe().stateHashHex, plan: plan.hashHex, install: plan.installHashHex, created: batch.created };
+}
+
+test("a modern client discovers the server and lists six tools inside the token budget", async () => {
+  const client = start();
+  try {
+    const discovered = await client.send("server/discover", modern);
+    assert.equal(discovered.result.resultType, "complete");
+    assert.ok(discovered.result.supportedVersions.includes("2026-07-28"));
+    assert.deepEqual(Object.keys(discovered.result.capabilities), ["tools"]);
+    assert.equal(discovered.result._meta["io.modelcontextprotocol/serverInfo"].name, "a3dfm");
+    assert.ok(discovered.result.instructions.length > 100);
+    const listed = await client.send("tools/list", modern);
+    assert.equal(listed.result.resultType, "complete");
+    const tools = listed.result.tools;
+    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "sheet"]);
+    for (const tool of tools) {
+      assert.match(tool.name, /^[A-Za-z0-9_.-]{1,128}$/);
+      assert.equal(tool.inputSchema.type, "object");
+      assert.ok(tool.description.length > 40, tool.name);
+    }
+    // the budget of the roadmap: 1,200 tokens for every schema, a token being four bytes
+    const size = Buffer.byteLength(JSON.stringify(tools));
+    assert.ok(size <= 4800, `tools/list is ${size} bytes`);
+    assert.deepEqual((await client.send("tools/list", modern)).result.tools, tools);
+    assert.deepEqual(await client.send("ping", modern).then((message) => message.result.resultType), "complete");
+    assert.deepEqual(client.lines.map((line) => JSON.parse(line).jsonrpc), ["2.0", "2.0", "2.0", "2.0"]);
+    assert.equal(client.stderr, "");
+  } finally {
+    await client.close();
+  }
+});
+
+test("a legacy client shakes hands and gets the same tools without _meta", async () => {
+  const client = start();
+  try {
+    const early = await client.send("tools/list", {});
+    assert.equal(early.error.code, -32002);
+    const probe = await client.send("server/discover", {});
+    assert.equal(probe.error.code, -32601);
+    const initialized = await client.send("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "legacy", version: "1" } });
+    assert.equal(initialized.result.protocolVersion, "2025-11-25");
+    assert.equal(initialized.result.serverInfo.name, "a3dfm");
+    // a notification is never answered: the next reply is the ping's
+    client.notify("notifications/initialized");
+    assert.equal((await client.send("ping", {})).id, client.seq);
+    const listed = await client.send("tools/list", {});
+    assert.equal(listed.result.tools.length, 6);
+    assert.equal(listed.result.nextCursor, undefined);
+    // a request without a params field at all is a listing too
+    assert.equal((await client.send("tools/list")).result.tools.length, 6);
+    const built = await call(client, "applyScene", { ops: stage }, {});
+    assert.equal(built.isError, false);
+    assert.ok(built.structuredContent.planHash);
+    assert.match(built.content[0].text, /^ok seq=\d+ rev=\d+ tick=0 entities=3 state=[0-9a-f]{16}/);
+    assert.equal(built.resultType, undefined);
+    // a client of an older revision is answered with the latest legacy one and gets no structured content
+    const old = start();
+    try {
+      const handshake = await old.send("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "old", version: "1" } });
+      assert.equal(handshake.result.protocolVersion, "2024-11-05");
+      const seen = await call(old, "observe", {}, {});
+      assert.equal(seen.structuredContent, undefined);
+      assert.match(seen.content[0].text, /entities=0/);
+      // a version the handshake does not speak for, the modern one included, gets the latest legacy one
+      for (const asked of ["1999-01-01", "2026-07-28"]) {
+        const stranger = await old.send("initialize", { protocolVersion: asked, capabilities: {}, clientInfo: { name: "x", version: "1" } });
+        assert.equal(stranger.result.protocolVersion, "2025-11-25");
+      }
+    } finally {
+      await old.close();
+    }
+    // once the legacy era is open, a request that carries modern _meta is still served modern
+    const mixed = await client.send("tools/list", modern);
+    assert.equal(mixed.result.resultType, "complete");
+    for (const line of client.lines) assert.equal(JSON.parse(line).jsonrpc, "2.0");
+  } finally {
+    await client.close();
+  }
+});
+
+test("protocol mistakes are JSON-RPC errors and never reach the engine", async () => {
+  const client = start();
+  try {
+    const unsupported = await client.send("ping", { _meta: { [VERSION]: "1999-01-01" } });
+    assert.equal(unsupported.error.code, -32022);
+    assert.equal(unsupported.error.message, "Unsupported protocol version");
+    assert.deepEqual(unsupported.error.data.supported.slice(0, 2), ["2026-07-28", "2025-11-25"]);
+    assert.equal(unsupported.error.data.requested, "1999-01-01");
+    const unknownMethod = await client.send("resources/list", modern);
+    assert.equal(unknownMethod.error.code, -32601);
+    const handshake = await client.send("initialize", modern);
+    assert.equal(handshake.error.code, -32601);
+    const unknownTool = await client.send("tools/call", { ...modern, name: "render", arguments: {} });
+    assert.equal(unknownTool.error.code, -32602);
+    assert.match(unknownTool.error.message, /Unknown tool: render/);
+    const badArguments = await client.send("tools/call", { ...modern, name: "observe", arguments: [] });
+    assert.equal(badArguments.error.code, -32602);
+    client.raw("{not json");
+    client.raw("[1, 2]");
+    const shape = await client.send("tools/call", []);
+    assert.equal(shape.error.code, -32602);
+    // every answer carried the id of its request, the broken lines null
+    const answers = client.lines.map((line) => JSON.parse(line));
+    assert.deepEqual(answers.map((answer) => answer.id), [1, 2, 3, 4, 5, null, null, 6]);
+    assert.equal(answers[5].error.code, -32700);
+    assert.equal(answers[6].error.code, -32600);
+    assert.equal(client.stderr, "");
+  } finally {
+    await client.close();
+  }
+});
+
+test("one applyScene and observe round trip reaches the hashes of calling the API directly", async () => {
+  const client = start();
+  try {
+    const expected = direct();
+    const built = await call(client, "applyScene", { ops: stage });
+    assert.equal(built.isError, false);
+    assert.equal(built.resultType, "complete");
+    const { structuredContent } = built;
+    assert.equal(structuredContent.code, 0);
+    assert.equal(structuredContent.joined, false);
+    assert.equal(structuredContent.stateHash, expected.state);
+    assert.equal(structuredContent.planHash, expected.plan);
+    assert.equal(structuredContent.installHash, expected.install);
+    assert.deepEqual(structuredContent.created, expected.created);
+    assert.deepEqual(structuredContent.diagnostics, []);
+    assert.match(built.content[0].text, /^ok seq=\d+ rev=\d+ tick=0 entities=3 state=[0-9a-f]{16}\ne1 shape=mesh/);
+    assert.match(built.content[0].text, /\ncreated: mesh 1\(op 0\) e1\(op 1\) e2\(op 2\) e3\(op 3\)$/);
+    // the answer already was the delta, so the next observe has nothing to add
+    const seen = await call(client, "observe", {});
+    assert.match(seen.content[0].text, /^ok seq=\d+ rev=\d+ tick=0 entities=3 state=[0-9a-f]{16}\nunchanged: 3 entities and world$/);
+    assert.equal(seen.structuredContent.planHash, expected.plan);
+    const everything = await call(client, "observe", { all: true });
+    assert.match(everything.content[0].text, /^ok [^\n]+\ne1 shape=mesh/);
+    // a seed is the replace's, and a wrong argument is the tool's own error
+    const seeded = await call(client, "applyScene", { ops: [{ method: "spawn", args: [{ shape: "orb" }] }], seed: 5 });
+    assert.equal(seeded.structuredContent.code, 0);
+    assert.equal(seeded.structuredContent.tick, 0);
+    const careless = await call(client, "applyScene", { ops: "spawn" });
+    assert.equal(careless.isError, true);
+    assert.match(careless.content[0].text, /ops must be an array/);
+    assert.equal(careless.structuredContent.stateHash, seeded.structuredContent.stateHash);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a refused batch is an error result with its diagnostic and changes nothing", async () => {
+  const client = start();
+  try {
+    const built = await call(client, "applyScene", { ops: stage });
+    const refused = await call(client, "applyScene", { mode: "patch", ops: [{ method: "spawn", args: [{ shape: "cube", position: [0, 3, 0], scale: [0.2, 0.2, 0.2] }] }, { method: "lamp", args: [{ target: 3, intensity: 9 }] }] });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /^error patchScene op 1 \(lamp\) \(code -5\)\n  AF202 lamp\.intensity: intensity must be from 0 to 8; got 9$/);
+    assert.deepEqual([refused.structuredContent.code, refused.structuredContent.failedOp, refused.structuredContent.failedMethod, refused.structuredContent.joined], [-5, 1, "lamp", false]);
+    assert.deepEqual(refused.structuredContent.created, []);
+    assert.equal(refused.structuredContent.stateHash, built.structuredContent.stateHash);
+    assert.equal(refused.structuredContent.planHash, built.structuredContent.planHash);
+    // an unknown key is a warning: the batch runs and the answer carries it
+    const warned = await call(client, "applyScene", { mode: "patch", ops: [{ method: "spawn", args: [{ shape: "orb", colour: 0xff0000 }] }] });
+    assert.equal(warned.isError, false);
+    assert.deepEqual(warned.structuredContent.diagnostics.map((item) => [item.code, item.op, item.param]), [["AF201", 0, "colour"]]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("tx stages a batch, commit publishes it and rollback brings the published scene back", async () => {
+  const client = start();
+  try {
+    const built = await call(client, "applyScene", { ops: stage });
+    await call(client, "gym", { action: "step", ticks: 120 });
+    const published = (await call(client, "observe", {})).structuredContent;
+    const extra = { mode: "patch", ops: [{ method: "spawn", args: [{ shape: "cube", position: [0, 3, 0], scale: [0.2, 0.2, 0.2] }] }] };
+    const begun = await call(client, "tx", { action: "begin" });
+    assert.equal(begun.structuredContent.staged, true);
+    assert.match(begun.content[0].text, /revision open: applyScene calls join it until tx commit or tx rollback$/);
+    const staged = await call(client, "applyScene", extra);
+    assert.equal(staged.isError, false);
+    assert.equal(staged.structuredContent.joined, true);
+    assert.equal(staged.structuredContent.staged, true);
+    assert.match(staged.content[0].text, /\nrevision still open: tx commit publishes it, tx rollback discards it$/);
+    assert.match((await call(client, "observe", {})).content[0].text, /^ok [^\n]* staged /);
+    const rolled = await call(client, "tx", { action: "rollback" });
+    assert.match(rolled.content[0].text, /- e4\nunchanged: 3 entities and world\nrolled back$/);
+    assert.equal(rolled.structuredContent.stateHash, published.stateHash);
+    assert.equal(rolled.structuredContent.planHash, published.planHash);
+    assert.equal(rolled.structuredContent.tick, 120);
+    // the same patch outside a revision reaches the state the commit publishes
+    const reference = create_agent_field(bytes);
+    reference.applyScene({ ops: stage });
+    const expected = reference.patchScene(extra);
+    assert.equal(expected.code, 0);
+    await call(client, "tx", { action: "begin" });
+    await call(client, "applyScene", extra);
+    const committed = await call(client, "tx", { action: "commit" });
+    assert.match(committed.content[0].text, /committed$/);
+    assert.equal(committed.structuredContent.staged, false);
+    assert.equal(committed.structuredContent.stateHash, expected.state.stateHashHex);
+    // there is nothing to commit or roll back any more
+    const late = await call(client, "tx", { action: "commit" });
+    assert.equal(late.isError, true);
+    assert.match(late.content[0].text, /no revision is open/);
+    assert.equal(built.structuredContent.code, 0);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a refused batch inside an open revision rolls the whole revision back and closes it", async () => {
+  const client = start();
+  try {
+    await call(client, "applyScene", { ops: stage });
+    const before = (await call(client, "observe", {})).structuredContent;
+    await call(client, "tx", { action: "begin" });
+    const kept = await call(client, "applyScene", { mode: "patch", ops: [{ method: "label", args: [2, "kept"] }] });
+    assert.equal(kept.structuredContent.joined, true);
+    const refused = await call(client, "applyScene", { mode: "patch", ops: [{ method: "spawn", args: [{ shape: "orb" }] }, { method: "move", args: [99, [0, 0, 0]] }] });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /^error patchScene op 1 \(move\) \(code -4\)\n  AF204 move: there is no entity or resource with that id/);
+    assert.match(refused.content[0].text, /the whole open revision was rolled back$/);
+    assert.equal(refused.structuredContent.staged, false);
+    assert.equal(refused.structuredContent.stateHash, before.stateHash);
+    // the label that the good batch staged is gone too
+    const after = await call(client, "observe", { all: true });
+    assert.doesNotMatch(after.content[0].text, /"kept"/);
+    // a second begin is refused while one is open
+    const twice = await call(client, "tx", { action: "begin" });
+    assert.equal(twice.isError, false);
+    const again = await call(client, "tx", { action: "begin" });
+    assert.equal(again.isError, true);
+    assert.match(again.content[0].text, /a revision is already open/);
+    await call(client, "tx", { action: "rollback" });
+  } finally {
+    await client.close();
+  }
+});
+
+test("gym moves time and inspect discloses the reference one topic at a time", async () => {
+  const client = start();
+  try {
+    await call(client, "applyScene", { ops: stage });
+    const expected = direct(60);
+    const stepped = await call(client, "gym", { action: "step", ticks: 60 });
+    assert.equal(stepped.isError, false);
+    assert.equal(stepped.structuredContent.tick, 60);
+    assert.equal(stepped.structuredContent.planHash, expected.plan);
+    assert.match(stepped.content[0].text, /^ok [^\n]* tick=60 [^\n]*\n~ e3 position=\[-?[\d.]+, -?[\d.]+, -?[\d.]+\]\nunchanged: 2 entities and world\ntick 60$/);
+    const back = await call(client, "gym", { action: "step", ticks: -30 });
+    assert.equal(back.structuredContent.tick, 30);
+    const nowhere = await call(client, "gym", { action: "step", ticks: -60 });
+    assert.equal(nowhere.isError, true);
+    assert.match(nowhere.content[0].text, /tick -30 is outside 0\.\.5184000/);
+    const empty = await call(client, "gym", { action: "reset", seed: 2 });
+    assert.equal(empty.isError, false);
+    assert.match(empty.content[0].text, /reset: empty scene at tick 0 \(seed 2\)$/);
+    assert.equal(empty.structuredContent.tick, 0);
+    const index = await call(client, "inspect", {});
+    const topics = index.structuredContent.topics;
+    assert.ok(topics.includes("time") && topics.includes("examples") && topics.includes("lint"));
+    for (const topic of topics) assert.ok(index.content[0].text.includes(`- ${topic}:`), topic);
+    assert.match(index.content[0].text, /- time: .* \(emitter, warmSimulation, track\)/);
+    const time = await call(client, "inspect", { topic: "time" });
+    assert.match(time.content[0].text, /^## time: /);
+    assert.match(time.content[0].text, /### engine\.track\(/);
+    assert.doesNotMatch(time.content[0].text, /### engine\.lamp\(/);
+    const examples = await call(client, "inspect", { topic: "examples" });
+    assert.match(examples.content[0].text, /## Worked scenes[\s\S]*## Self-repair/);
+    const codes = await call(client, "inspect", { topic: "diagnostics" });
+    assert.match(codes.content[0].text, /- AF204 \(error\)/);
+    const lint = await call(client, "inspect", { topic: "lint" });
+    assert.match(lint.content[0].text, /^lint tick=0 entities=0 inView=0 coverage=[\d.]+%\n(error|warning) AF311 /);
+    assert.equal(lint.structuredContent.lint.entities, 0);
+    const lost = await call(client, "inspect", { topic: "tim" });
+    assert.equal(lost.isError, true);
+    assert.match(lost.content[0].text, /unknown topic "tim"/);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a logged session replays with identical answers, and a tampered log is caught", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "a3dfm-mcp-"));
+  const log = join(dir, "session.jsonl");
+  const client = start("--log", log);
+  try {
+    await call(client, "applyScene", { ops: stage });
+    await call(client, "gym", { action: "step", ticks: 60 });
+    await call(client, "tx", { action: "begin" });
+    await call(client, "applyScene", { mode: "patch", ops: [{ method: "scale", args: [3, [0.5, 0.5, 0.5]] }] });
+    await call(client, "tx", { action: "commit" });
+    await call(client, "applyScene", { mode: "patch", ops: [{ method: "delete", args: [99] }] });
+    await call(client, "observe", {});
+    await call(client, "inspect", { topic: "lint" });
+  } finally {
+    await client.close();
+  }
+  const entries = readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  assert.deepEqual(entries.map((entry) => [entry.tool, entry.ok]), [["applyScene", true], ["gym", true], ["tx", true], ["applyScene", true], ["tx", true], ["applyScene", false], ["observe", true], ["inspect", true]]);
+  assert.deepEqual(Object.keys(entries[0]).sort(), ["args", "code", "failedOp", "installHash", "ms", "ok", "planHash", "seq", "staged", "stateHash", "tick", "tool"]);
+  const replay = (...args) => spawnSync(process.execPath, ["scripts/agent/mcp.mjs", ...args], { encoding: "utf8" });
+  const good = replay("--replay", log);
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout, /6 calls replayed into a fresh engine, every code and hash identical/);
+  // the log of a session is never appended to or replaced
+  const again = start("--log", log);
+  assert.equal(await again.close(), 2);
+  assert.match(again.stderr, /cannot start: EEXIST/);
+  assert.equal(readFileSync(log, "utf8").split("\n").filter(Boolean).length, 8);
+  const tampered = join(dir, "tampered.jsonl");
+  entries[3].stateHash = "0000000000000000";
+  writeFileSync(tampered, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+  const caught = replay("--replay", tampered);
+  assert.equal(caught.status, 1);
+  assert.match(caught.stdout, /applyScene\) answers differently after replay\n  stateHash: logged "0000000000000000", replayed "[0-9a-f]{16}"/);
+  assert.equal(replay("--replay", join(dir, "missing.jsonl")).status, 2);
+});

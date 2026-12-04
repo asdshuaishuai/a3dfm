@@ -64,6 +64,10 @@ fn create_state(bytes : Bytes) -> EngineState {
     still_revision: -1,
     still_tick: 0,
     still_install: 0UL,
+    staged_tick: 0,
+    staged_feed_hash: 0UL,
+    staged_feed_count: 0,
+    tx_open: false,
   }
 }
 
@@ -1793,6 +1797,10 @@ fn stage_revision_state(state : EngineState) -> Unit {
   state.staged_texture_count = state.host.textures.length()
   state.staged_texture_specs = Some(@ffi.js_clone_object(state.texture_specs))
   state.staged_paint_specs = Some(@ffi.js_clone_object(state.paint_specs))
+  // the core's revision does not carry the runtime tick nor the external feed digest
+  state.staged_tick = wasm_tick(state.exports)
+  state.staged_feed_hash = state.external_feed_hash
+  state.staged_feed_count = state.external_feed_count
 }
 
 ///|
@@ -1841,6 +1849,13 @@ fn rollback_revision_state(state : EngineState) -> Unit {
   }
   state.staged_texture_specs = None
   state.staged_paint_specs = None
+  state.external_feed_hash = state.staged_feed_hash
+  state.external_feed_count = state.staged_feed_count
+  if wasm_tick(state.exports) != state.staged_tick {
+    // restoring it rewrites the plan region, so the plan held is not the one there now
+    ignore(wasm_render_at(state.exports, state.staged_tick))
+    state.plan_valid = false
+  }
   if had_resources {
     state.manifest = None
     state.manifest_revision = -1
@@ -2104,6 +2119,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "camera",
     to_js(fn(position : JsValue, target : JsValue) -> Observation {
+      note_config(state, "camera", js_undefined())
       let observation = execute_command(
         state,
         camera_command(js_vec3(position), js_vec3(target)),
@@ -2120,6 +2136,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       target : JsValue,
       focal : Float,
     ) -> Observation {
+      note_config(state, "cameraFocal", js_undefined())
       let observation = execute_command(
         state,
         camera_focal_command(js_vec3(position), js_vec3(target), focal),
@@ -2385,6 +2402,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       if state.last_code == 0 {
         stage_revision_state(state)
         state.failed_command = ""
+        state.last_diagnostics = js_array_new()
       }
       sync_last_code(api, state)
       state.last_code
@@ -2399,6 +2417,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       if state.last_code == 0 {
         commit_revision_state(state)
         state.failed_command = ""
+        state.last_diagnostics = js_array_new()
         to_js(observe_state(state, false))
       } else {
         to_js(state.last_code)
@@ -2413,6 +2432,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       if state.last_code == 0 {
         rollback_revision_state(state)
         state.failed_command = ""
+        state.last_diagnostics = js_array_new()
       }
       sync_last_code(api, state)
       state.last_code
@@ -2432,6 +2452,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       stage_revision_state(state)
       state.tx_error = 0
       state.tx_message = ""
+      state.tx_open = true
       let transaction = TxState::{
         result: js_undefined(),
         error: js_undefined(),
@@ -2445,6 +2466,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
           transaction.failed = true
         },
       )
+      state.tx_open = false
       if transaction.failed {
         let _ = wasm_rollback_revision(state.exports)
         rollback_revision_state(state)

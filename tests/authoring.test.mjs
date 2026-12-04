@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes, scene } from "./helpers.mjs";
+import { REPAIRS, SCENES, TOPICS } from "../scripts/agent/lib.mjs";
 
 test("rejected commands explain themselves with a code, a parameter and a range", () => {
   const engine = create_agent_field(bytes);
@@ -38,6 +39,13 @@ test("rejected commands explain themselves with a code, a parameter and a range"
   assert.equal(missing.diagnostics[0].code, "AF204");
   const absent = engine.lamp({ target: 99, intensity: 1 });
   assert.match(absent.diagnostics[0].message, /target 99/);
+  // an id given positionally is not in the config, so the message does not pretend to show it
+  assert.match(engine.material(99, { roughness: 0.2 }).diagnostics[0].message, /^there is no entity or resource with that id \(ids come from/);
+  // a camera coordinate beyond the world is refused with the same code as a coincident one
+  assert.match(engine.camera([0, 4, 20], [0, 0, 0]).diagnostics[0].message, /both lie within -16\.\.16/);
+  // and the positional camera commands explain themselves when called directly, not only inside a batch
+  assert.deepEqual([engine.camera([0, 4, 20], [0, 0, 0]).diagnostics[0].code, engine.cameraFocal([0, 4, 8], [0, 0, 0], 99).diagnostics[0].code], ["AF203", "AF200"]);
+  assert.match(engine.cameraFocal([0, 4, 8], [0, 0, 0], 99).diagnostics[0].message, /^a value is outside what cameraFocal accepts\. focal within 0\.25\.\.12\.$/);
   // a transaction reports the first failing command in words
   assert.throws(() => {
     engine.transact(() => {
@@ -360,4 +368,39 @@ test("entity labels flow through observation, manifest and plan without affectin
   engine.delete(b);
   engine.reset(1);
   assert.equal(engine.observe().entityCount, 0);
+});
+
+test("the reference groups every command under a topic, and its worked scenes and repairs are true", () => {
+  const topics = new Set(create_agent_field(bytes).apiSchema().map((entry) => entry.topic));
+  // the order the topics are shown in is the library's; which ones exist is the schema table's
+  assert.deepEqual([...topics].sort(), TOPICS.map((topic) => topic.name).sort());
+  assert.match(readFileSync(new URL("../llms.txt", import.meta.url), "utf8"), /^## scene: /m);
+  for (const scene of SCENES) {
+    const engine = create_agent_field(bytes);
+    const batch = engine.applyScene({ ops: scene.ops });
+    assert.equal(batch.code, 0, `${scene.title}: ${JSON.stringify(batch.diagnostics)}`);
+    assert.deepEqual(batch.diagnostics.filter((item) => item.severity === "error"), []);
+    for (const tick of [0, 60]) {
+      engine.renderAt(tick);
+      assert.deepEqual(engine.lint().findings.filter((finding) => finding.severity === "error"), [], `${scene.title} at tick ${tick}`);
+    }
+  }
+  for (const repair of REPAIRS) {
+    const engine = create_agent_field(bytes);
+    assert.equal(engine.applyScene({ ops: repair.setup }).code, 0);
+    const broken = engine.patchScene({ ops: [repair.broken] });
+    if (repair.lint) {
+      // the engine accepts it; the framing check is what notices
+      assert.equal(broken.code, 0, repair.seen);
+      assert.ok(engine.lint().findings.some((finding) => finding.code === repair.lint), repair.seen);
+    } else if (typeof repair.code === "number") {
+      assert.equal(broken.code, repair.code, repair.seen);
+    } else {
+      assert.ok(broken.code < 0, repair.seen);
+      assert.ok(broken.diagnostics.some((item) => item.code === repair.code), `${repair.seen}: ${JSON.stringify(broken.diagnostics)}`);
+    }
+    const fixed = engine.patchScene({ ops: [repair.fixed, ...(repair.then ? [repair.then] : [])] });
+    assert.equal(fixed.code, 0, `${repair.seen}: ${JSON.stringify(fixed.diagnostics)}`);
+    if (repair.lint) assert.deepEqual(engine.lint().findings, []);
+  }
 });

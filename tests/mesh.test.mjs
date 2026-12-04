@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field, create_meshes } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { readFile } from "node:fs/promises";
 import { assertBounds, bytes, meshContentHash, textureContentHash } from "./helpers.mjs";
 
 test("mesh uploads have stable IDs, bounded validation and deterministic hashes", () => {
@@ -25,11 +26,12 @@ test("mesh uploads have stable IDs, bounded validation and deterministic hashes"
 
 test("documented mesh and texture capacities are reachable without corruption", () => {
   const engine = create_agent_field(bytes);
-  // Every mesh at the per-mesh maximum (8192 vertices / 49152 indices), all 64 slots.
+  // Every mesh at the per-mesh maximum (8192 vertices / 49152 indices), all 128 slots:
+  // about 59 MiB of heap on its own, which is why the wasm memory ceiling is 2048 pages.
   const vertices = new Float32Array(8192 * 8);
   const indices = new Uint32Array(49152);
   const meshHashes = [];
-  for (let mesh = 0; mesh < 64; mesh += 1) {
+  for (let mesh = 0; mesh < 128; mesh += 1) {
     for (let i = 0; i < vertices.length; i += 1) vertices[i] = Math.sin(i * 0.01 + mesh) * 3;
     for (let i = 0; i < indices.length; i += 1) indices[i] = (i * 7 + mesh) % 8192;
     const upload = engine.uploadMesh(vertices, indices);
@@ -38,7 +40,7 @@ test("documented mesh and texture capacities are reachable without corruption", 
     assert.equal(upload.hashHex, hash, `mesh ${mesh} stored different content than was uploaded`);
     meshHashes.push(hash);
   }
-  assert.equal(engine.meshCount(), 64);
+  assert.equal(engine.meshCount(), 128);
   assert.equal(engine.uploadMesh(vertices, indices).code, -3);
   // Textures up to the full 8 MiB total budget (2 MiB per texture).
   const pixels = new Uint8Array(512 * 512 * 4);
@@ -106,15 +108,15 @@ test("mesh building reports bounded failures without advancing the sequence", ()
   assert.equal(engine.lastCode, -4);
   assert.equal(engine.meshCount(), 0);
   assert.equal(engine.observe().sequence, sequence);
-  for (let index = 0; index < 64; index += 1) {
+  for (let index = 0; index < 128; index += 1) {
     assert.equal(engine.buildMesh({ kind: "box", width: 1 + index }).code, 0);
   }
-  assert.equal(engine.meshCount(), 64);
+  assert.equal(engine.meshCount(), 128);
   // An identical rebuild resolves to the stored mesh even at capacity.
   assert.equal(engine.buildMesh({ kind: "box", width: 1 }).id, 1);
-  assert.equal(engine.meshCount(), 64);
-  assert.equal(engine.buildMesh({ kind: "box", width: 100 }).code, -3);
-  assert.equal(engine.observe().sequence, sequence + 65);
+  assert.equal(engine.meshCount(), 128);
+  assert.equal(engine.buildMesh({ kind: "box", width: 200 }).code, -3);
+  assert.equal(engine.observe().sequence, sequence + 129);
 });
 
 test("profiles paths outlines and heightfields build into closed or bounded meshes", () => {
@@ -161,6 +163,32 @@ test("profiles paths outlines and heightfields build into closed or bounded mesh
   assert.equal(terrain.vertexCount, 20);
   assert.equal(terrain.triangles, 24);
   assertBounds(terrain.bounds, [-2, Math.min(...heights), -1.5, 2, Math.max(...heights), 1.5]);
+});
+
+test("boolean build flags are read as given: a tube closes, caps and mitres only when asked", () => {
+  const engine = create_agent_field(bytes);
+  const path = [[-1.35, 0, 0], [-1.35, 1.95, 0], [-0.6, 2.38, 0], [0.6, 2.38, 0], [1.35, 1.95, 0], [1.35, 0, 0]];
+  const build = (flags) => engine.buildMesh({ kind: "tube", path, radius: 0.11, segments: 14, subdivide: 3, ...flags });
+  // until 2026-12-04 `false === 0` was false in the compiled flag reader, so a boolean flag always
+  // read as on: the forge arch, asked for open with caps, was built closed, with every combination at 504 triangles
+  const open = build({ closed: false, caps: false, miter: false });
+  const capped = build({ closed: false, caps: true, miter: false });
+  const mitred = build({ closed: false, caps: true, miter: true });
+  const closed = build({ closed: true, caps: false, miter: false });
+  assert.equal(open.code, 0);
+  assert.equal(open.triangles, 420);
+  assert.equal(capped.triangles, 448);
+  assert.equal(capped.triangles - open.triangles, 2 * 14);
+  assert.equal(mitred.triangles, capped.triangles);
+  assert.notEqual(mitred.hashHex, capped.hashHex, "the mitre changes the geometry at the corners");
+  assert.equal(closed.triangles, 504);
+  assert.ok(closed.bounds[1] < open.bounds[1] - 0.2, "the closing run dips below the two feet");
+  // a number says the same thing as a boolean, and a flag that is not a number is refused
+  const numbered = build({ closed: 0, caps: 1, miter: 1 });
+  assert.equal(numbered.id, mitred.id);
+  assert.equal(numbered.hashHex, mitred.hashHex);
+  assert.equal(build({ closed: NaN }).code, -5);
+  assert.equal(build({ caps: "yes" }).code, -5);
 });
 
 test("implicit fields extract closed surfaces from boolean programs", () => {
@@ -309,7 +337,7 @@ test("custom meshes carry resource identity through entities and frame plans", (
   assert.equal(manifest.meshes[0].hashHex, uploaded.hashHex);
   assert.deepEqual(manifest.meshes[0].vertices, vertices);
   assert.deepEqual(manifest.meshes[0].indices, [0, 1, 2]);
-  assert.equal(engine.observe().planLength, (69 + 63) * 4);
+  assert.equal(engine.observe().planLength, (90 + 64) * 4);
   const missing = engine.spawnMesh({ meshId: 99 });
   assert.equal(missing.lastError, -4);
   assert.equal(missing.entityCount, 1);
@@ -471,6 +499,60 @@ test("a mesh keeps its topology while its vertices are updated in place", () => 
   assert.equal(engine.renderPlan().installHashHex, before.installHashHex);
 });
 
+test("mesh data has to be finite numbers and whole indices, and typed arrays are accepted", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(23);
+  const vertices = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1];
+  const indices = [0, 1, 2];
+  const bad = (change) => { const copy = vertices.slice(); change(copy); return copy; };
+  const expected = engine.meshHash(engine.uploadMesh(vertices, indices).id);
+  // a non-finite or non-numeric float is rejected by the core, not read as zero
+  for (const value of [NaN, Infinity, -Infinity, "1", null, undefined, true]) {
+    const code = engine.uploadMesh(bad((copy) => { copy[3] = value; }), indices).code;
+    assert.equal(code, -5, `upload ${String(value)}`);
+  }
+  assert.equal(engine.uploadMesh(bad((copy) => { copy.length = 31; }), indices).code, -5);
+  // an index is a whole number inside the index range: never truncated, wrapped or read from a string
+  for (const value of [1.5, -1, 4294967296, NaN, "1", null, 4]) {
+    const code = engine.uploadMesh(vertices, [0, value, 2]).code;
+    assert.equal(code, -5, `index ${String(value)}`);
+  }
+  // only the reference upload exists: nothing rejected left a mesh behind
+  assert.equal(engine.meshCount(), 1);
+  // a typed array carries the same data as the array, on upload and on update
+  const uploaded = engine.uploadMesh(new Float32Array(vertices), new Uint16Array([0, 1, 2]));
+  assert.equal(uploaded.code, 0);
+  assert.equal(engine.meshHash(uploaded.id), expected);
+  const lifted = new Float64Array(vertices);
+  lifted[9] = 0.5;
+  assert.equal(engine.updateMesh(uploaded.id, lifted), 0);
+  const twin = create_agent_field(bytes);
+  twin.reset(23);
+  const twinId = twin.uploadMesh(vertices, indices).id;
+  const liftedArray = vertices.slice();
+  liftedArray[9] = 0.5;
+  twin.updateMesh(twinId, liftedArray);
+  assert.equal(engine.meshHash(uploaded.id), twin.meshHash(twinId));
+  engine.spawnMesh({ meshId: uploaded.id, position: [0, 0, 0] });
+  const manifest = engine.installManifest();
+  assert.equal(manifest.meshes.length, 1);
+  assert.equal(manifest.meshes[0].vertexCount, 4);
+  assert.deepEqual(Array.from(manifest.meshes[0].vertices.slice(8, 11)), [1, 0.5, 0]);
+  // the host keeps its own copy: a caller mutating its buffer afterwards changes nothing
+  lifted[9] = 9;
+  assert.equal(manifest.meshes[0].vertices[9], 0.5);
+  assert.equal(engine.meshHash(uploaded.id), twin.meshHash(twinId));
+  for (const value of [NaN, Infinity]) {
+    const broken = new Float32Array(vertices);
+    broken[3] = value;
+    assert.equal(engine.updateMesh(uploaded.id, broken), -5, `update ${String(value)}`);
+  }
+  assert.equal(engine.updateMesh(uploaded.id, bad((copy) => { copy[3] = "0.5"; })), -5);
+  assert.equal(engine.updateMesh(uploaded.id, "0, 0, 0"), -5);
+  assert.equal(engine.updateMesh(uploaded.id, new Float32Array(7)), -5);
+  assert.equal(engine.meshHash(uploaded.id), twin.meshHash(twinId));
+});
+
 test("a mesh bakes geometry-derived fields per vertex, and the bake is part of its content", () => {
   const engine = create_agent_field(bytes);
   engine.reset(12);
@@ -625,4 +707,24 @@ test("paint fills a parameter domain from sparse seeds and maps baked fields, id
     return twin.paint({ meshId: mesh.id, channel: "color", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, seeds: [{ u: 0.5, v: 0.1, color: 0xff0000 }, { u: 0.5, v: 0.9, color: 0x0000ff }] }).hashHex;
   };
   assert.equal(paintOn(), filled.hashHex);
+});
+
+test("both renderers bound custom mesh ids and size their tables by the core's cap, so a chapter opened late in a page session installs", async () => {
+  // The renderers need a GPU, so this reads their sources. Until 2026-12-04 each still said 64 after the cap in
+  // `core` went to 128, and the pelican's bird (mesh 67 once ten chapters are open) threw
+  // "Invalid custom mesh identity" on both backends while every headless test stayed green.
+  for (const file of ["webgl2.mbt", "webgpu.mbt"]) {
+    const source = await readFile(new URL(`../packages/runtime/renderer/${file}`, import.meta.url), "utf8");
+    assert.equal(source.split("Invalid custom mesh identity").length - 1, 2, `${file}: two identity checks`);
+    assert.equal(source.split("if id < 1 || id > @core.MAX_MESHES {").length - 1, 2, `${file}: both checks use MAX_MESHES`);
+    assert.equal(source.split("custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None)").length - 1, 1, `${file}: the table follows MAX_MESHES`);
+    assert.doesNotMatch(source, /id > 64 \{|custom_meshes: FixedArray::make\(\d+/, `${file}: no literal mesh bound`);
+  }
+  // ... and the cap the renderers read is the one the store enforces
+  const engine = create_agent_field(bytes);
+  const vertices = [0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1];
+  let uploads = 0;
+  while (engine.uploadMesh(vertices, [0, 1, 2]).code === 0 && uploads < 500) uploads += 1;
+  assert.equal(uploads, 128);
+  assert.equal(engine.meshCount(), 128);
 });

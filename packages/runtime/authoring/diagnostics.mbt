@@ -108,6 +108,7 @@ fn param_names(params : Array[Param]) -> Array[String] {
 
 ///|
 fn outside(param : Param, number : Float) -> Bool {
+  number != number ||
   number < param.low ||
   (param.open_low && number == param.low) ||
   number > param.high
@@ -115,7 +116,15 @@ fn outside(param : Param, number : Float) -> Bool {
 
 ///|
 fn value_violates(param : Param, value : JsValue) -> Bool {
-  if js_is_undefined(value) || !bounded(param) {
+  violates(param, value, false)
+}
+
+///|
+// A parameter that is not a number is never accepted: NaN anywhere, and a
+// string, null or object where a number belongs. Inside a free array (keys,
+// seeds, texture ids) only NaN is reported, because the elements may nest.
+fn violates(param : Param, value : JsValue, nested : Bool) -> Bool {
+  if js_is_undefined(value) {
     return false
   }
   if param.choices.length() > 0 {
@@ -126,8 +135,8 @@ fn value_violates(param : Param, value : JsValue) -> Bool {
     return false
   }
   if js_is_array(value) {
-    for number in js_numbers(value) {
-      if outside(param, number) {
+    for index in 0..<js_array_length(value) {
+      if violates(param, js_array_get(value, index), true) {
         return true
       }
     }
@@ -135,9 +144,12 @@ fn value_violates(param : Param, value : JsValue) -> Bool {
   }
   if js_is_number(value) {
     let number : Float = from_js(value)
-    return outside(param, number)
+    // a number outside an Int32 is what js_whole() refuses as well
+    return number != number ||
+      !(number >= -2_147_483_648.0F && number < 2_147_483_647.0F) ||
+      (bounded(param) && outside(param, number))
   }
-  false
+  !js_is_bool(value) && (bounded(param) || !nested)
 }
 
 ///|
@@ -332,7 +344,7 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       severity: "error",
       command,
       param: "target",
-      message: "the entity is still referenced: clear its track, emitter, collider or lamp first",
+      message: "the entity is still referenced: clear its track, emitter, collider, lamp, scatter field, space-time structure or celestial matter first",
     })
   } else if code == @core.ERR_MALFORMED {
     findings.push(Finding::{
@@ -388,7 +400,7 @@ pub fn diagnostics_schema() -> JsArray {
     ),
     ("AF301", "error", "a resource limit is full"),
     (
-      "AF302", "error", "the entity is still referenced by a track, emitter, collider or lamp",
+      "AF302", "error", "the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole",
     ),
     ("AF311", "error", "the scene has nothing to draw"),
     ("AF312", "warning", "the camera sits inside an entity"),
@@ -396,6 +408,9 @@ pub fn diagnostics_schema() -> JsArray {
     ("AF314", "error", "nothing is in view"),
     ("AF315", "warning", "the scene covers too little of the frame"),
     ("AF316", "warning", "the camera is too close to what it is looking at"),
+    (
+      "AF317", "warning", "the carrier of a space-time structure is drawn as a body: hide it with opacityMode hidden unless it is one",
+    ),
   ]
   for row in codes {
     let object = js_object_new()

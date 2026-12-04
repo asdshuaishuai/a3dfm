@@ -1,12 +1,28 @@
 ///|
+// a vertex on the GPU: position, normal and uv, then a packed colour, four
+// bone indices and four weights
+const VERTEX_FLOATS : Int32 = 11
+
+///|
+const VERTEX_STRIDE : Int32 = VERTEX_FLOATS * 4
+
+///|
+// every bone slot of every palette is four texels in one row of a 512-wide
+// texture: 128 slots to a row, 32 rows
+const PALETTE_TEXELS_PER_ROW : Int32 = 512
+
+///|
+const PALETTE_SLOTS_PER_ROW : Int32 = PALETTE_TEXELS_PER_ROW / 4
+
+///|
 fn mesh_vertices(mesh : JsValue, source_stride : Int32) -> JsFloat32Array {
   let value = js_get(mesh, "vertices")
   let source_length = js_array_length(value)
   let vertex_count = source_length / source_stride
-  let output = js_f32_array_new(vertex_count * 8)
+  let output = js_f32_array_new(vertex_count * VERTEX_FLOATS)
   for vertex in 0..<vertex_count {
     let source = vertex * source_stride
-    let target = vertex * 8
+    let target = vertex * VERTEX_FLOATS
     for component in 0..<6 {
       let number : Float = if js_is_array(value) {
         from_js(js_array_get(value, source + component))
@@ -46,7 +62,73 @@ fn mesh_vertices(mesh : JsValue, source_stride : Int32) -> JsFloat32Array {
       }
     }
   }
+  mesh_attributes_into(output, mesh, vertex_count)
   output
+}
+
+///|
+// the attributes behind the uv of every vertex: its packed colour (opaque
+// white without vertex colours) and, on a skinned mesh, its bone indices and
+// weights
+fn mesh_attributes_into(
+  output : JsFloat32Array,
+  mesh : JsValue,
+  vertex_count : Int32,
+) -> Unit {
+  let words = f32_words_view(output)
+  let colours = js_get(mesh, "colours")
+  let has_colours = !js_is_null(colours) &&
+    !js_is_undefined(colours) &&
+    js_array_length(colours) == vertex_count
+  let skin = js_get(mesh, "skin")
+  let has_skin = !js_is_null(skin) &&
+    !js_is_undefined(skin) &&
+    js_array_length(skin) == 2 * vertex_count
+  for vertex in 0..<vertex_count {
+    let target = vertex * VERTEX_FLOATS
+    u32_set(
+      words,
+      target + 8,
+      if has_colours {
+        js_u32_at(colours, vertex)
+      } else {
+        0xFFFFFFFFU
+      },
+    )
+    u32_set(
+      words,
+      target + 9,
+      if has_skin {
+        js_u32_at(skin, 2 * vertex)
+      } else {
+        0U
+      },
+    )
+    u32_set(
+      words,
+      target + 10,
+      if has_skin {
+        js_u32_at(skin, 2 * vertex + 1)
+      } else {
+        0U
+      },
+    )
+  }
+}
+
+///|
+// whether a mesh carries vertex colours
+fn mesh_coloured(mesh : JsValue) -> Bool {
+  let colours = js_get(mesh, "colours")
+  !js_is_null(colours) &&
+  !js_is_undefined(colours) &&
+  js_array_length(colours) > 0
+}
+
+///|
+// a draw's first palette slot, -1 when it is rigid
+fn draw_bone_base(draw : JsValue) -> Int32 {
+  js_int(draw, "boneBase")
 }
 
 ///|

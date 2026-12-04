@@ -38,6 +38,18 @@ pub const INSTALL_HEADER_WORDS : Int32 = @core.INSTALL_HEADER_WORDS
 pub const REQUEST_HEADER_WORDS : Int32 = @core.REQUEST_HEADER_WORDS
 
 ///|
+pub const INSTALL_STRUCTURE : Int32 = @core.INSTALL_STRUCTURE
+
+///|
+pub const REQUEST_STRUCTURE : Int32 = @core.REQUEST_STRUCTURE
+
+///|
+pub const SPACE_TIME_WORDS : Int32 = @core.SPACE_TIME_WORDS
+
+///|
+pub const CELESTIAL_WORDS : Int32 = @core.CELESTIAL_WORDS
+
+///|
 pub const ENTITY_WORDS : Int32 = @core.ENTITY_WORDS
 
 ///|
@@ -105,6 +117,7 @@ pub(all) struct Entity {
   heightTextureId : Int32
   heightScale : Float
   scatter : Float
+  boneBase : Int32
   parentId : Int32
   model : JsArray
   normalMatrix : JsArray
@@ -124,6 +137,9 @@ pub(all) struct MeshResource {
   vertexCount : Int32
   indexCount : Int32
   bake : JsValue
+  colours : JsValue
+  bones : JsValue
+  skin : JsValue
 }
 
 ///|
@@ -175,6 +191,8 @@ pub(all) struct Observation {
   simDigestHex : String
   timeMode : String
   externalFeedDigest : JsValue
+  spaceTime : JsValue
+  celestial : JsValue
 }
 
 ///|
@@ -214,6 +232,7 @@ pub(all) struct Environment {
   skyBackground : Float
   haze : Float
   hazeDistance : Float
+  starField : Float
 }
 
 ///|
@@ -235,6 +254,61 @@ pub fn lamp_object(lamp : Lamp) -> JsObject {
 }
 
 ///|
+// a space-time structure on its carrier: the place where geometry stops being flat
+pub(all) struct SpaceTime {
+  id : Int32
+  position : Vec3F
+  radius : Float
+  extent : Float
+  metric : String
+}
+
+///|
+pub fn space_time_object(structure : SpaceTime) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "id", to_js(structure.id))
+  js_set(object, "position", to_js(structure.position))
+  js_set(object, "radius", to_js(structure.radius))
+  js_set(object, "extent", to_js(structure.extent))
+  js_set(object, "metric", to_js(structure.metric))
+  object
+}
+
+///|
+// celestial matter inside a structure: `axis` is the pole of an accretion disk,
+// `time` the seconds its flow has run and `loop` the seconds it repeats after
+pub(all) struct Celestial {
+  id : Int32
+  kind : String
+  axis : Vec3F
+  inner : Float
+  outer : Float
+  temperature : Int32
+  brightness : Float
+  timeScale : Float
+  loop_seconds : Float
+  time : Float
+  turbulence : Float
+}
+
+///|
+pub fn celestial_object(matter : Celestial) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "id", to_js(matter.id))
+  js_set(object, "kind", to_js(matter.kind))
+  js_set(object, "axis", to_js(matter.axis))
+  js_set(object, "inner", to_js(matter.inner))
+  js_set(object, "outer", to_js(matter.outer))
+  js_set(object, "temperature", to_js(matter.temperature))
+  js_set(object, "brightness", to_js(matter.brightness))
+  js_set(object, "timeScale", to_js(matter.timeScale))
+  js_set(object, "loop", to_js(matter.loop_seconds))
+  js_set(object, "time", to_js(matter.time))
+  js_set(object, "turbulence", to_js(matter.turbulence))
+  object
+}
+
+///|
 pub(all) struct InstallManifest {
   version : Int32
   revision : Int32
@@ -249,6 +323,8 @@ pub(all) struct InstallManifest {
   textures : JsArray
   entities : JsArray
   lamps : JsArray
+  spaceTime : JsValue
+  celestial : JsValue
 }
 
 ///|
@@ -291,6 +367,9 @@ pub(all) struct RenderPlan {
   simVersion : Int32
   simDigestHex : String
   externalFeedDigest : JsValue
+  spaceTime : JsValue
+  celestial : JsValue
+  bones : JsValue
 }
 
 ///|
@@ -424,13 +503,44 @@ pub fn Vec3F::one() -> Vec3F {
 }
 
 ///|
+let not_a_number : Float = Float::reinterpret_from_int(0x7FC00000)
+
+///|
+pub let outside_every_range : Int32 = 2_147_483_647
+
+///|
+// a value that is not finite, or does not fit the word, is encoded outside every
+// parameter's range, so the core rejects it as it rejects 99 for a coordinate
 pub fn fixed(value : Float) -> Int32 {
-  @math.round(value.to_double() * 65_536.0).to_int()
+  let scaled = value.to_double() * 65_536.0
+  if scaled == scaled && scaled >= -2_147_483_648.0 && scaled < 2_147_483_647.5 {
+    @math.round(scaled).to_int()
+  } else {
+    outside_every_range
+  }
 }
 
 ///|
 pub fn fixed_point(value : Int32) -> Float {
   Float::from_int(value) / ONE
+}
+
+///|
+fn js_number_or_nan(value : JsValue) -> Float {
+  if js_is_number(value) {
+    from_js(value)
+  } else {
+    not_a_number
+  }
+}
+
+///|
+fn js_array_number(value : JsValue, index : Int32) -> Float {
+  if index < js_array_length(value) {
+    js_number_or_nan(js_array_get(value, index))
+  } else {
+    not_a_number
+  }
 }
 
 ///|
@@ -626,6 +736,7 @@ pub fn read_entity(
     heightTextureId: word(view, cursor + @core.ENT_TEX_HEIGHT),
     heightScale: float_word(view, cursor + @core.ENT_HEIGHT_SCALE),
     scatter: float_word(view, cursor + @core.ENT_SCATTER),
+    boneBase: word(view, cursor + @core.ENT_BONE_BASE),
   }
 }
 
@@ -634,7 +745,30 @@ pub fn js_int_or(value : JsValue, default : Int32) -> Int32 {
   if js_is_undefined(value) {
     default
   } else {
-    from_js(value)
+    js_whole(value)
+  }
+}
+
+///|
+// A boolean is a flag read as a count. Anything else that is not a number, or
+// does not fit an Int32, becomes a word outside every range: the core then
+// rejects the command instead of reading NaN as zero or wrapping modulo 2^32.
+pub fn js_whole(value : JsValue) -> Int32 {
+  if js_is_bool(value) {
+    if from_js(value) {
+      1
+    } else {
+      0
+    }
+  } else if js_is_number(value) {
+    let number : Double = from_js(value)
+    if number >= -2_147_483_648.0 && number < 2_147_483_647.0 {
+      number.to_int()
+    } else {
+      outside_every_range
+    }
+  } else {
+    outside_every_range
   }
 }
 
@@ -643,7 +777,7 @@ pub fn js_float_or(value : JsValue, default : Float) -> Float {
   if js_is_undefined(value) {
     default
   } else {
-    from_js(value)
+    js_number_or_nan(value)
   }
 }
 
@@ -679,7 +813,7 @@ pub fn config_vec3(config : JsObject, key : String, default : Vec3F) -> Vec3F {
 pub fn js_ints(value : JsValue) -> Array[Int32] {
   let result : Array[Int32] = []
   for index in 0..<js_array_length(value) {
-    result.push(from_js(js_array_get(value, index)))
+    result.push(js_whole(js_array_get(value, index)))
   }
   result
 }
@@ -688,7 +822,7 @@ pub fn js_ints(value : JsValue) -> Array[Int32] {
 pub fn js_numbers(value : JsValue) -> Array[Float] {
   let result : Array[Float] = []
   for index in 0..<js_array_length(value) {
-    result.push(from_js(js_array_get(value, index)))
+    result.push(js_number_or_nan(js_array_get(value, index)))
   }
   result
 }
@@ -697,14 +831,16 @@ pub fn js_numbers(value : JsValue) -> Array[Float] {
 pub fn js_vec2(value : JsValue) -> Vec3F {
   if js_is_array(value) {
     Vec3F::{
-      x: from_js(js_array_get(value, 0)),
-      y: from_js(js_array_get(value, 1)),
+      x: js_array_number(value, 0),
+      y: js_array_number(value, 1),
       z: 0.0F,
     }
+  } else if js_is_null(value) {
+    Vec3F::{ x: not_a_number, y: not_a_number, z: 0.0F, }
   } else {
     Vec3F::{
-      x: from_js(js_get(value, "x")),
-      y: from_js(js_get(value, "y")),
+      x: js_number_or_nan(js_get(value, "x")),
+      y: js_number_or_nan(js_get(value, "y")),
       z: 0.0F,
     }
   }
@@ -713,13 +849,18 @@ pub fn js_vec2(value : JsValue) -> Vec3F {
 ///|
 pub fn js_vec3(value : JsValue) -> Vec3F {
   if js_is_array(value) {
-    let array = js_numbers(value)
-    Vec3F::{ x: array[0], y: array[1], z: array[2], }
+    Vec3F::{
+      x: js_array_number(value, 0),
+      y: js_array_number(value, 1),
+      z: js_array_number(value, 2),
+    }
+  } else if js_is_null(value) {
+    Vec3F::{ x: not_a_number, y: not_a_number, z: not_a_number, }
   } else {
     Vec3F::{
-      x: from_js(js_get(value, "x")),
-      y: from_js(js_get(value, "y")),
-      z: from_js(js_get(value, "z")),
+      x: js_number_or_nan(js_get(value, "x")),
+      y: js_number_or_nan(js_get(value, "y")),
+      z: js_number_or_nan(js_get(value, "z")),
     }
   }
 }
@@ -741,6 +882,8 @@ pub fn opacity_mode_name(code : Int32) -> String {
     "cutout"
   } else if code == @core.OPACITY_ADDITIVE {
     "additive"
+  } else if code == @core.OPACITY_HIDDEN {
+    "hidden"
   } else {
     "auto"
   }
@@ -754,6 +897,8 @@ pub fn opacity_mode_code(name : String) -> Int32 {
     @core.OPACITY_CUTOUT
   } else if name == "additive" {
     @core.OPACITY_ADDITIVE
+  } else if name == "hidden" {
+    @core.OPACITY_HIDDEN
   } else {
     @core.OPACITY_AUTO
   }

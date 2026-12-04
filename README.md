@@ -7,6 +7,8 @@
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
 - **直达第 10 章 · 机械臂自动化封装产线**：<https://asdshuaishuai.github.io/a3dfm/?scene=assembly>
+- **直达第 11 章 · 西海岸鹈鹕骑车**：<https://asdshuaishuai.github.io/a3dfm/?scene=pelican>
+- **直达第 12 章 · 史瓦西黑洞**：<https://asdshuaishuai.github.io/a3dfm/?scene=blackhole>
 
 ---
 
@@ -20,17 +22,20 @@
   - 静态多样本累积与薄透镜景深（`engine.still`）
 - **程序化几何、烘焙与散射扩散**：
   - 内置 `plane / box / sphere / cylinder / capsule / torus / lathe / tube(subdivide+miter) / extrude / grid / merge / sdf` 建模器
+  - 骨骼蒙皮（骨骼就是实体，绑定姿态即作者姿态，姿态由轨道驱动、进快照哈希）与逐顶点颜色；两个后端的主光阴影、补光阴影与深度前置通道一并蒙皮
   - BVH 逐顶点烘焙（AO / 曲率 / 厚度）与参数域边缘保持扩散填色（`paint`）
   - 发射器散点体积场（各向同性 / 各向异性 / 对流）与 48³ 程序化 3D 噪声体积场（多次散射、Powder、半分辨率双边上采样）
+- **时空结构与天体物质**：`engine.spaceTime` 把一段史瓦西时空挂进场景，每个像素的光线沿零测地线积分，穿过它看到的是场景自己的天空与星场；`engine.celestial` 挂上遵守天体物理规则的吸积盘（开普勒转动、相对论频移与增束、Shakura–Sunyaev 剖面、普朗克颜色）。黑洞是时空结构渲染出来的结果，不是专属组件。
 - **确定性时间结构与状态时间**：
   - 整数 tick（60 Hz）闭式轨道（`keys / orbit / spring / noise / relative`）+ 事务暂存/提交/回滚 + 确定性内容哈希
+  - `angles` / `wrap` 周期性轨道：一条轨道连续转任意多圈、位置按周期环绕（无尽滚动的路面）
   - Q16.16 定点碰撞粒子与指数间距 Checkpoint 回退
 - **面向 Agent 的操控接口**：
-  - 强类型原子命令与结构化诊断（`AF101`–`AF316`）、自动生成 [`llms.txt`](llms.txt)、场景 Lint、确定性 `gym` 步进与 Contact Sheet 工具。
+  - 强类型原子命令与结构化诊断（`AF101`–`AF317`）、自动生成 [`llms.txt`](llms.txt)、场景 Lint、确定性 `gym` 步进与 Contact Sheet 工具。
 
 ---
 
-## 10 阶内置演示展厅
+## 12 阶内置演示展厅
 
 打开在线展厅后可通过左侧目录或 `?scene=<id>` 直达任一章节：
 
@@ -44,20 +49,22 @@
 | 06 | `physics` | 声明式静/动碰撞体、定点碰撞粒子弹跳休眠与各向异性散点场薄雾 |
 | 07 | `atmosphere` | 舷窗俯瞰 48³ 程序化噪声体积云海、4 八度多次散射、半分辨率双边上采样与三轨追光 |
 | 08 | `atrium` | 终章时空光追中庭：动态水池 `updateMesh` + 焦散 + SSR + 体积晨雾 + 32spp DoF |
-| 09 | `solar` | 太阳系天体系统：开普勒方程 3D 椭圆倾角轨道（全员逆时针公转、太阳居焦点、$T \propto a^{3/2}$ 递减）、金星 177.4° 超慢逆向自转、解耦轨道锚点与海卫一逆行卫星、四大巨行星环系与 660 颗 3D 小行星带 |
-| 10 | `assembly` | 工业机械臂自动化封装产线：双轨滚动传送带、4 轴逆运动学（IK）多关节机械臂与气动双指平行夹爪同步抓取装盒、龙门自动压合封箱与激光扫码站 |
+| 09 | `solar` | 太阳系天体系统：开普勒方程 3D 椭圆倾角轨道（全员逆时针公转、太阳居焦点、$T \propto a^{3/2}$ 递减，相位取 2026 年 12 月），自转轴取 IAU WGCCRE 2009 真实自转极——金星 178.8°、天王星 97.7°、冥王星 112.8° 逆向自转，卫星绕各自轨道法线潮汐锁定，运镜每圈降至金星上方俯视其顺时针转动；四大巨行星环系与 660 颗 3D 小行星带 |
+| 10 | `assembly` | 工业机械臂自动化封装产线：标准化厂房（波纹彩钢墙、钢构屋架、三盏高棚灯、卷帘门与高窗带）内的双轨流水线，4 轴逆运动学（IK）多关节机械臂与气动平行夹爪同步抓取装盒、龙门封箱与激光扫码；黄色安全围栏、三色安灯、HMI 控制柜、托盘货架与地面标线按真实车间布置；本章以 2× 内部分辨率（`final` 档 1536×960）渲染，并默认按帧时间自动选择质量档 |
+| 11 | `pelican` | 西海岸 · 鹈鹕骑车：太平洋海岸公路上，系红领巾的鹈鹕蹬着青色巡航车。鹈鹕是一张**逐 tick 重算的蒙皮网格**（约 5700 顶点 / 9400 三角形，由姿态函数在页面层生成后经 `updateMesh` 推送，循环 720 tick 首尾一致）：圆润躯干、S 形粗颈、会眨眼的眼睑、长喙与下垂喉囊、层叠覆羽与黑色飞羽、飘动的围巾、按两连杆逆运动学蹬车的双腿与踩在踏板上的蹼足；羽毛、喙、喉囊、领巾与眼睛画在同一张程序化皮肤贴图集上（颜色 1024×512 + 法线、粗糙度、自发光各 512×256）；自行车由车架、镀铬件、轮胎、轮辐、曲柄五个网格组成，车轮每 120 tick 恰转两圈、曲柄每 180 tick 两圈（齿比 1.5），踏板始终在曲柄末端，路面滚动距离严格等于轮缘滚过的弧长；噪声源体积场做云带，三分之四侧的暖色主光加冷色补光，长焦镜头跟随拍摄 |
+| 12 | `blackhole` | 黑洞 · 史瓦西时空：黑洞不是专属组件或专属着色器——`engine.spaceTime` 把一段史瓦西时空挂在载体实体上，每个像素的光线沿零测地线做 RK4 积分（阴影半径 2.598 倍视界半径，Synge 闭式解，误差 < 0.02 px）；穿过结构看到的是**场景自己的天空**（跟着环境光、灯光方向与 `starField` 变），`engine.celestial` 挂上的吸积盘是沿光线采样的天体物质：星场弯成爱因斯坦环，吸积盘远侧的像弯到阴影上下；薄盘自 ISCO（3 倍视界半径）起按开普勒速率转动，迎面一侧因相对论多普勒增束与引力红移更亮更蓝，按普朗克黑体谱着色（`celestialDisk` 判据逐像素对独立 Binet 轨道参考，平均显示误差 ≤ 0.3 级；`spaceTime` / `celestialDisk` / `structureSky` 判据对照 Synge 闭式解与页面里的参考图） |
 
 ---
 
 ## 设计边界、一致性说明与实测基准
 
-为避免概念混淆，明确当前 v0.1（Protocol 44 / Plan 45）的工程边界与实测结果：
+为避免概念混淆，明确当前 v0.1（Protocol 46 / Plan 47）的工程边界与实测结果：
 
 1. **确定性真值与 PNG 回执的区别**：
    - `stateHash` / `planHash` 由 `engine.wasm` 内的 Q16.16 定点权威世界产生，跨浏览器、跨 GPU 逐位一致；内部采用高速 64 位非密码学乘法摘要（详见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md)），用于变更检测、缓存键与确定性回归，不作为密码学防篡改签名。
    - 导出的 PNG 回执中的 `output.sha256` 是对本次生成的 PNG 文件字节流计算的标准 SHA-256，用于验证交付文件完整性；跨机器复现一致性请比对同回执中的 `stateHash` 与 `planHash`。
 2. **双后端“物理一致”的精确粒度**：
-   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **49 项解析物理判据（双后端共 98 项，线性辐射度与几何闭式解容差 1%–5%，0 失败）** 以及两档像素比对容差门禁（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）。
+   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **58 项解析物理判据（双后端共 116 项，线性辐射度与几何闭式解容差 1%–5%，0 失败）** 以及两档像素比对容差门禁（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）。
    - Agent 决策所依赖的 `observe()`、`query()`、`lint()`、`checkPhysics()` 与 `renderPlan()` 全部来自 `engine.wasm`，与 GPU 后端无关。
 3. **两类扩散能力的状态区分**：
    - **已交付可用**：2D 参数域几何引导边缘保持扩散填色（`engine.paint`）与 3D 散点/噪声体积场（`engine.scatter`：`isotropic / anisotropic / advect / noise`），均为纯确定性数学算子并通过双后端物理判据。
@@ -65,10 +72,11 @@
 4. **当前空间、资源与事务边界**：
    - **空间范围**：当前权威坐标采用 Q16.16 定点并主动限幅在 `±16.0` 世界单位（最小步长 `1.526e-5`），面向中小型展台与归一化场景；**大世界扩展（64 位 `Q32.32` + 相机相对浮动原点）已列入 [V2 架构路线图](docs/agentfield-v2-roadmap.md)**。
    - **事务回滚**：`engine.transact()` 与 `beginRevision/rollbackRevision` 覆盖 `World` 状态、实体标签以及事务内新建的网格/贴图配额（失败回滚自动回收 ID 与字节配额，双后端 GPU 缓存按内容哈希校验）。
-   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 101 项 MoonBit 内核测试 + 104 项无头 Node 桥接/协议/契约测试（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行。
+   - **数值校验**：任何不是数的值——`NaN`、`Infinity`、字符串、缺分量的向量、超出 Int32 的整数——在每条命令入口被拒绝（`-5` / `-6`）且不触碰状态，诊断点名参数（`AF202`）；在此之前 `cameraFocal([0, 6, NaN])` 会把相机放到目标正上方并返回 0。
+   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 108 项 MoonBit 内核测试 + 130 项无头 Node 桥接/协议/契约/场景回归测试（含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕蒙皮网格在全部 720 个 tick 上有限且循环首尾逐位一致、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十二章共用一个资源库仍不超限，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行。
 5. **实测性能基准**：
    - **CPU 计划求值与分组**（`node scripts/check/plan-bench.mjs`，Node 22）：16 实体静态 `66 µs/帧`；64 实体静态 `242 µs/帧`；64 实体全动态 `625 µs/帧`。
-   - **真实核显帧时间**（Intel UHD Graphics 730，Mesa 24.3.0，768×480 `final` 档，WebGPU 30 帧中位数）：`solar` `9.3 ms`、`forge` `16.7 ms`、`studio` `16.8 ms`、`physics` `19.9 ms`、`atmosphere` `20.3 ms`、`atrium` `35.1 ms`、`orrery` `45.8 ms`、`lens` `48.8 ms`、`gallery` `61.9 ms`（重 SSR 场景优化见 [V2 路线图](docs/agentfield-v2-roadmap.md)）。
+   - **真实核显帧时间**（Intel UHD Graphics 730，Mesa 24.3.0，768×480 `final` 档，WebGPU 30 帧中位数）：`solar` `9.3 ms`、`forge` `16.7 ms`、`studio` `16.8 ms`、`physics` `19.9 ms`、`atmosphere` `20.3 ms`、`pelican` `24.6 ms`、`blackhole` `28.0 ms`（960×600，内部分辨率 1.25×；逐像素零测地线积分的代价随像素数线性增长）、`atrium` `35.1 ms`、`orrery` `45.8 ms`、`lens` `48.8 ms`、`gallery` `61.9 ms`（重 SSR 场景优化见 [V2 路线图](docs/agentfield-v2-roadmap.md)）。各值记录于 2026-12-02 至 12-04 的不同轮次；2026-12-04 的低角度软阴影返工让主通道在真机上变慢（参考场景 `shadowSoftness` 0.8 下 WebGL2 约 +47%、WebGPU 约 +20%，硬阴影不变，见设计文档 §20.1），上表没有按它重测，请当作量级而不是当前值。
 
 ---
 
@@ -84,11 +92,11 @@ a3dfm/
 │   ├── wasm/                #   Wasm ABI 出口（编译为 demo/web/engine.wasm）
 │   └── runtime/             #   纯 JS/ESM 运行时（ffi / authoring / renderer[webgpu & webgl2] / bridge）
 ├── demo/                    # 独立演示工程与静态展厅
-│   ├── src/                 #   暗色展厅外壳与 01–09 渐进场景（编译为 demo/web/demo.js）
+│   ├── src/                 #   暗色展厅外壳与 01–12 展示章节（编译为 demo/web/demo.js）
 │   └── web/                 #   静态站点入口（index.html / style.css）
 ├── docs/                    # 中文设计与演进文档（见 docs/README.md）
 ├── scripts/                 # 工具链：dev / check / agent
-├── tests/                   # Node 领域自动化测试（104 项）
+├── tests/                   # Node 领域自动化测试（130 项）
 └── .github/workflows/deploy-pages.yml
 ```
 

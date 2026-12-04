@@ -1,5 +1,5 @@
 ///|
-pub const MAX_MESHES : Int32 = 64
+pub const MAX_MESHES : Int32 = 128
 
 ///|
 pub const MAX_MESH_VERTICES : Int32 = 8_192
@@ -9,6 +9,14 @@ pub const MAX_MESH_INDICES : Int32 = 49_152
 
 ///|
 pub const MESH_VERTEX_FLOATS : Int32 = 8
+
+///|
+pub const MAX_SKIN_BONES : Int32 = 64
+
+///|
+// every skinned draw of a frame takes a run of palette slots; this is the most
+// any world can use, every entity skinned to every bone it may name
+pub const MAX_PALETTE_SLOTS : Int32 = 64 * MAX_SKIN_BONES
 
 ///|
 pub struct MeshBounds {
@@ -26,8 +34,12 @@ pub(all) struct Mesh {
   vertices : FixedArray[Float]
   indices : FixedArray[UInt32]
   hash : UInt64
+  geometry : UInt64
   bounds : MeshBounds
   bake : MeshBake?
+  colours : FixedArray[Int32]
+  bones : FixedArray[Int32]
+  skin : FixedArray[Int32]
 }
 
 ///|
@@ -60,16 +72,19 @@ fn mesh_hash(
 }
 
 ///|
-// the baked fields are part of the mesh's content: the same geometry baked
-// differently is a different resource
+// the baked fields and the per-vertex attributes are part of the mesh's content:
+// the same geometry baked differently, coloured or skinned is a different resource
 fn mesh_full_hash(
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
   bake : MeshBake?,
+  colours : FixedArray[Int32],
+  bones : FixedArray[Int32],
+  skin : FixedArray[Int32],
 ) -> UInt64 {
   let mut hash = mesh_hash(vertices, indices)
   match bake {
-    None => hash
+    None => ()
     Some(baked) => {
       hash = mesh_mix_u64(
         hash,
@@ -87,10 +102,22 @@ fn mesh_full_hash(
       for value in baked.thickness {
         hash = mesh_hash_float(hash, value)
       }
-      hash
     }
   }
+  for word in colours {
+    hash = mesh_mix_u64(hash, word.reinterpret_as_uint().to_uint64())
+  }
+  for word in bones {
+    hash = mesh_mix_u64(hash, word.reinterpret_as_uint().to_uint64())
+  }
+  for word in skin {
+    hash = mesh_mix_u64(hash, word.reinterpret_as_uint().to_uint64())
+  }
+  hash
 }
+
+///|
+let no_attributes : FixedArray[Int32] = FixedArray::make(0, 0)
 
 ///|
 fn mesh_mix_u64(hash : UInt64, value : UInt64) -> UInt64 {
@@ -153,7 +180,9 @@ fn MeshStore::find(
       continue
     }
     let mesh = slot.unwrap()
-    if mesh.hash != hash ||
+    // the geometry alone: a bake, colours or a skin change the record's own
+    // hash, and a rebuilt scene must still find the mesh it dressed before
+    if mesh.geometry != hash ||
       mesh.vertices.length() != vertices.length() ||
       mesh.indices.length() != indices.length() {
       continue
@@ -216,6 +245,17 @@ fn mesh_bounds(vertices : FixedArray[Float]) -> MeshBounds {
 }
 
 ///|
+// NaN and infinities poison bounds and hashes; finite is value - value == 0
+fn mesh_vertices_finite(vertices : FixedArray[Float]) -> Bool {
+  for value in vertices {
+    if value - value != 0.0F {
+      return false
+    }
+  }
+  true
+}
+
+///|
 pub fn MeshStore::insert(
   self : MeshStore,
   vertices : FixedArray[Float],
@@ -226,7 +266,8 @@ pub fn MeshStore::insert(
     vertices.length() / MESH_VERTEX_FLOATS > MAX_MESH_VERTICES ||
     indices.length() < 3 ||
     indices.length() % 3 != 0 ||
-    indices.length() > MAX_MESH_INDICES {
+    indices.length() > MAX_MESH_INDICES ||
+    !mesh_vertices_finite(vertices) {
     return ERR_INVALID_VALUE
   }
   for index in indices {
@@ -244,8 +285,12 @@ pub fn MeshStore::insert(
     vertices,
     indices,
     hash: mesh_hash(vertices, indices),
+    geometry: mesh_hash(vertices, indices),
     bounds: mesh_bounds(vertices),
     bake: None,
+    colours: no_attributes,
+    bones: no_attributes,
+    skin: no_attributes,
   })
   self.count += 1
   id
@@ -263,7 +308,8 @@ pub fn MeshStore::update(
   match self.meshes[id - 1] {
     None => ERR_NOT_FOUND
     Some(mesh) =>
-      if vertices.length() != mesh.vertices.length() {
+      if vertices.length() != mesh.vertices.length() ||
+        !mesh_vertices_finite(vertices) {
         ERR_INVALID_VALUE
       } else {
         // updated geometry is baked again with the configuration it carried
@@ -275,8 +321,12 @@ pub fn MeshStore::update(
               vertices,
               indices: mesh.indices,
               hash: 0UL,
+              geometry: 0UL,
               bounds: mesh.bounds,
               bake: None,
+              colours: no_attributes,
+              bones: no_attributes,
+              skin: no_attributes,
             }
             Some(
               bake_mesh(
@@ -293,9 +343,20 @@ pub fn MeshStore::update(
           id,
           vertices,
           indices: mesh.indices,
-          hash: mesh_full_hash(vertices, mesh.indices, bake),
+          hash: mesh_full_hash(
+            vertices,
+            mesh.indices,
+            bake,
+            mesh.colours,
+            mesh.bones,
+            mesh.skin,
+          ),
+          geometry: mesh_hash(vertices, mesh.indices),
           bounds: mesh_bounds(vertices),
           bake,
+          colours: mesh.colours,
+          bones: mesh.bones,
+          skin: mesh.skin,
         })
         ERR_NONE
       }
@@ -336,8 +397,108 @@ pub fn MeshStore::bake(
       }
       self.meshes[id - 1] = Some(Mesh::{
         ..mesh,
-        hash: mesh_full_hash(mesh.vertices, mesh.indices, bake),
+        hash: mesh_full_hash(
+          mesh.vertices,
+          mesh.indices,
+          bake,
+          mesh.colours,
+          mesh.bones,
+          mesh.skin,
+        ),
         bake,
+      })
+      ERR_NONE
+    }
+  }
+}
+
+///|
+// per-vertex colour as packed RGBA8 words, one per vertex; none clears them
+pub fn MeshStore::set_colours(
+  self : MeshStore,
+  id : Int32,
+  colours : FixedArray[Int32],
+) -> Int32 {
+  if id < 1 || id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  match self.meshes[id - 1] {
+    None => ERR_NOT_FOUND
+    Some(mesh) =>
+      if colours.length() != 0 && colours.length() != mesh.vertex_count() {
+        ERR_INVALID_VALUE
+      } else {
+        let stored = if colours.length() == 0 { no_attributes } else { colours }
+        self.meshes[id - 1] = Some(Mesh::{
+          ..mesh,
+          hash: mesh_full_hash(
+            mesh.vertices,
+            mesh.indices,
+            mesh.bake,
+            stored,
+            mesh.bones,
+            mesh.skin,
+          ),
+          colours: stored,
+        })
+        ERR_NONE
+      }
+  }
+}
+
+///|
+// a skin: the bone entities in palette order, and two packed words per vertex
+// (four bone indices, four weights). Both empty makes the mesh rigid again
+pub fn MeshStore::set_skin(
+  self : MeshStore,
+  id : Int32,
+  bones : FixedArray[Int32],
+  skin : FixedArray[Int32],
+) -> Int32 {
+  if id < 1 || id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  match self.meshes[id - 1] {
+    None => ERR_NOT_FOUND
+    Some(mesh) => {
+      let rigid = bones.length() == 0 && skin.length() == 0
+      if !rigid {
+        if bones.length() < 1 ||
+          bones.length() > MAX_SKIN_BONES ||
+          skin.length() != 2 * mesh.vertex_count() {
+          return ERR_INVALID_VALUE
+        }
+        for vertex in 0..<mesh.vertex_count() {
+          let packed = skin[2 * vertex]
+          for corner in 0..<4 {
+            if ((packed >> (8 * corner)) & 0xFF) >= bones.length() {
+              return ERR_INVALID_VALUE
+            }
+          }
+          let weights = skin[2 * vertex + 1]
+          let total = (weights & 0xFF) +
+            ((weights >> 8) & 0xFF) +
+            ((weights >> 16) & 0xFF) +
+            ((weights >> 24) & 0xFF)
+          if total == 0 || total > 255 {
+            return ERR_INVALID_VALUE
+          }
+        }
+      }
+      let stored_bones = if rigid { no_attributes } else { bones }
+      let stored_skin = if rigid { no_attributes } else { skin }
+      self.meshes[id - 1] = Some(Mesh::{
+        ..mesh,
+        hash: mesh_full_hash(
+          mesh.vertices,
+          mesh.indices,
+          mesh.bake,
+          mesh.colours,
+          stored_bones,
+          stored_skin,
+        ),
+        bones: stored_bones,
+        skin: stored_skin,
       })
       ERR_NONE
     }
@@ -355,6 +516,14 @@ pub fn MeshStore::get(self : MeshStore, id : Int32) -> Mesh? {
     None
   } else {
     self.meshes[id - 1]
+  }
+}
+
+///|
+// put back a mesh as an earlier revision left it; one the revision created is gone
+pub fn MeshStore::restore(self : MeshStore, mesh : Mesh) -> Unit {
+  if mesh.id >= 1 && mesh.id <= self.count {
+    self.meshes[mesh.id - 1] = Some(mesh)
   }
 }
 
@@ -397,6 +566,26 @@ pub fn Mesh::parameter_hash(self : Mesh) -> UInt64 {
 ///|
 pub fn Mesh::bounds(self : Mesh) -> MeshBounds {
   self.bounds
+}
+
+///|
+pub fn Mesh::colours(self : Mesh) -> FixedArray[Int32] {
+  self.colours
+}
+
+///|
+pub fn Mesh::bones(self : Mesh) -> FixedArray[Int32] {
+  self.bones
+}
+
+///|
+pub fn Mesh::skin(self : Mesh) -> FixedArray[Int32] {
+  self.skin
+}
+
+///|
+pub fn Mesh::is_skinned(self : Mesh) -> Bool {
+  self.bones.length() > 0
 }
 
 ///|

@@ -41,7 +41,7 @@ fn build_scene_05_orrery(state : AppState) -> Unit {
   let ring_outer_mesh = s_build_torus(state, 2.35F, 0.075F, 48, 16)
   let ring_mid_mesh = s_build_torus(state, 1.65F, 0.065F, 44, 16)
   let ring_inner_mesh = s_build_torus(state, 1.05F, 0.055F, 40, 14)
-  let orb_mesh = s_build_sphere(state, 0.32F, 28, 18)
+  let orb_mesh = s_sphere_mesh(state)
   let base_cyl = s_build_cylinder(state, 2.95F, 3.2F, 0.32F, 40)
   let floor = s_spawn(
     state,

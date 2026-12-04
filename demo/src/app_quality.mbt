@@ -76,8 +76,10 @@ fn quality_index(name : String) -> Int32 {
 ///|
 fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   let tier = quality_tier(state.quality)
-  let width = (768.0F * tier.scale / 4.0F).round().to_int() * 4
-  let height = (480.0F * tier.scale / 4.0F).round().to_int() * 4
+  let width = (768.0F * tier.scale * state.frame_scale / 4.0F).round().to_int() *
+    4
+  let height = (480.0F * tier.scale * state.frame_scale / 4.0F).round().to_int() *
+    4
   ignore(call_engine(state, "frameSize", [to_js(width), to_js(height)]))
   let config = js_object_new()
   js_set(config, "ssr", to_js(tier.ssr))
@@ -135,6 +137,7 @@ fn publish_quality(state : AppState) -> JsValue {
 ///|
 fn set_quality(state : AppState, request : JsValue) -> JsValue {
   let name = js_string_or(request, "final")
+  state.quality_pinned = true
   if name == "auto" {
     state.quality_auto = true
     state.quality_frame_ms = 0.0
@@ -148,6 +151,19 @@ fn set_quality(state : AppState, request : JsValue) -> JsValue {
   state.quality_stamp = 0.0
   apply_quality(state)
   publish_quality(state)
+}
+
+///|
+fn scene_quality_default(state : AppState, auto : Bool) -> Unit {
+  if state.quality_pinned {
+    return
+  }
+  state.quality_auto = auto
+  state.quality = "final"
+  state.quality_frame_ms = 0.0
+  state.quality_fast = 0
+  state.quality_slow = 0
+  state.quality_stamp = 0.0
 }
 
 ///|

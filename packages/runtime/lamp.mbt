@@ -32,7 +32,8 @@ fn register_lamp(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "clearLamp",
-    to_js(fn(id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "clearLamp", js_undefined())
       let command = command_buffer(5)
       put_u8(command, 0, @core.CMD_LAMP_CLEAR)

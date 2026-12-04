@@ -309,3 +309,47 @@ test "the bake is part of the mesh content and follows an update" {
   assert_true(cleared.bake() is None)
   assert_eq(cleared.parameter_hash(), mesh_hash(moved, box.indices))
 }
+
+///|
+test "a rebuilt spec finds the mesh it baked, coloured or skinned" {
+  let store = MeshStore::new()
+  let params = [fixed(1.0F), fixed(1.0F), fixed(1.0F), 2, 2, 2]
+  let box = build_ok(store, MESH_BOX, params, no_data())
+  assert_eq(store.build(MESH_BOX, build_params(params), no_data()), box.id)
+  ignore(store.bake(box.id, BAKE_THICKNESS, 8, 1, 2.0F))
+  let colours = FixedArray::makei(box.vertex_count(), fn(_ : Int32) -> Int32 {
+    0xFF0000FF
+  })
+  assert_eq(store.set_colours(box.id, colours), ERR_NONE)
+  let bones : FixedArray[Int32] = [7]
+  let skin = FixedArray::makei(2 * box.vertex_count(), fn(
+    index : Int32,
+  ) -> Int32 {
+    if index % 2 == 0 {
+      0
+    } else {
+      0x01
+    }
+  })
+  assert_eq(store.set_skin(box.id, bones, skin), ERR_NONE)
+  // the record's own hash moved with every one of them: the spec still finds it
+  let again = build_ok(store, MESH_BOX, params, no_data())
+  assert_eq(again.id, box.id)
+  assert_eq(store.count, 1)
+  assert_true(again.bake() is Some(_))
+  assert_eq(again.colours.length(), box.vertex_count())
+  assert_eq(again.bones()[0], 7)
+  // geometry that moved is its own mesh
+  let moved = FixedArray::makei(box.vertices.length(), fn(
+    index : Int32,
+  ) -> Float {
+    if index % MESH_VERTEX_FLOATS < 3 {
+      box.vertices[index] * 2.0F
+    } else {
+      box.vertices[index]
+    }
+  })
+  assert_eq(store.update(box.id, moved), ERR_NONE)
+  let other = build_ok(store, MESH_BOX, params, no_data())
+  assert_true(other.id != box.id)
+}

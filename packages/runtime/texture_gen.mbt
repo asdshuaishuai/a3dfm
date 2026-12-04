@@ -427,12 +427,18 @@ fn procedural_pixels(config : JsObject) -> Result[TexturePixels, Int32] {
   let width = cfg_int(config, "width", 0)
   let height = cfg_int(config, "height", 0)
   let seed = cfg_int(config, "seed", 1)
+  if seed == outside_every_range {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
   match kind {
     "wood" => Ok(wood_colour_pixels(width, height, seed))
     "woodNormal" => Ok(wood_normal_pixels(width, height, seed))
     "waterNormal" => {
       let tile = js_float_or(js_get(to_js(config), "tileUnits"), 0.125)
       let strength = js_float_or(js_get(to_js(config), "strength"), 0.03)
+      if tile != tile || strength != strength {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
       Ok(water_normal_pixels(width, tile, strength, seed))
     }
     "caustics" => {
@@ -448,7 +454,12 @@ fn procedural_pixels(config : JsObject) -> Result[TexturePixels, Int32] {
         y: 1.0F,
         z: 0.0F,
       })
-      if !(radius > 0.0F) || !(depth > 0.0F) || !(gain >= 0.0F) {
+      if !(radius > 0.0F) ||
+        !(depth > 0.0F) ||
+        !(gain >= 0.0F) ||
+        light.x != light.x ||
+        light.y != light.y ||
+        light.z != light.z {
         return Err(@core.ERR_INVALID_VALUE)
       }
       Ok(caustic_pixels(width, radius, depth, field, light, gain))
@@ -494,7 +505,7 @@ fn register_texture_gen(api : JsObject, state : EngineState) -> Unit {
             pixels.height,
             wrap,
             @core.TEXTURE_FILTER_LINEAR,
-            pixels.bytes,
+            to_js(js_array_from(pixels.bytes)),
           )
         Err(code) => {
           state.last_code = code

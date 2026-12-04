@@ -2,7 +2,7 @@
 const INSTANCE_FLOATS : Int32 = @core.PARTICLE_FLOATS
 
 ///|
-const INSTANCE_CACHE_LIMIT : Int32 = 32
+const INSTANCE_CACHE_LIMIT : Int32 = @core.MAX_ENTITIES
 
 ///|
 priv struct DrawGroup {
@@ -32,7 +32,10 @@ fn group_key(draw : JsValue, plan : JsValue) -> String {
   for slot in 0..<@core.TEXTURE_SLOT_COUNT {
     textures = "\{textures}|s\{slot}:\{js_int(draw, @core.texture_slot_field(slot))}"
   }
-  "\{mesh}\{textures}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|\{js_float(draw, "specular")}|\{js_string(draw, "opacityMode")}|hs\{js_float(draw, "heightScale")}|sc\{js_float(draw, "scatter")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
+  // a skinned draw owns its palette run, so it is never batched with another
+  let bones = draw_bone_base(draw)
+  let palette = if bones >= 0 { "|b\{bones}" } else { "" }
+  "\{mesh}\{textures}\{palette}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|\{js_float(draw, "specular")}|\{js_string(draw, "opacityMode")}|hs\{js_float(draw, "heightScale")}|sc\{js_float(draw, "scatter")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
 }
 
 ///|

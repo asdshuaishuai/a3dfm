@@ -1181,3 +1181,267 @@ test "scatter parameters are trackable properties that need a field" {
   world.evaluate(60)
   assert_false(world.scatter(slot).alive())
 }
+
+///|
+fn rotation_at(world : World, index : Int32, tick : Int32) -> Vec3 {
+  let copy = world.copy()
+  copy.evaluate(tick)
+  copy.entity(index).rotation()
+}
+
+///|
+fn place_at(world : World, index : Int32, tick : Int32) -> Vec3 {
+  let copy = world.copy()
+  copy.evaluate(tick)
+  copy.entity(index).position()
+}
+
+///|
+fn snapshot_at(world : World, tick : Int32) -> UInt64 {
+  let copy = world.copy()
+  copy.evaluate(tick)
+  copy.snapshot_hash(tick)
+}
+
+///|
+test "angle tracks turn past one revolution and wrapped tracks come back round" {
+  let world = World::new()
+  world.reset(21U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let wheel = world.spawn(SHAPE_ORB, Vec3::zero(), unit, Vec3::zero(), 0xFFFFFF)
+  let wheel_slot = world.find_index(wheel)
+  let none = Vec3::zero()
+  // twenty-four turns in 720 ticks: 150.8 radians on one component, where an
+  // ordinary rotation track stops at 16
+  let spin = track_keys([0, 0, 0, 0, 720, 0, 0, 24 * TAU])
+  let set = fn(
+    id : Int32,
+    target : Int32,
+    property : Int32,
+    kind : Int32,
+    keys : FixedArray[Int32],
+    count : Int32,
+    angles : Bool,
+    wrap : Vec3,
+  ) -> Int32 {
+    world.set_track_periodic(
+      id,
+      target,
+      property,
+      kind,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      720,
+      0,
+      false,
+      keys,
+      count,
+      angles,
+      wrap,
+    )
+  }
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, spin, 2, false, none),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, spin, 2, true, none),
+    ERR_NONE,
+  )
+  assert_eq(rotation_at(world, wheel_slot, 0).z, 0)
+  for turn in 1..<=23 {
+    let tick = turn * 30
+    // the interpolation fraction is Q16.16, so 150 radians over the track
+    // resolve to about 0.002 radians: a two-thousandth of a turn
+    assert_true(abs_int(rotation_at(world, wheel_slot, tick).z) <= 160)
+    // half a turn further is the far side, which the interval may name as
+    // pi less a hair or as -pi
+    let half = rotation_at(world, wheel_slot, tick + 15).z
+    assert_true(abs_int(abs_int(half) - PI) <= 160)
+  }
+  assert_eq(snapshot_at(world, 720), snapshot_at(world, 0))
+  // an angle track is a different track from the same keys without the switch
+  let plain = track_keys([0, 0, 0, 0, 720, 0, 0, TAU])
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, plain, 2, false, none),
+    ERR_NONE,
+  )
+  let bare_hash = world.temporal_hash()
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, plain, 2, true, none),
+    ERR_NONE,
+  )
+  assert_false(world.temporal_hash() == bare_hash)
+  // a switch on the wrong property, or a period that is not one, is rejected
+  // without touching the track
+  let travel = track_keys([0, 0, 0, 0, 720, -20 * ONE, 0, 0])
+  let wrap = Vec3::{ x: 8 * ONE, y: 0, z: 0, }
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, plain, 2, false, wrap),
+    ERR_INVALID_VALUE,
+  )
+  assert_true(world.tracks[0].angles)
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, plain, 2, true, Vec3::{
+      x: 33 * ONE,
+      y: 0,
+      z: 0,
+    }),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(1, wheel, TRACK_ROTATION, TRACK_KEYS, plain, 2, true, Vec3::{
+      x: -ONE,
+      y: 0,
+      z: 0,
+    }),
+    ERR_INVALID_VALUE,
+  )
+  // the road: five periods of travel in one loop, brought back each time it
+  // leaves half a period behind the origin
+  let tile = world.spawn(SHAPE_CUBE, Vec3::zero(), unit, Vec3::zero(), 0x808080)
+  let tile_slot = world.find_index(tile)
+  assert_eq(
+    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, false, none),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, true, none),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, false, wrap),
+    ERR_NONE,
+  )
+  assert_eq(place_at(world, tile_slot, 0).x, 0)
+  assert_true(near_int(place_at(world, tile_slot, 72).x, -2 * ONE, 12))
+  assert_true(near_int(place_at(world, tile_slot, 144).x, -4 * ONE, 12))
+  assert_true(place_at(world, tile_slot, 143).x < -3 * ONE)
+  assert_true(place_at(world, tile_slot, 145).x > 3 * ONE)
+  assert_true(abs_int(place_at(world, tile_slot, 288).x) <= 12)
+  // one and a half periods: a hair past the boundary, so it is already on the far side
+  assert_true(
+    abs_int(abs_int(place_at(world, tile_slot, 432).x) - 4 * ONE) <= 12,
+  )
+  assert_true(abs_int(place_at(world, tile_slot, 576).x) <= 12)
+  assert_eq(snapshot_at(world, 720), snapshot_at(world, 0))
+  let wrapped_hash = world.temporal_hash()
+  assert_eq(
+    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, false, Vec3::{
+      x: 4 * ONE,
+      y: 0,
+      z: 0,
+    }),
+    ERR_NONE,
+  )
+  assert_false(world.temporal_hash() == wrapped_hash)
+  assert_eq(
+    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, false, wrap),
+    ERR_NONE,
+  )
+  assert_true(world.temporal_hash() == wrapped_hash)
+  // an absolute wrapped track starts from the authored position; a relative one
+  // adds the same journey to wherever the entity already is
+  let lane = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0x808080,
+  )
+  let lane_slot = world.find_index(lane)
+  let lane_travel = track_keys([0, ONE, 0, 0, 720, -19 * ONE, 0, 0])
+  assert_eq(
+    world.set_track_periodic(
+      3,
+      lane,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      720,
+      0,
+      false,
+      lane_travel,
+      2,
+      false,
+      wrap,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(place_at(world, lane_slot, 0).x, ONE)
+  assert_true(near_int(place_at(world, lane_slot, 144).x, -3 * ONE, 12))
+  assert_true(near_int(place_at(world, lane_slot, 288).x, ONE, 12))
+  assert_eq(
+    world.set_track_periodic(
+      4,
+      lane,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      720,
+      0,
+      true,
+      travel,
+      2,
+      false,
+      wrap,
+    ),
+    ERR_NONE,
+  )
+  // pass 1 adds the relative journey to the absolute result
+  assert_eq(place_at(world, lane_slot, 0).x, ONE)
+  assert_true(near_int(place_at(world, lane_slot, 144).x, -7 * ONE, 12))
+  // each track's own rounding sits on the result, so two of them reach twenty
+  assert_true(near_int(place_at(world, lane_slot, 288).x, ONE, 24))
+  // half a period has to fit between the authored position and the edge
+  let far = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: 14 * ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(
+    set(5, far, TRACK_POSITION, TRACK_KEYS, travel, 2, false, wrap),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(5, far, TRACK_POSITION, TRACK_KEYS, travel, 2, false, Vec3::{
+      x: 4 * ONE,
+      y: 0,
+      z: 0,
+    }),
+    ERR_NONE,
+  )
+  // an orbit may reach twice as far on a wrapped axis
+  let wide = track_keys([0, 0, 0, 20 * ONE, 0, 720, 0, 0])
+  assert_eq(
+    set(6, tile, TRACK_POSITION, TRACK_ORBIT, wide, 2, false, none),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(6, tile, TRACK_POSITION, TRACK_ORBIT, wide, 2, false, wrap),
+    ERR_NONE,
+  )
+  let orbit_slot = world.find_index(tile)
+  assert_eq(place_at(world, orbit_slot, 0).x, -4 * ONE)
+  // and a noise track may wander through many turns only as an angle track
+  let wander = track_keys([0, 0, 0, 100 * ONE, 0, 0, ONE, 1, 0, 0, 0, 0])
+  assert_eq(
+    set(6, wheel, TRACK_ROTATION, TRACK_NOISE, wander, 3, false, none),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    set(6, wheel, TRACK_ROTATION, TRACK_NOISE, wander, 3, true, none),
+    ERR_NONE,
+  )
+  for tick in 0..<=120 {
+    let value = rotation_at(world, wheel_slot, tick).x
+    assert_true(value <= PI && value >= -PI)
+  }
+}

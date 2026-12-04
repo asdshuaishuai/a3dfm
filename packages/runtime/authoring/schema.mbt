@@ -206,6 +206,29 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "vertexColours",
+      summary: "gives a mesh a colour per vertex (rgb in 0..1, three numbers per vertex) that multiplies the base colour, so one draw shades a beak, an eye and feathers differently; none clears them",
+      rule: "id is a built or uploaded mesh; pass exactly three numbers per vertex or none; the colours are part of the mesh content hash and of the install manifest (meshes[].colours, packed words with red in the low byte); updateMesh keeps them",
+      params: [free("id"), vector("colours", 0.0F, 1.0F)],
+    },
+    CommandSchema::{
+      name: "skin",
+      summary: "binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick",
+      rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw)",
+      params: [
+        free("id"),
+        needed(free("bones")),
+        needed(free("indices")),
+        needed(free("weights")),
+      ],
+    },
+    CommandSchema::{
+      name: "clearSkin",
+      summary: "unbinds a mesh from its bones: the vertices are drawn as authored again",
+      rule: "id is a built or uploaded mesh",
+      params: [free("id")],
+    },
+    CommandSchema::{
       name: "paint",
       summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",
       rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
@@ -258,11 +281,11 @@ fn api_schema() -> Array[CommandSchema] {
     },
     CommandSchema::{
       name: "opacityMode",
-      summary: "sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written)",
-      rule: "",
+      summary: "sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written), additive (light adds, no depth), hidden (not drawn at all)",
+      rule: "a hidden entity is a pose: it keeps its transform, tracks, children, lamp and collider, and draws nothing",
       params: [
         free("id"),
-        choice("mode", ["auto", "opaque", "cutout", "additive"]),
+        choice("mode", ["auto", "opaque", "cutout", "additive", "hidden"]),
       ],
     },
     CommandSchema::{
@@ -279,6 +302,33 @@ fn api_schema() -> Array[CommandSchema] {
         free("target"),
         count("color", 0.0F, 16_777_215.0),
         range("intensity", 0.0F, 8.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "spaceTime",
+      summary: "makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is",
+      rule: "one structure per world; it replaces the one before it, and it cannot move to another entity while celestial matter is still on the old one; radius is the Schwarzschild radius in world units, where rays terminate; extent is how far out the structure bends light, from four radii to 32 units, by default thirty-two radii; the carrier is a pose, not a body: hide it with opacityMode hidden unless you want a body drawn there; deleting it needs clearSpaceTime first",
+      params: [
+        free("target"),
+        choice("metric", ["schwarzschild"]),
+        range("radius", 0.0625F, 2.0F),
+        range("extent", 0.25F, 32.0F),
+      ],
+    },
+    CommandSchema::{
+      name: "celestial",
+      summary: "puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow",
+      rule: "the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first",
+      params: [
+        free("target"),
+        choice("kind", ["accretionDisk"]),
+        range("inner", 1.5F, 8.0F),
+        range("outer", 2.0F, 16.0F),
+        count("temperature", 1000.0F, 40_000.0),
+        range("brightness", 0.0F, 16.0F),
+        range("timeScale", 0.0F, 64.0F),
+        count("loop", 0.0F, maximum_tick),
+        range("turbulence", 0.0F, 1.0F),
       ],
     },
     CommandSchema::{
@@ -347,7 +397,7 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "track",
       summary: "defines or replaces a time track bound to an entity property",
-      rule: "keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result",
+      rule: "keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32)",
       params: [
         needed(count("id", 1.0F, 64.0)),
         free("target"),
@@ -364,6 +414,8 @@ fn api_schema() -> Array[CommandSchema] {
         needed(count("length", 1.0F, maximum_tick)),
         count("offset", -maximum_tick, maximum_tick),
         free("relative"),
+        free("angles"),
+        vector("wrap", 0.0F, 32.0F),
         free("keys"),
         free("centre"),
         free("radii"),
@@ -408,6 +460,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("skyBackground", 0.0F, 1.0F),
         range("haze", 0.0F, 1.0F),
         range("hazeDistance", 0.25F, 64.0F),
+        range("starField", 0.0F, 1.0F),
       ],
     },
     CommandSchema::{
@@ -564,7 +617,13 @@ fn show_number(value : Float) -> String {
 
 ///|
 fn param_rule(param : Param) -> String {
-  if param.choices.length() > 0 {
+  if !bounded(param) {
+    if param.whole {
+      "an integer"
+    } else {
+      "a number"
+    }
+  } else if param.choices.length() > 0 {
     "one of " + param.choices.join(", ")
   } else if param.whole {
     let low = show_number(param.low)

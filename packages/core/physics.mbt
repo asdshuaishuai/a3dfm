@@ -515,9 +515,16 @@ pub fn World::physics_report(
       }
       let from = track_sample(track, tick)
       let to = track_sample(track, tick + 1)
-      let dx = Float::from_int(to.x - from.x) / 65_536.0F
-      let dy = Float::from_int(to.y - from.y) / 65_536.0F
-      let dz = Float::from_int(to.z - from.z) / 65_536.0F
+      let step = fn(ahead : Int32, behind : Int32) -> Int32 {
+        if track.angles {
+          track_wrap_angle(ahead - behind)
+        } else {
+          ahead - behind
+        }
+      }
+      let dx = Float::from_int(step(to.x, from.x)) / 65_536.0F
+      let dy = Float::from_int(step(to.y, from.y)) / 65_536.0F
+      let dz = Float::from_int(step(to.z, from.z)) / 65_536.0F
       let speed = (dx * dx + dy * dy + dz * dz).sqrt() *
         Float::from_int(TICK_RATE)
       if speed > limit {

@@ -326,6 +326,13 @@ pub fn World::sim_author_hash(self : World) -> UInt64 {
       ] {
       hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
     }
+    if track.angles || track_wraps(track.wrap) {
+      hash = hash_u64(
+        hash,
+        (if track.angles { 1 } else { 0 }).reinterpret_as_uint().to_uint64(),
+      )
+      hash = hash_vec(hash, track.wrap)
+    }
     for k in 0..<(track.key_count * 4) {
       hash = hash_u64(hash, track.keys[k].reinterpret_as_uint().to_uint64())
     }

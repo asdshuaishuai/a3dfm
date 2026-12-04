@@ -22,8 +22,12 @@ fn paint_corner_mesh() -> Mesh {
     vertices,
     indices,
     hash: 0UL,
+    geometry: 0UL,
     bounds: mesh_bounds(vertices),
     bake: None,
+    colours: no_attributes,
+    bones: no_attributes,
+    skin: no_attributes,
   }
 }
 

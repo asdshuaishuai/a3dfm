@@ -168,7 +168,7 @@ fn paint_state(state : EngineState, config : JsObject) -> PaintResult {
     pixels.push(u8_get(bytes, index))
   }
   let hash = texture_hash_hex(state, id)
-  state.host.textures.push(TextureResource::{
+  cache_host_texture(state, TextureResource::{
     id,
     hashHex: hash,
     width: resolution,

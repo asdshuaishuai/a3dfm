@@ -603,15 +603,277 @@ const VOLUME_SHADER : String =
   #|  return output;
   #|}
   #|
-  #|@fragment
-  #|fn skyBgMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
-  #|  let viewport = volume.viewport.xy;
-  #|  let ndc = vec2f(position.x / viewport.x * 2.0 - 1.0, 1.0 - position.y / viewport.y * 2.0);
-  #|  let forward = normalize(volume.cameraTarget.xyz - volume.cameraPosition.xyz);
-  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
-  #|  let up = cross(right, forward);
-  #|  let aspect = viewport.x / max(viewport.y, 1.0);
-  #|  let dir = normalize(forward + right * (ndc.x * aspect / volume.viewport.z) + up * (ndc.y / volume.viewport.z));
+  #|struct GeodesicRay {
+  #|  p: vec3f,
+  #|  v: vec3f,
+  #|};
+  #|
+  #|struct GeodesicTrace {
+  #|  outDir: vec3f,
+  #|  bend: f32,
+  #|  hitPos: vec3f,
+  #|  state: i32,
+  #|};
+  #|
+  #|fn hash31(p: vec3f) -> f32 {
+  #|  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));
+  #|  q = q + dot(q, q.yzx + vec3f(33.33));
+  #|  return fract((q.x + q.y) * q.z);
+  #|}
+  #|
+  #|fn geodesicAccelerate(x: vec3f, h2: f32) -> vec3f {
+  #|  let r2 = dot(x, x);
+  #|  return x * (-1.5 * h2 / (r2 * r2 * sqrt(r2)));
+  #|}
+  #|
+  #|fn geodesicAdvance(ray: GeodesicRay, h2: f32, stride: f32) -> GeodesicRay {
+  #|  let halfStride = 0.5 * stride;
+  #|  let a1 = geodesicAccelerate(ray.p, h2);
+  #|  let v2 = ray.v + a1 * halfStride;
+  #|  let a2 = geodesicAccelerate(ray.p + ray.v * halfStride, h2);
+  #|  let v3 = ray.v + a2 * halfStride;
+  #|  let a3 = geodesicAccelerate(ray.p + v2 * halfStride, h2);
+  #|  let v4 = ray.v + a3 * stride;
+  #|  let a4 = geodesicAccelerate(ray.p + v3 * stride, h2);
+  #|  let sixth = stride / 6.0;
+  #|  return GeodesicRay(
+  #|    ray.p + sixth * (ray.v + 2.0 * v2 + 2.0 * v3 + v4),
+  #|    ray.v + sixth * (a1 + 2.0 * a2 + 2.0 * a3 + a4),
+  #|  );
+  #|}
+  #|
+  #|fn frameToShapeDir(o: vec3f, dir: vec3f) -> vec3f {
+  #|  let dist = length(o);
+  #|  let radial = o / dist;
+  #|  let along = dot(dir, radial);
+  #|  let tangent = dir - radial * along;
+  #|  let sinA = length(tangent);
+  #|  if (sinA < 1e-6) {
+  #|    return dir;
+  #|  }
+  #|  let sinP = sinA * sqrt(dist / (dist - 1.0 + sinA * sinA));
+  #|  let cosP = sign(along) * sqrt(max(1.0 - sinP * sinP, 0.0));
+  #|  return normalize(tangent * (sinP / sinA) + radial * cosP);
+  #|}
+  #|
+  #|fn shapeToLocalDir(p: vec3f, v: vec3f) -> vec3f {
+  #|  let dist = length(p);
+  #|  let radial = p / dist;
+  #|  let along = dot(v, radial);
+  #|  let tangent = v - radial * along;
+  #|  let sinP = length(tangent);
+  #|  if (sinP < 1e-6) {
+  #|    return normalize(v);
+  #|  }
+  #|  let sinA = sqrt(max(min(sinP * sinP * (dist - 1.0) / (dist - sinP * sinP), 1.0), 0.0));
+  #|  let cosA = sign(along) * sqrt(max(1.0 - sinA * sinA, 0.0));
+  #|  return normalize(tangent * (sinA / sinP) + radial * cosA);
+  #|}
+  #|
+  #|fn geodesicTrace(o: vec3f, dir: vec3f, n: vec3f, rIn: f32, rOut: f32) -> GeodesicTrace {
+  #|  let start = frameToShapeDir(o, dir);
+  #|  let cross0 = cross(o, start);
+  #|  let h2 = dot(cross0, cross0);
+  #|  let farOut = max(6.0 * sqrt(h2), 8.0);
+  #|  var ray = GeodesicRay(o, start);
+  #|  var result = GeodesicTrace(dir, 0.0, vec3f(0.0), 0);
+  #|  for (var i = 0; i < 448; i++) {
+  #|    let r2 = dot(ray.p, ray.p);
+  #|    if (r2 < 1.0) {
+  #|      result.state = 1;
+  #|      return result;
+  #|    }
+  #|    if (r2 > farOut * farOut && dot(ray.p, ray.v) > 0.0) {
+  #|      break;
+  #|    }
+  #|    let r = sqrt(r2);
+  #|    let kappa = 1.5 * h2 / (r2 * r2);
+  #|    let stride = min(0.2 * r, max(0.012, 0.05 / kappa));
+  #|    let next = geodesicAdvance(ray, h2, stride);
+  #|    let s0 = dot(ray.p, n);
+  #|    let s1 = dot(next.p, n);
+  #|    if (s0 * s1 < 0.0) {
+  #|      let crossing = ray.p + (next.p - ray.p) * (s0 / (s0 - s1));
+  #|      let rc = length(crossing);
+  #|      if (rc >= rIn && rc <= rOut) {
+  #|        result.state = 2;
+  #|        result.hitPos = crossing;
+  #|        return result;
+  #|      }
+  #|    }
+  #|    ray = next;
+  #|  }
+  #|  let r2 = dot(ray.p, ray.p);
+  #|  let residual = 1.5 * h2 / (r2 * sqrt(r2));
+  #|  let outward = ray.p - ray.v * dot(ray.p, ray.v);
+  #|  let shapeDir = normalize(ray.v - outward * (residual / max(length(outward), 1e-6)));
+  #|  result.outDir = shapeToLocalDir(ray.p, shapeDir);
+  #|  result.bend = acos(clamp(dot(dir, result.outDir), -1.0, 1.0));
+  #|  return result;
+  #|}
+  #|
+  #|fn blackbody(t: f32) -> vec3f {
+  #|  let tt = t * t;
+  #|  let u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * tt) /
+  #|    (1.0 + 8.42420235e-4 * t + 7.08145163e-7 * tt);
+  #|  let v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * tt) /
+  #|    (1.0 - 2.89741816e-5 * t + 1.61456053e-7 * tt);
+  #|  let d = 2.0 * u - 8.0 * v + 4.0;
+  #|  let x = 3.0 * u / d;
+  #|  let y = 2.0 * v / d;
+  #|  let bigX = x / y;
+  #|  let bigZ = (1.0 - x - y) / y;
+  #|  var colour = vec3f(
+  #|    3.2406 * bigX - 1.5372 - 0.4986 * bigZ,
+  #|    -0.9689 * bigX + 1.8758 + 0.0415 * bigZ,
+  #|    0.0557 * bigX - 0.2040 + 1.0570 * bigZ,
+  #|  );
+  #|  colour = max(colour, vec3f(0.0));
+  #|  return colour / max(max(colour.r, colour.g), max(colour.b, 1e-4));
+  #|}
+  #|
+  #|fn noise2(x: f32, y: f32, period: f32, seed: f32) -> f32 {
+  #|  let ix = floor(x);
+  #|  let iy = floor(y);
+  #|  let fx = x - ix;
+  #|  let fy = y - iy;
+  #|  let x0 = ix - floor(ix / period) * period;
+  #|  let x1 = x0 + select(1.0, 1.0 - period, x0 + 1.0 >= period);
+  #|  let sx = fx * fx * (3.0 - 2.0 * fx);
+  #|  let sy = fy * fy * (3.0 - 2.0 * fy);
+  #|  let a = hash31(vec3f(x0, iy, seed));
+  #|  let b = hash31(vec3f(x1, iy, seed));
+  #|  let c = hash31(vec3f(x0, iy + 1.0, seed));
+  #|  let d = hash31(vec3f(x1, iy + 1.0, seed));
+  #|  return mix(mix(a, b, sx), mix(c, d, sx), sy);
+  #|}
+  #|
+  #|fn noise3(p: vec3f, seed: f32) -> f32 {
+  #|  let i = floor(p);
+  #|  let f = p - i;
+  #|  let u = f * f * (3.0 - 2.0 * f);
+  #|  let base = i + vec3f(0.0, 0.0, seed);
+  #|  let c000 = hash31(base);
+  #|  let c100 = hash31(base + vec3f(1.0, 0.0, 0.0));
+  #|  let c010 = hash31(base + vec3f(0.0, 1.0, 0.0));
+  #|  let c110 = hash31(base + vec3f(1.0, 1.0, 0.0));
+  #|  let c001 = hash31(base + vec3f(0.0, 0.0, 1.0));
+  #|  let c101 = hash31(base + vec3f(1.0, 0.0, 1.0));
+  #|  let c011 = hash31(base + vec3f(0.0, 1.0, 1.0));
+  #|  let c111 = hash31(base + vec3f(1.0, 1.0, 1.0));
+  #|  return mix(
+  #|    mix(mix(c000, c100, u.x), mix(c010, c110, u.x), u.y),
+  #|    mix(mix(c001, c101, u.x), mix(c011, c111, u.x), u.y),
+  #|    u.z,
+  #|  );
+  #|}
+  #|
+  #|fn diskBandNoise(band: f32, w: f32, phi: f32, span: f32, time: f32, loopSeconds: f32, radius: f32) -> f32 {
+  #|  let uBand = exp((band + 0.5) / 12.0 * span);
+  #|  var speed = 4.0 / (radius * sqrt(2.0 * uBand * uBand * uBand));
+  #|  if (loopSeconds > 0.0) {
+  #|    speed = 6.2831853 * max(1.0, round(speed * loopSeconds / 6.2831853)) / loopSeconds;
+  #|  }
+  #|  let turn = fract((phi - speed * time) / 6.2831853);
+  #|  let y = w * 2.0 + band * 3.7;
+  #|  let seed = 1.0 + band * 0.173;
+  #|  let coarse = noise2(turn * 6.0, y, 6.0, seed);
+  #|  let fine = noise2(turn * 12.0 + 0.37, y * 2.0 + 1.3, 12.0, seed + 0.5);
+  #|  return 0.62 * coarse + 0.38 * fine;
+  #|}
+  #|
+  #|fn accretionDisk(pos: vec3f, n: vec3f, axisA: vec3f, axisB: vec3f, lm: f32, camDist: f32, rIn: f32, rOut: f32, time: f32, loopSeconds: f32, radius: f32, temperature: f32) -> vec4f {
+  #|  let r = length(pos);
+  #|  let omega = 1.0 / sqrt(2.0 * r * r * r);
+  #|  let ut = 1.0 / sqrt(max(1.0 - 1.5 / r, 0.05));
+  #|  let observer = sqrt(max(1.0 - 1.0 / max(camDist, 1.02), 0.01));
+  #|  let shift = min(1.0 / (ut * observer * max(1.0 - omega * lm, 0.05)), 8.0);
+  #|  let u = r / rIn;
+  #|  let tau = pow(u, -0.75) * pow(max(1.0 - 1.0 / sqrt(u), 0.0), 0.25) / 0.488;
+  #|  let flat = pos - n * dot(pos, n);
+  #|  let phi = atan2(dot(flat, axisB), dot(flat, axisA));
+  #|  let span = log(rOut / rIn);
+  #|  let w = log(u) / span * 12.0;
+  #|  let band = floor(w);
+  #|  let blend = smoothstep(0.0, 1.0, w - band);
+  #|  let pattern = mix(
+  #|    diskBandNoise(band, w, phi, span, time, loopSeconds, radius),
+  #|    diskBandNoise(band + 1.0, w, phi, span, time, loopSeconds, radius),
+  #|    blend,
+  #|  );
+  #|  let fade = 1.0 - smoothstep(0.9 * rOut, rOut, r);
+  #|  let energy = min(pow(tau * shift, 4.0) * mix(1.1, 0.55 + pattern, volume.shading.z) * fade, 4096.0);
+  #|  return vec4f(blackbody(temperature * tau * shift), energy);
+  #|}
+  #|
+  #|fn cubeFaceDir(face: i32, uv: vec2f) -> vec3f {
+  #|  if (face == 0) {
+  #|    return vec3f(1.0, uv.y, uv.x);
+  #|  }
+  #|  if (face == 1) {
+  #|    return vec3f(-1.0, uv.y, uv.x);
+  #|  }
+  #|  if (face == 2) {
+  #|    return vec3f(uv.x, 1.0, uv.y);
+  #|  }
+  #|  if (face == 3) {
+  #|    return vec3f(uv.x, -1.0, uv.y);
+  #|  }
+  #|  if (face == 4) {
+  #|    return vec3f(uv.x, uv.y, 1.0);
+  #|  }
+  #|  return vec3f(uv.x, uv.y, -1.0);
+  #|}
+  #|
+  #|fn starLayer(dir: vec3f, cells: f32, seed: f32, sigma: f32, radialDir: vec3f, compression: f32) -> vec3f {
+  #|  let a = abs(dir);
+  #|  var face = 0;
+  #|  var uv = vec2f(0.0);
+  #|  if (a.x >= a.y && a.x >= a.z) {
+  #|    face = select(0, 1, dir.x < 0.0);
+  #|    uv = vec2f(dir.z, dir.y) / a.x;
+  #|  } else if (a.y >= a.z) {
+  #|    face = select(2, 3, dir.y < 0.0);
+  #|    uv = vec2f(dir.x, dir.z) / a.y;
+  #|  } else {
+  #|    face = select(4, 5, dir.z < 0.0);
+  #|    uv = vec2f(dir.x, dir.y) / a.z;
+  #|  }
+  #|  let cell = floor(uv * cells);
+  #|  let key = vec3f(cell, f32(face) * 13.0 + seed);
+  #|  let r1 = hash31(key);
+  #|  let r2 = hash31(key + vec3f(0.37, 0.11, 0.53));
+  #|  let r3 = hash31(key + vec3f(0.71, 0.93, 0.29));
+  #|  let starUv = (cell + 0.5 + (vec2f(r1, r2) - 0.5) * 0.5) / cells;
+  #|  let starDir = normalize(cubeFaceDir(face, starUv));
+  #|  let cosg = clamp(dot(dir, starDir), -1.0, 1.0);
+  #|  let offset = starDir - dir * cosg;
+  #|  let dr = dot(offset, radialDir);
+  #|  let dt = sqrt(max(dot(offset, offset) - dr * dr, 0.0));
+  #|  let sigmaR = max(sigma * compression, sigma * 0.5);
+  #|  let flux = pow(r3, 24.0) * 14.0 + pow(r3, 5.0) * 0.1;
+  #|  let shape = exp(-0.5 * (dr * dr / (sigmaR * sigmaR) + dt * dt / (sigma * sigma)));
+  #|  return blackbody(mix(3000.0, 12000.0, r1 * r1)) * (flux * (sigma / sigmaR) * shape);
+  #|}
+  #|
+  #|fn galaxyBand(dir: vec3f, compression: f32) -> vec3f {
+  #|  let pole = normalize(vec3f(0.8, 0.6, 0.0));
+  #|  let lat = dot(dir, pole);
+  #|  let band = exp(-lat * lat * 39.0);
+  #|  var cloud = noise3(dir * 3.1, 1.0);
+  #|  var dust = noise3(dir * 5.3 + vec3f(2.7, 1.3, 0.9), 2.0);
+  #|  if (compression > 0.3) {
+  #|    cloud = mix(cloud, noise3(dir * 9.7 + vec3f(0.4, 3.1, 1.7), 3.0), 0.35);
+  #|    dust = mix(dust, noise3(dir * 14.0 + vec3f(3.3, 0.2, 2.8), 4.0), 0.35);
+  #|  }
+  #|  let lanes = smoothstep(0.3, 0.62, dust);
+  #|  let glow = band * (0.1 + 0.9 * cloud) * (0.35 + 0.65 * lanes);
+  #|  return mix(vec3f(0.45, 0.52, 0.82), vec3f(0.95, 0.82, 0.66), band) * (glow * 0.5 + 0.012);
+  #|}
+  #|
+  #|// the scene's own background along a direction: the analytic sky, and the
+  #|// stars and the galaxy band when the environment has a star field
+  #|fn skyTone(dir: vec3f) -> vec3f {
   #|  let sunDir = normalize(volume.lightPosition.xyz - volume.cameraPosition.xyz);
   #|  let h = clamp(dir.y, 0.0, 1.0);
   #|  let amb = volume.ambient.rgb * volume.ambient.w;
@@ -623,9 +885,102 @@ const VOLUME_SHADER : String =
   #|  let sky = mix(horizon, zenith, pow(h, 0.48));
   #|  let mie = volume.light.rgb * (0.30 * pow(sunAlign, 12.0) + 1.60 * pow(sunAlign, 96.0) + 7.0 * smoothstep(0.9985, 0.9996, sunAlign));
   #|  let below = mix(horizon, amb * 0.35, smoothstep(0.0, 0.32, -dir.y));
-  #|  let col = select(below + mie * exp(-max(-dir.y, 0.0) * 18.0), sky + mie, dir.y >= 0.0);
+  #|  return select(below + mie * exp(-max(-dir.y, 0.0) * 18.0), sky + mie, dir.y >= 0.0);
+  #|}
+  #|
+  #|// the sky as it reaches the frame: the background strength picks between the
+  #|// clear colour and the lit sky
+  #|fn skyLit(dir: vec3f) -> vec3f {
   #|  let baseClear = vec3f(0.0020, 0.0031, 0.0060);
-  #|  let lit = mix(baseClear, col * volume.viewport.w, volume.light.w);
+  #|  return mix(baseClear, skyTone(dir) * volume.viewport.w, volume.light.w);
+  #|}
+  #|
+  #|// two layers of stars and the galaxy, each star a Gaussian of `sigma` that a
+  #|// lens squashes along `radialDir` by `compression`
+  #|fn starLight(dir: vec3f, compression: f32, radialDir: vec3f) -> vec3f {
+  #|  let focalPx = volume.viewport.z * volume.viewport.y * 0.5;
+  #|  let sigma = 0.6 / focalPx;
+  #|  let stars = starLayer(dir, 26.0, 1.0, sigma, radialDir, compression) +
+  #|    starLayer(dir, 44.0, 5.0, sigma, radialDir, compression) +
+  #|    galaxyBand(dir, compression);
+  #|  return stars * volume.density.w;
+  #|}
+  #|
+  #|@fragment
+  #|fn skyBgMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let viewport = volume.viewport.xy;
+  #|  let ndc = vec2f(position.x / viewport.x * 2.0 - 1.0, 1.0 - position.y / viewport.y * 2.0);
+  #|  let forward = normalize(volume.cameraTarget.xyz - volume.cameraPosition.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let aspect = viewport.x / max(viewport.y, 1.0);
+  #|  let dir = normalize(forward + right * (ndc.x * aspect / volume.viewport.z) + up * (ndc.y / volume.viewport.z));
+  #|  var lit = skyLit(dir);
+  #|  if (volume.density.w > 0.0) {
+  #|    lit = lit + starLight(dir, 1.0, right);
+  #|  }
+  #|  return vec4f(lit, 1.0);
+  #|}
+  #|
+  #|// light through a space-time structure: each pixel's ray is integrated along a
+  #|// null geodesic, meets whatever matter lies in the structure on the way, and
+  #|// ends on the scene's own background along the direction it leaves by. A ray
+  #|// that never leaves brings nothing back, and that is the black hole
+  #|@fragment
+  #|fn spaceTimeMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let viewport = volume.viewport.xy;
+  #|  let ndc = vec2f(position.x / viewport.x * 2.0 - 1.0, 1.0 - position.y / viewport.y * 2.0);
+  #|  let origin = volume.cameraPosition.xyz;
+  #|  let forward = normalize(volume.cameraTarget.xyz - origin);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let dir = normalize(forward + right * (ndc.x * viewport.x / viewport.y / volume.viewport.z) + up * (ndc.y / volume.viewport.z));
+  #|  let centre = volume.centre.xyz;
+  #|  let radius = volume.centre.w;
+  #|  let reach = volume.shading.w / radius;
+  #|  let n = normalize(volume.halfExtent.xyz);
+  #|  let rIn = volume.halfExtent.w;
+  #|  let rOut = volume.density.x;
+  #|  let raw = (origin - centre) / radius;
+  #|  let camDist = max(length(raw), 1.02);
+  #|  let o = raw * (camDist / max(length(raw), 1e-6));
+  #|  let axisA = normalize(cross(n, select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(n.z) > 0.9)));
+  #|  let axisB = cross(n, axisA);
+  #|  let start = frameToShapeDir(o, dir);
+  #|  let cross0 = cross(o, start);
+  #|  let h2 = dot(cross0, cross0);
+  #|  let lm = -dot(cross0, n) / sqrt(max(1.0 - h2 / (camDist * camDist * camDist), 0.01));
+  #|  let b = sqrt(h2);
+  #|  var outDir = dir;
+  #|  var bend = 0.0;
+  #|  var disk = vec4f(0.0);
+  #|  var captured = false;
+  #|  var hit = false;
+  #|  if (b > reach) {
+  #|    // far from the structure the field is weak: the deflection of a straight ray is closed form
+  #|    let outward = o - dir * dot(o, dir);
+  #|    let deflection = 2.0 / b + 0.2945243 / (b * b);
+  #|    outDir = normalize(dir - outward * (deflection / max(length(outward), 1e-6)));
+  #|    bend = deflection;
+  #|  } else {
+  #|    let trace = geodesicTrace(o, dir, n, rIn, rOut);
+  #|    captured = trace.state == 1;
+  #|    hit = trace.state == 2;
+  #|    if (trace.state == 2) {
+  #|      disk = accretionDisk(trace.hitPos, n, axisA, axisB, lm, camDist, rIn, rOut, volume.shading.x, volume.shading.y, radius, volume.density.y);
+  #|    }
+  #|    outDir = trace.outDir;
+  #|    bend = trace.bend;
+  #|  }
+  #|  var lit = vec3f(0.0);
+  #|  if (!captured) {
+  #|    let compression = clamp(1.0 / (1.0 + 1.5 * bend / max(b, 0.5)), 0.15, 1.0);
+  #|    let toCentre = -o / length(o);
+  #|    let radialRaw = toCentre - outDir * dot(toCentre, outDir);
+  #|    let radialDir = select(radialRaw / length(radialRaw), right, length(radialRaw) < 1e-5);
+  #|    let open = select(1.0, 0.0, hit);
+  #|    lit = skyLit(outDir) * open + (starLight(outDir, compression, radialDir) * open + disk.rgb * disk.a * volume.density.z) * volume.viewport.w;
+  #|  }
   #|  return vec4f(lit, 1.0);
   #|}
   #|
@@ -713,14 +1068,13 @@ priv struct GpuPost {
   present_pipeline : GpuRenderPipeline
   accumulate_pipeline : GpuRenderPipeline
   depth_pipeline : GpuRenderPipeline
-  depth_buffer : GpuBuffer
   depth_data : JsFloat32Array
-  depth_bind_group : GpuBindGroup
   volume_texture_layout : GpuBindGroupLayout
   volume_pipeline : GpuRenderPipeline
   volume_half_pipeline : GpuRenderPipeline
   volume_upsample_pipeline : GpuRenderPipeline
   sky_bg_pipeline : GpuRenderPipeline
+  space_time_pipeline : GpuRenderPipeline
   volume_groups : JsObject
   frame_keys : Array[String]
   frame_textures : Array[GpuTexture]
@@ -975,6 +1329,7 @@ fn create_sky_bg_pipeline(
   fragment_shader : GpuShaderModule,
   format : String,
   pipeline_layout : JsValue,
+  entry : String,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(vertex_shader))
@@ -985,7 +1340,7 @@ fn create_sky_bg_pipeline(
   js_set(target, "format", to_js(format))
   let fragment = js_object_new()
   js_set(fragment, "module", to_js(fragment_shader))
-  js_set(fragment, "entryPoint", to_js("skyBgMain"))
+  js_set(fragment, "entryPoint", to_js(entry))
   js_set(fragment, "targets", to_js(js_array_from([target])))
   let depth = depth_stencil_descriptor()
   js_set(depth, "format", to_js("depth24plus"))
@@ -1004,6 +1359,8 @@ fn create_sky_bg_pipeline(
 }
 
 ///|
+// the depth pre-pass skins like the shadow pass: it shares the shadow layout
+// and binds each draw's own shadow bind group
 fn create_depth_pipeline(
   device : GpuDevice,
   shader : GpuShaderModule,
@@ -1053,7 +1410,11 @@ fn create_post_pass(
 }
 
 ///|
-fn create_gpu_post(device : GpuDevice, format : String) -> GpuPost {
+fn create_gpu_post(
+  device : GpuDevice,
+  format : String,
+  shadow_pipeline_layout : JsValue,
+) -> GpuPost {
   let uniform_layout = gpu_create_bind_group_layout(
     device,
     uniform_layout_descriptor(),
@@ -1096,16 +1457,6 @@ fn create_gpu_post(device : GpuDevice, format : String) -> GpuPost {
   for _ in 0..<POST_PASS_COUNT {
     passes.push(create_post_pass(device, uniform_layout))
   }
-  let depth_buffer = gpu_create_buffer(device, 64, 0x40 | 0x8)
-  let depth_descriptor = js_object_new()
-  js_set(depth_descriptor, "layout", to_js(uniform_layout))
-  js_set(
-    depth_descriptor,
-    "entries",
-    to_js(
-      js_array_from([bind_group_entry(0, to_js(buffer_resource(depth_buffer)))]),
-    ),
-  )
   let noise_dummy = gpu_create_texture_3d(
     device,
     1,
@@ -1143,11 +1494,9 @@ fn create_gpu_post(device : GpuDevice, format : String) -> GpuPost {
     depth_pipeline: create_depth_pipeline(
       device,
       gpu_create_shader_module(device, SHADOW_SHADER),
-      depth_pipeline_layout,
+      shadow_pipeline_layout,
     ),
-    depth_buffer,
     depth_data: js_f32_array_new(16),
-    depth_bind_group: gpu_create_bind_group(device, depth_descriptor),
     volume_texture_layout,
     volume_pipeline: create_volume_pipeline(
       device, post_shader, volume_shader, "rgba16float", volume_pipeline_layout,
@@ -1159,7 +1508,10 @@ fn create_gpu_post(device : GpuDevice, format : String) -> GpuPost {
       device, post_shader, "rgba16float", post_pipeline_layout,
     ),
     sky_bg_pipeline: create_sky_bg_pipeline(
-      device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout,
+      device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout, "skyBgMain",
+    ),
+    space_time_pipeline: create_sky_bg_pipeline(
+      device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout, "spaceTimeMain",
     ),
     volume_groups: js_object_new(),
     frame_keys: [],
@@ -1382,6 +1734,7 @@ fn render_webgpu_sky_bg(
   pass : GpuRenderPassEncoder,
   plan : JsValue,
   sky_bg : Float,
+  star_field : Float,
 ) -> Unit {
   let camera = js_get(plan, "camera")
   let light = js_get(plan, "light")
@@ -1415,7 +1768,7 @@ fn render_webgpu_sky_bg(
     0.0F,
     0.0F,
     0.0F,
-    1.0F,
+    star_field,
     from_js(js_array_get(to_js(ambient), 0)),
     from_js(js_array_get(to_js(ambient), 1)),
     from_js(js_array_get(to_js(ambient), 2)),
@@ -1435,6 +1788,114 @@ fn render_webgpu_sky_bg(
   ]
   post_write(renderer, POST_PASS_SKY_BG, values)
   gpu_pass_set_pipeline(pass, renderer.post.sky_bg_pipeline)
+  gpu_pass_set_bind_group(
+    pass,
+    0,
+    renderer.post.passes[POST_PASS_SKY_BG].bind_group,
+  )
+  gpu_pass_draw(pass, 3)
+}
+
+///|
+// the structure fills the volume's `centre` (its centre and radius) and the
+// far word of `shading` (its extent); the matter fills `halfExtent` (its axis
+// and inner edge) and the first three words of `density` and of `shading`
+fn render_webgpu_space_time(
+  renderer : GpuRenderer,
+  pass : GpuRenderPassEncoder,
+  plan : JsValue,
+  sky_bg : Float,
+  star_field : Float,
+) -> Unit {
+  let camera = js_get(plan, "camera")
+  let light = js_get(plan, "light")
+  let environment = js_get(plan, "environment")
+  let structure = js_get(plan, "spaceTime")
+  let matter = js_get(plan, "celestial")
+  let has_matter = !js_is_null(matter) && !js_is_undefined(matter)
+  let eye = js_vec3(js_get(camera, "position"))
+  let target = js_vec3(js_get(camera, "target"))
+  let centre = js_vec3(js_get(structure, "position"))
+  let axis = if has_matter {
+    js_vec3(js_get(matter, "axis"))
+  } else {
+    Vec3F::{ x: 0.0F, y: 1.0F, z: 0.0F, }
+  }
+  let ambient = linear_color(js_string(environment, "ambientColor"))
+  let light_color = linear_color(js_string(light, "color"))
+  let light_position = js_vec3(js_get(light, "position"))
+  let values = [
+    eye.x,
+    eye.y,
+    eye.z,
+    0.0F,
+    target.x,
+    target.y,
+    target.z,
+    0.0F,
+    Float::from_int(from_js(js_get(plan, "width"))),
+    Float::from_int(from_js(js_get(plan, "height"))),
+    js_float(camera, "focal"),
+    js_float(environment, "exposure"),
+    centre.x,
+    centre.y,
+    centre.z,
+    js_float(structure, "radius"),
+    axis.x,
+    axis.y,
+    axis.z,
+    if has_matter {
+      js_float(matter, "inner")
+    } else {
+      1.0F
+    },
+    if has_matter {
+      js_float(matter, "outer")
+    } else {
+      0.0F
+    },
+    if has_matter {
+      Float::from_int(js_int(matter, "temperature"))
+    } else {
+      0.0F
+    },
+    if has_matter {
+      js_float(matter, "brightness")
+    } else {
+      0.0F
+    },
+    star_field,
+    from_js(js_array_get(to_js(ambient), 0)),
+    from_js(js_array_get(to_js(ambient), 1)),
+    from_js(js_array_get(to_js(ambient), 2)),
+    js_float(environment, "ambientIntensity"),
+    from_js(js_array_get(to_js(light_color), 0)),
+    from_js(js_array_get(to_js(light_color), 1)),
+    from_js(js_array_get(to_js(light_color), 2)),
+    sky_bg,
+    if has_matter {
+      js_float(matter, "time")
+    } else {
+      0.0F
+    },
+    if has_matter {
+      js_float(matter, "loop")
+    } else {
+      0.0F
+    },
+    if has_matter {
+      js_float(matter, "turbulence")
+    } else {
+      0.0F
+    },
+    js_float(structure, "extent"),
+    light_position.x,
+    light_position.y,
+    light_position.z,
+    0.0F,
+  ]
+  post_write(renderer, POST_PASS_SKY_BG, values)
+  gpu_pass_set_pipeline(pass, renderer.post.space_time_pipeline)
   gpu_pass_set_bind_group(
     pass,
     0,
@@ -2210,12 +2671,6 @@ fn render_webgpu_depth(
   for index in 0..<16 {
     float_set(renderer.post.depth_data, index, float_get(camera_vp, index))
   }
-  gpu_queue_write_buffer_float(
-    renderer.device,
-    renderer.post.depth_buffer,
-    0,
-    renderer.post.depth_data,
-  )
   let descriptor = js_object_new()
   js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
   js_set(
@@ -2225,10 +2680,23 @@ fn render_webgpu_depth(
   )
   let pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(pass, renderer.post.depth_pipeline)
-  gpu_pass_set_bind_group(pass, 0, renderer.post.depth_bind_group)
   for index in 0..<count {
     let group = groups[index]
+    let slot = renderer.slots[index]
     let instance = ensure_gpu_instance(renderer, plan, group)
+    write_shadow_uniform(
+      renderer,
+      slot,
+      renderer.post.depth_data,
+      draw_bone_base(group.first),
+      SHADOW_SLOT_COUNT - 1,
+    )
+    gpu_pass_set_bind_group_at(
+      pass,
+      0,
+      slot.shadow_bind_group,
+      (SHADOW_SLOT_COUNT - 1) * SHADOW_SLOT_BYTES,
+    )
     let mesh = gpu_renderer_mesh(renderer, group.first)
     gpu_pass_set_vertex_buffer(pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(pass, 1, instance.buffer)

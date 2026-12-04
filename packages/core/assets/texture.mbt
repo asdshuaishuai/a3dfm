@@ -1,5 +1,5 @@
 ///|
-pub const MAX_TEXTURES : Int32 = 32
+pub const MAX_TEXTURES : Int32 = 64
 
 ///|
 pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024

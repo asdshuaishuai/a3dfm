@@ -1,0 +1,220 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { bytes, near } from "./helpers.mjs";
+
+// a built mesh, a skinned entity on it and as many hidden bones as asked for
+const rig = (engine, count = 1) => {
+  engine.reset(5);
+  const mesh = engine.buildMesh({ kind: "box" });
+  const bones = [];
+  for (let index = 0; index < count; index += 1) {
+    const bone = engine.spawn({ shape: "orb", position: [index + 1, 0, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+    engine.opacityMode(bone, "hidden");
+    bones.push(bone);
+  }
+  const body = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0] }).lastSpawned;
+  const perVertex = (fill) => Array.from({ length: mesh.vertexCount }, () => fill).flat();
+  const skin = (extra = {}) => engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]), ...extra });
+  return { mesh, bones, body, perVertex, skin };
+};
+const manifestMesh = (engine, id) => engine.installManifest().meshes.find((mesh) => mesh.id === id);
+const palette = (engine, base, count = 1) => {
+  const plan = engine.renderPlan();
+  assert.ok(plan.bones instanceof Float32Array, "the plan carries its palettes as floats");
+  return Array.from(plan.bones.slice(16 * base, 16 * (base + count)));
+};
+const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+// the palette is fixed point on its way through the core, so it is read with a tolerance
+const nearPalette = (actual, expected, message, tolerance = 0.0001) => {
+  assert.equal(actual.length, expected.length, message);
+  expected.forEach((value, index) => assert.ok(near(actual[index], value, tolerance), `${message}: word ${index} reads ${actual[index]}, expected ${value}`));
+};
+
+test("a skin names bones that exist and vertices take indices and weights that are whole", () => {
+  const engine = create_agent_field(bytes);
+  const { mesh, bones, perVertex, skin } = rig(engine);
+  assert.equal(engine.skin(99, { bones, indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]) }).lastError, -4);
+  assert.equal(engine.skin(mesh.id, { bones: [77], indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]) }).lastError, -4);
+  assert.equal(engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 1]), weights: perVertex([1, 0, 0, 0]) }).lastError, -5);
+  assert.equal(engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 0]), weights: perVertex([0, 0, 0, 0]) }).lastError, -5);
+  assert.equal(engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 0]), weights: perVertex([-1, 1, 0, 0]) }).lastError, -5);
+  assert.equal(engine.skin(mesh.id, { bones, indices: [0, 0, 0, 0], weights: perVertex([1, 0, 0, 0]) }).lastError, -5);
+  assert.equal(engine.skin(mesh.id, { bones: [], indices: [], weights: [] }).lastError, -5);
+  const missing = engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 0]) });
+  assert.equal(missing.lastError, -5);
+  assert.match(missing.diagnostics[0].message, /weights is missing/);
+  assert.equal(engine.clearSkin(99).lastError, -4);
+  assert.equal(manifestMesh(engine, mesh.id).skin, null);
+  assert.equal(skin().lastError, 0);
+  const stored = manifestMesh(engine, mesh.id);
+  assert.deepEqual(stored.bones, bones);
+  assert.equal(stored.skin.length, 2 * mesh.vertexCount);
+  // a half-and-half vertex is scaled to share exactly 255: 127 and 128
+  skin({ weights: perVertex([0.5, 0.5, 0, 0]) });
+  assert.equal(manifestMesh(engine, mesh.id).skin[1], 127 | (128 << 8));
+  skin({ weights: perVertex([0.25, 0.25, 0.25, 0.25]) });
+  // four equal weights round to 64 each and the first of them carries the remainder
+  assert.equal(manifestMesh(engine, mesh.id).skin[1], 63 | (64 << 8) | (64 << 16) | (64 << 24));
+});
+
+test("the palette is where each bone is against where it was authored", () => {
+  const engine = create_agent_field(bytes);
+  const { mesh, body, bones, skin } = rig(engine);
+  const rigid = engine.renderPlan();
+  assert.equal(rigid.bones, null);
+  assert.ok(rigid.draws.every((draw) => draw.boneBase === -1));
+  const plain = engine.observe().stateHash;
+  skin();
+  assert.notEqual(engine.observe().stateHash, plain, "the skin is part of the mesh, so of the state");
+  nearPalette(palette(engine, 0), identity, "the bind pose is rigid");
+  assert.equal(engine.renderPlan().draws.find((draw) => draw.id === body).boneBase, 0);
+  assert.ok(engine.renderPlan().draws.every((draw) => draw.id === body || draw.boneBase === -1), "only the skinned draw owns a palette");
+  // the bone turns a quarter about y by tick 60: a point on its axis ends a unit up z
+  engine.track({ id: 1, target: bones[0], property: "rotation", kind: "keys", keys: [[0, 0, 0, 0], [60, 0, Math.PI / 2, 0]], length: 60 });
+  engine.renderAt(30);
+  const half = palette(engine, 0);
+  // a 45 degree turn about y through (1, 0, 0): cos and sin are 0.7071
+  const c = Math.SQRT1_2;
+  nearPalette(half, [c, 0, -c, 0, 0, 1, 0, 0, c, 0, c, 0, 1 - c, 0, c, 1], "a half turn about y through the bone");
+  engine.renderAt(60);
+  nearPalette(palette(engine, 0), [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1], "a quarter turn about y through the bone");
+  // back at the authored pose the skin is rigid again
+  engine.renderAt(0);
+  nearPalette(palette(engine, 0), identity, "back at the authored pose");
+  // the authored pose is whatever the bone is now: at rest the skin is rigid wherever it sits
+  const moved = [2, 0, 0];
+  engine.move(bones[0], moved);
+  engine.renderAt(0);
+  nearPalette(palette(engine, 0), identity, "the authored pose is whatever the bone is now");
+  // and the track turns it about the axis through its new place: a unit along x ends a unit down z,
+  // so two units end two down, and the axis through (2, 0, 0) lands at (2, 0, 2)
+  engine.renderAt(60);
+  const turned = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 2, 0, 2, 1];
+  nearPalette(palette(engine, 0), turned, "a quarter turn about the bone's new axis");
+  // moving the root carries the skin without deforming it: in the root's space nothing changed
+  engine.move(body, [0, 1, 0]);
+  engine.renderAt(60);
+  nearPalette(palette(engine, 0), turned, "a moved root carries the skin");
+});
+
+test("every skinned draw owns a run of the palette and keeps its bones busy", () => {
+  const engine = create_agent_field(bytes);
+  const { mesh, bones, perVertex, skin } = rig(engine, 3);
+  skin({ indices: perVertex([0, 1, 2, 0]) });
+  const twin = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 2] }).lastSpawned;
+  const plan = engine.renderPlan();
+  const bases = plan.draws.filter((draw) => draw.meshId === mesh.id).map((draw) => draw.boneBase).sort((a, b) => a - b);
+  assert.deepEqual(bases, [0, 3]);
+  assert.equal(plan.bones.length, 16 * 6);
+  nearPalette(Array.from(plan.bones.slice(48, 64)), identity, "the second draw's palette starts with its own first bone");
+  assert.equal(engine.delete(bones[1]).lastError, -7);
+  assert.equal(engine.delete(twin).lastError, 0);
+  assert.equal(engine.delete(bones[1]).lastError, -7, "one live skinned draw is enough to keep the bone");
+  assert.equal(engine.clearSkin(mesh.id).lastError, 0);
+  assert.equal(engine.renderPlan().bones, null);
+  assert.equal(engine.delete(bones[1]).lastError, 0);
+  // the skin is gone from the mesh with its bones: spawning it again is refused
+  skin({ bones: [bones[0]], indices: perVertex([0, 0, 0, 0]) });
+  assert.equal(engine.delete(bones[0]).lastError, -7);
+  engine.clearSkin(mesh.id);
+  engine.delete(bones[0]);
+  assert.equal(engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 2] }).lastError, 0);
+  const restored = manifestMesh(engine, mesh.id);
+  assert.equal(restored.skin, null);
+});
+
+test("vertex colours are one word per vertex and ride the manifest", () => {
+  const engine = create_agent_field(bytes);
+  const { mesh, body, perVertex } = rig(engine);
+  const colours = perVertex([1, 0.5, 0.25]);
+  assert.equal(engine.vertexColours(mesh.id, [1, 0, 0]).lastError, -5, "three numbers per vertex or none");
+  assert.equal(engine.vertexColours(mesh.id, perVertex([1.2, 0, 0])).lastError, -5);
+  assert.equal(engine.vertexColours(mesh.id, perVertex([0, -0.1, 0])).lastError, -5);
+  assert.equal(engine.vertexColours(mesh.id, perVertex([0, NaN, 0])).lastError, -5);
+  assert.equal(engine.vertexColours(99, colours).lastError, -4);
+  assert.equal(engine.vertexColours(mesh.id, colours).lastError, 0);
+  const stored = manifestMesh(engine, mesh.id);
+  assert.equal(stored.colours.length, mesh.vertexCount);
+  assert.equal(stored.colours[0], (255 | (128 << 8) | (64 << 16) | (255 << 24)) >>> 0);
+  engine.vertexColours(mesh.id, colours);
+  assert.equal(manifestMesh(engine, mesh.id).hashHex, stored.hashHex, "the same colours are the same mesh");
+  assert.equal(engine.renderPlan().draws.find((draw) => draw.id === body).boneBase, -1);
+  assert.equal(engine.vertexColours(mesh.id, []).lastError, 0);
+  assert.equal(manifestMesh(engine, mesh.id).colours, null);
+});
+
+test("a rolled-back revision takes the skin, the colours and the bake back", () => {
+  const engine = create_agent_field(bytes);
+  const { mesh, perVertex, skin } = rig(engine);
+  skin();
+  const skinned = manifestMesh(engine, mesh.id).skin[1];
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(engine.clearSkin(mesh.id).lastError, 0);
+  assert.equal(engine.vertexColours(mesh.id, [1, 0, 0]).lastError, -5, "the count is checked before anything is written");
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(manifestMesh(engine, mesh.id).skin[1], skinned, "the rollback restored the skin");
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(engine.bakeMesh(mesh.id, { curvature: true }).lastError, 0);
+  assert.equal(manifestMesh(engine, mesh.id).bake.channels, 2);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(manifestMesh(engine, mesh.id).bake, null, "the rollback restored the bake");
+  // what a committed revision set stays
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(engine.vertexColours(mesh.id, perVertex([1, 0, 0])).lastError, 0);
+  assert.equal(engine.commitRevision().lastError, 0);
+  assert.equal(manifestMesh(engine, mesh.id).colours[0], (255 | (255 << 24)) >>> 0);
+  assert.equal(manifestMesh(engine, mesh.id).skin[1], skinned);
+});
+
+test("a renderer on the engine reads the same palette through the cached plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.setRenderer({
+    ensureInstallation: (manifest) => ({ id: `test-${manifest.revision}`, revision: manifest.revision, hash: manifest.hashHex, capacity: 0 }),
+  });
+  const { bones, skin } = rig(engine);
+  skin();
+  engine.track({ id: 1, target: bones[0], property: "rotation", kind: "keys", keys: [[0, 0, 0, 0], [60, 0, Math.PI / 2, 0]], length: 60 });
+  // renderAt evaluates the plan and renderPlan hands back that same plan: both read what was written
+  assert.equal(engine.renderAt(0).bones.length, 16);
+  nearPalette(Array.from(engine.renderAt(0).bones), identity, "the installed plan at rest");
+  nearPalette(palette(engine, 0), identity, "the cached plan at rest");
+  const c = Math.SQRT1_2;
+  engine.renderAt(30);
+  nearPalette(palette(engine, 0), [c, 0, -c, 0, 0, 1, 0, 0, c, 0, c, 0, 1 - c, 0, c, 1], "the installed plan half way");
+  // the palette is a view on engine memory: the next tick overwrites it, so a held plan is not a record
+  const held = engine.renderAt(0).bones;
+  engine.renderAt(60);
+  nearPalette(Array.from(held), [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1], "the held view follows the engine");
+});
+
+test("a rebuilt scene finds the same mesh with its skin and colours and lists it once", () => {
+  const engine = create_agent_field(bytes);
+  const build = () => engine.buildMesh({ kind: "box", width: 2, height: 0.2, depth: 0.2 });
+  const bone = () => engine.spawn({ shape: "orb", position: [0, 1, 0] }).lastSpawned;
+  const dress = (mesh, target) => {
+    assert.equal(engine.skin(mesh.id, { bones: [target], indices: new Array(mesh.vertexCount * 4).fill(0), weights: Array.from({ length: mesh.vertexCount * 4 }, (_, index) => (index % 4 === 0 ? 1 : 0)) }).lastError, 0);
+    assert.equal(engine.vertexColours(mesh.id, Array.from({ length: mesh.vertexCount }, () => [1, 0, 0]).flat()).lastError, 0);
+  };
+  const listed = () => engine.installManifest().meshes.filter((mesh) => mesh.vertexCount === 24);
+  let mesh = build();
+  dress(mesh, bone());
+  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, 0);
+  const first = listed();
+  assert.equal(first.length, 1, "one entry for the mesh");
+  assert.ok(first[0].skin && first[0].colours);
+  // the mesh store is content-addressed on geometry alone, so the same spec is the mesh it dressed
+  // the bones are entities and `reset` drops them: a mesh drawn with its kept skin needs them back
+  engine.reset(6);
+  mesh = build();
+  assert.equal(mesh.id, first[0].id, "the rebuilt spec finds the skinned mesh");
+  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, -4, "the skin outlived its bones");
+  bone();
+  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, 0);
+  const again = listed();
+  assert.equal(again.length, 1, "still one entry after the rebuild");
+  assert.equal(again[0].hashHex, first[0].hashHex, "with its skin and colours");
+  assert.equal(again[0].skin.length, 48);
+  assert.equal(again[0].colours.length, 24);
+  assert.equal(engine.renderPlan().draws.find((draw) => draw.meshId === mesh.id).boneBase, 0);
+});

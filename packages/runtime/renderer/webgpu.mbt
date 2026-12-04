@@ -124,6 +124,7 @@ const SHADER : String =
   #|@group(0) @binding(20) var aoMapSampler: sampler;
   #|@group(0) @binding(21) var heightMap: texture_2d<f32>;
   #|@group(0) @binding(22) var heightSampler: sampler;
+  #|@group(0) @binding(23) var<storage, read> palette: array<vec4f>;
   #|
   #|struct VertexInput {
   #|  @location(0) position: vec3f,
@@ -136,6 +137,9 @@ const SHADER : String =
   #|  @location(7) normal0: vec3f,
   #|  @location(8) normal1: vec3f,
   #|  @location(9) normal2: vec3f,
+  #|  @location(10) colour: vec4f,
+  #|  @location(11) bones: vec4u,
+  #|  @location(12) weights: vec4f,
   #|};
   #|
   #|struct VertexOutput {
@@ -146,13 +150,40 @@ const SHADER : String =
   #|  @location(3) material: vec4f,
   #|  @location(4) shadowCoord: vec4f,
   #|  @location(5) uv: vec2f,
+  #|  @location(6) vertexColour: vec4f,
   #|};
+  #|
+  #|// the skin of a vertex: the blend of its bones' matrices, a matrix being
+  #|// four words of the palette at its slot
+  #|fn boneAt(slot: i32) -> mat4x4f {
+  #|  let word = slot * 4;
+  #|  return mat4x4f(palette[word], palette[word + 1], palette[word + 2], palette[word + 3]);
+  #|}
+  #|
+  #|fn skinMatrix(base: i32, bones: vec4u, weights: vec4f) -> mat4x4f {
+  #|  let total = max(dot(weights, vec4f(1.0)), 1e-6);
+  #|  var skin = mat4x4f();
+  #|  for (var corner = 0u; corner < 4u; corner = corner + 1u) {
+  #|    let weight = weights[corner] / total;
+  #|    if (weight > 0.0) {
+  #|      skin = skin + boneAt(base + i32(bones[corner])) * weight;
+  #|    }
+  #|  }
+  #|  return skin;
+  #|}
   #|
   #|@vertex
   #|fn vertexMain(input: VertexInput) -> VertexOutput {
   #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
   #|  let normalMatrix = mat3x3f(input.normal0, input.normal1, input.normal2);
-  #|  let world = (model * vec4f(input.position, 1.0)).xyz;
+  #|  var position = input.position;
+  #|  var normal = input.normal;
+  #|  if (uniforms.pattern.z >= 0.0) {
+  #|    let skin = skinMatrix(i32(uniforms.pattern.z), input.bones, input.weights);
+  #|    position = (skin * vec4f(input.position, 1.0)).xyz;
+  #|    normal = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz) * input.normal;
+  #|  }
+  #|  let world = (model * vec4f(position, 1.0)).xyz;
   #|  let forward = normalize(uniforms.cameraTarget.xyz - uniforms.cameraPosition.xyz);
   #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
   #|  let up = cross(right, forward);
@@ -168,8 +199,9 @@ const SHADER : String =
   #|  let shift = uniforms.jitter.xy * 2.0 / uniforms.viewport.xy * cameraZ + uniforms.lens.xy * (cameraZ - uniforms.lens.z) * uniforms.viewport.z / uniforms.lens.z * vec2f(1.0 / aspect, 1.0);
   #|  output.position = vec4f(cameraX * uniforms.viewport.z / aspect + shift.x, cameraY * uniforms.viewport.z + shift.y, depth, cameraZ);
   #|  output.worldPosition = world;
-  #|  output.normal = normalMatrix * input.normal;
+  #|  output.normal = normalMatrix * normal;
   #|  output.color = uniforms.color.xyz;
+  #|  output.vertexColour = input.colour;
   #|  output.material = uniforms.material;
   #|  output.shadowCoord = uniforms.lightVP * vec4f(world, 1.0);
   #|  output.uv = input.uv * uniforms.uvTransform.xy + uniforms.uvTransform.zw;
@@ -343,9 +375,18 @@ const SHADER : String =
   #|  return textureLoad(shadowMap, texel, 0);
   #|}
   #|
-  #|fn softShadow(projected: vec3f, bias: f32, slope: f32, position: vec3f) -> f32 {
+  #|fn snapShadowTexel(uv: vec2f) -> vec2f {
+  #|  return (min(floor(clamp(uv, vec2f(0.0), vec2f(1.0)) * 1024.0), vec2f(1023.0)) + vec2f(0.5)) / 1024.0;
+  #|}
+  #|
+  #|fn tapAllowance(r: f32, facing: f32, slopeBias: f32) -> f32 {
+  #|  let curved = r * 0.0002069 + r * r * 0.0000275 / facing;
+  #|  return min(min(curved, 0.02), r * slopeBias);
+  #|}
+  #|
+  #|fn softShadow(projected: vec3f, bias: f32, grad: vec2f, facing: f32, position: vec3f) -> f32 {
   #|  let softness = uniforms.shadowSoftness * 0.3;
-  #|let slopeBias = slope * 0.0234 * 1.2 / 39.9;
+  #|  let slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * 0.0234 * 1.2 / 39.9;
   #|  let angle = shadowRotation(vec2f(position.x, uniforms.viewport.y - position.y)) * 6.2831853;
   #|  let searchRadius = softness * 2.5 * 42.6666667;
   #|  let cosA = cos(angle);
@@ -358,9 +399,9 @@ const SHADER : String =
   #|    let a = fi * 2.3999632;
   #|    let disk = vec2f(cos(a), sin(a)) * r;
   #|    let offset = vec2f(disk.x * cosA - disk.y * sinA, disk.x * sinA + disk.y * cosA);
-  #|    let uv = clamp(projected.xy + offset / 1024.0, vec2f(0.0), vec2f(1.0));
-  #|    let depth = shadowDepth(uv);
-  #|    if (depth < projected.z - bias - r * slopeBias) {
+  #|    let centre = snapShadowTexel(projected.xy + offset / 1024.0);
+  #|    let depth = shadowDepth(centre);
+  #|    if (depth < projected.z + dot(centre - projected.xy, grad) - bias - tapAllowance(r, facing, slopeBias)) {
   #|      blockerSum = blockerSum + depth;
   #|      blockerCount = blockerCount + 1.0;
   #|    }
@@ -370,20 +411,20 @@ const SHADER : String =
   #|  }
   #|  let blocker = blockerSum / blockerCount;
   #|  let radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
-  #|let filterBias = bias + radius * slopeBias;
+  #|  let filterBias = bias + tapAllowance(radius, facing, slopeBias);
   #|  var visibility = 0.0;
   #|  for (var i: i32 = 0; i < 16; i = i + 1) {
   #|    let fi = f32(i) + 0.5;
   #|    let r = sqrt(fi / 16.0) * radius;
   #|    let a = fi * 2.3999632 + angle;
-  #|    let clamped = clamp(projected.xy + vec2f(cos(a), sin(a)) * r / 1024.0, vec2f(0.0), vec2f(1.0));
-  #|    let uv = vec2f(clamped.x, 1.0 - clamped.y);
-  #|    visibility = visibility + textureSampleCompareLevel(shadowMap, shadowSampler, uv, projected.z - filterBias);
+  #|    let centre = snapShadowTexel(projected.xy + vec2f(cos(a), sin(a)) * r / 1024.0);
+  #|    let depth = shadowDepth(centre);
+  #|    visibility = visibility + select(0.0, 1.0, projected.z + dot(centre - projected.xy, grad) - filterBias <= depth);
   #|  }
   #|  return visibility / 16.0;
   #|}
   #|
-  #|fn shadowFactor(shadowCoord: vec4f, normal: vec3f, lightDirection: vec3f, position: vec3f) -> f32 {
+  #|fn shadowFactor(shadowCoord: vec4f, normal: vec3f, geometricNormal: vec3f, lightDirection: vec3f, position: vec3f) -> f32 {
   #|  let projected = shadowCoord.xyz / shadowCoord.w * 0.5 + vec3f(0.5);
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
@@ -391,9 +432,12 @@ const SHADER : String =
   #|  let shadowUv = vec2f(projected.x, 1.0 - projected.y);
   #|  let bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
   #|  if (uniforms.shadowSoftness > 0.0001) {
-  #|    let cosine = max(dot(normal, lightDirection), 0.05);
-  #|    let slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
-  #|    return softShadow(projected, bias, slope, position);
+  #|    let geometric = normalize(geometricNormal);
+  #|    let lightRight = vec3f(uniforms.lightVP[0].x, uniforms.lightVP[1].x, uniforms.lightVP[2].x);
+  #|    let lightUp = vec3f(uniforms.lightVP[0].y, uniforms.lightVP[1].y, uniforms.lightVP[2].y);
+  #|    let facing = max(dot(geometric, lightDirection), 0.05);
+  #|    let grad = 1.203008 * vec2f(dot(lightRight, geometric), dot(lightUp, geometric)) / facing;
+  #|    return softShadow(projected, bias, grad, facing, position);
   #|  }
   #|  var visibility = 0.0;
   #|  for (var x: i32 = -1; x <= 1; x = x + 1) {
@@ -459,7 +503,7 @@ const SHADER : String =
   #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
   #|  let texel = textureSample(baseTexture, baseSampler, uv);
   #|  if (uniforms.opacityMode > 1.5 && uniforms.opacity * texel.a < 0.5) { discard; }
-  #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x);
+  #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
   #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
   #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
   #|  let emissive = input.material.z;
@@ -498,7 +542,7 @@ const SHADER : String =
   #|  let clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3f(0.04));
   #|  let clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
   #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
-  #|  direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, l, input.position.xyz));
+  #|  direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, input.normal, l, input.position.xyz));
   #|  for (var i: i32 = 0; i < 3; i = i + 1) {
   #|    if (i >= i32(uniforms.fillCount)) {
   #|      break;
@@ -631,19 +675,43 @@ const SHADOW_SHADER : String =
   #|
   #|struct ShadowUniforms {
   #|  lightVP: mat4x4f,
+  #|  boneBase: f32,
   #|};
   #|@group(0) @binding(0) var<uniform> uniforms: ShadowUniforms;
+  #|@group(0) @binding(1) var<storage, read> palette: array<vec4f>;
   #|struct VertexInput {
   #|  @location(0) position: vec3f,
   #|  @location(3) model0: vec4f,
   #|  @location(4) model1: vec4f,
   #|  @location(5) model2: vec4f,
   #|  @location(6) model3: vec4f,
+  #|  @location(11) bones: vec4u,
+  #|  @location(12) weights: vec4f,
   #|};
+  #|fn boneAt(slot: i32) -> mat4x4f {
+  #|  let word = slot * 4;
+  #|  return mat4x4f(palette[word], palette[word + 1], palette[word + 2], palette[word + 3]);
+  #|}
+  #|fn skinMatrix(base: i32, bones: vec4u, weights: vec4f) -> mat4x4f {
+  #|  let total = max(dot(weights, vec4f(1.0)), 1e-6);
+  #|  var skin = mat4x4f();
+  #|  for (var corner = 0u; corner < 4u; corner = corner + 1u) {
+  #|    let weight = weights[corner] / total;
+  #|    if (weight > 0.0) {
+  #|      skin = skin + boneAt(base + i32(bones[corner])) * weight;
+  #|    }
+  #|  }
+  #|  return skin;
+  #|}
   #|@vertex
   #|fn shadowMain(input: VertexInput) -> @builtin(position) vec4f {
   #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
-  #|  let world = (model * vec4f(input.position, 1.0)).xyz;
+  #|  var position = input.position;
+  #|  if (uniforms.boneBase >= 0.0) {
+  #|    let skin = skinMatrix(i32(uniforms.boneBase), input.bones, input.weights);
+  #|    position = (skin * vec4f(input.position, 1.0)).xyz;
+  #|  }
+  #|  let world = (model * vec4f(position, 1.0)).xyz;
   #|  let clip = uniforms.lightVP * vec4f(world, 1.0);
   #|  return vec4f(clip.xy, clip.z * 0.5 + clip.w * 0.5, clip.w);
   #|}
@@ -937,6 +1005,15 @@ extern "js" fn gpu_pass_set_bind_group(
   #| (pass, index, group) => pass.setBindGroup(index, group)
 
 ///|
+extern "js" fn gpu_pass_set_bind_group_at(
+  pass : GpuRenderPassEncoder,
+  index : Int32,
+  group : GpuBindGroup,
+  offset : Int32,
+) -> Unit =
+  #| (pass, index, group, offset) => pass.setBindGroup(index, group, [offset])
+
+///|
 extern "js" fn gpu_pass_set_vertex_buffer(
   pass : GpuRenderPassEncoder,
   slot : Int32,
@@ -994,6 +1071,7 @@ priv struct WebGpuMesh {
   vertex_count : Int32
   index_count : Int32
   mut digest : String
+  mut coloured : Bool
 }
 
 ///|
@@ -1104,9 +1182,8 @@ priv struct GpuRenderer {
   mut still_shadows : Bool
   lamp_shadow_view : JsValue
   lamp_layer_views : FixedArray[JsValue]
-  lamp_shadow_buffers : FixedArray[GpuBuffer]
-  lamp_shadow_bind_groups : FixedArray[GpuBindGroup]
   lamp_shadow_data : JsFloat32Array
+  palette : GpuBuffer
   mut lamp_shadows : Float
   lamp_matrices : JsFloat32Array
   features : JsObject
@@ -1122,6 +1199,7 @@ priv struct GpuRenderer {
   installation_cache : InstallationCache
   instance_entries : JsObject
   instance_order : Array[String]
+  retired_buffers : Array[GpuBuffer]
 }
 
 ///|
@@ -1130,38 +1208,54 @@ fn vertex_attribute(
   offset : Int32,
   components : Int32,
 ) -> JsObject {
+  raw_vertex_attribute(
+    location,
+    offset,
+    if components == 4 {
+      "float32x4"
+    } else if components == 2 {
+      "float32x2"
+    } else {
+      "float32x3"
+    },
+  )
+}
+
+///|
+fn raw_vertex_attribute(
+  location : Int32,
+  offset : Int32,
+  format : String,
+) -> JsObject {
   let attribute = js_object_new()
   js_set(attribute, "shaderLocation", to_js(location))
   js_set(attribute, "offset", to_js(offset))
-  js_set(
-    attribute,
-    "format",
-    to_js(
-      if components == 4 {
-        "float32x4"
-      } else if components == 2 {
-        "float32x2"
-      } else {
-        "float32x3"
-      },
-    ),
-  )
+  js_set(attribute, "format", to_js(format))
   attribute
 }
 
 ///|
 fn vertex_buffer_descriptor(normals : Bool) -> JsObject {
   let buffer = js_object_new()
-  let attributes = if normals {
-    js_array_from([
+  let geometry = if normals {
+    [
       vertex_attribute(0, 0, 3),
       vertex_attribute(1, 12, 3),
       vertex_attribute(2, 24, 2),
-    ])
+    ]
   } else {
-    js_array_from([vertex_attribute(0, 0, 3)])
+    [vertex_attribute(0, 0, 3)]
   }
-  js_set(buffer, "arrayStride", to_js(32))
+  // the packed colour, the bone indices and the weights follow the uv
+  let attributes = js_array_from(
+    geometry +
+    [
+      raw_vertex_attribute(10, 32, "unorm8x4"),
+      raw_vertex_attribute(11, 36, "uint8x4"),
+      raw_vertex_attribute(12, 40, "unorm8x4"),
+    ],
+  )
+  js_set(buffer, "arrayStride", to_js(VERTEX_STRIDE))
   js_set(buffer, "attributes", to_js(attributes))
   buffer
 }
@@ -1197,6 +1291,22 @@ fn instance_buffer_descriptor(normals : Bool) -> JsObject {
 const UNIFORM_BYTES : Int32 = 848
 
 ///|
+// a view-projection matrix, then the draw's first palette slot
+const SHADOW_UNIFORM_BYTES : Int32 = 80
+
+///|
+// dynamic offsets are multiples of 256 bytes
+const SHADOW_SLOT_BYTES : Int32 = 256
+
+///|
+// the key light's shadow, one per lamp, then the depth pre-pass
+const SHADOW_SLOT_COUNT : Int32 = 2 + @core.MAX_LAMPS
+
+///|
+// every palette of every frame: four words per bone slot
+const PALETTE_BYTES : Int32 = @core.MAX_PALETTE_SLOTS * 16 * 4
+
+///|
 fn primitive_descriptor() -> JsObject {
   let primitive = js_object_new()
   js_set(primitive, "topology", to_js("triangle-list"))
@@ -1225,6 +1335,7 @@ fn shadow_depth_stencil_descriptor() -> JsObject {
 fn create_shadow_pipeline(
   device : GpuDevice,
   shader_module : GpuShaderModule,
+  layout : JsValue,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
@@ -1240,7 +1351,7 @@ fn create_shadow_pipeline(
     ),
   )
   let descriptor = js_object_new()
-  js_set(descriptor, "layout", to_js("auto"))
+  js_set(descriptor, "layout", layout)
   js_set(descriptor, "vertex", to_js(vertex))
   js_set(descriptor, "primitive", to_js(primitive_descriptor()))
   js_set(descriptor, "depthStencil", to_js(shadow_depth_stencil_descriptor()))
@@ -1274,6 +1385,31 @@ fn bind_group_layout_descriptor() -> JsObject {
   js_set(lamp_shadow_type, "viewDimension", to_js("2d-array"))
   entries.push(layout_entry(17, "texture", lamp_shadow_type))
   entries.push(layout_entry(18, "texture", sampler_type("float")))
+  entries.push(layout_entry(23, "buffer", storage_type("read-only-storage")))
+  let descriptor = js_object_new()
+  js_set(descriptor, "entries", to_js(js_array_from(entries)))
+  descriptor
+}
+
+///|
+// the palette is read by the vertex stage of every pass that skins: the shadow
+// pass, the lamp shadows and the depth pre-pass share this layout
+fn storage_type(kind : String) -> JsObject {
+  let buffer = js_object_new()
+  js_set(buffer, "type", to_js(kind))
+  buffer
+}
+
+///|
+fn shadow_layout_descriptor() -> JsObject {
+  let entries : Array[JsObject] = []
+  // every pass that skins keeps its own view-projection in the same buffer
+  // and binds it at a dynamic offset
+  let uniform = js_object_new()
+  js_set(uniform, "type", to_js("uniform"))
+  js_set(uniform, "hasDynamicOffset", to_js(true))
+  entries.push(layout_entry(0, "buffer", uniform))
+  entries.push(layout_entry(1, "buffer", storage_type("read-only-storage")))
   let descriptor = js_object_new()
   js_set(descriptor, "entries", to_js(js_array_from(entries)))
   descriptor
@@ -1393,21 +1529,27 @@ fn bind_group_entry(binding : Int32, resource : JsValue) -> JsObject {
 ///|
 fn create_slot(
   device : GpuDevice,
-  shadow_pipeline : GpuRenderPipeline,
+  shadow_layout : GpuBindGroupLayout,
+  palette : GpuBuffer,
 ) -> GpuSlot {
   let buffer = gpu_create_buffer(device, UNIFORM_BYTES, 0x40 | 0x8)
-  let shadow_buffer = gpu_create_buffer(device, 64, 0x40 | 0x8)
-  let shadow_descriptor = js_object_new()
-  js_set(
-    shadow_descriptor,
-    "layout",
-    to_js(gpu_pipeline_bind_group_layout(shadow_pipeline, 0)),
+  let shadow_buffer = gpu_create_buffer(
+    device,
+    SHADOW_SLOT_BYTES * SHADOW_SLOT_COUNT,
+    0x40 | 0x8,
   )
+  let shadow_resource = buffer_resource(shadow_buffer)
+  js_set(shadow_resource, "size", to_js(SHADOW_UNIFORM_BYTES))
+  let shadow_descriptor = js_object_new()
+  js_set(shadow_descriptor, "layout", to_js(shadow_layout))
   js_set(
     shadow_descriptor,
     "entries",
     to_js(
-      js_array_from([bind_group_entry(0, to_js(buffer_resource(shadow_buffer)))]),
+      js_array_from([
+        bind_group_entry(0, to_js(shadow_resource)),
+        bind_group_entry(1, to_js(buffer_resource(palette))),
+      ]),
     ),
   )
   let shadow_bind_group = gpu_create_bind_group(device, shadow_descriptor)
@@ -1416,7 +1558,7 @@ fn create_slot(
     shadow_buffer,
     shadow_bind_group,
     data: js_f32_array_new(UNIFORM_BYTES / 4),
-    shadow_data: js_f32_array_new(16),
+    shadow_data: js_f32_array_new(SHADOW_UNIFORM_BYTES / 4),
     texture_id: -1,
     normal_texture_id: -1,
     roughness_texture_id: -1,
@@ -1458,6 +1600,7 @@ fn create_webgpu_mesh(
     vertex_count: js_array_length(to_js(vertices)),
     index_count: js_array_length(to_js(indices)),
     digest: "",
+    coloured: mesh_coloured(mesh),
   }
 }
 
@@ -1593,6 +1736,19 @@ fn create_gpu_instance(
 }
 
 ///|
+fn retire_gpu_buffer(renderer : GpuRenderer, buffer : GpuBuffer) -> Unit {
+  renderer.retired_buffers.push(buffer)
+}
+
+///|
+fn release_retired_buffers(renderer : GpuRenderer) -> Unit {
+  for index in 0..<renderer.retired_buffers.length() {
+    gpu_buffer_destroy(renderer.retired_buffers[index])
+  }
+  renderer.retired_buffers.clear()
+}
+
+///|
 fn ensure_gpu_instance(
   renderer : GpuRenderer,
   plan : JsValue,
@@ -1611,7 +1767,7 @@ fn ensure_gpu_instance(
     }
     renderer.instance_order.push(key)
     if instance.count != group_instance_count(group) {
-      gpu_buffer_destroy(instance.buffer)
+      retire_gpu_buffer(renderer, instance.buffer)
       js_delete(renderer.instance_entries, key)
       ignore(
         renderer.instance_order.remove(renderer.instance_order.length() - 1),
@@ -1636,7 +1792,7 @@ fn ensure_gpu_instance(
     let oldest = renderer.instance_order.remove(0)
     let value = js_get(to_js(renderer.instance_entries), oldest)
     if !js_is_undefined(value) && !js_is_null(value) {
-      gpu_buffer_destroy((from_js(value) : WebGpuInstance).buffer)
+      retire_gpu_buffer(renderer, (from_js(value) : WebGpuInstance).buffer)
     }
     js_delete(renderer.instance_entries, oldest)
   }
@@ -1656,7 +1812,7 @@ fn sync_gpu_custom_meshes(
       continue
     }
     let id = js_int(entity, "meshId")
-    if id < 1 || id > 64 {
+    if id < 1 || id > @core.MAX_MESHES {
       raise bridge_error("Invalid custom mesh identity: \{id}")
     }
     for resource_index in 0..<js_array_length(resources) {
@@ -1690,8 +1846,13 @@ fn sync_gpu_custom_meshes(
             create_webgpu_mesh(renderer.device, resource, 8),
           )
       }
+      // an in-place upload keeps the record, so its vertex colour flag follows
+      // the content: colours attached after the first frame would else never show
       match renderer.custom_meshes[id] {
-        Some(mesh) => mesh.digest = js_string(resource, "hashHex")
+        Some(mesh) => {
+          mesh.digest = js_string(resource, "hashHex")
+          mesh.coloured = mesh_coloured(resource)
+        }
         None => ()
       }
       break
@@ -1712,7 +1873,7 @@ fn gpu_renderer_mesh(
     return renderer.gpu_meshes[shape]
   }
   let id = js_int(draw, "meshId")
-  if id < 1 || id > 64 {
+  if id < 1 || id > @core.MAX_MESHES {
     raise bridge_error("Invalid custom mesh identity: \{id}")
   }
   match renderer.custom_meshes[id] {
@@ -1958,6 +2119,7 @@ fn slot_texture_bind_group(
         bind_group_entry(20, to_js(ao_map.sampler)),
         bind_group_entry(21, to_js(height_map.view)),
         bind_group_entry(22, to_js(height_map.sampler)),
+        bind_group_entry(23, to_js(buffer_resource(renderer.palette))),
       ]),
     ),
   )
@@ -2049,7 +2211,20 @@ fn create_webgpu_renderer_state(
   let shadow_view = gpu_texture_view(shadow_texture)
   let shadow_sampler = gpu_create_sampler(device)
   let shadow_module = gpu_create_shader_module(device, SHADOW_SHADER)
-  let shadow_pipeline = create_shadow_pipeline(device, shadow_module)
+  let shadow_bind_group_layout = gpu_create_bind_group_layout(
+    device,
+    shadow_layout_descriptor(),
+  )
+  let shadow_pipeline_layout = to_js(
+    gpu_create_pipeline_layout(
+      device,
+      pipeline_layout_descriptor(shadow_bind_group_layout),
+    ),
+  )
+  let shadow_pipeline = create_shadow_pipeline(
+    device, shadow_module, shadow_pipeline_layout,
+  )
+  let palette = gpu_create_buffer(device, PALETTE_BYTES, 0x80 | 0x8)
   let lamp_shadow_texture = gpu_create_texture_layers(
     device,
     LAMP_SHADOW_SIZE,
@@ -2061,30 +2236,6 @@ fn create_webgpu_renderer_state(
   let lamp_shadow_view = to_js(gpu_texture_view(lamp_shadow_texture))
   let lamp_layer_views = FixedArray::makei(@core.MAX_LAMPS, fn(index) {
     to_js(gpu_texture_view_layer(lamp_shadow_texture, index))
-  })
-  let lamp_shadow_buffers = FixedArray::makei(@core.MAX_LAMPS, fn(_) {
-    gpu_create_buffer(device, 64, 0x40 | 0x8)
-  })
-  let lamp_shadow_bind_groups = FixedArray::makei(@core.MAX_LAMPS, fn(index) {
-    let lamp_descriptor = js_object_new()
-    js_set(
-      lamp_descriptor,
-      "layout",
-      to_js(gpu_pipeline_bind_group_layout(shadow_pipeline, 0)),
-    )
-    js_set(
-      lamp_descriptor,
-      "entries",
-      to_js(
-        js_array_from([
-          bind_group_entry(
-            0,
-            to_js(buffer_resource(lamp_shadow_buffers[index])),
-          ),
-        ]),
-      ),
-    )
-    gpu_create_bind_group(device, lamp_descriptor)
   })
   let shader_module = gpu_create_shader_module(device, SHADER)
   let layout = gpu_create_pipeline_layout(
@@ -2221,7 +2372,7 @@ fn create_webgpu_renderer_state(
   let white_texture = create_gpu_white_texture(device)
   let flat_normal_texture = create_gpu_flat_normal_texture(device)
   for _ in 0..<64 {
-    slots.push(create_slot(device, shadow_pipeline))
+    slots.push(create_slot(device, shadow_bind_group_layout, palette))
   }
   let renderer = GpuRenderer::{
     canvas: from_js(canvas),
@@ -2229,7 +2380,7 @@ fn create_webgpu_renderer_state(
     context,
     format,
     gpu_meshes,
-    custom_meshes: FixedArray::make(65, None),
+    custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None),
     custom_textures: FixedArray::make(@core.MAX_TEXTURES + 1, None),
     white_texture,
     flat_normal_texture,
@@ -2239,9 +2390,8 @@ fn create_webgpu_renderer_state(
     shadow_pipeline,
     lamp_shadow_view,
     lamp_layer_views,
-    lamp_shadow_buffers,
-    lamp_shadow_bind_groups,
     lamp_shadow_data: js_f32_array_new(16),
+    palette,
     lamp_shadows: 0.0F,
     lamp_matrices: js_f32_array_new(48),
     features: js_object_new(),
@@ -2304,10 +2454,11 @@ fn create_webgpu_renderer_state(
     overlay_depth_view: js_null(),
     overlay_frame: js_null(),
     overlay_frame_view: js_null(),
-    post: create_gpu_post(device, format),
+    post: create_gpu_post(device, format, shadow_pipeline_layout),
     installation_cache: InstallationCache::new(),
     instance_entries: js_object_new(),
     instance_order: [],
+    retired_buffers: [],
   }
   let api = js_object_new()
   let features = renderer.features
@@ -2329,6 +2480,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "screenSpaceReflection", to_js(true))
   js_set(features, "screenSpaceReflectionModel", to_js("specular-cone"))
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
+  js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))
   js_set(features, "hdrScene", to_js("rgba16float"))
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
@@ -2753,6 +2905,20 @@ fn set_js_matrix(
 }
 
 ///|
+// the frame's palettes go up once, before the first pass that skins
+fn upload_gpu_palette(renderer : GpuRenderer, plan : JsValue) -> Unit {
+  let bones = js_get(plan, "bones")
+  if !js_is_null(bones) && !js_is_undefined(bones) && js_array_length(bones) > 0 {
+    gpu_queue_write_buffer_float(
+      renderer.device,
+      renderer.palette,
+      0,
+      from_js(bones),
+    )
+  }
+}
+
+///|
 fn write_uniform(
   renderer : GpuRenderer,
   slot : GpuSlot,
@@ -2762,7 +2928,7 @@ fn write_uniform(
   light_vp : JsFloat32Array,
   ssr : Float,
   linear : Float,
-) -> Unit {
+) -> Unit raise {
   let data = slot.data
   let camera = js_get(plan, "camera")
   let light_position = js_get(plan, "light")
@@ -2792,7 +2958,18 @@ fn write_uniform(
   set_vec4(data, 36, metallic, roughness, emissive, clearcoat)
   let pattern : Int32 = from_js(js_get(draw, "pattern"))
   let pattern_scale : Float = from_js(js_get(draw, "patternScale"))
-  set_vec4(data, 40, Float::from_int(pattern), pattern_scale, 0.0F, 0.0F)
+  set_vec4(
+    data,
+    40,
+    Float::from_int(pattern),
+    pattern_scale,
+    Float::from_int(draw_bone_base(draw)),
+    if gpu_renderer_mesh(renderer, draw).coloured {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   let ambient_color = linear_color(js_string(environment, "ambientColor"))
   set_vec4(
     data,
@@ -2923,12 +3100,20 @@ fn write_shadow_uniform(
   renderer : GpuRenderer,
   slot : GpuSlot,
   light_vp : JsFloat32Array,
+  bone_base : Int32,
+  view : Int32,
 ) -> Unit {
   let data = slot.shadow_data
   for index in 0..<16 {
     float_set(data, index, float_get(light_vp, index))
   }
-  gpu_queue_write_buffer_float(renderer.device, slot.shadow_buffer, 0, data)
+  float_set(data, 16, Float::from_int(bone_base))
+  gpu_queue_write_buffer_float(
+    renderer.device,
+    slot.shadow_buffer,
+    view * SHADOW_SLOT_BYTES,
+    data,
+  )
 }
 
 ///|
@@ -2972,21 +3157,24 @@ fn render_webgpu_lamp_shadow(
   for item in 0..<16 {
     float_set(renderer.lamp_shadow_data, item, float_get(matrix, item))
   }
-  gpu_queue_write_buffer_float(
-    renderer.device,
-    renderer.lamp_shadow_buffers[lamp],
-    0,
-    renderer.lamp_shadow_data,
-  )
-  gpu_pass_set_bind_group(
-    render_pass,
-    0,
-    renderer.lamp_shadow_bind_groups[lamp],
-  )
   for caster in shadow_casters(groups) {
     let group = caster.1
     let draw = group.first
+    let slot = renderer.slots[caster.0]
     let instance = ensure_gpu_instance(renderer, plan, group)
+    write_shadow_uniform(
+      renderer,
+      slot,
+      renderer.lamp_shadow_data,
+      draw_bone_base(draw),
+      1 + lamp,
+    )
+    gpu_pass_set_bind_group_at(
+      render_pass,
+      0,
+      slot.shadow_bind_group,
+      (1 + lamp) * SHADOW_SLOT_BYTES,
+    )
     let mesh = gpu_renderer_mesh(renderer, draw)
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
@@ -3025,9 +3213,9 @@ fn render_webgpu_shadow(
     let draw = group.first
     let slot = renderer.slots[caster.0]
     let instance = ensure_gpu_instance(renderer, plan, group)
-    write_shadow_uniform(renderer, slot, light_vp)
+    write_shadow_uniform(renderer, slot, light_vp, draw_bone_base(draw), 0)
     let mesh = gpu_renderer_mesh(renderer, draw)
-    gpu_pass_set_bind_group(render_pass, 0, slot.shadow_bind_group)
+    gpu_pass_set_bind_group_at(render_pass, 0, slot.shadow_bind_group, 0)
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
@@ -3246,7 +3434,11 @@ fn render_webgpu_color(
   // aerial perspective state, read by write_uniform for every draw of this frame
   renderer.haze = from_js(js_get(environment, "haze"))
   renderer.haze_distance = from_js(js_get(environment, "hazeDistance"))
-  let has_sky_bg = sky_bg > 0.0001
+  let star_field : Float = from_js(js_get(environment, "starField"))
+  // the background pass draws the sky and the stars; either one calls for it
+  let has_sky_bg = sky_bg > 0.0001 || star_field > 0.0001
+  let structure = js_get(plan, "spaceTime")
+  let has_structure = !js_is_null(structure) && !js_is_undefined(structure)
   let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
   let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
   let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
@@ -3281,6 +3473,7 @@ fn render_webgpu_color(
     !has_volume &&
     !has_overlay &&
     !has_sky_bg &&
+    !has_structure &&
     !renderer.still {
     if gpu_profile_step(renderer, "color") {
       gpu_flush(renderer, encoder)
@@ -3385,8 +3578,10 @@ fn render_webgpu_color(
     ),
   )
   let opaque_pass = gpu_begin_render_pass(encoder, scene_descriptor)
-  if has_sky_bg {
-    render_webgpu_sky_bg(renderer, opaque_pass, plan, sky_bg)
+  if has_structure {
+    render_webgpu_space_time(renderer, opaque_pass, plan, sky_bg, star_field)
+  } else if has_sky_bg {
+    render_webgpu_sky_bg(renderer, opaque_pass, plan, sky_bg, star_field)
   }
   draw_color_range(
     renderer,
@@ -3650,6 +3845,7 @@ fn gpu_flush(renderer : GpuRenderer, encoder : GpuCommandEncoder) -> Unit {
     renderer.device,
     js_array_from([to_js(gpu_encoder_finish(encoder))]),
   )
+  release_retired_buffers(renderer)
   renderer.encoder_flushed = true
 }
 
@@ -3870,6 +4066,7 @@ fn render_still(
     renderer.device,
     js_array_from([to_js(gpu_encoder_finish(encoder))]),
   )
+  release_retired_buffers(renderer)
 }
 
 ///|
@@ -3907,6 +4104,7 @@ fn render_webgpu_plan(
     "shadowLights",
     to_js(if renderer.lamp_shadows > 0.0001 && lamp_count > 0 { 4 } else { 1 }),
   )
+  upload_gpu_palette(renderer, plan)
   let passes = js_get(to_js(graph), "passes")
   for index in 0..<js_array_length(passes) {
     let pass = js_array_get(passes, index)
@@ -3948,6 +4146,7 @@ fn render_webgpu_plan(
     renderer.device,
     js_array_from([to_js(gpu_encoder_finish(encoder))]),
   )
+  release_retired_buffers(renderer)
 }
 
 ///|

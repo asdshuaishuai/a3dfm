@@ -26,7 +26,7 @@ pub const ERR_UNKNOWN_COMMAND : Int32 = -2
 
 pub const MAX_BAKE_RAYS : Int32 = 64
 
-pub const MAX_MESHES : Int32 = 64
+pub const MAX_MESHES : Int32 = 128
 
 pub const MAX_MESH_BUILD_DATA : Int32 = 16_384
 
@@ -42,7 +42,11 @@ pub const MAX_PAINT_RESOLUTION : Int32 = 512
 
 pub const MAX_PAINT_SEEDS : Int32 = 64
 
-pub const MAX_TEXTURES : Int32 = 32
+pub const MAX_PALETTE_SLOTS : Int32 = 4096
+
+pub const MAX_SKIN_BONES : Int32 = 64
+
+pub const MAX_TEXTURES : Int32 = 64
 
 pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
 
@@ -162,11 +166,18 @@ pub(all) struct Mesh {
   hash : UInt64
   bounds : MeshBounds
   bake : MeshBake?
+  colours : FixedArray[Int32]
+  bones : FixedArray[Int32]
+  skin : FixedArray[Int32]
 }
 pub fn Mesh::bake(Self) -> MeshBake?
+pub fn Mesh::bones(Self) -> FixedArray[Int32]
 pub fn Mesh::bounds(Self) -> MeshBounds
+pub fn Mesh::colours(Self) -> FixedArray[Int32]
 pub fn Mesh::index_count(Self) -> Int32
+pub fn Mesh::is_skinned(Self) -> Bool
 pub fn Mesh::parameter_hash(Self) -> UInt64
+pub fn Mesh::skin(Self) -> FixedArray[Int32]
 pub fn Mesh::vertex_count(Self) -> Int32
 
 pub(all) struct MeshBake {
@@ -199,6 +210,9 @@ pub fn MeshStore::count(Self) -> Int32
 pub fn MeshStore::get(Self, Int32) -> Mesh?
 pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
 pub fn MeshStore::new() -> Self
+pub fn MeshStore::restore(Self, Mesh) -> Unit
+pub fn MeshStore::set_colours(Self, Int32, FixedArray[Int32]) -> Int32
+pub fn MeshStore::set_skin(Self, Int32, FixedArray[Int32], FixedArray[Int32]) -> Int32
 pub fn MeshStore::truncate(Self, Int32) -> Unit
 pub fn MeshStore::update(Self, Int32, FixedArray[Float]) -> Int32
 pub fn MeshStore::upload(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32

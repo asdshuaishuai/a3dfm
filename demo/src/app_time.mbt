@@ -24,6 +24,7 @@ fn show_tick(state : AppState, tick : Int32) -> JsValue {
   if state.pool is Some(pool) {
     pool_update(state, pool, tick)
   }
+  pel_rig_tick(state, tick)
   let plan = call_engine(state, "renderAt", [to_js(tick)])
   render_frame(state, plan)
   state.shown_tick = tick
@@ -136,6 +137,7 @@ fn render_page_still(state : AppState, config : JsValue) -> JsPromise[JsValue] {
   let started = performance_now()
   dom_set_text(state.still_status, "渲染 \{samples} spp…")
   dom_set_text(state.render_state, "静帧累积 \{samples} 样本…")
+  pel_rig_tick(state, current_tick(state))
   let observation = call_engine(state, "still", [to_js(settings)])
   let finished = call_renderer(state, "finish", [])
   js_promise_then(

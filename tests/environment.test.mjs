@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes } from "./helpers.mjs";
+import { bytes, near } from "./helpers.mjs";
 
 const linear = (colour, shift) => (((colour >> shift) & 255) / 255) ** 2.2;
 const normalise = (vector) => {
@@ -278,7 +278,7 @@ test("screen-space reflection strength is gated environment state like the other
   const plan = engine.renderPlan();
   assert.ok(Math.abs(plan.environment.ssrStrength - 0.8) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
-  assert.equal(observation.planLength, (69 + 63) * 4);
+  assert.equal(observation.planLength, (90 + 64) * 4);
   twin.environment({ ssrStrength: 0.8 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
 });
@@ -312,7 +312,7 @@ test("shadow softness is gated environment state that leaves default hashes alon
   assert.ok(Math.abs(plan.environment.shadowSoftness - 0.6) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (69 + 63) * 4);
+  assert.equal(observation.planLength, (90 + 64) * 4);
   twin.environment({ shadowSoftness: 0.6 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
   const before = engine.observe().stateHashHex;
@@ -358,7 +358,7 @@ test("the ambient model is gated environment state that leaves default hashes al
   assert.equal(plan.environment.ambientModel, "sky");
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (69 + 63) * 4);
+  assert.equal(observation.planLength, (90 + 64) * 4);
   assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", SKY_COLUMNS, SKY_ROWS, 1, "rgba8"]);
   assert.equal(plan.skyTable.pixels.length, SKY_COLUMNS * SKY_ROWS * 4);
   assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
@@ -374,6 +374,43 @@ test("the ambient model is gated environment state that leaves default hashes al
   assert.equal(engine.observeActive().environment.ambientModel, "hemisphere");
   engine.rollbackRevision();
   assert.equal(engine.observe().stateHashHex, before);
+});
+
+test("the star field is the sky's own: validated, hashed only when on, and reaching observe and the plan", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(93);
+  engine.spawn({ shape: "cube", position: [0, 0, 0] });
+  const plain = engine.observe();
+  const plainPlan = engine.renderPlan();
+  assert.equal(plain.environment.starField, 0);
+  for (const bad of [{ starField: 1.5 }, { starField: -0.1 }]) {
+    assert.equal(engine.environment(bad).lastError, -5, JSON.stringify(bad));
+  }
+  assert.equal(engine.observe().stateHash, plain.stateHash);
+  assert.equal(engine.renderPlan().hashHex, plainPlan.hashHex);
+  assert.equal(engine.environment({ starField: 0.6 }).lastError, 0);
+  assert.ok(near(engine.observe().environment.starField, 0.6), "observe");
+  assert.ok(near(engine.renderPlan().environment.starField, 0.6), "plan");
+  assert.ok(near(engine.installManifest().environment.starField, 0.6), "manifest");
+  assert.notEqual(engine.observe().stateHashHex, plain.stateHashHex);
+  assert.notEqual(engine.renderPlan().installHashHex, plainPlan.installHashHex);
+  assert.notEqual(engine.renderPlan().hashHex, plainPlan.hashHex);
+  // a star field alone, with no lit sky behind it, is a night sky: it calls for the background pass
+  assert.equal(engine.renderPlan().environment.skyBackground, 0);
+  const twin = create_agent_field(bytes);
+  twin.reset(93);
+  twin.spawn({ shape: "cube", position: [0, 0, 0] });
+  twin.environment({ starField: 0.6 });
+  assert.equal(twin.renderPlan().hashHex, engine.renderPlan().hashHex);
+  engine.environment({ starField: 0 });
+  // the command count is part of the state hash, so the comparison is against a world that ran as many
+  const off = create_agent_field(bytes);
+  off.reset(93);
+  off.spawn({ shape: "cube", position: [0, 0, 0] });
+  off.environment({ starField: 0.6 });
+  off.environment({ starField: 0 });
+  assert.equal(engine.observe().stateHash, off.observe().stateHash);
+  assert.equal(engine.environment({ starField: 1 }).lastError, 0);
 });
 
 test("the sky irradiance table is the cosine-weighted integral of the analytic sky for every normal it indexes", () => {
@@ -455,7 +492,7 @@ test("lamp shadows are gated environment state that leaves default hashes alone"
   assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
   assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(engine.observe().planLength, (69 + 2 * 63) * 4);
+  assert.equal(engine.observe().planLength, (90 + 2 * 64) * 4);
   assert.equal(engine.environment({ lampShadows: 1.5 }).lastError, -5);
   assert.equal(engine.environment({ lampShadows: -0.1 }).lastError, -5);
   assert.equal(engine.observe().environment.lampShadows, 0);

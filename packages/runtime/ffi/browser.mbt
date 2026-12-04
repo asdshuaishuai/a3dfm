@@ -89,6 +89,10 @@ pub extern "js" fn js_is_number(value : JsValue) -> Bool =
   #| (value) => typeof value === "number"
 
 ///|
+pub extern "js" fn js_is_bool(value : JsValue) -> Bool =
+  #| (value) => typeof value === "boolean"
+
+///|
 pub extern "js" fn js_is_string(value : JsValue) -> Bool =
   #| (value) => typeof value === "string"
 
@@ -200,6 +204,53 @@ pub extern "js" fn float_set(
   #| (target, index, value) => { target[index] = value; }
 
 ///|
+pub extern "js" fn js_array_finite_numbers(value : JsValue) -> Bool =
+  #|(value) => {
+  #|  if (!Array.isArray(value) && !ArrayBuffer.isView(value)) { return false; }
+  #|  for (let i = 0; i < value.length; i++) { const v = value[i]; if (typeof v !== "number" || !Number.isFinite(v)) { return false; } }
+  #|  return true;
+  #|}
+
+///|
+pub extern "js" fn js_array_whole_numbers(value : JsValue) -> Bool =
+  #|(value) => {
+  #|  if (!Array.isArray(value) && !ArrayBuffer.isView(value)) { return false; }
+  #|  for (let i = 0; i < value.length; i++) { const v = value[i]; if (!Number.isInteger(v) || v < 0 || v > 4294967295) { return false; } }
+  #|  return true;
+  #|}
+
+///|
+pub extern "js" fn js_is_byte_array(value : JsValue) -> Bool =
+  #|(value) => value instanceof Uint8Array || value instanceof Uint8ClampedArray
+
+///|
+// a plain array whose every element is a byte
+pub extern "js" fn js_array_bytes(value : JsValue) -> Bool =
+  #|(value) => {
+  #|  if (!Array.isArray(value)) { return false; }
+  #|  for (let i = 0; i < value.length; i++) { const v = value[i]; if (!Number.isInteger(v) || v < 0 || v > 255) { return false; } }
+  #|  return true;
+  #|}
+
+///|
+pub extern "js" fn bytes_set_array(
+  target : JsUint8Array,
+  source : JsValue,
+) -> Unit =
+  #|(target, source) => target.set(source)
+
+///|
+pub extern "js" fn js_numbers_copy(value : JsValue) -> JsArray =
+  #| (value) => value.slice()
+
+///|
+pub extern "js" fn floats_set_array(
+  target : JsFloat32Array,
+  source : JsValue,
+) -> Unit =
+  #| (target, source) => target.set(source)
+
+///|
 pub extern "js" fn float_get(source : JsFloat32Array, index : Int32) -> Float =
   #| (source, index) => source[index]
 
@@ -226,6 +277,59 @@ pub extern "js" fn u8_set(
   value : Int32,
 ) -> Unit =
   #| (target, index, value) => { target[index] = value & 255; }
+
+///|
+// one native pass validates and packs rgb in 0..1, three per vertex, as RGBA8
+// words with red in the low byte; -1 names a value outside 0..1
+pub extern "js" fn colours_pack(
+  target : JsUint32Array,
+  source : JsValue,
+) -> Int32 =
+  #|(target, source) => {
+  #|  for (let i = 0; i < target.length; i++) {
+  #|    const r = source[i * 3], g = source[i * 3 + 1], b = source[i * 3 + 2];
+  #|    if (!(r >= 0 && r <= 1) || !(g >= 0 && g <= 1) || !(b >= 0 && b <= 1)) { return -1; }
+  #|    target[i] = (Math.round(r * 255) | (Math.round(g * 255) << 8) | (Math.round(b * 255) << 16) | 0xFF000000) >>> 0;
+  #|  }
+  #|  return 0;
+  #|}
+
+///|
+// one native pass validates and packs a skin: four bone indices and four
+// weights per vertex, the weights scaled to sum to exactly 255. -1 names a
+// bone index outside the skin, -2 a weight that is not a positive number or a
+// vertex whose weights are all zero
+pub extern "js" fn skin_pack(
+  target : JsUint32Array,
+  indices : JsValue,
+  weights : JsValue,
+  bone_count : Int32,
+  vertex_count : Int32,
+) -> Int32 =
+  #|(target, indices, weights, boneCount, vertexCount) => {
+  #|  for (let v = 0; v < vertexCount; v++) {
+  #|    let total = 0;
+  #|    for (let k = 0; k < 4; k++) {
+  #|      const i = indices[v * 4 + k], w = weights[v * 4 + k];
+  #|      if (!Number.isInteger(i) || i < 0 || i >= boneCount) { return -1; }
+  #|      if (typeof w !== 'number' || !Number.isFinite(w) || w < 0) { return -2; }
+  #|      total += w;
+  #|    }
+  #|    if (!(total > 0)) { return -2; }
+  #|    const q = [0, 0, 0, 0];
+  #|    let sum = 0, best = 0;
+  #|    for (let k = 0; k < 4; k++) {
+  #|      const w = weights[v * 4 + k];
+  #|      q[k] = Math.round(w * 255 / total);
+  #|      sum += q[k];
+  #|      if (w > weights[v * 4 + best]) { best = k; }
+  #|    }
+  #|    q[best] += 255 - sum;
+  #|    target[v * 2] = (indices[v * 4] | (indices[v * 4 + 1] << 8) | (indices[v * 4 + 2] << 16) | (indices[v * 4 + 3] << 24)) >>> 0;
+  #|    target[v * 2 + 1] = (q[0] | (q[1] << 8) | (q[2] << 16) | (q[3] << 24)) >>> 0;
+  #|  }
+  #|  return 0;
+  #|}
 
 ///|
 pub extern "js" fn u32_set(
@@ -425,6 +529,10 @@ pub extern "js" fn wasm_haze_distance(exports : JsObject) -> Int32 =
   #| (exports) => exports.haze_distance()
 
 ///|
+pub extern "js" fn wasm_star_field(exports : JsObject) -> Int32 =
+  #| (exports) => exports.star_field()
+
+///|
 pub extern "js" fn wasm_sky_table_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.sky_table_address()
 
@@ -474,6 +582,49 @@ pub extern "js" fn wasm_mesh_bake(
   max_thickness : Int32,
 ) -> Int32 =
   #| (exports, id, channels, rays, seed, maxThickness) => exports.mesh_bake(id, channels, rays, seed, maxThickness)
+
+///|
+pub extern "js" fn wasm_mesh_colours(
+  exports : JsObject,
+  id : Int32,
+  count : Int32,
+) -> Int32 =
+  #| (exports, id, count) => exports.mesh_colours(id, count)
+
+///|
+pub extern "js" fn wasm_mesh_colours_length(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.mesh_colours_length(id)
+
+///|
+pub extern "js" fn wasm_mesh_colours_read(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.mesh_colours_read(id)
+
+///|
+pub extern "js" fn wasm_mesh_skin(
+  exports : JsObject,
+  id : Int32,
+  bone_count : Int32,
+  vertex_count : Int32,
+) -> Int32 =
+  #| (exports, id, boneCount, vertexCount) => exports.mesh_skin(id, boneCount, vertexCount)
+
+///|
+pub extern "js" fn wasm_mesh_skin_read(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_skin_read(id)
+
+///|
+pub extern "js" fn wasm_bones_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.bones_address()
+
+///|
+pub extern "js" fn wasm_bones_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.bones_length()
 
 ///|
 pub extern "js" fn wasm_texture_address(exports : JsObject) -> Int32 =
@@ -620,7 +771,7 @@ pub extern "js" fn performance_now() -> Float =
 
 ///|
 pub fn js_int(value : JsValue, key : String) -> Int32 {
-  from_js(js_get(value, key))
+  js_whole(js_get(value, key))
 }
 
 ///|

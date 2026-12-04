@@ -59,6 +59,24 @@ bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then a
 Keys: id; ao; curvature; thickness; rays: integer [1, 64]; seed: integer [0, 65535]; maxThickness: number [0.0625, 16].
 the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test.
 
+### engine.vertexColours({ ... })
+
+gives a mesh a colour per vertex (rgb in 0..1, three numbers per vertex) that multiplies the base colour, so one draw shades a beak, an eye and feathers differently; none clears them.
+Keys: id; colours: [x, y, z]: number [0, 1].
+id is a built or uploaded mesh; pass exactly three numbers per vertex or none; the colours are part of the mesh content hash and of the install manifest (meshes[].colours, packed words with red in the low byte); updateMesh keeps them.
+
+### engine.skin({ ... })
+
+binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick.
+Keys: id; bones; indices; weights.
+id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw).
+
+### engine.clearSkin({ ... })
+
+unbinds a mesh from its bones: the vertices are drawn as authored again.
+Keys: id.
+id is a built or uploaded mesh.
+
 ### engine.paint({ ... })
 
 paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges.
@@ -95,8 +113,9 @@ Keys: id; specular: number [0, 1].
 
 ### engine.opacityMode({ ... })
 
-sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written).
-Keys: id; mode: auto | opaque | cutout | additive.
+sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written), additive (light adds, no depth), hidden (not drawn at all).
+Keys: id; mode: auto | opaque | cutout | additive | hidden.
+a hidden entity is a pose: it keeps its transform, tracks, children, lamp and collider, and draws nothing.
 
 ### engine.absorption({ ... })
 
@@ -108,6 +127,18 @@ Keys: id; absorption: number [0, 1].
 hangs a fill light on an entity.
 Keys: target; color: integer [0, 16777215]; intensity: number [0, 8].
 at most 3 lamps; deleting the entity needs clearLamp first.
+
+### engine.spaceTime({ ... })
+
+makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is.
+Keys: target; metric: schwarzschild; radius: number [0.0625, 2]; extent: number [0.25, 32].
+one structure per world; it replaces the one before it, and it cannot move to another entity while celestial matter is still on the old one; radius is the Schwarzschild radius in world units, where rays terminate; extent is how far out the structure bends light, from four radii to 32 units, by default thirty-two radii; the carrier is a pose, not a body: hide it with opacityMode hidden unless you want a body drawn there; deleting it needs clearSpaceTime first.
+
+### engine.celestial({ ... })
+
+puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow.
+Keys: target; kind: accretionDisk; inner: number [1.5, 8]; outer: number [2, 16]; temperature: integer [1000, 40000]; brightness: number [0, 16]; timeScale: number [0, 64]; loop: integer [0, 5184000]; turbulence: number [0, 1].
+the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first.
 
 ### engine.scatter({ ... })
 
@@ -129,13 +160,13 @@ targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reach
 ### engine.track({ ... })
 
 defines or replaces a time track bound to an entity property.
-Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition | lightColor | ambientColor; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
-keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result.
+Keys: id: integer [1, 64]; target; property: position | scale | rotation | opacity | emissive | uvOffset | roughness | metallic | transmission | clearcoat | color | lampIntensity | scatterIterations | scatterDiffusivity | cameraPosition | cameraTarget | lightPosition | lightColor | ambientColor; kind: keys | orbit | spring | noise; mode: clamp | loop | pingpong; interp: linear | smooth; start: integer [0, 5184000]; length: integer [1, 5184000]; offset: integer [-5184000, 5184000]; relative; angles; wrap: [x, y, z]: number [0, 32]; keys; centre; radii; period; phase; yaw; from; to; omega: number [0.0625, 64]; damping: number [0, 4]; base; amplitude; frequency: number (0, 64]; octaves: integer [1, 4]; seed.
+keys are [tick, x, y, z] with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); noise and spring values are validated over the whole range they can reach; relative tracks add to the absolute result; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running out of the world (keys on a wrapped axis reach 32).
 
 ### engine.environment({ ... })
 
 replaces the whole environment.
-Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64].
+Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64]; starField: number [0, 1].
 replaces the whole set: keys you leave out return to their defaults.
 
 ### engine.collider({ ... })
@@ -224,10 +255,11 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF205 (error): external mesh feed digest diverged from the recorded replay envelope
 - AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
 - AF301 (error): a resource limit is full
-- AF302 (error): the entity is still referenced by a track, emitter, collider or lamp
+- AF302 (error): the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole
 - AF311 (error): the scene has nothing to draw
 - AF312 (warning): the camera sits inside an entity
 - AF313 (warning): an entity is outside the camera frustum
 - AF314 (error): nothing is in view
 - AF315 (warning): the scene covers too little of the frame
 - AF316 (warning): the camera is too close to what it is looking at
+- AF317 (warning): the carrier of a space-time structure is drawn as a body: hide it with opacityMode hidden unless it is one

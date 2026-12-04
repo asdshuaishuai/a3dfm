@@ -13,6 +13,8 @@ priv struct SceneMeta {
   still_samples : Int32
   still_aperture : Float
   still_focus : Float
+  frame_scale : Float
+  auto_quality : Bool
 }
 
 ///|
@@ -32,6 +34,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 16,
       still_aperture: 0.0F,
       still_focus: 5.5F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 1,
@@ -47,6 +51,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 32,
       still_aperture: 0.055F,
       still_focus: 4.8F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 2,
@@ -62,6 +68,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 16,
       still_aperture: 0.02F,
       still_focus: 5.2F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 3,
@@ -77,6 +85,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 16,
       still_aperture: 0.025F,
       still_focus: 6.0F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 4,
@@ -92,6 +102,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 16,
       still_aperture: 0.02F,
       still_focus: 6.4F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 5,
@@ -107,6 +119,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 16,
       still_aperture: 0.02F,
       still_focus: 6.5F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 6,
@@ -122,6 +136,8 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 16,
       still_aperture: 0.0F,
       still_focus: 8.0F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 7,
@@ -137,36 +153,76 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_samples: 32,
       still_aperture: 0.038F,
       still_focus: 6.2F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 8,
       id: "solar",
       code: "09",
       title: "太阳系天体系统",
-      tags: "开普勒轨道 · 八大行星 · 小行星带 · 巨行星环",
-      summary: "遵循开普勒三定律的太阳系模型：全部天体逆时针 3D 椭圆倾角公转、太阳居焦点、金星 177.4° 超慢逆向自转、解耦卫星与海卫一逆行公转、四大巨行星环系及 660 颗小行星带。",
+      tags: "开普勒轨道 · IAU 自转极 · 金星逆向自转 · 巨行星环",
+      summary: "开普勒方程驱动的太阳系模型，行星相位取 2026 年 12 月（轨道距离按幂律压缩）：行星沿焦点在太阳的椭圆逆时针公转；自转轴取 IAU 真实自转极——金星 178.8°、天王星 97.7°、冥王星 112.8°，从黄道北极上方看顺时针转动（逆向自转），卫星潮汐锁定。水星与金星按真实自转/公转周期比呈现，其余行星的自转按真实比例统一放慢 176.6 倍以便观察；运镜每圈会降至金星上方俯视其逆向自转。含四大巨行星环系与 660 颗小行星带。",
       animated: true,
-      play_length: 720,
+      play_length: 972,
       default_tick: 45,
       compare_tick: 120,
       still_samples: 32,
       still_aperture: 0.032F,
       still_focus: 14.2F,
+      frame_scale: 1.0F,
+      auto_quality: false,
     },
     SceneMeta::{
       index: 9,
       id: "assembly",
       code: "10",
       title: "机械臂自动化封装产线",
-      tags: "逆运动学 IK · 多关节层级 · 双轨传送带 · 封箱扫码",
-      summary: "工业自动化封装流水线仿真：双轨滚动传送带、4 轴逆运动学机械臂与气动双指平行夹爪同步抓取产品装入开放纸箱，经龙门压合封箱与激光扫码后连续出料。",
+      tags: "真实厂房 · 4 轴 IK 机械臂 · 双轨流水线 · 安全围栏 · 2× 分辨率",
+      summary: "工业自动化封装产线：标准化厂房内，4 轴逆运动学机械臂与气动平行夹爪把进料线上的产品模块装入纸箱，经龙门封箱与激光扫码后由出料线送往出货区；安全围栏、三色安灯、HMI 控制柜、托盘货架与高棚灯按真实车间布置。本章以 2 倍内部分辨率渲染，并默认按帧时间自动选择质量档。",
       animated: true,
       play_length: 360,
       default_tick: 86,
       compare_tick: 86,
       still_samples: 16,
       still_aperture: 0.022F,
-      still_focus: 10.5F,
+      still_focus: 6.5F,
+      frame_scale: 2.0F,
+      auto_quality: true,
+    },
+    SceneMeta::{
+      index: 10,
+      id: "pelican",
+      code: "11",
+      title: "西海岸 · 鹈鹕骑车",
+      tags: "程序化蒙皮角色 · 羽毛皮肤贴图集 · 蹬车逆运动学 · 长焦跟拍",
+      summary: "太平洋海岸公路：一只系红领巾的鹈鹕蹬着青色巡航车，车篮里带着两条鱼。鹈鹕是一张逐 tick 由姿态函数重算的蒙皮网格：圆躯干、S 形粗颈、会眨眼的大眼、长喙与下垂喉囊、层叠覆羽、攥住车把的翼尖和踩在踏板上的蹼足；羽毛、喙、喉囊、领巾与眼睛画在同一张程序化皮肤贴图集（颜色、法线、粗糙度）上。双腿按两连杆逆运动学蹬车，车轮与曲柄随之转动，围巾随踏频飘动，鹈鹕会眨眼、回头看镜头、张嘴鸣叫；世界沿环岛地形向后滚动，长焦镜头跟随拍摄。",
+      animated: true,
+      play_length: 720,
+      default_tick: 180,
+      compare_tick: 180,
+      still_samples: 16,
+      still_aperture: 0.03F,
+      still_focus: 5.0F,
+      frame_scale: 1.0F,
+      auto_quality: true,
+    },
+    SceneMeta::{
+      index: 11,
+      id: "blackhole",
+      code: "12",
+      title: "黑洞 · 史瓦西时空",
+      tags: "时空结构 · 零测地线引力透镜 · 光子环 · ISCO 吸积盘 · 相对论增束",
+      summary: "通过时空结构渲染出来的黑洞：spaceTime 在载体上放一段史瓦西度规的不平直空间，每个像素的光线沿零测地线积分，背景是场景自己的星场，被弯成爱因斯坦环；终止于视界的光线什么都没带回来，那就是阴影（2.598 倍视界半径）。celestial 在同一位载体上放天体物质：吸积盘自最内稳定圆轨道（3 倍视界半径）起按开普勒速率转动，远侧的像弯到阴影上下，迎面一侧因相对论多普勒增束与引力红移而更亮更蓝，按普朗克黑体谱着色。",
+      animated: true,
+      play_length: 2160,
+      default_tick: 540,
+      compare_tick: 540,
+      still_samples: 16,
+      still_aperture: 0.0F,
+      still_focus: 8.0F,
+      frame_scale: 1.25F,
+      auto_quality: true,
     },
   ]
 }
@@ -198,6 +254,8 @@ fn scene_meta_js(meta : SceneMeta) -> JsObject {
   js_set(obj, "stillSamples", to_js(meta.still_samples))
   js_set(obj, "stillAperture", to_js(meta.still_aperture))
   js_set(obj, "stillFocus", to_js(meta.still_focus))
+  js_set(obj, "frameScale", to_js(meta.frame_scale))
+  js_set(obj, "autoQuality", to_js(meta.auto_quality))
   obj
 }
 
@@ -340,6 +398,7 @@ fn s_env(
   lamp_shadows~ : Float = 0.0F,
   haze~ : Float = 0.0F,
   haze_distance~ : Float = 12.0F,
+  star_field~ : Float = 0.0F,
   grade_saturation~ : Float = 1.0F,
   grade_contrast~ : Float = 1.0F,
   grade_vignette~ : Float = 0.0F,
@@ -360,6 +419,7 @@ fn s_env(
   js_set(env, "lampShadows", to_js(lamp_shadows))
   js_set(env, "haze", to_js(haze))
   js_set(env, "hazeDistance", to_js(haze_distance))
+  js_set(env, "starField", to_js(star_field))
   js_set(env, "gradeSaturation", to_js(grade_saturation))
   js_set(env, "gradeContrast", to_js(grade_contrast))
   js_set(env, "gradeVignette", to_js(grade_vignette))
@@ -383,6 +443,16 @@ fn s_build_plane(state : AppState, w : Float, d : Float) -> Int32 {
   js_set(spec, "width", to_js(w))
   js_set(spec, "depth", to_js(d))
   js_int(call_engine(state, "buildMesh", [to_js(spec)]), "id")
+}
+
+///|
+fn s_plane_mesh(state : AppState) -> Int32 {
+  s_build_plane(state, 21.0F, 17.0F)
+}
+
+///|
+fn s_sphere_mesh(state : AppState) -> Int32 {
+  s_build_sphere(state, 0.32F, 28, 18)
 }
 
 ///|
@@ -475,6 +545,31 @@ fn s_upload_rgba_cached(
 }
 
 ///|
+// the same for a builder that fills a byte array: a large map is copied once
+fn s_upload_bytes_cached(
+  state : AppState,
+  key : String,
+  width : Int32,
+  height : Int32,
+  wrap : Int32,
+  build : () -> JsUint8Array,
+) -> Int32 {
+  let cached = js_get(to_js(state.texture_cache), key)
+  if !(js_is_undefined(cached) || js_is_null(cached)) {
+    return from_js(cached)
+  }
+  let cfg = js_object_new()
+  js_set(cfg, "width", to_js(width))
+  js_set(cfg, "height", to_js(height))
+  js_set(cfg, "wrap", to_js(wrap))
+  js_set(cfg, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
+  js_set(cfg, "pixels", to_js(build()))
+  let id = js_int(call_engine(state, "uploadTexture", [to_js(cfg)]), "id")
+  js_set(state.texture_cache, key, to_js(id))
+  id
+}
+
+///|
 fn s_proc_tex(
   state : AppState,
   kind : String,
@@ -542,6 +637,10 @@ fn s_track_keys(
   length : Int32,
   keys : Array[JsValue],
   relative~ : Bool = false,
+  angles~ : Bool = false,
+  wrap_x~ : Float = 0.0F,
+  wrap_y~ : Float = 0.0F,
+  wrap_z~ : Float = 0.0F,
 ) -> Unit {
   let cfg = js_object_new()
   js_set(cfg, "id", to_js(id))
@@ -554,6 +653,13 @@ fn s_track_keys(
   js_set(cfg, "keys", to_js(js_array_from(keys)))
   if relative {
     js_set(cfg, "relative", to_js(true))
+  }
+  if angles {
+    js_set(cfg, "angles", to_js(true))
+  }
+  if wrap_x != 0.0F || wrap_y != 0.0F || wrap_z != 0.0F {
+    let wrap : Array[JsValue] = [to_js(wrap_x), to_js(wrap_y), to_js(wrap_z)]
+    js_set(cfg, "wrap", to_js(js_array_from(wrap)))
   }
   engine_do(state, "track", [to_js(cfg)])
 }

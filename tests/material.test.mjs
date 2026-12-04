@@ -5,6 +5,34 @@ import { build_instance_groups,
   shadow_instance_groups } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
 
+test("texture bytes come from a byte array or a plain array of bytes, and nothing else", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const pixels = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 120, 200, 30, 255];
+  const plain = engine.uploadTexture({ width: 2, height: 2, pixels });
+  const typed = engine.uploadTexture({ width: 2, height: 2, pixels: new Uint8Array(pixels) });
+  const clamped = engine.uploadTexture({ width: 2, height: 2, pixels: new Uint8ClampedArray(pixels) });
+  assert.equal(plain.code, 0);
+  assert.deepEqual([typed.code, typed.hashHex], [0, plain.hashHex]);
+  assert.deepEqual([clamped.code, clamped.hashHex], [0, plain.hashHex]);
+  // the store owns its copy: filling the caller's array afterwards changes nothing
+  const mutable = new Uint8Array(pixels);
+  const uploaded = engine.uploadTexture({ width: 2, height: 2, pixels: mutable });
+  mutable.fill(0);
+  assert.equal(engine.textureHash(uploaded.id), plain.hashHex);
+  for (const bad of [
+    undefined, null, "0, 1", 7, {}, new Float32Array(pixels), new Float64Array(pixels), new Uint16Array(pixels), new Uint32Array(pixels),
+    [255, 0, 0, 255.5, 0, 255, 0, 255, 0, 0, 255, 255, 120, 200, 30, 255],
+    [255, 0, 0, -1, 0, 255, 0, 255, 0, 0, 255, 255, 120, 200, 30, 255],
+    [255, 0, 0, NaN, 0, 255, 0, 255, 0, 0, 255, 255, 120, 200, 30, 255],
+    [255, 0, 0, "255", 0, 255, 0, 255, 0, 0, 255, 255, 120, 200, 30, 255],
+  ]) {
+    assert.equal(engine.uploadTexture({ width: 2, height: 2, pixels: bad }).code, -5, String(bad));
+  }
+  assert.equal(engine.textureCount(), 4);
+  assert.equal(engine.textureTotalBytes(), 64);
+});
+
 test("UV textures have bounded deterministic resources and material identity", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

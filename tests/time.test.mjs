@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { headless_build_scene, pel_bird_debug, pel_skin_debug } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -225,6 +226,67 @@ test("emitter bursts cluster births after a delay and stretch tilts the droplet 
   assert.equal(alive(70).count, 0);
 });
 
+test("angle tracks turn past one revolution and wrapped position tracks come back round", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(14);
+  const wheel = engine.spawn({ shape: "orb", scale: [0.3, 0.3, 0.3] }).lastSpawned;
+  // twenty-four turns over the 720-tick loop: 150.8 radians on one component, where an ordinary
+  // rotation track stops at 16
+  const spin = [[0, 0, 0, 0], [720, 0, 0, 24 * Math.PI * 2]];
+  const turning = { id: 1, target: wheel, property: "rotation", kind: "keys", mode: "loop", length: 720, keys: spin };
+  assert.ok(engine.track(turning).lastError < 0, "a plain rotation track took 150 radians");
+  assert.equal(engine.track({ ...turning, angles: true }).lastError, 0);
+  assert.ok(engine.track({ ...turning, property: "position" }).lastError < 0, "angles on a position track");
+  const draw = (tick, id = wheel) => engine.renderAt(tick).draws.find((entry) => entry.id === id);
+  // the entity receives its orientation modulo a turn, so the rotation never leaves [-pi, pi) ...
+  for (let tick = 0; tick <= 720; tick += 7) {
+    const z = draw(tick).rotation.z;
+    assert.ok(z >= -Math.PI - 1e-6 && z < Math.PI + 1e-6, `tick ${tick}: rotation ${z}`);
+  }
+  // ... and one turn later, thirty ticks on, it is the same orientation. The interpolation fraction
+  // is Q16.16, so 150 radians resolve to about 0.002.
+  for (let tick = 0; tick < 690; tick += 15) {
+    const ahead = draw(tick + 30).model;
+    const behind = draw(tick).model;
+    for (let i = 0; i < 16; i += 1) {
+      assert.ok(Math.abs(ahead[i] - behind[i]) < 5e-3, `tick ${tick}: matrix ${i} ${ahead[i]} against ${behind[i]}`);
+    }
+  }
+  // the loop seam is the first key again, so the snapshot is the one the loop started from
+  assert.equal(engine.renderAt(720).snapshotHashHex, engine.renderAt(0).snapshotHashHex);
+  assert.notEqual(engine.renderAt(15).snapshotHashHex, engine.renderAt(0).snapshotHashHex);
+  // the sample reports the track's own value, turns and all, and the speed it turns at
+  const sample = engine.sampleTracks(360)[0];
+  assert.ok(near(sample.value.z, 24 * Math.PI, 2e-3), `value ${sample.value.z}`);
+  assert.ok(near(sample.velocity.z, 24 * Math.PI * 2 / 12, 0.05), `velocity ${sample.velocity.z}`);
+  // a track with the switch hashes as a different track from the same keys without it
+  const one = { ...turning, keys: [[0, 0, 0, 0], [720, 0, 0, 2 * Math.PI]] };
+  assert.equal(engine.track(one).lastError, 0);
+  const plain = engine.installManifest().hashHex;
+  assert.equal(engine.track({ ...one, angles: true }).lastError, 0);
+  assert.notEqual(engine.installManifest().hashHex, plain);
+
+  // the road: five periods of travel in one loop, brought back each time it leaves half a period behind
+  const tile = engine.spawn({ shape: "cube", scale: [1, 0.1, 8] }).lastSpawned;
+  const road = { id: 2, target: tile, property: "position", kind: "keys", mode: "loop", length: 720, keys: [[0, 0, 0, 0], [720, -20, 0, 0]] };
+  assert.ok(engine.track(road).lastError < 0, "a plain position track took twenty units");
+  assert.equal(engine.track({ ...road, wrap: [8, 0, 0] }).lastError, 0);
+  assert.ok(engine.track({ ...road, property: "rotation", angles: true, wrap: [8, 0, 0] }).lastError < 0, "wrap on a rotation track");
+  const x = (tick) => draw(tick, tile).position.x;
+  assert.ok(near(x(144), -4, 1e-3), `half a period back: ${x(144)}`);
+  assert.ok(x(145) > 3.9, `past it, back round: ${x(145)}`);
+  assert.ok(Math.abs(x(288)) < 1e-3 && Math.abs(Math.abs(x(432)) - 4) < 1e-3 && Math.abs(x(576)) < 1e-3, "each period returns");
+  assert.equal(engine.renderAt(720).snapshotHashHex, engine.renderAt(0).snapshotHashHex);
+  // a period is at most the two worlds a wrapped axis may span, and half of it has to fit between
+  // the authored position and the edge of the world
+  const wide = engine.track({ ...road, wrap: [33, 0, 0] });
+  assert.ok(wide.lastError < 0, "a period of 33");
+  assert.ok(wide.diagnostics.some((entry) => entry.param === "wrap"), JSON.stringify(wide.diagnostics));
+  const far = engine.spawn({ shape: "orb", position: [14, 0, 0] }).lastSpawned;
+  assert.ok(engine.track({ ...road, target: far }).lastError < 0, "half a period would leave the world");
+  assert.equal(engine.track({ ...road, target: far, wrap: [4, 0, 0] }).lastError, 0);
+});
+
 test("spring and noise tracks are procedural time and material properties can be tracked", () => {
   const engine = create_agent_field(bytes);
   engine.reset(24);
@@ -408,4 +470,371 @@ test("stateful colliding particles are deterministic, seek via checkpoints, resp
   vertices[1] += 0.25;
   assert.equal(ext.updateMesh(plane.id, vertices), 0);
   assert.notEqual(ext.renderPlan().externalFeedDigest, firstDigest);
+});
+
+const unit = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const degrees = 180 / Math.PI;
+const acos = (x) => Math.acos(Math.max(-1, Math.min(1, x))) * degrees;
+const solar = () => {
+  const engine = create_agent_field(bytes);
+  const built = headless_build_scene(engine, "solar");
+  assert.equal(built.lastError, 0);
+  assert.deepEqual(built.diagnostics, []);
+  const draw = (tick, label) => engine.renderAt(tick).draws.find((x) => x.label === label);
+  return { engine, built, draw };
+};
+
+test("the solar scene turns each planet about its IAU pole: Venus, Uranus and Pluto retrograde, the rest prograde", () => {
+  const { engine, built, draw } = solar();
+  assert.equal(built.trackCount, 39);
+  // IAU WGCCRE 2009 poles: the spin-axis pole is the IAU north pole for a prograde planet and its opposite when
+  // W decreases, given as tilt from the ecliptic normal and ecliptic longitude; a tilt past 90 degrees is retrograde
+  const poles = {
+    mercury: [7.04, 318.24, false], venus: [178.76, 210.19, true], earth: [23.44, 90, false],
+    mars: [26.72, 352.91, false], jupiter: [2.22, 247.82, false], saturn: [28.05, 79.53, false],
+    uranus: [97.72, 77.65, true], neptune: [28.03, 319.24, false], "dwarf-pluto": [112.82, 137.35, true],
+  };
+  for (const [label, [tilt, lon, retrograde]] of Object.entries(poles)) {
+    const axis = (tick) => unit(draw(tick, label).model.slice(4, 7));
+    const pole = axis(10);
+    assert.ok(Math.abs(acos(pole[1]) - tilt) < 0.01, `${label}: tilt ${acos(pole[1])}`);
+    const bearing = ((Math.atan2(-pole[2], pole[0]) * degrees - lon + 540) % 360) - 180;
+    assert.ok(Math.abs(bearing) < 0.01, `${label}: pole longitude ${bearing}`);
+    assert.equal(acos(pole[1]) > 90, retrograde, `${label}: ${retrograde ? "retrograde" : "prograde"}`);
+    for (const tick of [11, 37, 121, 400, 777]) {
+      assert.ok(acos(dot3(pole, axis(tick))) < 0.001, `${label}: axis drifts by tick ${tick}`);
+    }
+    const turn = dot3(cross3(unit(draw(10, label).model.slice(0, 3)), unit(draw(13, label).model.slice(0, 3))), pole);
+    assert.ok(turn > 0, `${label}: turns against its own pole`);
+  }
+  const position = (tick, label) => { const m = draw(tick, label).model; return [m[12], m[13], m[14]]; };
+  const camera = (tick) => engine.renderAt(tick).camera.position;
+  const distance = (a, b) => Math.hypot(a.x - b[0], a.y - b[1], a.z - b[2]);
+  // Every 972 ticks (six Venus years) the camera dives to Venus and hangs 0.75 units above it, tipped 35
+  // degrees towards the Sun, long enough to watch the planet turn the wrong way (tick 253 to 378)
+  for (let tick = 253; tick <= 378; tick += 5) {
+    const venus = position(tick, "venus");
+    assert.ok(near(distance(camera(tick), venus), 0.75, 0.002), `tick ${tick}: ${distance(camera(tick), venus)} from Venus`);
+    assert.ok(near(camera(tick).y - venus[1], 0.75 * Math.cos(35 * Math.PI / 180), 0.003), `tick ${tick}: height above Venus`);
+  }
+  // ... while the rest of the loop is a wide arc over the system: 11.6 units out, swaying with the loop phase
+  for (const tick of [45, 120, 428, 972, 1017]) {
+    const c = camera(tick);
+    const arc = 11.6 + 0.4 * Math.cos(2 * Math.PI * (tick % 972) / 972);
+    assert.ok(near(Math.hypot(c.x, c.z), arc, 0.02), `tick ${tick}: arc ${Math.hypot(c.x, c.z)} vs ${arc}`);
+    assert.ok(near(c.y, 13.8, 0.01), `tick ${tick}: height ${c.y}`);
+    assert.ok(distance(camera(tick), position(tick, "venus")) > 10, `tick ${tick}: still at Venus`);
+  }
+});
+
+test("the solar scene keeps every moon tidally locked: one turn per orbit about its orbit axis", () => {
+  const { draw } = solar();
+  // libration of a locked moon is bounded by its eccentricity; an unlocked one sweeps a full turn per orbit
+  const moons = [
+    ["earth-moon", "earth", 56, 0.0549], ["jupiter-io", "jupiter", 48, 0.0041],
+    ["saturn-titan", "saturn", 84, 0.0288], ["neptune-triton", "neptune", 76, 0.0001],
+    ["pluto-charon", "dwarf-pluto", 52, 0.002],
+  ];
+  for (const [moon, primary, period, e] of moons) {
+    const angles = [];
+    for (let i = 0; i <= 24; i++) {
+      const tick = Math.round(period * i / 24);
+      const m = draw(tick, moon).model;
+      const p = draw(tick, primary).model;
+      const toPrimary = unit([p[12] - m[12], p[13] - m[13], p[14] - m[14]]);
+      angles.push(acos(dot3(toPrimary, unit([-m[0], -m[1], -m[2]]))));
+    }
+    const spread = Math.max(...angles) - Math.min(...angles);
+    assert.ok(spread < 4 * e * degrees + 1.5, `${moon}: facing angle spread ${spread}`);
+  }
+});
+
+const assembly = () => {
+  const engine = create_agent_field(bytes);
+  const built = headless_build_scene(engine, "assembly");
+  assert.equal(built.lastError, 0);
+  assert.deepEqual(built.diagnostics, []);
+  const entity = (label) => built.entities.find((x) => x.label === label);
+  const at = (tick, label) => {
+    const m = engine.renderAt(tick).draws.find((x) => x.label === label).model;
+    return [m[12], m[13], m[14]];
+  };
+  const track = (tick, target, property) =>
+    engine.sampleTracks(tick).find((x) => x.target === target && x.property === property);
+  return { engine, built, entity, at, track };
+};
+
+test("the assembly hall fits the scene budgets, reflects on the floor alone and keeps its line in step", () => {
+  const { engine, built, entity, at, track } = assembly();
+  assert.ok(built.entityCount <= 64, `${built.entityCount} entities`);
+  assert.ok(built.trackCount <= 64, `${built.trackCount} tracks`);
+  assert.ok(built.lampCount <= 3, `${built.lampCount} lamps`);
+  assert.deepEqual(engine.checkPhysics(), []);
+  // The reflect pass re-draws every group with roughness <= 0.7, so a hall that is glossy all over traces the
+  // whole frame: the epoxy floor is the one surface that reflects what is on screen
+  const glossy = built.entities.filter((x) => x.roughness <= 0.7).map((x) => x.label);
+  assert.deepEqual(glossy, ["factory-epoxy-floor"]);
+  // The camera tours the front of the cell: inside the hall, above its fence, clear of the sensor gantry
+  for (let tick = 0; tick <= 360; tick += 10) {
+    const c = engine.renderAt(tick).camera.position;
+    assert.ok(Math.abs(c.x) < 5 && c.y > 3.1 && c.y < 4.4 && c.z > 4.4 && c.z < 7.2,
+      `tick ${tick}: camera ${c.x} ${c.y} ${c.z}`);
+  }
+  // The belt texture travels with what it carries, one repeat being 12.7 units of belt across 16 tiles
+  const repeat = 12.7 / 16;
+  const speed = (label, property, from, to) =>
+    -repeat * (track(to, entity(label).id, property).value.x - track(from, entity(label).id, property).value.x) / (to - from);
+  assert.ok(near(speed("infeed-conveyor-belt", "uvOffset", 0, 20), 6.1 / 40, 0.00005), `speed("infeed-conveyor-belt", "uvOffset", 0, 20), 6.1 / 40, 0.00005`);
+  assert.ok(near(speed("outfeed-conveyor-belt", "uvOffset", 0, 170), 6.2 / 120, 0.00005), `speed("outfeed-conveyor-belt", "uvOffset", 0, 170), 6.2 / 120, 0.00005`);
+  // The gripper closes on the product where the infeed stops it, carries it between its jaws and lets go
+  // where the open crate waits on the outfeed
+  const grip = (tick) => {
+    const l = at(tick, "robot-gripper-jaw-left");
+    const r = at(tick, "robot-gripper-jaw-right");
+    return { mid: [(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], span: Math.hypot(l[0] - r[0], l[1] - r[1], l[2] - r[2]) };
+  };
+  for (let tick = 62; tick <= 120; tick++) {
+    const g = grip(tick);
+    const p = at(tick, "product-module-a");
+    const off = Math.hypot(p[0] - g.mid[0], p[1] - g.mid[1], p[2] - g.mid[2]);
+    assert.ok(g.span > 0.55 && g.span < 0.6, `tick ${tick}: jaws ${g.span}`);
+    assert.ok(off < 0.012, `tick ${tick}: product ${off} off the gripper`);
+  }
+  // ... and both ends of the carry sit where the lines stop their items
+  assert.ok(Math.hypot(...at(62, "product-module-a").map((v, i) => v - [0, 1.225, 1.85][i])) < 0.005, "pick point");
+  assert.ok(Math.hypot(...at(120, "product-module-a").map((v, i) => v - [0, 1.255, -1.85][i])) < 0.005, "place point");
+});
+
+const pelican = () => {
+  const engine = create_agent_field(bytes);
+  // the page builds every scene inside a transaction, so a rejected command is a failure here too
+  assert.doesNotThrow(() => engine.transact(() => headless_build_scene(engine, "pelican")));
+  const built = engine.observe();
+  const draw = (tick, label) => engine.renderAt(tick).draws.find((x) => x.label === label);
+  const at = (tick, label) => {
+    const m = draw(tick, label).model;
+    return [m[12], m[13], m[14]];
+  };
+  return { engine, built, draw, at };
+};
+
+test("the pelican rides a closed loop: wheels matched to the road, cranks matched to the pedals, feet on the pedals, and twelve scenes fit the stores", () => {
+  const { engine, built, draw, at } = pelican();
+  assert.ok(built.entityCount <= 64, `${built.entityCount} entities`);
+  assert.ok(built.trackCount <= 64, `${built.trackCount} tracks`);
+  assert.equal(built.scatterCount, 1);
+  assert.deepEqual(engine.checkPhysics(), []);
+  // The wheels and the cranks are angle tracks over the whole loop: twelve turns and eight, past the
+  // +-16 an ordinary rotation track holds, and the part receives its orientation modulo a turn, so a
+  // difference of two readings is itself reduced. A wheel's outer radius is the axle height, 0.36, and
+  // the road travels exactly the arc its turns roll per tick.
+  const turn = (ahead, behind) => {
+    let difference = ahead - behind;
+    while (difference > Math.PI) difference -= 2 * Math.PI;
+    while (difference < -Math.PI) difference += 2 * Math.PI;
+    return difference;
+  };
+  const wheel = turn(draw(1, "front-wheel").rotation.z, draw(0, "front-wheel").rotation.z);
+  const road = at(1, "coast-tile-a")[0] - at(0, "coast-tile-a")[0];
+  assert.ok(wheel < 0, "the wheel turns clockwise seen from its right side, the way a bike rides to +x");
+  // (inside one fixed-point step: the place inside the track is Q16.16 too, so a tick is 546/65536 of these 120)
+  assert.ok(near(wheel, -4 * Math.PI / 120, 1e-4), `wheel ${(wheel * 180 / Math.PI).toFixed(3)} degrees a tick`);
+  assert.ok(near((wheel * 0.36) / road, 1, 0.0005), `wheel arc ${-wheel * 0.36} against road ${-road}`);
+  for (const label of ["rear-wheel", "front-rim", "rear-rim"]) {
+    assert.ok(near(turn(draw(1, label).rotation.z, draw(0, label).rotation.z), wheel, 1e-6), `${label} keeps up with the front wheel`);
+  }
+  // The cranks turn eight times per 720 ticks and the wheels twelve, so the gear ratio is 1.5 and every
+  // chainring turn is a turn and a half of the sprocket. Until 2026-12-04 the pedals and the legs turned
+  // once in the time the cranks turned twice.
+  const crank = turn(draw(1, "crank-arm-r").rotation.z, draw(0, "crank-arm-r").rotation.z);
+  assert.ok(near(wheel / crank, 1.5, 0.001), `gear ratio ${wheel / crank}`);
+  // the right crank starts half a turn round, which the interval names as -pi: one fixed-point step
+  // of difference in how the two readings were brought back
+  assert.ok(near(turn(draw(1, "crank-arm-l").rotation.z, draw(0, "crank-arm-l").rotation.z), crank, 1e-4), "the left crank keeps up");
+  // the arm points down -x unrotated, so its own -x axis has to run through the pedal it carries
+  for (let tick = 0; tick < 180; tick += 5) {
+    for (const side of ["r", "l"]) {
+      const pedal = at(tick, `pedal-${side}`);
+      const arm = draw(tick, `crank-arm-${side}`);
+      assert.ok(near(Math.hypot(pedal[0], pedal[1] - 0.30), 0.17, 0.004), `tick ${tick}: pedal ${side} off the crank circle`);
+      const m = arm.model;
+      const reach = [pedal[0] - arm.position.x, pedal[1] - arm.position.y];
+      const off = -m[0] * reach[1] + m[1] * reach[0];
+      assert.ok(Math.abs(off) < 0.004, `tick ${tick}: pedal ${side} ${off} off the arm`);
+    }
+  }
+  // The bird is one mesh the page refills from the tick: `pel_bird_debug` is the same function of
+  // the tick without an engine. Every vertex is finite on every tick, and a loop later the mesh is
+  // the same bit for bit.
+  const first = pel_bird_debug(0);
+  assert.ok(first.vertices > 4000, `${first.vertices} vertices`);
+  assert.equal(first.bad.length, 0);
+  for (let tick = 0; tick <= 720; tick += 1) {
+    const mesh = pel_bird_debug(tick);
+    assert.equal(mesh.bad.length, 0, `tick ${tick}: ${mesh.bad.length} vertices off`);
+    assert.equal(mesh.vertices, first.vertices, `tick ${tick}: the vertex count is fixed`);
+    if (tick === 720) {
+      assert.deepEqual(mesh.data, first.data, "the mesh is where it started a loop later");
+    }
+  }
+  // A ring collapsed to a point (an egg's pole, a ball's, a tip) is one place on the surface and
+  // carries one normal. The first loft gave each of its vertices the direction toward its own corner
+  // of the neighbouring ring instead, so the normal lay in the surface and a dark slit sat on the
+  // chest where the neck leaves the body.
+  const places = new Map();
+  for (let v = 0; v < first.vertices; v += 1) {
+    const key = [0, 1, 2].map((c) => first.data[v * 8 + c].toFixed(5)).join(",");
+    places.set(key, [...(places.get(key) ?? []), v]);
+  }
+  let poles = 0;
+  for (const [key, members] of places) {
+    if (members.length < 6) continue;
+    poles += 1;
+    const head = members[0] * 8;
+    for (const v of members) {
+      const at = v * 8;
+      const length = Math.hypot(first.data[at + 3], first.data[at + 4], first.data[at + 5]);
+      assert.ok(Math.abs(length - 1) < 0.001, `vertex ${v} of the pole at ${key}: normal ${length} long`);
+      const dot = first.data[at + 3] * first.data[head + 3] + first.data[at + 4] * first.data[head + 4] + first.data[at + 5] * first.data[head + 5];
+      assert.ok(dot > 0.99, `vertex ${v} of the pole at ${key}: normal ${dot.toFixed(3)} off the pole's`);
+    }
+  }
+  assert.equal(poles, 14, `${poles} rings collapsed to a point`);
+  // ... so the feet, which are found by where they are, stay on their pedals through the stroke
+  for (let tick = 0; tick < 180; tick += 15) {
+    const mesh = pel_bird_debug(tick);
+    for (const side of ["r", "l"]) {
+      const pedal = at(tick, `pedal-${side}`);
+      let closest = Infinity;
+      let around = 0;
+      for (let v = 0; v < mesh.vertices; v += 1) {
+        const off = Math.hypot(mesh.data[v * 8] - pedal[0], mesh.data[v * 8 + 1] - pedal[1], mesh.data[v * 8 + 2] - pedal[2]);
+        closest = Math.min(closest, off);
+        if (off < 0.12) around += 1;
+      }
+      assert.ok(closest < 0.025, `tick ${tick}: foot ${side} ${closest} from its pedal`);
+      assert.ok(around >= 20, `tick ${tick}: ${around} vertices of the webbed foot ${side} by its pedal`);
+    }
+  }
+  // the eyelids close and the head turns: the mesh is not the same at the ticks of the blink and the glance
+  assert.notDeepEqual(pel_bird_debug(95).data, first.data);
+  assert.notDeepEqual(pel_bird_debug(180).data, first.data);
+  // The mouth glows from its own texels: the floor of the open beak faces away from the key light
+  // and read as a hole before the emission map.
+  const squawk = draw(520, "pelican");
+  assert.ok(squawk.emissiveTextureId > 0, "the bird carries an emission map");
+  assert.equal(squawk.emissive, 0.5);
+  // Every track's period divides 720, so the whole scene is where it started a loop later
+  const start = engine.renderAt(0);
+  const again = engine.renderAt(720);
+  assert.equal(again.snapshotHashHex, start.snapshotHashHex);
+  for (let index = 0; index < start.draws.length; index += 1) {
+    assert.ok(start.draws[index].model.every((value, slot) => Math.abs(value - again.draws[index].model[slot]) < 1e-6),
+      `${start.draws[index].label} moves across the seam`);
+  }
+  // The stores are never released while the page runs: a visitor who opens every chapter in turn must
+  // still get the last one. Mesh specs that two chapters share come from one helper each.
+  const all = create_agent_field(bytes);
+  const meshes = new Set();
+  const textures = new Set();
+  for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"]) {
+    assert.doesNotThrow(() => all.transact(() => headless_build_scene(all, id)), id);
+    const manifest = all.installManifest();
+    assert.equal(manifest.entities.length, all.observe().entityCount, `${id} manifest`);
+    for (const mesh of manifest.meshes) meshes.add(mesh.id);
+    for (const texture of manifest.textures ?? []) textures.add(texture.id);
+  }
+  assert.ok(meshes.size <= 128, `${meshes.size} meshes after twelve chapters`);
+  assert.ok(textures.size <= 64, `${textures.size} textures after twelve chapters`);
+});
+
+test("the pelican skin is one atlas per map: every albedo texel opaque, the ramp rows flat four-texel colours, the normal map a unit field", () => {
+  const albedo = new Uint8Array(pel_skin_debug(0));
+  const normal = new Uint8Array(pel_skin_debug(1));
+  const roughness = new Uint8Array(pel_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 512 * 4);
+  assert.equal(normal.length, 512 * 256 * 4);
+  assert.equal(roughness.length, 512 * 256 * 4);
+  // The emission map is black but for the mouth's glow patch, eleven texels by nine under the mouth's
+  // ramp texel: deep red at the throat, lighter at the tip and over the tongue in the middle rows.
+  const glow = new Uint8Array(pel_skin_debug(3));
+  assert.equal(glow.length, 512 * 256 * 4);
+  const light = (x, y) => {
+    const at = (y * 512 + x) * 4;
+    return glow[at] + glow[at + 1] + glow[at + 2];
+  };
+  let lit = 0;
+  let leastGlowAlpha = 255;
+  for (let texel = 0; texel < 512 * 256; texel += 1) {
+    leastGlowAlpha = Math.min(leastGlowAlpha, glow[texel * 4 + 3]);
+    const x = texel % 512;
+    const y = Math.floor(texel / 512);
+    const inside = x >= 481 && x <= 491 && y >= 84 && y <= 92;
+    if (light(x, y) > 0) {
+      assert.ok(inside, `a glowing texel outside the mouth's patch at ${x}, ${y}`);
+      lit += 1;
+    } else {
+      assert.ok(!inside, `a dark texel inside the mouth's patch at ${x}, ${y}`);
+    }
+  }
+  assert.equal(leastGlowAlpha, 255);
+  assert.equal(lit, 11 * 9);
+  assert.ok(light(481, 88) < light(491, 88), "the throat is deeper than the tip");
+  assert.ok(light(491, 88) > light(491, 84), "the tongue is lighter than the lip");
+  // the bird's opacity is 1, so a texel's alpha below 255 would be a hole in the bird
+  let leastAlpha = 255;
+  const colours = new Set();
+  for (let at = 0; at < albedo.length; at += 4) {
+    leastAlpha = Math.min(leastAlpha, albedo[at + 3]);
+    colours.add((albedo[at] << 16) | (albedo[at + 1] << 8) | albedo[at + 2]);
+  }
+  assert.equal(leastAlpha, 255);
+  assert.ok(colours.size > 2000, `${colours.size} colours`);
+  // the ramp block is 112 x 72 texels at (912, 160), its rows run from three texels above its floor,
+  // and the atlases are stored bottom row first
+  const ramp = [
+    [0xF4, 0xEB, 0xDD], [0x4A, 0x38, 0x30], [0xFD, 0xFB, 0xF6], [0x5E, 0x22, 0x22],
+    [0x11, 0x0D, 0x0B], [0xC8, 0x35, 0x2E], [0xE8, 0x92, 0x2C], [0xF4, 0xCB, 0x6C],
+    [0xE6, 0x81, 0x30], [0xF1, 0xB9, 0x64], [0xDD, 0xDF, 0xE2], [0xD4, 0x58, 0x2A],
+    [0xFF, 0xFF, 0xFF], [0xC9, 0xD3, 0xD8], [0x6F, 0x8A, 0x96], [0x6F, 0x8A, 0x96],
+  ];
+  for (const [row, colour] of ramp.entries()) {
+    for (const y of [163 + 4 * row, 166 + 4 * row]) {
+      for (const x of [920, 972, 1018]) {
+        const at = (y * 1024 + x) * 4;
+        assert.deepEqual([...albedo.slice(at, at + 3)], colour, `ramp row ${row} at ${x}, ${y}`);
+      }
+    }
+  }
+  // the first texel above a row belongs to the next one: that is the eyelid's dark margin
+  const at = (y) => (y * 1024 + 972) * 4;
+  assert.deepEqual([...albedo.slice(at(167), at(167) + 3)], ramp[1], "the margin begins on the next texel");
+  // the shader decodes a texel as 2 * texel - 1, so every normal comes back a unit vector
+  let shortest = Infinity;
+  let tilted = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const nx = normal[at] / 127.5 - 1;
+    const ny = normal[at + 1] / 127.5 - 1;
+    const nz = normal[at + 2] / 127.5 - 1;
+    const length = Math.hypot(nx, ny, nz);
+    shortest = Math.min(shortest, length);
+    assert.ok(normal[at + 2] >= 128 && Math.abs(length - 1) < 0.02, `normal ${[nx, ny, nz]} of length ${length}`);
+    if (normal[at] !== 128 || normal[at + 1] !== 128) tilted += 1;
+  }
+  assert.ok(shortest > 0.98);
+  assert.ok(tilted > normal.length / 8, `${tilted} tilted texels`);
+  // feathers are matte and the beak is glossier than them
+  let least = 255;
+  let most = 0;
+  for (let at = 0; at < roughness.length; at += 4) {
+    least = Math.min(least, roughness[at]);
+    most = Math.max(most, roughness[at]);
+  }
+  assert.ok(least >= 10 && most <= 250, `roughness ${least} .. ${most}`);
+  // (sampled in the half-size maps: body (100, 200), beak (500, 200))
+  const body = roughness[(100 * 512 + 50) * 4];
+  const beak = roughness[(100 * 512 + 250) * 4];
+  assert.ok(beak < body - 10, `beak ${beak} against body ${body}`);
 });

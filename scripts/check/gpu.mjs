@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render forty-five analytic oracles on
+//   node scripts/check/gpu.mjs physics   render fifty-eight analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -17,23 +17,34 @@
 //                                        the normal, SSR replacing only the
 //                                        specular share and blurring with
 //                                        roughness, lamp shadows (occluded and
-//                                        unoccluded points), and the occlusion
+//                                        unoccluded points), the occlusion
 //                                        contract (direct light untouched, indirect
 //                                        diffuse darkened at a corner), the specular
 //                                        level, the cutout opacity mode,
-//                                        anisotropic filtering, and static
-//                                        accumulation: slanted-edge coverage,
-//                                        the depth-of-field blur disc, repeatability
-//                                        and preserved level, the occlusion map
-//                                        capping the screen occlusion, and the
-//                                        parallax lookup shift of a height map)
-//   node scripts/check/gpu.mjs wgsl      compile the WGSL in runtime/renderer/webgpu*.mbt with Tint
-//   node scripts/check/gpu.mjs compare   render the reference, modeling, splash, timeline
-//                                        (at tick 120), spray (at tick 200), rain (at
-//                                        tick 140), plume (at tick 20) and
-//                                        stratosphere (at tick 120) scenes with
-//                                        WebGL2 and WebGPU, compare
-//                                        pixels and print a digest per frame
+//                                        anisotropic filtering, static accumulation
+//                                        (slanted-edge coverage, the depth-of-field
+//                                        blur disc, repeatability and preserved
+//                                        level), the occlusion map capping the
+//                                        screen occlusion, the parallax lookup shift
+//                                        of a height map, additive blending, the
+//                                        material-scatter law, the aerial-perspective
+//                                        law, the baked occlusion map, volume light
+//                                        marching and phase, the column's shadow
+//                                        under an 8-degree light (grazingSun), the
+//                                        noise-source field (light, haze, half
+//                                        resolution), the space-time structure
+//                                        (shadow radius against Synge's closed
+//                                        form at three distances, the disk against
+//                                        an orbit-equation reference, the sky
+//                                        through it being the scene's own), and
+//                                        skinning (a square carried by its bones,
+//                                        a skinned caster's shadow, vertex
+//                                        colours)
+//   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
+//   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
+//                                        through blackhole, each at its compareTick)
+//                                        with WebGL2 and WebGPU, compare pixels and
+//                                        print a digest per frame
 //
 // Parity is judged on what both backends declare: features one backend lacks
 // are switched off before comparing, and textured scenes get a wider tolerance
@@ -596,6 +607,24 @@ async function pageOracles(config) {
     engine.camera([-2, 4.2, 0.3], [-2, 0, 0]);
     engine.light([11, 11, 0], 0xffffff);
     engine.environment({ exposure: 2, ambientColor: 0xffffff, ambientIntensity: 0, shadowSoftness: softness });
+  };
+  // A two-unit column on the floor under a light eight degrees above the
+  // horizon: its shadow runs fourteen units along z. The soft path has to keep
+  // most of what the hard path keeps (a bias that grew with the slope used to
+  // exceed the caster's whole depth extent at that elevation, and the shadow
+  // washed out), and the floor beside the shadow has to stay lit (the
+  // receiver-plane extrapolation must not turn into acne). Each quotient
+  // divides the frame by the same floor without the caster.
+  const lowSunScene = (engine, softness, bare) => {
+    engine.reset(89);
+    engine.spawn({ shape: "cube", position: [0, -1, 0], scale: [12, 1, 12], color: 0x808080 });
+    if (!bare) engine.spawn({ shape: "cube", position: [0, 1, 0], scale: [0.25, 1, 0.25], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.material(2, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 9, 7], [0, 0, 4]);
+    const elevation = (8 * Math.PI) / 180;
+    engine.light([0, 6 * Math.sin(elevation), -6 * Math.cos(elevation)], 0xffffff);
+    engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0, shadowSoftness: softness });
   };
   const columnRadiance = (pixels, x) => {
     let sum = 0;
@@ -1605,6 +1634,31 @@ async function pageOracles(config) {
         shadows[prefix + name] = await penumbraWidth(engine, backend, height, halfWidth, softness, config.trace && prefix === "soft");
       }
     }
+    const grazing = {};
+    for (const [softness, bare, prefix] of [[0, true, "bare"], [0.5, false, "soft"], [0, false, "hard"]]) {
+      lowSunScene(engine, softness, bare);
+      const frame = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      const line = [];
+      const beside = [];
+      for (let z = 0.5; z <= 7.5; z += 0.5) {
+        line.push(patchRadiance(frame, project(plan, [0, 0, z])));
+        for (const x of [-0.9, 0.9]) beside.push(patchRadiance(frame, project(plan, [x, 0, z])));
+      }
+      grazing[prefix] = { line, beside };
+    }
+    const grazingQuotients = (prefix, key) => grazing[prefix][key].map((value, index) => value / grazing.bare[key][index]);
+    const grazingLine = { soft: grazingQuotients("soft", "line"), hard: grazingQuotients("hard", "line") };
+    const grazingBeside = { soft: grazingQuotients("soft", "beside"), hard: grazingQuotients("hard", "beside") };
+    const grazingShadow = {
+      kept: grazingLine.soft.filter((value) => value < 0.6).length / Math.max(grazingLine.hard.filter((value) => value < 0.6).length, 1),
+      hardDark: grazingLine.hard.filter((value) => value < 0.6).length,
+      softDark: grazingLine.soft.filter((value) => value < 0.6).length,
+      nearDark: grazingLine.soft.slice(0, 6).filter((value) => value < 0.6).length,
+      softLeak: grazingBeside.soft.filter((value) => value < 0.9).length,
+      hardLeak: grazingBeside.hard.filter((value) => value < 0.9).length,
+      raw: { line: { soft: grazingLine.soft.map((value) => +value.toFixed(2)), hard: grazingLine.hard.map((value) => +value.toFixed(2)) }, beside: { soft: grazingBeside.soft.map((value) => +value.toFixed(2)), hard: grazingBeside.hard.map((value) => +value.toFixed(2)) } },
+    };
     const centrePixel = (pixels, frameWidth, frameHeight) => Array.from(pixels.subarray(Math.floor(frameHeight / 2) * frameWidth * 4 + Math.floor(frameWidth / 2) * 4, Math.floor(frameHeight / 2) * frameWidth * 4 + Math.floor(frameWidth / 2) * 4 + 3));
     const volumeShot = async (withWall, withBox, withField, shading) => {
       volumeScene(engine, withWall, withBox, withField, shading);
@@ -1958,6 +2012,200 @@ async function pageOracles(config) {
     const edgeNone = await edgeProbe(0);
     const edgeSoft = await edgeProbe(0.4);
     const volumeEdgeFade = { cornerNone: edgeNone.corner, cornerSoft: edgeSoft.corner, centreSoft: edgeSoft.centre, centreNone: edgeNone.centre };
+    // Skinning. An emissive square sits a unit along +x of a mesh skinned to
+    // bones authored at the origin: a bone turned a quarter about z by tick 60
+    // carries it to +y (through the bisector at 30), two bones weighted half and
+    // half with one turned leave it at half way (linear blend skinning), and an
+    // unskinned twin square stays where it was built. A bar hung on a bone
+    // casts its shadow along x and, once the bone has turned it, along z. Vertex
+    // colours multiply the albedo of the half of a flag they cover.
+    const markerMesh = (centre, size) => {
+      const h = size / 2;
+      const at = (x, y) => [x, y, 0, 0, 0, 1, 0, 0];
+      return engine.uploadMesh(
+        new Float32Array([].concat(at(centre[0] - h, centre[1] - h), at(centre[0] + h, centre[1] - h), at(centre[0] + h, centre[1] + h), at(centre[0] - h, centre[1] + h))),
+        new Uint32Array([0, 1, 2, 0, 2, 3]),
+      );
+    };
+    const brightCentre = (pixels, frameWidth, frameHeight, at, reach = 48) => {
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+      for (let y = Math.max(0, at[1] - reach); y < Math.min(frameHeight, at[1] + reach); y += 1) {
+        for (let x = Math.max(0, at[0] - reach); x < Math.min(frameWidth, at[0] + reach); x += 1) {
+          const base = (y * frameWidth + x) * 4;
+          if (Math.max(pixels[base], pixels[base + 1], pixels[base + 2]) >= 96) {
+            sumX += x;
+            sumY += y;
+            count += 1;
+          }
+        }
+      }
+      return count > 0 ? [sumX / count, sumY / count, count] : null;
+    };
+    const skinScene = (boneCount, weights, skinned, indices = [0, 0, 0, 0]) => {
+      engine.reset(94);
+      const moving = markerMesh([1, 0], 0.2);
+      const fixed = markerMesh([-1, 0], 0.2);
+      const named = Array.from({ length: boneCount }, () => engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned);
+      for (const bone of named) engine.opacityMode(bone, "hidden");
+      if (skinned) {
+        const perVertex = (fill) => [].concat(...Array.from({ length: 4 }, () => fill));
+        engine.skin(moving.id, { bones: named, indices: perVertex(indices), weights: perVertex(weights) });
+      }
+      for (const mesh of [moving, fixed]) {
+        const body = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+        engine.material(body, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+        engine.specular(body, 0);
+      }
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([0, 0, 6], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      return named;
+    };
+    const markerAt = async (tick) => {
+      engine.renderAt(tick);
+      const shot = await capture(engine, backend, `skin-marker-${tick}`);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      const plan = engine.renderPlan();
+      const distance = (centre, point) => (centre ? Math.hypot(centre[0] - point[0], centre[1] - point[1]) : null);
+      return {
+        moving: distance(brightCentre(shot, frameWidth, frameHeight, project(plan, [1, 0, 0])), project(plan, [1, 0, 0])),
+        quarter: distance(brightCentre(shot, frameWidth, frameHeight, project(plan, [0, 1, 0])), project(plan, [0, 1, 0])),
+        bisector: distance(brightCentre(shot, frameWidth, frameHeight, project(plan, [Math.SQRT1_2, Math.SQRT1_2, 0])), project(plan, [Math.SQRT1_2, Math.SQRT1_2, 0])),
+        half: distance(brightCentre(shot, frameWidth, frameHeight, project(plan, [0.5, 0.5, 0])), project(plan, [0.5, 0.5, 0])),
+        twin: distance(brightCentre(shot, frameWidth, frameHeight, project(plan, [-1, 0, 0])), project(plan, [-1, 0, 0])),
+      };
+    };
+    const quarterTurn = (bone) => engine.track({ id: 1, target: bone, property: "rotation", kind: "keys", keys: [[0, 0, 0, 0], [60, 0, 0, Math.PI / 2]], length: 60 });
+    const [turned] = skinScene(1, [1, 0, 0, 0], true);
+    quarterTurn(turned);
+    const turn0 = await markerAt(0);
+    const turn30 = await markerAt(30);
+    const turn60 = await markerAt(60);
+    // the second weight belongs to the second bone: a half-and-half vertex is
+    // the midpoint of the chord between where either bone alone would put it
+    const [first, second] = skinScene(2, [0.5, 0.5, 0, 0], true, [0, 1, 0, 0]);
+    quarterTurn(first);
+    const blend60 = await markerAt(60);
+    const [idle] = skinScene(1, [1, 0, 0, 0], false);
+    quarterTurn(idle);
+    const rigid60 = await markerAt(60);
+    const skinTurn = {
+      rest: turn0.moving, quarter: turn60.quarter, bisector: turn30.bisector,
+      restError: turn60.moving, quarterError: turn0.quarter, bisectorLate: turn60.bisector,
+      blend: blend60.half, blendQuarter: blend60.quarter, rigid: rigid60.moving, twin: Math.max(turn0.twin, turn30.twin, turn60.twin, blend60.twin, rigid60.twin),
+    };
+    // The bar's shadow, seen from above under a light off to the side: a strip
+    // along x before the bone turns it a quarter about y, along z after. The
+    // umbra keeps a quarter of the lit radiance and the floor falls off around
+    // the light, so each pixel is read against the same floor rendered
+    // without the bar. `buildMesh` hands back the mesh it built before and a
+    // skin outlives `reset`, so the rigid twin clears it.
+    const shadowScene = (skinned, drawn = true) => {
+      engine.reset(93);
+      engine.spawn({ shape: "cube", position: [0, -1, 0], scale: [12, 1, 12], color: 0x808080 });
+      const bone = engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+      engine.opacityMode(bone, "hidden");
+      const bar = engine.buildMesh({ kind: "box", width: 2, height: 0.2, depth: 0.2 });
+      if (skinned) {
+        const vertices = bar.vertexCount;
+        engine.skin(bar.id, { bones: [bone], indices: new Array(vertices * 4).fill(0), weights: Array.from({ length: vertices * 4 }, (_, index) => (index % 4 === 0 ? 1 : 0)) });
+      } else {
+        engine.clearSkin(bar.id);
+      }
+      if (drawn) engine.spawnMesh({ meshId: bar.id, position: [0, 1, 0], color: 0xffcc66 });
+      engine.track({ id: 1, target: bone, property: "rotation", kind: "keys", keys: [[0, 0, 0, 0], [60, 0, Math.PI / 2, 0]], length: 60 });
+      engine.camera([0, 12, 0.5], [0, 0, 0]);
+      engine.light([6, 8, 6], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0, shadowSoftness: 0, ssrStrength: 0, aoStrength: 0, bloomStrength: 0 });
+    };
+    const shadowSpan = async (tick, along, bare) => {
+      engine.renderAt(tick);
+      const shot = await capture(engine, backend, `skin-shadow-${tick}`);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      const plan = engine.renderPlan();
+      // the lit floor well away from the bar and its shadow
+      const lit = Math.max(...patchMean(shot, project(plan, [4, 0, 4])));
+      // the bar's own footprint: its corners projected, two pixels wider every way
+      const reach = along === "x" ? [1, 0.1] : [0.1, 1];
+      const corners = [];
+      for (const sx of [-1, 1]) for (const sy of [0.9, 1.1]) for (const sz of [-1, 1]) corners.push(project(plan, [sx * reach[0], sy, sz * reach[1]]));
+      const barBox = [Math.min(...corners.map((c) => c[0])) - 2, Math.max(...corners.map((c) => c[0])) + 2, Math.min(...corners.map((c) => c[1])) - 2, Math.max(...corners.map((c) => c[1])) + 2];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let count = 0;
+      let darkest = 1;
+      // grey floor under three quarters of what it is without the bar: neither
+      // the bar's orange nor its shaded sides
+      for (let y = Math.round(frameHeight * 0.25); y < Math.round(frameHeight * 0.75); y += 1) {
+        for (let x = Math.round(frameWidth * 0.25); x < Math.round(frameWidth * 0.75); x += 1) {
+          if (x >= barBox[0] && x <= barBox[1] && y >= barBox[2] && y <= barBox[3]) continue;
+          const base = (y * frameWidth + x) * 4;
+          const high = Math.max(shot[base], shot[base + 1], shot[base + 2]);
+          const low = Math.min(shot[base], shot[base + 1], shot[base + 2]);
+          const reference = Math.max(bare[base], bare[base + 1], bare[base + 2]);
+          if (high - low <= 8 && reference >= 100 && high < 0.75 * reference) {
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+            count += 1;
+            darkest = Math.min(darkest, high / reference);
+          }
+        }
+      }
+      return { width: maxX - minX + 1, height: maxY - minY + 1, count, lit, darkest };
+    };
+    shadowScene(false, false);
+    engine.renderAt(0);
+    const bareFloor = await capture(engine, backend, "skin-shadow-bare");
+    shadowScene(true);
+    const shadowRest = await shadowSpan(0, "x", bareFloor);
+    const shadowTurned = await shadowSpan(60, "z", bareFloor);
+    shadowScene(false);
+    const shadowRigid = await shadowSpan(60, "x", bareFloor);
+    const span = (span) => (span.count > 0 ? [span.width, span.height] : null);
+    const skinShadow = {
+      along: shadowRest.count > 0 ? shadowRest.width / shadowRest.height : 0, alongSpan: span(shadowRest), alongPixels: shadowRest.count,
+      turned: shadowTurned.count > 0 ? shadowTurned.width / shadowTurned.height : 99, turnedSpan: span(shadowTurned), turnedPixels: shadowTurned.count,
+      rigid: shadowRigid.count > 0 ? shadowRigid.width / shadowRigid.height : 0,
+      lit: shadowRest.lit, restDarkest: shadowRest.darkest, turnedDarkest: shadowTurned.darkest,
+    };
+    // vertex colours: the left half of a flag red, the right half left white
+    const flagScene = (colours, base) => {
+      engine.reset(92);
+      const at = (x, y) => [x, y, 0, 0, 0, 1, 0, 0];
+      const flag = engine.uploadMesh(
+        new Float32Array([].concat(at(-2, -2), at(0, -2), at(0, 2), at(-2, 2), at(0, -2), at(2, -2), at(2, 2), at(0, 2))),
+        new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
+      );
+      if (colours) engine.vertexColours(flag.id, colours);
+      const sheet = engine.spawnMesh({ meshId: flag.id, position: [0, 0, 0], color: base }).lastSpawned;
+      engine.material(sheet, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(sheet, 0);
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([0, 0, 6], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+    };
+    const halves = async () => {
+      const shot = await capture(engine, backend, "skin-colours");
+      const plan = engine.renderPlan();
+      return { left: patchMean(shot, project(plan, [-1, 0, 0])), right: patchMean(shot, project(plan, [1, 0, 0])) };
+    };
+    const crimson = [1, 0, 0];
+    const ivory = [1, 1, 1];
+    flagScene([].concat(crimson, crimson, crimson, crimson, ivory, ivory, ivory, ivory), 0xffffff);
+    const coloured = await halves();
+    flagScene(null, 0xffffff);
+    const plain = await halves();
+    flagScene([].concat(crimson, crimson, crimson, crimson, ivory, ivory, ivory, ivory), 0x000000);
+    const black = await halves();
+    const vertexColour = { left: coloured.left, right: coloured.right, plainLeft: plain.left, blackLeft: black.left, blackRight: black.right };
     // Procedural noise-source scatter field: solve alpha at the centre pixel
     // and compare with the reference marcher sampling the exact same noise
     // texture bytes with the density recipe.
@@ -2244,6 +2492,247 @@ async function pageOracles(config) {
     const dofFocus = edgeProfile(await capture(engine, backend, "still-dof-focus", [32, aperture, stillDepth]), dofPlan, null, aperture);
     const discRadius = (value) => 2 * Math.sqrt(Math.max(value.variance - dofSharp.variance, 0));
     const expectedRadius = aperture * dofPlan.camera.focal / focus * Math.abs(1 - focus / stillDepth) * height / 2;
+    // Space-time structure. The lensing is each backend's own integration of null
+    // geodesics, so it is checked against two references that share no code with it:
+    // the shadow of a static observer, sin(a) = b_crit * sqrt(1 - 1/D) / D with
+    // b_crit = 3*sqrt(3)/2 horizon radii, and a per-pixel image of a smooth
+    // accretion disk built from the orbit equation in the orbital plane (Binet)
+    // with the Doppler and gravitational shift of a circular Keplerian orbit.
+    const smoothstep = (low, high, value) => {
+      const t = Math.min(1, Math.max(0, (value - low) / (high - low)));
+      return t * t * (3 - 2 * t);
+    };
+    const B_CRIT = (3 * Math.sqrt(3)) / 2;
+    // the carrier is hidden: a structure sits on a pose, and matter sits on the structure's carrier
+    const structureScene = (engine, distance, lift, disk) => {
+      engine.reset(31);
+      const body = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+      engine.opacityMode(body, "hidden");
+      engine.spaceTime({ target: body, radius: 0.5 });
+      if (disk) engine.celestial({ target: body, inner: 3, outer: 9, brightness: 0.08, turbulence: 0 });
+      engine.cameraFocal([0, lift, distance * 0.5], [0, 0, 0], 2.2);
+      engine.light([0, 12, 0.001], 0x000000);
+      // environment() replaces the whole set, so the scene passes all of it
+      engine.environment({ bloomStrength: 0, exposure: 1, skyBackground: disk ? 0 : 1, ambientColor: 0xffffff, ambientIntensity: 1 });
+    };
+    const vsub = (a, b) => a.map((value, index) => value - b[index]);
+    const vadd = (a, b) => a.map((value, index) => value + b[index]);
+    const vscale = (a, factor) => a.map((value) => value * factor);
+    const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const vnorm = (a) => vscale(a, 1 / Math.sqrt(vdot(a, a)));
+    const planckColour = (t) => {
+      const tt = t * t;
+      const u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * tt) / (1 + 8.42420235e-4 * t + 7.08145163e-7 * tt);
+      const v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * tt) / (1 - 2.89741816e-5 * t + 1.61456053e-7 * tt);
+      const d = 2 * u - 8 * v + 4;
+      const x = 3 * u / d;
+      const y = 2 * v / d;
+      const bigX = x / y;
+      const bigZ = (1 - x - y) / y;
+      const colour = [3.2406 * bigX - 1.5372 - 0.4986 * bigZ, -0.9689 * bigX + 1.8758 + 0.0415 * bigZ, 0.0557 * bigX - 0.2040 + 1.0570 * bigZ].map((value) => Math.max(value, 0));
+      const peak = Math.max(...colour, 1e-4);
+      return colour.map((value) => value / peak);
+    };
+    // One camera ray in horizon radii: the impact parameter of a static observer,
+    // then the orbit equation from the camera inward until it crosses the disk plane.
+    const orbitReference = (o, dir, diskInner, diskOuter, temperature) => {
+      const dist = Math.sqrt(vdot(o, o));
+      const radial = vscale(o, 1 / dist);
+      const along = vdot(dir, radial);
+      const tangent = vsub(dir, vscale(radial, along));
+      const sinA = Math.sqrt(vdot(tangent, tangent));
+      if (sinA < 1e-9) return { captured: true };
+      const b = (dist * sinA) / Math.sqrt(1 - 1 / dist);
+      const side = vscale(tangent, 1 / sinA);
+      const axis = vnorm(vcross(radial, side));
+      // the physical photon runs the other way along the same orbit
+      const momentum = -b * vdot(axis, [0, 1, 0]);
+      const node = vnorm(vcross(axis, [0, 1, 0]));
+      const first = Math.atan2(vdot(side, node), vdot(radial, node));
+      const nodes = [first, first + Math.PI, first + 2 * Math.PI].filter((angle) => angle > 1e-6);
+      let u = 1 / dist;
+      let slope = Math.sqrt(Math.max(1 / (b * b) - u * u * (1 - u), 0));
+      let phi = 0;
+      const slopeAt = (value, rate) => [rate, -value + 1.5 * value * value];
+      for (let step = 0; step < 20000; step += 1) {
+        const next = nodes.find((angle) => angle > phi + 1e-9);
+        const stride = next !== undefined && next - phi < 0.01 ? next - phi : 0.01;
+        const [k1u, k1s] = slopeAt(u, slope);
+        const [k2u, k2s] = slopeAt(u + 0.5 * stride * k1u, slope + 0.5 * stride * k1s);
+        const [k3u, k3s] = slopeAt(u + 0.5 * stride * k2u, slope + 0.5 * stride * k2s);
+        const [k4u, k4s] = slopeAt(u + stride * k3u, slope + stride * k3s);
+        u += (stride / 6) * (k1u + 2 * k2u + 2 * k3u + k4u);
+        slope += (stride / 6) * (k1s + 2 * k2s + 2 * k3s + k4s);
+        phi += stride;
+        if (u > 1) return { captured: true };
+        if (slope < 0 && u * dist < 0.02 && phi > Math.PI) return { captured: false };
+        if (next !== undefined && Math.abs(phi - next) < 1e-9) {
+          const r = 1 / u;
+          if (r < diskInner || r > diskOuter) continue;
+          const omega = 1 / Math.sqrt(2 * r * r * r);
+          const timeDilation = 1 / Math.sqrt(Math.max(1 - 1.5 / r, 0.05));
+          const shift = Math.min(1 / (timeDilation * Math.sqrt(1 - 1 / dist) * Math.max(1 - omega * momentum, 0.05)), 8);
+          const tau = Math.pow(r / diskInner, -0.75) * Math.pow(Math.max(1 - Math.sqrt(diskInner / r), 0), 0.25) / 0.488;
+          const fade = 1 - smoothstep(0.9 * diskOuter, diskOuter, r);
+          const energy = Math.min((tau * shift) ** 4 * 1.1 * fade, 4096);
+          return { captured: false, far: phi > Math.PI / 2, shift, energy, colour: planckColour(temperature * tau * shift) };
+        }
+      }
+      return { captured: false };
+    };
+    const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+    // the pixels in a 3 px band around the shadow's expected edge: every black one lies
+    // within it, and so does the nearest lit one
+    const shadowBand = (shot, expected) => {
+      let farthestBlack = 0;
+      let nearestLit = Infinity;
+      let litInBand = 0;
+      let blackInBand = 0;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < frameWidth; x += 1) {
+          const d = Math.hypot(x + 0.5 - frameWidth / 2, y + 0.5 - height / 2);
+          if (d > expected + 3 || d < expected - 3) continue;
+          const base = (y * frameWidth + x) * 4;
+          if (shot[base] === 0 && shot[base + 1] === 0 && shot[base + 2] === 0) {
+            farthestBlack = Math.max(farthestBlack, d);
+            blackInBand += 1;
+          } else {
+            nearestLit = Math.min(nearestLit, d);
+            litInBand += 1;
+          }
+        }
+      }
+      // JSON turns Infinity into null on the way out of the page, so an empty band is reported, never thrown
+      return { expected, low: Number.isFinite(nearestLit) ? nearestLit : null, high: farthestBlack, lit: litInBand, black: blackInBand };
+    };
+    const shadowRadius = (distance) => {
+      const sin = (B_CRIT * Math.sqrt(1 - 1 / distance)) / distance;
+      return 2.2 * (height / 2) * Math.tan(Math.asin(sin));
+    };
+    const spaceTime = {};
+    for (const [label, distance] of [["near", 6], ["mid", 13], ["far", 30]]) {
+      structureScene(engine, distance, 0, false);
+      const shot = await capture(engine, backend, `structure-shadow-${label}`);
+      spaceTime[label] = shadowBand(shot, shadowRadius(distance));
+    }
+    structureScene(engine, 13, 1.5, true);
+    const diskShot = await capture(engine, backend, "structure-disk");
+    const diskPlan = engine.renderPlan();
+    const diskWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+    const vec = (value) => [value.x, value.y, value.z];
+    const diskForward = vnorm(vsub(vec(diskPlan.camera.target), vec(diskPlan.camera.position)));
+    const diskRight = vnorm(vcross(diskForward, [0, 1, 0]));
+    const diskUp = vcross(diskRight, diskForward);
+    const diskEye = vscale(vec(diskPlan.camera.position), 2);
+    const celestialDisk = { pixels: 0, far: 0, captured: 0, litCaptured: 0, meanError: 0, maxError: 0, off: 0, left: 0, right: 0, leftReference: 0, rightReference: 0, shiftMin: Infinity, shiftMax: 0 };
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < diskWidth; x += 1) {
+        const ndcX = ((x + 0.5) / diskWidth) * 2 - 1;
+        const ndcY = 1 - ((y + 0.5) / height) * 2;
+        const dir = vnorm(vadd(diskForward, vadd(vscale(diskRight, (ndcX * diskWidth / height) / diskPlan.camera.focal), vscale(diskUp, ndcY / diskPlan.camera.focal))));
+        const reference = orbitReference(diskEye, dir, 3, 9, 5500);
+        const base = (y * diskWidth + x) * 4;
+        const black = diskShot[base] === 0 && diskShot[base + 1] === 0 && diskShot[base + 2] === 0;
+        if (reference.captured) {
+          celestialDisk.captured += 1;
+          if (!black) celestialDisk.litCaptured += 1;
+          continue;
+        }
+        if (!reference.energy) continue;
+        celestialDisk.pixels += 1;
+        if (reference.far) celestialDisk.far += 1;
+        celestialDisk.shiftMin = Math.min(celestialDisk.shiftMin, reference.shift);
+        celestialDisk.shiftMax = Math.max(celestialDisk.shiftMax, reference.shift);
+        const expected = reference.colour.map((value) => toTonedBytes(value * reference.energy * 0.08));
+        const error = (Math.abs(diskShot[base] - expected[0]) + Math.abs(diskShot[base + 1] - expected[1]) + Math.abs(diskShot[base + 2] - expected[2])) / 3;
+        celestialDisk.meanError += error;
+        celestialDisk.maxError = Math.max(celestialDisk.maxError, error);
+        if (error > 8) celestialDisk.off += 1;
+        if (y > height * 0.6) {
+          const measured = (toRadiance(diskShot[base]) + toRadiance(diskShot[base + 1]) + toRadiance(diskShot[base + 2])) / 3;
+          // the receding side averages under one display level, where a single level of rounding moves the
+          // radiance read back out of an 8-bit frame by about a quarter, so the reference is read back
+          // through the same rounding: unquantised, this ratio read 5.7% high on both backends alike
+          const predicted = (toRadiance(Math.min(255, Math.round(expected[0]))) + toRadiance(Math.min(255, Math.round(expected[1]))) + toRadiance(Math.min(255, Math.round(expected[2])))) / 3;
+          if (x < diskWidth / 2) { celestialDisk.left += measured; celestialDisk.leftReference += predicted; }
+          else { celestialDisk.right += measured; celestialDisk.rightReference += predicted; }
+        }
+      }
+    }
+    if (!Number.isFinite(celestialDisk.shiftMin)) celestialDisk.shiftMin = null;
+    celestialDisk.meanError /= Math.max(celestialDisk.pixels, 1);
+    celestialDisk.left /= Math.max(celestialDisk.pixels, 1);
+    celestialDisk.right /= Math.max(celestialDisk.pixels, 1);
+    celestialDisk.leftReference /= Math.max(celestialDisk.pixels, 1);
+    // What is seen through the structure is the scene's own sky, and the stars are the
+    // sky's: the ambient colour of the environment reaches the lensed background, a star
+    // field lights pixels outside the shadow and none inside it, and the extent of the
+    // structure moves the far field without moving the shadow, which belongs to the rays
+    // that never come back.
+    const skyThrough = async (ambient, stars, extent, plain) => {
+      structureScene(engine, 13, 0, false);
+      const body = engine.observe().lastSpawned;
+      if (extent) engine.spaceTime({ target: body, radius: 0.5, extent });
+      if (plain) engine.clearSpaceTime(body);
+      engine.environment({ bloomStrength: 0, exposure: 1, skyBackground: stars ? 0 : 1, starField: stars ? 1 : 0, ambientColor: ambient, ambientIntensity: 1 });
+      return capture(engine, backend, `structure-sky-${ambient}-${stars}-${extent ?? "default"}-${plain ? "plain" : "lensed"}`);
+    };
+    const midRadius = shadowRadius(13);
+    const overFrame = (shot, visit) => {
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < frameWidth; x += 1) {
+          const d = Math.hypot(x + 0.5 - frameWidth / 2, y + 0.5 - height / 2);
+          const base = (y * frameWidth + x) * 4;
+          visit(d, shot[base], shot[base + 1], shot[base + 2], base);
+        }
+      }
+    };
+    // an annulus well outside the shadow: 6 to 40 px beyond its edge
+    const annulusMean = (shot, channel) => {
+      let sum = 0;
+      let count = 0;
+      overFrame(shot, (d, r, g, b) => {
+        if (d < midRadius + 6 || d > midRadius + 40) return;
+        sum += [r, g, b][channel];
+        count += 1;
+      });
+      return sum / Math.max(count, 1);
+    };
+    const red = await skyThrough(0xff0000, false);
+    const green = await skyThrough(0x00ff00, false);
+    const white = await skyThrough(0xffffff, false);
+    const whitePlain = await skyThrough(0xffffff, false, null, true);
+    const stars = await skyThrough(0x000000, true);
+    const tight = await skyThrough(0xffffff, false, 2);
+    let lensedShift = 0;
+    let moved = 0;
+    overFrame(white, (d, r, g, b, base) => {
+      if (d < midRadius + 3) return;
+      lensedShift = Math.max(lensedShift, Math.abs(r - whitePlain[base]), Math.abs(g - whitePlain[base + 1]), Math.abs(b - whitePlain[base + 2]));
+      if (Math.max(Math.abs(r - tight[base]), Math.abs(g - tight[base + 1]), Math.abs(b - tight[base + 2])) > 2) moved += 1;
+    });
+    let litInside = 0;
+    let litOutside = 0;
+    overFrame(stars, (d, r, g, b) => {
+      const lit = Math.max(r, g, b) > 6;
+      if (d < midRadius - 3) {
+        if (lit) litInside += 1;
+      } else if (d > midRadius + 3 && lit) {
+        litOutside += 1;
+      }
+    });
+    const structureSky = {
+      redExcess: annulusMean(red, 0) - annulusMean(red, 1),
+      greenExcess: annulusMean(green, 1) - annulusMean(green, 0),
+      lensedShift,
+      moved,
+      litInside,
+      litOutside,
+      tight: shadowBand(tight, midRadius),
+      wide: shadowBand(white, midRadius),
+    };
+    celestialDisk.rightReference /= Math.max(celestialDisk.pixels, 1);
     results[backend] = {
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
@@ -2279,6 +2768,12 @@ async function pageOracles(config) {
       ambientView: { measured: ambient.skyAbove / ambient.skyLevel, expected: 1 },
       ambientHemisphere: { measured: ambient.hemiAbove / ambient.hemiLevel, limit: 0.8 },
       ambientMonotonic: { measured: blockTop / ((blockSideX + blockSideZ) / 2), limit: 1.2, sideGap: Math.abs(blockSideX - blockSideZ) / blockSideX },
+      spaceTime,
+      celestialDisk,
+      structureSky,
+      skinTurn,
+      skinShadow,
+      vertexColour,
       volumeAlpha: { measured: alphaSum / Math.max(alphaCount, 1), expected: volumeAlpha(volumeDark.plan, Math.floor(volumeDark.frameWidth / 2), Math.floor(volumeDark.frameHeight / 2), volumeDark.frameWidth, volumeDark.frameHeight) },
       volumeOcclusion: { measured: Math.max(...volumeBox.centre.map((value, channel) => Math.abs(value - bareBox.centre[channel]))), limit: 2 },
       volumeLight: { measured: shadowBack.luminance, expected: shadowBack.reference, unshadowed: plainBack.luminance, unshadowedReference: plainBack.reference, raw: shadowBack, plainRaw: plainBack },
@@ -2295,6 +2790,7 @@ async function pageOracles(config) {
       projection: { measured: nearSphere[0] / farSphere[0], expected: 2, nearPx: nearSphere[0], farPx: farSphere[0] },
       penumbra: { measured: shadows.softFar / shadows.softNear, expected: (1.6 + slabHeight / 2) / (1 + slabHeight / 2), nearPx: shadows.softNear, farPx: shadows.softFar },
       hardEdge: { measured: Math.max(shadows.hardNear, shadows.hardFar), limit: 6, nearPx: shadows.hardNear, farPx: shadows.hardFar },
+      grazingShadow,
       lampLevel: { measured: lamp.near, expected: lampRadiance(3, 1) },
       lampFalloff: { measured: lamp.near / lamp.far, expected: lampRadiance(3, 1) / lampRadiance(4, 1) },
       superposition: { measured: lamp.both / (near[0] + lamp.near * 0.25), expected: 1 },
@@ -2388,10 +2884,63 @@ async function checkPhysics() {
         const detail = oracle.nearPx ? ` (${oracle.nearPx} px vs ${oracle.farPx} px)` : "";
         console.log(`  ${name.padEnd(10)} ${ok ? "pass" : "FAIL"}  measured ${oracle.measured.toFixed(3)} expected ${oracle.expected.toFixed(3)} error ${(100 * error).toFixed(1)}% (tolerance ${100 * tolerance}%)${detail}`);
       }
+      {
+        const findings = entry.spaceTime;
+        for (const label of ["near", "mid", "far"]) {
+          const finding = findings[label];
+          const ok = finding.low !== null && finding.expected >= finding.high - 0.02 && finding.expected <= finding.low + 0.02 && finding.low - finding.high < 0.1;
+          failed ||= !ok;
+          const lit = finding.low === null ? "no lit pixel in the band" : `the nearest lit one ${finding.low.toFixed(3)}`;
+          console.log(`  ${"spaceTime".padEnd(17)} ${ok ? "pass" : "FAIL"}  ${label.padEnd(4)} shadow radius ${finding.expected.toFixed(3)} px, edge between the farthest black pixel ${finding.high.toFixed(3)} and ${lit} (${finding.black} black, ${finding.lit} lit pixels within 3 px of it)`);
+        }
+        const disk = entry.celestialDisk;
+        const doppler = disk.left / disk.right;
+        const dopplerReference = disk.leftReference / disk.rightReference;
+        const ok = disk.meanError <= 0.3 && disk.off <= 0.0002 * disk.pixels && disk.litCaptured === 0 && disk.far > 1000 && Math.abs(doppler / dopplerReference - 1) <= 0.05;
+        failed ||= !ok;
+        const shift = disk.shiftMin === null ? "none" : `${disk.shiftMin.toFixed(3)}..${disk.shiftMax.toFixed(3)}`;
+        console.log(`  ${"celestialDisk".padEnd(17)} ${ok ? "pass" : "FAIL"}  ${disk.pixels} disk pixels (${disk.far} far-side images) against the orbit-equation reference: mean display error ${disk.meanError.toFixed(3)} levels, ${disk.off} pixels off by more than 8; ${disk.captured} captured pixels, ${disk.litCaptured} lit; shift g ${shift}; approaching/receding radiance ${doppler.toFixed(3)} against ${dopplerReference.toFixed(3)} (the reference read back through the same 8-bit rounding)`);
+      }
+      {
+        const sky = entry.structureSky;
+        // the shadow's edge sits where the closed form puts it, within a tenth of a pixel
+        const band = (finding) => finding.low !== null && Math.abs(finding.expected - finding.high) < 0.1 && Math.abs(finding.expected - finding.low) < 0.1 && finding.low - finding.high < 0.1;
+        const ok = sky.redExcess > 20 && sky.greenExcess > 20 && sky.lensedShift > 8 && sky.litInside === 0 && sky.litOutside > 50 && band(sky.wide) && band(sky.tight) && sky.moved > 100;
+        failed ||= !ok;
+        console.log(`  ${"structureSky".padEnd(17)} ${ok ? "pass" : "FAIL"}  the sky through the structure is the scene's own: red ambient reads ${sky.redExcess.toFixed(1)} levels more red than green, green ambient ${sky.greenExcess.toFixed(1)} more green than red; the lensed sky leaves the plain one by up to ${sky.lensedShift} levels; a star field lights ${sky.litOutside} pixels outside the shadow and ${sky.litInside} inside; extent 4 radii moves ${sky.moved} far-field pixels and keeps the shadow between ${sky.tight.high.toFixed(3)} and ${sky.tight.low === null ? "none" : sky.tight.low.toFixed(3)} px (expected ${sky.tight.expected.toFixed(3)})`);
+      }
+      {
+        const finding = entry.skinTurn;
+        const near = (value) => value !== null && value <= 1.5;
+        const ok = near(finding.rest) && near(finding.quarter) && near(finding.bisector) && near(finding.blend) && near(finding.rigid) && near(finding.twin) && !near(finding.restError) && !near(finding.quarterError) && !near(finding.bisectorLate) && !near(finding.blendQuarter);
+        failed ||= !ok;
+        const gone = (value) => (value === null ? "gone" : Number(value).toFixed(2));
+        console.log(`  ${"skinTurn".padEnd(17)} ${ok ? "pass" : "FAIL"}  a square a unit along +x of a skinned mesh, bones authored at the origin: a quarter turn about z carries it to +y, measured ${(finding.quarter ?? -1).toFixed(2)} px from the projected point (limit 1.5), the half turn to the bisector ${(finding.bisector ?? -1).toFixed(2)} px, two bones half and half with one turned to the midpoint of the chord ${(finding.blend ?? -1).toFixed(2)} px; an unskinned twin under the same track stays put ${(finding.rigid ?? -1).toFixed(2)} px, a fixed square ${finding.twin?.toFixed(2)} px; the square is gone from where it was (rest ${gone(finding.restError)} px, quarter ${gone(finding.quarterError)} px)`);
+        if (process.env.TRACE) console.log(`  skin raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.skinShadow;
+        const ok = finding.along >= 4 && finding.turned <= 0.6 && finding.rigid >= 4 && finding.alongPixels >= 60 && finding.turnedPixels >= 60;
+        failed ||= !ok;
+        console.log(`  ${"skinShadow".padEnd(17)} ${ok ? "pass" : "FAIL"}  seen from above, the shadow of a bar hung on a bone: ${finding.alongSpan} px (${finding.along.toFixed(1)} wide for tall) before the bone turns, ${finding.turnedSpan} px (${finding.turned.toFixed(2)}) after a quarter about y; unskinned under the same track it stays ${finding.rigid.toFixed(1)} (lit floor ${finding.lit.toFixed(0)} levels, the darkest pixels down to ${(100 * finding.restDarkest).toFixed(0)}% and ${(100 * finding.turnedDarkest).toFixed(0)}% of the bare floor)`);
+      }
+      {
+        const finding = entry.vertexColour;
+        const ok = finding.right.every((value) => value >= 180) && finding.left[0] >= 180 && finding.left[1] <= 4 && finding.left[2] <= 4 && Math.abs(finding.left[0] - finding.right[0]) <= 3 && finding.plainLeft.every((value) => value >= 180) && Math.max(...finding.blackLeft, ...finding.blackRight) <= 2;
+        failed ||= !ok;
+        console.log(`  ${"vertexColour".padEnd(17)} ${ok ? "pass" : "FAIL"}  an unlit white flag: the half under red vertex colours reads [${finding.left.map((v) => v.toFixed(0)).join(", ")}] against the plain half [${finding.right.map((v) => v.toFixed(0)).join(", ")}], without vertex colours the same half reads [${finding.plainLeft.map((v) => v.toFixed(0)).join(", ")}], and on a black base both stay under 3 (max ${Math.max(...finding.blackLeft, ...finding.blackRight).toFixed(1)}): the colours multiply the albedo`);
+      }
       const edge = entry.hardEdge;
       const edgeOk = edge.measured <= edge.limit;
       failed ||= !edgeOk;
       console.log(`  ${"hardEdge".padEnd(10)} ${edgeOk ? "pass" : "FAIL"}  widest 10%-90% edge ${edge.measured} px (${edge.nearPx} px near vs ${edge.farPx} px far), limit ${edge.limit} px`);
+      {
+        const finding = entry.grazingShadow;
+        const ok = finding.hardDark >= 12 && finding.kept >= 0.8 && finding.nearDark === 6 && finding.softLeak <= 2;
+        failed ||= !ok;
+        console.log(`  ${"grazingSun".padEnd(10)} ${ok ? "pass" : "FAIL"}  a column under an 8-degree light, softness 0.5: the soft shadow keeps ${finding.softDark} of the hard shadow's ${finding.hardDark} dark samples along the shadow line (${(100 * finding.kept).toFixed(0)}%, at least 80%), the first 6 all dark (${finding.nearDark}), floor beside it darkened at ${finding.softLeak} of 30 samples (hard: ${finding.hardLeak}, limit 2)`);
+        if (process.env.TRACE) console.log(`  grazing raw ${JSON.stringify(finding.raw)}`);
+      }
       const control = entry.mirrorControl;
       const controlOk = control.measured <= control.limit;
       failed ||= !controlOk;
@@ -2607,7 +3156,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    for (const scene of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly"]) {
+    for (const scene of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"]) {
       const outcome = await browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
         const frame = await (0, eval)(`(${compareSource})`)({ scene });
         return (0, eval)(`(${summarizeSource})`)(frame);

@@ -29,6 +29,12 @@ const PLAN_ADDRESS : Int32 = @core.PLAN_ADDRESS
 const INSTALL_ADDRESS : Int32 = @core.INSTALL_ADDRESS
 
 ///|
+const INSTALL_STRUCTURE : Int32 = @core.INSTALL_STRUCTURE
+
+///|
+const REQUEST_STRUCTURE : Int32 = @core.REQUEST_STRUCTURE
+
+///|
 const OBSERVE_ADDRESS : Int32 = @core.OBSERVE_ADDRESS
 
 ///|
@@ -68,6 +74,9 @@ const TEXTURE_INPUT_ADDRESS : Int32 = @core.TEXTURE_INPUT_ADDRESS
 const MODEL_INPUT_ADDRESS : Int32 = @core.MODEL_INPUT_ADDRESS
 
 ///|
+const BONE_ADDRESS : Int32 = @core.BONE_ADDRESS
+
+///|
 const MESH_HEADER_BYTES : Int32 = @core.MESH_HEADER_BYTES
 
 ///|
@@ -103,6 +112,7 @@ fn write_entity_at(
   entity : @core.Entity,
   model : @core.Mat4?,
   normal_matrix : FixedArray[Float]?,
+  bone_base : Int32,
 ) -> Unit {
   let put = fn(offset : Int32, value : Int32) -> Unit {
     memory_store_i32(base + (cursor + offset) * 4, value)
@@ -168,6 +178,7 @@ fn write_entity_at(
   put(@core.ENT_TEX_HEIGHT, entity.height_texture_id())
   put(@core.ENT_HEIGHT_SCALE, f32_bits_q(entity.height_scale()))
   put(@core.ENT_SCATTER, f32_bits_q(entity.scatter()))
+  put(@core.ENT_BONE_BASE, bone_base)
 }
 
 ///|
@@ -190,6 +201,8 @@ priv struct Runtime {
   mut frame_height : Int32
   mut particle_length : Int32
   mut scatter_length : Int32
+  mut palette_length : Int32
+  staged_meshes : Array[@core.Mesh]
   noise_seeds : FixedArray[Int32]
   noise_textures : FixedArray[FixedArray[Byte]]
   mut noise_next : Int32
@@ -223,6 +236,8 @@ let runtime : Runtime = Runtime::{
   frame_height: FRAME_HEIGHT,
   particle_length: 0,
   scatter_length: 0,
+  palette_length: 0,
+  staged_meshes: [],
   noise_seeds: FixedArray::make(@core.NOISE_SLOTS, -1),
   noise_textures: FixedArray::make(
     @core.NOISE_SLOTS,
@@ -288,6 +303,75 @@ fn write_word(index : Int32, value : Int32) -> Unit {
 }
 
 ///|
+// the structure and the matter in it as words: eight for the structure, carried by
+// its entity's model, twelve for the matter, carried by its own
+fn structure_words(
+  structure : @core.SpaceTime,
+  model : @core.Mat4,
+  matter : @core.Celestial,
+  matter_model : @core.Mat4,
+) -> FixedArray[Int32] {
+  let words = FixedArray::make(@core.STRUCTURE_WORDS, 0)
+  if structure.alive() {
+    words[0] = structure.id()
+    words[1] = (model.values[12] * 65536.0F).to_int()
+    words[2] = (model.values[13] * 65536.0F).to_int()
+    words[3] = (model.values[14] * 65536.0F).to_int()
+    words[4] = structure.radius()
+    words[5] = structure.extent()
+    words[6] = structure.metric()
+  }
+  if matter.alive() {
+    let base = @core.SPACE_TIME_WORDS
+    let mut axis_x = matter_model.values[4]
+    let mut axis_y = matter_model.values[5]
+    let mut axis_z = matter_model.values[6]
+    let length = (axis_x * axis_x + axis_y * axis_y + axis_z * axis_z).sqrt()
+    if length > 0.000001F {
+      axis_x = axis_x / length
+      axis_y = axis_y / length
+      axis_z = axis_z / length
+    } else {
+      axis_y = 1.0F
+    }
+    words[base] = matter.id()
+    words[base + 1] = (axis_x * 65536.0F).to_int()
+    words[base + 2] = (axis_y * 65536.0F).to_int()
+    words[base + 3] = (axis_z * 65536.0F).to_int()
+    words[base + 4] = matter.inner()
+    words[base + 5] = matter.outer()
+    words[base + 6] = matter.temperature()
+    words[base + 7] = matter.brightness()
+    words[base + 8] = matter.time_scale()
+    words[base + 9] = matter.loop_ticks()
+    words[base + 10] = matter.turbulence()
+    words[base + 11] = matter.kind()
+  }
+  words
+}
+
+///|
+fn world_structure_words(
+  world : @core.World,
+  model : (Int32) -> @core.Mat4,
+) -> FixedArray[Int32] {
+  let matter_index = world.celestial_index()
+  let at = fn(index : Int32) -> @core.Mat4 {
+    if index < 0 {
+      @core.Mat4::identity()
+    } else {
+      model(index)
+    }
+  }
+  structure_words(
+    world.space_time(),
+    at(world.space_time_index()),
+    world.celestial(),
+    at(matter_index),
+  )
+}
+
+///|
 fn lamp_slots(world : @core.World) -> FixedArray[Int32] {
   let count = world.lamp_count()
   let slots = FixedArray::make(count, 0)
@@ -307,6 +391,62 @@ fn staged() -> Bool {
     Some(_) => true
     None => false
   }
+}
+
+///|
+// remember a mesh as it is before the revision changes it, once per revision
+fn stage_mesh(id : Int32) -> Unit {
+  if staged() {
+    match runtime.meshes.get(id) {
+      Some(mesh) => {
+        let mut known = false
+        for saved in runtime.staged_meshes {
+          if saved.id == id {
+            known = true
+          }
+        }
+        if !known {
+          runtime.staged_meshes.push(mesh)
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
+fn active_world() -> @core.World {
+  match runtime.candidate {
+    Some(world) => world
+    None => runtime.world
+  }
+}
+
+///|
+// one skinned draw's palette: a matrix per bone, written at its run of slots
+fn emit_palette(
+  world : @core.World,
+  authored : FixedArray[@core.Mat4],
+  posed : FixedArray[@core.Mat4],
+  root : Int32,
+  mesh : @core.Mesh,
+  base : Int32,
+) -> Int32 {
+  let palette = @core.bone_palette(
+    root,
+    mesh.bones(),
+    fn(id : Int32) -> Int32 { world.index_of(id) },
+    posed,
+    authored,
+  )
+  let count = palette.length()
+  for slot in 0..<count {
+    let address = BONE_ADDRESS + (base + slot) * 64
+    for word in 0..<16 {
+      memory_store_f32(address + word * 4, palette[slot].values[word])
+    }
+  }
+  count
 }
 
 ///|
@@ -396,6 +536,7 @@ pub fn begin_revision() -> Int32 {
       runtime.candidate = Some(runtime.world.copy())
       runtime.staged_mesh_count = runtime.meshes.count()
       runtime.staged_texture_count = runtime.textures.count()
+      runtime.staged_meshes.clear()
       runtime.staged_sim_cache.clear()
       @core.ERR_NONE
     }
@@ -419,6 +560,7 @@ pub fn commit_revision() -> Int32 {
         }
       }
       runtime.staged_sim_cache.clear()
+      runtime.staged_meshes.clear()
       runtime.plan_length = 0
       runtime.plan_hash = 0UL
       runtime.install_length = 0
@@ -437,9 +579,15 @@ pub fn rollback_revision() -> Int32 {
     Some(_) => {
       runtime.candidate = None
       let had_resources = runtime.meshes.count() > runtime.staged_mesh_count ||
-        runtime.textures.count() > runtime.staged_texture_count
+        runtime.textures.count() > runtime.staged_texture_count ||
+        runtime.staged_meshes.length() > 0
       runtime.meshes.truncate(runtime.staged_mesh_count)
       runtime.textures.truncate(runtime.staged_texture_count)
+      // a mesh the revision baked, coloured or skinned goes back to what it was
+      for mesh in runtime.staged_meshes {
+        runtime.meshes.restore(mesh)
+      }
+      runtime.staged_meshes.clear()
       runtime.staged_sim_cache.clear()
       if had_resources {
         runtime.install_revision = 0
@@ -469,8 +617,20 @@ pub fn apply(length : Int32) -> Int32 {
     Ok(command) => {
       let code = match command {
         @core.Command::SpawnMesh(mesh_id, _, _, _, _) =>
-          if runtime.meshes.get(mesh_id) is None {
-            @core.ERR_NOT_FOUND
+          match runtime.meshes.get(mesh_id) {
+            None => @core.ERR_NOT_FOUND
+            Some(mesh) =>
+              // a skin names entities: they have to exist when its mesh is drawn
+              if @core.missing_bone(candidate, mesh.bones()) != 0 {
+                @core.ERR_NOT_FOUND
+              } else {
+                @core.apply(candidate, command)
+              }
+          }
+        @core.Command::Delete(id) =>
+          if @core.bone_in_use(candidate, runtime.meshes, id) ||
+            @core.bone_in_use(runtime.world, runtime.meshes, id) {
+            @core.ERR_BUSY
           } else {
             @core.apply(candidate, command)
           }
@@ -600,6 +760,13 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_SKY_BACKGROUND, world.sky_background())
   host_metric(@core.METRIC_HAZE, world.haze())
   host_metric(@core.METRIC_HAZE_DISTANCE, world.haze_distance())
+  host_metric(@core.METRIC_STAR_FIELD, world.star_field())
+  let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
+    world.world_matrix(index)
+  })
+  for offset in 0..<@core.STRUCTURE_WORDS {
+    host_metric(@core.METRIC_SPACE_TIME + offset, structure[offset])
+  }
   let sim_cache = if is_staged {
     runtime.staged_sim_cache
   } else {
@@ -638,7 +805,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
-      write_entity_at(OBSERVE_ADDRESS, cursor, entity, None, None)
+      write_entity_at(OBSERVE_ADDRESS, cursor, entity, None, None, -1)
       cursor += ENTITY_WORDS
     }
   }
@@ -1117,6 +1284,15 @@ pub fn haze_distance() -> Int32 {
   match runtime.candidate {
     Some(world) => world.haze_distance()
     None => runtime.world.haze_distance()
+  }
+}
+
+///|
+#export_name("star_field")
+pub fn star_field() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.star_field()
+    None => runtime.world.star_field()
   }
 }
 
@@ -1769,6 +1945,12 @@ fn emit_install() -> UInt64 {
     hash = hash_i32(hash, hash_lo(temporal))
     hash = hash_i32(hash, hash_hi(temporal))
   }
+  let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
+    world.world_matrix(index)
+  })
+  for offset in 0..<@core.STRUCTURE_WORDS {
+    hash = hash_i32(hash, structure[offset])
+  }
   write_install_word(4, hash_lo(hash))
   write_install_word(5, hash_hi(hash))
   write_install_word(6, if is_staged { 1 } else { 0 })
@@ -1802,6 +1984,9 @@ fn emit_install() -> UInt64 {
     write_install_word(31 + index * 3, lamp.intensity)
   }
   write_install_word(38, world.ssr_strength())
+  for offset in 0..<@core.STRUCTURE_WORDS {
+    write_install_word(INSTALL_STRUCTURE + offset, structure[offset])
+  }
   let mut cursor = INSTALL_HEADER_WORDS
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
@@ -1813,6 +1998,7 @@ fn emit_install() -> UInt64 {
         entity,
         Some(model),
         Some(model.normal_matrix()),
+        -1,
       )
       cursor += ENTITY_WORDS
     }
@@ -1899,6 +2085,9 @@ pub fn render() -> Int32 {
     hash = hash_i32(hash, world.haze())
     hash = hash_i32(hash, world.haze_distance())
   }
+  if world.star_field() > 0 {
+    hash = hash_i32(hash, world.star_field())
+  }
   hash = hash_i32(hash, camera.focal())
   let lamps = lamp_slots(world)
   hash = hash_i32(hash, lamps.length())
@@ -1913,7 +2102,7 @@ pub fn render() -> Int32 {
   }
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
-    if entity.alive() {
+    if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
       let position = entity.position()
       let scale = entity.scale()
       let rotation = entity.rotation()
@@ -2061,21 +2250,52 @@ pub fn render() -> Int32 {
   write_word(66, world.sky_background())
   write_word(67, world.haze())
   write_word(68, world.haze_distance())
+  write_word(@core.REQUEST_STAR_FIELD, world.star_field())
+  let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
+    matrices[index]
+  })
+  for offset in 0..<@core.STRUCTURE_WORDS {
+    hash = hash_i32(hash, structure[offset])
+    write_word(REQUEST_STRUCTURE + offset, structure[offset])
+  }
   let mut cursor = REQUEST_HEADER_WORDS
+  let mut slots = 0
+  let mut authored : FixedArray[@core.Mat4] = FixedArray::make(
+    0,
+    @core.Mat4::identity(),
+  )
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
-    if entity.alive() {
+    if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
       let model = matrices[i]
+      let mut bone_base = -1
+      if entity.shape() == @core.SHAPE_MESH {
+        match runtime.meshes.get(entity.mesh_id()) {
+          Some(mesh) =>
+            if mesh.is_skinned() {
+              if authored.length() == 0 {
+                authored = active_world().world_matrices()
+              }
+              bone_base = slots
+              slots += emit_palette(
+                world, authored, matrices, i, mesh, bone_base,
+              )
+            }
+          None => ()
+        }
+      }
       write_entity_at(
         PLAN_ADDRESS,
         cursor,
         entity,
         Some(model),
         Some(model.normal_matrix()),
+        bone_base,
       )
       cursor += ENTITY_WORDS
     }
   }
+  runtime.palette_length = slots * 16 * 4
   runtime.plan_hash = hash
   runtime.plan_length = cursor * 4
   0
@@ -2292,6 +2512,7 @@ pub fn mesh_bake(
   seed : Int32,
   max_thickness : Int32,
 ) -> Int32 {
+  stage_mesh(id)
   runtime.meshes.bake(
     id,
     channels,
@@ -2317,6 +2538,132 @@ pub fn mesh_hash_high(id : Int32) -> Int32 {
     Some(mesh) => hash_hi(mesh.parameter_hash())
     None => 0
   }
+}
+
+///|
+#export_name("mesh_colours")
+pub fn mesh_colours(id : Int32, count : Int32) -> Int32 {
+  if count < 0 || count > @core.MAX_MESH_VERTICES {
+    return @core.ERR_INVALID_VALUE
+  }
+  let colours = FixedArray::makei(count, fn(index : Int32) -> Int32 {
+    memory_load_u32(MODEL_INPUT_ADDRESS + index * 4).reinterpret_as_int()
+  })
+  stage_mesh(id)
+  let candidate = active_copy()
+  let code = @core.apply_set_colours(candidate, runtime.meshes, id, colours)
+  if code < 0 {
+    return record_failure(code)
+  }
+  match runtime.candidate {
+    Some(_) => runtime.candidate = Some(candidate)
+    None => runtime.world = candidate
+  }
+  code
+}
+
+///|
+#export_name("mesh_colours_length")
+pub fn mesh_colours_length(id : Int32) -> Int32 {
+  match runtime.meshes.get(id) {
+    Some(mesh) => mesh.colours().length()
+    None => 0
+  }
+}
+
+///|
+// the packed colour words of a mesh, written to the mesh input region
+#export_name("mesh_colours_read")
+pub fn mesh_colours_read(id : Int32) -> Int32 {
+  match runtime.meshes.get(id) {
+    Some(mesh) => {
+      let colours = mesh.colours()
+      for index in 0..<colours.length() {
+        memory_store_i32(MESH_INPUT_ADDRESS + index * 4, colours[index])
+      }
+      colours.length()
+    }
+    None => 0
+  }
+}
+
+///|
+// `bones` entity ids, then two words per vertex: four bone indices and four
+// weights; both empty makes the mesh rigid again
+#export_name("mesh_skin")
+pub fn mesh_skin(id : Int32, bone_count : Int32, vertex_count : Int32) -> Int32 {
+  if bone_count < 0 ||
+    bone_count > @core.MAX_SKIN_BONES ||
+    vertex_count < 0 ||
+    vertex_count > @core.MAX_MESH_VERTICES ||
+    (bone_count == 0) != (vertex_count == 0) {
+    return @core.ERR_INVALID_VALUE
+  }
+  let words = FixedArray::makei(bone_count + 2 * vertex_count, fn(
+    index : Int32,
+  ) -> Int32 {
+    memory_load_u32(MODEL_INPUT_ADDRESS + index * 4).reinterpret_as_int()
+  })
+  let bones = FixedArray::makei(bone_count, fn(index : Int32) -> Int32 {
+    words[index]
+  })
+  let skin = FixedArray::makei(2 * vertex_count, fn(index : Int32) -> Int32 {
+    words[bone_count + index]
+  })
+  stage_mesh(id)
+  let candidate = active_copy()
+  let code = @core.apply_set_skin(candidate, runtime.meshes, id, bones, skin)
+  if code < 0 {
+    return record_failure(code)
+  }
+  match runtime.candidate {
+    Some(_) => runtime.candidate = Some(candidate)
+    None => runtime.world = candidate
+  }
+  code
+}
+
+///|
+// a mesh's skin as it was set: the bone count, the vertex count, then the
+// bones and the per-vertex words, written to the mesh input region
+#export_name("mesh_skin_read")
+pub fn mesh_skin_read(id : Int32) -> Int32 {
+  match runtime.meshes.get(id) {
+    Some(mesh) => {
+      let bones = mesh.bones()
+      let skin = mesh.skin()
+      memory_store_i32(MESH_INPUT_ADDRESS, bones.length())
+      memory_store_i32(MESH_INPUT_ADDRESS + 4, skin.length() / 2)
+      for index in 0..<bones.length() {
+        memory_store_i32(MESH_INPUT_ADDRESS + (2 + index) * 4, bones[index])
+      }
+      for index in 0..<skin.length() {
+        memory_store_i32(
+          MESH_INPUT_ADDRESS + (2 + bones.length() + index) * 4,
+          skin[index],
+        )
+      }
+      if bones.length() == 0 {
+        0
+      } else {
+        2 + bones.length() + skin.length()
+      }
+    }
+    None => 0
+  }
+}
+
+///|
+#export_name("bones_address")
+pub fn bones_address() -> Int32 {
+  BONE_ADDRESS
+}
+
+///|
+// the bytes of the last plan's palettes: sixteen floats per bone slot
+#export_name("bones_length")
+pub fn bones_length() -> Int32 {
+  runtime.palette_length
 }
 
 ///|

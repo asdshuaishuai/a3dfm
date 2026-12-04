@@ -49,6 +49,95 @@ test("rejected commands explain themselves with a code, a parameter and a range"
   assert.ok(engine.diagnosticCodes().every((entry) => /^AF[1-3]\d\d$/.test(entry.code)));
 });
 
+test("a value that is not a number is rejected, never read as zero or wrapped", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(11);
+  const orb = engine.spawn({ shape: "orb" }).lastSpawned;
+  const camera = JSON.stringify(engine.renderPlan().camera);
+  let stills = 0;
+  engine.setRenderer({
+    ensureInstallation: () => ({ id: "stub", revision: 0, hash: "0000000000000000", capacity: 1 }),
+    renderStill: () => { stills += 1; },
+  });
+  const rejects = (label, run, param) => {
+    const before = engine.observe().stateHash;
+    const result = run();
+    assert.ok(result.lastError < 0, `${label} was accepted (${result.lastError})`);
+    assert.equal(engine.observe().stateHash, before, `${label} changed the state`);
+    if (param) assert.deepEqual(result.diagnostics.map((entry) => [entry.code, entry.param]), [["AF202", param]], label);
+    return result;
+  };
+  // a config names the parameter that was not a number
+  rejects("NaN position", () => engine.spawn({ shape: "orb", position: [NaN, 0, 0] }), "position");
+  rejects("infinite rotation", () => engine.spawn({ shape: "orb", rotation: [0, Infinity, 0] }), "rotation");
+  rejects("numeric string in a scale", () => engine.spawn({ shape: "orb", scale: [1, "2", 1] }), "scale");
+  rejects("roughness NaN", () => engine.material(orb, { roughness: NaN }), "roughness");
+  rejects("haze NaN", () => engine.environment({ haze: NaN }), "haze");
+  rejects("lamp intensity NaN", () => engine.lamp({ target: orb, color: 0xffffff, intensity: NaN }), "intensity");
+  rejects("emitter speed NaN", () => engine.emitter({ target: orb, count: 4, speed: NaN, life: 60 }), "speed");
+  // a seed is a free integer, so nothing ranges it: it is still refused
+  rejects("emitter seed NaN", () => engine.emitter({ target: orb, count: 4, speed: 1, life: 60, seed: NaN }), "seed");
+  rejects("key value NaN", () => engine.track({ id: 1, target: orb, property: "position", kind: "keys", length: 60, keys: [[0, NaN, 0, 0]] }), "keys");
+  // 2^32 + 5 used to wrap to tick 5
+  rejects("key tick beyond an Int32", () => engine.track({ id: 2, target: orb, property: "position", kind: "keys", length: 60, keys: [[4294967301, 0, 1, 0]] }), "keys");
+  rejects("structure radius NaN", () => engine.spaceTime({ target: orb, radius: NaN }), "radius");
+  rejects("matter temperature NaN", () => engine.celestial({ target: orb, temperature: NaN }), "temperature");
+  rejects("star field NaN", () => engine.environment({ starField: NaN }), "starField");
+  rejects("collider flag NaN", () => engine.collider({ target: orb, kind: "box", isStatic: NaN }), "isStatic");
+  // a positional command has no parameter to name; it is still refused
+  rejects("camera NaN", () => engine.cameraFocal([0, 6, NaN], [0, 0, 0], 2.2));
+  assert.equal(JSON.stringify(engine.renderPlan().camera), camera);
+  rejects("camera with a short vector", () => engine.cameraFocal([0, 4], [0, 0, 0], 2.2));
+  rejects("camera with a string vector", () => engine.cameraFocal("abc", [0, 0, 0], 2.2));
+  rejects("light position NaN", () => engine.light([NaN, 8, 5], 0xfff1d6));
+  rejects("light colour NaN", () => engine.light([0, 12, 5], NaN));
+  rejects("scale NaN", () => engine.scale(orb, [2, NaN, 2]));
+  rejects("scale with a short vector", () => engine.scale(orb, [2, 2]));
+  rejects("rotation NaN", () => engine.rotate(orb, [NaN, 0, 0]));
+  rejects("move NaN", () => engine.move(orb, [NaN, 0, 0]));
+  rejects("opacity NaN", () => engine.opacity(orb, NaN));
+  rejects("colour NaN", () => engine.color(orb, NaN));
+  rejects("frame width NaN", () => engine.frameSize(NaN, 480));
+  assert.deepEqual([engine.observe().frameWidth, engine.observe().frameHeight], [768, 480]);
+  // an id that is not a number never aliases a live entity
+  for (const id of [4294967301, NaN, "abc", null]) {
+    assert.equal(engine.delete(id).lastError, -4, `delete(${id})`);
+    assert.equal(engine.observe().entities.some((entity) => entity.id === orb), true);
+  }
+  assert.equal(rejects("reset seed NaN", () => engine.reset(NaN)).lastError, -5);
+  assert.throws(() => engine.renderAt(NaN), /Invalid tick/);
+  assert.throws(() => engine.renderAt(4294967301), /Invalid tick/);
+  assert.throws(() => engine.sampleScatter(NaN), /Invalid tick/);
+  // the paths that build their own buffers refuse the same values
+  const meshCount = engine.meshCount();
+  assert.equal(engine.buildMesh({ kind: "sphere", radius: NaN }).code, -5);
+  assert.equal(engine.buildMesh({ kind: "tube", path: [[0, 0, 0], [0, 1, 0]], radius: 0.1, miter: NaN }).code, -5);
+  assert.equal(engine.meshCount(), meshCount);
+  const plane = engine.buildMesh({ kind: "plane" });
+  assert.equal(plane.code, 0);
+  assert.equal(engine.meshCount(), meshCount + 1);
+  assert.deepEqual(engine.bakeMesh(plane.id, { thickness: NaN }).diagnostics.map((entry) => [entry.code, entry.param]), [["AF202", "thickness"]]);
+  assert.deepEqual(engine.bakeMesh(plane.id, { thickness: "yes" }).diagnostics.map((entry) => [entry.code, entry.param]), [["AF202", "thickness"]]);
+  assert.equal(engine.meshBake(plane.id), null);
+  assert.equal(engine.bakeMesh(plane.id, { thickness: 0.5 }).lastError, 0);
+  assert.notEqual(engine.meshBake(plane.id), null);
+  const textures = engine.installManifest().textures.length;
+  assert.equal(engine.uploadProceduralTexture({ kind: "wood", width: 32, height: 32, seed: NaN }).code, -5);
+  assert.equal(engine.installManifest().textures.length, textures);
+  assert.deepEqual(rejects("still aperture NaN", () => engine.still({ aperture: NaN })).diagnostics.map((entry) => entry.param), ["aperture"]);
+  rejects("still focus null", () => engine.still({ focus: null }), "focus");
+  rejects("still tick beyond an Int32", () => engine.still({ tick: 4294967301 }), "tick");
+  assert.equal(stills, 0);
+  assert.equal(engine.diffusionReset(NaN), -5);
+  assert.equal(engine.diffusionLearn(new Array(16).fill(0.5), 4, 4, 1, NaN).code, -5);
+  assert.equal(engine.diffusionLearn(new Array(16).fill(NaN), 4, 4, 1, 5).code, -5);
+  assert.equal(engine.diffusionDenoise(new Array(16).fill(0.5), 4, 4, 1, NaN).code, -5);
+  // a flag may be a boolean, and an omitted value still takes its default
+  assert.equal(engine.collider({ target: orb, kind: "box", isStatic: true }).lastError, 0);
+  assert.equal(engine.environment({ haze: undefined }).lastError, 0);
+  assert.equal(engine.spawn({ shape: "orb", position: [0, 2, 0] }).lastError, 0);
+});
+
 test("lint reports an empty, unseen, engulfing or microscopic scene", () => {
   const engine = create_agent_field(bytes);
   engine.reset(5);
@@ -81,7 +170,7 @@ test("the API schema is the single source of truth for what the core accepts", (
   const engine = create_agent_field(bytes);
   const schema = engine.apiSchema();
   const names = schema.map((entry) => entry.name);
-  for (const required of ["spawn", "lamp", "emitter", "track", "environment", "collider", "material"]) {
+  for (const required of ["spawn", "lamp", "emitter", "track", "environment", "collider", "material", "spaceTime", "celestial", "skin", "clearSkin", "vertexColours"]) {
     assert.ok(names.includes(required), required);
   }
   engine.reset(2);
@@ -93,6 +182,11 @@ test("the API schema is the single source of truth for what the core accepts", (
     spawnMesh: () => [[{ meshId: mesh.id }], 0],
     material: (target) => [[target, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], 1],
     lamp: (target) => [[{ target, color: 0xffffff, intensity: 1 }], 0],
+    spaceTime: (target) => [[{ target, radius: 0.5 }], 0],
+    celestial: (target) => {
+      engine.spaceTime({ target, radius: 0.5 });
+      return [[{ target, inner: 3, outer: 9, temperature: 5500, brightness: 1, timeScale: 1, loop: 0, turbulence: 1 }], 0];
+    },
     emitter: (target) => [[{ target, count: 8, speed: 1, spread: 0.2, tilt: 0.1, gravity: 1, life: 30, period: 60, seed: 1, floor: -1, trail: 0, burst: 0, stretch: 0, phase: 0 }], 0],
     track: (target, param) => [[{ id: 1, target, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]], ...(param === "omega" || param === "damping" ? spring : {}), ...(param === "frequency" || param === "octaves" ? noise : {}) }], 0],
     environment: () => [[{}], 0],
@@ -107,8 +201,8 @@ test("the API schema is the single source of truth for what the core accepts", (
     },
   };
   // these depend on another parameter and are covered by their own tests
-  const relational = new Set(["emitter.life", "emitter.period", "emitter.burst", "emitter.phase", "track.start", "track.length", "track.offset"]);
-  const vectors = new Set(["spawn.position", "spawn.scale", "spawn.rotation", "spawnMesh.position", "spawnMesh.scale", "spawnMesh.rotation"]);
+  const relational = new Set(["emitter.life", "emitter.period", "emitter.burst", "emitter.phase", "track.start", "track.length", "track.offset", "spaceTime.extent", "celestial.outer"]);
+  const vectors = new Set(["spawn.position", "spawn.scale", "spawn.rotation", "spawnMesh.position", "spawnMesh.scale", "spawnMesh.rotation", "track.wrap", "vertexColours.colours"]);
   const run = (name, param, value) => {
     engine.reset(9);
     const target = engine.spawn({ shape: "orb" }).lastSpawned;

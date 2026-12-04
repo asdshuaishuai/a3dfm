@@ -12,15 +12,19 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 45
+pub const PLAN_VERSION : Int32 = 47
 
-pub const PROTOCOL_VERSION : Int32 = 44
+pub const PROTOCOL_VERSION : Int32 = 46
 
 pub fn ambient_model() -> Int32
 
 pub fn apply(Int32) -> Int32
 
 pub fn begin_revision() -> Int32
+
+pub fn bones_address() -> Int32
+
+pub fn bones_length() -> Int32
 
 pub fn commit_revision() -> Int32
 
@@ -74,6 +78,12 @@ pub fn mesh_address() -> Int32
 
 pub fn mesh_bake(Int32, Int32, Int32, Int32, Int32) -> Int32
 
+pub fn mesh_colours(Int32, Int32) -> Int32
+
+pub fn mesh_colours_length(Int32) -> Int32
+
+pub fn mesh_colours_read(Int32) -> Int32
+
 pub fn mesh_count() -> Int32
 
 pub fn mesh_data_address() -> Int32
@@ -85,6 +95,10 @@ pub fn mesh_hash_low(Int32) -> Int32
 pub fn mesh_paint(Int32) -> Int32
 
 pub fn mesh_read(Int32) -> Int32
+
+pub fn mesh_skin(Int32, Int32, Int32) -> Int32
+
+pub fn mesh_skin_read(Int32) -> Int32
 
 pub fn mesh_update(Int32) -> Int32
 
@@ -145,6 +159,8 @@ pub fn sky_background() -> Int32
 pub fn sky_table_address() -> Int32
 
 pub fn sky_table_length() -> Int32
+
+pub fn star_field() -> Int32
 
 pub fn texture_address() -> Int32
 

@@ -77,7 +77,9 @@ pub const CMD_TRACK : Int32 = 0x1A
 pub const CMD_TRACK_CLEAR : Int32 = 0x1B
 
 ///|
-pub const TRACK_COMMAND_HEADER_BYTES : Int32 = 33
+// the 33 bytes every track command had, then the switch word (bit 0 is the
+// angle flag) and the three wrap periods
+pub const TRACK_COMMAND_HEADER_BYTES : Int32 = 49
 
 ///|
 pub const CMD_EMITTER : Int32 = 0x1C
@@ -93,6 +95,16 @@ pub const CMD_COLLIDER : Int32 = 0x1E
 
 ///|
 pub const COLLIDER_BYTES : Int32 = 8
+
+///|
+// a space-time structure on an entity: target, metric, radius, extent
+pub const CMD_SPACE_TIME : Int32 = 0x1F
+
+///|
+pub const SPACE_TIME_BYTES : Int32 = 17
+
+///|
+pub const CMD_SPACE_TIME_CLEAR : Int32 = 0x20
 
 ///|
 pub const CMD_LAMP : Int32 = 0x21
@@ -129,6 +141,17 @@ pub const CMD_HEIGHT_TEXTURE : Int32 = 0x29
 
 ///|
 pub const CMD_HEIGHT_SCALE : Int32 = 0x2A
+
+///|
+// celestial matter on the carrier of a structure: target, kind, inner, outer,
+// temperature, brightness, timeScale, loop, turbulence
+pub const CMD_CELESTIAL : Int32 = 0x2B
+
+///|
+pub const CELESTIAL_BYTES : Int32 = 37
+
+///|
+pub const CMD_CELESTIAL_CLEAR : Int32 = 0x2C
 
 ///|
 pub const MIN_FRAME : Int32 = 64
@@ -175,6 +198,7 @@ pub enum Command {
     Int32,
     Int32,
     Int32,
+    Int32,
   )
   SpawnMesh(Int32, Vec3, Vec3, Vec3, Int32)
   Texture(Int32, Int32)
@@ -198,6 +222,10 @@ pub enum Command {
   Emitter(EmitterSpec)
   Lamp(Int32, Int32, Int32)
   LampClear(Int32)
+  SpaceTime(SpaceTimeSpec)
+  SpaceTimeClear(Int32)
+  Celestial(CelestialSpec)
+  CelestialClear(Int32)
   Scatter(ScatterSpec)
   ScatterClear(Int32)
   EmitterClear(Int32)
@@ -226,6 +254,27 @@ pub struct EmitterSpec {
   friction : Int32
   drag : Int32
   settle_speed : Int32
+}
+
+///|
+pub struct SpaceTimeSpec {
+  id : Int32
+  metric : Int32
+  radius : Int32
+  extent : Int32
+}
+
+///|
+pub struct CelestialSpec {
+  id : Int32
+  kind : Int32
+  inner : Int32
+  outer : Int32
+  temperature : Int32
+  brightness : Int32
+  time_scale : Int32
+  loop_ticks : Int32
+  turbulence : Int32
 }
 
 ///|
@@ -270,6 +319,8 @@ pub struct TrackSpec {
   relative : Bool
   key_count : Int32
   keys : FixedArray[Int32]
+  angles : Bool
+  wrap : Vec3
 }
 
 ///|
@@ -380,6 +431,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         reader.i32(),
         reader.i32(),
         reader.i32(),
+        reader.i32(),
       )
     CMD_SPAWN_MESH =>
       Command::SpawnMesh(
@@ -425,7 +477,14 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       let offset = reader.i32()
       let relative = reader.i32()
       let key_count = reader.i32()
+      let switches = reader.i32()
+      let wrap_x = reader.i32()
+      let wrap_y = reader.i32()
+      let wrap_z = reader.i32()
       if relative != 0 && relative != 1 {
+        return Err(ERR_MALFORMED)
+      }
+      if switches != 0 && switches != 1 {
         return Err(ERR_MALFORMED)
       }
       if key_count < 0 || key_count > MAX_TRACK_KEYS {
@@ -448,6 +507,8 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         relative: relative == 1,
         key_count,
         keys,
+        angles: switches == 1,
+        wrap: Vec3::{ x: wrap_x, y: wrap_y, z: wrap_z, },
       })
     }
     CMD_TRACK_CLEAR => Command::TrackClear(reader.i32())
@@ -474,6 +535,27 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         settle_speed: reader.i32(),
       })
     CMD_EMITTER_CLEAR => Command::EmitterClear(reader.i32())
+    CMD_SPACE_TIME =>
+      Command::SpaceTime(SpaceTimeSpec::{
+        id: reader.i32(),
+        metric: reader.i32(),
+        radius: reader.i32(),
+        extent: reader.i32(),
+      })
+    CMD_SPACE_TIME_CLEAR => Command::SpaceTimeClear(reader.i32())
+    CMD_CELESTIAL =>
+      Command::Celestial(CelestialSpec::{
+        id: reader.i32(),
+        kind: reader.i32(),
+        inner: reader.i32(),
+        outer: reader.i32(),
+        temperature: reader.i32(),
+        brightness: reader.i32(),
+        time_scale: reader.i32(),
+        loop_ticks: reader.i32(),
+        turbulence: reader.i32(),
+      })
+    CMD_CELESTIAL_CLEAR => Command::CelestialClear(reader.i32())
     CMD_LAMP => {
       let id = reader.i32()
       let color = reader.i32()
@@ -588,6 +670,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
       sky_background,
       haze,
       haze_distance,
+      star_field,
     ) =>
       world.set_environment(
         exposure,
@@ -612,6 +695,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
         sky_background,
         haze~,
         haze_distance~,
+        star_field~,
       )
     Command::SpawnMesh(mesh_id, position, scale, rotation, color) =>
       world.spawn_mesh(mesh_id, position, scale, rotation, color)
@@ -638,7 +722,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
     Command::Track(spec) =>
-      world.set_track(
+      world.set_track_periodic(
         spec.id,
         spec.target,
         spec.property,
@@ -651,6 +735,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
         spec.relative,
         spec.keys,
         spec.key_count,
+        spec.angles,
+        spec.wrap,
       )
     Command::TrackClear(id) => world.clear_track(id)
     Command::Emitter(spec) =>
@@ -678,6 +764,22 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::EmitterClear(id) => world.clear_emitter(id)
     Command::Lamp(id, color, intensity) => world.set_lamp(id, color, intensity)
     Command::LampClear(id) => world.clear_lamp(id)
+    Command::SpaceTime(spec) =>
+      world.set_space_time(spec.id, spec.metric, spec.radius, spec.extent)
+    Command::SpaceTimeClear(id) => world.clear_space_time(id)
+    Command::Celestial(spec) =>
+      world.set_celestial(
+        spec.id,
+        spec.kind,
+        spec.inner,
+        spec.outer,
+        spec.temperature,
+        spec.brightness,
+        spec.time_scale,
+        spec.loop_ticks,
+        spec.turbulence,
+      )
+    Command::CelestialClear(id) => world.clear_celestial(id)
     Command::Scatter(spec) =>
       world.set_scatter(
         spec.id,
@@ -836,7 +938,27 @@ test "decode track commands and apply them to the world" {
   bytes[2] = TRACK_POSITION.to_byte()
   bytes[3] = TRACK_LOOP.to_byte()
   bytes[4] = TRACK_LINEAR.to_byte()
-  let words = [1, 7, 0, 60, 0, 0, 2, 0, 0, 0, 0, 60, ONE, 0, 0]
+  let words = [
+    1,
+    7,
+    0,
+    60,
+    0,
+    0,
+    2,
+    1,
+    0,
+    2 * ONE,
+    0,
+    0,
+    0,
+    0,
+    0,
+    60,
+    ONE,
+    0,
+    0,
+  ]
   for index in 0..<words.length() {
     let value = words[index]
     let base = 5 + index * 4
@@ -855,6 +977,8 @@ test "decode track commands and apply them to the world" {
       assert_eq(spec.length, 60)
       assert_false(spec.relative)
       assert_eq(spec.key_count, 2)
+      assert_true(spec.angles)
+      assert_eq(spec.wrap.y, 2 * ONE)
       assert_eq(spec.keys[4], 60)
       assert_eq(spec.keys[5], ONE)
     }
@@ -877,6 +1001,19 @@ test "decode track commands and apply them to the world" {
     _ => assert_true(false)
   }
   bytes[25] = 0
+  bytes[33] = 2
+  match decode(bytes) {
+    Err(ERR_MALFORMED) => ()
+    _ => assert_true(false)
+  }
+  bytes[33] = 0
+  match decode(bytes) {
+    Ok(Command::Track(spec)) => {
+      assert_false(spec.angles)
+      assert_false(spec.wrap.y == 0)
+    }
+    _ => assert_true(false)
+  }
   let clear : FixedArray[Byte] = [
     CMD_TRACK_CLEAR.to_byte(),
     b'\x01',

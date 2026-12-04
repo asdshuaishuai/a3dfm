@@ -108,11 +108,18 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
   let mut visible = 0
   let mut coverage = 0.0F
   let mut nearest = 1.0e9F
+  let structure = plan.spaceTime
+  let has_structure = !js_is_null(structure) && !js_is_undefined(structure)
+  let structure_id = if has_structure { js_int(structure, "id") } else { 0 }
+  let mut carrier_drawn = false
   for index in 0..<total {
     let draw = js_array_get(draws, index)
     let model = js_numbers(js_get(draw, "model"))
     let normal = js_numbers(js_get(draw, "normalMatrix"))
     let id = js_int(draw, "id")
+    if id == structure_id {
+      carrier_drawn = true
+    }
     let (half_x, half_y, half_z) = box_half(manifest, draw)
     let origin_x = model[12] - camera.position.x
     let origin_y = model[13] - camera.position.y
@@ -199,11 +206,38 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
       coverage += if share < 0.0F { 0.0F } else { share }
     }
   }
+  // a structure is not a draw, but it is what the frame shows: its matter sizes it
+  let entities = if has_structure { total + 1 } else { total }
+  if has_structure {
+    let centre = js_get(structure, "position")
+    let rel_x = js_float(centre, "x") - camera.position.x
+    let rel_y = js_float(centre, "y") - camera.position.y
+    let rel_z = js_float(centre, "z") - camera.position.z
+    let distance = (rel_x * rel_x + rel_y * rel_y + rel_z * rel_z).sqrt()
+    let depth = rel_x * forward_x + rel_y * forward_y + rel_z * forward_z
+    let radius = js_float(structure, "radius")
+    let gap = distance - radius
+    if gap < nearest {
+      nearest = if gap < 0.0F { 0.0F } else { gap }
+    }
+    if depth > 0.0F {
+      visible = visible + 1
+      let matter = plan.celestial
+      let reach = if !js_is_null(matter) && !js_is_undefined(matter) {
+        radius * js_float(matter, "outer")
+      } else {
+        js_float(structure, "extent")
+      }
+      let half = reach * focal / (aspect * depth)
+      let span = if half > 1.0F { 1.0F } else { half }
+      coverage += span * span
+    }
+  }
   if coverage > 1.0F {
     coverage = 1.0F
   }
   let findings : Array[JsObject] = []
-  if total == 0 {
+  if entities == 0 {
     findings.push(
       lint_finding("AF311", "error", "the scene has nothing to draw", []),
     )
@@ -216,7 +250,7 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
       ),
     )
   }
-  if total > 0 && visible == 0 {
+  if entities > 0 && visible == 0 {
     findings.push(
       lint_finding(
         "AF314",
@@ -242,6 +276,16 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
       ),
     )
   }
+  if carrier_drawn {
+    findings.push(
+      lint_finding(
+        "AF317",
+        "warning",
+        "the carrier of the space-time structure is drawn as a body: hide it with opacityMode hidden unless it is one",
+        [structure_id],
+      ),
+    )
+  }
   if visible > 0 && nearest < 0.2F && coverage > 0.5F {
     findings.push(
       lint_finding(
@@ -254,7 +298,7 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
   }
   let report = js_object_new()
   js_set(report, "findings", to_js(js_array_from(findings)))
-  js_set(report, "entities", to_js(total))
+  js_set(report, "entities", to_js(entities))
   js_set(report, "inView", to_js(visible))
   js_set(report, "coverage", to_js(coverage))
   js_set(report, "nearest", to_js(nearest))

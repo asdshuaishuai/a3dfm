@@ -186,6 +186,26 @@ fn still_frame(
 }
 
 ///|
+fn finite_field(values : Array[Float]) -> Bool {
+  for value in values {
+    if value != value {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn rejected(words : FixedArray[Int32]) -> Bool {
+  for word in words {
+    if word == outside_every_range {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn failed_command(state : EngineState, code : Int32) -> Observation {
   state.last_code = code
   state.last_message = ""
@@ -317,6 +337,7 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       skyBackground: fixed_point(metrics[@core.METRIC_SKY_BACKGROUND]),
       haze: fixed_point(metrics[@core.METRIC_HAZE]),
       hazeDistance: fixed_point(metrics[@core.METRIC_HAZE_DISTANCE]),
+      starField: fixed_point(metrics[@core.METRIC_STAR_FIELD]),
     },
     entities: js_array_from(entities),
     diagnostics: js_array_new(),
@@ -335,7 +356,87 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       state.external_feed_count,
     ),
     externalFeedDigest: external_feed_digest(state),
+    spaceTime: space_time_from_words(
+      words_from_metrics(
+        metrics,
+        @core.METRIC_SPACE_TIME,
+        @core.SPACE_TIME_WORDS,
+      ),
+    ),
+    celestial: celestial_from_words(
+      words_from_metrics(metrics, @core.METRIC_CELESTIAL, @core.CELESTIAL_WORDS),
+      metrics[@core.METRIC_TICK],
+    ),
   }
+}
+
+///|
+fn words_from_metrics(
+  metrics : FixedArray[Int32],
+  base : Int32,
+  count : Int32,
+) -> FixedArray[Int32] {
+  FixedArray::makei(count, fn(offset : Int32) -> Int32 {
+    metrics[base + offset]
+  })
+}
+
+///|
+fn words_from_view(
+  view : JsDataView,
+  base : Int32,
+  count : Int32,
+) -> FixedArray[Int32] {
+  FixedArray::makei(count, fn(offset : Int32) -> Int32 {
+    word(view, base + offset)
+  })
+}
+
+///|
+fn space_time_from_words(words : FixedArray[Int32]) -> JsValue {
+  if words[0] == 0 {
+    return js_null()
+  }
+  to_js(
+    space_time_object(SpaceTime::{
+      id: words[0],
+      position: Vec3F::{
+        x: fixed_point(words[1]),
+        y: fixed_point(words[2]),
+        z: fixed_point(words[3]),
+      },
+      radius: fixed_point(words[4]),
+      extent: fixed_point(words[5]),
+      metric: metric_name(words[6]),
+    }),
+  )
+}
+
+///|
+fn celestial_from_words(words : FixedArray[Int32], tick : Int32) -> JsValue {
+  if words[0] == 0 {
+    return js_null()
+  }
+  let scale = fixed_point(words[8])
+  to_js(
+    celestial_object(Celestial::{
+      id: words[0],
+      kind: celestial_kind_name(words[11]),
+      axis: Vec3F::{
+        x: fixed_point(words[1]),
+        y: fixed_point(words[2]),
+        z: fixed_point(words[3]),
+      },
+      inner: fixed_point(words[4]),
+      outer: fixed_point(words[5]),
+      temperature: words[6],
+      brightness: fixed_point(words[7]),
+      timeScale: scale,
+      loop_seconds: Float::from_int(words[9]) / Float::from_int(@core.TICK_RATE),
+      time: Float::from_int(tick) * scale / Float::from_int(@core.TICK_RATE),
+      turbulence: fixed_point(words[10]),
+    }),
+  )
 }
 
 ///|
@@ -407,7 +508,19 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
     if entities.any(fn(entity : Entity) -> Bool {
         entity.shape == @core.SHAPE_MESH && entity.meshId == mesh.id
       }) {
-      meshes.push(mesh)
+      // one entry per id, the last record standing: the renderers take the
+      // first entry they find for an id
+      let mut at = -1
+      for index in 0..<meshes.length() {
+        if meshes[index].id == mesh.id {
+          at = index
+        }
+      }
+      if at >= 0 {
+        meshes[at] = mesh
+      } else {
+        meshes.push(mesh)
+      }
     }
   }
   let textures : Array[TextureResource] = []
@@ -451,6 +564,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       skyBackground: fixed_point(wasm_sky_background(state.exports)),
       haze: fixed_point(wasm_haze(state.exports)),
       hazeDistance: fixed_point(wasm_haze_distance(state.exports)),
+      starField: fixed_point(wasm_star_field(state.exports)),
     },
     hash,
     hashHex: hash_hex(hash),
@@ -458,6 +572,17 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
     textures: js_array_from(textures),
     entities: js_array_from(entities),
     lamps: js_array_from(lamps.map(lamp_object)),
+    spaceTime: space_time_from_words(
+      words_from_view(view, INSTALL_STRUCTURE, @core.SPACE_TIME_WORDS),
+    ),
+    celestial: celestial_from_words(
+      words_from_view(
+        view,
+        INSTALL_STRUCTURE + @core.SPACE_TIME_WORDS,
+        @core.CELESTIAL_WORDS,
+      ),
+      wasm_tick(state.exports),
+    ),
   }
 }
 
@@ -507,6 +632,21 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
   state.plan_revision = state.manifest_revision
   state.plan_cache = Some(plan)
   plan
+}
+
+///|
+// the frame's bone palettes as a view on wasm memory: sixteen floats per slot,
+// a run per skinned draw in draw order; null when nothing is skinned
+fn plan_bones(state : EngineState) -> JsValue {
+  let bytes = wasm_bones_length(state.exports)
+  let bones : JsValue = if bytes > 0 {
+    to_js(
+      memory_floats(state.memory, wasm_bones_address(state.exports), bytes / 4),
+    )
+  } else {
+    js_null()
+  }
+  bones
 }
 
 ///|
@@ -587,6 +727,7 @@ fn read_plan(
       skyBackground: fixed_point(word(view, 66)),
       haze: fixed_point(word(view, 67)),
       hazeDistance: fixed_point(word(view, 68)),
+      starField: fixed_point(word(view, 69)),
     },
     entityCount: count,
     lamps: js_array_from(frame_lamps(view)),
@@ -614,6 +755,18 @@ fn read_plan(
       ),
     ),
     externalFeedDigest: external_feed_digest(state),
+    spaceTime: space_time_from_words(
+      words_from_view(view, REQUEST_STRUCTURE, @core.SPACE_TIME_WORDS),
+    ),
+    celestial: celestial_from_words(
+      words_from_view(
+        view,
+        REQUEST_STRUCTURE + @core.SPACE_TIME_WORDS,
+        @core.CELESTIAL_WORDS,
+      ),
+      word(view, 38),
+    ),
+    bones: plan_bones(state),
   }
 }
 
@@ -835,8 +988,9 @@ fn environment_command(
   sky_background : Float,
   haze : Float,
   haze_distance : Float,
+  star_field : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(88)
+  let command = command_buffer(92)
   put_u8(command, 0, @core.CMD_ENVIRONMENT)
   put_i32(command, 1, fixed(exposure))
   put_color(command, 5, ambient_color)
@@ -860,6 +1014,7 @@ fn environment_command(
   put_i32(command, 76, fixed(sky_background))
   put_i32(command, 80, fixed(haze))
   put_i32(command, 84, fixed(haze_distance))
+  put_i32(command, 88, fixed(star_field))
   command
 }
 
@@ -1034,16 +1189,20 @@ fn mesh_hash_hex(state : EngineState, id : Int32) -> String {
 ///|
 fn mesh_upload_state(
   state : EngineState,
-  vertices : Array[Float],
-  indices : Array[Float],
+  vertices : JsValue,
+  indices : JsValue,
 ) -> MeshUploadResult {
-  let vertex_count = vertices.length() / 8
-  if vertices.length() < 24 ||
-    vertices.length() % 8 != 0 ||
+  let vertex_count = js_array_length(vertices) / 8
+  let index_count = js_array_length(indices)
+  // one native pass validates and one copies; typed arrays are accepted too
+  if !js_array_finite_numbers(vertices) ||
+    !js_array_whole_numbers(indices) ||
+    js_array_length(vertices) % 8 != 0 ||
+    vertex_count < 3 ||
     vertex_count > MAX_MESH_VERTICES ||
-    indices.length() < 3 ||
-    indices.length() % 3 != 0 ||
-    indices.length() > MAX_MESH_INDICES {
+    index_count < 3 ||
+    index_count % 3 != 0 ||
+    index_count > MAX_MESH_INDICES {
     state.last_code = @core.ERR_INVALID_VALUE
     return MeshUploadResult::{
       code: state.last_code,
@@ -1052,20 +1211,15 @@ fn mesh_upload_state(
     }
   }
   let address = wasm_mesh_address(state.exports)
-  let vertex_view = memory_floats(state.memory, address, vertices.length())
-  for index in 0..<vertices.length() {
-    float_set(vertex_view, index, vertices[index])
+  let vertex_view = memory_floats(state.memory, address, vertex_count * 8)
+  floats_set_array(vertex_view, vertices)
+  let index_address = address + vertex_count * 8 * 4
+  let index_view = memory_u32(state.memory, index_address, index_count)
+  let index_values = js_ints(indices)
+  for index in 0..<index_count {
+    u32_set(index_view, index, index_values[index].reinterpret_as_uint())
   }
-  let index_address = address + vertices.length() * 4
-  let index_view = memory_u32(state.memory, index_address, indices.length())
-  for index in 0..<indices.length() {
-    u32_set(index_view, index, indices[index].to_int().reinterpret_as_uint())
-  }
-  state.last_code = wasm_mesh_upload(
-    state.exports,
-    vertex_count,
-    indices.length(),
-  )
+  state.last_code = wasm_mesh_upload(state.exports, vertex_count, index_count)
   if state.last_code < 0 {
     MeshUploadResult::{
       code: state.last_code,
@@ -1081,11 +1235,14 @@ fn mesh_upload_state(
     state.host.meshes.push(MeshResource::{
       id: result.id,
       hashHex: result.hashHex,
-      vertices: js_array_from(vertices),
-      indices: js_array_from(indices),
+      vertices: js_numbers_copy(vertices),
+      indices: js_numbers_copy(indices),
       vertexCount: vertex_count,
-      indexCount: indices.length(),
+      indexCount: index_count,
       bake: js_null(),
+      colours: js_null(),
+      bones: js_null(),
+      skin: js_null(),
     })
     result
   }
@@ -1095,7 +1252,7 @@ fn mesh_upload_state(
 fn mesh_update_state(
   state : EngineState,
   id : Int32,
-  vertices : Array[Float],
+  vertices : JsValue,
 ) -> Int32 {
   let mut found = -1
   for index in 0..<state.host.meshes.length() {
@@ -1107,15 +1264,15 @@ fn mesh_update_state(
     state.last_code = @core.ERR_NOT_FOUND
     return state.last_code
   }
-  if vertices.length() != state.host.meshes[found].vertexCount * 8 {
+  // one native pass validates and one copies; typed arrays are accepted too
+  let length = state.host.meshes[found].vertexCount * 8
+  if js_array_length(vertices) != length || !js_array_finite_numbers(vertices) {
     state.last_code = @core.ERR_INVALID_VALUE
     return state.last_code
   }
   let address = wasm_mesh_address(state.exports)
-  let view = memory_floats(state.memory, address, vertices.length())
-  for index in 0..<vertices.length() {
-    float_set(view, index, vertices[index])
-  }
+  let view = memory_floats(state.memory, address, length)
+  floats_set_array(view, vertices)
   state.last_code = wasm_mesh_update(state.exports, id)
   if state.last_code < 0 {
     return state.last_code
@@ -1128,11 +1285,14 @@ fn mesh_update_state(
   state.host.meshes[found] = MeshResource::{
     id,
     hashHex: hash_hex(mesh_hash),
-    vertices: js_array_from(vertices),
+    vertices: js_numbers_copy(vertices),
     indices: previous.indices,
     vertexCount: previous.vertexCount,
     indexCount: previous.indexCount,
     bake: mesh_bake_view(state, id, previous.vertexCount, previous.indexCount),
+    colours: previous.colours,
+    bones: previous.bones,
+    skin: previous.skin,
   }
   note_external_mesh_update(state, id, mesh_hash)
   state.manifest_revision = -1
@@ -1155,15 +1315,35 @@ fn texture_hash_hex(state : EngineState, id : Int32) -> String {
 }
 
 ///|
+// the texture store is content-addressed, so an upload can hand back a
+// texture it already holds: its host record is replaced where it stands
+// rather than listed a second time
+fn cache_host_texture(state : EngineState, texture : TextureResource) -> Unit {
+  let mut found = -1
+  for index in 0..<state.host.textures.length() {
+    if state.host.textures[index].id == texture.id {
+      found = index
+    }
+  }
+  if found >= 0 {
+    state.host.textures[found] = texture
+  } else {
+    state.host.textures.push(texture)
+  }
+}
+
+///|
 fn texture_upload_state(
   state : EngineState,
   width : Int32,
   height : Int32,
   wrap : Int32,
   filter : Int32,
-  pixels : Array[Int32],
+  pixels : JsValue,
 ) -> TextureUploadResult {
   let byte_count = width * height * 4
+  // a typed byte array is copied natively; a plain array is checked byte by byte
+  let typed = js_is_byte_array(pixels)
   if width < 1 ||
     width > @core.MAX_TEXTURE_DIMENSION ||
     height < 1 ||
@@ -1173,8 +1353,9 @@ fn texture_upload_state(
       filter != @core.TEXTURE_FILTER_NEAREST &&
       filter != @core.TEXTURE_FILTER_LINEAR
     ) ||
-    pixels.length() != byte_count ||
-    byte_count > @core.MAX_TEXTURE_BYTES {
+    byte_count > @core.MAX_TEXTURE_BYTES ||
+    (!typed && !js_array_bytes(pixels)) ||
+    js_array_length(pixels) != byte_count {
     state.last_code = @core.ERR_INVALID_VALUE
     return TextureUploadResult::{
       code: state.last_code,
@@ -1184,22 +1365,15 @@ fn texture_upload_state(
       height: 0,
     }
   }
-  for pixel in pixels {
-    if pixel < 0 || pixel > 255 {
-      state.last_code = @core.ERR_INVALID_VALUE
-      return TextureUploadResult::{
-        code: state.last_code,
-        id: 0,
-        hashHex: "0000000000000000",
-        width: 0,
-        height: 0,
-      }
-    }
-  }
   let address = wasm_texture_address(state.exports)
   let view = memory_bytes(state.memory, address, byte_count)
-  for index in 0..<byte_count {
-    u8_set(view, index, pixels[index])
+  if typed {
+    bytes_set_array(view, pixels)
+  } else {
+    let values = js_ints(pixels)
+    for index in 0..<byte_count {
+      u8_set(view, index, values[index])
+    }
   }
   state.last_code = wasm_texture_upload(
     state.exports,
@@ -1225,14 +1399,14 @@ fn texture_upload_state(
       width,
       height,
     }
-    state.host.textures.push(TextureResource::{
+    cache_host_texture(state, TextureResource::{
       id: result.id,
       hashHex: result.hashHex,
       width,
       height,
       wrap,
       filter,
-      pixels: js_array_from(pixels),
+      pixels: js_numbers_copy(pixels),
     })
     result
   }
@@ -1311,15 +1485,20 @@ fn diffusion_learn_state(
   epochs : Int32,
   seed : Int32,
 ) -> DiffusionResult {
-  write_float_field(state, values)
-  state.last_code = wasm_diffusion_learn(
-    state.exports,
-    values.length(),
-    width,
-    height,
-    epochs,
-    seed,
-  )
+  // a seed, a size or an epoch count that was not a number never reaches the network
+  if rejected([width, height, epochs, seed]) || !finite_field(values) {
+    state.last_code = @core.ERR_INVALID_VALUE
+  } else {
+    write_float_field(state, values)
+    state.last_code = wasm_diffusion_learn(
+      state.exports,
+      values.length(),
+      width,
+      height,
+      epochs,
+      seed,
+    )
+  }
   DiffusionResult::{
     code: state.last_code,
     loss: wasm_diffusion_loss(state.exports),
@@ -1441,7 +1620,11 @@ fn diffusion_learn_textures_state(
   seed : Int32,
 ) -> DiffusionResult {
   let count = texture_ids.length()
-  if count < 1 || count > MAX_TEXTURE_SET || epochs < 1 || epochs > 4_096 {
+  if count < 1 ||
+    count > MAX_TEXTURE_SET ||
+    epochs < 1 ||
+    epochs > 4_096 ||
+    rejected([seed]) {
     state.last_code = @core.ERR_INVALID_VALUE
     return diffusion_texture_result(state, state.last_code)
   }
@@ -1513,15 +1696,21 @@ fn diffusion_denoise_state(
   passes : Int32,
   strength : Float,
 ) -> DenoiseResult {
-  write_float_field(state, values)
-  state.last_code = wasm_diffusion_denoise(
-    state.exports,
-    values.length(),
-    width,
-    height,
-    passes,
-    fixed(strength),
-  )
+  if rejected([width, height, passes]) ||
+    strength != strength ||
+    !finite_field(values) {
+    state.last_code = @core.ERR_INVALID_VALUE
+  } else {
+    write_float_field(state, values)
+    state.last_code = wasm_diffusion_denoise(
+      state.exports,
+      values.length(),
+      width,
+      height,
+      passes,
+      fixed(strength),
+    )
+  }
   let output = memory_floats(state.memory, ML_OUTPUT_ADDRESS, values.length())
   let denoised : Array[Float] = []
   for index in 0..<values.length() {
@@ -1538,7 +1727,9 @@ fn diffusion_evaluate_state(
 ) -> DiffusionEvaluation {
   if values.length() < 1 ||
     values.length() > MAX_DIFFUSION_VALUES ||
-    values.length() != reference.length() {
+    values.length() != reference.length() ||
+    !finite_field(values) ||
+    !finite_field(reference) {
     state.last_code = @core.ERR_INVALID_VALUE
     DiffusionEvaluation::{ code: state.last_code, mse: 1.0F, }
   } else {
@@ -1574,6 +1765,11 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "reset",
     to_js(fn(seed : JsValue) -> Observation {
       let value = js_int_or(seed, 1)
+      if value == outside_every_range {
+        let observation = failed_command(state, @core.ERR_INVALID_VALUE)
+        sync_last_code(api, state)
+        return observation
+      }
       let observation = execute_command(state, reset_command(value))
       if state.last_code == 0 {
         active_labels(state, true).clear()
@@ -1647,7 +1843,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "move",
-    to_js(fn(id : Int32, position : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, position : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "move", js_undefined())
       let observation = execute_command(
         state,
@@ -1660,7 +1857,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "scale",
-    to_js(fn(id : Int32, value : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "scale", js_undefined())
       let observation = execute_command(
         state,
@@ -1673,7 +1871,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "rotate",
-    to_js(fn(id : Int32, value : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "rotate", js_undefined())
       let observation = execute_command(
         state,
@@ -1686,7 +1885,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "material",
-    to_js(fn(id : Int32, value : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "material", value)
       let config = config_object(value)
       let metallic = js_float_or(js_get(to_js(config), "metallic"), 0.0F)
@@ -1715,7 +1915,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "color",
-    to_js(fn(id : Int32, color : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, color_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let color = js_whole(color_raw)
       note_config(state, "color", js_undefined())
       if !colour_ok(color) {
         return failed_command(state, @core.ERR_INVALID_VALUE)
@@ -1728,7 +1930,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "delete",
-    to_js(fn(id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "delete", js_undefined())
       let observation = execute_command(state, delete_command(id))
       if state.last_code == 0 {
@@ -1741,7 +1944,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "label",
-    to_js(fn(id : Int32, value : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "label", js_undefined())
       let text = if js_is_undefined(value) || js_is_null(value) {
         ""
@@ -1822,7 +2026,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "light",
-    to_js(fn(position : JsValue, color : Int32) -> Observation {
+    to_js(fn(position : JsValue, color_raw : JsValue) -> Observation {
+      let color = js_whole(color_raw)
       note_config(state, "light", js_undefined())
       if !colour_ok(color) {
         return failed_command(state, @core.ERR_INVALID_VALUE)
@@ -1838,7 +2043,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "texture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "texture", js_undefined())
       let observation = execute_command(state, texture_command(id, texture_id))
       sync_last_code(api, state)
@@ -1848,7 +2055,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "normalTexture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "normalTexture", js_undefined())
       let observation = execute_command(
         state,
@@ -1861,7 +2070,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "parent",
-    to_js(fn(id : Int32, parent_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, parent_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let parent_id = js_whole(parent_id_raw)
       note_config(state, "parent", js_undefined())
       let observation = execute_command(state, parent_command(id, parent_id))
       sync_last_code(api, state)
@@ -1871,7 +2082,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "roughnessTexture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "roughnessTexture", js_undefined())
       let observation = execute_command(
         state,
@@ -1884,7 +2097,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "emissiveTexture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "emissiveTexture", js_undefined())
       let observation = execute_command(
         state,
@@ -1897,7 +2112,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "metallicTexture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "metallicTexture", js_undefined())
       let observation = execute_command(
         state,
@@ -1910,7 +2127,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "opacity",
-    to_js(fn(id : Int32, value : Float) -> Observation {
+    to_js(fn(id_raw : JsValue, value : Float) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "opacity", js_undefined())
       let observation = execute_command(state, opacity_command(id, value))
       sync_last_code(api, state)
@@ -1920,7 +2138,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "transmission",
-    to_js(fn(id : Int32, value : Float) -> Observation {
+    to_js(fn(id_raw : JsValue, value : Float) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "transmission", js_undefined())
       let observation = execute_command(state, transmission_command(id, value))
       sync_last_code(api, state)
@@ -1930,7 +2149,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "absorption",
-    to_js(fn(id : Int32, value : Float) -> Observation {
+    to_js(fn(id_raw : JsValue, value : Float) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "absorption", js_undefined())
       let observation = execute_command(state, absorption_command(id, value))
       sync_last_code(api, state)
@@ -1940,7 +2160,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "frameSize",
-    to_js(fn(width : Int32, height : Int32) -> Observation {
+    to_js(fn(width_raw : JsValue, height_raw : JsValue) -> Observation {
+      let width = js_whole(width_raw)
+      let height = js_whole(height_raw)
       note_config(state, "frameSize", js_undefined())
       let observation = execute_command(state, frame_command(width, height))
       sync_last_code(api, state)
@@ -1950,7 +2172,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "specular",
-    to_js(fn(id : Int32, value : Float) -> Observation {
+    to_js(fn(id_raw : JsValue, value : Float) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "specular", js_undefined())
       let observation = execute_command(state, specular_command(id, value))
       sync_last_code(api, state)
@@ -1960,7 +2183,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "aoTexture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "aoTexture", js_undefined())
       let observation = execute_command(
         state,
@@ -1973,7 +2198,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "heightTexture",
-    to_js(fn(id : Int32, texture_id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
       note_config(state, "heightTexture", js_undefined())
       let observation = execute_command(
         state,
@@ -1986,7 +2213,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "heightScale",
-    to_js(fn(id : Int32, value : Float) -> Observation {
+    to_js(fn(id_raw : JsValue, value : Float) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "heightScale", js_undefined())
       let observation = execute_command(state, height_scale_command(id, value))
       sync_last_code(api, state)
@@ -1996,12 +2224,14 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "opacityMode",
-    to_js(fn(id : Int32, mode : String) -> Observation {
+    to_js(fn(id_raw : JsValue, mode : String) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "opacityMode", js_undefined())
       if mode != "auto" &&
         mode != "opaque" &&
         mode != "cutout" &&
-        mode != "additive" {
+        mode != "additive" &&
+        mode != "hidden" {
         return failed_command(state, @core.ERR_INVALID_VALUE)
       }
       let code = opacity_mode_code(mode)
@@ -2013,7 +2243,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "uvTransform",
-    to_js(fn(id : Int32, value : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "uvTransform", js_undefined())
       let config = config_object(value)
       let scale = js_vec2(js_get(to_js(config), "scale"))
@@ -2066,6 +2297,25 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     }
     while state.host.textures.length() > state.staged_texture_count {
       ignore(state.host.textures.pop())
+    }
+    // a mesh the revision baked, coloured or skinned is back to what it was
+    for index in 0..<state.host.meshes.length() {
+      let id = state.host.meshes[index].id
+      let previous = state.host.meshes[index]
+      let (colours, bones, skin) = mesh_attributes(state, id)
+      state.host.meshes[index] = MeshResource::{
+        ..previous,
+        hashHex: mesh_hash_hex(state, id),
+        bake: mesh_bake_view(
+          state,
+          id,
+          previous.vertexCount,
+          previous.indexCount,
+        ),
+        colours,
+        bones,
+        skin,
+      }
     }
     match state.staged_texture_specs {
       Some(previous) => state.texture_specs = previous
@@ -2220,7 +2470,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       let tick = if js_is_undefined(tick_value) {
         wasm_tick(state.exports)
       } else {
-        from_js(tick_value)
+        js_whole(tick_value)
       }
       let samples = js_int_or(js_get(to_js(config), "samples"), 16)
       let aperture = js_float_or(js_get(to_js(config), "aperture"), 0.0F)
@@ -2229,10 +2479,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         tick > @core.MAX_TICK ||
         samples < 1 ||
         samples > 64 ||
-        aperture < 0.0F ||
-        aperture > 1.0F ||
-        focus < 0.25F ||
-        focus > 200.0F {
+        !(aperture >= 0.0F && aperture <= 1.0F) ||
+        !(focus >= 0.25F && focus <= 200.0F) {
         return failed_command(state, @core.ERR_INVALID_VALUE)
       }
       match still_frame(state, tick, samples, aperture, focus) {
@@ -2318,13 +2566,14 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_get(to_js(config), "hazeDistance"),
         10.0F,
       )
+      let star_field = js_float_or(js_get(to_js(config), "starField"), 0.0F)
       let observation = execute_command(
         state,
         environment_command(
           exposure, ambient_color, ambient_intensity, ao_strength, ao_radius, bloom_strength,
           bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
           grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
-          ambient_model, lamp_shadows, sky_background, haze, haze_distance,
+          ambient_model, lamp_shadows, sky_background, haze, haze_distance, star_field,
         ),
       )
       sync_last_code(api, state)
@@ -2337,16 +2586,14 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_time(api, state)
   register_lamp(api, state)
   register_scatter(api, state)
+  register_space_time(api, state)
+  register_skin(api, state)
   register_authoring(api, state)
   js_set(
     api,
     "uploadMesh",
     to_js(fn(vertices : JsValue, indices : JsValue) -> MeshUploadResult {
-      let result = mesh_upload_state(
-        state,
-        js_numbers(vertices),
-        js_numbers(indices),
-      )
+      let result = mesh_upload_state(state, vertices, indices)
       sync_last_code(api, state)
       result
     }),
@@ -2359,8 +2606,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "updateMesh",
-    to_js(fn(id : Int32, vertices : JsValue) -> Int32 {
-      let code = mesh_update_state(state, id, js_numbers(vertices))
+    to_js(fn(id_raw : JsValue, vertices : JsValue) -> Int32 {
+      let id = js_whole(id_raw)
+      let code = mesh_update_state(state, id, vertices)
       sync_last_code(api, state)
       code
     }),
@@ -2368,7 +2616,10 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "meshHash",
-    to_js(fn(id : Int32) -> String { mesh_hash_hex(state, id) }),
+    to_js(fn(id_raw : JsValue) -> String {
+      let id = js_whole(id_raw)
+      mesh_hash_hex(state, id)
+    }),
   )
   js_set(
     api,
@@ -2391,7 +2642,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         height,
         wrap,
         filter,
-        js_ints(js_get(to_js(config), "pixels")),
+        js_get(to_js(config), "pixels"),
       )
       sync_last_code(api, state)
       result
@@ -2410,13 +2661,21 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "textureHash",
-    to_js(fn(id : Int32) -> String { texture_hash_hex(state, id) }),
+    to_js(fn(id_raw : JsValue) -> String {
+      let id = js_whole(id_raw)
+      texture_hash_hex(state, id)
+    }),
   )
   js_set(
     api,
     "diffusionReset",
     to_js(fn(seed : JsValue) -> Int32 {
-      state.last_code = wasm_diffusion_reset(state.exports, js_int_or(seed, 1))
+      let value = js_int_or(seed, 1)
+      state.last_code = if value == outside_every_range {
+        @core.ERR_INVALID_VALUE
+      } else {
+        wasm_diffusion_reset(state.exports, value)
+      }
       sync_last_code(api, state)
       state.last_code
     }),
@@ -2483,11 +2742,13 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "diffusionLearn",
     to_js(fn(
       values : JsValue,
-      width : Int32,
-      height : Int32,
+      width_raw : JsValue,
+      height_raw : JsValue,
       epochs : JsValue,
       seed : JsValue,
     ) -> DiffusionResult {
+      let width = js_whole(width_raw)
+      let height = js_whole(height_raw)
       let numbers = js_numbers(values)
       let result = diffusion_learn_state(
         state,
@@ -2506,11 +2767,13 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     "diffusionDenoise",
     to_js(fn(
       values : JsValue,
-      width : Int32,
-      height : Int32,
+      width_raw : JsValue,
+      height_raw : JsValue,
       passes : JsValue,
       strength : JsValue,
     ) -> DenoiseResult {
+      let width = js_whole(width_raw)
+      let height = js_whole(height_raw)
       let numbers = js_numbers(values)
       let result = diffusion_denoise_state(
         state,
@@ -2527,7 +2790,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "diffusionTextureField",
-    to_js(fn(texture_id : Int32, channel : JsValue) -> JsArray {
+    to_js(fn(texture_id_raw : JsValue, channel : JsValue) -> JsArray {
+      let texture_id = js_whole(texture_id_raw)
       let selected = js_int_or(channel, 0)
       let result = match find_texture(state, texture_id) {
         Some(texture) =>
@@ -2558,11 +2822,12 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "diffusionLearnTexture",
     to_js(fn(
-      texture_id : Int32,
+      texture_id_raw : JsValue,
       epochs : JsValue,
       seed : JsValue,
       channel : JsValue,
     ) -> DiffusionResult {
+      let texture_id = js_whole(texture_id_raw)
       let result = diffusion_learn_texture_state(
         state,
         texture_id,

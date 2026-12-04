@@ -11,6 +11,10 @@ fn track_command(
   offset : Int32,
   relative : Bool,
   keys : Array[Int32],
+  angles : Bool,
+  wrap_x : Int32,
+  wrap_y : Int32,
+  wrap_z : Int32,
 ) -> FixedArray[Byte] {
   let command = command_buffer(
     @core.TRACK_COMMAND_HEADER_BYTES + keys.length() * 4,
@@ -27,6 +31,10 @@ fn track_command(
   put_i32(command, 21, offset)
   put_i32(command, 25, if relative { 1 } else { 0 })
   put_i32(command, 29, keys.length() / 4)
+  put_i32(command, 33, if angles { 1 } else { 0 })
+  put_i32(command, 37, wrap_x)
+  put_i32(command, 41, wrap_y)
+  put_i32(command, 45, wrap_z)
   for index in 0..<keys.length() {
     put_i32(command, @core.TRACK_COMMAND_HEADER_BYTES + index * 4, keys[index])
   }
@@ -161,6 +169,10 @@ fn track_noise_keys(config : JsObject) -> Result[Array[Int32], Int32] {
   let amplitude = js_vec3(js_get(to_js(config), "amplitude"))
   let frequency = cfg_fixed(config, "frequency", 0.0F)
   let octaves = cfg_int(config, "octaves", 0)
+  let seed = cfg_int(config, "seed", 1)
+  if seed == outside_every_range {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
   if frequency <= 0 ||
     frequency > 64 * 65536 ||
     octaves < 1 ||
@@ -179,7 +191,7 @@ fn track_noise_keys(config : JsObject) -> Result[Array[Int32], Int32] {
     fixed(amplitude.z),
     frequency,
     octaves,
-    cfg_int(config, "seed", 1),
+    seed,
     0,
     0,
     0,
@@ -239,8 +251,21 @@ fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
       cfg_int(config, "offset", 0),
       js_bool(to_js(config), "relative"),
       keys,
+      js_bool(to_js(config), "angles"),
+      track_wrap(config, 0),
+      track_wrap(config, 1),
+      track_wrap(config, 2),
     ),
   )
+}
+
+///|
+fn track_wrap(config : JsObject, axis : Int32) -> Int32 {
+  let wrap = js_get(to_js(config), "wrap")
+  if !js_is_array(wrap) || js_array_length(wrap) != 3 {
+    return 0
+  }
+  fixed(js_float_or(js_array_get(wrap, axis), 0.0F))
 }
 
 ///|
@@ -304,6 +329,10 @@ fn emitter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   if count < 1 || count > @core.MAX_PARTICLES {
     return Err(@core.ERR_INVALID_VALUE)
   }
+  let seed = cfg_int(config, "seed", 1)
+  if seed == outside_every_range {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
   let command = command_buffer(@core.EMITTER_BYTES)
   put_u8(command, 0, @core.CMD_EMITTER)
   put_i32(command, 1, cfg_int(config, "target", 0))
@@ -314,7 +343,7 @@ fn emitter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 21, cfg_fixed(config, "gravity", 0.0F))
   put_i32(command, 25, cfg_int(config, "life", 60))
   put_i32(command, 29, cfg_int(config, "period", 60))
-  put_i32(command, 33, cfg_int(config, "seed", 1))
+  put_i32(command, 33, seed)
   put_i32(command, 37, cfg_fixed(config, "floor", -16.0F))
   put_i32(command, 41, cfg_int(config, "trail", 0))
   put_i32(command, 45, cfg_int(config, "burst", 0))
@@ -350,6 +379,9 @@ fn collider_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
     0
   } else {
     cfg_int(config, "isStatic", 0)
+  }
+  if flags < 0 || flags > 1 {
+    return Err(@core.ERR_INVALID_VALUE)
   }
   let command = command_buffer(@core.COLLIDER_BYTES)
   put_u8(command, 0, @core.CMD_COLLIDER)
@@ -432,7 +464,8 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "clearEmitter",
-    to_js(fn(id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "clearEmitter", js_undefined())
       let command = command_buffer(5)
       put_u8(command, 0, @core.CMD_EMITTER_CLEAR)
@@ -458,7 +491,8 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "clearTrack",
-    to_js(fn(id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "clearTrack", js_undefined())
       let observation = execute_command(state, track_clear_command(id))
       sync_last_code(api, state)
@@ -468,14 +502,16 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "renderAt",
-    to_js(fn(tick : Int32) -> JsValue {
+    to_js(fn(tick_raw : JsValue) -> JsValue {
+      let tick = js_whole(tick_raw)
       js_result(Ok(render_at(state, tick)) catch { error => Err(error) })
     }),
   )
   js_set(
     api,
     "warmSimulation",
-    to_js(fn(target_tick : Int32, budget_value : JsValue) -> JsObject {
+    to_js(fn(target_tick_raw : JsValue, budget_value : JsValue) -> JsObject {
+      let target_tick = js_whole(target_tick_raw)
       note_config(state, "warmSimulation", js_undefined())
       let budget = js_int_or(budget_value, @core.MAX_SIM_STEPS_PER_CALL)
       let started = performance_now()
@@ -534,7 +570,10 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "sampleTracks",
-    to_js(fn(tick : Int32) -> JsValue { to_js(track_sample_state(state, tick)) }),
+    to_js(fn(tick_raw : JsValue) -> JsValue {
+      let tick = js_whole(tick_raw)
+      to_js(track_sample_state(state, tick))
+    }),
   )
 }
 

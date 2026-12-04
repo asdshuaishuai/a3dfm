@@ -10,7 +10,11 @@ fn cfg_int(config : JsObject, key : String, default : Int32) -> Int32 {
 
 ///|
 fn cfg_flag(config : JsObject, key : String, default : Int32) -> Int32 {
-  if cfg_int(config, key, default) == 0 {
+  let value = cfg_int(config, key, default)
+  // a flag that was not a number stays the reserved word, which the spec then refuses
+  if value == outside_every_range {
+    outside_every_range
+  } else if value == 0 {
     0
   } else {
     1
@@ -325,6 +329,16 @@ fn mesh_build_spec(
     }
     _ => return Err(@core.ERR_UNKNOWN_COMMAND)
   }
+  for word in params {
+    if word == outside_every_range {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+  }
+  for value in data {
+    if value == Float::from_int(outside_every_range) {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+  }
   Ok((kind, params, data))
 }
 
@@ -480,6 +494,10 @@ fn mesh_info_state(state : EngineState, id : Int32) -> MeshBuildResult {
 }
 
 ///|
+// the store hands back the mesh it built before, so a host record with that
+// id is brought up to date where it stands: pushed a second time, the
+// manifest and the renderers read the first record while a skin or vertex
+// colours written later landed on the last
 fn cache_built_mesh(state : EngineState, id : Int32) -> Unit {
   let length = wasm_mesh_read(state.exports, id)
   if length <= 0 {
@@ -501,15 +519,26 @@ fn cache_built_mesh(state : EngineState, id : Int32) -> Unit {
   for index in 0..<index_count {
     indices.push(Float::from_int(word(view, 8 + float_count + index)))
   }
-  state.host.meshes.push(MeshResource::{
+  let bake = mesh_bake_view(state, id, vertex_count, index_count)
+  let (colours, bones, skin) = mesh_attributes(state, id)
+  let found = host_mesh_index(state, id)
+  let mesh = MeshResource::{
     id,
     hashHex: mesh_hash_hex(state, id),
     vertices: js_array_from(vertices),
     indices: js_array_from(indices),
     vertexCount: vertex_count,
     indexCount: index_count,
-    bake: mesh_bake_view(state, id, vertex_count, index_count),
-  })
+    bake,
+    colours,
+    bones,
+    skin,
+  }
+  if found >= 0 {
+    state.host.meshes[found] = mesh
+  } else {
+    state.host.meshes.push(mesh)
+  }
 }
 
 ///|
@@ -554,21 +583,30 @@ fn mesh_bake_view(
 }
 
 ///|
-fn mesh_bake_channels(config : JsObject) -> Int32 {
+fn mesh_bake_channels(config : JsObject) -> Result[Int32, Int32] {
   let mut channels = 0
   for index in 0..<3 {
     let key = ["ao", "curvature", "thickness"][index]
     let value = js_get(to_js(config), key)
-    let enabled : Bool = if js_is_undefined(value) {
-      false
-    } else {
+    if js_is_undefined(value) || js_is_null(value) {
+      continue
+    }
+    let enabled : Bool = if js_is_bool(value) {
       from_js(value)
+    } else if js_is_number(value) {
+      let number : Float = from_js(value)
+      if number != number {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      number != 0.0F
+    } else {
+      return Err(@core.ERR_INVALID_VALUE)
     }
     if enabled {
       channels = channels | (1 << index)
     }
   }
-  channels
+  Ok(channels)
 }
 
 ///|
@@ -579,10 +617,18 @@ fn mesh_bake_state(
   id : Int32,
   config : JsObject,
 ) -> Observation {
-  let channels = mesh_bake_channels(config)
+  let channels = match mesh_bake_channels(config) {
+    Ok(value) => value
+    Err(code) => return failed_command(state, code)
+  }
   let rays = cfg_int(config, "rays", 16)
   let seed = cfg_int(config, "seed", 1)
   let max_thickness = cfg_fixed(config, "maxThickness", 1.0F)
+  if rays == outside_every_range ||
+    seed == outside_every_range ||
+    max_thickness == outside_every_range {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
   let started = performance_now()
   state.last_code = wasm_mesh_bake(
     state.exports,
@@ -693,12 +739,16 @@ fn register_mesh_build(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "meshInfo",
-    to_js(fn(id : Int32) -> MeshBuildResult { mesh_info_state(state, id) }),
+    to_js(fn(id_raw : JsValue) -> MeshBuildResult {
+      let id = js_whole(id_raw)
+      mesh_info_state(state, id)
+    }),
   )
   js_set(
     api,
     "bakeMesh",
-    to_js(fn(id : Int32, value : JsValue) -> Observation {
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "bakeMesh", value)
       let config = config_object(value)
       let observation = mesh_bake_state(state, id, config)
@@ -709,7 +759,8 @@ fn register_mesh_build(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "meshBake",
-    to_js(fn(id : Int32) -> JsValue {
+    to_js(fn(id_raw : JsValue) -> JsValue {
+      let id = js_whole(id_raw)
       let mut found = -1
       for index in 0..<state.host.meshes.length() {
         if state.host.meshes[index].id == id {

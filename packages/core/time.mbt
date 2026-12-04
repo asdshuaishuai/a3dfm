@@ -101,6 +101,11 @@ pub const TRACK_SMOOTH : Int32 = 1
 pub const TRACK_SAMPLE_WORDS : Int32 = 13
 
 ///|
+// how far an angle track's keys may go, in radians: 4096 is about 652 turns and
+// keeps three times it inside an Int32
+pub const TRACK_ANGLE_LIMIT : Int32 = 4096 * ONE
+
+///|
 pub struct Track {
   alive : Bool
   id : Int32
@@ -115,6 +120,8 @@ pub struct Track {
   relative : Bool
   key_count : Int32
   keys : FixedArray[Int32]
+  angles : Bool
+  wrap : Vec3
 }
 
 ///|
@@ -133,6 +140,78 @@ pub fn Track::empty() -> Track {
     relative: false,
     key_count: 0,
     keys: FixedArray::make(MAX_TRACK_KEYS * 4, 0),
+    angles: false,
+    wrap: Vec3::zero(),
+  }
+}
+
+///|
+// an angle brought back into [-pi, pi): the one orientation it names is what
+// reaches the entity, however many turns the track has made
+fn track_wrap_angle(angle : Int32) -> Int32 {
+  let mut wrapped = angle % TAU
+  if wrapped >= PI {
+    wrapped -= TAU
+  } else if wrapped < -PI {
+    wrapped += TAU
+  }
+  wrapped
+}
+
+///|
+// a value on a wrapped axis, brought back to within half a period of the
+// reference it is measured from
+fn track_wrap_about(reference : Int32, value : Int32, period : Int32) -> Int32 {
+  if period == 0 {
+    return value
+  }
+  let offset = value - reference
+  let shifted = offset + period / 2
+  // the whole turns the offset covers, rounded down whichever way the
+  // language's division cuts a negative quotient
+  let turns = shifted / period
+  let turns = if turns * period > shifted { turns - 1 } else { turns }
+  value - turns * period
+}
+
+///|
+fn track_wraps(wrap : Vec3) -> Bool {
+  wrap.x != 0 || wrap.y != 0 || wrap.z != 0
+}
+
+///|
+// a period is either absent (0) or at most the two worlds a wrapped axis may span
+fn track_wrap_valid(wrap : Vec3) -> Bool {
+  let period = fn(value : Int32) -> Bool {
+    value == 0 || (value > 0 && value <= 2 * MAX_COORD)
+  }
+  period(wrap.x) && period(wrap.y) && period(wrap.z)
+}
+
+///|
+// the bound a track's value has to meet: the property's own, unless the track
+// is periodic, in which case a rotation may turn many times and a wrapped axis
+// may run two worlds wide
+fn track_bound_valid(
+  angles : Bool,
+  wrap : Vec3,
+  relative : Bool,
+  property : Int32,
+  x : Int32,
+  y : Int32,
+  z : Int32,
+) -> Bool {
+  if angles {
+    abs_int(x) <= TRACK_ANGLE_LIMIT &&
+    abs_int(y) <= TRACK_ANGLE_LIMIT &&
+    abs_int(z) <= TRACK_ANGLE_LIMIT
+  } else if track_wraps(wrap) {
+    let bound = fn(value : Int32, period : Int32) -> Bool {
+      abs_int(value) <= (if period == 0 { MAX_COORD } else { 2 * MAX_COORD })
+    }
+    bound(x, wrap.x) && bound(y, wrap.y) && bound(z, wrap.z)
+  } else {
+    track_range_valid(relative, property, x, y, z)
   }
 }
 
@@ -193,15 +272,22 @@ fn track_world_property(property : Int32) -> Bool {
 }
 
 ///|
-fn track_orbit_valid(keys : FixedArray[Int32]) -> Bool {
+fn track_orbit_valid(keys : FixedArray[Int32], wrap : Vec3) -> Bool {
   let centre = Vec3::{ x: keys[0], y: keys[1], z: keys[2], }
   let reach_x = abs_int(keys[0]) + abs_int(keys[3])
   let reach_z = abs_int(keys[2]) + abs_int(keys[4])
-  centre.valid() &&
+  let reach = fn(period : Int32) -> Int32 {
+    if period == 0 {
+      MAX_COORD
+    } else {
+      2 * MAX_COORD
+    }
+  }
   keys[3] >= 0 &&
   keys[4] >= 0 &&
-  reach_x <= MAX_COORD &&
-  reach_z <= MAX_COORD &&
+  abs_int(centre.y) <= reach(wrap.y) &&
+  reach_x <= reach(wrap.x) &&
+  reach_z <= reach(wrap.z) &&
   keys[5] > 0 &&
   keys[6] >= -MAX_TICK &&
   keys[6] <= MAX_TICK
@@ -251,6 +337,45 @@ pub fn World::set_track(
   keys : FixedArray[Int32],
   key_count : Int32,
 ) -> Int32 {
+  self.set_track_periodic(
+    id,
+    target,
+    property,
+    kind,
+    mode,
+    interp,
+    start,
+    length,
+    offset,
+    relative,
+    keys,
+    key_count,
+    false,
+    Vec3::zero(),
+  )
+}
+
+///|
+// `angles` reads a rotation track's components as angles that may turn many
+// times; `wrap` gives a position track a spatial period per axis, so what it
+// moves comes back round instead of running out of the world
+pub fn World::set_track_periodic(
+  self : World,
+  id : Int32,
+  target : Int32,
+  property : Int32,
+  kind : Int32,
+  mode : Int32,
+  interp : Int32,
+  start : Int32,
+  length : Int32,
+  offset : Int32,
+  relative : Bool,
+  keys : FixedArray[Int32],
+  key_count : Int32,
+  angles : Bool,
+  wrap : Vec3,
+) -> Int32 {
   if id < 1 ||
     id > MAX_TRACKS ||
     (target != WORLD_TARGET && target < 1) ||
@@ -290,11 +415,14 @@ pub fn World::set_track(
     (kind == TRACK_ORBIT && !track_orbitable(property)) ||
     (kind == TRACK_KEYS && key_count < 1) ||
     key_count > MAX_TRACK_KEYS ||
-    keys.length() < key_count * 4 {
+    keys.length() < key_count * 4 ||
+    (angles && property != TRACK_ROTATION) ||
+    (track_wraps(wrap) && property != TRACK_POSITION) ||
+    !track_wrap_valid(wrap) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if kind == TRACK_ORBIT {
-    if key_count != 2 || !track_orbit_valid(keys) {
+    if key_count != 2 || !track_orbit_valid(keys, wrap) {
       return self.fail(ERR_INVALID_VALUE)
     }
   } else if kind == TRACK_KEYS {
@@ -304,7 +432,9 @@ pub fn World::set_track(
       if tick < 0 ||
         tick > length ||
         (index > 0 && tick <= keys[base - 4]) ||
-        !track_range_valid(
+        !track_bound_valid(
+          angles,
+          wrap,
           relative,
           property,
           keys[base + 1],
@@ -316,15 +446,31 @@ pub fn World::set_track(
     }
   }
   if kind == TRACK_SPRING &&
-    (key_count != 2 || !track_spring_valid(keys, property, relative)) {
+    (
+      key_count != 2 ||
+      !track_spring_valid(keys, property, relative, angles, wrap)
+    ) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if kind == TRACK_NOISE &&
-    (key_count != 3 || !track_noise_valid(keys, property, relative)) {
+    (
+      key_count != 3 ||
+      !track_noise_valid(keys, property, relative, angles, wrap)
+    ) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if target != WORLD_TARGET && self.find_index(target) < 0 {
     return self.fail(ERR_NOT_FOUND)
+  }
+  if target != WORLD_TARGET && track_wraps(wrap) {
+    // what wraps comes back within half a period of where it was authored,
+    // so that half period has to fit inside the world
+    let authored = self.entities[self.find_index(target)].position()
+    if abs_int(authored.x) + wrap.x / 2 > MAX_COORD ||
+      abs_int(authored.y) + wrap.y / 2 > MAX_COORD ||
+      abs_int(authored.z) + wrap.z / 2 > MAX_COORD {
+      return self.fail(ERR_INVALID_VALUE)
+    }
   }
   if property == TRACK_LAMP_INTENSITY &&
     target != WORLD_TARGET &&
@@ -360,6 +506,8 @@ pub fn World::set_track(
     relative,
     key_count,
     keys: stored,
+    angles,
+    wrap,
   }
   self.succeed()
   ERR_NONE
@@ -564,14 +712,18 @@ fn track_spring_valid(
   keys : FixedArray[Int32],
   property : Int32,
   relative : Bool,
+  angles : Bool,
+  wrap : Vec3,
 ) -> Bool {
   let from = Vec3::{ x: keys[0], y: keys[1], z: keys[2], }
   let to = Vec3::{ x: keys[3], y: keys[4], z: keys[5], }
-  track_range_valid(relative, property, from.x, from.y, from.z) &&
-  track_range_valid(relative, property, to.x, to.y, to.z) &&
+  track_bound_valid(angles, wrap, relative, property, from.x, from.y, from.z) &&
+  track_bound_valid(angles, wrap, relative, property, to.x, to.y, to.z) &&
   (
     keys[7] >= ONE ||
-    track_range_valid(
+    track_bound_valid(
+      angles,
+      wrap,
       relative,
       property,
       2 * to.x - from.x,
@@ -618,20 +770,26 @@ fn track_noise_valid(
   keys : FixedArray[Int32],
   property : Int32,
   relative : Bool,
+  angles : Bool,
+  wrap : Vec3,
 ) -> Bool {
   let base = Vec3::{ x: keys[0], y: keys[1], z: keys[2], }
   let reach_x = 2 * keys[3]
   let reach_y = 2 * keys[4]
   let reach_z = 2 * keys[5]
-  track_range_valid(relative, property, base.x, base.y, base.z) &&
-  track_range_valid(
+  track_bound_valid(angles, wrap, relative, property, base.x, base.y, base.z) &&
+  track_bound_valid(
+    angles,
+    wrap,
     relative,
     property,
     base.x - reach_x,
     base.y - reach_y,
     base.z - reach_z,
   ) &&
-  track_range_valid(
+  track_bound_valid(
+    angles,
+    wrap,
     relative,
     property,
     base.x + reach_x,
@@ -843,15 +1001,31 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
   }
   let entity = self.entities[index]
   if track.property == TRACK_POSITION {
+    // a wrapped axis is measured from the pose the entity was authored in,
+    // which pass 0 may already have replaced and pass 1 adds to
+    let authored = self.launch[2 * index]
+    let current = entity.position()
+    let place = fn(
+      now : Int32,
+      rest : Int32,
+      value : Int32,
+      period : Int32,
+    ) -> Int32 {
+      if period == 0 {
+        clamp((if relative { now } else { 0 }) + value, -MAX_COORD, MAX_COORD)
+      } else if relative {
+        clamp(now + track_wrap_about(0, value, period), -MAX_COORD, MAX_COORD)
+      } else {
+        clamp(track_wrap_about(rest, value, period), -MAX_COORD, MAX_COORD)
+      }
+    }
     self.entities[index] = Entity::{
       ..entity,
-      position: track_combine(
-        entity.position(),
-        value,
-        relative,
-        -MAX_COORD,
-        MAX_COORD,
-      ),
+      position: Vec3::{
+        x: place(current.x, authored.x, value.x, track.wrap.x),
+        y: place(current.y, authored.y, value.y, track.wrap.y),
+        z: place(current.z, authored.z, value.z, track.wrap.z),
+      },
     }
   } else if track.property == TRACK_SCALE {
     self.entities[index] = Entity::{
@@ -859,15 +1033,27 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
       scale: track_combine(entity.scale(), value, relative, 1, 16 * ONE),
     }
   } else if track.property == TRACK_ROTATION {
+    // an angle track keeps turning past one revolution: the entity receives the
+    // same orientation it names, brought back into [-pi, pi)
+    let reach = if track.angles { TRACK_ANGLE_LIMIT } else { MAX_COORD }
+    let combined = track_combine(
+      entity.rotation(),
+      value,
+      relative,
+      -reach,
+      reach,
+    )
     self.entities[index] = Entity::{
       ..entity,
-      rotation: track_combine(
-        entity.rotation(),
-        value,
-        relative,
-        -MAX_COORD,
-        MAX_COORD,
-      ),
+      rotation: if track.angles {
+        Vec3::{
+          x: track_wrap_angle(combined.x),
+          y: track_wrap_angle(combined.y),
+          z: track_wrap_angle(combined.z),
+        }
+      } else {
+        combined
+      },
     }
   } else if track.property == TRACK_UV_OFFSET {
     let offset = track_combine(
@@ -1023,6 +1209,14 @@ pub fn World::temporal_hash(self : World) -> UInt64 {
         ] {
         hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
       }
+      // a track without either switch hashes exactly as it did before them
+      if track.angles || track_wraps(track.wrap) {
+        hash = hash_u64(
+          hash,
+          (if track.angles { 1 } else { 0 }).reinterpret_as_uint().to_uint64(),
+        )
+        hash = hash_vec(hash, track.wrap)
+      }
       for index in 0..<(track.key_count * 4) {
         hash = hash_u64(
           hash,
@@ -1095,6 +1289,13 @@ pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
 }
 
 ///|
+// the central difference over one tick, in units per second; a turning angle
+// track can cross many radians in a tick, so the product is taken in 64 bits
+fn track_velocity(ahead : Int32, behind : Int32) -> Int32 {
+  ((ahead.to_int64() - behind.to_int64()) * TICK_RATE.to_int64() / 2).to_int()
+}
+
+///|
 pub fn World::track_samples(
   self : World,
   tick : Int32,
@@ -1119,9 +1320,9 @@ pub fn World::track_samples(
     output[base + 4] = value.x
     output[base + 5] = value.y
     output[base + 6] = value.z
-    output[base + 7] = (ahead.x - behind.x) * TICK_RATE / 2
-    output[base + 8] = (ahead.y - behind.y) * TICK_RATE / 2
-    output[base + 9] = (ahead.z - behind.z) * TICK_RATE / 2
+    output[base + 7] = track_velocity(ahead.x, behind.x)
+    output[base + 8] = track_velocity(ahead.y, behind.y)
+    output[base + 9] = track_velocity(ahead.z, behind.z)
     output[base + 10] = track_local(track, tick)
     output[base + 11] = track_loop_index(track, tick)
     output[base + 12] = if track.relative { 1 } else { 0 }

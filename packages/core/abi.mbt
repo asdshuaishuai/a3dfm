@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 44
+pub const PROTOCOL_VERSION : Int32 = 46
 
 ///|
-pub const PLAN_VERSION : Int32 = 45
+pub const PLAN_VERSION : Int32 = 47
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -51,6 +51,10 @@ pub const INSTALL_ADDRESS : Int32 = 1_720_000
 
 ///|
 pub const OBSERVE_ADDRESS : Int32 = 1_752_768
+
+///|
+// the bone palettes of a frame: one run of matrices per skinned draw
+pub const BONE_ADDRESS : Int32 = 2_200_000
 
 ///|
 pub const MESH_INPUT_ADDRESS : Int32 = 2_500_000
@@ -113,16 +117,49 @@ pub const SCATTER_MAGIC : Int32 = 0x53435446
 pub const SKY_TABLE_MAGIC : Int32 = 0x534B5954
 
 ///|
-pub const INSTALL_HEADER_WORDS : Int32 = 39
+// the space-time structure: id, centre xyz, radius, extent, metric, spare
+pub const SPACE_TIME_WORDS : Int32 = 8
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = 69
+// the celestial matter in it: id, axis xyz, inner, outer, temperature,
+// brightness, timeScale, loopTicks, turbulence, kind
+pub const CELESTIAL_WORDS : Int32 = 12
 
 ///|
-pub const ENTITY_WORDS : Int32 = 63
+pub const STRUCTURE_WORDS : Int32 = SPACE_TIME_WORDS + CELESTIAL_WORDS
 
 ///|
-pub const METRIC_SLOTS : Int32 = 59
+pub const INSTALL_STRUCTURE : Int32 = 39
+
+///|
+pub const INSTALL_HEADER_WORDS : Int32 = 39 + STRUCTURE_WORDS
+
+///|
+pub const REQUEST_STAR_FIELD : Int32 = 69
+
+///|
+pub const REQUEST_STRUCTURE : Int32 = 70
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = 70 + STRUCTURE_WORDS
+
+///|
+pub const ENT_BONE_BASE : Int32 = 63
+
+///|
+pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1
+
+///|
+pub const METRIC_STAR_FIELD : Int32 = 59
+
+///|
+pub const METRIC_SPACE_TIME : Int32 = 60
+
+///|
+pub const METRIC_CELESTIAL : Int32 = 60 + SPACE_TIME_WORDS
+
+///|
+pub const METRIC_SLOTS : Int32 = 60 + STRUCTURE_WORDS
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -495,14 +532,17 @@ test "abi layout constants and texture slots stay consistent" {
     TEXTURE_INPUT_ADDRESS + 2_097_152 <= NOISE_ADDRESS &&
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
-  assert_eq(ENT_SCATTER + 1, ENTITY_WORDS)
-  assert_eq(METRIC_HAZE_DISTANCE + 1, METRIC_SLOTS)
+  assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
+  assert_eq(METRIC_CELESTIAL + CELESTIAL_WORDS, METRIC_SLOTS)
+  assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_HEADER_WORDS)
+  assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_HEADER_WORDS)
   assert_true(
     INSTALL_ADDRESS + (INSTALL_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
     OBSERVE_ADDRESS,
   )
+  assert_true(OBSERVE_ADDRESS + MAX_ENTITIES * ENTITY_WORDS * 4 <= BONE_ADDRESS)
   assert_true(
-    OBSERVE_ADDRESS + MAX_ENTITIES * ENTITY_WORDS * 4 <= MESH_INPUT_ADDRESS,
+    BONE_ADDRESS + MAX_ENTITIES * MAX_SKIN_BONES * 16 * 4 <= MESH_INPUT_ADDRESS,
   )
   assert_true(
     PLAN_ADDRESS + (REQUEST_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=

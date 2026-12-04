@@ -156,6 +156,7 @@ pub struct World {
   mut sky_background : Int32
   mut haze : Int32
   mut haze_distance : Int32
+  mut star_field : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -164,6 +165,8 @@ pub struct World {
   mut colliders : FixedArray[Collider]
   mut lamps : FixedArray[Lamp]
   mut scatters : FixedArray[Scatter]
+  mut space_time : SpaceTime
+  mut celestial : Celestial
   mut launch : FixedArray[Vec3]
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
@@ -178,6 +181,8 @@ pub fn World::new() -> World {
     colliders: FixedArray::make(MAX_ENTITIES, Collider::empty()),
     lamps: FixedArray::make(MAX_ENTITIES, Lamp::empty()),
     scatters: FixedArray::make(MAX_ENTITIES, Scatter::empty()),
+    space_time: SpaceTime::empty(),
+    celestial: Celestial::empty(),
     launch: FixedArray::make(2 * MAX_ENTITIES, Vec3::zero()),
     launch_state: FixedArray::make(MAX_ENTITIES, 0),
     sim_state: None,
@@ -213,6 +218,7 @@ pub fn World::new() -> World {
     sky_background: 0,
     haze: 0,
     haze_distance: 10 * ONE,
+    star_field: 0,
     last_spawned: 0,
     last_error: ERR_NONE,
     query_id: 0,
@@ -254,6 +260,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.sky_background = 0
   self.haze = 0
   self.haze_distance = 10 * ONE
+  self.star_field = 0
   self.last_spawned = 0
   self.last_error = ERR_NONE
   self.query_id = 0
@@ -262,6 +269,8 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.colliders = FixedArray::make(MAX_ENTITIES, Collider::empty())
   self.lamps = FixedArray::make(MAX_ENTITIES, Lamp::empty())
   self.scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
+  self.space_time = SpaceTime::empty()
+  self.celestial = Celestial::empty()
   self.launch = FixedArray::make(2 * MAX_ENTITIES, Vec3::zero())
   self.launch_state = FixedArray::make(MAX_ENTITIES, 0)
   self.sim_state = None
@@ -308,6 +317,8 @@ pub fn World::copy(self : World) -> World {
     colliders,
     lamps,
     scatters,
+    space_time: self.space_time,
+    celestial: self.celestial,
     launch,
     launch_state,
     sim_state: None,
@@ -339,6 +350,7 @@ pub fn World::copy(self : World) -> World {
     sky_background: self.sky_background,
     haze: self.haze,
     haze_distance: self.haze_distance,
+    star_field: self.star_field,
     last_spawned: self.last_spawned,
     last_error: self.last_error,
     query_id: self.query_id,
@@ -513,6 +525,11 @@ pub fn World::haze_distance(self : World) -> Int32 {
 }
 
 ///|
+pub fn World::star_field(self : World) -> Int32 {
+  self.star_field
+}
+
+///|
 pub fn World::query_id(self : World) -> Int32 {
   self.query_id
 }
@@ -636,6 +653,10 @@ pub const OPACITY_CUTOUT : Int32 = 2
 pub const OPACITY_ADDITIVE : Int32 = 3
 
 ///|
+// not drawn at all: a pose that carries tracks, children, a lamp or a collider
+pub const OPACITY_HIDDEN : Int32 = 4
+
+///|
 pub fn Entity::absorption(self : Entity) -> Int32 {
   self.absorption
 }
@@ -713,6 +734,11 @@ pub fn Entity::uv_offset_y(self : Entity) -> Int32 {
 ///|
 pub fn Entity::color(self : Entity) -> Int32 {
   self.color
+}
+
+///|
+pub fn World::index_of(self : World, id : Int32) -> Int32 {
+  self.find_index(id)
 }
 
 ///|
@@ -1149,7 +1175,7 @@ pub fn World::set_opacity_mode(self : World, id : Int32, mode : Int32) -> Int32 
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if mode < OPACITY_AUTO || mode > OPACITY_ADDITIVE {
+  if mode < OPACITY_AUTO || mode > OPACITY_HIDDEN {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
@@ -1282,7 +1308,9 @@ pub fn World::delete_entity(self : World, id : Int32) -> Int32 {
   if self.emitters[index].alive ||
     self.colliders[index].alive ||
     self.lamps[index].alive ||
-    self.scatters[index].alive {
+    self.scatters[index].alive ||
+    (self.space_time.alive && self.space_time.id == id) ||
+    (self.celestial.alive && self.celestial.id == id) {
     return self.fail(ERR_BUSY)
   }
   self.entities[index] = Entity::empty()
@@ -1393,6 +1421,7 @@ pub fn World::set_environment(
   sky_background : Int32,
   haze~ : Int32 = 0,
   haze_distance~ : Int32 = 10 * ONE,
+  star_field~ : Int32 = 0,
 ) -> Int32 {
   if ssr_strength < 0 || ssr_strength > ONE {
     return self.fail(ERR_INVALID_VALUE)
@@ -1410,6 +1439,9 @@ pub fn World::set_environment(
     return self.fail(ERR_INVALID_VALUE)
   }
   if haze_distance < ONE / 4 || haze_distance > 64 * ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if star_field < 0 || star_field > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if sky_strength < 0 || sky_strength > ONE {
@@ -1468,6 +1500,7 @@ pub fn World::set_environment(
   self.sky_background = sky_background
   self.haze = haze
   self.haze_distance = haze_distance
+  self.star_field = star_field
   self.succeed()
   ERR_NONE
 }
@@ -1522,6 +1555,9 @@ pub fn World::state_hash(self : World) -> UInt64 {
   if self.haze > 0 {
     hash = hash_u64(hash, self.haze.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, self.haze_distance.reinterpret_as_uint().to_uint64())
+  }
+  if self.star_field > 0 {
+    hash = hash_u64(hash, self.star_field.reinterpret_as_uint().to_uint64())
   }
   for entity in self.entities {
     if entity.alive {
@@ -1627,6 +1663,9 @@ pub fn World::state_hash(self : World) -> UInt64 {
   }
   if self.scatter_count() > 0 {
     hash = hash_u64(hash, self.scatter_hash())
+  }
+  if self.space_time.alive || self.celestial.alive {
+    hash = hash_u64(hash, self.structure_hash())
   }
   hash
 }

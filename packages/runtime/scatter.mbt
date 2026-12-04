@@ -17,6 +17,10 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
     y: 1.0F,
     z: 1.0F,
   })
+  let seed = cfg_int(config, "seed", 0)
+  if seed == outside_every_range {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
   let command = command_buffer(@core.SCATTER_BYTES)
   put_u8(command, 0, @core.CMD_SCATTER)
   put_i32(command, 1, cfg_int(config, "target", 0))
@@ -45,7 +49,7 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 65, source)
   put_i32(command, 69, cfg_int(config, "octaves", 1))
   put_i32(command, 73, cfg_fixed(config, "frequency", 1.0F))
-  put_i32(command, 77, cfg_int(config, "seed", 0))
+  put_i32(command, 77, seed)
   put_i32(command, 81, cfg_fixed(config, "coverage", 0.5F))
   put_i32(command, 85, cfg_fixed(config, "detail", 0.0F))
   put_i32(command, 89, cfg_fixed(config, "warp", 0.0F))
@@ -394,7 +398,7 @@ fn scatter_state(state : EngineState, tick : JsValue) -> JsValue {
     )
     return js_undefined()
   }
-  let moment : Int32 = from_js(tick)
+  let moment = js_whole(tick)
   let length = wasm_scatter_evaluate(state.exports, moment)
   if length < 0 {
     js_throw(js_error("Invalid tick: \{moment}"))
@@ -424,7 +428,8 @@ fn register_scatter(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "clearScatter",
-    to_js(fn(id : Int32) -> Observation {
+    to_js(fn(id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
       note_config(state, "clearScatter", js_undefined())
       let command = command_buffer(5)
       put_u8(command, 0, @core.CMD_SCATTER_CLEAR)

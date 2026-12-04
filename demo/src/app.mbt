@@ -36,6 +36,7 @@ priv struct AppState {
   physics_text : JsObject
   mut physics : JsValue
   mut pool : PoolSurface?
+  mut pelican : PelRig?
   texture_cache : JsObject
   mesh_cache : JsObject
   mut current_scene : String
@@ -55,6 +56,8 @@ priv struct AppState {
   mut quality_slow : Int32
   mut quality_switches : Int32
   mut quality_stamp : Float
+  mut quality_pinned : Bool
+  mut frame_scale : Float
   quality_text : JsObject
   still_status : JsObject
 }
@@ -279,13 +282,15 @@ fn build_showcase_scene(state : AppState, id : String) -> Unit {
     "atrium" => build_scene_08_atrium(state)
     "solar" => build_scene_09_solar(state)
     "assembly" => build_scene_10_assembly(state)
+    "pelican" => build_scene_11_pelican(state)
+    "blackhole" => build_scene_12_blackhole(state)
     _ => build_scene_01_studio(state)
   }
 }
 
 ///|
 fn sync_scene_chrome(state : AppState, meta : SceneMeta) -> Unit {
-  dom_set_text(state.scene_code, "\{meta.code} / 10")
+  dom_set_text(state.scene_code, "\{meta.code} / \{showcase_scenes().length()}")
   dom_set_text(state.scene_title, meta.title)
   dom_set_text(state.scene_summary, meta.summary)
   dom_set_value(state.still_samples, meta.still_samples.to_string())
@@ -324,18 +329,24 @@ fn load_scene(state : AppState, id : String) -> JsValue {
   let meta = find_scene(id)
   state.current_scene = meta.id
   state.pool = None
+  state.pelican = None
   state.selected_id = 0
   state.receipt = js_null()
   state.rsi_history = js_array_new()
   state.pointer = js_null()
   state.render_graph = js_null()
   state.play_length = meta.play_length
+  state.frame_scale = meta.frame_scale
   state.shown_tick = -1
   sheet_clear(state.sheet)
   reset_stages(state)
   set_stage(state, "write", "done")
   sync_scene_chrome(state, meta)
   ignore(transact(state, fn() -> Unit { build_showcase_scene(state, meta.id) }))
+  scene_quality_default(state, meta.auto_quality)
+  if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
+    apply_quality(state, refresh=false)
+  }
   let plan = show_tick(state, meta.default_tick)
   set_stage(state, "validate", "done")
   set_stage(state, "render", "done")
@@ -1699,43 +1710,62 @@ fn stat_element_id(name : String) -> String {
 
 ///|
 fn create_app_state() -> AppState {
+  new_app_state(document_query, url_query_param("scene"))
+}
+
+///|
+fn headless_element(_ : String) -> JsObject {
+  from_js(js_null())
+}
+
+///|
+#export_name("headless_build_scene")
+pub fn headless_build_scene(engine : JsValue, id : String) -> JsValue {
+  let state = new_app_state(headless_element, "")
+  state.engine = engine
+  build_showcase_scene(state, id)
+  call_engine(state, "observe", [])
+}
+
+///|
+fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
   let stats = js_object_new()
   for
     name in [
       "backend", "entities", "triangles", "revision", "tick", "staged", "stateHash",
       "planHash", "query", "error",
     ] {
-    js_set(stats, name, to_js(document_query("#stat-\{stat_element_id(name)}")))
+    js_set(stats, name, to_js(query("#stat-\{stat_element_id(name)}")))
   }
   let stages = js_object_new()
   for name in ["write", "validate", "render", "observe", "revise", "deliver"] {
-    js_set(stages, name, to_js(document_query("[data-stage=\"\{name}\"]")))
+    js_set(stages, name, to_js(query("[data-stage=\"\{name}\"]")))
   }
   AppState::{
-    canvas: document_query("#viewport"),
-    backend: document_query("#backend"),
-    render_state: document_query("#render-state"),
-    observation: document_query("#observation"),
-    adapter_text: document_query("#adapter"),
-    selection_text: document_query("#selection"),
-    receipt_text: document_query("#receipt"),
-    rsi_text: document_query("#rsi-log"),
-    ml_text: document_query("#ml-log"),
-    tick_text: document_query("#stat-tick"),
-    play_button: document_query("#play"),
-    scrubber: document_query("#scrubber"),
-    tick_readout: document_query("#tick-readout"),
-    sheet: document_query("#sheet"),
-    time_text: document_query("#time-log"),
-    physics_text: document_query("#physics-log"),
-    scene_code: document_query("#scene-code"),
-    scene_title: document_query("#scene-title"),
-    scene_summary: document_query("#scene-summary"),
-    drawer: document_query("#drawer"),
-    drawer_toggle: document_query("#drawer-toggle"),
-    still_samples: document_query("#still-samples"),
-    still_aperture: document_query("#still-aperture"),
-    still_focus: document_query("#still-focus"),
+    canvas: query("#viewport"),
+    backend: query("#backend"),
+    render_state: query("#render-state"),
+    observation: query("#observation"),
+    adapter_text: query("#adapter"),
+    selection_text: query("#selection"),
+    receipt_text: query("#receipt"),
+    rsi_text: query("#rsi-log"),
+    ml_text: query("#ml-log"),
+    tick_text: query("#stat-tick"),
+    play_button: query("#play"),
+    scrubber: query("#scrubber"),
+    tick_readout: query("#tick-readout"),
+    sheet: query("#sheet"),
+    time_text: query("#time-log"),
+    physics_text: query("#physics-log"),
+    scene_code: query("#scene-code"),
+    scene_title: query("#scene-title"),
+    scene_summary: query("#scene-summary"),
+    drawer: query("#drawer"),
+    drawer_toggle: query("#drawer-toggle"),
+    still_samples: query("#still-samples"),
+    still_aperture: query("#still-aperture"),
+    still_focus: query("#still-focus"),
     quality: "final",
     quality_auto: false,
     quality_frame_ms: 0.0,
@@ -1744,8 +1774,10 @@ fn create_app_state() -> AppState {
     quality_slow: 0,
     quality_switches: 0,
     quality_stamp: 0.0,
-    quality_text: document_query("#quality-status"),
-    still_status: document_query("#still-status"),
+    quality_pinned: false,
+    frame_scale: 1.0,
+    quality_text: query("#quality-status"),
+    still_status: query("#still-status"),
     stats,
     stages,
     engine: js_null(),
@@ -1766,15 +1798,13 @@ fn create_app_state() -> AppState {
     shown_tick: 0,
     physics: js_null(),
     pool: None,
+    pelican: None,
     texture_cache: js_object_new(),
     mesh_cache: js_object_new(),
-    current_scene: {
-      let requested = url_query_param("scene")
-      if requested == "" {
-        "studio"
-      } else {
-        find_scene(requested).id
-      }
+    current_scene: if scene == "" {
+      "studio"
+    } else {
+      find_scene(scene).id
     },
   }
 }

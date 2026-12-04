@@ -27,7 +27,33 @@ priv type GlTexture
 priv type GlFramebuffer
 
 ///|
-const VERTEX_SOURCE : String =
+// the skin of a vertex: the blend of its bones' matrices, a matrix being four
+// texels of the palette texture in the row and column of its slot
+const SKIN_VERTEX_GLSL : String =
+  #|mat4 boneAt(int slot) {
+  #|  int column = (slot & 127) * 4;
+  #|  int row = slot >> 7;
+  #|  return mat4(
+  #|    texelFetch(uBones, ivec2(column, row), 0),
+  #|    texelFetch(uBones, ivec2(column + 1, row), 0),
+  #|    texelFetch(uBones, ivec2(column + 2, row), 0),
+  #|    texelFetch(uBones, ivec2(column + 3, row), 0)
+  #|  );
+  #|}
+  #|mat4 skinMatrix(int base) {
+  #|  float total = max(dot(aWeights, vec4(1.0)), 1e-6);
+  #|  mat4 skin = mat4(0.0);
+  #|  for (int corner = 0; corner < 4; corner++) {
+  #|    float weight = aWeights[corner] / total;
+  #|    if (weight > 0.0) {
+  #|      skin += boneAt(base + int(aBones[corner])) * weight;
+  #|    }
+  #|  }
+  #|  return skin;
+  #|}
+
+///|
+const VERTEX_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|layout(location = 0) in vec3 aPosition;
@@ -40,6 +66,11 @@ const VERTEX_SOURCE : String =
   #|layout(location = 7) in vec3 aNormal0;
   #|layout(location = 8) in vec3 aNormal1;
   #|layout(location = 9) in vec3 aNormal2;
+  #|layout(location = 10) in vec4 aColour;
+  #|layout(location = 11) in vec4 aBones;
+  #|layout(location = 12) in vec4 aWeights;
+  #|uniform highp sampler2D uBones;
+  #|uniform vec4 uPattern;
   #|uniform vec3 uCameraPosition;
   #|uniform vec3 uCameraTarget;
   #|uniform mat4 uLightVP;
@@ -52,10 +83,21 @@ const VERTEX_SOURCE : String =
   #|out vec3 vNormal;
   #|out vec2 vUv;
   #|out vec4 vShadowCoord;
+  #|out vec4 vColour;
+
+///|
+const VERTEX_MAIN : String =
   #|void main() {
   #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
   #|  mat3 normalMatrix = mat3(aNormal0, aNormal1, aNormal2);
-  #|  vec3 world = (model * vec4(aPosition, 1.0)).xyz;
+  #|  vec3 position = aPosition;
+  #|  vec3 normal = aNormal;
+  #|  if (uPattern.z >= 0.0) {
+  #|    mat4 skin = skinMatrix(int(uPattern.z));
+  #|    position = (skin * vec4(aPosition, 1.0)).xyz;
+  #|    normal = mat3(skin) * aNormal;
+  #|  }
+  #|  vec3 world = (model * vec4(position, 1.0)).xyz;
   #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
   #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
   #|  vec3 up = cross(right, forward);
@@ -70,8 +112,9 @@ const VERTEX_SOURCE : String =
   #|  gl_Position = vec4(cameraX * uFocal / aspect, cameraY * uFocal, depth, cameraZ);
   #|  gl_Position.xy += uJitter * 2.0 / uViewport * cameraZ + uLens.xy * (cameraZ - uLens.z) * uFocal / uLens.z * vec2(1.0 / aspect, 1.0);
   #|  vWorldPosition = world;
-  #|  vNormal = normalize(normalMatrix * aNormal);
+  #|  vNormal = normalize(normalMatrix * normal);
   #|  vUv = aUv * uUvTransform.xy + uUvTransform.zw;
+  #|  vColour = aColour;
   #|  vShadowCoord = uLightVP * vec4(world, 1.0);
   #|}
 
@@ -81,6 +124,7 @@ const FRAGMENT_SOURCE : String =
   #|precision highp float;
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
+  #|uniform mat4 uLightVP;
   #|in vec2 vUv;
   #|uniform sampler2D uTexture;
   #|uniform sampler2D uNormalTexture;
@@ -110,6 +154,7 @@ const FRAGMENT_SOURCE : String =
   #|uniform sampler2D uSceneDepth;
   #|uniform vec4 uTextureFlags;
   #|in vec4 vShadowCoord;
+  #|in vec4 vColour;
   #|uniform sampler2D uShadowMap;
   #|uniform vec3 uBaseColor;
   #|uniform vec4 uMaterial;
@@ -246,9 +291,16 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
   #|}
-  #|float softShadow(vec3 projected, float bias, float slope) {
+  #|vec2 snapShadowTexel(vec2 uv) {
+  #|  return (min(floor(clamp(uv, vec2(0.0), vec2(1.0)) * 1024.0), vec2(1023.0)) + 0.5) / 1024.0;
+  #|}
+  #|float tapAllowance(float r, float facing, float slopeBias) {
+  #|  float curved = r * 0.0002069 + r * r * 0.0000275 / facing;
+  #|  return min(min(curved, 0.02), r * slopeBias);
+  #|}
+  #|float softShadow(vec3 projected, float bias, vec2 grad, float facing) {
   #|  float softness = uShadowSoftness * 0.3;
-  #|float slopeBias = slope * 0.0234 * 1.2 / 39.9;
+  #|  float slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * 0.0234 * 1.2 / 39.9;
   #|  float angle = shadowRotation(gl_FragCoord.xy) * 6.2831853;
   #|  float searchRadius = softness * 2.5 * 42.6666667;
   #|  float cosA = cos(angle);
@@ -261,9 +313,9 @@ const FRAGMENT_SOURCE : String =
   #|    float a = fi * 2.3999632;
   #|    vec2 disk = vec2(cos(a), sin(a)) * r;
   #|    vec2 offset = vec2(disk.x * cosA - disk.y * sinA, disk.x * sinA + disk.y * cosA);
-  #|    vec2 uv = clamp(projected.xy + offset / 1024.0, vec2(0.0), vec2(1.0));
+  #|    vec2 uv = snapShadowTexel(projected.xy + offset / 1024.0);
   #|    float depth = texture(uShadowMap, uv).r;
-  #|    if (depth < projected.z - bias - r * slopeBias) {
+  #|    if (depth < projected.z + dot(uv - projected.xy, grad) - bias - tapAllowance(r, facing, slopeBias)) {
   #|      blockerSum += depth;
   #|      blockerCount += 1.0;
   #|    }
@@ -273,15 +325,15 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  float blocker = blockerSum / blockerCount;
   #|  float radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
-  #|float filterBias = bias + radius * slopeBias;
+  #|  float filterBias = bias + tapAllowance(radius, facing, slopeBias);
   #|  float visibility = 0.0;
   #|  for (int i = 0; i < 16; i++) {
   #|    float fi = float(i) + 0.5;
   #|    float r = sqrt(fi / 16.0) * radius;
   #|    float a = fi * 2.3999632 + angle;
-  #|    vec2 uv = clamp(projected.xy + vec2(cos(a), sin(a)) * r / 1024.0, vec2(0.0), vec2(1.0));
+  #|    vec2 uv = snapShadowTexel(projected.xy + vec2(cos(a), sin(a)) * r / 1024.0);
   #|    float depth = texture(uShadowMap, uv).r;
-  #|    visibility += projected.z - filterBias <= depth ? 1.0 : 0.0;
+  #|    visibility += projected.z + dot(uv - projected.xy, grad) - filterBias <= depth ? 1.0 : 0.0;
   #|  }
   #|  return visibility / 16.0;
   #|}
@@ -292,9 +344,12 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  float bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
   #|  if (uShadowSoftness > 0.0001) {
-  #|    float cosine = max(dot(normal, lightDirection), 0.05);
-  #|    float slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
-  #|    return softShadow(projected, bias, slope);
+  #|    vec3 geometric = normalize(vNormal);
+  #|    vec3 lightRight = vec3(uLightVP[0][0], uLightVP[1][0], uLightVP[2][0]);
+  #|    vec3 lightUp = vec3(uLightVP[0][1], uLightVP[1][1], uLightVP[2][1]);
+  #|    float facing = max(dot(geometric, lightDirection), 0.05);
+  #|    vec2 grad = 1.203008 * vec2(dot(lightRight, geometric), dot(lightUp, geometric)) / facing;
+  #|    return softShadow(projected, bias, grad, facing);
   #|  }
   #|  float visibility = 0.0;
   #|  vec2 texel = vec2(1.0 / 1024.0);
@@ -381,7 +436,7 @@ const FRAGMENT_SOURCE : String =
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
   #|  vec4 texel = texture(uTexture, uv);
   #|  if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
-  #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x);
+  #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
   #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
   #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
   #|  float emissive = uMaterial.z;
@@ -884,7 +939,7 @@ const VOLUME_UPSAMPLE_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
-const SKY_BG_FRAGMENT_SOURCE : String =
+const SKY_BG_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|in vec2 vUv;
@@ -897,9 +952,17 @@ const SKY_BG_FRAGMENT_SOURCE : String =
   #|uniform vec3 uLightColor;
   #|uniform vec3 uLightPosition;
   #|uniform float uSkyBackground;
+  #|uniform float uStarField;
   #|uniform float uExposure;
   #|uniform float uLinear;
   #|out vec4 outColor;
+  #|
+
+///|
+// the scene's own background along a direction, shared by the sky background
+// pass and the space-time pass: the analytic sky, and the stars and the galaxy
+// band when the environment has a star field
+const SKY_FUNCTIONS : String =
   #|vec3 acesFilm(vec3 x) {
   #|  float a = 2.51;
   #|  float b = 0.03;
@@ -908,18 +971,134 @@ const SKY_BG_FRAGMENT_SOURCE : String =
   #|  float e = 0.14;
   #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
   #|}
+  #|
   #|vec3 toSrgb(vec3 value) {
   #|  vec3 low = value * 12.92;
   #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
   #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
   #|}
-  #|void main() {
-  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
-  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
-  #|  vec3 up = cross(right, forward);
-  #|  vec2 ndc = vUv * 2.0 - 1.0;
-  #|  float aspect = uViewport.x / max(uViewport.y, 1.0);
-  #|  vec3 dir = normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal));
+  #|
+  #|float hash31(vec3 p) {
+  #|  vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  #|  q += dot(q, q.yzx + 33.33);
+  #|  return fract((q.x + q.y) * q.z);
+  #|}
+  #|
+  #|vec3 blackbody(float t) {
+  #|  float tt = t * t;
+  #|  float u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * tt) /
+  #|    (1.0 + 8.42420235e-4 * t + 7.08145163e-7 * tt);
+  #|  float v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * tt) /
+  #|    (1.0 - 2.89741816e-5 * t + 1.61456053e-7 * tt);
+  #|  float d = 2.0 * u - 8.0 * v + 4.0;
+  #|  float x = 3.0 * u / d;
+  #|  float y = 2.0 * v / d;
+  #|  float bigX = x / y;
+  #|  float bigZ = (1.0 - x - y) / y;
+  #|  vec3 colour = vec3(
+  #|    3.2406 * bigX - 1.5372 - 0.4986 * bigZ,
+  #|    -0.9689 * bigX + 1.8758 + 0.0415 * bigZ,
+  #|    0.0557 * bigX - 0.2040 + 1.0570 * bigZ
+  #|  );
+  #|  colour = max(colour, vec3(0.0));
+  #|  return colour / max(max(colour.r, colour.g), max(colour.b, 1e-4));
+  #|}
+  #|
+  #|float noise3(vec3 p, float seed) {
+  #|  vec3 i = floor(p);
+  #|  vec3 f = p - i;
+  #|  vec3 u = f * f * (3.0 - 2.0 * f);
+  #|  vec3 base = i + vec3(0.0, 0.0, seed);
+  #|  float c000 = hash31(base);
+  #|  float c100 = hash31(base + vec3(1.0, 0.0, 0.0));
+  #|  float c010 = hash31(base + vec3(0.0, 1.0, 0.0));
+  #|  float c110 = hash31(base + vec3(1.0, 1.0, 0.0));
+  #|  float c001 = hash31(base + vec3(0.0, 0.0, 1.0));
+  #|  float c101 = hash31(base + vec3(1.0, 0.0, 1.0));
+  #|  float c011 = hash31(base + vec3(0.0, 1.0, 1.0));
+  #|  float c111 = hash31(base + vec3(1.0, 1.0, 1.0));
+  #|  return mix(
+  #|    mix(mix(c000, c100, u.x), mix(c010, c110, u.x), u.y),
+  #|    mix(mix(c001, c101, u.x), mix(c011, c111, u.x), u.y),
+  #|    u.z
+  #|  );
+  #|}
+  #|
+  #|vec3 cubeFaceDir(int face, vec2 uv) {
+  #|  if (face == 0) {
+  #|    return vec3(1.0, uv.y, uv.x);
+  #|  }
+  #|  if (face == 1) {
+  #|    return vec3(-1.0, uv.y, uv.x);
+  #|  }
+  #|  if (face == 2) {
+  #|    return vec3(uv.x, 1.0, uv.y);
+  #|  }
+  #|  if (face == 3) {
+  #|    return vec3(uv.x, -1.0, uv.y);
+  #|  }
+  #|  if (face == 4) {
+  #|    return vec3(uv.x, uv.y, 1.0);
+  #|  }
+  #|  return vec3(uv.x, uv.y, -1.0);
+  #|}
+  #|
+  #|vec3 starLayer(vec3 dir, float cells, float seed, float sigma, vec3 radialDir, float compression) {
+  #|  vec3 a = abs(dir);
+  #|  int face = 0;
+  #|  vec2 uv = vec2(0.0);
+  #|  if (a.x >= a.y && a.x >= a.z) {
+  #|    face = dir.x < 0.0 ? 1 : 0;
+  #|    uv = vec2(dir.z, dir.y) / a.x;
+  #|  } else if (a.y >= a.z) {
+  #|    face = dir.y < 0.0 ? 3 : 2;
+  #|    uv = vec2(dir.x, dir.z) / a.y;
+  #|  } else {
+  #|    face = dir.z < 0.0 ? 5 : 4;
+  #|    uv = vec2(dir.x, dir.y) / a.z;
+  #|  }
+  #|  vec2 cell = floor(uv * cells);
+  #|  vec3 key = vec3(cell, float(face) * 13.0 + seed);
+  #|  float r1 = hash31(key);
+  #|  float r2 = hash31(key + vec3(0.37, 0.11, 0.53));
+  #|  float r3 = hash31(key + vec3(0.71, 0.93, 0.29));
+  #|  vec2 starUv = (cell + 0.5 + (vec2(r1, r2) - 0.5) * 0.5) / cells;
+  #|  vec3 starDir = normalize(cubeFaceDir(face, starUv));
+  #|  float cosg = clamp(dot(dir, starDir), -1.0, 1.0);
+  #|  vec3 offset = starDir - dir * cosg;
+  #|  float dr = dot(offset, radialDir);
+  #|  float dt = sqrt(max(dot(offset, offset) - dr * dr, 0.0));
+  #|  float sigmaR = max(sigma * compression, sigma * 0.5);
+  #|  float flux = pow(r3, 24.0) * 14.0 + pow(r3, 5.0) * 0.1;
+  #|  float shape = exp(-0.5 * (dr * dr / (sigmaR * sigmaR) + dt * dt / (sigma * sigma)));
+  #|  return blackbody(mix(3000.0, 12000.0, r1 * r1)) * (flux * (sigma / sigmaR) * shape);
+  #|}
+  #|
+  #|vec3 galaxyBand(vec3 dir, float compression) {
+  #|  vec3 pole = normalize(vec3(0.8, 0.6, 0.0));
+  #|  float lat = dot(dir, pole);
+  #|  float band = exp(-lat * lat * 39.0);
+  #|  float cloud = noise3(dir * 3.1, 1.0);
+  #|  float dust = noise3(dir * 5.3 + vec3(2.7, 1.3, 0.9), 2.0);
+  #|  if (compression > 0.3) {
+  #|    cloud = mix(cloud, noise3(dir * 9.7 + vec3(0.4, 3.1, 1.7), 3.0), 0.35);
+  #|    dust = mix(dust, noise3(dir * 14.0 + vec3(3.3, 0.2, 2.8), 4.0), 0.35);
+  #|  }
+  #|  float lanes = smoothstep(0.3, 0.62, dust);
+  #|  float glow = band * (0.1 + 0.9 * cloud) * (0.35 + 0.65 * lanes);
+  #|  return mix(vec3(0.45, 0.52, 0.82), vec3(0.95, 0.82, 0.66), band) * (glow * 0.5 + 0.012);
+  #|}
+  #|
+  #|vec3 starLight(vec3 dir, float compression, vec3 radialDir) {
+  #|  float focalPx = uFocal * uViewport.y * 0.5;
+  #|  float sigma = 0.6 / focalPx;
+  #|  vec3 stars = starLayer(dir, 26.0, 1.0, sigma, radialDir, compression) +
+  #|    starLayer(dir, 44.0, 5.0, sigma, radialDir, compression) +
+  #|    galaxyBand(dir, compression);
+  #|  return stars * uStarField;
+  #|}
+  #|
+  #|vec3 skyTone(vec3 dir) {
   #|  vec3 sunDir = normalize(uLightPosition - uCameraPosition);
   #|  float h = clamp(dir.y, 0.0, 1.0);
   #|  vec3 amb = uAmbientColor * uAmbientIntensity;
@@ -931,11 +1110,287 @@ const SKY_BG_FRAGMENT_SOURCE : String =
   #|  vec3 sky = mix(horizon, zenith, pow(h, 0.48));
   #|  vec3 mie = uLightColor * (0.30 * pow(sunAlign, 12.0) + 1.60 * pow(sunAlign, 96.0) + 7.0 * smoothstep(0.9985, 0.9996, sunAlign));
   #|  vec3 below = mix(horizon, amb * 0.35, smoothstep(0.0, 0.32, -dir.y));
-  #|  vec3 col = dir.y >= 0.0 ? (sky + mie) : (below + mie * exp(-max(-dir.y, 0.0) * 18.0));
+  #|  return dir.y >= 0.0 ? (sky + mie) : (below + mie * exp(-max(-dir.y, 0.0) * 18.0));
+  #|}
+  #|
+  #|// the sky as it reaches the frame: the background strength picks between the
+  #|// clear colour and the lit sky
+  #|vec3 skyLit(vec3 dir) {
   #|  vec3 baseClear = vec3(0.0020, 0.0031, 0.0060);
-  #|  vec3 lit = mix(baseClear, col * uExposure, uSkyBackground);
+  #|  return mix(baseClear, skyTone(dir) * uExposure, uSkyBackground);
+  #|}
+  #|
+
+///|
+const SKY_BG_MAIN : String =
+  #|void main() {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec2 ndc = vUv * 2.0 - 1.0;
+  #|  float aspect = uViewport.x / max(uViewport.y, 1.0);
+  #|  vec3 dir = normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal));
+  #|  vec3 lit = skyLit(dir);
+  #|  if (uStarField > 0.0) {
+  #|    lit = lit + starLight(dir, 1.0, right);
+  #|  }
   #|  outColor = vec4(uLinear > 0.5 ? lit : toSrgb(acesFilm(lit)), 1.0);
   #|}
+
+///|
+fn sky_bg_fragment_source() -> String {
+  SKY_BG_HEAD + SKY_FUNCTIONS + SKY_BG_MAIN
+}
+
+///|
+const SPACE_TIME_HEAD : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec2 vUv;
+  #|uniform vec3 uCameraPosition;
+  #|uniform vec3 uCameraTarget;
+  #|uniform vec2 uViewport;
+  #|uniform float uFocal;
+  #|uniform vec3 uStructureCentre;
+  #|uniform float uStructureRadius;
+  #|uniform vec3 uMatterAxis;
+  #|uniform vec4 uDisk;
+  #|uniform vec4 uField;
+  #|uniform vec3 uAmbientColor;
+  #|uniform float uAmbientIntensity;
+  #|uniform vec3 uLightColor;
+  #|uniform vec3 uLightPosition;
+  #|uniform float uSkyBackground;
+  #|uniform float uStarField;
+  #|uniform float uExposure;
+  #|uniform float uLinear;
+  #|out vec4 outColor;
+  #|
+
+///|
+// light through a space-time structure: each pixel's ray is integrated along a
+// null geodesic, meets whatever matter lies in the structure on the way, and
+// ends on the scene's own background along the direction it leaves by. A ray
+// that never leaves brings nothing back, and that is the black hole
+const SPACE_TIME_FUNCTIONS : String =
+  #|struct GeodesicRay {
+  #|  vec3 p;
+  #|  vec3 v;
+  #|};
+  #|
+  #|struct GeodesicTrace {
+  #|  vec3 outDir;
+  #|  float bend;
+  #|  vec3 hitPos;
+  #|  int state;
+  #|};
+  #|
+  #|vec3 geodesicAccelerate(vec3 x, float h2) {
+  #|  float r2 = dot(x, x);
+  #|  return x * (-1.5 * h2 / (r2 * r2 * sqrt(r2)));
+  #|}
+  #|
+  #|GeodesicRay geodesicAdvance(GeodesicRay ray, float h2, float stride) {
+  #|  float halfStride = 0.5 * stride;
+  #|  vec3 a1 = geodesicAccelerate(ray.p, h2);
+  #|  vec3 v2 = ray.v + a1 * halfStride;
+  #|  vec3 a2 = geodesicAccelerate(ray.p + ray.v * halfStride, h2);
+  #|  vec3 v3 = ray.v + a2 * halfStride;
+  #|  vec3 a3 = geodesicAccelerate(ray.p + v2 * halfStride, h2);
+  #|  vec3 v4 = ray.v + a3 * stride;
+  #|  vec3 a4 = geodesicAccelerate(ray.p + v3 * stride, h2);
+  #|  float sixth = stride / 6.0;
+  #|  GeodesicRay result;
+  #|  result.p = ray.p + sixth * (ray.v + 2.0 * v2 + 2.0 * v3 + v4);
+  #|  result.v = ray.v + sixth * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+  #|  return result;
+  #|}
+  #|
+  #|vec3 frameToShapeDir(vec3 o, vec3 dir) {
+  #|  float dist = length(o);
+  #|  vec3 radial = o / dist;
+  #|  float along = dot(dir, radial);
+  #|  vec3 tangent = dir - radial * along;
+  #|  float sinA = length(tangent);
+  #|  if (sinA < 1e-6) {
+  #|    return dir;
+  #|  }
+  #|  float sinP = sinA * sqrt(dist / (dist - 1.0 + sinA * sinA));
+  #|  float cosP = sign(along) * sqrt(max(1.0 - sinP * sinP, 0.0));
+  #|  return normalize(tangent * (sinP / sinA) + radial * cosP);
+  #|}
+  #|
+  #|vec3 shapeToLocalDir(vec3 p, vec3 v) {
+  #|  float dist = length(p);
+  #|  vec3 radial = p / dist;
+  #|  float along = dot(v, radial);
+  #|  vec3 tangent = v - radial * along;
+  #|  float sinP = length(tangent);
+  #|  if (sinP < 1e-6) {
+  #|    return normalize(v);
+  #|  }
+  #|  float sinA = sqrt(max(min(sinP * sinP * (dist - 1.0) / (dist - sinP * sinP), 1.0), 0.0));
+  #|  float cosA = sign(along) * sqrt(max(1.0 - sinA * sinA, 0.0));
+  #|  return normalize(tangent * (sinA / sinP) + radial * cosA);
+  #|}
+  #|
+  #|GeodesicTrace geodesicTrace(vec3 o, vec3 dir, vec3 n, float rIn, float rOut) {
+  #|  vec3 start = frameToShapeDir(o, dir);
+  #|  vec3 cross0 = cross(o, start);
+  #|  float h2 = dot(cross0, cross0);
+  #|  float farOut = max(6.0 * sqrt(h2), 8.0);
+  #|  GeodesicRay ray = GeodesicRay(o, start);
+  #|  GeodesicTrace result = GeodesicTrace(dir, 0.0, vec3(0.0), 0);
+  #|  for (int i = 0; i < 448; i++) {
+  #|    float r2 = dot(ray.p, ray.p);
+  #|    if (r2 < 1.0) {
+  #|      result.state = 1;
+  #|      return result;
+  #|    }
+  #|    if (r2 > farOut * farOut && dot(ray.p, ray.v) > 0.0) {
+  #|      break;
+  #|    }
+  #|    float r = sqrt(r2);
+  #|    float kappa = 1.5 * h2 / (r2 * r2);
+  #|    float stride = min(0.2 * r, max(0.012, 0.05 / kappa));
+  #|    GeodesicRay next = geodesicAdvance(ray, h2, stride);
+  #|    float s0 = dot(ray.p, n);
+  #|    float s1 = dot(next.p, n);
+  #|    if (s0 * s1 < 0.0) {
+  #|      vec3 crossing = ray.p + (next.p - ray.p) * (s0 / (s0 - s1));
+  #|      float rc = length(crossing);
+  #|      if (rc >= rIn && rc <= rOut) {
+  #|        result.state = 2;
+  #|        result.hitPos = crossing;
+  #|        return result;
+  #|      }
+  #|    }
+  #|    ray = next;
+  #|  }
+  #|  float r2 = dot(ray.p, ray.p);
+  #|  float residual = 1.5 * h2 / (r2 * sqrt(r2));
+  #|  vec3 outward = ray.p - ray.v * dot(ray.p, ray.v);
+  #|  vec3 shapeDir = normalize(ray.v - outward * (residual / max(length(outward), 1e-6)));
+  #|  result.outDir = shapeToLocalDir(ray.p, shapeDir);
+  #|  result.bend = acos(clamp(dot(dir, result.outDir), -1.0, 1.0));
+  #|  return result;
+  #|}
+  #|
+  #|float noise2(float x, float y, float period, float seed) {
+  #|  float ix = floor(x);
+  #|  float iy = floor(y);
+  #|  float fx = x - ix;
+  #|  float fy = y - iy;
+  #|  float x0 = ix - floor(ix / period) * period;
+  #|  float x1 = x0 + (x0 + 1.0 >= period ? 1.0 - period : 1.0);
+  #|  float sx = fx * fx * (3.0 - 2.0 * fx);
+  #|  float sy = fy * fy * (3.0 - 2.0 * fy);
+  #|  float a = hash31(vec3(x0, iy, seed));
+  #|  float b = hash31(vec3(x1, iy, seed));
+  #|  float c = hash31(vec3(x0, iy + 1.0, seed));
+  #|  float d = hash31(vec3(x1, iy + 1.0, seed));
+  #|  return mix(mix(a, b, sx), mix(c, d, sx), sy);
+  #|}
+  #|
+  #|float diskBandNoise(float band, float w, float phi, float span, float time, float loopSeconds, float radius) {
+  #|  float uBand = exp((band + 0.5) / 12.0 * span);
+  #|  float speed = 4.0 / (radius * sqrt(2.0 * uBand * uBand * uBand));
+  #|  if (loopSeconds > 0.0) {
+  #|    speed = 6.2831853 * max(1.0, floor(speed * loopSeconds / 6.2831853 + 0.5)) / loopSeconds;
+  #|  }
+  #|  float turn = fract((phi - speed * time) / 6.2831853);
+  #|  float y = w * 2.0 + band * 3.7;
+  #|  float seed = 1.0 + band * 0.173;
+  #|  float coarse = noise2(turn * 6.0, y, 6.0, seed);
+  #|  float fine = noise2(turn * 12.0 + 0.37, y * 2.0 + 1.3, 12.0, seed + 0.5);
+  #|  return 0.62 * coarse + 0.38 * fine;
+  #|}
+  #|
+  #|vec4 accretionDisk(vec3 pos, vec3 n, vec3 axisA, vec3 axisB, float lm, float camDist, float rIn, float rOut, float time, float loopSeconds, float radius, float temperature) {
+  #|  float r = length(pos);
+  #|  float omega = 1.0 / sqrt(2.0 * r * r * r);
+  #|  float ut = 1.0 / sqrt(max(1.0 - 1.5 / r, 0.05));
+  #|  float observer = sqrt(max(1.0 - 1.0 / max(camDist, 1.02), 0.01));
+  #|  float shift = min(1.0 / (ut * observer * max(1.0 - omega * lm, 0.05)), 8.0);
+  #|  float u = r / rIn;
+  #|  float tau = pow(u, -0.75) * pow(max(1.0 - 1.0 / sqrt(u), 0.0), 0.25) / 0.488;
+  #|  vec3 planar = pos - n * dot(pos, n);
+  #|  float phi = atan(dot(planar, axisB), dot(planar, axisA));
+  #|  float span = log(rOut / rIn);
+  #|  float w = log(u) / span * 12.0;
+  #|  float band = floor(w);
+  #|  float blend = smoothstep(0.0, 1.0, w - band);
+  #|  float pattern = mix(
+  #|    diskBandNoise(band, w, phi, span, time, loopSeconds, radius),
+  #|    diskBandNoise(band + 1.0, w, phi, span, time, loopSeconds, radius),
+  #|    blend
+  #|  );
+  #|  float fade = 1.0 - smoothstep(0.9 * rOut, rOut, r);
+  #|  float energy = min(pow(tau * shift, 4.0) * mix(1.1, 0.55 + pattern, uField.z) * fade, 4096.0);
+  #|  return vec4(blackbody(temperature * tau * shift), energy);
+  #|}
+  #|
+
+///|
+const SPACE_TIME_MAIN : String =
+  #|void main() {
+  #|  vec2 ndc = vUv * 2.0 - 1.0;
+  #|  float aspect = uViewport.x / max(uViewport.y, 1.0);
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 dir = normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal));
+  #|  vec3 n = normalize(uMatterAxis);
+  #|  float rIn = uDisk.x;
+  #|  float rOut = uDisk.y;
+  #|  vec3 raw = (uCameraPosition - uStructureCentre) / uStructureRadius;
+  #|  float camDist = max(length(raw), 1.02);
+  #|  vec3 o = raw * (camDist / max(length(raw), 1e-6));
+  #|  vec3 axisA = normalize(cross(n, abs(n.z) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0)));
+  #|  vec3 axisB = cross(n, axisA);
+  #|  vec3 start = frameToShapeDir(o, dir);
+  #|  vec3 cross0 = cross(o, start);
+  #|  float h2 = dot(cross0, cross0);
+  #|  float lm = -dot(cross0, n) / sqrt(max(1.0 - h2 / (camDist * camDist * camDist), 0.01));
+  #|  float b = sqrt(h2);
+  #|  float reach = uField.w / uStructureRadius;
+  #|  vec3 outDir = dir;
+  #|  float bend = 0.0;
+  #|  vec4 disk = vec4(0.0);
+  #|  bool captured = false;
+  #|  bool hit = false;
+  #|  if (b > reach) {
+  #|    // far from the structure the field is weak: the deflection of a straight ray is closed form
+  #|    vec3 outward = o - dir * dot(o, dir);
+  #|    float deflection = 2.0 / b + 0.2945243 / (b * b);
+  #|    outDir = normalize(dir - outward * (deflection / max(length(outward), 1e-6)));
+  #|    bend = deflection;
+  #|  } else {
+  #|    GeodesicTrace trace = geodesicTrace(o, dir, n, rIn, rOut);
+  #|    captured = trace.state == 1;
+  #|    hit = trace.state == 2;
+  #|    if (trace.state == 2) {
+  #|      disk = accretionDisk(trace.hitPos, n, axisA, axisB, lm, camDist, rIn, rOut, uField.x, uField.y, uStructureRadius, uDisk.z);
+  #|    }
+  #|    outDir = trace.outDir;
+  #|    bend = trace.bend;
+  #|  }
+  #|  vec3 lit = vec3(0.0);
+  #|  if (!captured) {
+  #|    float compression = clamp(1.0 / (1.0 + 1.5 * bend / max(b, 0.5)), 0.15, 1.0);
+  #|    vec3 toCentre = -o / length(o);
+  #|    vec3 radialRaw = toCentre - outDir * dot(toCentre, outDir);
+  #|    vec3 radialDir = length(radialRaw) < 1e-5 ? right : radialRaw / length(radialRaw);
+  #|    float open = hit ? 0.0 : 1.0;
+  #|    lit = skyLit(outDir) * open + (starLight(outDir, compression, radialDir) * open + disk.rgb * disk.a * uDisk.w) * uExposure;
+  #|  }
+  #|  outColor = vec4(uLinear > 0.5 ? lit : toSrgb(acesFilm(lit)), 1.0);
+  #|}
+
+///|
+fn space_time_fragment_source() -> String {
+  SPACE_TIME_HEAD + SKY_FUNCTIONS + SPACE_TIME_FUNCTIONS + SPACE_TIME_MAIN
+}
 
 ///|
 const PRESENT_VERTEX_SOURCE : String =
@@ -1192,7 +1647,7 @@ const AO_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
-const SHADOW_VERTEX_SOURCE : String =
+const SHADOW_VERTEX_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|layout(location = 0) in vec3 aPosition;
@@ -1200,10 +1655,21 @@ const SHADOW_VERTEX_SOURCE : String =
   #|layout(location = 4) in vec4 aModel1;
   #|layout(location = 5) in vec4 aModel2;
   #|layout(location = 6) in vec4 aModel3;
+  #|layout(location = 11) in vec4 aBones;
+  #|layout(location = 12) in vec4 aWeights;
+  #|uniform highp sampler2D uBones;
   #|uniform mat4 uLightVP;
+  #|uniform int uBoneBase;
+
+///|
+const SHADOW_VERTEX_MAIN : String =
   #|void main() {
   #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
-  #|  vec3 world = (model * vec4(aPosition, 1.0)).xyz;
+  #|  vec3 position = aPosition;
+  #|  if (uBoneBase >= 0) {
+  #|    position = (skinMatrix(uBoneBase) * vec4(aPosition, 1.0)).xyz;
+  #|  }
+  #|  vec3 world = (model * vec4(position, 1.0)).xyz;
   #|  gl_Position = uLightVP * vec4(world, 1.0);
   #|}
 
@@ -1373,6 +1839,19 @@ extern "js" fn gl_bind_texture(
   #| (gl, target, texture) => gl.bindTexture(target, texture)
 
 ///|
+extern "js" fn f32_words_view(array : JsFloat32Array) -> JsUint32Array =
+  #| (array) => new Uint32Array(array.buffer, array.byteOffset, array.length)
+
+///|
+// a word of a packed array as an unsigned 32-bit number
+extern "js" fn f32_set_array(target : JsFloat32Array, source : JsValue) -> Unit =
+  #| (target, source) => target.set(source)
+
+///|
+extern "js" fn js_u32_at(value : JsValue, index : Int32) -> UInt32 =
+  #| (value, index) => value[index] >>> 0
+
+///|
 extern "js" fn gl_tex_image_2d_depth(
   gl : Gl,
   target : Int32,
@@ -1467,6 +1946,35 @@ extern "js" fn gl_tex_image_2d_null(
 ///|
 extern "js" fn gl_colour_buffer_float(gl : Gl) -> Bool =
   #| (gl) => Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"))
+
+///|
+extern "js" fn gl_tex_image_2d_float_null(
+  gl : Gl,
+  target : Int32,
+  level : Int32,
+  internal_format : Int32,
+  width : Int32,
+  height : Int32,
+  border : Int32,
+  format : Int32,
+  pixel_type : Int32,
+) -> Unit =
+  #| (gl, target, level, internalFormat, width, height, border, format, pixelType) => gl.texImage2D(target, level, internalFormat, width, height, border, format, pixelType, null)
+
+///|
+extern "js" fn gl_tex_sub_image_2d_float(
+  gl : Gl,
+  target : Int32,
+  level : Int32,
+  x : Int32,
+  y : Int32,
+  width : Int32,
+  height : Int32,
+  format : Int32,
+  pixel_type : Int32,
+  pixels : JsFloat32Array,
+) -> Unit =
+  #| (gl, target, level, x, y, width, height, format, pixelType, pixels) => gl.texSubImage2D(target, level, x, y, width, height, format, pixelType, pixels)
 
 ///|
 extern "js" fn gl_tex_parameteri(
@@ -1769,6 +2277,7 @@ priv struct GpuMesh {
   vertex_count : Int32
   index_count : Int32
   mut digest : String
+  mut coloured : Bool
 }
 
 ///|
@@ -1787,6 +2296,8 @@ priv struct GlRenderer {
   shadow_program : GlProgram
   uniforms : JsObject
   shadow_uniforms : JsObject
+  palette_texture : GlTexture
+  palette_data : JsFloat32Array
   gpu_meshes : Array[GpuMesh]
   custom_meshes : FixedArray[GpuMesh?]
   custom_textures : FixedArray[GlTexture?]
@@ -1887,6 +2398,8 @@ priv struct GlRenderer {
   volume_uniforms : JsObject
   sky_bg_program : GlProgram
   sky_bg_uniforms : JsObject
+  space_time_program : GlProgram
+  space_time_uniforms : JsObject
   frame_keys : Array[String]
   frame_textures : Array[GlTexture]
   frame_shapes : Array[Int32]
@@ -1953,6 +2466,127 @@ fn uniform_map(gl : Gl, program : GlProgram, names : Array[String]) -> JsObject 
 }
 
 ///|
+// the skin snippet sits after the inputs it reads and before the main it serves
+fn vertex_source() -> String {
+  VERTEX_HEAD + SKIN_VERTEX_GLSL + VERTEX_MAIN
+}
+
+///|
+fn shadow_vertex_source() -> String {
+  SHADOW_VERTEX_HEAD + SKIN_VERTEX_GLSL + SHADOW_VERTEX_MAIN
+}
+
+///|
+fn create_palette_texture(gl : Gl) -> GlTexture {
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE13"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_float_null(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "RGBA32F"),
+    PALETTE_TEXELS_PER_ROW,
+    @core.MAX_PALETTE_SLOTS / PALETTE_SLOTS_PER_ROW,
+    0,
+    gl_const(gl, "RGBA"),
+    gl_const(gl, "FLOAT"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MIN_FILTER"),
+    gl_const(gl, "NEAREST"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_MAG_FILTER"),
+    gl_const(gl, "NEAREST"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_S"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  gl_tex_parameteri(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    gl_const(gl, "TEXTURE_WRAP_T"),
+    gl_const(gl, "CLAMP_TO_EDGE"),
+  )
+  texture
+}
+
+///|
+// the frame's palettes go up once, before the first pass that skins
+fn upload_palette(renderer : GlRenderer, plan : JsValue) -> Unit {
+  let gl = renderer.gl
+  gl_active_texture(gl, gl_const(gl, "TEXTURE13"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.palette_texture),
+  )
+  let bones = js_get(plan, "bones")
+  if !js_is_null(bones) &&
+    !js_is_undefined(bones) &&
+    js_array_length(bones) > 0 &&
+    true {
+    let slots = js_array_length(bones) / 16
+    let rows = (slots + PALETTE_SLOTS_PER_ROW - 1) / PALETTE_SLOTS_PER_ROW
+    f32_set_array(renderer.palette_data, bones)
+    gl_tex_sub_image_2d_float(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      0,
+      0,
+      0,
+      PALETTE_TEXELS_PER_ROW,
+      rows,
+      gl_const(gl, "RGBA"),
+      gl_const(gl, "FLOAT"),
+      renderer.palette_data,
+    )
+  }
+}
+
+///|
+fn enable_mesh_attributes(gl : Gl) -> Unit {
+  gl_enable_vertex_attrib_array(gl, 10)
+  gl_vertex_attrib_pointer(
+    gl,
+    10,
+    4,
+    gl_const(gl, "UNSIGNED_BYTE"),
+    true,
+    VERTEX_STRIDE,
+    32,
+  )
+  gl_enable_vertex_attrib_array(gl, 11)
+  gl_vertex_attrib_pointer(
+    gl,
+    11,
+    4,
+    gl_const(gl, "UNSIGNED_BYTE"),
+    false,
+    VERTEX_STRIDE,
+    36,
+  )
+  gl_enable_vertex_attrib_array(gl, 12)
+  gl_vertex_attrib_pointer(
+    gl,
+    12,
+    4,
+    gl_const(gl, "UNSIGNED_BYTE"),
+    true,
+    VERTEX_STRIDE,
+    40,
+  )
+}
+
+///|
 fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
   let vao = gl_create_vao(gl)
   gl_bind_vao(gl, to_js(vao))
@@ -1967,11 +2601,36 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     gl_const(gl, "STATIC_DRAW"),
   )
   gl_enable_vertex_attrib_array(gl, 0)
-  gl_vertex_attrib_pointer(gl, 0, 3, gl_const(gl, "FLOAT"), false, 32, 0)
+  gl_vertex_attrib_pointer(
+    gl,
+    0,
+    3,
+    gl_const(gl, "FLOAT"),
+    false,
+    VERTEX_STRIDE,
+    0,
+  )
   gl_enable_vertex_attrib_array(gl, 1)
-  gl_vertex_attrib_pointer(gl, 1, 3, gl_const(gl, "FLOAT"), false, 32, 12)
+  gl_vertex_attrib_pointer(
+    gl,
+    1,
+    3,
+    gl_const(gl, "FLOAT"),
+    false,
+    VERTEX_STRIDE,
+    12,
+  )
   gl_enable_vertex_attrib_array(gl, 2)
-  gl_vertex_attrib_pointer(gl, 2, 2, gl_const(gl, "FLOAT"), false, 32, 24)
+  gl_vertex_attrib_pointer(
+    gl,
+    2,
+    2,
+    gl_const(gl, "FLOAT"),
+    false,
+    VERTEX_STRIDE,
+    24,
+  )
+  enable_mesh_attributes(gl)
   let index_buffer = gl_create_buffer(gl)
   gl_bind_buffer(gl, gl_const(gl, "ELEMENT_ARRAY_BUFFER"), to_js(index_buffer))
   gl_buffer_data_u32(
@@ -1988,6 +2647,7 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     vertex_count: js_array_length(to_js(vertices)),
     index_count: js_array_length(to_js(indices)),
     digest: "",
+    coloured: mesh_coloured(mesh),
   }
 }
 
@@ -2234,7 +2894,7 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
       continue
     }
     let id = js_int(entity, "meshId")
-    if id < 1 || id > 64 {
+    if id < 1 || id > @core.MAX_MESHES {
       raise bridge_error("Invalid custom mesh identity: \{id}")
     }
     for resource_index in 0..<js_array_length(resources) {
@@ -2272,8 +2932,13 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
             create_gpu_mesh(renderer.gl, resource, 8),
           )
       }
+      // an in-place upload keeps the record, so its vertex colour flag follows
+      // the content: colours attached after the first frame would else never show
       match renderer.custom_meshes[id] {
-        Some(mesh) => mesh.digest = js_string(resource, "hashHex")
+        Some(mesh) => {
+          mesh.digest = js_string(resource, "hashHex")
+          mesh.coloured = mesh_coloured(resource)
+        }
         None => ()
       }
       break
@@ -2291,7 +2956,7 @@ fn renderer_mesh(renderer : GlRenderer, draw : JsValue) -> GpuMesh raise {
     return renderer.gpu_meshes[shape]
   }
   let id = js_int(draw, "meshId")
-  if id < 1 || id > 64 {
+  if id < 1 || id > @core.MAX_MESHES {
     raise bridge_error("Invalid custom mesh identity: \{id}")
   }
   match renderer.custom_meshes[id] {
@@ -2404,11 +3069,36 @@ fn create_gl_instance(
   gl_bind_vao(gl, to_js(vao))
   gl_bind_buffer(gl, gl_const(gl, "ARRAY_BUFFER"), to_js(mesh.vertex_buffer))
   gl_enable_vertex_attrib_array(gl, 0)
-  gl_vertex_attrib_pointer(gl, 0, 3, gl_const(gl, "FLOAT"), false, 32, 0)
+  gl_vertex_attrib_pointer(
+    gl,
+    0,
+    3,
+    gl_const(gl, "FLOAT"),
+    false,
+    VERTEX_STRIDE,
+    0,
+  )
   gl_enable_vertex_attrib_array(gl, 1)
-  gl_vertex_attrib_pointer(gl, 1, 3, gl_const(gl, "FLOAT"), false, 32, 12)
+  gl_vertex_attrib_pointer(
+    gl,
+    1,
+    3,
+    gl_const(gl, "FLOAT"),
+    false,
+    VERTEX_STRIDE,
+    12,
+  )
   gl_enable_vertex_attrib_array(gl, 2)
-  gl_vertex_attrib_pointer(gl, 2, 2, gl_const(gl, "FLOAT"), false, 32, 24)
+  gl_vertex_attrib_pointer(
+    gl,
+    2,
+    2,
+    gl_const(gl, "FLOAT"),
+    false,
+    VERTEX_STRIDE,
+    24,
+  )
+  enable_mesh_attributes(gl)
   gl_bind_buffer(
     gl,
     gl_const(gl, "ELEMENT_ARRAY_BUFFER"),
@@ -2563,10 +3253,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     return js_null()
   }
   let gl : Gl = from_js(context)
-  let program = create_program(gl, VERTEX_SOURCE, FRAGMENT_SOURCE)
+  let program = create_program(gl, vertex_source(), FRAGMENT_SOURCE)
   let shadow_program = create_program(
     gl,
-    SHADOW_VERTEX_SOURCE,
+    shadow_vertex_source(),
     SHADOW_FRAGMENT_SOURCE,
   )
   let present_program = create_program(
@@ -2621,9 +3311,21 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]", "uFillColor[1]", "uFillColor[2]",
     "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]", "uSsr", "uLinear",
     "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows", "uLampVP",
-    "uAoTexture", "uAoStrength", "uHaze", "uScatter",
+    "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones",
   ])
-  let shadow_uniforms = uniform_map(gl, shadow_program, ["uLightVP"])
+  let shadow_uniforms = uniform_map(gl, shadow_program, [
+    "uLightVP", "uBones", "uBoneBase",
+  ])
+  let palette_texture = create_palette_texture(gl)
+  let palette_data = js_f32_array_new(
+    PALETTE_TEXELS_PER_ROW *
+    4 *
+    (@core.MAX_PALETTE_SLOTS / PALETTE_SLOTS_PER_ROW),
+  )
+  gl_use_program(gl, program)
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), 13)
+  gl_use_program(gl, shadow_program)
+  gl_uniform1i(gl, js_get(to_js(shadow_uniforms), "uBones"), 13)
   let present_uniforms = uniform_map(gl, present_program, [
     "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
     "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
@@ -2654,11 +3356,23 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let sky_bg_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
-    SKY_BG_FRAGMENT_SOURCE,
+    sky_bg_fragment_source(),
   )
   let sky_bg_uniforms = uniform_map(gl, sky_bg_program, [
     "uCameraPosition", "uCameraTarget", "uViewport", "uFocal", "uAmbientColor", "uAmbientIntensity",
-    "uLightColor", "uLightPosition", "uSkyBackground", "uExposure", "uLinear",
+    "uLightColor", "uLightPosition", "uSkyBackground", "uStarField", "uExposure",
+    "uLinear",
+  ])
+  let space_time_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    space_time_fragment_source(),
+  )
+  let space_time_uniforms = uniform_map(gl, space_time_program, [
+    "uCameraPosition", "uCameraTarget", "uViewport", "uFocal", "uStructureCentre",
+    "uStructureRadius", "uMatterAxis", "uDisk", "uField", "uAmbientColor", "uAmbientIntensity",
+    "uLightColor", "uLightPosition", "uSkyBackground", "uStarField", "uExposure",
+    "uLinear",
   ])
   gl_pixel_storei(gl, gl_const(gl, "UNPACK_ALIGNMENT"), 1)
   let (_, profile_target) = create_color_target(gl, 1, 1, false)
@@ -2694,8 +3408,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     shadow_program,
     uniforms,
     shadow_uniforms,
+    palette_texture,
+    palette_data,
     gpu_meshes,
-    custom_meshes: FixedArray::make(65, None),
+    custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None),
     custom_textures: FixedArray::make(@core.MAX_TEXTURES + 1, None),
     custom_texture_digests: FixedArray::make(@core.MAX_TEXTURES + 1, ""),
     white_texture,
@@ -2794,6 +3510,8 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     volume_uniforms,
     sky_bg_program,
     sky_bg_uniforms,
+    space_time_program,
+    space_time_uniforms,
     frame_keys: [],
     frame_textures: [],
     frame_shapes: [],
@@ -2827,6 +3545,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "screenSpaceReflection", to_js(true))
   js_set(features, "screenSpaceReflectionModel", to_js("specular-cone"))
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
+  js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))
   js_set(
     features,
     "hdrScene",
@@ -3132,6 +3851,11 @@ fn draw_shadow_casters(
   for caster in shadow_casters(groups) {
     let instance = ensure_gl_instance(renderer, plan, caster.1)
     let mesh = renderer_mesh(renderer, caster.1.first)
+    gl_uniform1i(
+      gl,
+      js_get(to_js(renderer.shadow_uniforms), "uBoneBase"),
+      draw_bone_base(caster.1.first),
+    )
     gl_bind_vao(gl, to_js(instance.vao))
     gl_draw_elements_instanced(
       gl,
@@ -3882,8 +4606,12 @@ fn draw_color_group(
     js_get(to_js(renderer.uniforms), "uPattern"),
     Float::from_int(js_int(draw, "pattern")),
     js_float(draw, "patternScale"),
-    0.0F,
-    0.0F,
+    Float::from_int(draw_bone_base(draw)),
+    if renderer_mesh(renderer, draw).coloured {
+      1.0F
+    } else {
+      0.0F
+    },
   )
   gl_uniform4f(
     gl,
@@ -4792,6 +5520,7 @@ fn render_gl_sky_bg(
   width : Int32,
   height : Int32,
   sky_bg : Float,
+  star_field : Float,
   linear : Bool,
 ) -> Unit {
   let gl = renderer.gl
@@ -4841,6 +5570,119 @@ fn render_gl_sky_bg(
     to_js(raw_vec3(js_get(light, "position"))),
   )
   gl_uniform1f(gl, js_get(u, "uSkyBackground"), sky_bg)
+  gl_uniform1f(gl, js_get(u, "uStarField"), star_field)
+  gl_uniform1f(gl, js_get(u, "uExposure"), js_float(environment, "exposure"))
+  gl_uniform1f(gl, js_get(u, "uLinear"), if linear { 1.0F } else { 0.0F })
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  gl_depth_mask(gl, true)
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+}
+
+///|
+// the structure's centre, radius and extent come from `plan.spaceTime`; the
+// matter's axis, edges, temperature, brightness, time, loop and turbulence from
+// `plan.celestial`, or nothing when the structure is a bare lens
+fn render_gl_space_time(
+  renderer : GlRenderer,
+  plan : JsValue,
+  width : Int32,
+  height : Int32,
+  sky_bg : Float,
+  star_field : Float,
+  linear : Bool,
+) -> Unit {
+  let gl = renderer.gl
+  let camera = js_get(plan, "camera")
+  let light = js_get(plan, "light")
+  let environment = js_get(plan, "environment")
+  let structure = js_get(plan, "spaceTime")
+  let matter = js_get(plan, "celestial")
+  let has_matter = !js_is_null(matter) && !js_is_undefined(matter)
+  let u = to_js(renderer.space_time_uniforms)
+  let matter_float = fn(name : String, fallback : Float) -> Float {
+    if has_matter {
+      js_float(matter, name)
+    } else {
+      fallback
+    }
+  }
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_depth_mask(gl, false)
+  gl_use_program(gl, renderer.space_time_program)
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(u, "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_uniform1f(gl, js_get(u, "uFocal"), js_float(camera, "focal"))
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uStructureCentre"),
+    to_js(raw_vec3(js_get(structure, "position"))),
+  )
+  gl_uniform1f(gl, js_get(u, "uStructureRadius"), js_float(structure, "radius"))
+  let axis = if has_matter {
+    js_vec3(js_get(matter, "axis"))
+  } else {
+    Vec3F::{ x: 0.0F, y: 1.0F, z: 0.0F, }
+  }
+  let axis_words : Array[Float] = [axis.x, axis.y, axis.z]
+  gl_uniform3fv(gl, js_get(u, "uMatterAxis"), to_js(js_array_from(axis_words)))
+  gl_uniform4f(
+    gl,
+    js_get(u, "uDisk"),
+    matter_float("inner", 1.0F),
+    matter_float("outer", 0.0F),
+    if has_matter {
+      Float::from_int(js_int(matter, "temperature"))
+    } else {
+      0.0F
+    },
+    matter_float("brightness", 0.0F),
+  )
+  gl_uniform4f(
+    gl,
+    js_get(u, "uField"),
+    matter_float("time", 0.0F),
+    matter_float("loop", 0.0F),
+    matter_float("turbulence", 0.0F),
+    js_float(structure, "extent"),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uAmbientColor"),
+    to_js(linear_color(js_string(environment, "ambientColor"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(u, "uAmbientIntensity"),
+    js_float(environment, "ambientIntensity"),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uLightColor"),
+    to_js(linear_color(js_string(light, "color"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uLightPosition"),
+    to_js(raw_vec3(js_get(light, "position"))),
+  )
+  gl_uniform1f(gl, js_get(u, "uSkyBackground"), sky_bg)
+  gl_uniform1f(gl, js_get(u, "uStarField"), star_field)
   gl_uniform1f(gl, js_get(u, "uExposure"), js_float(environment, "exposure"))
   gl_uniform1f(gl, js_get(u, "uLinear"), if linear { 1.0F } else { 0.0F })
   gl_bind_vao(gl, to_js(renderer.present_vao))
@@ -5314,7 +6156,11 @@ fn render_color(
   let has_bloom = bloom_strength > 0.0001
   let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let sky_bg : Float = from_js(js_get(environment, "skyBackground"))
-  let has_sky_bg = sky_bg > 0.0001
+  let star_field : Float = from_js(js_get(environment, "starField"))
+  // the background pass draws the sky and the stars; either one calls for it
+  let has_sky_bg = sky_bg > 0.0001 || star_field > 0.0001
+  let structure = js_get(plan, "spaceTime")
+  let has_structure = !js_is_null(structure) && !js_is_undefined(structure)
   let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
   let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
   let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
@@ -5337,7 +6183,8 @@ fn render_color(
     has_grading ||
     has_ssr ||
     has_volume ||
-    has_sky_bg
+    has_sky_bg ||
+    has_structure
   let linear = offscreen && renderer.hdr
   if renderer.present_only {
     if has_bloom {
@@ -5586,8 +6433,16 @@ fn render_color(
         gl,
         gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
       )
-      if has_sky_bg {
-        render_gl_sky_bg(renderer, plan, width, height, sky_bg, linear)
+      if has_structure {
+        render_gl_space_time(
+          renderer, plan, width, height, sky_bg, star_field, linear,
+        )
+      } else if has_sky_bg {
+        render_gl_sky_bg(
+          renderer, plan, width, height, sky_bg, star_field, linear,
+        )
+      }
+      if has_structure || has_sky_bg {
         rebind_main_pass(renderer, false)
         gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
@@ -5784,6 +6639,7 @@ fn render_still_gl(
     gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   }
   // the shadow maps do not depend on the sample, so they are rendered once
+  upload_palette(renderer, plan)
   let passes = js_get(to_js(graph), "passes")
   for index in 0..<js_array_length(passes) {
     let pass = js_array_get(passes, index)
@@ -6004,6 +6860,7 @@ fn render_webgl2_plan(
 ) -> Unit raise {
   let light_vp = light_view_projection(plan)
   let groups = group_draws(plan)
+  upload_palette(renderer, plan)
   let passes = js_get(to_js(graph), "passes")
   for index in 0..<js_array_length(passes) {
     let pass = js_array_get(passes, index)

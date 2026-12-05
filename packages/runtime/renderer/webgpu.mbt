@@ -626,7 +626,10 @@ const SHADER : String =
   #|  }
   #|  if (uniforms.ssr > 0.0001 && roughness < 0.7) {
   #|    let cone = ssrCone(input.worldPosition, normalize(input.normal), v, roughness, vec2f(input.position.x, uniforms.viewport.y - input.position.y));
-  #|    let specularLight = mix(environment, cone.rgb, clamp(uniforms.ssr * cone.a, 0.0, 1.0));
+  #|    // the scene the ray read already carries the exposure, and this colour is
+  #|    // scaled by it below: the hit goes back to the exposure's own units
+  #|    let carried = select(1.0, max(uniforms.viewport.w, 0.0001), uniforms.linear > 0.5);
+  #|    let specularLight = mix(environment, cone.rgb / carried, clamp(uniforms.ssr * cone.a, 0.0, 1.0));
   #|    ambient = diffuseLight * diffuseAlbedo + specularLight * fenv;
   #|  }
   #|  let clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
@@ -906,13 +909,15 @@ const PARAM_SHADER : String =
   #|  @location(0) material: vec4f,
   #|  @location(1) frame: vec4f,
   #|  @location(2) shading: vec4f,
+  #|  @location(3) kept: f32,
   #|};
   #|
   #|// the surface read the way fragmentMain reads it, down to f0 and roughness, so the
   #|// trace's cone is the one its specular term would have drawn; the frame carries the
   #|// vertex normal the ray leaves along and the surface's distance from the camera,
   #|// the shading the view ray reflected about the shaded normal, which is where the
-  #|// analytic sky is read, and that normal's dot with the view
+  #|// analytic sky is read, and that normal's dot with the view; the last output is the
+  #|// share of its own shading a transmissive surface keeps, and zero for an opaque one
   #|@fragment
   #|fn paramMain(input: ParamVertexOutput) -> ParamOutput {
   #|  var uv = input.uv;
@@ -957,16 +962,32 @@ const PARAM_SHADER : String =
   #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
   #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
   #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
+  #|  var foam = 0.0;
   #|  if (uniforms.pattern.x > 2.5) {
   #|    let geometry = normalize(input.normal);
-  #|    let foam = smoothstep(0.12, 0.4, 1.0 - geometry.y);
+  #|    foam = smoothstep(0.12, 0.4, 1.0 - geometry.y);
   #|    base = mix(base, vec3f(1.0), foam * 0.85);
   #|  }
   #|  let f0 = mix(vec3f(0.04 * uniforms.specular), base, metallic);
+  #|  let through = uniforms.transmission > 0.0001;
+  #|  // a transmissive surface mixes its own shading with the scene behind it, and its
+  #|  // reflection with it: what is left of the shading is the weight of the main shader
+  #|  // read the same way, taken from one
+  #|  var weight = uniforms.transmission * 0.85;
+  #|  if (foam > 0.0) {
+  #|    weight = weight * (1.0 - foam * 0.8);
+  #|  }
+  #|  if (uniforms.sky > 0.0001) {
+  #|    let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  #|    weight = weight * (1.0 - fresnel * uniforms.sky);
+  #|  }
   #|  var output: ParamOutput;
   #|  output.material = vec4f(f0, roughness);
   #|  output.frame = vec4f(normalize(input.normal), length(uniforms.cameraPosition.xyz - input.worldPosition));
-  #|  output.shading = vec4f(reflect(-v, n), max(dot(n, v), 0.0));
+  #|  // the dot with the view sits two higher on a transmissive surface, which is how
+  #|  // the two replacements tell the surfaces apart
+  #|  output.shading = vec4f(reflect(-v, n), max(dot(n, v), 0.0) + select(0.0, 2.0, through));
+  #|  output.kept = select(0.0, 1.0 - weight, through);
   #|  return output;
   #|}
   #|
@@ -1793,10 +1814,16 @@ fn create_param_pipeline(
   js_set(frame, "format", to_js("rgba16float"))
   let shading = js_object_new()
   js_set(shading, "format", to_js("rgba16float"))
+  let kept = js_object_new()
+  js_set(kept, "format", to_js("r16float"))
   let fragment = js_object_new()
   js_set(fragment, "module", to_js(shader_module))
   js_set(fragment, "entryPoint", to_js("paramMain"))
-  js_set(fragment, "targets", to_js(js_array_from([material, frame, shading])))
+  js_set(
+    fragment,
+    "targets",
+    to_js(js_array_from([material, frame, shading, kept])),
+  )
   let depth = depth_stencil_descriptor()
   js_set(depth, "format", to_js("depth32float"))
   js_set(depth, "depthWriteEnabled", to_js(false))
@@ -2835,6 +2862,7 @@ fn create_webgpu_renderer_state(
     "screenSpaceReflectionModel",
     to_js("specular-cone-half-res"),
   )
+  js_set(features, "screenSpaceReflectionMaxRoughness", to_js(0.6F))
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
   js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))
   js_set(features, "hdrScene", to_js("rgba16float"))
@@ -3802,6 +3830,12 @@ fn render_webgpu_color(
     grade_gamma != 1.0F ||
     grade_gain != 1.0F ||
     grade_tone != 0.0F
+  let mut has_refractive = false
+  for index in opaque_count..<groups.length() {
+    if group_refractive(groups[index]) {
+      has_refractive = true
+    }
+  }
   let fallback_key = "fallback-\{renderer.scene_version}"
   let sky_table = js_get(plan, "skyTable")
   if js_is_null(sky_table) || js_is_undefined(sky_table) {
@@ -4116,28 +4150,47 @@ fn render_webgpu_color(
       ),
     )
     let transparent_pass = gpu_begin_render_pass(encoder, composite_descriptor)
-    draw_color_range(
-      renderer,
-      transparent_pass,
-      plan,
-      light,
-      light_vp,
-      groups,
-      opaque_count,
-      groups.length(),
-      reflect_key,
-      reflect_view,
-      if has_ssr {
-        ssr_strength
-      } else {
-        0.0F
-      },
-      false,
-      true,
-    )
+    // a refractive surface is not traced here: its reflection comes from the buffer,
+    // as an opaque surface's does, once this pass has drawn it
+    for index in opaque_count..<groups.length() {
+      draw_color_range(
+        renderer,
+        transparent_pass,
+        plan,
+        light,
+        light_vp,
+        groups,
+        index,
+        index + 1,
+        reflect_key,
+        reflect_view,
+        if has_ssr && !group_refractive(groups[index]) {
+          ssr_strength
+        } else {
+          0.0F
+        },
+        false,
+        true,
+      )
+    }
     gpu_pass_end(transparent_pass)
     final_view = renderer.post.final_frame.view
     final_key = "final"
+    if has_ssr && has_refractive {
+      if gpu_profile_step(renderer, "ssrThrough") {
+        gpu_flush(renderer, encoder)
+        return
+      }
+      render_webgpu_ssr_replace(
+        renderer,
+        encoder,
+        plan,
+        light,
+        reflect_key,
+        ssr_strength,
+        transmissive=true,
+      )
+    }
   }
   if renderer.still {
     // one sample of a still frame: its linear colour joins the accumulation, nothing is presented

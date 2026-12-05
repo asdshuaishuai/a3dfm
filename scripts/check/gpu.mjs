@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render fifty-nine analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-two analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -699,10 +699,13 @@ async function pageOracles(config) {
   // differently, and the expectation below reads the emitter's radiance from
   // the colour it shows.
   const mirrorCamera = [0, 0.9, 6];
-  const mirrorScene = (engine, strength, roughness = 0.05) => {
+  // floor.transmission makes the mirror a surface that shows the scene behind it;
+  // floor.exposure scales the whole scene
+  const mirrorScene = (engine, strength, roughness = 0.05, floor = {}) => {
     engine.reset(80);
     engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [12, 0.05, 12], color: 0x404040 });
     engine.material(1, { metallic: 0, roughness, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    if (floor.transmission !== undefined) engine.transmission(1, floor.transmission);
     engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.4, 0.4, 0.4], color: 0xFF0000 });
     engine.material(2, { metallic: 0, roughness: 0.9, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
     // a single-layer quad: closed meshes blend their front and back faces
@@ -713,7 +716,25 @@ async function pageOracles(config) {
     engine.opacity(pane, 0.6);
     engine.camera(mirrorCamera, [0, 0.3, 0]);
     engine.light([-4, 8, 5], 0x000000);
-    engine.environment({ ssrStrength: strength, ambientIntensity: 0 });
+    engine.environment({ ssrStrength: strength, ambientIntensity: 0, exposure: floor.exposure ?? 1 });
+  };
+  // A single-layer glossy sheet at half opacity lying where the mirror point is,
+  // over a floor that is not glossy. It is blended, so the main shader still
+  // traces its reflection inline, and the reflection reaches the frame in the
+  // sheet's own proportion.
+  const sheetScene = (engine, strength) => {
+    engine.reset(82);
+    engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [12, 0.05, 12], color: 0x404040 });
+    engine.material(1, { metallic: 0, roughness: 0.9, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.4, 0.4, 0.4], color: 0xFF0000 });
+    engine.material(2, { metallic: 0, roughness: 0.9, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+    const sheet = engine.buildMesh({ kind: "plane", width: 2, depth: 2 });
+    const pane = engine.spawnMesh({ meshId: sheet.id, position: [mirrorPoint[0], 0.01, mirrorPoint[2]], color: 0x404040 }).lastSpawned;
+    engine.material(pane, { metallic: 0, roughness: 0.05, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.opacity(pane, 0.5);
+    engine.camera(mirrorCamera, [0, 0.3, 0]);
+    engine.light([-4, 8, 5], 0x000000);
+    engine.environment({ ssrStrength: strength, ambientIntensity: 0, exposure: 0.5 });
   };
   // A lamp over a plane with an opaque card right under it. With lamp shadows
   // on, the point beneath the card loses the lamp's light and falls to the
@@ -830,7 +851,7 @@ async function pageOracles(config) {
   const darkCamera = [0, 0.9, 6];
   const darkPoint = [0, 0, 1.5];
   const darkWall = [0, 0.795, -2.375];
-  const darkScene = (engine, strength) => {
+  const darkScene = (engine, strength, exposure = 1) => {
     engine.reset(84);
     engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [12, 0.05, 12], color: 0x404040 });
     engine.material(1, { metallic: 0, roughness: 0.05, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
@@ -838,7 +859,7 @@ async function pageOracles(config) {
     engine.material(2, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
     engine.camera(darkCamera, [0, 0.3, 0]);
     engine.light([-4, 8, 5], 0xfff1d6);
-    engine.environment({ ssrStrength: strength, ambientColor: 0xffffff, ambientIntensity: 1 });
+    engine.environment({ ssrStrength: strength, ambientColor: 0xffffff, ambientIntensity: 1, exposure });
   };
   const reach = mirrorCamera[1] / (mirrorCamera[1] + 1);
   // where the line from the camera to the orb's mirror image crosses the floor
@@ -1637,6 +1658,49 @@ async function pageOracles(config) {
     const expectedDark = floorOff.map((value) => toTonedBytes(toRadiance(value) + (wall - hemisphereSky(mirrored)) * fenv));
     mirror.ssrBlur = { leaks: blur.map((entry) => entry.leak), margin: blur[blur.length - 1].leak - blur[0].leak, raw: blur };
     mirror.ssrSpecular = { measured: distance(floorOn, floorOff), expected: distance(expectedDark, floorOff), raw: { floorOff, floorOn, wall, sky: hemisphereSky(mirrored), fenv } };
+    // The same floor and wall at half the exposure. The scene buffer carries the
+    // exposure and so must the analytic sky the replacement subtracts: the floor
+    // point loses (analytic sky * exposure - wall) * fenv, and the wall is read at
+    // that exposure. Before the fix the sky came out unscaled and the point lost
+    // twice as much as it should.
+    darkScene(engine, 0, 0.5);
+    const dimOff = await capture(engine, backend);
+    darkScene(engine, 1, 0.5);
+    const dimOn = await capture(engine, backend);
+    const dimPlan = engine.renderPlan();
+    const atDim = project(dimPlan, darkPoint);
+    const floorDimOff = patchMean(dimOff, atDim);
+    const wallDim = patchRadiance(dimOn, project(dimPlan, darkWall));
+    const expectedDim = floorDimOff.map((value) => toTonedBytes(toRadiance(value) + (wallDim - 0.5 * hemisphereSky(mirrored)) * fenv));
+    mirror.ssrExposure = { measured: distance(patchMean(dimOn, atDim), floorDimOff), expected: distance(expectedDim, floorDimOff), raw: { floorDimOff, floorDimOn: patchMean(dimOn, atDim), wallDim, sky: hemisphereSky(mirrored), fenv } };
+    // The sheet: its reflection reaches the frame through its own opacity, and
+    // the hit it reads from the scene already carries the exposure. Before the
+    // fix the hit was scaled by the exposure a second time inside the main shader.
+    sheetScene(engine, 0);
+    const sheetOff = await capture(engine, backend);
+    sheetScene(engine, 1);
+    const sheetOn = await capture(engine, backend);
+    const sheetPlan = engine.renderPlan();
+    const atSheet = project(sheetPlan, mirrorPoint);
+    const floorSheet = patchMean(sheetOff, atSheet);
+    const orbSheet = patchMean(sheetOff, project(sheetPlan, [0, 1, 0]));
+    const share = specularShare(mirrorPoint);
+    const expectedSheet = floorSheet.map((value, channel) => toTonedBytes(toRadiance(value) + 0.5 * toRadiance(orbSheet[channel]) * share));
+    mirror.ssrExposureBlend = { measured: distance(patchMean(sheetOn, atSheet), floorSheet), expected: distance(expectedSheet, floorSheet), raw: { floorSheet, floorOn: patchMean(sheetOn, atSheet), orbSheet, share } };
+    // A floor that shows the scene behind it reflects through the buffer as well,
+    // in proportion to the share of its own shading it keeps: with transmission
+    // 0.5, no sky and no foam that share is 1 - 0.5 * 0.85.
+    mirrorScene(engine, 0, 0.05, { transmission: 0.5 });
+    const throughOff = await capture(engine, backend);
+    mirrorScene(engine, 1, 0.05, { transmission: 0.5 });
+    const throughOn = await capture(engine, backend);
+    const throughPlan = engine.renderPlan();
+    const atThrough = project(throughPlan, mirrorPoint);
+    const floorThrough = patchMean(throughOff, atThrough);
+    const orbThrough = patchMean(throughOff, project(throughPlan, [0, 1, 0]));
+    const kept = 1 - 0.5 * 0.85;
+    const expectedThrough = floorThrough.map((value, channel) => toTonedBytes(toRadiance(value) + kept * toRadiance(orbThrough[channel]) * specularShare(mirrorPoint)));
+    mirror.reflectionThrough = { measured: distance(patchMean(throughOn, atThrough), floorThrough), expected: distance(expectedThrough, floorThrough), raw: { floorThrough, floorOn: patchMean(throughOn, atThrough), orbThrough, kept } };
     for (const [softness, prefix] of [[1, "soft"], [0, "hard"]]) {
       for (const [name, height, halfWidth] of [["Near", 1, 2], ["Far", 1.6, 2]]) {
         shadows[prefix + name] = await penumbraWidth(engine, backend, height, halfWidth, softness, config.trace && prefix === "soft");
@@ -2948,7 +3012,7 @@ async function checkPhysics() {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
       if (process.env.TRACE) for (const message of outcome.gpuErrors.slice(0, 4)) console.log(`    gpu error: ${message.slice(0, 400)}`);
-      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06]]) {
+      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06]]) {
         const oracle = entry[name];
         const error = Math.abs(oracle.measured / oracle.expected - 1);
         const ok = error <= tolerance;
@@ -3052,6 +3116,7 @@ async function checkPhysics() {
         console.log(`  ${"ssrBlur".padEnd(17)} ${ok ? "pass" : "FAIL"}  share of the mirror image reaching past its edge by roughness ${leaks.map((value, index) => `${[0.05, 0.2, 0.35, 0.5][index]}: ${value.toFixed(3)}`).join(", ")}, rising with a margin of ${finding.margin.toFixed(3)}, limit 0.15`);
         if (process.env.TRACE) console.log(`  blur raw ${JSON.stringify(finding.raw)}`);
         if (process.env.TRACE) console.log(`  specular raw ${JSON.stringify(entry.ssrSpecular.raw)}`);
+        if (process.env.TRACE) console.log(`  exposure raw ${JSON.stringify(entry.ssrExposure.raw)} blend ${JSON.stringify(entry.ssrExposureBlend.raw)} through ${JSON.stringify(entry.reflectionThrough.raw)}`);
       }
       {
         const finding = entry.stillAA;

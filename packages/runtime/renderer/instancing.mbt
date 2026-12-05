@@ -12,8 +12,22 @@ priv struct DrawGroup {
 }
 
 ///|
+// a surface whose reflection is traced from the buffer. The limit is 0.6, not the
+// 0.7 the main shader's inline trace takes: a rougher surface costs eight rays a
+// texel for a reflection that is barely there
 fn group_glossy(group : DrawGroup) -> Bool {
   js_float(group.first, "roughness") <= 0.6
+}
+
+///|
+// a transmissive surface at full opacity: it is drawn with the transparent groups,
+// because it shows the scene behind it, but nothing of it is blended away, so its
+// reflection is traced from the buffer like an opaque surface's
+fn group_refractive(group : DrawGroup) -> Bool {
+  js_float(group.first, "transmission") > 0.0001 &&
+  js_float(group.first, "opacity") >= 0.9999 &&
+  js_string(group.first, "opacityMode") == "auto" &&
+  group_glossy(group)
 }
 
 ///|

@@ -1008,7 +1008,8 @@ const SSR_SHADER : String =
   #|// value0 the camera's position, value1 its target, value2 the frame's width, height
   #|// and focal with the reflection strength, value3 the ambient colour and intensity,
   #|// value4 the light colour and the sky strength, value5 the haze and its distance,
-  #|// value6 the light position, value7 the trace's width and height
+  #|// value6 the light position, value7 the trace's width and height; the ambient and
+  #|// the light colour carry the exposure, as the scene they are compared with does
   #|@group(0) @binding(0) var<uniform> post: PostUniforms;
   #|// the trace reads the reflection source, the material and the frame; the
   #|// replacement reads the trace, the depth and normal it traced, the material, the
@@ -1217,7 +1218,10 @@ const SSR_SHADER : String =
   #|  let world = ssrWorld(texel, chosen.w);
   #|  let v = normalize(post.value0.xyz - world);
   #|  let cone = ssrCone(world, normalize(chosen.xyz), v, roughness, vec2f(f32(texel.x), post.value2.y - f32(texel.y)));
-  #|  output.radiance = cone;
+  #|  // the share of its shading the traced surface keeps goes into the coverage: a
+  #|  // transmissive surface replaces the sky in that proportion, an opaque one in all
+  #|  let kept = textureLoad(auxC, texel, 0).r;
+  #|  output.radiance = vec4f(cone.rgb, cone.a * select(1.0, kept, kept > 0.0));
   #|  output.depthNormal = vec4f(chosen.w, chosen.xyz);
   #|  return output;
   #|}
@@ -1230,8 +1234,11 @@ const SSR_SHADER : String =
   #|  return across * down * near * facing;
   #|}
   #|
-  #|@fragment
-  #|fn ssrReplaceMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|// the reflection's radiance takes the analytic sky's place where something was
+  #|// hit. An opaque surface is replaced before the transparent groups are drawn over
+  #|// it, a transmissive one after the composite pass has drawn it: each pass keeps to
+  #|// the surfaces of its own
+  #|fn ssrReplace(position: vec4f, transmissive: bool) -> vec4f {
   #|  let pixel = vec2i(position.xy);
   #|  let frame = textureLoad(auxC, pixel, 0);
   #|  // nothing glossy was drawn at this texel
@@ -1241,6 +1248,12 @@ const SSR_SHADER : String =
   #|  let material = textureLoad(auxB, pixel, 0);
   #|  // the sky is rough: such a pixel keeps the analytic term
   #|  if (material.w >= 0.7) {
+  #|    return vec4f(0.0);
+  #|  }
+  #|  // the parameter pass moves the dot with the view up by two on a transmissive
+  #|  // surface, which is how the two replacements tell the surfaces apart
+  #|  let shaded = textureLoad(auxD, pixel, 0);
+  #|  if ((shaded.w > 1.5) != transmissive) {
   #|    return vec4f(0.0);
   #|  }
   #|  // this pixel's centre against the centres of the trace's texels, which sit half
@@ -1271,9 +1284,8 @@ const SSR_SHADER : String =
   #|  }
   #|  radiance = radiance / covered;
   #|  let coverage = covered / weights;
-  #|  let shaded = textureLoad(auxD, pixel, 0);
   #|  let world = ssrWorld(pixel, frame.w);
-  #|  let ab = envBRDFApprox(material.w, shaded.w);
+  #|  let ab = envBRDFApprox(material.w, shaded.w - select(0.0, 2.0, transmissive));
   #|  let fenv = clamp(material.xyz * ab.x + vec3f(ab.y), vec3f(0.0), vec3f(1.0));
   #|  var difference = (radiance - analyticEnvironment(normalize(shaded.xyz), world)) * fenv * clamp(post.value2.w * coverage, 0.0, 1.0);
   #|  // aerial perspective follows the main shader: it applies to the whole colour
@@ -1283,6 +1295,16 @@ const SSR_SHADER : String =
   #|    difference = difference * (1.0 - smoothstep(24.0, 90.0, frame.w));
   #|  }
   #|  return vec4f(difference, 0.0);
+  #|}
+  #|
+  #|@fragment
+  #|fn ssrReplaceMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  return ssrReplace(position, false);
+  #|}
+  #|
+  #|@fragment
+  #|fn ssrReplaceTransmissiveMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  return ssrReplace(position, true);
   #|}
   #|
 
@@ -1384,6 +1406,7 @@ priv struct GpuPost {
   space_time_pipeline : GpuRenderPipeline
   ssr_trace_pipeline : GpuRenderPipeline
   ssr_replace_pipeline : GpuRenderPipeline
+  ssr_replace_single_pipeline : GpuRenderPipeline
   volume_groups : JsObject
   frame_keys : Array[String]
   frame_textures : Array[GpuTexture]
@@ -1404,6 +1427,7 @@ priv struct GpuPost {
   mut ssr_material : GpuTarget
   mut ssr_frame : GpuTarget
   mut ssr_shading : GpuTarget
+  mut ssr_extra : GpuTarget
   mut ssr_trace : GpuTarget
   mut ssr_trace_meta : GpuTarget
   mut groups : JsObject
@@ -1672,6 +1696,8 @@ fn create_ssr_replace_pipeline(
   device : GpuDevice,
   shader : GpuShaderModule,
   pipeline_layout : JsValue,
+  entry : String,
+  samples : Int32,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader))
@@ -1690,10 +1716,10 @@ fn create_ssr_replace_pipeline(
   js_set(target, "blend", to_js(blend))
   let fragment = js_object_new()
   js_set(fragment, "module", to_js(shader))
-  js_set(fragment, "entryPoint", to_js("ssrReplaceMain"))
+  js_set(fragment, "entryPoint", to_js(entry))
   js_set(fragment, "targets", to_js(js_array_from([target])))
   let multisample = js_object_new()
-  js_set(multisample, "count", to_js(4))
+  js_set(multisample, "count", to_js(samples))
   let descriptor = js_object_new()
   js_set(descriptor, "layout", pipeline_layout)
   js_set(descriptor, "vertex", to_js(vertex))
@@ -1899,7 +1925,10 @@ fn create_gpu_post(
       device, ssr_shader, post_pipeline_layout,
     ),
     ssr_replace_pipeline: create_ssr_replace_pipeline(
-      device, ssr_shader, post_pipeline_layout,
+      device, ssr_shader, post_pipeline_layout, "ssrReplaceMain", 4,
+    ),
+    ssr_replace_single_pipeline: create_ssr_replace_pipeline(
+      device, ssr_shader, post_pipeline_layout, "ssrReplaceTransmissiveMain", 1,
     ),
     volume_groups: js_object_new(),
     frame_keys: [],
@@ -1921,6 +1950,7 @@ fn create_gpu_post(
     ssr_material: empty_target(),
     ssr_frame: empty_target(),
     ssr_shading: empty_target(),
+    ssr_extra: empty_target(),
     ssr_trace: empty_target(),
     ssr_trace_meta: empty_target(),
     groups: js_object_new(),
@@ -2614,6 +2644,7 @@ fn ensure_post_targets(
   destroy_target(renderer.post.ssr_material)
   destroy_target(renderer.post.ssr_frame)
   destroy_target(renderer.post.ssr_shading)
+  destroy_target(renderer.post.ssr_extra)
   destroy_target(renderer.post.ssr_trace)
   destroy_target(renderer.post.ssr_trace_meta)
   let device = renderer.device
@@ -2659,6 +2690,8 @@ fn ensure_post_targets(
   renderer.post.ssr_shading = create_target(
     device, width, height, "rgba16float",
   )
+  // the share of its shading a transmissive surface keeps, zero on an opaque one
+  renderer.post.ssr_extra = create_target(device, width, height, "r16float")
   renderer.post.ssr_trace = create_target(
     device,
     half_size(width),
@@ -2811,6 +2844,8 @@ fn ssr_values(
   let target = js_vec3(js_get(camera, "target"))
   let light_position = js_vec3(js_get(js_get(plan, "light"), "position"))
   let environment = js_get(plan, "environment")
+  // the scene carries the exposure, so does the analytic sky it is compared with
+  let exposure = js_float(environment, "exposure")
   let ambient = linear_color_values(js_string(environment, "ambientColor"))
   let width : Float = from_js(js_get(plan, "width"))
   let height : Float = from_js(js_get(plan, "height"))
@@ -2830,13 +2865,13 @@ fn ssr_values(
     height,
     js_float(camera, "focal"),
     ssr,
-    ambient[0],
-    ambient[1],
-    ambient[2],
+    ambient[0] * exposure,
+    ambient[1] * exposure,
+    ambient[2] * exposure,
     js_float(environment, "ambientIntensity"),
-    light_red,
-    light_green,
-    light_blue,
+    light_red * exposure,
+    light_green * exposure,
+    light_blue * exposure,
     js_float(environment, "skyStrength"),
     renderer.haze,
     renderer.haze_distance,
@@ -2895,6 +2930,13 @@ fn render_webgpu_ssr_params(
           "clear",
           "store",
         ),
+        color_attachment(
+          renderer.post.ssr_extra.view,
+          js_null(),
+          zero,
+          "clear",
+          "store",
+        ),
       ]),
     ),
   )
@@ -2906,6 +2948,28 @@ fn render_webgpu_ssr_params(
   let render_pass = gpu_begin_render_pass(encoder, descriptor)
   for index in 0..<opaque_count {
     if group_glossy(groups[index]) {
+      draw_color_range(
+        renderer,
+        render_pass,
+        plan,
+        light,
+        light_vp,
+        groups,
+        index,
+        index + 1,
+        "fallback-\{renderer.scene_version}",
+        to_js(renderer.white_texture.view),
+        0.0F,
+        true,
+        true,
+      )
+    }
+  }
+  // a transmissive surface at full opacity is written after them: it stands the
+  // same test wherever no opaque surface is in front of it, and in front of another
+  // such surface wherever it is nearer
+  for index in opaque_count..<groups.length() {
+    if group_refractive(groups[index]) {
       draw_color_range(
         renderer,
         render_pass,
@@ -2984,7 +3048,7 @@ fn render_webgpu_ssr_trace(
       source_view,
       renderer.post.ssr_material.view,
       renderer.post.ssr_frame.view,
-      white,
+      renderer.post.ssr_extra.view,
       white,
     ),
   )
@@ -3002,14 +3066,21 @@ fn render_webgpu_ssr_replace(
   light : JsArray,
   source_key : String,
   ssr : Float,
+  transmissive~ : Bool = false,
 ) -> Unit {
   post_write(
     renderer,
     POST_PASS_SSR_REPLACE,
     ssr_values(renderer, plan, light, ssr),
   )
+  // the transmissive surfaces are replaced where the composite pass left them, in
+  // the resolved frame; the opaque ones in the multisampled scene, before that pass
   let attachment = color_attachment(
-    renderer.hdr_color_view,
+    if transmissive {
+      renderer.post.final_frame.view
+    } else {
+      renderer.hdr_color_view
+    },
     js_null(),
     ssr_zero(),
     "load",
@@ -3018,7 +3089,14 @@ fn render_webgpu_ssr_replace(
   let descriptor = js_object_new()
   js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
   let pass = gpu_begin_render_pass(encoder, descriptor)
-  gpu_pass_set_pipeline(pass, renderer.post.ssr_replace_pipeline)
+  gpu_pass_set_pipeline(
+    pass,
+    if transmissive {
+      renderer.post.ssr_replace_single_pipeline
+    } else {
+      renderer.post.ssr_replace_pipeline
+    },
+  )
   gpu_pass_set_bind_group(
     pass,
     0,

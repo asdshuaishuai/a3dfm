@@ -986,6 +986,307 @@ const VOLUME_SHADER : String =
   #|
 
 ///|
+// The reflection of a glossy opaque surface, in two passes over the parameters the
+// scene wrote for it. The trace runs at half resolution: for one of the four texels
+// it covers it sends the same cone the main shader sends, up to eight rays on a
+// disc of the reflection's own width, and returns the hits' mean colour with their
+// share. The replacement runs at full resolution, weighs the four texels around a
+// pixel by their bilinear place, their distance and their normal, and adds the
+// difference between what was hit and the analytic sky, times the specular share
+const SSR_SHADER : String =
+  #|struct PostUniforms {
+  #|  value0: vec4f,
+  #|  value1: vec4f,
+  #|  value2: vec4f,
+  #|  value3: vec4f,
+  #|  value4: vec4f,
+  #|  value5: vec4f,
+  #|  value6: vec4f,
+  #|  value7: vec4f,
+  #|};
+  #|
+  #|// value0 the camera's position, value1 its target, value2 the frame's width, height
+  #|// and focal with the reflection strength, value3 the ambient colour and intensity,
+  #|// value4 the light colour and the sky strength, value5 the haze and its distance,
+  #|// value6 the light position, value7 the trace's width and height
+  #|@group(0) @binding(0) var<uniform> post: PostUniforms;
+  #|// the trace reads the reflection source, the material and the frame; the
+  #|// replacement reads the trace, the depth and normal it traced, the material, the
+  #|// frame and the shaded reflection
+  #|@group(1) @binding(1) var source: texture_2d<f32>;
+  #|@group(1) @binding(2) var auxA: texture_2d<f32>;
+  #|@group(1) @binding(3) var auxB: texture_2d<f32>;
+  #|@group(1) @binding(4) var auxC: texture_2d<f32>;
+  #|@group(1) @binding(5) var auxD: texture_2d<f32>;
+  #|@group(1) @binding(6) var sceneDepth: texture_depth_2d;
+  #|@group(1) @binding(7) var postSampler: sampler;
+  #|
+  #|struct SsrVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|};
+  #|
+  #|@vertex
+  #|fn postVertex(@builtin(vertex_index) index: u32) -> SsrVertexOutput {
+  #|  let p = vec2f(f32((index << 1) & 2), f32(index & 2));
+  #|  var output: SsrVertexOutput;
+  #|  output.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  #|  return output;
+  #|}
+  #|
+  #|fn transmissionDepth(d: f32) -> f32 {
+  #|  let near = 0.05;
+  #|  let far = 200.0;
+  #|  let z = d * 2.0 - 1.0;
+  #|  return (2.0 * near * far) / ((far + near) - z * (far - near));
+  #|}
+  #|
+  #|fn ssrDepth(world: vec3f) -> f32 {
+  #|  let forward = normalize(post.value1.xyz - post.value0.xyz);
+  #|  return dot(world - post.value0.xyz, forward);
+  #|}
+  #|
+  #|fn ssrProject(world: vec3f) -> vec3f {
+  #|  let forward = normalize(post.value1.xyz - post.value0.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let relative = world - post.value0.xyz;
+  #|  let cameraZ = max(dot(relative, forward), 0.0001);
+  #|  return vec3f(dot(relative, right) * post.value2.z * post.value2.y / post.value2.x, dot(relative, up) * post.value2.z, cameraZ) / cameraZ;
+  #|}
+  #|
+  #|fn ssrUv(world: vec3f) -> vec2f {
+  #|  let ndc = ssrProject(world).xy;
+  #|  return vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+  #|}
+  #|
+  #|fn ssrSceneDepth(uv: vec2f) -> f32 {
+  #|  let texel = vec2i(clamp(uv, vec2f(0.0), vec2f(0.999)) * post.value2.xy);
+  #|  return transmissionDepth(textureLoad(sceneDepth, texel, 0));
+  #|}
+  #|
+  #|fn ssrGap(world: vec3f) -> f32 {
+  #|  return ssrDepth(world) - ssrSceneDepth(ssrUv(world));
+  #|}
+  #|
+  #|fn ssrTrace(world: vec3f, n: vec3f, r: vec3f, steps: i32, start: f32, bisection: i32) -> vec4f {
+  #|  var stride = start;
+  #|  var p = world + n * 0.02 + r * stride;
+  #|  for (var i: i32 = 0; i < steps; i = i + 1) {
+  #|    let depth = ssrDepth(p);
+  #|    let uv = ssrUv(p);
+  #|    if (depth <= 0.06 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+  #|      return vec4f(0.0);
+  #|    }
+  #|    let gap = depth - ssrSceneDepth(uv);
+  #|    if (gap > 0.02 && gap < 0.8) {
+  #|      var low = p - r * stride;
+  #|      var high = p;
+  #|      for (var j: i32 = 0; j < bisection; j = j + 1) {
+  #|        let middle = (low + high) * 0.5;
+  #|        if (ssrGap(middle) > 0.02) {
+  #|          high = middle;
+  #|        } else {
+  #|          low = middle;
+  #|        }
+  #|      }
+  #|      return vec4f(high, 1.0);
+  #|    }
+  #|    stride = min(stride * 1.1, 0.3);
+  #|    p = p + r * stride;
+  #|  }
+  #|  return vec4f(0.0);
+  #|}
+  #|
+  #|// the world position a parameter pass wrote for a full resolution texel: the
+  #|// texel's centre gives the direction, the surface's distance the length
+  #|fn ssrWorld(texel: vec2i, distance: f32) -> vec3f {
+  #|  let forward = normalize(post.value1.xyz - post.value0.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  // the uv of ssrUv, which runs down from the top of the frame like a texel
+  #|  let uv = vec2f((f32(texel.x) + 0.5) / post.value2.x, (f32(texel.y) + 0.5) / post.value2.y);
+  #|  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+  #|  let aspect = post.value2.x / post.value2.y;
+  #|  return post.value0.xyz + normalize(forward + right * (ndc.x * aspect / post.value2.z) + up * (ndc.y / post.value2.z)) * distance;
+  #|}
+  #|
+  #|fn shadowRotation(p: vec2f) -> f32 {
+  #|  return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
+  #|}
+  #|
+  #|fn ssrEdge(uv: vec2f) -> f32 {
+  #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
+  #|}
+  #|
+  #|fn ssrSample(hit: vec4f) -> vec4f {
+  #|  let uv = ssrUv(hit.xyz);
+  #|  let weight = ssrEdge(uv);
+  #|  return vec4f(textureSampleLevel(source, postSampler, uv, 0.0).rgb * weight, weight);
+  #|}
+  #|
+  #|fn ssrCone(world: vec3f, n: vec3f, v: vec3f, roughness: f32, pixel: vec2f) -> vec4f {
+  #|  let r = reflect(-v, n);
+  #|  let centre = ssrTrace(world, n, r, 56, 0.08, 5);
+  #|  var sum = vec4f(0.0);
+  #|  var reach = 1.0;
+  #|  if (centre.w > 0.5) {
+  #|    sum = ssrSample(centre);
+  #|    reach = length(centre.xyz - world) / max(length(centre.xyz - post.value0.xyz), 0.0001);
+  #|  }
+  #|  let spread = roughness * roughness;
+  #|  let taps = 1.0 + floor(clamp(spread * post.value2.z * post.value2.y * 0.5 * reach / 16.0, 0.0, 7.0));
+  #|  let reference = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(r.y) < 0.9);
+  #|  let tangent = normalize(cross(reference, r));
+  #|  let bitangent = cross(r, tangent);
+  #|  let rotation = shadowRotation(pixel) * 6.2831853;
+  #|  for (var i: i32 = 1; i < 8; i = i + 1) {
+  #|    if (f32(i) >= taps) {
+  #|      break;
+  #|    }
+  #|    let radius = spread * sqrt((f32(i) + 0.5) / taps);
+  #|    let angle = f32(i) * 2.3999632 + rotation;
+  #|    let direction = normalize(r + (tangent * cos(angle) + bitangent * sin(angle)) * radius);
+  #|    let tap = ssrTrace(world, n, direction, 28, 0.16, 3);
+  #|    if (tap.w > 0.5) {
+  #|      sum = sum + ssrSample(tap);
+  #|    }
+  #|  }
+  #|  return vec4f(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
+  #|}
+  #|
+  #|fn envBRDFApprox(roughness: f32, nDotV: f32) -> vec2f {
+  #|  let r = roughness * vec4f(-1.0, -0.0275, -0.572, 0.022) + vec4f(1.0, 0.0425, 1.04, -0.04);
+  #|  let a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
+  #|  return vec2f(-1.04, 1.04) * a004 + r.zw;
+  #|}
+  #|
+  #|// the main shader's specular environment, the term the reflection replaces
+  #|fn analyticEnvironment(r: vec3f, world: vec3f) -> vec3f {
+  #|  let ambient = post.value3;
+  #|  let sky = mix(ambient.xyz * 0.6, ambient.xyz * 1.4, smoothstep(-0.15, 0.65, r.y));
+  #|  let ground = ambient.xyz * 0.32;
+  #|  var environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * ambient.w;
+  #|  if (post.value4.w > 0.0001) {
+  #|    let zenith = ambient.xyz * vec3f(0.55, 0.72, 1.0);
+  #|    let horizon = ambient.xyz * 1.25;
+  #|    let bounce = ambient.xyz * vec3f(0.5, 0.4, 0.32);
+  #|    let dome = mix(horizon, zenith, pow(smoothstep(0.0, 1.0, r.y), 0.55));
+  #|    let physical = mix(bounce, dome, smoothstep(-0.06, 0.05, r.y));
+  #|    let l = normalize(post.value6.xyz - world);
+  #|    let sunglow = pow(max(dot(r, l), 0.0), 160.0);
+  #|    environment = mix(environment, (physical + post.value4.xyz * sunglow * 2.5) * ambient.w, post.value4.w);
+  #|  }
+  #|  return environment;
+  #|}
+  #|
+  #|struct TraceOutput {
+  #|  @location(0) radiance: vec4f,
+  #|  @location(1) depthNormal: vec4f,
+  #|};
+  #|
+  #|@fragment
+  #|fn ssrTraceMain(@builtin(position) position: vec4f) -> TraceOutput {
+  #|  var output: TraceOutput;
+  #|  output.radiance = vec4f(0.0);
+  #|  output.depthNormal = vec4f(-1.0, 0.0, 0.0, 0.0);
+  #|  // the nearest of the four full resolution texels this one covers: the pixels of a
+  #|  // surface behind it weigh the tap low in the pass that follows, and keep the sky
+  #|  let corner = vec2i(position.xy) * 2;
+  #|  var found = false;
+  #|  var chosen = vec4f(0.0);
+  #|  var texel = corner;
+  #|  for (var j: i32 = 0; j < 2; j = j + 1) {
+  #|    for (var i: i32 = 0; i < 2; i = i + 1) {
+  #|      let at = corner + vec2i(i, j);
+  #|      let candidate = textureLoad(auxB, at, 0);
+  #|      if (dot(candidate.xyz, candidate.xyz) > 0.5 && (!found || candidate.w < chosen.w)) {
+  #|        found = true;
+  #|        chosen = candidate;
+  #|        texel = at;
+  #|      }
+  #|    }
+  #|  }
+  #|  if (!found) {
+  #|    return output;
+  #|  }
+  #|  // the sky is rough: such a pixel keeps the analytic term
+  #|  let roughness = textureLoad(auxA, texel, 0).w;
+  #|  if (roughness >= 0.7) {
+  #|    return output;
+  #|  }
+  #|  let world = ssrWorld(texel, chosen.w);
+  #|  let v = normalize(post.value0.xyz - world);
+  #|  let cone = ssrCone(world, normalize(chosen.xyz), v, roughness, vec2f(f32(texel.x), post.value2.y - f32(texel.y)));
+  #|  output.radiance = cone;
+  #|  output.depthNormal = vec4f(chosen.w, chosen.xyz);
+  #|  return output;
+  #|}
+  #|
+  #|fn ssrTapWeight(offset: vec2i, fraction: vec2f, distance: f32, normal: vec3f, traced: vec4f) -> f32 {
+  #|  let across = select(1.0 - fraction.x, fraction.x, offset.x == 0);
+  #|  let down = select(1.0 - fraction.y, fraction.y, offset.y == 0);
+  #|  let near = exp(-abs(distance - traced.x) / max(0.08 * distance, 0.25));
+  #|  let facing = pow(max(dot(normal, traced.yzw), 0.0), 32.0);
+  #|  return across * down * near * facing;
+  #|}
+  #|
+  #|@fragment
+  #|fn ssrReplaceMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let pixel = vec2i(position.xy);
+  #|  let frame = textureLoad(auxC, pixel, 0);
+  #|  // nothing glossy was drawn at this texel
+  #|  if (dot(frame.xyz, frame.xyz) < 0.5) {
+  #|    return vec4f(0.0);
+  #|  }
+  #|  let material = textureLoad(auxB, pixel, 0);
+  #|  // the sky is rough: such a pixel keeps the analytic term
+  #|  if (material.w >= 0.7) {
+  #|    return vec4f(0.0);
+  #|  }
+  #|  // this pixel's centre against the centres of the trace's texels, which sit half
+  #|  // way between the four texels each of them covers
+  #|  let centre = (position.xy - 1.0) * 0.5;
+  #|  let base = vec2i(floor(centre));
+  #|  let fraction = fract(centre);
+  #|  let limit = vec2i(textureDimensions(source)) - vec2i(1);
+  #|  // the hits' colour goes in weighted by its coverage and comes out divided by
+  #|  // that same weight: what replaces the sky is the colour, times the coverage once
+  #|  var radiance = vec3f(0.0);
+  #|  var covered = 0.0;
+  #|  var weights = 0.0;
+  #|  for (var j: i32 = 0; j < 2; j = j + 1) {
+  #|    for (var i: i32 = 0; i < 2; i = i + 1) {
+  #|      let at = clamp(base + vec2i(i, j), vec2i(0), limit);
+  #|      let tap = textureLoad(source, at, 0);
+  #|      let traced = textureLoad(auxA, at, 0);
+  #|      let weight = ssrTapWeight(vec2i(i, j), fraction, frame.w, normalize(frame.xyz), traced);
+  #|      radiance = radiance + tap.rgb * tap.a * weight;
+  #|      covered = covered + tap.a * weight;
+  #|      weights = weights + weight;
+  #|    }
+  #|  }
+  #|  // no tap of this pixel's own surface hit anything: the analytic sky stays
+  #|  if (covered < 0.0001) {
+  #|    return vec4f(0.0);
+  #|  }
+  #|  radiance = radiance / covered;
+  #|  let coverage = covered / weights;
+  #|  let shaded = textureLoad(auxD, pixel, 0);
+  #|  let world = ssrWorld(pixel, frame.w);
+  #|  let ab = envBRDFApprox(material.w, shaded.w);
+  #|  let fenv = clamp(material.xyz * ab.x + vec3f(ab.y), vec3f(0.0), vec3f(1.0));
+  #|  var difference = (radiance - analyticEnvironment(normalize(shaded.xyz), world)) * fenv * clamp(post.value2.w * coverage, 0.0, 1.0);
+  #|  // aerial perspective follows the main shader: it applies to the whole colour
+  #|  if (post.value5.x > 0.0001) {
+  #|    difference = difference * (1.0 - post.value5.x * (1.0 - exp(-frame.w / max(post.value5.y, 0.001))));
+  #|  } else {
+  #|    difference = difference * (1.0 - smoothstep(24.0, 90.0, frame.w));
+  #|  }
+  #|  return vec4f(difference, 0.0);
+  #|}
+  #|
+
+///|
 const POST_PASS_SSAO : Int32 = 0
 
 ///|
@@ -1034,7 +1335,13 @@ const POST_PASS_SKY_BG : Int32 = 14
 const POST_PASS_VOLUME_UPSAMPLE : Int32 = 15
 
 ///|
-const POST_PASS_COUNT : Int32 = 16
+const POST_PASS_SSR_TRACE : Int32 = 16
+
+///|
+const POST_PASS_SSR_REPLACE : Int32 = 17
+
+///|
+const POST_PASS_COUNT : Int32 = 18
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 56
@@ -1075,6 +1382,8 @@ priv struct GpuPost {
   volume_upsample_pipeline : GpuRenderPipeline
   sky_bg_pipeline : GpuRenderPipeline
   space_time_pipeline : GpuRenderPipeline
+  ssr_trace_pipeline : GpuRenderPipeline
+  ssr_replace_pipeline : GpuRenderPipeline
   volume_groups : JsObject
   frame_keys : Array[String]
   frame_textures : Array[GpuTexture]
@@ -1092,6 +1401,11 @@ priv struct GpuPost {
   mut final_frame : GpuTarget
   mut accumulate : GpuTarget
   mut volume_half : GpuTarget
+  mut ssr_material : GpuTarget
+  mut ssr_frame : GpuTarget
+  mut ssr_shading : GpuTarget
+  mut ssr_trace : GpuTarget
+  mut ssr_trace_meta : GpuTarget
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -1323,6 +1637,73 @@ fn create_volume_upsample_pipeline(
 }
 
 ///|
+// two colour targets: the reflection, radiance and coverage, and the depth and
+// normal of the surface that traced it, which the pass after it weighs its taps by
+fn create_ssr_trace_pipeline(
+  device : GpuDevice,
+  shader : GpuShaderModule,
+  pipeline_layout : JsValue,
+) -> GpuRenderPipeline {
+  let vertex = js_object_new()
+  js_set(vertex, "module", to_js(shader))
+  js_set(vertex, "entryPoint", to_js("postVertex"))
+  let empty : Array[JsObject] = []
+  js_set(vertex, "buffers", to_js(js_array_from(empty)))
+  let radiance = js_object_new()
+  js_set(radiance, "format", to_js("rgba16float"))
+  let meta = js_object_new()
+  js_set(meta, "format", to_js("rgba16float"))
+  let fragment = js_object_new()
+  js_set(fragment, "module", to_js(shader))
+  js_set(fragment, "entryPoint", to_js("ssrTraceMain"))
+  js_set(fragment, "targets", to_js(js_array_from([radiance, meta])))
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", pipeline_layout)
+  js_set(descriptor, "vertex", to_js(vertex))
+  js_set(descriptor, "fragment", to_js(fragment))
+  js_set(descriptor, "primitive", to_js(primitive_descriptor()))
+  gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
+// the difference from the analytic sky is added to the scene's linear colour, on
+// every sample of the multisampled target
+fn create_ssr_replace_pipeline(
+  device : GpuDevice,
+  shader : GpuShaderModule,
+  pipeline_layout : JsValue,
+) -> GpuRenderPipeline {
+  let vertex = js_object_new()
+  js_set(vertex, "module", to_js(shader))
+  js_set(vertex, "entryPoint", to_js("postVertex"))
+  let empty : Array[JsObject] = []
+  js_set(vertex, "buffers", to_js(js_array_from(empty)))
+  let component = js_object_new()
+  js_set(component, "operation", to_js("add"))
+  js_set(component, "srcFactor", to_js("one"))
+  js_set(component, "dstFactor", to_js("one"))
+  let blend = js_object_new()
+  js_set(blend, "color", to_js(component))
+  js_set(blend, "alpha", to_js(component))
+  let target = js_object_new()
+  js_set(target, "format", to_js("rgba16float"))
+  js_set(target, "blend", to_js(blend))
+  let fragment = js_object_new()
+  js_set(fragment, "module", to_js(shader))
+  js_set(fragment, "entryPoint", to_js("ssrReplaceMain"))
+  js_set(fragment, "targets", to_js(js_array_from([target])))
+  let multisample = js_object_new()
+  js_set(multisample, "count", to_js(4))
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", pipeline_layout)
+  js_set(descriptor, "vertex", to_js(vertex))
+  js_set(descriptor, "fragment", to_js(fragment))
+  js_set(descriptor, "primitive", to_js(primitive_descriptor()))
+  js_set(descriptor, "multisample", to_js(multisample))
+  gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
 fn create_sky_bg_pipeline(
   device : GpuDevice,
   vertex_shader : GpuShaderModule,
@@ -1453,6 +1834,7 @@ fn create_gpu_post(
   )
   let post_shader = gpu_create_shader_module(device, POST_SHADER)
   let volume_shader = gpu_create_shader_module(device, VOLUME_SHADER)
+  let ssr_shader = gpu_create_shader_module(device, SSR_SHADER)
   let passes : Array[GpuPostPass] = []
   for _ in 0..<POST_PASS_COUNT {
     passes.push(create_post_pass(device, uniform_layout))
@@ -1513,6 +1895,12 @@ fn create_gpu_post(
     space_time_pipeline: create_sky_bg_pipeline(
       device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout, "spaceTimeMain",
     ),
+    ssr_trace_pipeline: create_ssr_trace_pipeline(
+      device, ssr_shader, post_pipeline_layout,
+    ),
+    ssr_replace_pipeline: create_ssr_replace_pipeline(
+      device, ssr_shader, post_pipeline_layout,
+    ),
     volume_groups: js_object_new(),
     frame_keys: [],
     frame_textures: [],
@@ -1530,6 +1918,11 @@ fn create_gpu_post(
     final_frame: empty_target(),
     accumulate: empty_target(),
     volume_half: empty_target(),
+    ssr_material: empty_target(),
+    ssr_frame: empty_target(),
+    ssr_shading: empty_target(),
+    ssr_trace: empty_target(),
+    ssr_trace_meta: empty_target(),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -2218,6 +2611,11 @@ fn ensure_post_targets(
   destroy_target(renderer.post.accumulate)
   destroy_target(renderer.post.volume_half)
   renderer.post.volume_half = empty_target()
+  destroy_target(renderer.post.ssr_material)
+  destroy_target(renderer.post.ssr_frame)
+  destroy_target(renderer.post.ssr_shading)
+  destroy_target(renderer.post.ssr_trace)
+  destroy_target(renderer.post.ssr_trace_meta)
   let device = renderer.device
   let ao_width = half_size(width)
   let ao_height = half_size(height)
@@ -2253,6 +2651,26 @@ fn ensure_post_targets(
     device, width, height, "rgba16float",
   )
   renderer.post.accumulate = create_target(device, width, height, "rgba16float")
+  // the reflection's parameters at full resolution, its trace at half
+  renderer.post.ssr_material = create_target(
+    device, width, height, "rgba16float",
+  )
+  renderer.post.ssr_frame = create_target(device, width, height, "rgba16float")
+  renderer.post.ssr_shading = create_target(
+    device, width, height, "rgba16float",
+  )
+  renderer.post.ssr_trace = create_target(
+    device,
+    half_size(width),
+    half_size(height),
+    "rgba16float",
+  )
+  renderer.post.ssr_trace_meta = create_target(
+    device,
+    half_size(width),
+    half_size(height),
+    "rgba16float",
+  )
   renderer.post.groups = js_object_new()
   renderer.post.version = renderer.post.version + 1
   renderer.post.width = width
@@ -2364,6 +2782,261 @@ fn run_post_pass(
   gpu_pass_set_pipeline(pass, pipeline)
   gpu_pass_set_bind_group(pass, 0, renderer.post.passes[index].bind_group)
   gpu_pass_set_bind_group(pass, 1, textures)
+  gpu_pass_draw(pass, 3)
+  gpu_pass_end(pass)
+}
+
+///|
+fn ssr_zero() -> JsObject {
+  let zero = js_object_new()
+  js_set(zero, "r", to_js(0.0F))
+  js_set(zero, "g", to_js(0.0F))
+  js_set(zero, "b", to_js(0.0F))
+  js_set(zero, "a", to_js(0.0F))
+  zero
+}
+
+///|
+// the two reflection passes share one set of values: the camera, the frame, the
+// light and the ambient the main shader reads, and the aerial perspective that
+// follows them
+fn ssr_values(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  light : JsArray,
+  ssr : Float,
+) -> Array[Float] {
+  let camera = js_get(plan, "camera")
+  let position = js_vec3(js_get(camera, "position"))
+  let target = js_vec3(js_get(camera, "target"))
+  let light_position = js_vec3(js_get(js_get(plan, "light"), "position"))
+  let environment = js_get(plan, "environment")
+  let ambient = linear_color_values(js_string(environment, "ambientColor"))
+  let width : Float = from_js(js_get(plan, "width"))
+  let height : Float = from_js(js_get(plan, "height"))
+  let light_red : Float = from_js(js_array_get(to_js(light), 0))
+  let light_green : Float = from_js(js_array_get(to_js(light), 1))
+  let light_blue : Float = from_js(js_array_get(to_js(light), 2))
+  [
+    position.x,
+    position.y,
+    position.z,
+    1.0F,
+    target.x,
+    target.y,
+    target.z,
+    1.0F,
+    width,
+    height,
+    js_float(camera, "focal"),
+    ssr,
+    ambient[0],
+    ambient[1],
+    ambient[2],
+    js_float(environment, "ambientIntensity"),
+    light_red,
+    light_green,
+    light_blue,
+    js_float(environment, "skyStrength"),
+    renderer.haze,
+    renderer.haze_distance,
+    0.0F,
+    0.0F,
+    light_position.x,
+    light_position.y,
+    light_position.z,
+    0.0F,
+    width / 2.0F,
+    height / 2.0F,
+    0.0F,
+    0.0F,
+  ]
+}
+
+///|
+// the glossy opaque groups are drawn once more, into the reflection parameters
+// only, over the depth of the opaque scene which is read and not written: what
+// stands in front of them in a transparent group does not hide their reflection
+fn render_webgpu_ssr_params(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+  light : JsArray,
+  light_vp : JsFloat32Array,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+  depth_view : JsValue,
+) -> Unit raise {
+  let zero = ssr_zero()
+  let descriptor = js_object_new()
+  js_set(
+    descriptor,
+    "colorAttachments",
+    to_js(
+      js_array_from([
+        color_attachment(
+          renderer.post.ssr_material.view,
+          js_null(),
+          zero,
+          "clear",
+          "store",
+        ),
+        color_attachment(
+          renderer.post.ssr_frame.view,
+          js_null(),
+          zero,
+          "clear",
+          "store",
+        ),
+        color_attachment(
+          renderer.post.ssr_shading.view,
+          js_null(),
+          zero,
+          "clear",
+          "store",
+        ),
+      ]),
+    ),
+  )
+  // a depth attachment that is only read carries no load or store operation
+  let depth = js_object_new()
+  js_set(depth, "view", depth_view)
+  js_set(depth, "depthReadOnly", to_js(true))
+  js_set(descriptor, "depthStencilAttachment", to_js(depth))
+  let render_pass = gpu_begin_render_pass(encoder, descriptor)
+  for index in 0..<opaque_count {
+    if group_glossy(groups[index]) {
+      draw_color_range(
+        renderer,
+        render_pass,
+        plan,
+        light,
+        light_vp,
+        groups,
+        index,
+        index + 1,
+        "fallback-\{renderer.scene_version}",
+        to_js(renderer.white_texture.view),
+        0.0F,
+        true,
+        true,
+      )
+    }
+  }
+  gpu_pass_end(render_pass)
+}
+
+///|
+// a reflection is traced for one texel in two along each axis, from the
+// parameters of the nearest of the four it covers
+fn render_webgpu_ssr_trace(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+  light : JsArray,
+  source_view : JsValue,
+  source_key : String,
+  ssr : Float,
+) -> Unit {
+  post_write(
+    renderer,
+    POST_PASS_SSR_TRACE,
+    ssr_values(renderer, plan, light, ssr),
+  )
+  let zero = ssr_zero()
+  let descriptor = js_object_new()
+  js_set(
+    descriptor,
+    "colorAttachments",
+    to_js(
+      js_array_from([
+        color_attachment(
+          renderer.post.ssr_trace.view,
+          js_null(),
+          zero,
+          "clear",
+          "store",
+        ),
+        color_attachment(
+          renderer.post.ssr_trace_meta.view,
+          js_null(),
+          zero,
+          "clear",
+          "store",
+        ),
+      ]),
+    ),
+  )
+  let pass = gpu_begin_render_pass(encoder, descriptor)
+  gpu_pass_set_pipeline(pass, renderer.post.ssr_trace_pipeline)
+  gpu_pass_set_bind_group(
+    pass,
+    0,
+    renderer.post.passes[POST_PASS_SSR_TRACE].bind_group,
+  )
+  let white = white_view(renderer)
+  gpu_pass_set_bind_group(
+    pass,
+    1,
+    post_textures(
+      renderer,
+      "ssr-trace-\{source_key}",
+      source_view,
+      renderer.post.ssr_material.view,
+      renderer.post.ssr_frame.view,
+      white,
+      white,
+    ),
+  )
+  gpu_pass_draw(pass, 3)
+  gpu_pass_end(pass)
+}
+
+///|
+// the reflection's radiance takes the analytic sky's place where something was
+// hit: the difference, times the specular share, is added to the scene
+fn render_webgpu_ssr_replace(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+  light : JsArray,
+  source_key : String,
+  ssr : Float,
+) -> Unit {
+  post_write(
+    renderer,
+    POST_PASS_SSR_REPLACE,
+    ssr_values(renderer, plan, light, ssr),
+  )
+  let attachment = color_attachment(
+    renderer.hdr_color_view,
+    js_null(),
+    ssr_zero(),
+    "load",
+    "store",
+  )
+  let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
+  let pass = gpu_begin_render_pass(encoder, descriptor)
+  gpu_pass_set_pipeline(pass, renderer.post.ssr_replace_pipeline)
+  gpu_pass_set_bind_group(
+    pass,
+    0,
+    renderer.post.passes[POST_PASS_SSR_REPLACE].bind_group,
+  )
+  gpu_pass_set_bind_group(
+    pass,
+    1,
+    post_textures(
+      renderer,
+      "ssr-replace-\{source_key}",
+      renderer.post.ssr_trace.view,
+      renderer.post.ssr_trace_meta.view,
+      renderer.post.ssr_material.view,
+      renderer.post.ssr_frame.view,
+      renderer.post.ssr_shading.view,
+    ),
+  )
   gpu_pass_draw(pass, 3)
   gpu_pass_end(pass)
 }

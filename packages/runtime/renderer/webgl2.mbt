@@ -956,6 +956,412 @@ const VOLUME_UPSAMPLE_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+// The reflection parameters of a glossy opaque surface, the surface read the way
+// FRAGMENT_SOURCE reads it down to f0 and roughness, into three targets: what the
+// reflection trace needs to send a ray, and what the pass after it needs to put
+// the ray's colour where the analytic sky stood. The vertex stage projects the way
+// the depth pre-pass does, without the still path's jitter, so a fragment meets
+// exactly the depth the pre-pass wrote for its pixel. The main shaders stay what
+// they were: a frame without the reflection is drawn by them alone
+const SSR_PARAM_VERTEX_MAIN : String =
+  #|void main() {
+  #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
+  #|  mat3 normalMatrix = mat3(aNormal0, aNormal1, aNormal2);
+  #|  vec3 position = aPosition;
+  #|  vec3 normal = aNormal;
+  #|  if (uPattern.z >= 0.0) {
+  #|    mat4 skin = skinMatrix(int(uPattern.z));
+  #|    position = (skin * vec4(aPosition, 1.0)).xyz;
+  #|    normal = mat3(skin) * aNormal;
+  #|  }
+  #|  vec3 world = (model * vec4(position, 1.0)).xyz;
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 relative = world - uCameraPosition;
+  #|  float cameraX = dot(relative, right);
+  #|  float cameraY = dot(relative, up);
+  #|  float cameraZ = dot(relative, forward);
+  #|  float aspect = uViewport.x / uViewport.y;
+  #|  float nearPlane = 0.05;
+  #|  float farPlane = 200.0;
+  #|  float depth = ((farPlane + nearPlane) / (farPlane - nearPlane)) * cameraZ - (2.0 * farPlane * nearPlane / (farPlane - nearPlane));
+  #|  gl_Position = vec4(cameraX * uFocal / aspect, cameraY * uFocal, depth, cameraZ);
+  #|  // the depth pre-pass reaches the same depth by other arithmetic, and a fragment
+  #|  // must not lose to its own depth by a rounding step: it is moved a touch nearer,
+  #|  // about a millimetre at five units, and still loses to anything further in front
+  #|  gl_Position.z -= gl_Position.w * 4.0e-6;
+  #|  vWorldPosition = world;
+  #|  vNormal = normalize(normalMatrix * normal);
+  #|  vUv = aUv * uUvTransform.xy + uUvTransform.zw;
+  #|  vColour = aColour;
+  #|}
+
+///|
+const SSR_PARAM_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec3 vWorldPosition;
+  #|in vec3 vNormal;
+  #|in vec2 vUv;
+  #|in vec4 vColour;
+  #|uniform sampler2D uTexture;
+  #|uniform sampler2D uNormalTexture;
+  #|uniform sampler2D uRoughnessTexture;
+  #|uniform sampler2D uMetallicTexture;
+  #|uniform sampler2D uHeightMap;
+  #|uniform float uHeightScale;
+  #|uniform vec4 uTextureFlags;
+  #|uniform float uMetallicFlag;
+  #|uniform float uOpacity;
+  #|uniform vec3 uBaseColor;
+  #|uniform vec4 uMaterial;
+  #|uniform vec4 uPattern;
+  #|uniform vec3 uCameraPosition;
+  #|uniform float uSpecular;
+  #|uniform int uOpacityMode;
+  #|layout(location = 0) out vec4 outMaterial;
+  #|layout(location = 1) out vec4 outFrame;
+  #|layout(location = 2) out vec4 outShading;
+  #|float patternFactor(vec3 position, vec3 normal, vec4 pattern) {
+  #|  if (pattern.x < 0.5) return 1.0;
+  #|  if (pattern.x > 2.5) return 1.0;
+  #|  vec3 p = position * pattern.y;
+  #|  vec3 n = abs(normal);
+  #|  vec2 uv = n.y >= n.x && n.y >= n.z ? p.xz : (n.x >= n.z ? p.yz : p.xy);
+  #|  if (pattern.x < 1.5) {
+  #|    vec2 cell = floor(uv);
+  #|    float parity = mod(cell.x + cell.y, 2.0);
+  #|    return parity < 1.0 ? 0.58 : 1.0;
+  #|  }
+  #|  vec2 f = fract(uv);
+  #|  float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+  #|  return mix(0.32, 1.0, smoothstep(0.0, 0.09, edge));
+  #|}
+  #|vec3 perturbNormal(vec3 normal, vec3 worldPosition, vec2 uv) {
+  #|  vec3 dp1 = dFdx(worldPosition);
+  #|  vec3 dp2 = dFdy(worldPosition);
+  #|  vec2 duv1 = dFdx(uv);
+  #|  vec2 duv2 = dFdy(uv);
+  #|  float determinant = duv1.x * duv2.y - duv2.x * duv1.y;
+  #|  if (abs(determinant) < 0.0000001) return normal;
+  #|  vec3 tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
+  #|  vec3 bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
+  #|  vec3 mapped = texture(uNormalTexture, uv).xyz * 2.0 - 1.0;
+  #|  return normalize(mat3(tangent, bitangent, normal) * mapped);
+  #|}
+  #|// outMaterial is f0 and the roughness; outFrame the vertex normal the ray leaves
+  #|// along and the surface's distance from the camera; outShading the view ray
+  #|// reflected about the shaded normal, where the analytic sky is read, and that
+  #|// normal's dot with the view
+  #|void main() {
+  #|  vec2 uv = vUv;
+  #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
+  #|  if (uHeightScale > 0.0) {
+  #|    vec3 nGeo = normalize(vNormal);
+  #|    vec3 dp1 = dFdx(vWorldPosition);
+  #|    vec3 dp2 = dFdy(vWorldPosition);
+  #|    vec2 duv1 = dFdx(vUv);
+  #|    vec2 duv2 = dFdy(vUv);
+  #|    float jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
+  #|    if (abs(jacobian) > 1e-8) {
+  #|      vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
+  #|      vec3 bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
+  #|      vec3 toEye = uCameraPosition - vWorldPosition;
+  #|      float facing = max(dot(toEye, nGeo), 0.05);
+  #|      vec3 slide = (toEye - nGeo * facing) * (textureLod(uHeightMap, vUv, 0.0).r * uHeightScale / facing);
+  #|      uv -= vec2(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      vec2 texelStep = 1.0 / max(vec2(textureSize(uHeightMap, 0)), vec2(1.0));
+  #|      float hL = textureLod(uHeightMap, uv - vec2(texelStep.x, 0.0), 0.0).r;
+  #|      float hR = textureLod(uHeightMap, uv + vec2(texelStep.x, 0.0), 0.0).r;
+  #|      float hD = textureLod(uHeightMap, uv - vec2(0.0, texelStep.y), 0.0).r;
+  #|      float hU = textureLod(uHeightMap, uv + vec2(0.0, texelStep.y), 0.0).r;
+  #|      float dhdu = (hR - hL) / (2.0 * texelStep.x);
+  #|      float dhdv = (hU - hD) / (2.0 * texelStep.y);
+  #|      float tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      float bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      vec3 bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uHeightScale) - (bitangent / bLen2) * (dhdv * uHeightScale));
+  #|      n = normalize(mix(bumped, perturbNormal(bumped, vWorldPosition, uv), uTextureFlags.y));
+  #|    }
+  #|  }
+  #|  vec3 v = normalize(uCameraPosition - vWorldPosition);
+  #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
+  #|  vec4 texel = texture(uTexture, uv);
+  #|  if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
+  #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
+  #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
+  #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
+  #|  if (uPattern.x > 2.5) {
+  #|    float foam = smoothstep(0.12, 0.4, 1.0 - normalize(vNormal).y);
+  #|    base = mix(base, vec3(1.0), foam * 0.85);
+  #|  }
+  #|  vec3 f0 = mix(vec3(0.04 * uSpecular), base, metallic);
+  #|  outMaterial = vec4(f0, roughness);
+  #|  outFrame = vec4(normalize(vNormal), length(uCameraPosition - vWorldPosition));
+  #|  outShading = vec4(reflect(-v, n), max(dot(n, v), 0.0));
+  #|}
+
+///|
+// The reflection of a glossy opaque surface, in two passes over the parameters the
+// scene wrote for it. The trace runs at half resolution: for one of the four texels
+// it covers it sends the same cone FRAGMENT_SOURCE sends, up to eight rays on a
+// disc of the reflection's own width, and returns the hits' mean colour with their
+// share. The replacement runs at full resolution, weighs the four texels around a
+// pixel by their bilinear place, their distance and their normal, and adds the
+// difference between what was hit and the analytic sky, times the specular share
+const SSR_TRACE_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uSceneColor;
+  #|uniform sampler2D uMaterial;
+  #|uniform sampler2D uFrame;
+  #|uniform sampler2D uSceneDepth;
+  #|uniform vec3 uCameraPosition;
+  #|uniform vec3 uCameraTarget;
+  #|uniform vec2 uViewport;
+  #|uniform float uFocal;
+  #|layout(location = 0) out vec4 outRadiance;
+  #|layout(location = 1) out vec4 outMeta;
+  #|float transmission_depth(float d) {
+  #|  float z = d * 2.0 - 1.0;
+  #|  return (2.0 * 0.05 * 200.0) / ((200.0 + 0.05) - z * (200.0 - 0.05));
+  #|}
+  #|float ssrDepth(vec3 world) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  return dot(world - uCameraPosition, forward);
+  #|}
+  #|vec3 ssrProject(vec3 world) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 relative = world - uCameraPosition;
+  #|  float cameraZ = max(dot(relative, forward), 0.0001);
+  #|  return vec3(dot(relative, right) * uFocal * uViewport.y / uViewport.x, dot(relative, up) * uFocal, cameraZ) / cameraZ;
+  #|}
+  #|float ssrGap(vec3 world) {
+  #|  return ssrDepth(world) - transmission_depth(texture(uSceneDepth, ssrProject(world).xy * 0.5 + 0.5).r);
+  #|}
+  #|vec4 ssrTrace(vec3 world, vec3 n, vec3 r, int steps, float start, int bisection) {
+  #|  float stride = start;
+  #|  vec3 p = world + n * 0.02 + r * stride;
+  #|  for (int i = 0; i < steps; i++) {
+  #|    float depth = ssrDepth(p);
+  #|    vec2 uv = ssrProject(p).xy * 0.5 + 0.5;
+  #|    if (depth <= 0.06 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+  #|      return vec4(0.0);
+  #|    }
+  #|    float gap = depth - transmission_depth(texture(uSceneDepth, uv).r);
+  #|    if (gap > 0.02 && gap < 0.8) {
+  #|      vec3 low = p - r * stride;
+  #|      vec3 high = p;
+  #|      for (int j = 0; j < bisection; j++) {
+  #|        vec3 middle = (low + high) * 0.5;
+  #|        if (ssrGap(middle) > 0.02) {
+  #|          high = middle;
+  #|        } else {
+  #|          low = middle;
+  #|        }
+  #|      }
+  #|      return vec4(high, 1.0);
+  #|    }
+  #|    stride = min(stride * 1.1, 0.3);
+  #|    p += r * stride;
+  #|  }
+  #|  return vec4(0.0);
+  #|}
+  #|float shadowRotation(vec2 p) {
+  #|  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  #|}
+  #|float ssrEdge(vec2 uv) {
+  #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
+  #|}
+  #|vec4 ssrSample(vec4 hit) {
+  #|  vec2 uv = ssrProject(hit.xyz).xy * 0.5 + 0.5;
+  #|  float weight = ssrEdge(uv);
+  #|  return vec4(textureLod(uSceneColor, uv, 0.0).rgb * weight, weight);
+  #|}
+  #|vec4 ssrCone(vec3 world, vec3 n, vec3 v, float roughness, vec2 pixel) {
+  #|  vec3 r = reflect(-v, n);
+  #|  vec4 centre = ssrTrace(world, n, r, 56, 0.08, 5);
+  #|  vec4 sum = vec4(0.0);
+  #|  float reach = 1.0;
+  #|  if (centre.w > 0.5) {
+  #|    sum = ssrSample(centre);
+  #|    reach = length(centre.xyz - world) / max(length(centre.xyz - uCameraPosition), 0.0001);
+  #|  }
+  #|  float spread = roughness * roughness;
+  #|  float taps = 1.0 + floor(clamp(spread * uFocal * uViewport.y * 0.5 * reach / 16.0, 0.0, 7.0));
+  #|  vec3 reference = abs(r.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  #|  vec3 tangent = normalize(cross(reference, r));
+  #|  vec3 bitangent = cross(r, tangent);
+  #|  float rotation = shadowRotation(pixel) * 6.2831853;
+  #|  for (int i = 1; i < 8; i++) {
+  #|    if (float(i) >= taps) {
+  #|      break;
+  #|    }
+  #|    float radius = spread * sqrt((float(i) + 0.5) / taps);
+  #|    float angle = float(i) * 2.3999632 + rotation;
+  #|    vec3 direction = normalize(r + (tangent * cos(angle) + bitangent * sin(angle)) * radius);
+  #|    vec4 tap = ssrTrace(world, n, direction, 28, 0.16, 3);
+  #|    if (tap.w > 0.5) {
+  #|      sum += ssrSample(tap);
+  #|    }
+  #|  }
+  #|  return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
+  #|}
+  #|// the world position the parameter pass wrote for a full resolution texel: the
+  #|// texel's centre gives the direction, the surface's distance the length; a texel
+  #|// and gl_FragCoord both count from the bottom of the frame
+  #|vec3 ssrWorld(ivec2 texel, float distance) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec2 ndc = (vec2(texel) + 0.5) / uViewport * 2.0 - 1.0;
+  #|  float aspect = uViewport.x / uViewport.y;
+  #|  return uCameraPosition + normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal)) * distance;
+  #|}
+  #|void main() {
+  #|  outRadiance = vec4(0.0);
+  #|  outMeta = vec4(-1.0, 0.0, 0.0, 0.0);
+  #|  // the nearest of the four full resolution texels this one covers: the pixels of a
+  #|  // surface behind it weigh the tap low in the pass that follows, and keep the sky
+  #|  ivec2 corner = ivec2(gl_FragCoord.xy) * 2;
+  #|  bool found = false;
+  #|  vec4 chosen = vec4(0.0);
+  #|  ivec2 texel = corner;
+  #|  for (int j = 0; j < 2; j++) {
+  #|    for (int i = 0; i < 2; i++) {
+  #|      ivec2 at = corner + ivec2(i, j);
+  #|      vec4 candidate = texelFetch(uFrame, at, 0);
+  #|      if (dot(candidate.xyz, candidate.xyz) > 0.5 && (!found || candidate.w < chosen.w)) {
+  #|        found = true;
+  #|        chosen = candidate;
+  #|        texel = at;
+  #|      }
+  #|    }
+  #|  }
+  #|  // nothing glossy was drawn here
+  #|  if (!found) return;
+  #|  // the sky is rough: such a pixel keeps the analytic term
+  #|  float roughness = texelFetch(uMaterial, texel, 0).w;
+  #|  if (roughness >= 0.7) return;
+  #|  vec3 world = ssrWorld(texel, chosen.w);
+  #|  vec3 v = normalize(uCameraPosition - world);
+  #|  outRadiance = ssrCone(world, normalize(chosen.xyz), v, roughness, vec2(float(texel.x), uViewport.y - float(texel.y)));
+  #|  outMeta = vec4(chosen.w, chosen.xyz);
+  #|}
+
+///|
+const SSR_REPLACE_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uTrace;
+  #|uniform sampler2D uMeta;
+  #|uniform sampler2D uMaterial;
+  #|uniform sampler2D uFrame;
+  #|uniform sampler2D uShading;
+  #|uniform vec3 uCameraPosition;
+  #|uniform vec3 uCameraTarget;
+  #|uniform vec2 uViewport;
+  #|uniform float uFocal;
+  #|uniform float uSsr;
+  #|uniform vec3 uAmbientColor;
+  #|uniform float uAmbientIntensity;
+  #|uniform vec3 uLightColor;
+  #|uniform vec3 uLightPosition;
+  #|uniform float uSky;
+  #|uniform float uHaze;
+  #|uniform float uHazeDistance;
+  #|out vec4 outColor;
+  #|vec3 ssrWorld(ivec2 texel, float distance) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec2 ndc = (vec2(texel) + 0.5) / uViewport * 2.0 - 1.0;
+  #|  float aspect = uViewport.x / uViewport.y;
+  #|  return uCameraPosition + normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal)) * distance;
+  #|}
+  #|vec2 envBRDFApprox(float roughness, float nDotV) {
+  #|  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  #|  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  #|  vec4 r = roughness * c0 + c1;
+  #|  float a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
+  #|  return vec2(-1.04, 1.04) * a004 + r.zw;
+  #|}
+  #|// the main shader's specular environment, the term the reflection replaces
+  #|vec3 analyticEnvironment(vec3 r, vec3 world) {
+  #|  vec3 sky = mix(uAmbientColor * 0.6, uAmbientColor * 1.4, smoothstep(-0.15, 0.65, r.y));
+  #|  vec3 ground = uAmbientColor * 0.32;
+  #|  vec3 environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * uAmbientIntensity;
+  #|  if (uSky > 0.0001) {
+  #|    vec3 zenith = uAmbientColor * vec3(0.55, 0.72, 1.0);
+  #|    vec3 horizon = uAmbientColor * 1.25;
+  #|    vec3 bounce = uAmbientColor * vec3(0.5, 0.4, 0.32);
+  #|    vec3 dome = mix(horizon, zenith, pow(smoothstep(0.0, 1.0, r.y), 0.55));
+  #|    vec3 physical = mix(bounce, dome, smoothstep(-0.06, 0.05, r.y));
+  #|    vec3 l = normalize(uLightPosition - world);
+  #|    float sunglow = pow(max(dot(r, l), 0.0), 160.0);
+  #|    environment = mix(environment, (physical + uLightColor * sunglow * 2.5) * uAmbientIntensity, uSky);
+  #|  }
+  #|  return environment;
+  #|}
+  #|float ssrTapWeight(ivec2 offset, vec2 fraction, float distance, vec3 normal, vec4 traced) {
+  #|  float across = offset.x == 0 ? fraction.x : 1.0 - fraction.x;
+  #|  float down = offset.y == 0 ? fraction.y : 1.0 - fraction.y;
+  #|  float near = exp(-abs(distance - traced.x) / max(0.08 * distance, 0.25));
+  #|  float facing = pow(max(dot(normal, traced.yzw), 0.0), 32.0);
+  #|  return across * down * near * facing;
+  #|}
+  #|void main() {
+  #|  outColor = vec4(0.0);
+  #|  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  #|  vec4 frame = texelFetch(uFrame, pixel, 0);
+  #|  // nothing glossy was drawn at this texel
+  #|  if (dot(frame.xyz, frame.xyz) < 0.5) return;
+  #|  vec4 material = texelFetch(uMaterial, pixel, 0);
+  #|  // the sky is rough: such a pixel keeps the analytic term
+  #|  if (material.w >= 0.7) return;
+  #|  // this pixel's centre against the centres of the trace's texels, which sit half
+  #|  // way between the four texels each of them covers
+  #|  vec2 centre = (gl_FragCoord.xy - 1.0) * 0.5;
+  #|  ivec2 base = ivec2(floor(centre));
+  #|  vec2 fraction = fract(centre);
+  #|  ivec2 size = textureSize(uTrace, 0);
+  #|  // the hits' colour goes in weighted by its coverage and comes out divided by
+  #|  // that same weight: what replaces the sky is the colour, times the coverage once
+  #|  vec3 radiance = vec3(0.0);
+  #|  float covered = 0.0;
+  #|  float weights = 0.0;
+  #|  for (int j = 0; j < 2; j++) {
+  #|    for (int i = 0; i < 2; i++) {
+  #|      ivec2 at = clamp(base + ivec2(i, j), ivec2(0), size - 1);
+  #|      vec4 tap = texelFetch(uTrace, at, 0);
+  #|      vec4 traced = texelFetch(uMeta, at, 0);
+  #|      float weight = ssrTapWeight(ivec2(i, j), fraction, frame.w, normalize(frame.xyz), traced);
+  #|      radiance += tap.rgb * tap.a * weight;
+  #|      covered += tap.a * weight;
+  #|      weights += weight;
+  #|    }
+  #|  }
+  #|  // no tap of this pixel's own surface hit anything: the analytic sky stays
+  #|  if (covered < 0.0001) return;
+  #|  radiance /= covered;
+  #|  float coverage = covered / weights;
+  #|  vec4 shaded = texelFetch(uShading, pixel, 0);
+  #|  vec3 world = ssrWorld(pixel, frame.w);
+  #|  vec2 ab = envBRDFApprox(material.w, shaded.w);
+  #|  vec3 fenv = clamp(material.xyz * ab.x + ab.y, 0.0, 1.0);
+  #|  vec3 difference = (radiance - analyticEnvironment(normalize(shaded.xyz), world)) * fenv * clamp(uSsr * coverage, 0.0, 1.0);
+  #|  // aerial perspective follows the main shader: it applies to the whole colour
+  #|  if (uHaze > 0.0001) {
+  #|    difference *= 1.0 - uHaze * (1.0 - exp(-frame.w / max(uHazeDistance, 0.001)));
+  #|  } else {
+  #|    difference *= 1.0 - smoothstep(24.0, 90.0, frame.w);
+  #|  }
+  #|  outColor = vec4(difference, 0.0);
+  #|}
+
+///|
 const SKY_BG_HEAD : String =
   #|#version 300 es
   #|precision highp float;
@@ -2344,6 +2750,22 @@ priv struct GlRenderer {
   mut volume_half_framebuffer : GlFramebuffer?
   mut volume_half_width : Int32
   mut volume_half_height : Int32
+  ssr_param_program : GlProgram
+  ssr_param_uniforms : JsObject
+  ssr_trace_program : GlProgram
+  ssr_trace_uniforms : JsObject
+  ssr_replace_program : GlProgram
+  ssr_replace_uniforms : JsObject
+  mut ssr_material_texture : GlTexture?
+  mut ssr_frame_texture : GlTexture?
+  mut ssr_shading_texture : GlTexture?
+  mut ssr_opaque_depth_texture : GlTexture?
+  mut ssr_param_framebuffer : GlFramebuffer?
+  mut ssr_trace_texture : GlTexture?
+  mut ssr_trace_meta_texture : GlTexture?
+  mut ssr_trace_framebuffer : GlFramebuffer?
+  mut ssr_width : Int32
+  mut ssr_height : Int32
   anisotropy_extension : JsValue
   anisotropy_max : Int32
   mut anisotropy : Int32
@@ -2485,6 +2907,24 @@ fn uniform_map(gl : Gl, program : GlProgram, names : Array[String]) -> JsObject 
     js_set(uniforms, name, to_js(gl_get_uniform_location(gl, program, name)))
   }
   uniforms
+}
+
+///|
+// the main program's uniforms, which the reflection's parameter program shares
+fn colour_uniform_names() -> Array[String] {
+  [
+    "uBaseColor", "uMaterial", "uCameraPosition", "uCameraTarget", "uLightPosition",
+    "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uFocal", "uUvTransform",
+    "uJitter", "uLens", "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture",
+    "uNormalTexture", "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture",
+    "uAoMap", "uAoMapFlag", "uHeightMap", "uHeightScale", "uMetallicFlag", "uOpacity",
+    "uTransmission", "uAbsorption", "uSpecular", "uOpacityMode", "uSceneColor", "uSceneDepth",
+    "uTextureFlags", "uSky", "uShadowSoftness", "uFillCount", "uFillPosition[0]",
+    "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]", "uFillColor[1]", "uFillColor[2]",
+    "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]", "uSsr", "uLinear",
+    "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows", "uLampVP",
+    "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones",
+  ]
 }
 
 ///|
@@ -3415,19 +3855,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     VOLUME_UPSAMPLE_FRAGMENT_SOURCE,
   )
-  let uniforms = uniform_map(gl, program, [
-    "uBaseColor", "uMaterial", "uCameraPosition", "uCameraTarget", "uLightPosition",
-    "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uFocal", "uUvTransform",
-    "uJitter", "uLens", "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture",
-    "uNormalTexture", "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture",
-    "uAoMap", "uAoMapFlag", "uHeightMap", "uHeightScale", "uMetallicFlag", "uOpacity",
-    "uTransmission", "uAbsorption", "uSpecular", "uOpacityMode", "uSceneColor", "uSceneDepth",
-    "uTextureFlags", "uSky", "uShadowSoftness", "uFillCount", "uFillPosition[0]",
-    "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]", "uFillColor[1]", "uFillColor[2]",
-    "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]", "uSsr", "uLinear",
-    "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows", "uLampVP",
-    "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones",
-  ])
+  let uniforms = uniform_map(gl, program, colour_uniform_names())
   let shadow_uniforms = uniform_map(gl, shadow_program, [
     "uLightVP", "uBones", "uBoneBase",
   ])
@@ -3441,6 +3869,70 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), 13)
   gl_use_program(gl, shadow_program)
   gl_uniform1i(gl, js_get(to_js(shadow_uniforms), "uBones"), 13)
+  // the reflection's parameter program draws with the main pass's per-draw uniforms,
+  // so it looks them up by the same names; the ones it does not have come back null
+  let ssr_param_program = create_program(
+    gl,
+    VERTEX_HEAD + SKIN_VERTEX_GLSL + SSR_PARAM_VERTEX_MAIN,
+    SSR_PARAM_FRAGMENT_SOURCE,
+  )
+  let ssr_trace_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    SSR_TRACE_FRAGMENT_SOURCE,
+  )
+  let ssr_replace_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    SSR_REPLACE_FRAGMENT_SOURCE,
+  )
+  let ssr_param_uniforms = uniform_map(
+    gl,
+    ssr_param_program,
+    colour_uniform_names(),
+  )
+  let ssr_trace_uniforms = uniform_map(gl, ssr_trace_program, [
+    "uSceneColor", "uMaterial", "uFrame", "uSceneDepth", "uCameraPosition", "uCameraTarget",
+    "uViewport", "uFocal",
+  ])
+  let ssr_replace_uniforms = uniform_map(gl, ssr_replace_program, [
+    "uTrace", "uMeta", "uMaterial", "uFrame", "uShading", "uCameraPosition", "uCameraTarget",
+    "uViewport", "uFocal", "uSsr", "uAmbientColor", "uAmbientIntensity", "uLightColor",
+    "uLightPosition", "uSky", "uHaze", "uHazeDistance",
+  ])
+  gl_use_program(gl, ssr_param_program)
+  for
+    (name, unit) in [
+      ("uBones", 13),
+      ("uTexture", 1),
+      ("uNormalTexture", 2),
+      ("uRoughnessTexture", 3),
+      ("uMetallicTexture", 5),
+      ("uHeightMap", 12),
+    ] {
+    gl_uniform1i(gl, js_get(to_js(ssr_param_uniforms), name), unit)
+  }
+  gl_use_program(gl, ssr_trace_program)
+  for
+    (name, unit) in [
+      ("uSceneColor", 6),
+      ("uMaterial", 1),
+      ("uFrame", 2),
+      ("uSceneDepth", 7),
+    ] {
+    gl_uniform1i(gl, js_get(to_js(ssr_trace_uniforms), name), unit)
+  }
+  gl_use_program(gl, ssr_replace_program)
+  for
+    (name, unit) in [
+      ("uTrace", 1),
+      ("uMeta", 2),
+      ("uMaterial", 3),
+      ("uFrame", 4),
+      ("uShading", 5),
+    ] {
+    gl_uniform1i(gl, js_get(to_js(ssr_replace_uniforms), name), unit)
+  }
   let present_uniforms = uniform_map(gl, present_program, [
     "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
     "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
@@ -3549,6 +4041,22 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     volume_half_framebuffer: None,
     volume_half_width: 0,
     volume_half_height: 0,
+    ssr_param_program,
+    ssr_param_uniforms,
+    ssr_trace_program,
+    ssr_trace_uniforms,
+    ssr_replace_program,
+    ssr_replace_uniforms,
+    ssr_material_texture: None,
+    ssr_frame_texture: None,
+    ssr_shading_texture: None,
+    ssr_opaque_depth_texture: None,
+    ssr_param_framebuffer: None,
+    ssr_trace_texture: None,
+    ssr_trace_meta_texture: None,
+    ssr_trace_framebuffer: None,
+    ssr_width: 0,
+    ssr_height: 0,
     anisotropy_extension,
     anisotropy_max,
     anisotropy: 1,
@@ -3658,7 +4166,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "maxLights", to_js(4))
   js_set(features, "shadowLights", to_js(1))
   js_set(features, "screenSpaceReflection", to_js(true))
-  js_set(features, "screenSpaceReflectionModel", to_js("specular-cone"))
+  // without float colour targets the reflection is drawn the old way, at full resolution
+  js_set(
+    features,
+    "screenSpaceReflectionModel",
+    to_js(if renderer.hdr { "specular-cone-half-res" } else { "specular-cone" }),
+  )
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
   js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))
   js_set(
@@ -4642,10 +5155,12 @@ fn draw_color_group(
   plan : JsValue,
   group : DrawGroup,
   ssr : Float,
+  uniforms~ : JsObject = renderer.uniforms,
+  depth_write~ : Bool = true,
 ) -> Unit raise {
   let gl = renderer.gl
   let draw = group.first
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uSsr"), ssr)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uSsr"), ssr)
   let opacity : Float = from_js(js_get(draw, "opacity"))
   let mode = js_string(draw, "opacityMode")
   if mode == "additive" {
@@ -4662,42 +5177,42 @@ fn draw_color_group(
     gl_depth_mask(gl, false)
   } else {
     gl_disable(gl, gl_const(gl, "BLEND"))
-    gl_depth_mask(gl, true)
+    gl_depth_mask(gl, depth_write)
   }
-  gl_uniform1f(gl, js_get(to_js(renderer.uniforms), "uOpacity"), opacity)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uOpacity"), opacity)
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uSpecular"),
+    js_get(to_js(uniforms), "uSpecular"),
     js_float(draw, "specular"),
   )
   gl_uniform1i(
     gl,
-    js_get(to_js(renderer.uniforms), "uOpacityMode"),
+    js_get(to_js(uniforms), "uOpacityMode"),
     opacity_mode_code(js_string(draw, "opacityMode")),
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uTransmission"),
+    js_get(to_js(uniforms), "uTransmission"),
     from_js(js_get(draw, "transmission")),
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uAbsorption"),
+    js_get(to_js(uniforms), "uAbsorption"),
     from_js(js_get(draw, "absorption")),
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uSky"),
+    js_get(to_js(uniforms), "uSky"),
     from_js(js_get(js_get(plan, "environment"), "skyStrength")),
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uShadowSoftness"),
+    js_get(to_js(uniforms), "uShadowSoftness"),
     from_js(js_get(js_get(plan, "environment"), "shadowSoftness")),
   )
   gl_uniform3fv(
     gl,
-    js_get(to_js(renderer.uniforms), "uBaseColor"),
+    js_get(to_js(uniforms), "uBaseColor"),
     to_js(draw_base_color(draw, plan)),
   )
   let metallic : Float = from_js(js_get(draw, "metallic"))
@@ -4706,7 +5221,7 @@ fn draw_color_group(
   let clearcoat : Float = from_js(js_get(draw, "clearcoat"))
   gl_uniform4f(
     gl,
-    js_get(to_js(renderer.uniforms), "uMaterial"),
+    js_get(to_js(uniforms), "uMaterial"),
     metallic,
     roughness,
     emissive,
@@ -4718,7 +5233,7 @@ fn draw_color_group(
   let emissive_id = js_int(draw, "emissiveTextureId")
   gl_uniform4f(
     gl,
-    js_get(to_js(renderer.uniforms), "uPattern"),
+    js_get(to_js(uniforms), "uPattern"),
     Float::from_int(js_int(draw, "pattern")),
     js_float(draw, "patternScale"),
     Float::from_int(draw_bone_base(draw)),
@@ -4730,7 +5245,7 @@ fn draw_color_group(
   )
   gl_uniform4f(
     gl,
-    js_get(to_js(renderer.uniforms), "uTextureFlags"),
+    js_get(to_js(uniforms), "uTextureFlags"),
     if texture_id > 0 {
       1.0F
     } else {
@@ -4756,7 +5271,7 @@ fn draw_color_group(
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
   gl_uniform4f(
     gl,
-    js_get(to_js(renderer.uniforms), "uUvTransform"),
+    js_get(to_js(uniforms), "uUvTransform"),
     uv_scale.x,
     uv_scale.y,
     uv_offset.x,
@@ -4764,7 +5279,7 @@ fn draw_color_group(
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uMetallicFlag"),
+    js_get(to_js(uniforms), "uMetallicFlag"),
     if js_int(draw, "metallicTextureId") > 0 {
       1.0F
     } else {
@@ -4803,7 +5318,7 @@ fn draw_color_group(
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uAoMapFlag"),
+    js_get(to_js(uniforms), "uAoMapFlag"),
     if js_int(draw, "aoTextureId") > 0 {
       1.0F
     } else {
@@ -4812,12 +5327,12 @@ fn draw_color_group(
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uHeightScale"),
+    js_get(to_js(uniforms), "uHeightScale"),
     js_float(draw, "heightScale"),
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.uniforms), "uScatter"),
+    js_get(to_js(uniforms), "uScatter"),
     js_float(draw, "scatter"),
   )
   gl_active_texture(gl, gl_const(gl, "TEXTURE11"))
@@ -5452,6 +5967,432 @@ fn render_overlay(
       renderer.msaa_framebuffer,
     )
   }
+}
+
+///|
+fn ssr_half(size : Int32) -> Int32 {
+  if size / 2 < 1 {
+    1
+  } else {
+    size / 2
+  }
+}
+
+///|
+fn ssr_colour_texture(gl : Gl, width : Int32, height : Int32) -> GlTexture {
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  colour_storage(gl, width, height, true)
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "LINEAR"),
+    )
+  }
+  texture
+}
+
+///|
+// the reflection's parameters at full resolution over a depth of their own, and
+// its trace at half resolution; the draw buffers of each are set once, here
+fn ensure_ssr_resources(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.ssr_width == width &&
+    renderer.ssr_height == height &&
+    renderer.ssr_param_framebuffer is Some(_) {
+    return
+  }
+  let gl = renderer.gl
+  let material = ssr_colour_texture(gl, width, height)
+  let frame = ssr_colour_texture(gl, width, height)
+  let shading = ssr_colour_texture(gl, width, height)
+  let trace = ssr_colour_texture(gl, ssr_half(width), ssr_half(height))
+  let meta = ssr_colour_texture(gl, ssr_half(width), ssr_half(height))
+  let depth = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
+  gl_tex_image_2d_depth(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT"),
+    gl_const(gl, "UNSIGNED_INT"),
+  )
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "NEAREST"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  for
+    (attachment, texture) in [
+      ("COLOR_ATTACHMENT0", material),
+      ("COLOR_ATTACHMENT1", frame),
+      ("COLOR_ATTACHMENT2", shading),
+    ] {
+    gl_framebuffer_texture_2d(
+      gl,
+      gl_const(gl, "FRAMEBUFFER"),
+      gl_const(gl, attachment),
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(texture),
+      0,
+    )
+  }
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(depth),
+    0,
+  )
+  gl_draw_buffers(
+    gl,
+    js_array_from([
+      gl_const(gl, "COLOR_ATTACHMENT0"),
+      gl_const(gl, "COLOR_ATTACHMENT1"),
+      gl_const(gl, "COLOR_ATTACHMENT2"),
+    ]),
+  )
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  let trace_framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(trace_framebuffer))
+  for
+    (attachment, texture) in [
+      ("COLOR_ATTACHMENT0", trace),
+      ("COLOR_ATTACHMENT1", meta),
+    ] {
+    gl_framebuffer_texture_2d(
+      gl,
+      gl_const(gl, "FRAMEBUFFER"),
+      gl_const(gl, attachment),
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(texture),
+      0,
+    )
+  }
+  gl_draw_buffers(
+    gl,
+    js_array_from([
+      gl_const(gl, "COLOR_ATTACHMENT0"),
+      gl_const(gl, "COLOR_ATTACHMENT1"),
+    ]),
+  )
+  let trace_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") ||
+    trace_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 reflection framebuffer is incomplete: \{status}, \{trace_status}",
+    )
+  }
+  renderer.ssr_material_texture = Some(material)
+  renderer.ssr_frame_texture = Some(frame)
+  renderer.ssr_shading_texture = Some(shading)
+  renderer.ssr_opaque_depth_texture = Some(depth)
+  renderer.ssr_trace_texture = Some(trace)
+  renderer.ssr_trace_meta_texture = Some(meta)
+  renderer.ssr_param_framebuffer = Some(framebuffer)
+  renderer.ssr_trace_framebuffer = Some(trace_framebuffer)
+  renderer.ssr_width = width
+  renderer.ssr_height = height
+}
+
+///|
+// the glossy opaque groups are drawn once more, into the reflection parameters
+// only, over a depth of the opaque groups that this pass writes first at every
+// pixel's centre: what stands in front of them in a transparent group does not
+// hide their reflection
+fn render_ssr_params(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  ensure_ssr_resources(renderer, width, height)
+  if renderer.ssr_param_framebuffer is Some(framebuffer) {
+    let gl = renderer.gl
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, width, height)
+    // the depth pre-pass draws with a program that has no colour output, which this
+    // driver refuses while a colour attachment is a draw buffer; the attachments go
+    // back to being draw buffers before anything writes them
+    gl_draw_buffers(
+      gl,
+      js_array_from([
+        gl_const(gl, "NONE"),
+        gl_const(gl, "NONE"),
+        gl_const(gl, "NONE"),
+      ]),
+    )
+    gl_clear_color(gl, 0.0F, 0.0F, 0.0F, 0.0F)
+    gl_depth_mask(gl, true)
+    gl_clear(gl, gl_const(gl, "DEPTH_BUFFER_BIT"))
+    gl_use_program(gl, renderer.shadow_program)
+    gl_uniform_matrix4fv(
+      gl,
+      js_get(to_js(renderer.shadow_uniforms), "uLightVP"),
+      false,
+      camera_view_projection(plan),
+    )
+    for index in 0..<opaque_count {
+      let instance = ensure_gl_instance(renderer, plan, groups[index])
+      let mesh = renderer_mesh(renderer, groups[index].first)
+      gl_bind_vao(gl, to_js(instance.vao))
+      gl_draw_elements_instanced(
+        gl,
+        gl_const(gl, "TRIANGLES"),
+        mesh.index_count,
+        gl_const(gl, "UNSIGNED_INT"),
+        0,
+        instance.count,
+      )
+    }
+    gl_bind_vao(gl, js_null())
+    gl_draw_buffers(
+      gl,
+      js_array_from([
+        gl_const(gl, "COLOR_ATTACHMENT0"),
+        gl_const(gl, "COLOR_ATTACHMENT1"),
+        gl_const(gl, "COLOR_ATTACHMENT2"),
+      ]),
+    )
+    gl_clear(gl, gl_const(gl, "COLOR_BUFFER_BIT"))
+    gl_depth_mask(gl, false)
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_use_program(gl, renderer.ssr_param_program)
+    let uniforms = to_js(renderer.ssr_param_uniforms)
+    let camera = js_get(plan, "camera")
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uCameraPosition"),
+      to_js(raw_vec3(js_get(camera, "position"))),
+    )
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uCameraTarget"),
+      to_js(raw_vec3(js_get(camera, "target"))),
+    )
+    gl_uniform2f(
+      gl,
+      js_get(uniforms, "uViewport"),
+      Float::from_int(width),
+      Float::from_int(height),
+    )
+    gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
+    for index in 0..<opaque_count {
+      if group_glossy(groups[index]) {
+        draw_color_group(
+          renderer,
+          plan,
+          groups[index],
+          0.0F,
+          uniforms=renderer.ssr_param_uniforms,
+          depth_write=false,
+        )
+      }
+    }
+    gl_depth_mask(gl, true)
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  }
+}
+
+///|
+// a reflection is traced for one texel in two along each axis, from the
+// parameters of the nearest of the four it covers
+fn render_ssr_trace(
+  renderer : GlRenderer,
+  plan : JsValue,
+  width : Int32,
+  height : Int32,
+  reflect_overlay : Bool,
+) -> Unit {
+  if renderer.ssr_trace_framebuffer is Some(framebuffer) {
+    let gl = renderer.gl
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, ssr_half(width), ssr_half(height))
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_clear_color(gl, 0.0F, 0.0F, 0.0F, 0.0F)
+    gl_clear(gl, gl_const(gl, "COLOR_BUFFER_BIT"))
+    gl_use_program(gl, renderer.ssr_trace_program)
+    let uniforms = to_js(renderer.ssr_trace_uniforms)
+    let camera = js_get(plan, "camera")
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uCameraPosition"),
+      to_js(raw_vec3(js_get(camera, "position"))),
+    )
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uCameraTarget"),
+      to_js(raw_vec3(js_get(camera, "target"))),
+    )
+    gl_uniform2f(
+      gl,
+      js_get(uniforms, "uViewport"),
+      Float::from_int(width),
+      Float::from_int(height),
+    )
+    gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
+    // the same scene colour and scene depth the inline trace of the transparent
+    // groups reads after this
+    let source = if reflect_overlay {
+      renderer.overlay_texture
+    } else {
+      renderer.scene_texture
+    }
+    let depth = if reflect_overlay {
+      renderer.ssr_depth_texture
+    } else {
+      renderer.depth_texture
+    }
+    gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+    if source is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+    if renderer.ssr_material_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+    if renderer.ssr_frame_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_active_texture(gl, gl_const(gl, "TEXTURE7"))
+    if depth is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  }
+}
+
+///|
+// the reflection's radiance takes the analytic sky's place where something was
+// hit: the difference, times the specular share, is added to the scene
+fn render_ssr_replace(
+  renderer : GlRenderer,
+  plan : JsValue,
+  target : JsValue,
+  width : Int32,
+  height : Int32,
+  ssr : Float,
+) -> Unit {
+  let gl = renderer.gl
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), target)
+  gl_viewport(gl, 0, 0, width, height)
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_enable(gl, gl_const(gl, "BLEND"))
+  gl_blend_func(gl, gl_const(gl, "ONE"), gl_const(gl, "ONE"))
+  gl_use_program(gl, renderer.ssr_replace_program)
+  let uniforms = to_js(renderer.ssr_replace_uniforms)
+  let camera = js_get(plan, "camera")
+  let light = js_get(plan, "light")
+  let environment = js_get(plan, "environment")
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
+  gl_uniform1f(gl, js_get(uniforms, "uSsr"), ssr)
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uAmbientColor"),
+    to_js(linear_color(js_string(environment, "ambientColor"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uAmbientIntensity"),
+    js_float(environment, "ambientIntensity"),
+  )
+  let light_color : String = from_js(js_get(light, "color"))
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uLightColor"),
+    to_js(linear_color(light_color)),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uLightPosition"),
+    to_js(raw_vec3(js_get(light, "position"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uSky"),
+    from_js(js_get(environment, "skyStrength")),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uHaze"), js_float(environment, "haze"))
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uHazeDistance"),
+    js_float(environment, "hazeDistance"),
+  )
+  for
+    (unit, texture) in [
+      ("TEXTURE1", renderer.ssr_trace_texture),
+      ("TEXTURE2", renderer.ssr_trace_meta_texture),
+      ("TEXTURE3", renderer.ssr_material_texture),
+      ("TEXTURE4", renderer.ssr_frame_texture),
+      ("TEXTURE5", renderer.ssr_shading_texture),
+    ] {
+    gl_active_texture(gl, gl_const(gl, unit))
+    if texture is Some(resource) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(resource))
+    }
+  }
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
 }
 
 ///|
@@ -6584,18 +7525,34 @@ fn render_color(
         }
         render_overlay(renderer, plan, groups, opaque_count, width, height)
       }
+      if has_ssr && renderer.hdr {
+        // a glossy opaque surface is not drawn a second time: its parameters are
+        // written once, its reflection is traced at half resolution, and the
+        // difference from the analytic sky is added to the scene
+        profile_mark(renderer, "resolve")
+        render_ssr_params(renderer, plan, groups, opaque_count, width, height)
+        profile_mark(renderer, "ssrParams")
+        render_ssr_trace(renderer, plan, width, height, reflect_overlay)
+        profile_mark(renderer, "ssrTrace")
+        render_ssr_replace(renderer, plan, msaa, width, height, ssr_strength)
+        profile_mark(renderer, "ssrReplace")
+      }
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
       rebind_main_pass(renderer, reflect_overlay)
-      for index in 0..<opaque_count {
-        if has_ssr && group_glossy(groups[index]) {
-          draw_color_group(renderer, plan, groups[index], ssr_strength)
+      if has_ssr && !renderer.hdr {
+        // without float colour targets the surface is drawn a second time, as before
+        for index in 0..<opaque_count {
+          if group_glossy(groups[index]) {
+            draw_color_group(renderer, plan, groups[index], ssr_strength)
+          }
         }
+        profile_mark(renderer, "reflect")
       }
       if has_volume {
         render_volumes(renderer, plan, msaa, width, height)
         rebind_main_pass(renderer, reflect_overlay)
+        profile_mark(renderer, "volumes")
       }
-      profile_mark(renderer, if has_volume { "volumes" } else { "reflect" })
       for index in opaque_count..<groups.length() {
         draw_color_group(
           renderer,

@@ -717,7 +717,9 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|}
   #|float volumeDensity(vec3 position, vec3 uvw, bool lightPass) {
   #|  if (uNoiseB.w > 0.5) return noiseDensity(position, lightPass) * volumeEdge(uvw, uEdgeFade);
-  #|  return texture(uDensity, uvw).r * uMaxDensity * volumeEdge(uvw, uEdgeFade);
+  #|  // the march samples textures that have one level: an explicit one spares the
+  // derivatives an implicit level would take in a loop every pixel leaves elsewhere
+  #|  return textureLod(uDensity, uvw, 0.0).r * uMaxDensity * volumeEdge(uvw, uEdgeFade);
   #|}
   #|vec3 volumeShadeSample(
   #|  vec3 position,
@@ -801,7 +803,7 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|  vec3 large = max(nearPlane, farPlane);
   #|  float entry = max(max(small.x, small.y), small.z);
   #|  float stop = min(min(large.x, large.y), large.z);
-  #|  float depth = texture(uSceneDepth, gl_FragCoord.xy / uViewport).r;
+  #|  float depth = textureLod(uSceneDepth, gl_FragCoord.xy / uViewport, 0.0).r;
   #|  float surface = 1e9;
   #|  if (depth < 1.0) {
   #|    surface = transmission_depth(depth) / max(dot(direction, forward), 1e-4);
@@ -894,7 +896,7 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|      float density = volumeDensity(position, uvw, false);
   #|      if (density > 0.0) {
   #|        float alpha = 1.0 - exp(-density * uExtinction * stepLength);
-  #|        vec3 colour = texture(uColour, uvw).rgb;
+  #|        vec3 colour = textureLod(uColour, uvw, 0.0).rgb;
   #|        vec3 sampleLight = volumeShadeSample(position, uvw, direction, corner, size, density, ambientLight, light, shaped, scatterOctaves, powder, ambientGrad);
   #|        vec3 radiance = colour * sampleLight * uEmission;
   #|        if (uHaze.x > 0.0001) {

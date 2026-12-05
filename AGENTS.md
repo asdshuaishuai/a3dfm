@@ -37,6 +37,7 @@ node scripts/check/budget.mjs [--all]   # what each chapter adds to the mesh and
 node scripts/check/browser.mjs software|hardware [--stop]   # start or stop the verification browser for gpu.mjs (SwiftShader on 9333, the real GPU on 9334)
 CDP_URL=http://127.0.0.1:9334 node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 300] [--limit webgl2=3.9,webgpu=5.3]   # what a frame costs at each shadow softness on the real GPU, after completion; the last softness over a limit fails
 CDP_URL=http://127.0.0.1:9334 node scripts/check/gpu.mjs cost --scene pelican   # a chapter at its compareTick instead: what the page spends on a tick, then one frame on both backends
+CDP_URL=http://127.0.0.1:9334 node scripts/check/gpu.mjs cost --scene atrium --ablate   # the same, then what switching each environment feature off saves in that frame, per backend
 npm run dev
 npm run agent -- lint scripts/agent/scenes/orbital.mjs --tick 60   # scene diagnostics, lint and physics, no browser
 npm run agent -- observe scripts/agent/scenes/orbital.mjs --tick 90  # the scene as one compact listing (engine.observeText), no browser

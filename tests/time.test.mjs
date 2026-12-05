@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { headless_build_scene, pel_bird_debug, pel_skin_debug } from "../_build/js/release/build/demo/src/src.js";
+import { headless_build_scene, pel_bird_debug, pel_skin_debug, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -978,4 +978,89 @@ test("a track may be the 128th and hold 1024 keys, and no further: one key a tic
   assert.equal(engine.clearTrack(129).lastError, -4);
   assert.equal(engine.observe().trackCount, 0);
   assert.deepEqual([at(500).x, at(500).y, at(500).z], [0, 0.5, 0]);
+});
+
+test("the shared rig's two-link limb keeps each link its length, bends toward its pole and says when a target is out of reach", () => {
+  const root = [0, 1, 0];
+  const upper = 0.46, lower = 0.44;
+  const length = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const limb = (target, pole) => {
+    const { joint, reached } = rig_debug_two_bone(root, target, upper, lower, pole);
+    assert.ok(joint.every(Number.isFinite), `the joint is finite: ${joint}`);
+    assert.ok(Math.abs(length(root, joint) - upper) < 1e-5, `the upper link is ${length(root, joint)}`);
+    if (reached) {
+      assert.ok(Math.abs(length(joint, target) - lower) < 5e-4, `the lower link is ${length(joint, target)}`);
+    }
+    return { joint, reached };
+  };
+  // a foot 0.85 below the hip: the knee sits 0.148 from the line of the reach, on the pole's side
+  const target = [0, 0.15, 0];
+  const front = limb(target, [2, 1, 0]);
+  assert.equal(front.reached, true);
+  assert.ok(near(front.joint[0], 0.1479, 1e-3) && near(front.joint[1], 0.5644, 1e-3) && near(front.joint[2], 0, 1e-6), `the knee leans forward: ${front.joint}`);
+  const back = limb(target, [-2, 1, 0]);
+  assert.ok(near(back.joint[0], -0.1479, 1e-3) && near(back.joint[1], 0.5644, 1e-3), `the knee leans the other way: ${back.joint}`);
+  const side = limb(target, [0, 1, 2]);
+  assert.ok(near(side.joint[2], 0.1479, 1e-3) && near(side.joint[0], 0, 1e-6), `the knee leans sideways: ${side.joint}`);
+  // a pole on the line of the reach names no side: the knee still goes somewhere across it
+  const level = limb(target, [0, 2, 0]);
+  assert.ok(near(Math.abs(level.joint[0]), 0.1479, 1e-3) && near(level.joint[2], 0, 1e-6), `across the reach: ${level.joint}`);
+  // beyond reach the limb straightens toward the target, closer than its links can fold it folds as far as it can
+  const far = limb([0, -0.5, 0], [2, 1, 0]);
+  assert.equal(far.reached, false);
+  assert.ok(Math.abs(far.joint[0]) < 0.01 && near(far.joint[1], 0.54, 1e-3), `straight: ${far.joint}`);
+  // a foot 0.1 below the hip is still reached, the knee thrown out 0.44; at 0.005 the links cannot fold that far
+  const tight = limb([0, 0.9, 0], [2, 1, 0]);
+  assert.equal(tight.reached, true);
+  assert.ok(near(tight.joint[0], 0.4382, 1e-3) && near(tight.joint[1], 0.86, 1e-3), `nearly folded: ${tight.joint}`);
+  const folded = limb([0, 0.995, 0], [2, 1, 0]);
+  assert.equal(folded.reached, false);
+  assert.ok(near(folded.joint[0], 0.0448, 1e-3) && near(folded.joint[1], 0.5422, 1e-3), `folded as far as the links allow: ${folded.joint}`);
+});
+
+test("the shared rig's limb agrees with the planar law of cosines the pelican's legs were drawn with", () => {
+  // `pel_leg_angles` as the chapter wrote it: the hip, the pedal round the crank and the two links
+  const hip = [-0.14, 1.0, 0.11];
+  for (let step = 0; step < 12; step += 1) {
+    const phi = step * Math.PI / 6;
+    const pedalX = 0.17 * Math.cos(phi);
+    const pedalY = 0.30 + 0.17 * Math.sin(phi);
+    const ankle = [pedalX - 0.03, pedalY + 0.045, 0.11];
+    const towardX = pedalX - 0.03 + 0.14;
+    const towardY = pedalY + 0.045 - 1.0;
+    const distance = Math.hypot(towardX, towardY);
+    const ux = towardX / distance, uy = towardY / distance;
+    const along = (0.46 * 0.46 - 0.44 * 0.44 + distance * distance) / (2 * distance);
+    const bend = Math.sqrt(0.46 * 0.46 - along * along);
+    const expected = [-0.14 + along * ux - bend * uy, 1.0 + along * uy + bend * ux, 0.11];
+    const { joint, reached } = rig_debug_two_bone(hip, ankle, 0.46, 0.44, [hip[0] + 1, hip[1] + 1, hip[2]]);
+    assert.equal(reached, true, `step ${step}`);
+    joint.forEach((value, k) => assert.ok(Math.abs(value - expected[k]) < 2e-6, `step ${step}, the knee's ${"xyz"[k]}: ${value} against ${expected[k]}`));
+  }
+});
+
+test("the shared rig's rotations are orthonormal: a frame carries the world axes to the directions it was built from, and a turn keeps its axis", () => {
+  // how the page applies a rotation: each row of the nine numbers times the vector
+  const apply = (m, v) => [0, 1, 2].map((row) => m[3 * row] * v[0] + m[3 * row + 1] * v[1] + m[3 * row + 2] * v[2]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const turn = (axis, v, angle) => {
+    const c = Math.cos(angle), s = Math.sin(angle), k = dot(axis, v), x = cross(axis, v);
+    return v.map((_, i) => v[i] * c + x[i] * s + axis[i] * k * (1 - c));
+  };
+  const agrees = (actual, expected, what) => actual.forEach((value, k) => assert.ok(Math.abs(value - expected[k]) < 2e-6, `${what}: ${actual} against ${expected}`));
+  const axis = [1, 2, 3].map((value) => value / Math.hypot(1, 2, 3));
+  const turned = [turn(axis, [1, 0, 0], 0.7), turn(axis, [0, 1, 0], 0.7), turn(axis, [0, 0, 1], 0.7)];
+  const frame = Array.from(rig_debug_frame(...turned));
+  agrees(apply(frame, [1, 0, 0]), turned[0], "the frame carries the first axis to the first direction");
+  agrees(apply(frame, [0, 1, 0]), turned[1], "the frame carries the second axis to the second direction");
+  agrees(apply(frame, [0, 0, 1]), turned[2], "the frame carries the third axis to the third direction");
+  const about = Array.from(rig_debug_unit(axis, 0.7));
+  agrees(apply(about, axis), axis, "the axis of a turn stays where it is");
+  // a unit vector across the axis: the part of x the axis does not own
+  const flat = [1 - axis[0] * axis[0], -axis[0] * axis[1], -axis[0] * axis[2]];
+  const across = flat.map((value) => value / Math.hypot(...flat));
+  const carried = apply(about, across);
+  assert.ok(near(Math.hypot(...carried), 1, 1e-6) && near(dot(carried, axis), 0, 1e-6), `a vector across the axis stays a unit vector across it: ${carried}`);
+  agrees(carried, turn(axis, across, 0.7), "a turn carries a vector across the axis round by its angle");
 });

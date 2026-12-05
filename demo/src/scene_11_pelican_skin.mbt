@@ -462,7 +462,7 @@ fn pel_sk_eye_colour(a : Float, b : Float) -> Int32 {
     } else if r < 0.335F {
       0x5A3410
     } else if r < 0.62F {
-      let angle = pel_atan2(b - 0.5F, a - 0.5F)
+      let angle = s_atan2(b - 0.5F, a - 0.5F)
       pel_shade_colour(
         0xE29C36,
         (

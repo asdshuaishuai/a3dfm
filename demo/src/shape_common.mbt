@@ -264,6 +264,17 @@ fn s_rot_about(r : MeshRot, origin : Vec3F, point : Vec3F) -> Vec3F {
 }
 
 ///|
+// v turned about a unit axis by an angle, Rodrigues' form
+fn s_rot_about_axis(axis : Vec3F, v : Vec3F, angle : Float) -> Vec3F {
+  let c = s_cos(angle)
+  let s = s_sin(angle)
+  vector_add(
+    vector_add(vector_scale(v, c), vector_scale(vector_cross(axis, v), s)),
+    vector_scale(axis, s_dot(axis, v) * (1.0F - c)),
+  )
+}
+
+///|
 // points around a centre: an ellipse for power 2, a rounded box for 4
 fn s_ring(
   centre : Vec3F,

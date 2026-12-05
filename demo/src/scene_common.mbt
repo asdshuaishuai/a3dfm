@@ -270,6 +270,16 @@ fn s_cos(x : Float) -> Float {
 }
 
 ///|
+fn s_atan2(y : Float, x : Float) -> Float {
+  Float::from_double(@math.atan2(y.to_double(), x.to_double()))
+}
+
+///|
+fn s_asin(value : Float) -> Float {
+  Float::from_double(@math.asin(value.to_double()))
+}
+
+///|
 fn s_clamp_byte(v : Float) -> Int32 {
   let n = (v * 255.0F).to_int()
   if n < 0 {

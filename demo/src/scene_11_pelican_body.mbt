@@ -415,7 +415,7 @@ fn pel_eye_shell(sink : MeshSink, eye : PelEye, lid : Float) -> Unit {
       // dense near the margin, where the dark edge is
       let square = Float::from_int(k) / Float::from_int(across)
       // over the opening and on under the brow: the way the shell turns to open
-      let direction = pel_rot_vec(
+      let direction = s_rot_about_axis(
         eye.right,
         margin,
         -(PEL_EYE_REACH * square * square + turn),
@@ -553,17 +553,6 @@ fn pel_bird_beak(sink : MeshSink, pose : PelPose) -> PelBeak {
 }
 
 ///|
-// v turned about a unit axis by an angle, Rodrigues' form
-fn pel_rot_vec(axis : Vec3F, v : Vec3F, angle : Float) -> Vec3F {
-  let c = s_cos(angle)
-  let s = s_sin(angle)
-  vector_add(
-    vector_add(vector_scale(v, c), vector_scale(vector_cross(axis, v), s)),
-    vector_scale(axis, s_dot(axis, v) * (1.0F - c)),
-  )
-}
-
-///|
 // how far the pouch hangs below the beak along its length: full a third of the
 // way from the throat, then a straight taper to the tip
 fn pel_pouch_sag(t : Float) -> Float {
@@ -619,7 +608,7 @@ fn pel_bird_pouch(sink : MeshSink, pose : PelPose, beak : PelBeak) -> Unit {
       let swing = jaw * s_sstep(0.12F, 0.4F, t)
       let turned = vector_add(
         beak.base,
-        pel_rot_vec(beak.side, vector_sub(point, beak.base), -swing),
+        s_rot_about_axis(beak.side, vector_sub(point, beak.base), -swing),
       )
       ring.push(turned)
       if j == 0 || j == 12 {

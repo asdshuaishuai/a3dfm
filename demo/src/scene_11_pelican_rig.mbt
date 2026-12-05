@@ -97,100 +97,10 @@ const PEL_TAIL_X : Float = -0.583F
 const PEL_TAIL_Y : Float = 1.40F
 
 ///|
-priv struct PelBone {
-  mut position : Vec3F
-  mut rotation : MeshRot
-  sx : Float
-  mut sy : Float
-  sz : Float
-}
-
-///|
 priv struct PelRig {
   mesh_id : Int32
   vertices : Int32
   starts : Array[Int32]
-}
-
-///|
-fn pel_bone_new() -> PelBone {
-  PelBone::{
-    position: Vec3F::zero(),
-    rotation: s_rot_identity(),
-    sx: 1.0F,
-    sy: 1.0F,
-    sz: 1.0F,
-  }
-}
-
-///|
-// a rotation about an arbitrary unit axis, Rodrigues' form, as the columns of
-// the matrix that carries the axes to their turned places
-fn pel_rot_unit(axis : Vec3F, angle : Float) -> MeshRot {
-  let c0 = pel_rot_vec(axis, s_v(1.0F, 0.0F, 0.0F), angle)
-  let c1 = pel_rot_vec(axis, s_v(0.0F, 1.0F, 0.0F), angle)
-  let c2 = pel_rot_vec(axis, s_v(0.0F, 0.0F, 1.0F), angle)
-  MeshRot::{
-    ax: c0.x,
-    ay: c1.x,
-    az: c2.x,
-    bx: c0.y,
-    by: c1.y,
-    bz: c2.y,
-    cx: c0.z,
-    cy: c1.y,
-    cz: c2.z,
-  }
-}
-
-///|
-// the transpose of a rotation, which is its inverse
-fn pel_rot_turned(r : MeshRot) -> MeshRot {
-  MeshRot::{
-    ax: r.ax,
-    ay: r.bx,
-    az: r.cx,
-    bx: r.ay,
-    by: r.by,
-    bz: r.cy,
-    cx: r.az,
-    cy: r.bz,
-    cz: r.cz,
-  }
-}
-
-///|
-// three orthogonal directions as the rotation that carries the axes to them
-fn pel_rot_frame(x : Vec3F, y : Vec3F, z : Vec3F) -> MeshRot {
-  MeshRot::{
-    ax: x.x,
-    ay: y.x,
-    az: z.x,
-    bx: x.y,
-    by: y.y,
-    bz: z.y,
-    cx: x.z,
-    cy: y.z,
-    cz: z.z,
-  }
-}
-
-///|
-fn pel_asin(value : Float) -> Float {
-  Float::from_double(@math.asin(value.to_double()))
-}
-
-///|
-// the angles the engine turns an entity by, Z then X then Y, for a rotation
-// the page holds as a matrix
-fn pel_euler(r : MeshRot) -> Vec3F {
-  let mut sine = -r.bz
-  if sine > 1.0F {
-    sine = 1.0F
-  } else if sine < -1.0F {
-    sine = -1.0F
-  }
-  s_v(pel_asin(sine), pel_atan2(r.az, r.cz), pel_atan2(r.bx, r.by))
 }
 
 ///|
@@ -225,7 +135,7 @@ fn pel_scarf_bone_frame(
   let thick = pel_scarf_thick(points, across, j)
   let before = points[if j > 0 { j - 1 } else { 0 }]
   let after = points[if j < 11 { j + 1 } else { 11 }]
-  pel_rot_frame(vector_normalize(vector_sub(after, before)), across, thick)
+  rig_rot_frame(vector_normalize(vector_sub(after, before)), across, thick)
 }
 
 ///|
@@ -233,7 +143,7 @@ fn pel_scarf_bone_frame(
 fn pel_neck_frame(neck : PelNeck, ring : Int32) -> MeshRot {
   let across = neck.axis_a[ring]
   let round = neck.axis_b[ring]
-  pel_rot_frame(across, round, vector_normalize(vector_cross(across, round)))
+  rig_rot_frame(across, round, vector_normalize(vector_cross(across, round)))
 }
 
 ///|
@@ -281,10 +191,10 @@ let pel_scarf_rest : Array[MeshRot] = {
 ///|
 // every bone's place and turn in the world at a tick: the same closed-form
 // pose the mesh is written from, so at tick 0 every bone is where it was bound
-fn pel_rig_world(tick : Int32) -> Array[PelBone] {
-  let bones : Array[PelBone] = []
+fn pel_rig_world(tick : Int32) -> Array[RigBone] {
+  let bones : Array[RigBone] = []
   for _index in 0..<PEL_BONES {
-    bones.push(pel_bone_new())
+    bones.push(rig_bone_new())
   }
   let pose = pel_bird_pose(tick)
   let neck = pel_neck_frames(pose)
@@ -305,7 +215,7 @@ fn pel_rig_world(tick : Int32) -> Array[PelBone] {
   // the lower jaw is the front of the pouch: it swings down about the beak's
   // root, and the bag stretches from the same root, so the bone carries the
   // stretch as its scale
-  let pitch = pel_atan2(-0.0998F, 0.9950F)
+  let pitch = s_atan2(-0.0998F, 0.9950F)
   let jaw = bones[PEL_B_JAW]
   jaw.position = pel_pose_head(pose, s_v(0.552F, 2.030F, 0.0F))
   jaw.rotation = s_rot_mul(pose.head, s_rot_axis(2, pitch - 0.5F * pose.jaw))
@@ -326,7 +236,7 @@ fn pel_rig_world(tick : Int32) -> Array[PelBone] {
     bone.position = neck.spine[ring]
     bone.rotation = s_rot_mul(
       pel_neck_frame(neck, ring),
-      pel_rot_turned(pel_neck_rest[slot - PEL_B_NECK_A]),
+      rig_rot_turned(pel_neck_rest[slot - PEL_B_NECK_A]),
     )
   }
   // the upper lids: a shell each, turned about the line from corner to corner
@@ -336,7 +246,7 @@ fn pel_rig_world(tick : Int32) -> Array[PelBone] {
     lid.position = eye.centre
     lid.rotation = s_rot_mul(
       pose.head,
-      pel_rot_unit(pel_lid_axis(side), PEL_EYE_SWEEP * pose.lid),
+      rig_rot_unit(pel_lid_axis(side), PEL_EYE_SWEEP * pose.lid),
     )
   }
   // the legs from the inverse kinematics: the hips stay where they are, the
@@ -382,7 +292,7 @@ fn pel_rig_world(tick : Int32) -> Array[PelBone] {
       bone.position = points[station]
       bone.rotation = s_rot_mul(
         pel_scarf_bone_frame(points, ribbon_a, ribbon_b, clock, which, station),
-        pel_rot_turned(pel_scarf_rest[which * 3 + k]),
+        rig_rot_turned(pel_scarf_rest[which * 3 + k]),
       )
     }
   }
@@ -415,30 +325,6 @@ fn pel_bone_parent(slot : Int32) -> Int32 {
 }
 
 ///|
-priv struct PelLocal {
-  position : Vec3F
-  rotation : MeshRot
-}
-
-///|
-// a bone's pose in its parent's frame, the way the engine takes a child's
-fn pel_rig_local(world : Array[PelBone], slot : Int32) -> PelLocal {
-  let bone = world[slot]
-  let parent = world[pel_bone_parent(slot)]
-  let offset = vector_sub(bone.position, parent.position)
-  let scaled = s_v(
-    offset.x / parent.sx,
-    offset.y / parent.sy,
-    offset.z / parent.sz,
-  )
-  let turned = s_rot_apply(pel_rot_turned(parent.rotation), scaled)
-  PelLocal::{
-    position: turned,
-    rotation: s_rot_mul(pel_rot_turned(parent.rotation), bone.rotation),
-  }
-}
-
-///|
 fn pel_bone_label(slot : Int32) -> String {
   let names = [
     "pelican-body", "pelican-head", "pelican-jaw", "pelican-tail", "pelican-neck-a",
@@ -451,19 +337,10 @@ fn pel_bone_label(slot : Int32) -> String {
 }
 
 ///|
-// what the skeleton tells the engine every tick: a bone's place, its turn or
-// its stretch. A track a tick of the loop carries the pose exactly where the
-// engine evaluates, on integer ticks
-priv struct PelChannel {
-  slot : Int32
-  property : String
-}
-
-///|
-fn pel_rig_channels() -> Array[PelChannel] {
-  let list : Array[PelChannel] = []
+fn pel_rig_channels() -> Array[RigChannel] {
+  let list : Array[RigChannel] = []
   let add = fn(slot : Int32, property : String) -> Unit {
-    list.push(PelChannel::{ slot, property, })
+    list.push(RigChannel::{ slot, property, })
   }
   add(PEL_B_BODY, "position")
   add(PEL_B_BODY, "rotation")
@@ -493,22 +370,6 @@ fn pel_rig_channels() -> Array[PelChannel] {
 }
 
 ///|
-// the value one channel reads off a bone's pose in its parent's frame
-fn pel_channel_value(
-  in_parent : PelLocal,
-  bone : PelBone,
-  property : String,
-) -> Vec3F {
-  if property == "position" {
-    in_parent.position
-  } else if property == "rotation" {
-    pel_euler(in_parent.rotation)
-  } else {
-    s_v(bone.sx, bone.sy, bone.sz)
-  }
-}
-
-///|
 // Uploads the bird once, in its tick-0 pose, and keeps where each piece of the
 // vertex order begins
 fn pel_rig_build(state : AppState) -> PelRig {
@@ -529,114 +390,33 @@ fn pel_rig_build(state : AppState) -> PelRig {
 // Binds the bird to its skeleton: the bones as hidden entities in a chain,
 // their tracks over the whole loop, and the skin
 fn pel_rig_bind(state : AppState, rig : PelRig, bird : Int32) -> Unit {
-  let world = pel_rig_world(0)
-  let bones : Array[JsValue] = [to_js(bird)]
-  for slot in 1..<PEL_BONES {
-    let in_parent = pel_rig_local(world, slot)
-    let bone = world[slot]
-    let id = s_spawn(
-      state,
-      "orb",
-      in_parent.position,
-      s_v(bone.sx, bone.sy, bone.sz),
-      pel_euler(in_parent.rotation),
-      0,
-      label=pel_bone_label(slot),
-    )
-    let parent = pel_bone_parent(slot)
-    engine_do(state, "parent", [
-      to_js(id),
-      to_js(if parent == 0 { bird } else { from_js(bones[parent]) }),
-    ])
-    engine_do(state, "opacityMode", [to_js(id), to_js("hidden")])
-    bones.push(to_js(id))
-  }
-  // every channel's keys over the loop, the last tick a loop on from the first
-  let channels = pel_rig_channels()
-  let keys : Array[Array[Vec3F]] = []
-  for _index in channels {
-    keys.push([])
-  }
-  for tick in 0..<=PEL_LOOP {
-    let posed = pel_rig_world(tick)
-    for index in 0..<channels.length() {
-      let channel = channels[index]
-      keys[index].push(
-        pel_channel_value(
-          pel_rig_local(posed, channel.slot),
-          posed[channel.slot],
-          channel.property,
-        ),
-      )
-    }
-  }
-  for index in 0..<channels.length() {
-    let channel = channels[index]
-    let listed : Array[JsValue] = []
-    for tick in 0..<=PEL_LOOP {
-      let value = keys[index][tick]
-      listed.push(s_key4(Float::from_int(tick), value.x, value.y, value.z))
-    }
-    s_track_keys(
-      state,
-      PEL_RIG_TRACK + index,
-      from_js(bones[channel.slot]),
-      channel.property,
-      "loop",
-      "linear",
-      PEL_LOOP,
-      listed,
-    )
-  }
-  // the skin: every vertex's bones and their shares
-  let (indices, weights) = pel_rig_weights(rig.starts)
-  let config = js_object_new()
-  js_set(config, "bones", to_js(js_array_from(bones)))
-  js_set(
-    config,
-    "indices",
-    to_js(
-      js_array_from(indices.map(fn(value : Int32) -> JsValue { to_js(value) })),
-    ),
-  )
-  js_set(
-    config,
-    "weights",
-    to_js(
-      js_array_from(weights.map(fn(value : Float) -> JsValue { to_js(value) })),
-    ),
-  )
-  ignore(call_engine(state, "skin", [to_js(rig.mesh_id), to_js(config)]))
+  rig_bind(state, RigSpec::{
+    root: bird,
+    mesh_id: rig.mesh_id,
+    bones: PEL_BONES,
+    parent: pel_bone_parent,
+    label: pel_bone_label,
+    channels: pel_rig_channels(),
+    world: pel_rig_world,
+    first_track: PEL_RIG_TRACK,
+    loop_ticks: PEL_LOOP,
+    skin: pel_rig_skin(rig.starts),
+  })
 }
 
 ///|
 // every vertex's bones and shares: four slots a vertex, the still bird the
 // one a zero share names. A vertex on one bone is written before the next
 // piece begins, in the order the mesh is written
-fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
-  let indices : Array[Int32] = []
-  let weights : Array[Float] = []
-  let put = fn(
-    one : Int32,
-    share : Float,
-    other : Int32,
-    rest : Float,
-  ) -> Unit {
-    indices.push(one)
-    indices.push(other)
-    indices.push(PEL_B_STILL)
-    indices.push(PEL_B_STILL)
-    weights.push(share)
-    weights.push(rest)
-    weights.push(0.0F)
-    weights.push(0.0F)
+fn pel_rig_skin(starts : Array[Int32]) -> RigSkin {
+  let skin = rig_skin_new(PEL_B_STILL)
+  let one = fn(slot : Int32) -> Unit { skin.one(slot) }
+  let put = fn(bone : Int32, share : Float, other : Int32) -> Unit {
+    skin.share(bone, share, other)
   }
-  let one = fn(slot : Int32) -> Unit { put(slot, 1.0F, PEL_B_STILL, 0.0F) }
   // over `count` vertices, `value` saying which bones the vertex at `at` takes
   let run = fn(count : Int32, value : (Int32) -> Unit) -> Unit {
-    for at in 0..<count {
-      value(at)
-    }
+    skin.run(count, value)
   }
   let piece = fn(which : Int32) -> Int32 { starts[which + 1] - starts[which] }
   // the body, the feathers and the arm: one bone each
@@ -649,16 +429,16 @@ fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
     let ring = at / 18
     if ring <= PEL_NECK_RING_A {
       let share = Float::from_int(ring) / 5.0F
-      put(PEL_B_BODY, 1.0F - share, PEL_B_NECK_A, share)
+      put(PEL_B_BODY, 1.0F - share, PEL_B_NECK_A)
     } else if ring <= PEL_NECK_RING_B {
       let share = Float::from_int(ring - PEL_NECK_RING_A) / 5.0F
-      put(PEL_B_NECK_A, 1.0F - share, PEL_B_NECK_B, share)
+      put(PEL_B_NECK_A, 1.0F - share, PEL_B_NECK_B)
     } else if ring <= PEL_NECK_RING_C {
       let share = Float::from_int(ring - PEL_NECK_RING_B) / 3.0F
-      put(PEL_B_NECK_B, 1.0F - share, PEL_B_NECK_C, share)
+      put(PEL_B_NECK_B, 1.0F - share, PEL_B_NECK_C)
     } else {
       let share = Float::from_int(ring - PEL_NECK_RING_C) / 2.0F
-      put(PEL_B_NECK_C, 1.0F - share, PEL_B_HEAD, share)
+      put(PEL_B_NECK_C, 1.0F - share, PEL_B_HEAD)
     }
   })
   run(piece(2) + piece(3), fn(_at : Int32) -> Unit { one(PEL_B_HEAD) })
@@ -688,7 +468,7 @@ fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
       one(PEL_B_HEAD)
     } else {
       let swing = s_sstep(0.12F, 0.4F, Float::from_int(ring) / 32.0F)
-      put(PEL_B_JAW, swing, PEL_B_HEAD, 1.0F - swing)
+      put(PEL_B_JAW, swing, PEL_B_HEAD)
     }
   })
   // the band and the knot sit on the neck's fourth ring and follow it; each
@@ -696,7 +476,7 @@ fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
   // and the last third, a station next to a joint blending its two bones
   run(piece(8), fn(at : Int32) -> Unit {
     if at < 222 {
-      put(PEL_B_BODY, 0.2F, PEL_B_NECK_A, 0.8F)
+      put(PEL_B_BODY, 0.2F, PEL_B_NECK_A)
     } else {
       let which = (at - 222) / 48
       let station = (at - 222) % 48 / 4
@@ -704,11 +484,11 @@ fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
       if station < 3 {
         one(first)
       } else if station == 3 {
-        put(first, 0.5F, first + 1, 0.5F)
+        put(first, 0.5F, first + 1)
       } else if station < 7 {
         one(first + 1)
       } else if station == 7 {
-        put(first + 1, 0.5F, first + 2, 0.5F)
+        put(first + 1, 0.5F, first + 2)
       } else {
         one(first + 2)
       }
@@ -717,7 +497,7 @@ fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
   // nine feathers of five stations of three: each roots on the body and wags at its tip
   run(piece(9), fn(at : Int32) -> Unit {
     let out = Float::from_int(at % 15 / 3) / 4.0F
-    put(PEL_B_BODY, 1.0F - out, PEL_B_TAIL, out)
+    put(PEL_B_BODY, 1.0F - out, PEL_B_TAIL)
   })
   // a wing and its leg, the right pair then the left. The feathers and the
   // arm turn with the body and the fingers round the handlebar stay with the
@@ -736,5 +516,5 @@ fn pel_rig_weights(starts : Array[Int32]) -> (Array[Int32], Array[Float]) {
     run(120, fn(_at : Int32) -> Unit { one(shin) })
     run(piece(leg) - 192, fn(_at : Int32) -> Unit { one(foot) })
   }
-  (indices, weights)
+  skin
 }

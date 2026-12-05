@@ -65,11 +65,6 @@ const PEL_ROW_PAINT : Int32 = 15
 const PEL_ROAD_PERIOD : Float = 5.4286721F
 
 ///|
-fn pel_atan2(y : Float, x : Float) -> Float {
-  Float::from_double(@math.atan2(y.to_double(), x.to_double()))
-}
-
-///|
 fn pel_byte(value : Float) -> Int32 {
   let n = value.to_int()
   if n < 0 {
@@ -1060,8 +1055,8 @@ fn pel_leg_angles(phi : Float) -> (Float, Float) {
   let knee_y = 1.0F + along * uy + bend * ux
   let ankle_x = pedal_x - 0.03F
   let ankle_y = pedal_y + 0.045F
-  let thigh = pel_atan2(knee_x + 0.14F, 1.0F - knee_y)
-  let shin = pel_atan2(ankle_x - knee_x, knee_y - ankle_y)
+  let thigh = s_atan2(knee_x + 0.14F, 1.0F - knee_y)
+  let shin = s_atan2(ankle_x - knee_x, knee_y - ankle_y)
   (thigh, shin)
 }
 
@@ -1177,7 +1172,7 @@ fn pel_gull(
       ),
     )
     // the body's +x axis follows the direction of flight
-    let raw = pel_atan2(-rz * s_cos(omega), -rx * s_sin(omega))
+    let raw = s_atan2(-rz * s_cos(omega), -rx * s_sin(omega))
     yaw = if k == 0 { raw } else { yaw + pel_wrap_angle(raw - yaw) }
     heading.push(s_key4(Float::from_int(k * step), 0.0F, yaw, 0.0F))
   }

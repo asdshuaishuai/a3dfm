@@ -79,13 +79,13 @@ lint, physics), never pixels, so it needs no `sheet`.
   upload takes the lowest free id, so an id means whatever was put into it last.
 - **`environment` replaces the whole set.** Keys left out return to their defaults, so send every key the
   scene relies on in the same call.
-- **Tracks.** `id` is 1..64, every track needs `length`, and `mode: "loop"` keeps it going after that. An
+- **Tracks.** `id` is 1..128 with at most 1024 keys each, every track needs `length`, and `mode: "loop"` keeps it going after that. An
   orbit's `phase` counts ticks (a quarter of the period is a quarter turn), not radians.
 - **Integer parameters take integers.** A fractional value is cut to its whole part without a diagnostic.
 - **A busy entity cannot be deleted** (`-7`, AF302): clear its track, lamp, emitter, collider, scatter
   field or skin first.
 - **Limits.** 3 lamps with intensity 0..8, 2 scatter fields (each needs an emitter on its target), one
-  space-time structure, 64 tracks, 512 ops per batch.
+  space-time structure, 128 tracks, 512 ops per batch.
 - **`plane` lies in XZ.** A flat quad facing the camera needs a rotation or a mesh.
 - **Nothing animates by moving entities per tick.** A moving entity is a track; `gym` moves time.
 - **A run owns its revisions.** `rsi` is refused while `tx` has a revision open: commit or roll back first.

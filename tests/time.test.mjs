@@ -838,3 +838,31 @@ test("the pelican skin is one atlas per map: every albedo texel opaque, the ramp
   const beak = roughness[(100 * 512 + 250) * 4];
   assert.ok(beak < body - 10, `beak ${beak} against body ${body}`);
 });
+
+test("a track may be the 128th and hold 1024 keys, and no further: one key a tick for seventeen seconds", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const orb = engine.spawn({ shape: "orb", position: [0, 0.5, 0] }).lastSpawned;
+  // a key a tick, the dense limit: a straight run of one unit along z
+  const keys = Array.from({ length: 1024 }, (_, k) => [k, 0, 0.5, k / 1023]);
+  const dense = engine.track({ id: 128, target: orb, property: "position", kind: "keys", length: 1023, keys });
+  assert.equal(dense.lastError, 0);
+  assert.equal(engine.observe().trackCount, 1);
+  const at = (tick) => engine.renderAt(tick).draws[0].position;
+  for (const tick of [0, 1, 2, 511, 512, 513, 1021, 1022, 1023, 2000]) {
+    const expected = Math.min(tick, 1023) / 1023;
+    assert.ok(near(at(tick).z, expected, 0.0001), `tick ${tick}: ${at(tick).z} against ${expected}`);
+  }
+  assert.equal(engine.sampleTracks(500)[0].id, 128);
+  // the same run in two tracks of half the length, the second relative to where the first ends
+  const past = engine.track({ id: 129, target: orb, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]] });
+  assert.equal(past.lastError, -5);
+  assert.match(past.diagnostics[0].message, /an integer from 1 to 128; got 129/);
+  const crowded = engine.track({ id: 127, target: orb, property: "position", kind: "keys", length: 2000, keys: [...keys, [2000, 0, 0.5, 1]] });
+  assert.equal(crowded.lastError, -5);
+  assert.equal(engine.observe().trackCount, 1);
+  assert.equal(engine.clearTrack(128).lastError, 0);
+  assert.equal(engine.clearTrack(129).lastError, -4);
+  assert.equal(engine.observe().trackCount, 0);
+  assert.deepEqual([at(500).x, at(500).y, at(500).z], [0, 0.5, 0]);
+});

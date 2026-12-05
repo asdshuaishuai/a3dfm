@@ -1445,3 +1445,105 @@ test "angle tracks turn past one revolution and wrapped tracks come back round" 
     assert_true(value <= PI && value >= -PI)
   }
 }
+
+///|
+test "a track of 1024 keys finds its segment by halving and reads it as a scan did" {
+  let world = World::new()
+  world.reset(1U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  // a key a tick, the last of the table: the track id and the key count are
+  // both at their caps
+  let count = MAX_TRACK_KEYS
+  let keys = FixedArray::makei(count * 4, fn(index : Int32) -> Int32 {
+    let within = index % 4
+    let key = index / 4
+    if within == 0 {
+      key
+    } else if within == 3 {
+      key * ONE / (count - 1)
+    } else {
+      0
+    }
+  })
+  assert_eq(
+    world.set_track(
+      MAX_TRACKS,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      count - 1,
+      0,
+      false,
+      keys,
+      count,
+    ),
+    ERR_NONE,
+  )
+  // every segment: the whole table is walked, so each halving lands somewhere else
+  for tick in 0..<count {
+    let expected = tick * ONE / (count - 1)
+    assert_true(near_int(position_at(world, tick).z, expected, 1))
+  }
+  assert_eq(position_at(world, count + 500).z, ONE)
+  // one key more is refused, and so is an id past the table
+  let wider = FixedArray::makei((count + 1) * 4, fn(index : Int32) -> Int32 {
+    if index < count * 4 {
+      keys[index]
+    } else if index == count * 4 {
+      count
+    } else if index == count * 4 + 3 {
+      ONE
+    } else {
+      0
+    }
+  })
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      count,
+      0,
+      false,
+      wider,
+      count + 1,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_track(
+      MAX_TRACKS + 1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      count - 1,
+      0,
+      false,
+      keys,
+      count,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(world.track_count(), 1)
+  // an empty track holds no keys, and a set one exactly its own
+  assert_eq(world.tracks[0].keys.length(), 0)
+  assert_eq(world.tracks[MAX_TRACKS - 1].keys.length(), count * 4)
+  assert_eq(world.clear_track(MAX_TRACKS), ERR_NONE)
+  assert_eq(world.tracks[MAX_TRACKS - 1].keys.length(), 0)
+}

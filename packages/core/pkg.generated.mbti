@@ -272,7 +272,7 @@ pub const MAX_CELESTIAL_TEMPERATURE : Int32 = 40_000
 
 pub const MAX_CHECKPOINTS : Int32 = 32
 
-pub const MAX_COMMAND_BYTES : Int32 = 4_096
+pub const MAX_COMMAND_BYTES : Int32 = 16_512
 
 pub const MAX_COORD : Int32 = 1_048_576
 
@@ -346,9 +346,9 @@ pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 8_388_608
 
 pub const MAX_TICK : Int32 = 5_184_000
 
-pub const MAX_TRACKS : Int32 = 64
+pub const MAX_TRACKS : Int32 = 128
 
-pub const MAX_TRACK_KEYS : Int32 = 64
+pub const MAX_TRACK_KEYS : Int32 = 1024
 
 pub const MESH_BOX : Int32 = 2
 

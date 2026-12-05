@@ -6,7 +6,7 @@ pub const FRAME_HEIGHT : Int32 = 480
 
 pub const FRAME_WIDTH : Int32 = 768
 
-pub const MAX_COMMAND_BYTES : Int32 = 4_096
+pub const MAX_COMMAND_BYTES : Int32 = 16_512
 
 pub const MAX_FRAME_HEIGHT : Int32 = 1080
 

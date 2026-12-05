@@ -1,8 +1,13 @@
 ///|
-pub const MAX_TRACKS : Int32 = 64
+pub const MAX_TRACKS : Int32 = 128
 
 ///|
-pub const MAX_TRACK_KEYS : Int32 = 64
+pub const MAX_TRACK_KEYS : Int32 = 1024
+
+///|
+// the keys of a track that holds none, shared by every empty track: a world
+// and every copy of it hold no key storage until a track is set
+let track_no_keys : FixedArray[Int32] = FixedArray::make(0, 0)
 
 ///|
 pub const TICK_RATE : Int32 = 60
@@ -139,7 +144,7 @@ pub fn Track::empty() -> Track {
     offset: 0,
     relative: false,
     key_count: 0,
-    keys: FixedArray::make(MAX_TRACK_KEYS * 4, 0),
+    keys: track_no_keys,
     angles: false,
     wrap: Vec3::zero(),
   }
@@ -488,7 +493,9 @@ pub fn World::set_track_periodic(
     ) {
     return self.fail(ERR_INVALID_VALUE)
   }
-  let stored = FixedArray::make(MAX_TRACK_KEYS * 4, 0)
+  // the keys are stored as many as there are and never written again, so a
+  // track costs what it holds
+  let stored = FixedArray::make(key_count * 4, 0)
   for index in 0..<(key_count * 4) {
     stored[index] = keys[index]
   }
@@ -622,11 +629,19 @@ fn track_value(track : Track, moment : Int32) -> Vec3 {
   if moment >= track.keys[last] {
     return track_key(track.keys, last)
   }
-  let mut index = 0
-  while index < count - 1 && track.keys[(index + 1) * 4] <= moment {
-    index += 1
+  // the keys' ticks rise strictly, so the segment is the one found by halving:
+  // `low` is always a key at or before the moment and `high` one after it
+  let mut low = 0
+  let mut high = count - 1
+  while high - low > 1 {
+    let middle = (low + high) / 2
+    if track.keys[middle * 4] <= moment {
+      low = middle
+    } else {
+      high = middle
+    }
   }
-  let base = index * 4
+  let base = low * 4
   let span = track.keys[base + 4] - track.keys[base]
   let mut fraction = ((
     ((moment - track.keys[base]).to_int64() << 16) + (span.to_int64() >> 1)

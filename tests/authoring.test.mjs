@@ -17,9 +17,9 @@ test("rejected commands explain themselves with a code, a parameter and a range"
   assert.equal(lamp.lastError, -5);
   assert.deepEqual(lamp.diagnostics.map((entry) => [entry.code, entry.param]), [["AF202", "intensity"]]);
   assert.match(lamp.diagnostics[0].message, /intensity must be from 0 to 8; got 9/);
-  const track = engine.track({ id: 70, target: orb, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]] });
+  const track = engine.track({ id: 130, target: orb, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]] });
   assert.deepEqual(track.diagnostics.map((entry) => [entry.code, entry.param]), [["AF202", "id"]]);
-  assert.match(track.diagnostics[0].message, /an integer from 1 to 64; got 70/);
+  assert.match(track.diagnostics[0].message, /an integer from 1 to 128; got 130/);
   const kind = engine.track({ id: 1, target: orb, property: "position", kind: "nois", length: 60 });
   assert.equal(kind.lastError, -2);
   assert.equal(kind.diagnostics[0].code, "AF101");
@@ -344,7 +344,7 @@ test("the agent tools lint, step and document the engine from the release build"
   const codes = [...broken.diagnostics.flatMap((entry) => entry.diagnostics.map((item) => item.code)), ...broken.lint.findings.map((finding) => finding.code)];
   for (const code of ["AF101", "AF201", "AF202", "AF311"]) assert.ok(codes.includes(code), `${code} missing from ${codes}`);
   assert.ok(broken.diagnostics.some((entry) => entry.diagnostics.some((item) => /did you mean color\?/.test(item.message))));
-  assert.match(spawn("lint", "scripts/agent/scenes/broken.mjs").stdout, /AF202 track: id must be an integer from 1 to 64; got 70/);
+  assert.match(spawn("lint", "scripts/agent/scenes/broken.mjs").stdout, /AF202 track: id must be an integer from 1 to 128; got 130/);
   const clean = JSON.parse(run("lint", "scripts/agent/scenes/orbital.mjs", "--tick", "60", "--json"));
   assert.deepEqual(clean.failures, []);
   assert.equal(clean.lint.inView, 4);

@@ -1151,7 +1151,7 @@ world(p)      = model_root(t) × ( Σ w_i × palette_i(t) × p )        （p 在
 | AGT-1 | 没有批量场景协议（`applyScene` / `patchScene`），Agent 建一张场景要几十次调用 | D1（**已落地**，V2.1 工作包 1.2，2026-12-04：`engine.applyScene` / `engine.patchScene`，证据见权威文档 §20.1） |
 | AGT-2 | 闭环的缺口：内核错误码不带字段名（解释在 JS 边界）；没有 MCP 服务器、`SKILL.md`、参考图对比、带自动修复的编辑循环、像素级帧门禁；lint 是保守的包围盒估计，不看遮挡与光照；`llms.txt` 是参考不是教程 | D3（**MCP 服务器、`SKILL.md`、规格表按专题分组与自修复示例已落地**，V2.1 工作包 1.3，2026-12-04，证据见权威文档 §20.1；余下：参考图对比、带自动修复的编辑循环、像素级帧门禁；另有三处观察缺口是 1.4 出题时发现的——子实体与隐藏实体求值后的世界位姿不在任何观察里、碰撞体是否声明读不到、`observe().entities[].model` 一直是空数组） |
 | AGT-3 | CI 没有 GPU 门禁，也没有多硬件基准表；WebGPU 只在 SwiftShader/Dawn 与 Intel UHD 730 上验证过，其他 GPU 与目标 WebView 未验证；`solar` 的 WebGPU 摘要在核显上运行间不稳定 | D4 |
-| AGT-4 | 没有规范化的密码学回执摘要（内部摘要用于缓存与回归，不是签名） | D5 |
+| AGT-4 | 没有规范化的密码学回执摘要（内部摘要用于缓存与回归，不是签名） | D5（**已落地**，V2.1 工作包 1.8，2026-12-05：`engine.canonicalDigest()` 的三份 SHA-256——world / install / plan——批量协议的 `canonical: true`、页面回执与 MCP 回执都带它，MCP 的 `--replay` 比对它；证据见权威文档 §20.1，流的定义见 `deterministic-hash-spec.md` §5） |
 | AGT-5 | 回放范围：页面推送的内容仍由页面代码产生，引擎只做内容寻址与校验，确定性依赖页面代码是 tick 的纯函数 | 不排期 |
 | AGT-6 | ML 扩散：单通道场、逐纹理顺序更新，长时训练预算与多噪声大场的质量门禁没有建立 | B4 |
 | AGT-7 | 观察模式：`observe()` 每次返回整份对象，Agent 一步只改一个实体也要读完整张场景；渲染与导出比当前修订旧时没有提示 | D6（**已落地**，V2.1 工作包 1.1，2026-12-04：`engine.observeText`，证据见权威文档 §20.1） |

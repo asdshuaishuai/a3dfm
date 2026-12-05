@@ -220,6 +220,31 @@ pub fn TextureStore::truncate(self : TextureStore, keep_count : Int32) -> Unit {
 }
 
 ///|
+pub fn Texture::width(self : Texture) -> Int32 {
+  self.width
+}
+
+///|
+pub fn Texture::height(self : Texture) -> Int32 {
+  self.height
+}
+
+///|
+pub fn Texture::wrap(self : Texture) -> Int32 {
+  self.wrap
+}
+
+///|
+pub fn Texture::filter(self : Texture) -> Int32 {
+  self.filter
+}
+
+///|
+pub fn Texture::pixels(self : Texture) -> FixedArray[Byte] {
+  self.pixels
+}
+
+///|
 pub fn Texture::parameter_hash(self : Texture) -> UInt64 {
   self.hash
 }

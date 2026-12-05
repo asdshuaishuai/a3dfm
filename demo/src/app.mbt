@@ -834,6 +834,8 @@ fn complete_png_delivery(
   js_set(receipt, "snapshotHash", to_js(js_string(plan, "snapshotHashHex")))
   js_set(receipt, "triangles", to_js(js_int(plan, "triangles")))
   js_set(receipt, "output", to_js(output))
+  // the canonical digests of the world, the install and this frame's plan
+  js_set(receipt, "canonical", call_engine(state, "canonicalDigest", []))
   let warnings : Array[String] = []
   if js_is_null(state.physics) {
     state.physics = call_engine(state, "checkPhysics", [])

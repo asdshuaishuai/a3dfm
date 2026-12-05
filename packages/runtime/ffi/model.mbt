@@ -205,6 +205,7 @@ pub(all) struct SceneBatch {
   failedMethod : String
   joined : Bool
   created : JsArray
+  canonical : JsValue
   error : String?
   diagnostics : JsArray
   state : Observation
@@ -451,6 +452,20 @@ pub(all) struct MeshBuildResult {
 pub(all) struct ReleaseResult {
   code : Int32
   diagnostics : JsArray
+}
+
+///|
+pub(all) struct CanonicalDigest {
+  version : Int32
+  protocol : Int32
+  staged : Bool
+  tick : Int32
+  sequence : Int32
+  code : Int32
+  worldSha256 : String
+  installSha256 : String
+  planSha256 : String
+  ms : Float
 }
 
 ///|

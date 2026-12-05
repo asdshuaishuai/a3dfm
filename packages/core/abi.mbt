@@ -78,6 +78,13 @@ pub const SKY_TABLE_ADDRESS : Int32 = 7_856_128
 pub const PHYSICS_ADDRESS : Int32 = 7_864_320
 
 ///|
+// the canonical digests of a receipt: eight words, then three SHA-256 of 32 bytes
+pub const CANONICAL_ADDRESS : Int32 = 7_872_000
+
+///|
+pub const CANONICAL_WORDS : Int32 = 32
+
+///|
 pub const NOISE_ADDRESS : Int32 = 5_373_952
 
 ///|

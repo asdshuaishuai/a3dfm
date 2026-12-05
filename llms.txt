@@ -340,13 +340,18 @@ the first call, or all: true, lists every entity; after a failed command it prin
 ### engine.applyScene({ ... })
 
 replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name.
-Keys: ops; seed.
+Keys: ops; seed; canonical.
 every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
+
+### engine.canonicalDigest(…)
+
+returns the canonical SHA-256 digests of the active state, for a receipt: { version, protocol, staged, tick, sequence, code, worldSha256, installSha256, planSha256, ms }.
+the world digest is the authoritative world as a versioned word stream; the install digest is the install region followed by the bytes of every mesh and texture it references; the plan digest is the plan at the current tick; the call renders once, so it costs a plan evaluation and a pass over the installed bytes; code is the plan's, and below 0 the plan did not render (its digest then covers the header only) while the diagnostics say why.
 
 ### engine.patchScene({ ... })
 
 patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name.
-Keys: ops.
+Keys: ops; canonical.
 like applyScene without the reset: every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole patch back and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the patch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
 
 ### engine.rsi({ ... })

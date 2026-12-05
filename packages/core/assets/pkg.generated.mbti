@@ -246,7 +246,12 @@ pub struct Texture {
   pixels : FixedArray[Byte]
   hash : UInt64
 }
+pub fn Texture::filter(Self) -> Int32
+pub fn Texture::height(Self) -> Int32
 pub fn Texture::parameter_hash(Self) -> UInt64
+pub fn Texture::pixels(Self) -> FixedArray[Byte]
+pub fn Texture::width(Self) -> Int32
+pub fn Texture::wrap(Self) -> Int32
 
 pub struct TextureStore {
   textures : FixedArray[Texture?]

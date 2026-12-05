@@ -69,7 +69,7 @@ const op = { type: "object", properties: { method: { type: "string" }, args: { t
 // the whole list stays within 1,200 tokens (bytes / 4): the reference itself is
 // reached through inspect(topic), never spelled out here
 const TOOL_LIST = [
-  { name: "applyScene", description: "Build or edit the scene atomically. Each op is { method, args }: an engine command and its arguments as inspect(topic) documents them. mode replace (default) resets first and starts at tick 0; patch edits the current scene. The first rejected op rolls everything back and is named. The answer is the observation delta plus what each op created.", inputSchema: { type: "object", properties: { ops: { type: "array", items: op }, mode: { type: "string", enum: ["replace", "patch"] }, seed: { type: "integer" } }, required: ["ops"] } },
+  { name: "applyScene", description: "Build or edit the scene atomically. Each op is { method, args }: an engine command and its arguments as inspect(topic) documents them. mode replace (default) resets first and starts at tick 0; patch edits the current scene. The first rejected op rolls everything back and is named. The answer is the observation delta plus what each op created; canonical: true adds the SHA-256 digests of a receipt.", inputSchema: { type: "object", properties: { ops: { type: "array", items: op }, mode: { type: "string", enum: ["replace", "patch"] }, seed: { type: "integer" }, canonical: { type: "boolean" } }, required: ["ops"] } },
   { name: "observe", description: "The scene as a delta since the previous observe: changed entities and fields at four decimals, camera, light, environment, hashes, tick. all: true lists everything. mesh: a mesh id lists its vertex positions, for skin weights. Changes nothing.", inputSchema: { type: "object", properties: { all: { type: "boolean" }, mesh: { type: "integer" } }, additionalProperties: false } },
   { name: "inspect", description: "Progressive disclosure. No topic: what there is to ask. One topic: that part of the API (keys, ranges, rules); read it before guessing a parameter. examples: worked scenes and repairs. lint: framing and physics findings of the scene.", inputSchema: { type: "object", properties: { topic: { type: "string" } }, additionalProperties: false } },
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
@@ -82,7 +82,7 @@ const MUTATING = new Set(["applyScene", "tx", "gym", "rsi"]);
 const MESH_LISTED = 512;
 
 export { INSTRUCTIONS, TOOL_LIST, TOOLS };
-const COMPARED = ["ok", "code", "failedOp", "tick", "staged", "stateHash", "planHash", "installHash"];
+const COMPARED = ["ok", "code", "failedOp", "tick", "staged", "stateHash", "planHash", "installHash", "canonical"];
 
 export function createSession(record) {
   return { engine: loadEngine(), legacy: null, tx: null, history: [], seq: 0, record };
@@ -135,8 +135,12 @@ function batchOutcome(session, engine, call, config) {
     error: batch.error ?? null,
     created: batch.created,
     diagnostics: batch.diagnostics,
+    // the digests without the time they took, so a replay can compare them
+    canonical: batch.canonical ? { version: batch.canonical.version, staged: batch.canonical.staged, tick: batch.canonical.tick, code: batch.canonical.code, world: batch.canonical.worldSha256, install: batch.canonical.installSha256, plan: batch.canonical.planSha256 } : null,
   };
-  return { text: delta(engine).text + createdText(batch.created) + tail, structured, failed: batch.code < 0 };
+  // a plan that did not render leaves a digest over the header only: the line says so
+  const canonicalText = structured.canonical ? `\ncanonical sha256: world ${structured.canonical.world} install ${structured.canonical.install} plan ${structured.canonical.plan}${structured.canonical.code < 0 ? " (the plan did not render: code " + structured.canonical.code + ", its digest covers the header only)" : ""}` : "";
+  return { text: delta(engine).text + createdText(batch.created) + canonicalText + tail, structured, failed: batch.code < 0 };
 }
 
 function diagnosticLines(diagnostics) {
@@ -151,6 +155,8 @@ const TOOLS = {
     if (args.seed !== undefined) integer(args.seed, "seed");
     const config = { ops: args.ops };
     if (args.seed !== undefined) config.seed = args.seed;
+    if (args.canonical !== undefined && typeof args.canonical !== "boolean") throw new ToolError("canonical must be a boolean");
+    if (args.canonical) config.canonical = true;
     const engine = await session.engine;
     return batchOutcome(session, engine, { method: mode === "replace" ? "applyScene" : "patchScene", args: [config] }, config);
   },
@@ -366,7 +372,7 @@ export async function callTool(session, params, era) {
   const engine = await session.engine;
   const state = snapshot(engine);
   session.seq += 1;
-  const entry = { seq: session.seq, tool: name, args: args ?? {}, ok: outcome.ok, code: outcome.structured?.code ?? null, failedOp: outcome.structured?.failedOp ?? null, ...state, ms: Math.round(performance.now() - started) };
+  const entry = { seq: session.seq, tool: name, args: args ?? {}, ok: outcome.ok, code: outcome.structured?.code ?? null, failedOp: outcome.structured?.failedOp ?? null, canonical: outcome.structured?.canonical ?? null, ...state, ms: Math.round(performance.now() - started) };
   session.record?.(entry);
   const structured = { ...outcome.structured, tick: state.tick, staged: state.staged, stateHash: state.stateHash, planHash: state.planHash, installHash: state.installHash };
   if (outcome.thrown) structured.error = outcome.error;

@@ -26,6 +26,10 @@ pub fn bones_address() -> Int32
 
 pub fn bones_length() -> Int32
 
+pub fn canonical_address() -> Int32
+
+pub fn canonical_digest() -> Int32
+
 pub fn commit_revision() -> Int32
 
 pub fn diffusion_best_loss() -> Float

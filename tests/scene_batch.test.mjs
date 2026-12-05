@@ -328,7 +328,7 @@ test("the batch methods are exactly the scene commands", () => {
     "uploadTexture", "uvTransform", "vertexColours",
   ]);
   // every documented command is either batchable or left out on purpose
-  const leftOut = ["diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "observeText", "rsi", "still", "warmSimulation"];
+  const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "observeText", "rsi", "still", "warmSimulation"];
   const documented = engine.apiSchema().map((entry) => entry.name);
   assert.deepEqual(documented.filter((name) => !allowed.includes(name) && name !== "applyScene" && name !== "patchScene").sort(), leftOut);
   assert.ok(documented.includes("applyScene") && documented.includes("patchScene"));

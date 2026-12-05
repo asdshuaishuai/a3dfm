@@ -186,6 +186,7 @@ fn batch_rejected(
     failedMethod: "",
     joined: false,
     created: js_array_new(),
+    canonical: js_null(),
     error: error_message(code),
     diagnostics: merged,
     state: Observation::{
@@ -381,6 +382,24 @@ fn run_scene_batch(
     state.failed_command = ""
     state.last_diagnostics = diagnostics
     sync_last_code(api, state)
+    // the receipt of a committed batch, when it was asked for. The ops were
+    // accepted whatever the plan did: a plan the engine could not render in
+    // one call keeps its code in the receipt, and its finding joins the batch's
+    let asked = js_get(to_js(config), "canonical")
+    let canonical = if js_is_bool(asked) && (from_js(asked) : Bool) {
+      let digest = canonical_digest_state(state)
+      if digest.code < 0 {
+        note_config(state, "canonicalDigest", js_undefined())
+        let found = diagnostics_for(state, digest.code)
+        for index in 0..<js_array_length(to_js(found)) {
+          js_array_push(diagnostics, js_array_get(to_js(found), index))
+        }
+        state.last_diagnostics = diagnostics
+      }
+      to_js(digest)
+    } else {
+      js_null()
+    }
     return Ok(SceneBatch::{
       code: state.last_code,
       ops: count,
@@ -388,6 +407,7 @@ fn run_scene_batch(
       failedMethod: "",
       joined,
       created,
+      canonical,
       error: error_message(state.last_code),
       diagnostics,
       state: observe_state(state, joined),
@@ -408,6 +428,7 @@ fn run_scene_batch(
     failedMethod: run.called,
     joined,
     created: js_array_new(),
+    canonical: js_null(),
     error: error_message(run.code),
     diagnostics,
     state: observe_state(state, false),

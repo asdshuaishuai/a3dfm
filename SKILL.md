@@ -32,6 +32,13 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
 
 - The last word of the header is `state=<hash>`; the structured result also carries the plan and install
   hashes. The same ops with the same seed always give the same hashes, so a hash is the name of a scene.
+- A receipt: `applyScene` with `canonical: true` adds three SHA-256 digests (`canonical.sha256: world …
+  install … plan …`, and `canonical` in the structured result). `world` is the authored scene, `install`
+  the scene with the bytes of every mesh and texture it draws, `plan` the frame at the current tick; the
+  `state` hash is a 64-bit name, these are the ones to quote in a delivery. The call renders once, so ask
+  for it at the end of a session and not per edit. `canonical.code` below 0 means the plan did not render
+  (the diagnostic says why, usually `AF206`: step the time in smaller jumps first); quote only a receipt
+  whose code is 0.
 - A refused op rolls the whole batch back: nothing changed. The answer names the op, the code and the
   parameter: `error patchScene op 3 (lamp) (code -5)` and below it the diagnostic.
 - `observe` is a delta against the previous answer. Pass `all: true` for the whole scene, or `mesh: id` for

@@ -24,6 +24,14 @@ pub const CAMERA_FOCAL_MAX : Int32 = 786432
 
 pub const CAMERA_FOCAL_MIN : Int32 = 16384
 
+pub const CANONICAL_ADDRESS : Int32 = 7_872_000
+
+pub const CANONICAL_MAGIC : Int32 = 0x31465741
+
+pub const CANONICAL_VERSION : Int32 = 1
+
+pub const CANONICAL_WORDS : Int32 = 32
+
 pub const CELESTIAL_ACCRETION_DISK : Int32 = 0
 
 pub const CELESTIAL_BYTES : Int32 = 37
@@ -1343,6 +1351,8 @@ pub fn World::attach_sim(Self, ParticleSimState?) -> Unit
 pub fn World::bloom_strength(Self) -> Int32
 pub fn World::bloom_threshold(Self) -> Int32
 pub fn World::camera(Self) -> Camera
+pub fn World::canonical_sha256(Self) -> FixedArray[Byte]
+pub fn World::canonical_words(Self) -> Array[Int32]
 pub fn World::celestial(Self) -> Celestial
 pub fn World::celestial_index(Self) -> Int32
 pub fn World::celestial_model(Self) -> @fixed.Mat4?
@@ -1476,6 +1486,8 @@ pub using @assets {type MeshStore}
 pub using @assets {type PaintSeed}
 
 pub using @assets {type PaintSpec}
+
+pub using @fixed {type Sha256}
 
 pub using @assets {type Texture}
 

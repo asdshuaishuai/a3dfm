@@ -687,6 +687,14 @@ pub extern "js" fn wasm_texture_referrer(
   #| (exports, id) => exports.texture_referrer(id)
 
 ///|
+pub extern "js" fn wasm_canonical_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.canonical_address()
+
+///|
+pub extern "js" fn wasm_canonical_digest(exports : JsObject) -> Int32 =
+  #| (exports) => exports.canonical_digest()
+
+///|
 pub extern "js" fn wasm_texture_hash_low(
   exports : JsObject,
   id : Int32,

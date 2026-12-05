@@ -87,6 +87,10 @@ extern "wasm" fn memory_load_u8(address : Int32) -> Int32 =
   #|(func (param i32) (result i32) local.get 0 i32.load8_u)
 
 ///|
+extern "wasm" fn memory_store_u8(address : Int32, value : Int32) -> Unit =
+  #|(func (param i32 i32) local.get 0 local.get 1 i32.store8)
+
+///|
 extern "wasm" fn memory_store_i32(address : Int32, value : Int32) -> Unit =
   #|(func (param i32 i32) local.get 0 local.get 1 i32.store)
 
@@ -2485,6 +2489,198 @@ pub fn mesh_release(id : Int32) -> Int32 {
   }
   stage_release_mesh(id)
   runtime.meshes.release(id)
+}
+
+///|
+const CANONICAL_BYTES : Int32 = @core.CANONICAL_WORDS * 4
+
+///|
+const CANONICAL_MAGIC : Int32 = 0x314E4341
+
+///|
+const CANONICAL_ADDRESS : Int32 = @core.CANONICAL_ADDRESS
+
+///|
+// a run of linear memory, a word at a time
+fn digest_memory(sha : @core.Sha256, address : Int32, length : Int32) -> Unit {
+  let words = length / 4
+  for index in 0..<words {
+    sha.update_word(memory_load_u32(address + index * 4).reinterpret_as_int())
+  }
+  for index in (words * 4)..<length {
+    sha.update_byte(memory_load_u8(address + index).to_byte())
+  }
+}
+
+///|
+fn digest_header(sha : @core.Sha256, stream : Int32) -> Unit {
+  sha.update_word(CANONICAL_MAGIC)
+  sha.update_word(@core.CANONICAL_VERSION)
+  sha.update_word(PROTOCOL_VERSION)
+  sha.update_word(stream)
+}
+
+///|
+fn store_digest(address : Int32, digest : FixedArray[Byte]) -> Unit {
+  for index in 0..<32 {
+    memory_store_u8(address + index, digest[index].to_int())
+  }
+}
+
+///|
+// every mesh and texture an alive entity draws, in id order, with the bytes the
+// renderer is given for it: the 64-bit content hashes the install hash mixes in
+// are not a cryptographic promise, so the content itself is what is digested
+fn digest_resources(sha : @core.Sha256, world : @core.World) -> Unit {
+  let mesh_wanted = FixedArray::make(@core.MAX_MESHES + 1, false)
+  let texture_wanted = FixedArray::make(@core.MAX_TEXTURES + 1, false)
+  for index in 0..<@core.MAX_ENTITIES {
+    let entity = world.entity(index)
+    if entity.alive() {
+      let mesh_id = entity.mesh_id()
+      if entity.shape() == @core.SHAPE_MESH &&
+        mesh_id >= 1 &&
+        mesh_id <= @core.MAX_MESHES {
+        mesh_wanted[mesh_id] = true
+      }
+      for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+        let texture_id = entity.texture_slot(slot)
+        if texture_id >= 1 && texture_id <= @core.MAX_TEXTURES {
+          texture_wanted[texture_id] = true
+        }
+      }
+    }
+  }
+  let mut meshes = 0
+  for id in 1..<=@core.MAX_MESHES {
+    if mesh_wanted[id] {
+      meshes += 1
+    }
+  }
+  digest_header(sha, 2)
+  sha.update_word(meshes)
+  for id in 1..<=@core.MAX_MESHES {
+    if mesh_wanted[id] {
+      sha.update_word(id)
+      match runtime.meshes.get(id) {
+        Some(mesh) => {
+          let vertex_count = mesh.vertex_count()
+          let index_count = mesh.index_count()
+          sha.update_word(vertex_count)
+          sha.update_word(index_count)
+          for index in 0..<(vertex_count * @core.MESH_VERTEX_FLOATS) {
+            sha.update_double(mesh.vertices[index])
+          }
+          for index in 0..<index_count {
+            sha.update_word(mesh.indices[index].reinterpret_as_int())
+          }
+          match mesh.bake() {
+            Some(baked) => {
+              sha.update_word(1)
+              sha.update_word(baked.channels)
+              sha.update_word(baked.rays)
+              sha.update_word(baked.seed)
+              sha.update_double(baked.max_thickness)
+              for index in 0..<vertex_count {
+                sha.update_double(baked.ao[index])
+                sha.update_double(baked.curvature[index])
+                sha.update_double(baked.thickness[index])
+              }
+            }
+            None => sha.update_word(0)
+          }
+          for attribute in [mesh.colours(), mesh.bones(), mesh.skin()] {
+            sha.update_word(attribute.length())
+            for index in 0..<attribute.length() {
+              sha.update_word(attribute[index])
+            }
+          }
+        }
+        None => sha.update_word(-1)
+      }
+    }
+  }
+  let mut textures = 0
+  for id in 1..<=@core.MAX_TEXTURES {
+    if texture_wanted[id] {
+      textures += 1
+    }
+  }
+  digest_header(sha, 3)
+  sha.update_word(textures)
+  for id in 1..<=@core.MAX_TEXTURES {
+    if texture_wanted[id] {
+      sha.update_word(id)
+      match runtime.textures.get(id) {
+        Some(texture) => {
+          let pixels = texture.pixels()
+          let byte_count = pixels.length()
+          sha.update_word(texture.width())
+          sha.update_word(texture.height())
+          sha.update_word(texture.wrap())
+          sha.update_word(texture.filter())
+          sha.update_word(byte_count)
+          let words = byte_count / 4
+          for index in 0..<words {
+            let base = index * 4
+            sha.update_word(
+              pixels[base].to_int() |
+              (pixels[base + 1].to_int() << 8) |
+              (pixels[base + 2].to_int() << 16) |
+              (pixels[base + 3].to_int() << 24),
+            )
+          }
+          for index in (words * 4)..<byte_count {
+            sha.update_byte(pixels[index])
+          }
+        }
+        None => sha.update_word(-1)
+      }
+    }
+  }
+}
+
+///|
+#export_name("canonical_address")
+pub fn canonical_address() -> Int32 {
+  CANONICAL_ADDRESS
+}
+
+///|
+// The canonical digests of the active state, for a receipt. Words: magic, the
+// canonical version, the protocol, staged, the tick, the sequence, the code of
+// the plan's render and 0; then three SHA-256 of 32 bytes: the world, the
+// install, the plan. The world is the authoritative stream of core; the
+// install is the install region as the renderer reads it followed by the
+// content of every resource it references; the plan is the plan region at the
+// current tick, rendered here so the three belong to one state.
+#export_name("canonical_digest")
+pub fn canonical_digest() -> Int32 {
+  let world = active_world()
+  let is_staged = staged()
+  ignore(emit_install())
+  let plan_code = render()
+  memory_store_i32(CANONICAL_ADDRESS, CANONICAL_MAGIC)
+  memory_store_i32(CANONICAL_ADDRESS + 4, @core.CANONICAL_VERSION)
+  memory_store_i32(CANONICAL_ADDRESS + 8, PROTOCOL_VERSION)
+  memory_store_i32(CANONICAL_ADDRESS + 12, if is_staged { 1 } else { 0 })
+  memory_store_i32(CANONICAL_ADDRESS + 16, runtime.tick)
+  memory_store_i32(CANONICAL_ADDRESS + 20, world.sequence())
+  memory_store_i32(CANONICAL_ADDRESS + 24, plan_code)
+  memory_store_i32(CANONICAL_ADDRESS + 28, 0)
+  store_digest(CANONICAL_ADDRESS + 32, world.canonical_sha256())
+  let install = @core.Sha256::new()
+  digest_header(install, 1)
+  digest_memory(install, INSTALL_ADDRESS, runtime.install_length)
+  digest_resources(install, world)
+  store_digest(CANONICAL_ADDRESS + 64, install.digest())
+  let plan = @core.Sha256::new()
+  digest_header(plan, 4)
+  if plan_code >= 0 {
+    digest_memory(plan, PLAN_ADDRESS, runtime.plan_length)
+  }
+  store_digest(CANONICAL_ADDRESS + 96, plan.digest())
+  CANONICAL_BYTES
 }
 
 ///|

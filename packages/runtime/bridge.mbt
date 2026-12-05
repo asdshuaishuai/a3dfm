@@ -2679,6 +2679,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_scene_batch(api, state)
   register_rsi(api, state)
   register_release(api, state)
+  register_canonical(api, state)
   js_set(
     api,
     "uploadMesh",

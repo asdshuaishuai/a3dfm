@@ -64,7 +64,8 @@ function direct(tick = 0) {
   const batch = engine.applyScene({ ops: stage });
   assert.equal(batch.code, 0);
   const plan = engine.renderAt(tick);
-  return { state: engine.observe().stateHashHex, plan: plan.hashHex, install: plan.installHashHex, created: batch.created };
+  const digest = engine.canonicalDigest();
+  return { state: engine.observe().stateHashHex, plan: plan.hashHex, install: plan.installHashHex, created: batch.created, canonical: { version: digest.version, staged: digest.staged, tick: digest.tick, code: digest.code, world: digest.worldSha256, install: digest.installSha256, plan: digest.planSha256 } };
 }
 
 test("a modern client discovers the server and lists seven tools inside the token budget", async () => {
@@ -200,6 +201,18 @@ test("one applyScene and observe round trip reaches the hashes of calling the AP
     assert.equal(seen.structuredContent.planHash, expected.plan);
     const everything = await call(client, "observe", { all: true });
     assert.match(everything.content[0].text, /^ok [^\n]+\ne1 shape=mesh/);
+    // a receipt is asked for: the three canonical digests of what calling the API directly reaches
+    assert.equal(built.structuredContent.canonical, null);
+    assert.doesNotMatch(built.content[0].text, /canonical/);
+    const receipt = await call(client, "applyScene", { ops: stage, canonical: true });
+    assert.equal(receipt.isError, false);
+    assert.deepEqual(receipt.structuredContent.canonical, expected.canonical);
+    // the receipt is the last line of the answer, after what the ops created
+    assert.match(receipt.content[0].text, new RegExp(`\\ncreated: mesh 1\\(op 0\\) e1\\(op 1\\) e2\\(op 2\\) e3\\(op 3\\)\\ncanonical sha256: world ${expected.canonical.world} install ${expected.canonical.install} plan ${expected.canonical.plan}$`));
+    const carelessType = await call(client, "applyScene", { ops: stage, canonical: "yes" });
+    assert.equal(carelessType.isError, true);
+    assert.match(carelessType.content[0].text, /canonical must be a boolean/);
+    assert.equal(carelessType.structuredContent.stateHash, receipt.structuredContent.stateHash);
     // a seed is the replace's, and a wrong argument is the tool's own error
     const seeded = await call(client, "applyScene", { ops: [{ method: "spawn", args: [{ shape: "orb" }] }], seed: 5 });
     assert.equal(seeded.structuredContent.code, 0);
@@ -415,10 +428,10 @@ test("a logged session replays with identical answers, and a tampered log is cau
   const log = join(dir, "session.jsonl");
   const client = start("--log", log);
   try {
-    await call(client, "applyScene", { ops: stage });
+    await call(client, "applyScene", { ops: stage, canonical: true });
     await call(client, "gym", { action: "step", ticks: 60 });
     await call(client, "tx", { action: "begin" });
-    await call(client, "applyScene", { mode: "patch", ops: [{ method: "scale", args: [3, [0.5, 0.5, 0.5]] }] });
+    await call(client, "applyScene", { mode: "patch", ops: [{ method: "scale", args: [3, [0.5, 0.5, 0.5]] }], canonical: true });
     await call(client, "tx", { action: "commit" });
     await call(client, "rsi", { spec: { target: 3, metrics: [{ kind: "field", field: "roughness", to: 0.3 }], mutations: [{ op: "material", roughness: 0.3, rate: 1 }] } });
     await call(client, "applyScene", { mode: "patch", ops: [{ method: "delete", args: [99] }] });
@@ -429,7 +442,14 @@ test("a logged session replays with identical answers, and a tampered log is cau
   }
   const entries = readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert.deepEqual(entries.map((entry) => [entry.tool, entry.ok]), [["applyScene", true], ["gym", true], ["tx", true], ["applyScene", true], ["tx", true], ["rsi", true], ["applyScene", false], ["observe", true], ["inspect", true]]);
-  assert.deepEqual(Object.keys(entries[0]).sort(), ["args", "code", "failedOp", "installHash", "ms", "ok", "planHash", "seq", "staged", "stateHash", "tick", "tool"]);
+  assert.deepEqual(Object.keys(entries[0]).sort(), ["args", "canonical", "code", "failedOp", "installHash", "ms", "ok", "planHash", "seq", "staged", "stateHash", "tick", "tool"]);
+  assert.deepEqual(Object.keys(entries[0].canonical), ["version", "staged", "tick", "code", "world", "install", "plan"]);
+  for (const key of ["world", "install", "plan"]) assert.match(entries[0].canonical[key], /^[0-9a-f]{64}$/);
+  // a staged batch's receipt describes the candidate, and the rsi one is not asked for a receipt
+  assert.deepEqual([entries[3].canonical.staged, entries[3].canonical.tick], [true, 60]);
+  assert.notEqual(entries[3].canonical.world, entries[0].canonical.world);
+  assert.equal(entries[2].canonical, null);
+  assert.equal(entries[5].canonical, null);
   const replay = (...args) => spawnSync(process.execPath, ["scripts/agent/mcp.mjs", ...args], { encoding: "utf8" });
   const good = replay("--replay", log);
   assert.equal(good.status, 0, good.stderr);
@@ -445,6 +465,13 @@ test("a logged session replays with identical answers, and a tampered log is cau
   const caught = replay("--replay", tampered);
   assert.equal(caught.status, 1);
   assert.match(caught.stdout, /applyScene\) answers differently after replay\n  stateHash: logged "0000000000000000", replayed "[0-9a-f]{16}"/);
+  // a receipt that does not come back the same is a failed replay too
+  const forged = join(dir, "forged.jsonl");
+  entries[0].canonical.world = "0".repeat(64);
+  writeFileSync(forged, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+  const caughtDigest = replay("--replay", forged);
+  assert.equal(caughtDigest.status, 1);
+  assert.match(caughtDigest.stdout, /applyScene\) answers differently after replay\n  canonical: logged .*"world":"0{64}".*, replayed /);
   assert.equal(replay("--replay", join(dir, "missing.jsonl")).status, 2);
   rmSync(dir, { recursive: true, force: true });
 });

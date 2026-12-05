@@ -1,6 +1,7 @@
 ///|
 pub using @fixed {
   type Mat4,
+  type Sha256,
   type Vec3,
   ERR_BUSY,
   ERR_CAMERA,

@@ -69,6 +69,20 @@ pub fn Mat4::normal_matrix(Self) -> FixedArray[Float]
 pub fn Mat4::transform_direction(Self, Array[Float]) -> Array[Float]
 pub fn Mat4::transform_point(Self, Array[Float]) -> Array[Float]
 
+pub struct Sha256 {
+  state : FixedArray[UInt32]
+  block : FixedArray[UInt32]
+  buffer : FixedArray[Byte]
+  mut buffered : Int32
+  mut length : UInt64
+}
+pub fn Sha256::digest(Self) -> FixedArray[Byte]
+pub fn Sha256::hex(FixedArray[Byte]) -> String
+pub fn Sha256::new() -> Self
+pub fn Sha256::update_byte(Self, Byte) -> Unit
+pub fn Sha256::update_double(Self, Float) -> Unit
+pub fn Sha256::update_word(Self, Int32) -> Unit
+
 pub(all) struct Vec3 {
   x : Int32
   y : Int32

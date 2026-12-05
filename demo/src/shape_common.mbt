@@ -707,3 +707,180 @@ fn s_sink_upload(
   js_set(state.mesh_cache, key, to_js(id))
   id
 }
+
+///|
+// an eye's frame: it looks out along `axis`, `up` is level with the brow and
+// `right` runs from corner to corner
+priv struct EyeFrame {
+  centre : Vec3F
+  axis : Vec3F
+  up : Vec3F
+  right : Vec3F
+}
+
+///|
+fn s_eye_frame(centre : Vec3F, axis : Vec3F, brow : Vec3F) -> EyeFrame {
+  let along = vector_normalize(axis)
+  let up = vector_normalize(
+    vector_sub(brow, vector_scale(along, s_dot(brow, along))),
+  )
+  EyeFrame::{
+    centre,
+    axis: along,
+    up,
+    right: vector_normalize(vector_cross(up, along)),
+  }
+}
+
+///|
+// a direction round the eye's axis: beta runs from 0 over the top (pi/2) to pi
+// and under (3pi/2)
+fn s_eye_dir(eye : EyeFrame, alpha : Float, beta : Float) -> Vec3F {
+  vector_add(
+    vector_scale(eye.axis, s_cos(alpha)),
+    vector_add(
+      vector_scale(eye.right, s_cos(beta) * s_sin(alpha)),
+      vector_scale(eye.up, s_sin(beta) * s_sin(alpha)),
+    ),
+  )
+}
+
+///|
+// a point of a sphere round the eye's centre at a polar angle from its axis
+// and an azimuth beta round it
+fn s_eye_point(
+  eye : EyeFrame,
+  polar : Float,
+  beta : Float,
+  radius : Float,
+) -> Vec3F {
+  vector_add(eye.centre, vector_scale(s_eye_dir(eye, polar, beta), radius))
+}
+
+///|
+// a cap of an eyeball round its axis, `reach` wide, the iris painted round
+// that axis: `uv` takes the polar angle and the azimuth
+fn s_eye_cap(
+  sink : MeshSink,
+  eye : EyeFrame,
+  radius : Float,
+  reach : Float,
+  rings : Int32,
+  sides : Int32,
+  uv : (Float, Float) -> (Float, Float),
+) -> Unit {
+  let points : Array[Array[Vec3F]] = []
+  let backs : Array[Vec3F] = []
+  let shape : Array[(Float, Float)] = []
+  for k in 0..<=rings {
+    let alpha = reach * Float::from_int(k) / Float::from_int(rings)
+    let ring : Array[Vec3F] = []
+    for q in 0..<sides {
+      let beta = 6.2831853F * Float::from_int(q) / Float::from_int(sides)
+      ring.push(s_eye_point(eye, alpha, beta, radius))
+      shape.push((alpha, beta))
+    }
+    points.push(ring)
+    backs.push(eye.centre)
+  }
+  s_loft(sink, points, backs, true, fn(i : Int32, j : Int32) {
+    let (alpha, beta) = shape[i * sides + j]
+    uv(alpha, beta)
+  })
+}
+
+///|
+// the margin of a lower lid at a beta round the eye: an almond whose corners
+// are level with the axis and which opens `under` at the bottom
+fn s_eye_margin(beta : Float, under : Float) -> Float {
+  let sine = s_sin(beta)
+  1.5010F + (under - 1.5010F) * sine * sine
+}
+
+///|
+// A lid is a band of a sphere a little larger than the eyeball, from its
+// margin, the polar angle `margin` gives at each beta, back under the skin to
+// `outer`. `row_uv` gives the texture of a row across the band, 0 at the margin
+fn s_eye_lid(
+  sink : MeshSink,
+  eye : EyeFrame,
+  margin : (Float) -> Float,
+  outer : (Float) -> Float,
+  beta_from : Float,
+  beta_to : Float,
+  radius : Float,
+  steps : Int32,
+  across : Int32,
+  row_uv : (Int32) -> (Float, Float),
+) -> Unit {
+  let rings : Array[Array[Vec3F]] = []
+  let backs : Array[Vec3F] = []
+  for q in 0..<=steps {
+    let beta = beta_from +
+      (beta_to - beta_from) * Float::from_int(q) / Float::from_int(steps)
+    let from = margin(beta)
+    let to = outer(beta)
+    let ring : Array[Vec3F] = []
+    for k in 0..<=across {
+      // dense near the margin, where the dark edge is
+      let square = Float::from_int(k) / Float::from_int(across)
+      ring.push(
+        s_eye_point(eye, from + (to - from) * square * square, beta, radius),
+      )
+    }
+    rings.push(ring)
+    backs.push(eye.centre)
+  }
+  s_loft(sink, rings, backs, false, fn(_i : Int32, j : Int32) { row_uv(j) })
+}
+
+///|
+// An upper lid that is one rigid shell turned about the line from corner to
+// corner, `lid` 0 open and 1 shut. Shut, it lies over the whole opening, from
+// the lower lid's margin up to under the brow: each of its rows sets out from
+// a point of that margin and follows the circle the turn carries it along.
+// Open, the same shell has turned up by the sweep: its margin is the lower
+// lid's margin come back up over the eye, and the rest of it is under the
+// brow. One bone turns it, so it never widens or folds however far it has
+// come. It rides a little outside the lower lid, so shut, its dark edge lies
+// over that lid's margin: the seam of a shut eye. `reach` is how far back from
+// its margin the shell runs: shut, a quarter radian past where its margin
+// comes to rest when the eye is open
+fn s_eye_shell(
+  sink : MeshSink,
+  eye : EyeFrame,
+  lid : Float,
+  margin : (Float) -> Float,
+  sweep : Float,
+  reach : Float,
+  beta_from : Float,
+  beta_to : Float,
+  radius : Float,
+  steps : Int32,
+  across : Int32,
+  row_uv : (Int32) -> (Float, Float),
+) -> Unit {
+  let turn = sweep * (1.0F - lid)
+  let rings : Array[Array[Vec3F]] = []
+  let backs : Array[Vec3F] = []
+  for q in 0..<=steps {
+    let beta = beta_from +
+      (beta_to - beta_from) * Float::from_int(q) / Float::from_int(steps)
+    let edge = s_eye_dir(eye, margin(beta), beta)
+    let ring : Array[Vec3F] = []
+    for k in 0..<=across {
+      // dense near the margin, where the dark edge is
+      let square = Float::from_int(k) / Float::from_int(across)
+      // over the opening and on under the brow: the way the shell turns to open
+      let direction = s_rot_about_axis(
+        eye.right,
+        edge,
+        -(reach * square * square + turn),
+      )
+      ring.push(vector_add(eye.centre, vector_scale(direction, radius)))
+    }
+    rings.push(ring)
+    backs.push(eye.centre)
+  }
+  s_loft(sink, rings, backs, false, fn(_i : Int32, j : Int32) { row_uv(j) })
+}

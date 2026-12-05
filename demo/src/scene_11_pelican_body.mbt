@@ -231,81 +231,22 @@ fn pel_bird_head(sink : MeshSink, pose : PelPose) -> Unit {
 }
 
 ///|
-priv struct PelEye {
-  centre : Vec3F
-  axis : Vec3F
-  up : Vec3F
-  right : Vec3F
-}
-
-///|
 // The eye looks out along an axis 58 degrees round from the beak and 9 up.
-fn pel_bird_eye_frame(pose : PelPose, side : Float) -> PelEye {
+fn pel_bird_eye_frame(pose : PelPose, side : Float) -> EyeFrame {
   let rest = s_v(PEL_EYE_AXIS_X, PEL_EYE_AXIS_Y, PEL_EYE_AXIS_Z * side)
-  let axis = vector_normalize(pel_pose_head_dir(pose, rest))
-  let head_up = pel_pose_head_dir(pose, s_v(0.0F, 1.0F, 0.0F))
-  let up = vector_normalize(
-    vector_sub(head_up, vector_scale(axis, s_dot(head_up, axis))),
-  )
-  PelEye::{
-    centre: pel_pose_head(
+  s_eye_frame(
+    pel_pose_head(
       pose,
       vector_add(pel_head_centre_rest(), vector_scale(rest, 0.128F)),
     ),
-    axis,
-    up,
-    right: vector_normalize(vector_cross(up, axis)),
-  }
-}
-
-///|
-// a cap of the eyeball round its axis, the iris painted round that axis
-fn pel_bird_eyeball(sink : MeshSink, eye : PelEye) -> Unit {
-  let rings : Array[Array[Vec3F]] = []
-  let backs : Array[Vec3F] = []
-  let shape : Array[(Float, Float)] = []
-  for k in 0..<=8 {
-    let alpha = 1.7453F * Float::from_int(k) / 8.0F
-    let ring : Array[Vec3F] = []
-    for q in 0..<14 {
-      let beta = 6.2831853F * Float::from_int(q) / 14.0F
-      let dir = pel_eye_dir(eye, alpha, beta)
-      ring.push(vector_add(eye.centre, vector_scale(dir, 0.056F)))
-      shape.push((alpha, beta))
-    }
-    rings.push(ring)
-    backs.push(eye.centre)
-  }
-  s_loft(sink, rings, backs, true, fn(i : Int32, j : Int32) {
-    let (alpha, beta) = shape[i * 14 + j]
-    pel_skin_uv(
-      PEL_SK_EYE,
-      0.5F + 0.5F * s_sin(alpha) * s_cos(beta),
-      0.5F + 0.5F * s_sin(alpha) * s_sin(beta),
-    )
-  })
-}
-
-///|
-// a direction round the eye's axis: beta runs from the beak side (0) over the
-// top (pi/2) to the back (pi) and under (3pi/2)
-fn pel_eye_dir(eye : PelEye, alpha : Float, beta : Float) -> Vec3F {
-  vector_add(
-    vector_scale(eye.axis, s_cos(alpha)),
-    vector_add(
-      vector_scale(eye.right, s_cos(beta) * s_sin(alpha)),
-      vector_scale(eye.up, s_sin(beta) * s_sin(alpha)),
-    ),
+    pel_pose_head_dir(pose, rest),
+    pel_pose_head_dir(pose, s_v(0.0F, 1.0F, 0.0F)),
   )
 }
 
 ///|
-// the lids meet at the corners, level with the axis of the eye: the polar
-// angle of a margin at a corner, and how far the lower lid's margin opens
-// below the axis at the bottom
-const PEL_EYE_CORNER : Float = 1.5010F
-
-///|
+// the lids meet at the corners, level with the axis of the eye, and the lower
+// lid's margin opens this far below it at the bottom
 const PEL_EYE_UNDER : Float = 1.1170F
 
 ///|
@@ -323,20 +264,7 @@ const PEL_EYE_REACH : Float = 2.31F
 // the lower lid's margin at a beta round the eye: an almond from corner to
 // corner, widest at the bottom
 fn pel_eye_lower(beta : Float) -> Float {
-  let sine = s_sin(beta)
-  PEL_EYE_CORNER + (PEL_EYE_UNDER - PEL_EYE_CORNER) * sine * sine
-}
-
-///|
-// a point of a sphere round the eye's centre at a polar angle from its axis
-// and an azimuth beta round it
-fn pel_eye_point(
-  eye : PelEye,
-  polar : Float,
-  beta : Float,
-  radius : Float,
-) -> Vec3F {
-  vector_add(eye.centre, vector_scale(pel_eye_dir(eye, polar, beta), radius))
+  s_eye_margin(beta, PEL_EYE_UNDER)
 }
 
 ///|
@@ -354,99 +282,46 @@ fn pel_lid_row_uv(j : Int32) -> (Float, Float) {
 }
 
 ///|
-// A lid is a band of a sphere a little larger than the eyeball (0.0595
-// against 0.056), from its margin, the polar angle `margin` gives at each
-// beta, back under the skin to `outer`. The dark edge sits on the margin
-fn pel_eye_lid(
-  sink : MeshSink,
-  eye : PelEye,
-  margin : (Float) -> Float,
-  outer : (Float) -> Float,
-  beta_from : Float,
-  beta_to : Float,
-) -> Unit {
-  let steps = 10
-  let across = 6
-  let rings : Array[Array[Vec3F]] = []
-  let backs : Array[Vec3F] = []
-  for q in 0..<=steps {
-    let beta = beta_from +
-      (beta_to - beta_from) * Float::from_int(q) / Float::from_int(steps)
-    let from = margin(beta)
-    let to = outer(beta)
-    let ring : Array[Vec3F] = []
-    for k in 0..<=across {
-      // dense near the margin, where the dark edge is
-      let square = Float::from_int(k) / Float::from_int(across)
-      ring.push(
-        pel_eye_point(eye, from + (to - from) * square * square, beta, 0.0595F),
-      )
-    }
-    rings.push(ring)
-    backs.push(eye.centre)
-  }
-  s_loft(sink, rings, backs, false, fn(_i : Int32, j : Int32) {
-    pel_lid_row_uv(j)
-  })
-}
-
-///|
-// The upper lid is a rigid shell that turns about the line from corner to
-// corner. Shut, it lies over the whole opening, from the lower lid's margin up
-// to under the brow: each of its rows sets out from a point of that margin and
-// follows the circle the turn carries it along. Open, the same shell has
-// turned up by the sweep: its margin is the lower lid's margin come back up
-// over the eye, an almond again, and the rest of it is under the brow. One
-// bone turns it, so it never widens or folds however far it has come. It
-// rides a little outside the lower lid, so shut, its dark edge lies over that
-// lid's margin: the seam of a shut eye
-fn pel_eye_shell(sink : MeshSink, eye : PelEye, lid : Float) -> Unit {
-  let steps = 10
-  let across = 6
-  let turn = PEL_EYE_SWEEP * (1.0F - lid)
-  let rings : Array[Array[Vec3F]] = []
-  let backs : Array[Vec3F] = []
-  for q in 0..<=steps {
-    let beta = 3.1415927F +
-      3.1415927F * Float::from_int(q) / Float::from_int(steps)
-    let margin = pel_eye_dir(eye, pel_eye_lower(beta), beta)
-    let ring : Array[Vec3F] = []
-    for k in 0..<=across {
-      // dense near the margin, where the dark edge is
-      let square = Float::from_int(k) / Float::from_int(across)
-      // over the opening and on under the brow: the way the shell turns to open
-      let direction = s_rot_about_axis(
-        eye.right,
-        margin,
-        -(PEL_EYE_REACH * square * square + turn),
-      )
-      ring.push(vector_add(eye.centre, vector_scale(direction, 0.0610F)))
-    }
-    rings.push(ring)
-    backs.push(eye.centre)
-  }
-  s_loft(sink, rings, backs, false, fn(_i : Int32, j : Int32) {
-    pel_lid_row_uv(j)
-  })
-}
-
-///|
 // The lids meet at the corners, level with the axis of the eye, and the lower
 // one opens 64 degrees below it. The upper lid's margin opens 54 degrees above
 // the axis in the middle, and when the bird blinks the shell comes down over
 // the whole eye and its dark edge comes to rest on the lower lid's margin
 fn pel_bird_eye(sink : MeshSink, pose : PelPose, side : Float) -> Unit {
   let eye = pel_bird_eye_frame(pose, side)
-  pel_bird_eyeball(sink, eye)
-  pel_eye_lid(
+  // a cap of the eyeball round its axis, the iris painted round that axis
+  s_eye_cap(sink, eye, 0.056F, 1.7453F, 8, 14, fn(alpha : Float, beta : Float) {
+    pel_skin_uv(
+      PEL_SK_EYE,
+      0.5F + 0.5F * s_sin(alpha) * s_cos(beta),
+      0.5F + 0.5F * s_sin(alpha) * s_sin(beta),
+    )
+  })
+  s_eye_lid(
     sink,
     eye,
     pel_eye_lower,
     fn(beta : Float) -> Float { pel_eye_lower(beta) + 1.2217F },
     3.1415927F,
     6.2831853F,
+    0.0595F,
+    10,
+    6,
+    pel_lid_row_uv,
   )
-  pel_eye_shell(sink, eye, pose.lid)
+  s_eye_shell(
+    sink,
+    eye,
+    pose.lid,
+    pel_eye_lower,
+    PEL_EYE_SWEEP,
+    PEL_EYE_REACH,
+    3.1415927F,
+    6.2831853F,
+    0.0610F,
+    10,
+    6,
+    pel_lid_row_uv,
+  )
 }
 
 ///|

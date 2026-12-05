@@ -1106,122 +1106,6 @@ fn pel_pedal(
 }
 
 ///|
-fn pel_wrap_angle(value : Float) -> Float {
-  let turn = value + 3.1415927F
-  turn -
-  Float::from_int((turn / 6.2831853F).floor().to_int()) * 6.2831853F -
-  3.1415927F
-}
-
-///|
-// gulls wheel behind the rider: a body with two flat wings that flap about it.
-// The heading is kept unwrapped from key to key so linear interpolation never
-// spins the body the long way round.
-fn pel_gull(
-  state : AppState,
-  index : Int32,
-  centre : Vec3F,
-  rx : Float,
-  rz : Float,
-  period : Int32,
-  phase : Float,
-  track_base : Int32,
-) -> Unit {
-  let still = Vec3F::zero()
-  let body = s_spawn(
-    state,
-    "orb",
-    centre,
-    s_v(0.15F, 0.034F, 0.030F),
-    still,
-    0xF2F2EE,
-    label="gull-\{index}",
-  )
-  let left = s_spawn(
-    state,
-    "cube",
-    s_v(0.0F, 0.0F, -0.13F),
-    s_v(0.085F, 0.006F, 0.125F),
-    still,
-    0xC9CED4,
-    label="gull-\{index}-wing-l",
-  )
-  let right = s_spawn(
-    state,
-    "cube",
-    s_v(0.0F, 0.0F, 0.13F),
-    s_v(0.085F, 0.006F, 0.125F),
-    still,
-    0xC9CED4,
-    label="gull-\{index}-wing-r",
-  )
-  engine_do(state, "parent", [to_js(left), to_js(body)])
-  engine_do(state, "parent", [to_js(right), to_js(body)])
-  let step = period / 36
-  let place : Array[JsValue] = []
-  let heading : Array[JsValue] = []
-  let mut yaw = 0.0F
-  for k in 0..<=36 {
-    let omega = 6.2831853F * Float::from_int(k) / 36.0F + phase
-    place.push(
-      s_key4(
-        Float::from_int(k * step),
-        centre.x + rx * s_cos(omega),
-        centre.y,
-        centre.z + rz * s_sin(omega),
-      ),
-    )
-    // the body's +x axis follows the direction of flight
-    let raw = s_atan2(-rz * s_cos(omega), -rx * s_sin(omega))
-    yaw = if k == 0 { raw } else { yaw + pel_wrap_angle(raw - yaw) }
-    heading.push(s_key4(Float::from_int(k * step), 0.0F, yaw, 0.0F))
-  }
-  s_track_keys(
-    state, track_base, body, "position", "loop", "linear", period, place,
-  )
-  s_track_keys(
-    state,
-    track_base + 1,
-    body,
-    "rotation",
-    "loop",
-    "linear",
-    period,
-    heading,
-  )
-  s_track_noise(
-    state,
-    track_base + 4,
-    body,
-    "position",
-    period,
-    Vec3F::zero(),
-    s_v(0.0F, 0.22F, 0.0F),
-    3.0F,
-    2,
-    90 + index,
-    relative=true,
-  )
-  for (wing, sign, offset) in [(left, 1.0F, 2), (right, -1.0F, 3)] {
-    let keys : Array[JsValue] = []
-    for k in 0..<=6 {
-      let lift = 0.55F * s_sin(6.2831853F * Float::from_int(k) / 6.0F + phase)
-      keys.push(s_key4(Float::from_int(k * 4), sign * lift, 0.0F, 0.0F))
-    }
-    s_track_keys(
-      state,
-      track_base + offset,
-      wing,
-      "rotation",
-      "loop",
-      "smooth",
-      24,
-      keys,
-    )
-  }
-}
-
-///|
 fn build_scene_11_pelican(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(111)])
   let atlas = pel_atlas(state)
@@ -1482,9 +1366,9 @@ fn build_scene_11_pelican(state : AppState) -> Unit {
   js_set(dust_em, "floor", to_js(0.0F))
   engine_do(state, "emitter", [to_js(dust_em)])
 
-  pel_gull(state, 1, s_v(-5.0F, 2.5F, -11.5F), 4.2F, 1.4F, 720, 0.4F, 40)
-  pel_gull(state, 2, s_v(-4.0F, 3.1F, -13.0F), 5.5F, 1.9F, 360, 2.4F, 45)
-  pel_gull(state, 3, s_v(-6.0F, 2.1F, -9.5F), 3.0F, 1.1F, 240, 4.0F, 50)
+  s_gull(state, 1, s_v(-5.0F, 2.5F, -11.5F), 4.2F, 1.4F, 720, 0.4F, 40)
+  s_gull(state, 2, s_v(-4.0F, 3.1F, -13.0F), 5.5F, 1.9F, 360, 2.4F, 45)
+  s_gull(state, 3, s_v(-6.0F, 2.1F, -9.5F), 3.0F, 1.1F, 240, 4.0F, 50)
 
   // a cool fill from the camera's left: the sun is a three-quarter key from
   // its right, so the fill lifts the side of the bird the key leaves dark

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { headless_build_scene, pel_bird_debug, pel_skin_debug, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { headless_build_scene, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1063,4 +1063,55 @@ test("the shared rig's rotations are orthonormal: a frame carries the world axes
   const carried = apply(about, across);
   assert.ok(near(Math.hypot(...carried), 1, 1e-6) && near(dot(carried, axis), 0, 1e-6), `a vector across the axis stays a unit vector across it: ${carried}`);
   agrees(carried, turn(axis, across, 0.7), "a turn carries a vector across the axis round by its angle");
+});
+
+test("the shared rig's carry turns one direction into another the shortest way, about their cross product, and a clean opposite by a half turn across itself", () => {
+  const apply = (m, v) => [0, 1, 2].map((row) => m[3 * row] * v[0] + m[3 * row + 1] * v[1] + m[3 * row + 2] * v[2]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (v) => v.map((value) => value / Math.hypot(...v));
+  const turn = (axis, v, angle) => {
+    const c = Math.cos(angle), s = Math.sin(angle), k = dot(axis, v), x = cross(axis, v);
+    return v.map((_, i) => v[i] * c + x[i] * s + axis[i] * k * (1 - c));
+  };
+  const agrees = (actual, expected, what) => actual.forEach((value, k) => assert.ok(Math.abs(value - expected[k]) < 2e-6, `${what}: ${actual.map((n) => n.toFixed(5))} against ${expected.map((n) => n.toFixed(5))}`));
+  // a leg reaching for a foot ahead and out, an arm swung forward, two directions off the axes
+  const cases = [
+    [[0, -1, 0], [0.31, -0.88, 0.35]],
+    [[0, -1, 0], [-0.2, -0.93, -0.3]],
+    [[1, 0, 0], [0, 1, 0]],
+    [[0.3, 0.5, -0.8], [-0.2, 0.9, 0.1]],
+    [[0.26, -0.9, 0.35], [0.26, -0.9, 0.35]],
+    // the clean opposite, along each world axis
+    [[1, 0, 0], [-3, 0, 0]],
+    [[0, -1, 0], [0, 1, 0]],
+    [[0, 0, 1], [0, 0, -1]],
+    [[-0.26, 0.9, -0.35], [0.26, -0.9, 0.35]],
+  ];
+  const probes = [[0.3, 0.4, 0.5], [1, 0, 0], [0, 1, 0], [0, 0, 1], [-0.5, 0.25, 0.83]];
+  for (const [raw, aim] of cases) {
+    // a rotation is linear: it carries the direction of `from`, so a vector along it comes back `to`'s length
+    const from = unit(raw);
+    const to = unit(aim);
+    const m = Array.from(rig_debug_carry(raw, to));
+    agrees(apply(m, from), to, `carrying ${from} to ${to}`);
+    // a rotation, not a reflection: lengths and angles kept, the axes' handedness kept
+    const axes = probes.slice(1, 4).map((v) => apply(m, v));
+    for (let i = 0; i < 3; i += 1) {
+      assert.ok(near(Math.hypot(...axes[i]), 1, 2e-6), `${axes[i]} is unit`);
+      for (let j = 0; j < 3; j += 1) assert.ok(near(dot(axes[i], axes[j]), i === j ? 1 : 0, 2e-6), `the carried axes stay at right angles: ${dot(axes[i], axes[j])}`);
+    }
+    assert.ok(near(dot(cross(axes[0], axes[1]), axes[2]), 1, 2e-6), "the turn keeps its handedness");
+    const across = cross(from, to);
+    if (Math.hypot(...across) > 1e-4) {
+      // the shortest turn: about the cross product, by the angle between them, and nothing more
+      const axis = unit(across);
+      const angle = Math.atan2(Math.hypot(...across), dot(from, to));
+      for (const probe of probes) agrees(apply(m, probe), turn(axis, probe, angle), `carrying ${from} to ${to}, a probe ${probe}`);
+    }
+  }
+  // the same way: nothing turns; the clean opposite of x is a half turn about z
+  agrees(Array.from(rig_debug_carry([0.26, -0.9, 0.35], [0.52, -1.8, 0.7])), [1, 0, 0, 0, 1, 0, 0, 0, 1], "parallel directions");
+  agrees(Array.from(rig_debug_carry([1, 0, 0], [-3, 0, 0])), Array.from(rig_debug_unit([0, 0, 1], Math.PI)), "a clean half turn");
+  agrees(Array.from(rig_debug_carry([0, 0, 1], [0, 0, -1])), Array.from(rig_debug_unit([0, 1, 0], Math.PI)), "the clean opposite of z turns about y");
 });

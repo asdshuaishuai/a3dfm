@@ -908,3 +908,122 @@ fn pool_update(state : AppState, pool : PoolSurface, tick : Int32) -> Unit {
   ])
   pool.last_tick = tick
 }
+
+///|
+// an angle brought back into [-pi, pi)
+fn s_wrap_angle(value : Float) -> Float {
+  let turn = value + 3.1415927F
+  turn -
+  Float::from_int((turn / 6.2831853F).floor().to_int()) * 6.2831853F -
+  3.1415927F
+}
+
+///|
+// a gull on a wheeling orbit: a body with two flat wings that flap about it.
+// `rx` and `rz` are the orbit's radii round `centre`, `phase` an angle, and
+// the gull takes five tracks from `track_base`. The heading is kept unwrapped
+// from key to key so linear interpolation never spins the body the long way
+// round.
+fn s_gull(
+  state : AppState,
+  index : Int32,
+  centre : Vec3F,
+  rx : Float,
+  rz : Float,
+  period : Int32,
+  phase : Float,
+  track_base : Int32,
+) -> Unit {
+  let still = Vec3F::zero()
+  let body = s_spawn(
+    state,
+    "orb",
+    centre,
+    s_v(0.15F, 0.034F, 0.030F),
+    still,
+    0xF2F2EE,
+    label="gull-\{index}",
+  )
+  let left = s_spawn(
+    state,
+    "cube",
+    s_v(0.0F, 0.0F, -0.13F),
+    s_v(0.085F, 0.006F, 0.125F),
+    still,
+    0xC9CED4,
+    label="gull-\{index}-wing-l",
+  )
+  let right = s_spawn(
+    state,
+    "cube",
+    s_v(0.0F, 0.0F, 0.13F),
+    s_v(0.085F, 0.006F, 0.125F),
+    still,
+    0xC9CED4,
+    label="gull-\{index}-wing-r",
+  )
+  engine_do(state, "parent", [to_js(left), to_js(body)])
+  engine_do(state, "parent", [to_js(right), to_js(body)])
+  let step = period / 36
+  let place : Array[JsValue] = []
+  let heading : Array[JsValue] = []
+  let mut yaw = 0.0F
+  for k in 0..<=36 {
+    let omega = 6.2831853F * Float::from_int(k) / 36.0F + phase
+    place.push(
+      s_key4(
+        Float::from_int(k * step),
+        centre.x + rx * s_cos(omega),
+        centre.y,
+        centre.z + rz * s_sin(omega),
+      ),
+    )
+    // the body's +x axis follows the direction of flight
+    let raw = s_atan2(-rz * s_cos(omega), -rx * s_sin(omega))
+    yaw = if k == 0 { raw } else { yaw + s_wrap_angle(raw - yaw) }
+    heading.push(s_key4(Float::from_int(k * step), 0.0F, yaw, 0.0F))
+  }
+  s_track_keys(
+    state, track_base, body, "position", "loop", "linear", period, place,
+  )
+  s_track_keys(
+    state,
+    track_base + 1,
+    body,
+    "rotation",
+    "loop",
+    "linear",
+    period,
+    heading,
+  )
+  s_track_noise(
+    state,
+    track_base + 4,
+    body,
+    "position",
+    period,
+    Vec3F::zero(),
+    s_v(0.0F, 0.22F, 0.0F),
+    3.0F,
+    2,
+    90 + index,
+    relative=true,
+  )
+  for (wing, sign, offset) in [(left, 1.0F, 2), (right, -1.0F, 3)] {
+    let keys : Array[JsValue] = []
+    for k in 0..<=6 {
+      let lift = 0.55F * s_sin(6.2831853F * Float::from_int(k) / 6.0F + phase)
+      keys.push(s_key4(Float::from_int(k * 4), sign * lift, 0.0F, 0.0F))
+    }
+    s_track_keys(
+      state,
+      track_base + offset,
+      wing,
+      "rotation",
+      "loop",
+      "smooth",
+      24,
+      keys,
+    )
+  }
+}

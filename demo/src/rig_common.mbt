@@ -151,6 +151,36 @@ fn rig_length(v : Vec3F) -> Float {
 }
 
 ///|
+// the rotation that carries the direction `from` to the direction `to`: the
+// shortest turn, about their cross product. Neither has to be unit, since the
+// axis is scaled to one and the angle is taken from a sine and a cosine that
+// carry a length alike. Vectors one way turn nothing. A vector turned clean
+// round has no shortest way, so it goes half way about the world axis it lies
+// least along: a turn about itself would leave it where it was
+fn rig_carry(from : Vec3F, to : Vec3F) -> MeshRot {
+  let start = vector_normalize(from)
+  let axis = vector_cross(start, to)
+  let sine = rig_length(axis)
+  let cosine = s_dot(start, to)
+  if sine < 1.0e-6F {
+    if cosine > 0.0F {
+      s_rot_identity()
+    } else {
+      let across = if s_abs(start.x) < 0.9F {
+        s_v(1.0F, 0.0F, 0.0F)
+      } else if s_abs(start.y) < 0.9F {
+        s_v(0.0F, 1.0F, 0.0F)
+      } else {
+        s_v(0.0F, 0.0F, 1.0F)
+      }
+      rig_rot_unit(vector_normalize(vector_cross(start, across)), 3.1415927F)
+    }
+  } else {
+    rig_rot_unit(vector_scale(axis, 1.0F / sine), s_atan2(sine, cosine))
+  }
+}
+
+///|
 // a bone's pose in its parent's frame, the way the engine takes a child
 priv struct RigLocal {
   position : Vec3F
@@ -424,4 +454,16 @@ pub fn rig_debug_two_bone(
   )
   js_set(out, "reached", to_js(reached))
   to_js(out)
+}
+
+///|
+// the turn that carries one unit vector to another, as the nine numbers the
+// struct holds, for the tests
+#export_name("rig_debug_carry")
+pub fn rig_debug_carry(from : JsValue, to : JsValue) -> JsValue {
+  to_js(
+    js_array_from(
+      rig_numbers(rig_carry(js_vec3(from), vector_normalize(js_vec3(to)))),
+    ),
+  )
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { simulate_quality_auto } from "../_build/js/release/build/demo/src/src.js";
+import { simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
@@ -381,23 +381,70 @@ test("a plan is evaluated once per tick and revision", () => {
   engine.rollbackRevision();
 });
 
-test("auto quality hysteresis ignores single bursts and spikes, steps down on sustained load, and climbs back after four fast windows", () => {
+test("auto quality judges each window by its mean, walks the internal resolution down under load and up on fast windows, and leaves a tier only on a second slow window", () => {
   const fill = (n, value) => Array.from({ length: n }, () => value);
-  const burst = simulate_quality_auto("final", [...fill(12, 55), ...fill(12, 22)]);
+  const window = 12;
+  // a single slow window lowers the resolution by an eighth; the tier is kept
+  const burst = simulate_quality_auto("final", [...fill(window, 55), ...fill(window, 22)]);
   assert.equal(burst.tier, "final");
+  assert.equal(burst.level, 14);
+  assert.equal(burst.resolution, 0.875);
   assert.equal(burst.switches, 0);
+  // a spike inside a window is averaged away: (11 x 22 + 120) / 12 is under the line
   const spike = simulate_quality_auto("final", [22, 22, 22, 22, 22, 1000, ...fill(18, 22)]);
-  assert.equal(spike.tier, "final");
+  assert.equal(spike.level, 16);
   assert.equal(spike.switches, 0);
-  const slow = simulate_quality_auto("final", fill(24, 55));
-  assert.equal(slow.tier, "preview");
-  assert.equal(slow.switches, 1);
-  const almost = simulate_quality_auto("preview", fill(36, 12));
-  assert.equal(almost.tier, "preview");
-  assert.equal(almost.switches, 0);
-  const recovered = simulate_quality_auto("preview", fill(48, 12));
-  assert.equal(recovered.tier, "final");
-  assert.equal(recovered.switches, 1);
+  // the mean is what counts, not the last frames of the window
+  const stalled = simulate_quality_auto("final", [...fill(11, 55), 10]);
+  assert.equal(stalled.level, 14);
+  // sustained load walks down to the quarter resolution; each tier is left only on a second slow window
+  const slow = simulate_quality_auto("final", fill(8 * window, 55));
+  assert.equal(slow.level, 4);
+  assert.equal(slow.tier, "interactive");
+  assert.equal(slow.switches, 2);
+  const edge = simulate_quality_auto("final", fill(window, 55), 9);
+  assert.equal(edge.level, 9, "one slow window does not turn an effect off");
+  assert.equal(edge.tier, "final");
+  assert.equal(simulate_quality_auto("final", fill(2 * window, 55), 9).level, 7);
+  // two fast windows raise it by a sixteenth, all the way back to the top
+  const climb = simulate_quality_auto("interactive", fill(24 * window, 12), 4);
+  assert.equal(climb.level, 16);
+  assert.equal(climb.tier, "final");
+  assert.equal(climb.switches, 2);
+  // in a neutral band the level lost to the burst comes back at the slow cadence: one level per 24 quiet windows
+  assert.equal(simulate_quality_auto("final", [...fill(window, 55), ...fill(24 * window, 22)]).level, 15);
+  assert.equal(simulate_quality_auto("final", [...fill(window, 55), ...fill(48 * window, 22)]).level, 16);
+});
+
+test("auto quality in the loop with a frame-time model settles on the highest level that is not slow and tries the level above it only at the slow cadence", () => {
+  const window = 12;
+  // the model is called with the current level for each frame and returns null once the run is long enough
+  const run = (level, ms, windows) => {
+    let frames = 0;
+    return simulate_quality_model(level, (current) => (frames += 1) > windows * window ? null : ms(current));
+  };
+  // a frame shorter than the interval shows as the interval
+  const vsync = (ms) => (level) => Math.max(16.7, ms(level));
+  // too slow at the top and at seven eighths, 37.75 ms (neutral) at three quarters: it settles there
+  const heavy = run(16, vsync((level) => 4 + 60 * (level / 16) ** 2), 27);
+  assert.equal(heavy.level, 12);
+  assert.equal(heavy.ceiling, 12);
+  assert.equal(heavy.tier, "final");
+  assert.equal(heavy.switches, 0);
+  // the 24th quiet window tries the level above; 43 ms is slow, so it goes straight back
+  assert.equal(run(16, vsync((level) => 4 + 60 * (level / 16) ** 2), 26).level, 13);
+  // climbing: two fast windows per level up to 10 (19.6 ms), then one level per 24 neutral windows
+  const slow = (level) => 4 + 40 * (level / 16) ** 2;
+  assert.equal(run(4, slow, 14).level, 11);
+  const settled = run(4, slow, 135);
+  assert.equal(settled.level, 15);
+  assert.equal(settled.ceiling, 15);
+  assert.equal(settled.tier, "final");
+  assert.equal(settled.switches, 2);
+  // the long tail: a scene that fits every level climbs out of half resolution in sixteen windows
+  const fits = run(8, vsync((level) => 4 + 12 * (level / 16) ** 2), 17);
+  assert.equal(fits.level, 16);
+  assert.equal(fits.switches, 0);
 });
 
 test("rolling back a transaction reclaims staged mesh and texture quotas and clears procedural caches", async () => {

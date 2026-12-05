@@ -49,11 +49,7 @@ priv struct AppState {
   still_focus : JsObject
   mut quality : String
   mut quality_auto : Bool
-  mut quality_frame_ms : Float
-  mut quality_frames : Int32
-  mut quality_fast : Int32
-  mut quality_slow : Int32
-  mut quality_switches : Int32
+  quality_state : QualityState
   mut quality_stamp : Float
   mut quality_pinned : Bool
   mut frame_scale : Float
@@ -1581,11 +1577,7 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     still_focus: query("#still-focus"),
     quality: "final",
     quality_auto: false,
-    quality_frame_ms: 0.0,
-    quality_frames: 0,
-    quality_fast: 0,
-    quality_slow: 0,
-    quality_switches: 0,
+    quality_state: quality_state_new(),
     quality_stamp: 0.0,
     quality_pinned: false,
     frame_scale: 1.0,

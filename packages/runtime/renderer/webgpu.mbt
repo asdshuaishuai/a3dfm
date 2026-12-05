@@ -1345,6 +1345,10 @@ extern "js" fn gpu_queue_done(device : GpuDevice) -> JsPromise[JsValue] =
   #| (device) => device.queue.onSubmittedWorkDone()
 
 ///|
+extern "js" fn gpu_frame_done(device : GpuDevice, done : () -> Unit) -> Unit =
+  #| (device, done) => device.queue.onSubmittedWorkDone().then(() => done())
+
+///|
 priv struct WebGpuMesh {
   vertex_buffer : GpuBuffer
   index_buffer : GpuBuffer
@@ -1446,6 +1450,7 @@ priv struct GpuRenderer {
   mut profile_stop : Int32
   mut profile_step : Int32
   mut encoder_flushed : Bool
+  mut frames_in_flight : Int32
   profile_names : Array[String]
   mut anisotropy : Int32
   mut sampler_version : Int32
@@ -2816,6 +2821,7 @@ fn create_webgpu_renderer_state(
     profile_stop: -1,
     profile_step: 0,
     encoder_flushed: false,
+    frames_in_flight: 0,
     profile_names: [],
     anisotropy: 1,
     sampler_version: 0,
@@ -2998,7 +3004,13 @@ fn create_webgpu_renderer_state(
       render_webgpu_plan(renderer, plan, resolved) catch {
         error => js_throw(js_error(error.to_string()))
       }
+      gpu_frame_mark(renderer)
     }),
+  )
+  js_set(
+    api,
+    "framePending",
+    to_js(fn() -> Bool { gpu_frame_pending(renderer) }),
   )
   js_set(
     api,
@@ -4253,6 +4265,22 @@ fn render_webgpu_color(
     bloom_strength,
     final_key,
   )
+}
+
+///|
+// frames submitted but not yet off the GPU; a page that renders on requestAnimationFrame
+// fills the browser's queue faster than a slow GPU drains it and is then blocked
+// for the whole queue at once, so it asks framePending before the next frame
+fn gpu_frame_mark(renderer : GpuRenderer) -> Unit {
+  renderer.frames_in_flight = renderer.frames_in_flight + 1
+  gpu_frame_done(renderer.device, fn() {
+    renderer.frames_in_flight = renderer.frames_in_flight - 1
+  })
+}
+
+///|
+fn gpu_frame_pending(renderer : GpuRenderer) -> Bool {
+  renderer.frames_in_flight >= 2
 }
 
 ///|

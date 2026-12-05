@@ -2736,6 +2736,18 @@ extern "js" fn gl_get_error(gl : Gl) -> Int32 =
   #| (gl) => gl.getError()
 
 ///|
+extern "js" fn gl_fence(gl : Gl) -> JsValue =
+  #| (gl) => gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+
+///|
+extern "js" fn gl_fence_pending(gl : Gl, fence : JsValue) -> Bool =
+  #| (gl, fence) => gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED
+
+///|
+extern "js" fn gl_delete_fence(gl : Gl, fence : JsValue) -> Unit =
+  #| (gl, fence) => gl.deleteSync(fence)
+
+///|
 priv struct GpuMesh {
   vao : GlVao
   vertex_buffer : GlBuffer
@@ -2891,6 +2903,7 @@ priv struct GlRenderer {
   linear_clear : Array[Float]
   profile_target : GlFramebuffer
   mut profile : Bool
+  frame_fences : Array[JsValue]
   profile_marks : Array[String]
   profile_times : Array[Float]
   installation_cache : InstallationCache
@@ -4184,6 +4197,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     linear_clear,
     profile_target,
     profile: false,
+    frame_fences: [],
     profile_marks: [],
     profile_times: [],
     installation_cache: InstallationCache::new(),
@@ -4342,7 +4356,13 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       render_webgl2_plan(renderer, plan, resolved) catch {
         error => js_throw(js_error(error.to_string()))
       }
+      gl_frame_mark(renderer)
     }),
+  )
+  js_set(
+    api,
+    "framePending",
+    to_js(fn() -> Bool { gl_frame_pending(renderer) }),
   )
   js_set(
     api,
@@ -8077,6 +8097,24 @@ fn present_scene(
   profile_mark(renderer, "present")
   gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_use_program(gl, renderer.program)
+}
+
+///|
+// a fence after each frame's last command; the fence of the frame before the
+// previous one is polled without waiting, so a frame still on the GPU is seen
+// before the next one is drawn rather than by blocking on it
+fn gl_frame_mark(renderer : GlRenderer) -> Unit {
+  renderer.frame_fences.push(gl_fence(renderer.gl))
+  if renderer.frame_fences.length() > 2 {
+    gl_delete_fence(renderer.gl, renderer.frame_fences[0])
+    ignore(renderer.frame_fences.remove(0))
+  }
+}
+
+///|
+fn gl_frame_pending(renderer : GlRenderer) -> Bool {
+  renderer.frame_fences.length() > 1 &&
+  gl_fence_pending(renderer.gl, renderer.frame_fences[0])
 }
 
 ///|

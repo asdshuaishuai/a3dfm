@@ -32,8 +32,24 @@ fn show_tick(state : AppState, tick : Int32) -> JsValue {
 }
 
 ///|
+// two frames may be on the GPU at once: a third would only queue, and a queue the
+// GPU cannot drain blocks the page for its whole length at once
+fn frame_pending(state : AppState) -> Bool {
+  let pending = js_get(state.renderer, "framePending")
+  if js_is_undefined(pending) {
+    false
+  } else {
+    js_is_true(js_apply(pending, state.renderer, js_array_new()))
+  }
+}
+
+///|
 fn playback_frame(state : AppState) -> Unit {
   if !state.playing {
+    return
+  }
+  if frame_pending(state) {
+    request_frame(fn() -> Unit { playback_frame(state) })
     return
   }
   let elapsed = performance_now() - state.play_started

@@ -180,6 +180,10 @@ extern "js" fn download_file(blob : JsValue, filename : String) -> Unit =
   #| }
 
 ///|
+extern "js" fn js_is_true(value : JsValue) -> Bool =
+  #| (value) => value === true
+
+///|
 extern "js" fn request_frame(callback : () -> Unit) -> Unit =
   #| (callback) => { requestAnimationFrame(() => callback()); }
 

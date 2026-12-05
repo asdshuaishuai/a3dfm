@@ -11,20 +11,6 @@ priv struct Quality {
 }
 
 ///|
-fn quality_tiers() -> Array[String] {
-  ["interactive", "preview", "final"]
-}
-
-///|
-const QUALITY_SLOW_MS : Float = 40.0
-
-///|
-const QUALITY_FAST_MS : Float = 20.0
-
-///|
-const QUALITY_WINDOW : Int32 = 12
-
-///|
 fn quality_tier(name : String) -> Quality {
   if name == "interactive" {
     Quality::{
@@ -63,22 +49,214 @@ fn quality_tier(name : String) -> Quality {
 }
 
 ///|
-fn quality_index(name : String) -> Int32 {
-  let mut index = 0
-  for slot in 0..<quality_tiers().length() {
-    if quality_tiers()[slot] == name {
-      index = slot
+const QUALITY_SLOW_MS : Float = 40.0
+
+///|
+const QUALITY_FAST_MS : Float = 20.0
+
+///|
+const QUALITY_WINDOW : Int32 = 12
+
+///|
+// the automatic mode settles the internal resolution in sixteenths of the full one
+const QUALITY_FULL : Int32 = 16
+
+///|
+const QUALITY_LOWEST : Int32 = 4
+
+///|
+const QUALITY_DOWN : Int32 = 2
+
+///|
+// the effects follow the resolution: below half the preview set, below three eighths
+// the interactive set
+const QUALITY_FINAL_FROM : Int32 = 8
+
+///|
+const QUALITY_PREVIEW_FROM : Int32 = 6
+
+///|
+// a level is climbed without two fast windows behind it only this slowly
+const QUALITY_PROBE_AFTER : Int32 = 24
+
+///|
+priv struct QualityState {
+  mut level : Int32
+  mut window_ms : Float
+  mut frames : Int32
+  mut fast : Int32
+  mut slow : Int32
+  mut held : Int32
+  mut probe : Bool
+  mut probe_from : Int32
+  mut ceiling : Int32
+  mut switches : Int32
+  mut frame_ms : Float
+}
+
+///|
+fn quality_state_new() -> QualityState {
+  QualityState::{
+    level: QUALITY_FULL,
+    window_ms: 0.0,
+    frames: 0,
+    fast: 0,
+    slow: 0,
+    held: 0,
+    probe: false,
+    probe_from: QUALITY_FULL,
+    ceiling: 0,
+    switches: 0,
+    frame_ms: 0.0,
+  }
+}
+
+///|
+fn quality_reset(state : QualityState) -> Unit {
+  state.level = QUALITY_FULL
+  state.window_ms = 0.0
+  state.frames = 0
+  state.fast = 0
+  state.slow = 0
+  state.held = 0
+  state.probe = false
+  state.probe_from = QUALITY_FULL
+  state.ceiling = 0
+  state.frame_ms = 0.0
+}
+
+///|
+fn quality_tier_for_level(level : Int32) -> String {
+  if level >= QUALITY_FINAL_FROM {
+    "final"
+  } else if level >= QUALITY_PREVIEW_FROM {
+    "preview"
+  } else {
+    "interactive"
+  }
+}
+
+///|
+fn quality_resolution(level : Int32) -> Float {
+  Float::from_int(level) / Float::from_int(QUALITY_FULL)
+}
+
+///|
+// one level up: the next window says whether it holds
+fn quality_up(state : QualityState) -> Unit {
+  state.probe_from = state.level
+  state.level += 1
+  state.held = 0
+  state.fast = 0
+  state.probe = true
+}
+
+///|
+// turning an effect off is the louder change: a tier is only left on the second
+// slow window in a row
+fn quality_down(state : QualityState) -> Unit {
+  let target = if state.level - QUALITY_DOWN > QUALITY_LOWEST {
+    state.level - QUALITY_DOWN
+  } else {
+    QUALITY_LOWEST
+  }
+  if quality_tier_for_level(target) != quality_tier_for_level(state.level) &&
+    state.slow < 2 {
+    return
+  }
+  state.level = target
+  state.held = 0
+}
+
+///|
+// the level up was too much: back at once, and above it only at the slow cadence
+fn quality_back(state : QualityState) -> Unit {
+  state.level = state.probe_from
+  state.ceiling = state.level
+  state.held = 0
+}
+
+///|
+// one shown frame. The window closes every QUALITY_WINDOW frames and is judged by
+// its mean interval, so a stall is not averaged into the frames after it. The
+// controller settles on the highest level whose window is not slow: a slow window
+// lowers the level at once, a fast one raises it after two in a row, and a level
+// nothing changes is raised anyway after QUALITY_PROBE_AFTER quiet windows, which
+// is how a resolution lost to a burst or to a slower view comes back
+fn quality_step(state : QualityState, raw : Float) -> Bool {
+  let frame = if raw > 120.0F {
+    120.0F
+  } else if raw < 1.0F {
+    1.0F
+  } else {
+    raw
+  }
+  state.window_ms = state.window_ms + frame
+  state.frames += 1
+  if state.frames < QUALITY_WINDOW {
+    return false
+  }
+  let mean = state.window_ms / Float::from_int(QUALITY_WINDOW)
+  state.frame_ms = mean
+  state.window_ms = 0.0
+  state.frames = 0
+  let before = state.level
+  let tier_before = quality_tier_for_level(state.level)
+  let probed = state.probe
+  state.probe = false
+  state.held += 1
+  if mean > QUALITY_SLOW_MS {
+    state.fast = 0
+    if probed {
+      quality_back(state)
+      state.slow = 0
+    } else {
+      state.slow += 1
+      quality_down(state)
+    }
+  } else if mean < QUALITY_FAST_MS {
+    state.slow = 0
+    state.fast += 1
+    let limit = if state.ceiling > 0 { state.ceiling } else { QUALITY_FULL }
+    if state.fast >= 2 && state.level < limit {
+      quality_up(state)
+    } else if state.held >= QUALITY_PROBE_AFTER && state.level < QUALITY_FULL {
+      quality_up(state)
+    }
+  } else {
+    state.fast = 0
+    state.slow = 0
+    if state.held >= QUALITY_PROBE_AFTER && state.level < QUALITY_FULL {
+      quality_up(state)
     }
   }
-  index
+  if quality_tier_for_level(state.level) != tier_before {
+    state.switches += 1
+  }
+  before != state.level
+}
+
+///|
+// the internal resolution of the frame: the tier's own when the tier is chosen by
+// hand, the settled level when it follows the frame time
+fn quality_scale(state : AppState) -> Float {
+  if state.quality_auto {
+    quality_resolution(state.quality_state.level)
+  } else {
+    quality_tier(state.quality).scale
+  }
 }
 
 ///|
 fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   let tier = quality_tier(state.quality)
-  let width = (768.0F * tier.scale * state.frame_scale / 4.0F).round().to_int() *
+  let width = (768.0F * quality_scale(state) * state.frame_scale / 4.0F)
+    .round()
+    .to_int() *
     4
-  let height = (480.0F * tier.scale * state.frame_scale / 4.0F).round().to_int() *
+  let height = (480.0F * quality_scale(state) * state.frame_scale / 4.0F)
+    .round()
+    .to_int() *
     4
   ignore(call_engine(state, "frameSize", [to_js(width), to_js(height)]))
   let config = js_object_new()
@@ -99,10 +277,12 @@ fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
 fn publish_quality(state : AppState) -> JsValue {
   let tier = quality_tier(state.quality)
   let observation = call_engine(state, "observe", [])
+  let scale = quality_scale(state)
   let report = js_object_new()
   js_set(report, "tier", to_js(tier.name))
   js_set(report, "auto", to_js(state.quality_auto))
-  js_set(report, "resolutionScale", to_js(tier.scale))
+  js_set(report, "resolutionScale", to_js(scale))
+  js_set(report, "level", to_js(state.quality_state.level))
   js_set(report, "frameWidth", js_get(observation, "frameWidth"))
   js_set(report, "frameHeight", js_get(observation, "frameHeight"))
   js_set(report, "ssr", to_js(tier.ssr))
@@ -116,17 +296,17 @@ fn publish_quality(state : AppState) -> JsValue {
     js_get(to_js(features), "volumeResolution"),
   )
   js_set(report, "volumeSteps", js_get(to_js(features), "volumeSteps"))
-  js_set(report, "frameMs", to_js(state.quality_frame_ms))
-  js_set(report, "switches", to_js(state.quality_switches))
+  js_set(report, "frameMs", to_js(state.quality_state.frame_ms))
+  js_set(report, "switches", to_js(state.quality_state.switches))
   let features : JsObject = from_js(js_get(state.renderer, "features"))
   js_set(features, "quality", to_js(report))
   let label = if state.quality_auto {
-    "（按帧时间自动）"
+    "（按帧时间自动，内部分辨率 \{fixed2(scale)}）"
   } else {
     "（手动）"
   }
-  let ms = if state.quality_frame_ms > 0.0F {
-    "，帧时间 \{fixed2(state.quality_frame_ms)} ms"
+  let ms = if state.quality_state.frame_ms > 0.0F {
+    "，帧时间 \{fixed2(state.quality_state.frame_ms)} ms"
   } else {
     ""
   }
@@ -138,15 +318,11 @@ fn publish_quality(state : AppState) -> JsValue {
 fn set_quality(state : AppState, request : JsValue) -> JsValue {
   let name = js_string_or(request, "final")
   state.quality_pinned = true
-  if name == "auto" {
-    state.quality_auto = true
-    state.quality_frame_ms = 0.0
-    state.quality_fast = 0
-    state.quality_slow = 0
-  } else {
-    state.quality_auto = false
+  state.quality_auto = name == "auto"
+  state.quality = "final"
+  quality_reset(state.quality_state)
+  if !state.quality_auto {
     state.quality = quality_tier(name).name
-    state.quality_slow = 0
   }
   state.quality_stamp = 0.0
   apply_quality(state)
@@ -160,9 +336,7 @@ fn scene_quality_default(state : AppState, auto : Bool) -> Unit {
   }
   state.quality_auto = auto
   state.quality = "final"
-  state.quality_frame_ms = 0.0
-  state.quality_fast = 0
-  state.quality_slow = 0
+  quality_reset(state.quality_state)
   state.quality_stamp = 0.0
 }
 
@@ -181,105 +355,6 @@ fn cycle_quality(state : AppState) -> JsValue {
 }
 
 ///|
-priv struct QualityStep {
-  tier : String
-  frame_ms : Float
-  frames : Int32
-  fast : Int32
-  slow : Int32
-  switches : Int32
-  changed : Bool
-}
-
-///|
-fn quality_step(
-  tier : String,
-  frame_ms : Float,
-  frames : Int32,
-  fast : Int32,
-  slow : Int32,
-  switches : Int32,
-  raw : Float,
-) -> QualityStep {
-  let frame = if raw > 120.0F { 120.0F } else { raw }
-  let smoothed = if frame_ms <= 0.0F {
-    frame
-  } else {
-    frame_ms * 0.75 + frame * 0.25
-  }
-  let next_frames = frames + 1
-  if next_frames < QUALITY_WINDOW {
-    return QualityStep::{
-      tier,
-      frame_ms: smoothed,
-      frames: next_frames,
-      fast,
-      slow,
-      switches,
-      changed: false,
-    }
-  }
-  let index = quality_index(tier)
-  if smoothed > QUALITY_SLOW_MS && index > 0 {
-    let next_slow = slow + 1
-    if next_slow >= 2 {
-      QualityStep::{
-        tier: quality_tiers()[index - 1],
-        frame_ms: smoothed,
-        frames: 0,
-        fast: 0,
-        slow: 0,
-        switches: switches + 1,
-        changed: true,
-      }
-    } else {
-      QualityStep::{
-        tier,
-        frame_ms: smoothed,
-        frames: 0,
-        fast: 0,
-        slow: next_slow,
-        switches,
-        changed: false,
-      }
-    }
-  } else if smoothed < QUALITY_FAST_MS && index < 2 {
-    let next_fast = fast + 1
-    if next_fast >= 4 {
-      QualityStep::{
-        tier: quality_tiers()[index + 1],
-        frame_ms: smoothed,
-        frames: 0,
-        fast: 0,
-        slow: 0,
-        switches: switches + 1,
-        changed: true,
-      }
-    } else {
-      QualityStep::{
-        tier,
-        frame_ms: smoothed,
-        frames: 0,
-        fast: next_fast,
-        slow: 0,
-        switches,
-        changed: false,
-      }
-    }
-  } else {
-    QualityStep::{
-      tier,
-      frame_ms: smoothed,
-      frames: 0,
-      fast: 0,
-      slow: 0,
-      switches,
-      changed: false,
-    }
-  }
-}
-
-///|
 fn quality_frame(state : AppState) -> Unit {
   let now = performance_now()
   let stamp = state.quality_stamp
@@ -287,50 +362,65 @@ fn quality_frame(state : AppState) -> Unit {
   if !state.quality_auto || stamp <= 0.0F {
     return
   }
-  let step = quality_step(
-    state.quality,
-    state.quality_frame_ms,
-    state.quality_frames,
-    state.quality_fast,
-    state.quality_slow,
-    state.quality_switches,
-    now - stamp,
-  )
-  state.quality = step.tier
-  state.quality_frame_ms = step.frame_ms
-  state.quality_frames = step.frames
-  state.quality_fast = step.fast
-  state.quality_slow = step.slow
-  state.quality_switches = step.switches
-  if step.changed {
+  if quality_step(state.quality_state, now - stamp) {
+    state.quality = quality_tier_for_level(state.quality_state.level)
     apply_quality(state)
   }
 }
 
 ///|
-#export_name("simulate_quality_auto")
-pub fn simulate_quality_auto(initial : String, samples : JsValue) -> JsObject {
-  let mut tier = quality_tier(initial).name
-  let mut frame_ms = 0.0F
-  let mut frames = 0
-  let mut fast = 0
-  let mut slow = 0
-  let mut switches = 0
-  let values = js_numbers(samples)
-  for value in values {
-    let step = quality_step(tier, frame_ms, frames, fast, slow, switches, value)
-    tier = step.tier
-    frame_ms = step.frame_ms
-    frames = step.frames
-    fast = step.fast
-    slow = step.slow
-    switches = step.switches
-  }
+fn quality_report(state : QualityState) -> JsObject {
   let report = js_object_new()
-  js_set(report, "tier", to_js(tier))
-  js_set(report, "frameMs", to_js(frame_ms))
-  js_set(report, "switches", to_js(switches))
-  js_set(report, "fast", to_js(fast))
-  js_set(report, "slow", to_js(slow))
+  js_set(report, "tier", to_js(quality_tier_for_level(state.level)))
+  js_set(report, "level", to_js(state.level))
+  js_set(report, "resolution", to_js(quality_resolution(state.level)))
+  js_set(report, "frameMs", to_js(state.frame_ms))
+  js_set(report, "switches", to_js(state.switches))
+  js_set(report, "ceiling", to_js(state.ceiling))
   report
+}
+
+///|
+// the controller over recorded frame intervals; the third argument starts it at a
+// level other than the top
+#export_name("simulate_quality_auto")
+pub fn simulate_quality_auto(
+  initial : String,
+  samples : JsValue,
+  level : JsValue,
+) -> JsObject {
+  let state = quality_state_new()
+  if !js_is_undefined(level) {
+    state.level = js_int_or(level, QUALITY_FULL)
+  }
+  ignore(initial)
+  for value in js_numbers(samples) {
+    ignore(quality_step(state, value))
+  }
+  quality_report(state)
+}
+
+///|
+// the controller in the loop with a frame-time model: the model is called with the
+// current level and returns the next frame's milliseconds, or nothing to stop
+#export_name("simulate_quality_model")
+pub fn simulate_quality_model(level : Int32, model : JsValue) -> JsObject {
+  let state = quality_state_new()
+  state.level = level
+  for _ in 0..<4000 {
+    let frame = js_apply(
+      model,
+      js_undefined(),
+      js_array_from([to_js(state.level)]),
+    )
+    if js_is_undefined(frame) || js_is_null(frame) {
+      break
+    }
+    let milliseconds = js_float_or(frame, -1.0F)
+    if milliseconds < 0.0F {
+      break
+    }
+    ignore(quality_step(state, milliseconds))
+  }
+  quality_report(state)
 }

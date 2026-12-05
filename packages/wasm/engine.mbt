@@ -218,6 +218,7 @@ priv struct Runtime {
   mut noise_next : Int32
   mut sky_table_length : Int32
   mut sky_table_key : UInt64
+  sky : @core.SkyTable
   meshes : @core.MeshStore
   textures : @core.TextureStore
   mut staged_mesh_count : Int32
@@ -262,6 +263,7 @@ let runtime : Runtime = Runtime::{
   noise_next: 0,
   sky_table_length: 0,
   sky_table_key: 0,
+  sky: @core.SkyTable::new(),
   meshes: @core.MeshStore::new(),
   textures: @core.TextureStore::new(),
   staged_mesh_count: 0,
@@ -1413,63 +1415,6 @@ const SKY_TABLE_MAGIC : Int32 = @core.SKY_TABLE_MAGIC
 const SKY_TABLE_ADDRESS : Int32 = @core.SKY_TABLE_ADDRESS
 
 ///|
-const SKY_COLUMNS : Int32 = 16
-
-///|
-const SKY_ROWS : Int32 = 32
-
-///|
-const SKY_RINGS : Int32 = 20
-
-///|
-const SKY_AZIMUTHS : Int32 = 20
-
-///|
-fn sky_smooth(low : Float, high : Float, value : Float) -> Float {
-  let mut t = (value - low) / (high - low)
-  if t < 0.0F {
-    t = 0.0F
-  }
-  if t > 1.0F {
-    t = 1.0F
-  }
-  t * t * (3.0F - 2.0F * t)
-}
-
-///|
-fn sky_cos(value : Float) -> Float {
-  Float::from_double(@math.cos(value.to_double()))
-}
-
-///|
-fn sky_sin(value : Float) -> Float {
-  Float::from_double(@math.sin(value.to_double()))
-}
-
-///|
-fn sky_linear(colour : Int32, channel : Int32) -> Float {
-  @math.powf(Float::from_int((colour >> channel) & 0xFF) / 255.0F, 2.2F)
-}
-
-///|
-fn sky_norm(x : Float, y : Float, z : Float) -> (Float, Float, Float) {
-  let inverse = 1.0F / (x * x + y * y + z * z).sqrt()
-  (x * inverse, y * inverse, z * inverse)
-}
-
-///|
-fn sky_cross(
-  ax : Float,
-  ay : Float,
-  az : Float,
-  bx : Float,
-  by : Float,
-  bz : Float,
-) -> (Float, Float, Float) {
-  (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
-}
-
-///|
 fn emit_sky_table(world : @core.World) -> Unit {
   if world.ambient_model() == 0 {
     runtime.sky_table_length = 0
@@ -1478,11 +1423,7 @@ fn emit_sky_table(world : @core.World) -> Unit {
   let colour = world.ambient_color()
   let light_colour = world.light_color()
   let position = world.light_position()
-  let intensity = Float::from_int(world.ambient_intensity()) / 65536.0F
   let dome = Float::from_int(world.sky_strength()) / 65536.0F
-  let light_x = Float::from_int(position.x) / 65536.0F
-  let light_y = Float::from_int(position.y) / 65536.0F
-  let light_z = Float::from_int(position.z) / 65536.0F
   let mut key = 0x51E1A7C3D90B4F62UL
   let mut key_words = [colour, world.ambient_intensity(), world.sky_strength()]
   if dome > 0.0F {
@@ -1504,141 +1445,29 @@ fn emit_sky_table(world : @core.World) -> Unit {
   }
   runtime.sky_table_key = key
   runtime.sky_table_length = 0
-  let ambient_r = sky_linear(colour, 16)
-  let ambient_g = sky_linear(colour, 8)
-  let ambient_b = sky_linear(colour, 0)
-  let light_r = sky_linear(light_colour, 16)
-  let light_g = sky_linear(light_colour, 8)
-  let light_b = sky_linear(light_colour, 0)
-  let (toward_x, toward_y, toward_z) = sky_norm(light_x, light_y, light_z)
-  let (flat_x, _, flat_z) = sky_norm(toward_x, 0.0F, toward_z)
-  let cells = (SKY_COLUMNS + 1) * SKY_ROWS
-  let table = FixedArray::make(cells * 3, 0.0F)
-  let along = FixedArray::make(SKY_RINGS, 0.0F)
-  let sideways = FixedArray::make(SKY_RINGS, 0.0F)
-  for ring_index in 0..<SKY_RINGS {
-    let spread = ((Float::from_int(ring_index) + 0.5F) /
-    Float::from_int(SKY_RINGS)).sqrt()
-    along[ring_index] = spread
-    sideways[ring_index] = (1.0F - spread * spread).sqrt()
-  }
-  let turn_cos = FixedArray::make(SKY_AZIMUTHS, 0.0F)
-  let turn_sin = FixedArray::make(SKY_AZIMUTHS, 0.0F)
-  for azimuth in 0..<SKY_AZIMUTHS {
-    let turn = 6.2831853F *
-      Float::from_int(azimuth) /
-      Float::from_int(SKY_AZIMUTHS)
-    turn_cos[azimuth] = sky_cos(turn)
-    turn_sin[azimuth] = sky_sin(turn)
-  }
-  let angle_cos = FixedArray::make(SKY_COLUMNS + 1, 0.0F)
-  let angle_sin = FixedArray::make(SKY_COLUMNS + 1, 0.0F)
-  for column in 0..<(SKY_COLUMNS + 1) {
-    let angle = -3.1415927F +
-      6.2831853F * Float::from_int(column) / Float::from_int(SKY_COLUMNS)
-    angle_cos[column] = sky_cos(angle)
-    angle_sin[column] = sky_sin(angle)
-  }
-  let mut peak = 0.0F
-  let mut cell = 0
-  let inverse_samples = 1.0F / Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
-  for row in 0..<SKY_ROWS {
-    let height = -1.0F +
-      2.0F * (Float::from_int(row) + 0.5F) / Float::from_int(SKY_ROWS)
-    let ring = (1.0F - height * height).sqrt()
-    for column in 0..<(SKY_COLUMNS + 1) {
-      let cosine = angle_cos[column]
-      let sine = angle_sin[column]
-      let normal_x = ring * (flat_x * cosine - flat_z * sine)
-      let normal_z = ring * (flat_x * sine + flat_z * cosine)
-      let (cross_x, cross_y, cross_z) = if height > 0.9F || height < -0.9F {
-        sky_cross(1.0F, 0.0F, 0.0F, normal_x, height, normal_z)
-      } else {
-        sky_cross(0.0F, 1.0F, 0.0F, normal_x, height, normal_z)
-      }
-      let (tangent_x, tangent_y, tangent_z) = sky_norm(
-        cross_x, cross_y, cross_z,
-      )
-      let (bitangent_x, bitangent_y, bitangent_z) = sky_cross(
-        normal_x, height, normal_z, tangent_x, tangent_y, tangent_z,
-      )
-      let mut sum_r = 0.0F
-      let mut sum_g = 0.0F
-      let mut sum_b = 0.0F
-      for ring_index in 0..<SKY_RINGS {
-        let spread = along[ring_index]
-        let around = sideways[ring_index]
-        for azimuth in 0..<SKY_AZIMUTHS {
-          let step_x = around *
-            (tangent_x * turn_cos[azimuth] + bitangent_x * turn_sin[azimuth]) +
-            normal_x * spread
-          let step_y = around *
-            (tangent_y * turn_cos[azimuth] + bitangent_y * turn_sin[azimuth]) +
-            height * spread
-          let step_z = around *
-            (tangent_z * turn_cos[azimuth] + bitangent_z * turn_sin[azimuth]) +
-            normal_z * spread
-          let upper = 0.28F + 0.8F * sky_smooth(-0.15F, 0.65F, step_y)
-          let shade = 0.32F + upper * sky_smooth(-0.35F, 0.05F, step_y)
-          if dome > 0.0001F {
-            let lift = @math.powf(sky_smooth(0.0F, 1.0F, step_y), 0.55F)
-            let blend = sky_smooth(-0.06F, 0.05F, step_y)
-            let facing = step_x * toward_x +
-              step_y * toward_y +
-              step_z * toward_z
-            let sunglow = @math.powf(
-              if facing > 0.0F {
-                facing
-              } else {
-                0.0F
-              },
-              160.0F,
-            )
-            let physical_r = 0.5F +
-              (1.25F + (0.55F - 1.25F) * lift - 0.5F) * blend
-            let physical_g = 0.4F +
-              (1.25F + (0.72F - 1.25F) * lift - 0.4F) * blend
-            let physical_b = 0.32F +
-              (1.25F + (1.0F - 1.25F) * lift - 0.32F) * blend
-            let glow = sunglow * 2.5F * dome
-            sum_r += shade * ambient_r +
-              (ambient_r * (physical_r - shade) + light_r * glow)
-            sum_g += shade * ambient_g +
-              (ambient_g * (physical_g - shade) + light_g * glow)
-            sum_b += shade * ambient_b +
-              (ambient_b * (physical_b - shade) + light_b * glow)
-          } else {
-            sum_r += shade * ambient_r
-            sum_g += shade * ambient_g
-            sum_b += shade * ambient_b
-          }
-        }
-      }
-      table[cell * 3] = sum_r * inverse_samples * intensity
-      table[cell * 3 + 1] = sum_g * inverse_samples * intensity
-      table[cell * 3 + 2] = sum_b * inverse_samples * intensity
-      for channel in 0..<3 {
-        let value = table[cell * 3 + channel]
-        if value > peak {
-          peak = value
-        }
-      }
-      cell += 1
-    }
-  }
-  if peak <= 0.0F {
-    peak = 1.0F
-  }
+  runtime.sky.emit(
+    colour,
+    world.ambient_intensity(),
+    world.sky_strength(),
+    light_colour,
+    position.x,
+    position.y,
+    position.z,
+  )
+  let cells = @core.SKY_CELLS
   memory_store_i32(SKY_TABLE_ADDRESS, SKY_TABLE_MAGIC)
   memory_store_i32(SKY_TABLE_ADDRESS + 4, 1)
-  memory_store_i32(SKY_TABLE_ADDRESS + 8, SKY_COLUMNS + 1)
-  memory_store_i32(SKY_TABLE_ADDRESS + 12, SKY_ROWS)
-  memory_store_i32(SKY_TABLE_ADDRESS + 16, (peak * 65536.0F).to_int())
+  memory_store_i32(SKY_TABLE_ADDRESS + 8, @core.SKY_COLUMNS + 1)
+  memory_store_i32(SKY_TABLE_ADDRESS + 12, @core.SKY_ROWS)
+  memory_store_i32(
+    SKY_TABLE_ADDRESS + 16,
+    (runtime.sky.peak() * 65536.0F).to_int(),
+  )
   memory_store_i32(SKY_TABLE_ADDRESS + 20, cells)
   for index in 0..<(cells * 3) {
     memory_store_i32(
       SKY_TABLE_ADDRESS + 24 + index * 4,
-      table[index].reinterpret_as_int(),
+      runtime.sky.value(index).reinterpret_as_int(),
     )
   }
   runtime.sky_table_length = (6 + cells * 3) * 4

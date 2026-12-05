@@ -1,6 +1,5 @@
 import {
   "asdshuaishuai/a3dfm/packages/core",
-  "moonbitlang/core/math",
 }
 
 pkgtype(kind: "foreign_library")

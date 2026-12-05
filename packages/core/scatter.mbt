@@ -497,10 +497,28 @@ fn scatter_peak(value : FixedArray[Float]) -> Float {
 }
 
 ///|
-fn scatter_diffuse_edges(
+priv struct ScatterWeights {
+  x : FixedArray[Float]
+  y : FixedArray[Float]
+  z : FixedArray[Float]
+}
+
+///|
+fn scatter_weights(cells : Int32) -> ScatterWeights {
+  ScatterWeights::{
+    x: FixedArray::make(cells, 0.0F),
+    y: FixedArray::make(cells, 0.0F),
+    z: FixedArray::make(cells, 0.0F),
+  }
+}
+
+///|
+// the rate across the face between a cell and its next neighbour along each axis.
+// It depends on the density difference alone, so one step solves it once and the
+// four channels read the same weights
+fn scatter_edge_weights(
   density : FixedArray[Float],
-  value : FixedArray[Float],
-  out : FixedArray[Float],
+  weights : ScatterWeights,
   n : Int32,
   rate : Float,
   edge : Float,
@@ -510,56 +528,64 @@ fn scatter_diffuse_edges(
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = value[cell]
-        let here_density = density[cell]
-        let mut sum = 0.0F
-        if x > 0 {
-          sum += (value[cell - 1] - here) *
-            scatter_edge_rate(
-              rate,
-              (density[cell - 1] - here_density).abs(),
-              edge,
-            )
-        }
+        let here = density[cell]
         if x < n - 1 {
-          sum += (value[cell + 1] - here) *
-            scatter_edge_rate(
-              rate,
-              (density[cell + 1] - here_density).abs(),
-              edge,
-            )
-        }
-        if y > 0 {
-          sum += (value[cell - n] - here) *
-            scatter_edge_rate(
-              rate,
-              (density[cell - n] - here_density).abs(),
-              edge,
-            )
+          weights.x[cell] = scatter_edge_rate(
+            rate,
+            (density[cell + 1] - here).abs(),
+            edge,
+          )
         }
         if y < n - 1 {
-          sum += (value[cell + n] - here) *
-            scatter_edge_rate(
-              rate,
-              (density[cell + n] - here_density).abs(),
-              edge,
-            )
-        }
-        if z > 0 {
-          sum += (value[cell - plane] - here) *
-            scatter_edge_rate(
-              rate,
-              (density[cell - plane] - here_density).abs(),
-              edge,
-            )
+          weights.y[cell] = scatter_edge_rate(
+            rate,
+            (density[cell + n] - here).abs(),
+            edge,
+          )
         }
         if z < n - 1 {
-          sum += (value[cell + plane] - here) *
-            scatter_edge_rate(
-              rate,
-              (density[cell + plane] - here_density).abs(),
-              edge,
-            )
+          weights.z[cell] = scatter_edge_rate(
+            rate,
+            (density[cell + plane] - here).abs(),
+            edge,
+          )
+        }
+      }
+    }
+  }
+}
+
+///|
+fn scatter_diffuse_weighted(
+  value : FixedArray[Float],
+  out : FixedArray[Float],
+  weights : ScatterWeights,
+  n : Int32,
+) -> Unit {
+  let plane = n * n
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        let cell = (z * n + y) * n + x
+        let here = value[cell]
+        let mut sum = 0.0F
+        if x > 0 {
+          sum += (value[cell - 1] - here) * weights.x[cell - 1]
+        }
+        if x < n - 1 {
+          sum += (value[cell + 1] - here) * weights.x[cell]
+        }
+        if y > 0 {
+          sum += (value[cell - n] - here) * weights.y[cell - n]
+        }
+        if y < n - 1 {
+          sum += (value[cell + n] - here) * weights.y[cell]
+        }
+        if z > 0 {
+          sum += (value[cell - plane] - here) * weights.z[cell - plane]
+        }
+        if z < n - 1 {
+          sum += (value[cell + plane] - here) * weights.z[cell]
         }
         out[cell] = here + sum
       }
@@ -714,6 +740,7 @@ fn scatter_advect(
 fn scatter_step(
   source : ScatterGrid,
   target : ScatterGrid,
+  weights : ScatterWeights,
   n : Int32,
   operator : Int32,
   rate : Float,
@@ -726,38 +753,11 @@ fn scatter_step(
   } else if operator == SCATTER_ANISOTROPIC {
     let edge = scatter_peak(source.density) / 8.0F
     if edge > 0.0F {
-      scatter_diffuse_edges(
-        source.density,
-        source.density,
-        target.density,
-        n,
-        rate,
-        edge,
-      )
-      scatter_diffuse_edges(
-        source.density,
-        source.red,
-        target.red,
-        n,
-        rate,
-        edge,
-      )
-      scatter_diffuse_edges(
-        source.density,
-        source.green,
-        target.green,
-        n,
-        rate,
-        edge,
-      )
-      scatter_diffuse_edges(
-        source.density,
-        source.blue,
-        target.blue,
-        n,
-        rate,
-        edge,
-      )
+      scatter_edge_weights(source.density, weights, n, rate, edge)
+      scatter_diffuse_weighted(source.density, target.density, weights, n)
+      scatter_diffuse_weighted(source.red, target.red, weights, n)
+      scatter_diffuse_weighted(source.green, target.green, weights, n)
+      scatter_diffuse_weighted(source.blue, target.blue, weights, n)
     } else {
       scatter_copy(source, target)
     }
@@ -795,6 +795,7 @@ pub fn World::scatter_field(
   let cells = n * n * n
   let mut source = scatter_grid(cells)
   let mut target = scatter_grid(cells)
+  let weights = scatter_weights(cells)
   let colour = self.entities[index].color()
   let colour_r = Float::from_int((colour >> 16) & 0xFF) / 255.0F
   let colour_g = Float::from_int((colour >> 8) & 0xFF) / 255.0F
@@ -887,6 +888,7 @@ pub fn World::scatter_field(
     scatter_step(
       source,
       target,
+      weights,
       n,
       scatter.operator,
       rate,
@@ -1810,6 +1812,7 @@ test "edge-preserving diffusion keeps a step sharp where heat diffusion blurs it
     scatter_step(
       swap_source,
       swap_target,
+      scatter_weights(cells),
       n,
       SCATTER_ISOTROPIC,
       rate,
@@ -1828,6 +1831,7 @@ test "edge-preserving diffusion keeps a step sharp where heat diffusion blurs it
     scatter_step(
       swap_source,
       swap_target,
+      scatter_weights(cells),
       n,
       SCATTER_ANISOTROPIC,
       rate,
@@ -1850,6 +1854,176 @@ test "edge-preserving diffusion keeps a step sharp where heat diffusion blurs it
   for cell in 0..<cells {
     assert_true(edges.density[cell] >= 0.0F)
     assert_true(edges.density[cell] <= 1.0001F)
+  }
+}
+
+///|
+// the step as it was: every channel solved the six face rates again
+fn scatter_diffuse_edges_again(
+  density : FixedArray[Float],
+  value : FixedArray[Float],
+  out : FixedArray[Float],
+  n : Int32,
+  rate : Float,
+  edge : Float,
+) -> Unit {
+  let plane = n * n
+  for z in 0..<n {
+    for y in 0..<n {
+      for x in 0..<n {
+        let cell = (z * n + y) * n + x
+        let here = value[cell]
+        let here_density = density[cell]
+        let mut sum = 0.0F
+        if x > 0 {
+          sum += (value[cell - 1] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell - 1] - here_density).abs(),
+              edge,
+            )
+        }
+        if x < n - 1 {
+          sum += (value[cell + 1] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell + 1] - here_density).abs(),
+              edge,
+            )
+        }
+        if y > 0 {
+          sum += (value[cell - n] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell - n] - here_density).abs(),
+              edge,
+            )
+        }
+        if y < n - 1 {
+          sum += (value[cell + n] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell + n] - here_density).abs(),
+              edge,
+            )
+        }
+        if z > 0 {
+          sum += (value[cell - plane] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell - plane] - here_density).abs(),
+              edge,
+            )
+        }
+        if z < n - 1 {
+          sum += (value[cell + plane] - here) *
+            scatter_edge_rate(
+              rate,
+              (density[cell + plane] - here_density).abs(),
+              edge,
+            )
+        }
+        out[cell] = here + sum
+      }
+    }
+  }
+}
+
+///|
+fn scatter_same_bits(a : FixedArray[Float], b : FixedArray[Float]) -> Bool {
+  let mut same = true
+  for cell in 0..<a.length() {
+    if a[cell].reinterpret_as_int() != b[cell].reinterpret_as_int() {
+      same = false
+    }
+  }
+  same
+}
+
+///|
+test "edge-preserving diffusion with shared face rates is the four-fold integration bit for bit" {
+  let mut seed = 0x2545F491
+  for n in [5, 7, 11] {
+    let cells = n * n * n
+    let source = scatter_grid(cells)
+    for cell in 0..<cells {
+      seed = seed * 1664525 + 1013904223
+      let first = Float::from_int(seed & 0xFFFF) / 65536.0F
+      seed = seed * 1664525 + 1013904223
+      let second = Float::from_int(seed & 0xFFFF) / 65536.0F
+      source.density[cell] = if first < 0.35F { 0.0F } else { first }
+      source.red[cell] = first * 0.9F
+      source.green[cell] = second * 0.6F
+      source.blue[cell] = (1.0F - first) * 0.3F
+    }
+    let mut mine = scatter_grid(cells)
+    scatter_copy(source, mine)
+    let mut mine_target = scatter_grid(cells)
+    let mut again = scatter_grid(cells)
+    scatter_copy(source, again)
+    let mut again_target = scatter_grid(cells)
+    let weights = scatter_weights(cells)
+    let rate = 0.15F
+    for _ in 0..<12 {
+      scatter_step(
+        mine,
+        mine_target,
+        weights,
+        n,
+        SCATTER_ANISOTROPIC,
+        rate,
+        0.0F,
+        0.0F,
+        0.0F,
+      )
+      let mine_swapped = mine
+      mine = mine_target
+      mine_target = mine_swapped
+      let edge = scatter_peak(again.density) / 8.0F
+      if edge > 0.0F {
+        scatter_diffuse_edges_again(
+          again.density,
+          again.density,
+          again_target.density,
+          n,
+          rate,
+          edge,
+        )
+        scatter_diffuse_edges_again(
+          again.density,
+          again.red,
+          again_target.red,
+          n,
+          rate,
+          edge,
+        )
+        scatter_diffuse_edges_again(
+          again.density,
+          again.green,
+          again_target.green,
+          n,
+          rate,
+          edge,
+        )
+        scatter_diffuse_edges_again(
+          again.density,
+          again.blue,
+          again_target.blue,
+          n,
+          rate,
+          edge,
+        )
+      } else {
+        scatter_copy(again, again_target)
+      }
+      let again_swapped = again
+      again = again_target
+      again_target = again_swapped
+    }
+    assert_true(scatter_same_bits(mine.density, again.density))
+    assert_true(scatter_same_bits(mine.red, again.red))
+    assert_true(scatter_same_bits(mine.green, again.green))
+    assert_true(scatter_same_bits(mine.blue, again.blue))
   }
 }
 

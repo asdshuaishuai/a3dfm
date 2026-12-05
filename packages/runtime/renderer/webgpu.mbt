@@ -551,7 +551,11 @@ const SHADER : String =
   #|  let clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3f(0.04));
   #|  let clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
   #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
-  #|  direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, input.normal, l, input.position.xyz));
+  #|  // a surface the light does not reach has no direct light left to shade, and
+  #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
+  #|  if (nDotL > 0.0 || uniforms.scatter > 0.0001) {
+  #|    direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, input.normal, l, input.position.xyz));
+  #|  }
   #|  for (var i: i32 = 0; i < 3; i = i + 1) {
   #|    if (i >= i32(uniforms.fillCount)) {
   #|      break;
@@ -562,7 +566,8 @@ const SHADER : String =
   #|    let fillRadiance = uniforms.fillColor[i].xyz * 30.0 * fillAttenuation * uniforms.fill[i].w;
   #|    let fillNDotL = max(dot(n, fl), 0.0);
   #|    var fillShadow = 1.0;
-  #|    if (uniforms.lampShadows > 0.0001) {
+  #|    // the same for a lamp: no light on the surface, no shadow to look up
+  #|    if (fillNDotL > 0.0 && uniforms.lampShadows > 0.0001) {
   #|      let drop = uniforms.fill[i].y - input.worldPosition.y;
   #|      let view = mat4x4f(uniforms.lampVP[i * 4], uniforms.lampVP[i * 4 + 1], uniforms.lampVP[i * 4 + 2], uniforms.lampVP[i * 4 + 3]);
   #|      let lampClip = view * vec4f(input.worldPosition + n * drop * 0.0219, 1.0);

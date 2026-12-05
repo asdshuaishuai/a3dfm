@@ -52,7 +52,10 @@
 //                                        fails the last softness over those; with
 //                                        --scene <id> a showcase chapter at its
 //                                        compareTick instead, and first what the
-//                                        page itself spends on a tick
+//                                        page itself spends on a tick; --ablate
+//                                        with it then switches each environment
+//                                        feature off in turn and prints what that
+//                                        saves in a frame, per backend
 //
 // Parity is judged on what both backends declare: features one backend lacks
 // are switched off before comparing, and textured scenes get a wider tolerance
@@ -3466,8 +3469,35 @@ async function pageCost(config) {
     engine.setRenderer(gpu);
     gpu.setQuality(tier);
     const webgpu = await gpuFrame(engine.renderPlan());
+    let ablation = null;
+    if (config.ablate) {
+      // What each environment feature costs in the frame: the chapter with one
+      // feature switched off at a time, and with all of them off, against the
+      // chapter as authored. Only the frame time is taken, with the same
+      // completion sync as above, so the numbers add up roughly to the frame.
+      const colour = (value) => (typeof value === "string" ? Number.parseInt(value.slice(1), 16) : value);
+      const settings = { ...engine.observe().environment };
+      for (const key of Object.keys(settings)) if (typeof settings[key] === "string" && settings[key].startsWith("#")) settings[key] = colour(settings[key]);
+      const off = { ssrStrength: 0, aoStrength: 0, bloomStrength: 0, haze: 0, skyBackground: 0, shadowSoftness: 0, lampShadows: 0, gradeVignette: 0, gradeSaturation: 1, gradeContrast: 1 };
+      const active = Object.keys(off).filter((key) => Math.abs(settings[key] - off[key]) > 1e-6);
+      const variants = Object.fromEntries(active.map((key) => [key, { [key]: off[key] }]));
+      variants.all = Object.fromEntries(active.map((key) => [key, off[key]]));
+      ablation = { webgl2: {}, webgpu: {} };
+      const withChange = (change) => { engine.environment({ ...settings, ...change }); return engine.renderPlan(); };
+      engine.setRenderer(glRenderer);
+      for (const [name, change] of Object.entries(variants)) {
+        const plan = withChange(change);
+        const graph = runtime.build_render_graph(plan);
+        ablation.webgl2[name] = (await measure(() => { glRenderer.render(plan, graph); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch); })).fastest;
+      }
+      engine.setRenderer(gpu);
+      for (const [name, change] of Object.entries(variants)) {
+        ablation.webgpu[name] = (await gpuFrame(withChange(change))).fastest;
+      }
+      engine.environment(settings);
+    }
     engine.setRenderer(page);
-    return { scene: config.scene, tick, size, count, page: { median: median(ticks), fastest: Math.min(...ticks) }, webgl2, webgpu, gpuErrors, deviceState };
+    return { scene: config.scene, tick, size, count, page: { median: median(ticks), fastest: Math.min(...ticks) }, webgl2, webgpu, ablation, gpuErrors, deviceState };
   }
   const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
   const glEngine = runtime.create_agent_field(engineBytes);
@@ -3514,10 +3544,11 @@ async function pageCost(config) {
 }
 
 async function checkCost() {
-  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3] [--scene <id>]";
+  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3] [--scene <id> [--ablate]]";
   let softness = [0, 0.8];
   let frames = 40;
   let scene = null;
+  let ablate = false;
   const limits = {};
   for (let index = 3; index < process.argv.length; index += 2) {
     const flag = process.argv[index];
@@ -3533,6 +3564,10 @@ async function checkCost() {
       }
     } else if (flag === "--scene" && value) {
       scene = value;
+    } else if (flag === "--ablate") {
+      // a flag without a value
+      ablate = true;
+      index -= 1;
     } else {
       console.error(usage);
       return 2;
@@ -3560,7 +3595,7 @@ async function checkCost() {
     await browser.evaluate(() => {
       if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
     });
-    outcome = await browser.evaluate(pageCost, { softness, frames, scene });
+    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate });
   } finally {
     await browser.close();
   }
@@ -3577,6 +3612,14 @@ async function checkCost() {
       const error = entry.error > 0 ? `   GL error ${entry.error}` : "";
       console.log(`  ${backend.padEnd(6)} frame ${entry.median.toFixed(2)} ms, fastest ${entry.fastest.toFixed(2)}${error}${passes(entry.passes)}`);
       failed ||= entry.error > 0;
+    }
+    if (outcome.ablation) {
+      console.log("  what switching one environment feature off saves in the fastest frame (all of them off at the end):");
+      for (const [backend, entry] of [["webgl2", outcome.webgl2], ["webgpu", outcome.webgpu]]) {
+        const found = outcome.ablation[backend];
+        const names = Object.keys(found).filter((name) => name !== "all").sort((a, b) => (entry.fastest - found[a]) - (entry.fastest - found[b]));
+        console.log(`    ${backend.padEnd(6)} ${entry.fastest.toFixed(2)} ms as authored, ${found.all.toFixed(2)} ms with all off | ${names.map((name) => `${name} ${(entry.fastest - found[name]).toFixed(2)}`).join(", ")}`);
+      }
     }
     for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
     if (outcome.deviceState !== "alive") console.log(`  WebGPU device ${outcome.deviceState}`);

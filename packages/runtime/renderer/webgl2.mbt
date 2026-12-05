@@ -491,7 +491,11 @@ const FRAGMENT_SOURCE : String =
   #|  vec3 clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3(0.04));
   #|  vec3 clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
   #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
-  #|  direct *= mix(0.25, 1.0, shadowFactor(n, l));
+  #|  // a surface the light does not reach has no direct light left to shade, and
+  #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
+  #|  if (nDotL > 0.0 || uScatter > 0.0001) {
+  #|    direct *= mix(0.25, 1.0, shadowFactor(n, l));
+  #|  }
   #|  for (int i = 0; i < 3; i++) {
   #|    if (i >= uFillCount) break;
   #|    vec3 fl = normalize(uFillPosition[i] - vWorldPosition);
@@ -499,7 +503,8 @@ const FRAGMENT_SOURCE : String =
   #|    float fillAttenuation = 1.0 / max(1.0 + 0.12 * fillDistance * fillDistance, 0.001);
   #|    vec3 fillRadiance = uFillColor[i] * 30.0 * fillAttenuation * uFillIntensity[i];
   #|    float fillNDotL = max(dot(n, fl), 0.0);
-  #|    if (uLampShadows > 0.0001) {
+  #|    // the same for a lamp: no light on the surface, no shadow to look up
+  #|    if (fillNDotL > 0.0 && uLampShadows > 0.0001) {
   #|      float drop = uFillPosition[i].y - vWorldPosition.y;
   #|      vec4 lampClip = uLampVP[i] * vec4(vWorldPosition + n * drop * 0.0219, 1.0);
   #|      vec3 lampProjected = lampClip.xyz / lampClip.w * 0.5 + 0.5;

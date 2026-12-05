@@ -1,6 +1,7 @@
 ///|
-// The pelican is one mesh rebuilt from the tick alone: the index buffer never
-// changes, the vertices follow the pose, and every surface reads the skin atlas.
+// The pelican is one mesh whose every surface reads the skin atlas. This file
+// writes it as a function of the tick, the bind pose and the reference the
+// skeleton is checked against; the skeleton itself is in the rig file.
 
 ///|
 // a tube of `sides` around a spine with its frame, open at both ends, reading
@@ -102,12 +103,12 @@ fn pel_bird_pose(tick : Int32) -> PelPose {
     ),
     s_rot_axis(2, 0.014F * s_sin(2.0F * phi + 0.5F)),
   )
+  let turn_yaw = 0.10F * s_sin(turn + 0.7F) + 0.55F * glance
+  let turn_roll = 0.26F * glance - 0.16F * squawk
+  let turn_pitch = 0.05F * s_sin(2.0F * phi + 1.0F) + 0.04F * s_sin(turn + 2.0F)
   let head_turn = s_rot_mul(
-    s_rot_mul(
-      s_rot_axis(1, 0.10F * s_sin(turn + 0.7F) + 0.55F * glance),
-      s_rot_axis(2, 0.26F * glance - 0.16F * squawk),
-    ),
-    s_rot_axis(0, 0.05F * s_sin(2.0F * phi + 1.0F) + 0.04F * s_sin(turn + 2.0F)),
+    s_rot_mul(s_rot_axis(1, turn_yaw), s_rot_axis(2, turn_roll)),
+    s_rot_axis(0, turn_pitch),
   )
   PelPose::{
     time: t,
@@ -160,66 +161,15 @@ fn pel_pose_head_dir(pose : PelPose, direction : Vec3F) -> Vec3F {
 }
 
 ///|
-priv struct PelRig {
-  mesh_id : Int32
-  vertices : Int32
-  data : JsFloat32Array
-  mut last_tick : Int32
-}
-
-///|
-// Uploads the bird in its tick-0 pose and keeps the buffer the page refills.
-fn pel_rig_build(state : AppState) -> PelRig {
-  let counting = s_sink_new(9000 * 8, true)
-  pel_bird_write(counting, 0)
-  let vertices = counting.cursor / 8
-  let data = js_f32_array_new(vertices * 8)
-  let sink = MeshSink::{ data, cursor: 0, indices: [], indexed: false, }
-  pel_bird_write(sink, 0)
-  // the store is never released, so a rebuilt scene reuses its mesh
-  let cached = js_get(to_js(state.mesh_cache), "pelican-bird")
-  let mesh_id = if js_is_undefined(cached) || js_is_null(cached) {
-    let id = js_int(
-      call_engine(state, "uploadMesh", [
-        to_js(data),
-        to_js(js_array_from(counting.indices)),
-      ]),
-      "id",
-    )
-    js_set(state.mesh_cache, "pelican-bird", to_js(id))
-    id
-  } else {
-    from_js(cached)
-  }
-  PelRig::{ mesh_id, vertices, data, last_tick: -1, }
-}
-
-///|
-// the pose is a pure function of the tick, so a seek is just another tick
-fn pel_rig_tick(state : AppState, tick : Int32) -> Unit {
-  if state.pelican is Some(rig) {
-    if rig.last_tick != tick {
-      let sink = MeshSink::{
-        data: rig.data,
-        cursor: 0,
-        indices: [],
-        indexed: false,
-      }
-      pel_bird_write(sink, tick)
-      ignore(
-        call_engine(state, "updateMesh", [to_js(rig.mesh_id), to_js(rig.data)]),
-      )
-      rig.last_tick = tick
-    }
-  }
-}
-
-///|
-// the bird's mesh on its own, for the tests: counts, any non-finite value, and the floats
+// the bird's mesh on its own, for the tests: counts, any non-finite value, the
+// floats, and where each piece of the vertex order begins
 #export_name("pel_bird_debug")
 pub fn pel_bird_debug(tick : Int32) -> JsValue {
   let sink = s_sink_new(9000 * 8, true)
-  pel_bird_write(sink, tick)
+  let starts : Array[Int32] = []
+  pel_bird_walk(sink, tick, fn(_piece : Int32, start : Int32) -> Unit {
+    starts.push(start)
+  })
   let bad : Array[JsValue] = []
   let count = sink.cursor / 8
   for v in 0..<count {
@@ -239,5 +189,6 @@ pub fn pel_bird_debug(tick : Int32) -> JsValue {
   js_set(out, "indices", to_js(sink.indices.length()))
   js_set(out, "bad", to_js(js_array_from(bad)))
   js_set(out, "data", to_js(sink.data))
+  js_set(out, "starts", to_js(js_array_from(starts)))
   to_js(out)
 }

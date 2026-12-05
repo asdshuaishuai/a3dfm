@@ -1547,3 +1547,99 @@ test "a track of 1024 keys finds its segment by halving and reads it as a scan d
   assert_eq(world.clear_track(MAX_TRACKS), ERR_NONE)
   assert_eq(world.tracks[MAX_TRACKS - 1].keys.length(), 0)
 }
+
+///|
+test "the hash of the tracks is kept from the last time they were read, and follows every way they change" {
+  let world = World::new()
+  world.reset(3U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = fn(reach : Int32) -> FixedArray[Int32] {
+    FixedArray::makei(8, fn(index : Int32) -> Int32 {
+      let within = index % 4
+      if within == 0 {
+        index / 4 * ONE
+      } else if within == 3 {
+        index / 4 * reach
+      } else {
+        0
+      }
+    })
+  }
+  let put = fn(table : World, id : Int32, reach : Int32) -> Int32 {
+    table.set_track(
+      id,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      ONE,
+      0,
+      false,
+      keys(reach),
+      2,
+    )
+  }
+  // the state hash carries the sequence, so the table's own hash is compared
+  let bare = world.temporal_hash()
+  assert_eq(put(world, 1, ONE / 2), ERR_NONE)
+  let half = world.temporal_hash()
+  assert_not_eq(half, bare)
+  // read again: the kept hash is the computed one
+  assert_eq(world.temporal_hash(), half)
+  let state = world.state_hash()
+  assert_eq(world.state_hash(), state)
+  // other keys, another id, one track fewer, none at all: each is another table
+  assert_eq(put(world, 1, ONE), ERR_NONE)
+  let whole = world.temporal_hash()
+  assert_not_eq(whole, half)
+  assert_eq(put(world, 2, ONE), ERR_NONE)
+  assert_not_eq(world.temporal_hash(), whole)
+  assert_eq(world.clear_track(2), ERR_NONE)
+  assert_eq(world.temporal_hash(), whole)
+  assert_eq(world.clear_track(1), ERR_NONE)
+  assert_eq(world.temporal_hash(), bare)
+  assert_eq(put(world, 1, ONE / 2), ERR_NONE)
+  assert_eq(world.temporal_hash(), half)
+  // a copy carries the hash of the table it was taken from, and keeps its own
+  assert_eq(put(world, 1, ONE), ERR_NONE)
+  let copy = world.copy()
+  assert_eq(copy.temporal_hash(), whole)
+  assert_eq(put(copy, 1, ONE / 2), ERR_NONE)
+  assert_eq(copy.temporal_hash(), half)
+  assert_eq(world.temporal_hash(), whole)
+  assert_eq(world.clear_track(1), ERR_NONE)
+  assert_eq(world.temporal_hash(), bare)
+  world.reset(3U)
+  assert_eq(world.temporal_hash(), bare)
+  assert_eq(
+    world.spawn(
+      SHAPE_ORB,
+      Vec3::zero(),
+      Vec3::{ x: ONE, y: ONE, z: ONE, },
+      Vec3::zero(),
+      0xFFFFFF,
+    ),
+    orb,
+  )
+  assert_eq(put(world, 1, ONE), ERR_NONE)
+  let fresh = World::new()
+  fresh.reset(3U)
+  let fresh_orb = fresh.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  assert_eq(fresh_orb, orb)
+  assert_eq(put(fresh, 1, ONE), ERR_NONE)
+  assert_eq(world.temporal_hash(), fresh.temporal_hash())
+}

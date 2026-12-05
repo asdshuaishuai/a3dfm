@@ -607,6 +607,36 @@ test("the assembly hall fits the scene budgets, reflects on the floor alone and 
   assert.ok(Math.hypot(...at(120, "product-module-a").map((v, i) => v - [0, 1.255, -1.85][i])) < 0.005, "place point");
 });
 
+// the engine's own copy of a skinned mesh at a tick: the bind vertices and the skin words of
+// the manifest carried through the palettes of the plan, the way a renderer does it
+const skinned = (mesh, plan, base, slots) => {
+  const out = new Float32Array(mesh.vertexCount * 3);
+  for (let v = 0; v < mesh.vertexCount; v += 1) {
+    const px = mesh.vertices[v * 8];
+    const py = mesh.vertices[v * 8 + 1];
+    const pz = mesh.vertices[v * 8 + 2];
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let s = 0; s < 4; s += 1) {
+      const share = (mesh.skin[2 * v + 1] >>> (8 * s)) & 255;
+      if (share === 0) continue;
+      const slot = (mesh.skin[2 * v] >>> (8 * s)) & 255;
+      assert.ok(slot < slots, `vertex ${v} names slot ${slot} of ${slots}`);
+      const m = plan.bones.subarray(16 * (base + slot), 16 * (base + slot + 1));
+      x += share * (m[0] * px + m[4] * py + m[8] * pz + m[12]);
+      y += share * (m[1] * px + m[5] * py + m[9] * pz + m[13]);
+      z += share * (m[2] * px + m[6] * py + m[10] * pz + m[14]);
+    }
+    // four shares of a byte sum to 255 at most, and the palette divides by their sum
+    const total = [0, 1, 2, 3].reduce((sum, s) => sum + ((mesh.skin[2 * v + 1] >>> (8 * s)) & 255), 0);
+    out[3 * v] = x / total;
+    out[3 * v + 1] = y / total;
+    out[3 * v + 2] = z / total;
+  }
+  return out;
+};
+
 const pelican = () => {
   const engine = create_agent_field(bytes);
   // the page builds every scene inside a transaction, so a rejected command is a failure here too
@@ -617,13 +647,19 @@ const pelican = () => {
     const m = draw(tick, label).model;
     return [m[12], m[13], m[14]];
   };
-  return { engine, built, draw, at };
+  const bird = draw(0, "pelican");
+  const mesh = engine.installManifest().meshes.find((entry) => entry.id === bird.meshId);
+  const skin = (tick) => skinned(mesh, engine.renderAt(tick), draw(tick, "pelican").boneBase, mesh.bones.length);
+  return { engine, built, draw, at, mesh, skin };
 };
 
 test("the pelican rides a closed loop: wheels matched to the road, cranks matched to the pedals, feet on the pedals, and twelve scenes fit the stores", () => {
-  const { engine, built, draw, at } = pelican();
-  assert.ok(built.entityCount <= 64, `${built.entityCount} entities`);
-  assert.ok(built.trackCount <= 64, `${built.trackCount} tracks`);
+  const { engine, built, draw, at, mesh, skin } = pelican();
+  const bird0 = draw(0, "pelican");
+  // The bird rides twenty-one bones, and a bone is an entity: 42 of the chapter's own and these
+  // leave one of the 64. Their thirty-five tracks with the chapter's thirty-five leave 58 of 128.
+  assert.equal(built.entityCount, 63);
+  assert.equal(built.trackCount, 70);
   assert.equal(built.scatterCount, 1);
   assert.deepEqual(engine.checkPhysics(), []);
   // The wheels and the cranks are angle tracks over the whole loop: twelve turns and eight, past the
@@ -665,9 +701,10 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
       assert.ok(Math.abs(off) < 0.004, `tick ${tick}: pedal ${side} ${off} off the arm`);
     }
   }
-  // The bird is one mesh the page refills from the tick: `pel_bird_debug` is the same function of
-  // the tick without an engine. Every vertex is finite on every tick, and a loop later the mesh is
-  // the same bit for bit.
+  // The bird is written once, in its tick-0 pose, and bound to hidden bones; the page never
+  // refills it. `pel_bird_debug` is the closed form the skeleton was fitted to, the same function
+  // of the tick without an engine. Every vertex is finite on every tick, and a loop later the mesh
+  // is the same bit for bit.
   const first = pel_bird_debug(0);
   assert.ok(first.vertices > 4000, `${first.vertices} vertices`);
   assert.equal(first.bad.length, 0);
@@ -701,16 +738,38 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
       assert.ok(dot > 0.99, `vertex ${v} of the pole at ${key}: normal ${dot.toFixed(3)} off the pole's`);
     }
   }
-  assert.equal(poles, 14, `${poles} rings collapsed to a point`);
-  // ... so the feet, which are found by where they are, stay on their pedals through the stroke
+  // (until 2026-12-05 there were fourteen: the upper lid's flap, a sliver of a hair's width at the
+  // pole of each eye, counted as two more; the rigid shell has no such sliver)
+  assert.equal(poles, 12, `${poles} rings collapsed to a point`);
+  // The skeleton is the bird's own: the mesh names the bird and twenty-one hidden bones, none of
+  // which is drawn, and at tick 0, where it was bound, every palette is the identity.
+  assert.equal(mesh.bones.length, 22, "the bird and its bones");
+  assert.equal(mesh.vertexCount, first.vertices);
+  const plan = engine.renderAt(0);
+  for (let slot = 0; slot < mesh.bones.length; slot += 1) {
+    const m = plan.bones.subarray(16 * (bird0.boneBase + slot), 16 * (bird0.boneBase + slot + 1));
+    [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1].forEach((value, index) => assert.ok(near(m[index], value, 1e-4), `slot ${slot} word ${index} at tick 0: ${m[index]}`));
+    const bone = plan.draws.find((x) => x.id === mesh.bones[slot]);
+    if (slot === 0) {
+      assert.equal(bone.label, "pelican");
+    } else {
+      assert.equal(bone, undefined, `${mesh.bones[slot]} is a bone and is not drawn`);
+    }
+  }
+  assert.deepEqual(engine.observe().entities.filter((entity) => entity.opacityMode === "hidden").map((entity) => entity.label).sort(),
+    ["pelican-body", "pelican-foot-l", "pelican-foot-r", "pelican-head", "pelican-jaw", "pelican-lid-l", "pelican-lid-r", "pelican-neck-a", "pelican-neck-b", "pelican-neck-c",
+      "pelican-scarf-a-0", "pelican-scarf-a-1", "pelican-scarf-a-2", "pelican-scarf-b-0", "pelican-scarf-b-1", "pelican-scarf-b-2", "pelican-shin-l", "pelican-shin-r",
+      "pelican-tail", "pelican-thigh-l", "pelican-thigh-r"].sort(), "the hidden bones");
+  // ... and read back through the engine, the feet, found by where they are, stay on their pedals
+  // through the stroke
   for (let tick = 0; tick < 180; tick += 15) {
-    const mesh = pel_bird_debug(tick);
-    for (const side of ["r", "l"]) {
+    const positions = skin(tick);
+    for (const [side, legStart] of [["r", first.starts[11]], ["l", first.starts[13]]]) {
       const pedal = at(tick, `pedal-${side}`);
       let closest = Infinity;
       let around = 0;
-      for (let v = 0; v < mesh.vertices; v += 1) {
-        const off = Math.hypot(mesh.data[v * 8] - pedal[0], mesh.data[v * 8 + 1] - pedal[1], mesh.data[v * 8 + 2] - pedal[2]);
+      for (let v = legStart; v < legStart + 250; v += 1) {
+        const off = Math.hypot(positions[3 * v] - pedal[0], positions[3 * v + 1] - pedal[1], positions[3 * v + 2] - pedal[2]);
         closest = Math.min(closest, off);
         if (off < 0.12) around += 1;
       }
@@ -734,6 +793,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     assert.ok(start.draws[index].model.every((value, slot) => Math.abs(value - again.draws[index].model[slot]) < 1e-6),
       `${start.draws[index].label} moves across the seam`);
   }
+  assert.ok(start.bones.every((value, index) => Math.abs(value - again.bones[index]) < 1e-6), "a bone moves across the seam");
   // The stores are never released while the page runs: a visitor who opens every chapter in turn must
   // still get the last one. Mesh specs that two chapters share come from one helper each.
   const all = create_agent_field(bytes);
@@ -748,6 +808,59 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   }
   assert.ok(meshes.size <= 128, `${meshes.size} meshes after twelve chapters`);
   assert.ok(textures.size <= 64, `${textures.size} textures after twelve chapters`);
+});
+
+test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {
+  const { engine, skin, mesh } = pelican();
+  const bind = pel_bird_debug(0);
+  // the order the bird is written in, and the farthest a vertex of each piece may sit from the
+  // closed form. What a bound holds back is a piece one rigid bone cannot follow: the scarf's
+  // tip is two stations of a travelling wave, the tail is nine feathers on one bone, the pouch's
+  // back does not swell when the jaw's bone stretches the bag about the beak's root, and the
+  // neck's last two rings are under the skin of the head and turn less than the head does
+  const names = ["torso", "neck", "head", "crest", "eye-r", "eye-l", "beak", "pouch", "scarf", "tail", "wing-r", "leg-r", "wing-l", "leg-l"];
+  const bound = { torso: 0.001, neck: 0.08, head: 0.001, crest: 0.001, "eye-r": 0.001, "eye-l": 0.001, beak: 0.001, pouch: 0.05, scarf: 0.12, tail: 0.03, "wing-r": 0.007, "leg-r": 0.035, "wing-l": 0.007, "leg-l": 0.035 };
+  const pieceOf = (v) => {
+    let piece = 0;
+    while (piece + 1 < names.length && bind.starts[piece + 1] <= v) piece += 1;
+    return piece;
+  };
+  // every fifteenth tick of the loop, and every tick of the four blinks
+  const ticks = new Set();
+  for (let tick = 0; tick <= 720; tick += 15) ticks.add(tick);
+  for (const centre of [95, 296, 314, 640]) {
+    for (let tick = centre - 5; tick <= centre + 5; tick += 1) ticks.add(tick);
+  }
+  const worst = Object.fromEntries(names.map((name) => [name, [0, -1]]));
+  let visibleNeck = 0;
+  for (const tick of [...ticks].sort((a, b) => a - b)) {
+    const positions = skin(tick);
+    const reference = pel_bird_debug(tick);
+    for (let v = 0; v < bind.vertices; v += 1) {
+      const off = Math.hypot(positions[3 * v] - reference.data[v * 8], positions[3 * v + 1] - reference.data[v * 8 + 1], positions[3 * v + 2] - reference.data[v * 8 + 2]);
+      const name = names[pieceOf(v)];
+      if (off > worst[name][0]) worst[name] = [off, tick];
+      if (name === "neck" && v < bind.starts[1] + 14 * 18) visibleNeck = Math.max(visibleNeck, off);
+    }
+  }
+  for (const name of names) {
+    assert.ok(worst[name][0] <= bound[name], `${name} sits ${worst[name][0].toFixed(4)} from the closed form at tick ${worst[name][1]} (bound ${bound[name]})`);
+  }
+  assert.ok(visibleNeck <= 0.015, `the neck's first fourteen rings ${visibleNeck.toFixed(4)} from the closed form`);
+  // the rigid pieces are exact, to the fixed point the palettes cross the core in
+  assert.ok(worst.torso[0] < 1e-4 && worst.head[0] < 1e-4 && worst["eye-r"][0] < 1e-4 && worst["eye-l"][0] < 1e-4,
+    `torso ${worst.torso[0]}, head ${worst.head[0]}, eyes ${worst["eye-r"][0]} / ${worst["eye-l"][0]}`);
+  // a seek is another tick: the palettes of a tick read the same whichever ticks came before
+  const order = [180, 640, 180, 520, 60, 520];
+  const seen = new Map();
+  for (const tick of order) {
+    const plan = engine.renderAt(tick);
+    const base = plan.draws.find((x) => x.label === "pelican").boneBase;
+    const palettes = Array.from(plan.bones.subarray(16 * base, 16 * (base + mesh.bones.length)));
+    if (seen.has(tick)) assert.deepEqual(palettes, seen.get(tick), `the palettes of tick ${tick} depend on the ticks before it`);
+    seen.set(tick, palettes);
+  }
+  assert.equal(seen.size, 4);
 });
 
 test("the pelican skin is one atlas per map: every albedo texel opaque, the ramp rows flat four-texel colours, the normal map a unit field", () => {

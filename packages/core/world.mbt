@@ -161,6 +161,11 @@ pub struct World {
   mut last_error : Int32
   mut query_id : Int32
   mut tracks : FixedArray[Track]
+  // the hash of the tracks, kept from the last time they were read after one
+  // was set or cleared: a snapshot is hashed every tick and the keys never
+  // change in between
+  mut temporal : UInt64
+  mut temporal_valid : Bool
   mut emitters : FixedArray[Emitter]
   mut colliders : FixedArray[Collider]
   mut lamps : FixedArray[Lamp]
@@ -177,6 +182,8 @@ pub fn World::new() -> World {
   World::{
     entities: FixedArray::make(MAX_ENTITIES, Entity::empty()),
     tracks: FixedArray::make(MAX_TRACKS, Track::empty()),
+    temporal: 0UL,
+    temporal_valid: false,
     emitters: FixedArray::make(MAX_ENTITIES, Emitter::empty()),
     colliders: FixedArray::make(MAX_ENTITIES, Collider::empty()),
     lamps: FixedArray::make(MAX_ENTITIES, Lamp::empty()),
@@ -265,6 +272,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.last_error = ERR_NONE
   self.query_id = 0
   self.tracks = FixedArray::make(MAX_TRACKS, Track::empty())
+  self.temporal_valid = false
   self.emitters = FixedArray::make(MAX_ENTITIES, Emitter::empty())
   self.colliders = FixedArray::make(MAX_ENTITIES, Collider::empty())
   self.lamps = FixedArray::make(MAX_ENTITIES, Lamp::empty())
@@ -313,6 +321,8 @@ pub fn World::copy(self : World) -> World {
   World::{
     entities,
     tracks,
+    temporal: self.temporal,
+    temporal_valid: self.temporal_valid,
     emitters,
     colliders,
     lamps,

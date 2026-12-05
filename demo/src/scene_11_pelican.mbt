@@ -1436,7 +1436,7 @@ fn build_scene_11_pelican(state : AppState) -> Unit {
 
   pel_bike(state)
 
-  // the bird is one mesh the page refills every tick; its skin is one atlas
+  // the bird is one mesh bound to a skeleton; its skin is one atlas
   state.pelican = Some(pel_rig_build(state))
   if state.pelican is Some(rig) {
     let bird = s_spawn_mesh(
@@ -1448,6 +1448,7 @@ fn build_scene_11_pelican(state : AppState) -> Unit {
       white,
       label="pelican",
     )
+    pel_rig_bind(state, rig, bird)
     pel_skin_bind(state, bird)
     // the emission map is black but for the mouth, so this lights that alone
     s_mat(

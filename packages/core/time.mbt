@@ -516,6 +516,7 @@ pub fn World::set_track_periodic(
     angles,
     wrap,
   }
+  self.temporal_valid = false
   self.succeed()
   ERR_NONE
 }
@@ -527,6 +528,7 @@ pub fn World::clear_track(self : World, id : Int32) -> Int32 {
     return self.fail(ERR_NOT_FOUND)
   }
   self.tracks[index] = Track::empty()
+  self.temporal_valid = false
   self.succeed()
   ERR_NONE
 }
@@ -1201,6 +1203,9 @@ pub fn World::launch_pose(
 
 ///|
 pub fn World::temporal_hash(self : World) -> UInt64 {
+  if self.temporal_valid {
+    return self.temporal
+  }
   let mut hash = 11_400_714_819_323_198_493UL
   for track in self.tracks {
     if track.alive {
@@ -1240,6 +1245,8 @@ pub fn World::temporal_hash(self : World) -> UInt64 {
       }
     }
   }
+  self.temporal = hash
+  self.temporal_valid = true
   hash
 }
 

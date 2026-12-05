@@ -1332,6 +1332,8 @@ pub struct World {
   mut last_error : Int32
   mut query_id : Int32
   mut tracks : FixedArray[Track]
+  mut temporal : UInt64
+  mut temporal_valid : Bool
   mut emitters : FixedArray[Emitter]
   mut colliders : FixedArray[Collider]
   mut lamps : FixedArray[Lamp]

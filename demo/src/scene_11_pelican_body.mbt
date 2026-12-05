@@ -110,16 +110,24 @@ priv struct PelNeck {
 }
 
 ///|
-// the neck is a thick S from the chest into the back of the head; its control
-// points follow the head with a rising weight
-fn pel_bird_neck(sink : MeshSink, pose : PelPose) -> PelNeck {
+// the weight each neck control point gives the head, from the chest to the
+// head itself: the fifth is the head's attachment
+fn pel_neck_weights() -> Array[Float] {
+  [0.0F, 0.08F, 0.28F, 0.6F, 1.0F]
+}
+
+///|
+// the neck's frames in the pose, before anything is written: a thick S from
+// the chest into the back of the head, its control points following the head
+// with a rising weight
+fn pel_neck_frames(pose : PelPose) -> PelNeck {
   let neck_rest = [
     s_v(0.19F, 1.50F, 0.0F),
     s_v(0.29F, 1.66F, 0.0F),
     s_v(0.365F, 1.81F, 0.0F),
     s_v(0.395F, 1.95F, 0.0F),
   ]
-  let weights = [0.0F, 0.08F, 0.28F, 0.6F]
+  let weights = pel_neck_weights()
   let control : Array[Vec3F] = []
   for i in 0..<4 {
     let rest = neck_rest[i]
@@ -142,8 +150,23 @@ fn pel_bird_neck(sink : MeshSink, pose : PelPose) -> PelNeck {
     picked_b.push(axis_b[at])
     radii.push(pel_neck_radius(s))
   }
-  pel_sink_tube(sink, picked, picked_a, picked_b, radii, 18, PEL_SK_NECK, false)
   PelNeck::{ spine: picked, axis_a: picked_a, axis_b: picked_b, radii, }
+}
+
+///|
+fn pel_bird_neck(sink : MeshSink, pose : PelPose) -> PelNeck {
+  let neck = pel_neck_frames(pose)
+  pel_sink_tube(
+    sink,
+    neck.spine,
+    neck.axis_a,
+    neck.axis_b,
+    neck.radii,
+    18,
+    PEL_SK_NECK,
+    false,
+  )
+  neck
 }
 
 ///|
@@ -277,13 +300,63 @@ fn pel_eye_dir(eye : PelEye, alpha : Float, beta : Float) -> Vec3F {
 }
 
 ///|
-// An eyelid is a band of a sphere a little larger than the eyeball, from its
-// margin (the polar angle `margin` gives at each beta) back under the skin to
-// `outer`. The band is two strips that meet on the eyeball's pole: the one
-// over the pole always runs from the pole back to `outer`, and the flap under
-// it runs from the margin to the pole while the margin has crossed the pole
-// (a sliver of a hair's width until then, because the vertex count is fixed).
-// One strip bent through the pole would twist where it crosses.
+// the lids meet at the corners, level with the axis of the eye: the polar
+// angle of a margin at a corner, and how far the lower lid's margin opens
+// below the axis at the bottom
+const PEL_EYE_CORNER : Float = 1.5010F
+
+///|
+const PEL_EYE_UNDER : Float = 1.1170F
+
+///|
+// how far the upper lid turns from open to shut: it opens as far above the
+// axis as the lower lid's margin lies below it, a little more in the middle
+const PEL_EYE_SWEEP : Float = 2.0595F
+
+///|
+// how far the upper lid's shell reaches back from its margin: shut, it has to
+// cover the whole opening up to under the brow, a quarter radian past where
+// its margin comes to rest when the eye is open
+const PEL_EYE_REACH : Float = 2.31F
+
+///|
+// the lower lid's margin at a beta round the eye: an almond from corner to
+// corner, widest at the bottom
+fn pel_eye_lower(beta : Float) -> Float {
+  let sine = s_sin(beta)
+  PEL_EYE_CORNER + (PEL_EYE_UNDER - PEL_EYE_CORNER) * sine * sine
+}
+
+///|
+// a point of a sphere round the eye's centre at a polar angle from its axis
+// and an azimuth beta round it
+fn pel_eye_point(
+  eye : PelEye,
+  polar : Float,
+  beta : Float,
+  radius : Float,
+) -> Vec3F {
+  vector_add(eye.centre, vector_scale(pel_eye_dir(eye, polar, beta), radius))
+}
+
+///|
+// the texture of a lid's rows: its margin is the margin colour whole, the next
+// row half of it and the rest lid. A sample on the edge between two ramp rows
+// blends them, so the margin reads the middle of the margin's own row
+fn pel_lid_row_uv(j : Int32) -> (Float, Float) {
+  if j == 0 {
+    pel_skin_ramp_uv(PEL_SK_RAMP_MARGIN, 0.5F)
+  } else if j == 1 {
+    pel_skin_ramp_uv(PEL_SK_RAMP_LID, 1.0F)
+  } else {
+    pel_skin_ramp_uv(PEL_SK_RAMP_LID, 0.5F)
+  }
+}
+
+///|
+// A lid is a band of a sphere a little larger than the eyeball (0.0595
+// against 0.056), from its margin, the polar angle `margin` gives at each
+// beta, back under the skin to `outer`. The dark edge sits on the margin
 fn pel_eye_lid(
   sink : MeshSink,
   eye : PelEye,
@@ -291,124 +364,89 @@ fn pel_eye_lid(
   outer : (Float) -> Float,
   beta_from : Float,
   beta_to : Float,
-  flap~ : Bool = true,
 ) -> Unit {
   let steps = 10
   let across = 6
-  let beta_at = fn(i : Int32) -> Float {
-    beta_from +
-    (beta_to - beta_from) * Float::from_int(i) / Float::from_int(steps)
-  }
-  // the dark edge sits on the margin alone: on the flap while the margin is
-  // under the pole, on the strip over it while the margin is above
-  let edge = fn(i : Int32, j : Int32, under : Bool) -> (Float, Float) {
-    let crossed = margin(beta_at(i)) < 0.0F
-    let dark = if under { crossed } else { !crossed }
-    let travel = if dark {
-      1.0F - s_sstep(0.0F, 0.2F, Float::from_int(j) / Float::from_int(across))
-    } else {
-      0.0F
-    }
-    pel_skin_ramp_uv(PEL_SK_RAMP_LID, travel)
-  }
-  let lower : Array[Array[Vec3F]] = []
-  let upper : Array[Array[Vec3F]] = []
+  let rings : Array[Array[Vec3F]] = []
   let backs : Array[Vec3F] = []
   for q in 0..<=steps {
-    let beta = beta_at(q)
+    let beta = beta_from +
+      (beta_to - beta_from) * Float::from_int(q) / Float::from_int(steps)
     let from = margin(beta)
     let to = outer(beta)
-    let pivot = if from < 0.0F { from - 0.0005F } else { -0.0005F }
-    let start = if from > 0.0F { from } else { 0.0F }
-    let low : Array[Vec3F] = []
-    let high : Array[Vec3F] = []
+    let ring : Array[Vec3F] = []
     for k in 0..<=across {
-      let f = Float::from_int(k) / Float::from_int(across)
       // dense near the margin, where the dark edge is
-      let square = f * f
-      low.push(
-        vector_add(
-          eye.centre,
-          vector_scale(pel_eye_dir(eye, pivot * (1.0F - square), beta), 0.0595F),
-        ),
-      )
-      high.push(
-        vector_add(
-          eye.centre,
-          vector_scale(
-            pel_eye_dir(eye, start + (to - start) * square, beta),
-            0.0595F,
-          ),
-        ),
+      let square = Float::from_int(k) / Float::from_int(across)
+      ring.push(
+        pel_eye_point(eye, from + (to - from) * square * square, beta, 0.0595F),
       )
     }
-    lower.push(low)
-    upper.push(high)
+    rings.push(ring)
     backs.push(eye.centre)
   }
-  if flap {
-    s_loft(sink, lower, backs, false, fn(i : Int32, j : Int32) {
-      edge(i, j, true)
-    })
-  }
-  s_loft(sink, upper, backs, false, fn(i : Int32, j : Int32) {
-    edge(i, j, false)
+  s_loft(sink, rings, backs, false, fn(_i : Int32, j : Int32) {
+    pel_lid_row_uv(j)
   })
 }
 
 ///|
-// The lids meet at the corners, level with the axis of the eye, and open 54
-// degrees above it and 64 below. The upper one comes down over the whole eye
-// when the bird blinks: its edge is an almond while open and, shut, lies on
-// the lower lid's margin, so the band covers everything the lower lid leaves
-// open. Its outer edge stays under the skin, so the band widens as it closes
-// instead of sliding across the eyeball.
+// The upper lid is a rigid shell that turns about the line from corner to
+// corner. Shut, it lies over the whole opening, from the lower lid's margin up
+// to under the brow: each of its rows sets out from a point of that margin and
+// follows the circle the turn carries it along. Open, the same shell has
+// turned up by the sweep: its margin is the lower lid's margin come back up
+// over the eye, an almond again, and the rest of it is under the brow. One
+// bone turns it, so it never widens or folds however far it has come. It
+// rides a little outside the lower lid, so shut, its dark edge lies over that
+// lid's margin: the seam of a shut eye
+fn pel_eye_shell(sink : MeshSink, eye : PelEye, lid : Float) -> Unit {
+  let steps = 10
+  let across = 6
+  let turn = PEL_EYE_SWEEP * (1.0F - lid)
+  let rings : Array[Array[Vec3F]] = []
+  let backs : Array[Vec3F] = []
+  for q in 0..<=steps {
+    let beta = 3.1415927F +
+      3.1415927F * Float::from_int(q) / Float::from_int(steps)
+    let margin = pel_eye_dir(eye, pel_eye_lower(beta), beta)
+    let ring : Array[Vec3F] = []
+    for k in 0..<=across {
+      // dense near the margin, where the dark edge is
+      let square = Float::from_int(k) / Float::from_int(across)
+      // over the opening and on under the brow: the way the shell turns to open
+      let direction = pel_rot_vec(
+        eye.right,
+        margin,
+        -(PEL_EYE_REACH * square * square + turn),
+      )
+      ring.push(vector_add(eye.centre, vector_scale(direction, 0.0610F)))
+    }
+    rings.push(ring)
+    backs.push(eye.centre)
+  }
+  s_loft(sink, rings, backs, false, fn(_i : Int32, j : Int32) {
+    pel_lid_row_uv(j)
+  })
+}
+
+///|
+// The lids meet at the corners, level with the axis of the eye, and the lower
+// one opens 64 degrees below it. The upper lid's margin opens 54 degrees above
+// the axis in the middle, and when the bird blinks the shell comes down over
+// the whole eye and its dark edge comes to rest on the lower lid's margin
 fn pel_bird_eye(sink : MeshSink, pose : PelPose, side : Float) -> Unit {
   let eye = pel_bird_eye_frame(pose, side)
   pel_bird_eyeball(sink, eye)
-  let corner = 1.5010F
-  let under = 1.1170F
-  let lid = pose.lid
-  let open = fn(beta : Float) -> Float {
-    let sine = s_sin(beta)
-    corner - (corner - 0.9425F) * sine * sine
-  }
-  let low = fn(beta : Float) -> Float {
-    let sine = s_sin(beta)
-    corner + (under - corner) * sine * sine
-  }
-  let shut = fn(beta : Float) -> Float { -low(beta) }
-  // The seam reads as one curve from corner to corner all through the blink:
-  // in the middle it travels with the lid, while its ends stay at the corners
-  // until the lid is more than half down and then hand over to the corners of
-  // the shut seam, which lie on the other side of the pole.
-  let stick = fn(beta : Float) -> Float {
-    let edge = 1.0F - s_sin(beta)
-    edge * edge
-  }
-  let hand = s_sstep(0.4F, 0.6F, lid)
-  let seam = fn(beta : Float) -> Float {
-    let near = stick(beta)
-    let travel = lid * (1.0F - near) + hand * near
-    open(beta) * (1.0F - travel) + shut(beta) * travel
-  }
   pel_eye_lid(
     sink,
     eye,
-    seam,
-    fn(beta : Float) -> Float { open(beta) + 1.2217F },
-    0.0F,
-    3.1415927F,
-  )
-  pel_eye_lid(
-    sink,
-    eye,
-    low,
-    fn(beta : Float) -> Float { low(beta) + 1.2217F },
+    pel_eye_lower,
+    fn(beta : Float) -> Float { pel_eye_lower(beta) + 1.2217F },
     3.1415927F,
     6.2831853F,
-    flap=false,
   )
+  pel_eye_shell(sink, eye, pose.lid)
 }
 
 ///|
@@ -658,23 +696,51 @@ fn pel_bird_crest(sink : MeshSink, pose : PelPose) -> Unit {
 }
 
 ///|
+// the pieces of the bird in the order their vertices are written: the torso
+// is 0 and each piece that follows is one more, the right eye before the left
+// and the right wing and leg before the left; 14 is the end of the mesh
+const PEL_PIECES : Int32 = 14
+
+///|
 // The whole bird, in one pass over the parts. The order is the order of the
-// vertices, which never changes: only their values follow the tick.
+// vertices, which never changes: the skeleton is bound to that order.
 fn pel_bird_write(sink : MeshSink, tick : Int32) -> Unit {
+  pel_bird_walk(sink, tick, fn(_piece : Int32, _start : Int32) -> Unit { () })
+}
+
+///|
+// the same pass, telling `mark` where in the vertex order each piece begins
+fn pel_bird_walk(
+  sink : MeshSink,
+  tick : Int32,
+  mark : (Int32, Int32) -> Unit,
+) -> Unit {
   let pose = pel_bird_pose(tick)
+  mark(0, sink.cursor / 8)
   pel_bird_torso(sink, pose)
+  mark(1, sink.cursor / 8)
   let neck = pel_bird_neck(sink, pose)
+  mark(2, sink.cursor / 8)
   pel_bird_head(sink, pose)
+  mark(3, sink.cursor / 8)
   pel_bird_crest(sink, pose)
   for side in [1.0F, -1.0F] {
+    mark(if side > 0.0F { 4 } else { 5 }, sink.cursor / 8)
     pel_bird_eye(sink, pose, side)
   }
+  mark(6, sink.cursor / 8)
   let beak = pel_bird_beak(sink, pose)
+  mark(7, sink.cursor / 8)
   pel_bird_pouch(sink, pose, beak)
+  mark(8, sink.cursor / 8)
   pel_bird_scarf(sink, pose, neck)
+  mark(9, sink.cursor / 8)
   pel_bird_tail(sink, pose)
   for side in [1.0F, -1.0F] {
+    mark(if side > 0.0F { 10 } else { 12 }, sink.cursor / 8)
     pel_bird_wing(sink, pose, side)
+    mark(if side > 0.0F { 11 } else { 13 }, sink.cursor / 8)
     pel_bird_leg(sink, pose, side)
   }
+  mark(PEL_PIECES, sink.cursor / 8)
 }

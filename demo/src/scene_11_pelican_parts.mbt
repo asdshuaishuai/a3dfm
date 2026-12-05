@@ -244,6 +244,118 @@ fn pel_bird_tail(sink : MeshSink, pose : PelPose) -> Unit {
 }
 
 ///|
+// the knot of the neckerchief sits on the back right of the neck's fourth ring
+fn pel_scarf_knot(neck : PelNeck) -> Vec3F {
+  let at = 4
+  // the front of the neck is axis_a, so the back is against it and the bird's
+  // right is against axis_b
+  let back = vector_scale(neck.axis_a[at], -1.0F)
+  let right = vector_scale(neck.axis_b[at], -1.0F)
+  vector_add(
+    neck.spine[at],
+    vector_scale(
+      vector_normalize(
+        vector_add(vector_scale(back, 0.7F), vector_scale(right, 0.6F)),
+      ),
+      neck.radii[at] + 0.012F + 0.022F,
+    ),
+  )
+}
+
+///|
+priv struct PelScarf {
+  lengths : Array[Float]
+  phases : Array[Float]
+  drifts : Array[Float]
+  slow : Float
+  cross : Float
+  fast : Float
+}
+
+///|
+// the two tails share one clock: three travelling waves whose periods all
+// divide the loop
+fn pel_scarf_clock(pose : PelPose) -> PelScarf {
+  PelScarf::{
+    lengths: [0.85F, 0.62F],
+    phases: [0.0F, 2.1F],
+    drifts: [0.25F, -0.22F],
+    slow: 6.2831853F * pose.time / 90.0F,
+    cross: 6.2831853F * pose.time / 48.0F,
+    fast: 6.2831853F * pose.time / 60.0F,
+  }
+}
+
+///|
+// the centre line of one tail `s` of the way from the knot: back along -x,
+// sagging, on a travelling wave in each of two directions
+fn pel_scarf_point(
+  clock : PelScarf,
+  start : Vec3F,
+  which : Int32,
+  s : Float,
+) -> Vec3F {
+  let wave_y = 0.080F * s * s_sin(6.2F * s - clock.fast + clock.phases[which])
+  let wave_z = 0.070F *
+    s *
+    s_sin(4.7F * s - clock.cross + 1.1F + clock.phases[which])
+  vector_add(
+    start,
+    s_v(
+      -clock.lengths[which] * s,
+      0.12F * clock.lengths[which] * s - 0.17F * s * s + wave_y,
+      clock.drifts[which] * clock.lengths[which] * s + wave_z,
+    ),
+  )
+}
+
+///|
+// the tail's twelve centre points, knot first
+fn pel_scarf_points(
+  clock : PelScarf,
+  start : Vec3F,
+  which : Int32,
+) -> Array[Vec3F] {
+  let points : Array[Vec3F] = []
+  for j in 0..<12 {
+    points.push(
+      pel_scarf_point(clock, start, which, Float::from_int(j) / 11.0F),
+    )
+  }
+  points
+}
+
+///|
+// how far the cloth has turned across its own length at `s`
+fn pel_scarf_twist(clock : PelScarf, which : Int32, s : Float) -> Float {
+  0.9F * s * s * s_sin(5.0F * s - clock.slow + clock.phases[which])
+}
+
+///|
+// the direction across the ribbon at point `j`, turned by its twist
+fn pel_scarf_across(
+  ribbon_a : Array[Vec3F],
+  ribbon_b : Array[Vec3F],
+  j : Int32,
+  twist : Float,
+) -> Vec3F {
+  vector_normalize(
+    vector_add(
+      vector_scale(ribbon_a[j], s_cos(twist)),
+      vector_scale(ribbon_b[j], s_sin(twist)),
+    ),
+  )
+}
+
+///|
+// the ribbon's thickness direction: along the tail, then across
+fn pel_scarf_thick(points : Array[Vec3F], across : Vec3F, j : Int32) -> Vec3F {
+  let before = points[if j > 0 { j - 1 } else { 0 }]
+  let after = points[if j < 11 { j + 1 } else { 11 }]
+  vector_normalize(vector_cross(vector_sub(after, before), across))
+}
+
+///|
 // a neckerchief: a band round the lower neck, a knot on the back right, and
 // two tails that stream backwards on a travelling wave and a slow twist
 fn pel_bird_scarf(sink : MeshSink, pose : PelPose, neck : PelNeck) -> Unit {
@@ -283,19 +395,7 @@ fn pel_bird_scarf(sink : MeshSink, pose : PelPose, neck : PelNeck) -> Unit {
       Float::from_int(j) / 8.0F,
     )
   })
-  // the front of the neck is axis_a, so the back is against it and the bird's
-  // right is against axis_b
-  let back = vector_scale(neck.axis_a[at], -1.0F)
-  let right = vector_scale(neck.axis_b[at], -1.0F)
-  let knot = vector_add(
-    neck.spine[at],
-    vector_scale(
-      vector_normalize(
-        vector_add(vector_scale(back, 0.7F), vector_scale(right, 0.6F)),
-      ),
-      around + 0.022F,
-    ),
-  )
+  let knot = pel_scarf_knot(neck)
   pel_sink_ball(
     sink,
     knot,
@@ -305,46 +405,22 @@ fn pel_bird_scarf(sink : MeshSink, pose : PelPose, neck : PelNeck) -> Unit {
     6,
     PEL_SK_SCARF,
   )
-  let lengths = [0.85F, 0.62F]
-  let phases = [0.0F, 2.1F]
-  let drifts = [0.25F, -0.22F]
-  let slow = 6.2831853F * pose.time / 90.0F
-  let cross = 6.2831853F * pose.time / 48.0F
-  let fast = 6.2831853F * pose.time / 60.0F
+  let back = vector_scale(neck.axis_a[at], -1.0F)
+  let clock = pel_scarf_clock(pose)
   for k in 0..<2 {
     let start = vector_add(knot, vector_scale(back, 0.012F))
-    let points : Array[Vec3F] = []
-    for j in 0..<12 {
-      let s = Float::from_int(j) / 11.0F
-      let wave_y = 0.080F * s * s_sin(6.2F * s - fast + phases[k])
-      let wave_z = 0.070F * s * s_sin(4.7F * s - cross + 1.1F + phases[k])
-      points.push(
-        vector_add(
-          start,
-          s_v(
-            -lengths[k] * s,
-            0.12F * lengths[k] * s - 0.17F * s * s + wave_y,
-            drifts[k] * lengths[k] * s + wave_z,
-          ),
-        ),
-      )
-    }
+    let points = pel_scarf_points(clock, start, k)
     let (ribbon_a, ribbon_b) = s_frames(points, s_v(0.0F, 1.0F, 0.0F))
     let ribbons : Array[Array[Vec3F]] = []
     for j in 0..<12 {
       let s = Float::from_int(j) / 11.0F
-      let twist = 0.9F * s * s_sin(5.0F * s - slow + phases[k])
-      let across = vector_normalize(
-        vector_add(
-          vector_scale(ribbon_a[j], s_cos(twist)),
-          vector_scale(ribbon_b[j], s_sin(twist)),
-        ),
+      let across = pel_scarf_across(
+        ribbon_a,
+        ribbon_b,
+        j,
+        pel_scarf_twist(clock, k, s),
       )
-      let before = points[if j > 0 { j - 1 } else { 0 }]
-      let after = points[if j < 11 { j + 1 } else { 11 }]
-      let thick = vector_normalize(
-        vector_cross(vector_sub(after, before), across),
-      )
+      let thick = pel_scarf_thick(points, across, j)
       let half = 0.0425F * (1.0F - 0.35F * s)
       ribbons.push(s_ring_ribbon(points[j], across, thick, half, 0.004F))
     }

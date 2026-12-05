@@ -3370,8 +3370,11 @@ async function pageCost(config) {
     const engine = agentfield.engine;
     const page = agentfield.renderer;
     const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48 };
+    // both stand-ins get the page's whole tier: until 2026-12-05 the WebGL2 one was
+    // given the anisotropy alone, so its volume ran at full resolution with 48
+    // steps while the WebGPU one ran at the page's half resolution with 64
     const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
-    glRenderer.setQuality({ anisotropy: tier.anisotropy });
+    glRenderer.setQuality(tier);
     engine.setRenderer(glRenderer);
     const glPlan = engine.renderPlan();
     const glGraph = runtime.build_render_graph(glPlan);

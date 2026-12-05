@@ -55,6 +55,8 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
   put(self.haze)
   put(self.haze_distance)
   put(self.star_field)
+  put(self.aperture)
+  put(self.focus)
   let mut count = 0
   for entity in self.entities {
     if entity.alive {

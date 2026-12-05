@@ -43,7 +43,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       code: "02",
       title: "镜头语言与薄透镜景深",
       tags: "相机轨道 · 焦距 · 薄透镜 DoF · Bloom",
-      summary: "纵深陈列的光学柱阵与远景自发光散景光点，支持相机轨道推拉与一键 32 样本薄透镜景深静帧累积。",
+      summary: "纵深陈列的光学柱阵与远景自发光散景光点，播放中带薄透镜景深（光圈 0.12、对焦 3），支持相机轨道推拉与一键 32 样本薄透镜景深静帧累积。",
       animated: true,
       play_length: 240,
       default_tick: 0,
@@ -412,6 +412,8 @@ fn s_env(
   grade_saturation~ : Float = 1.0F,
   grade_contrast~ : Float = 1.0F,
   grade_vignette~ : Float = 0.0F,
+  aperture~ : Float = 0.0F,
+  focus~ : Float = 1.0F,
 ) -> Unit {
   let env = js_object_new()
   js_set(env, "exposure", to_js(exposure))
@@ -433,6 +435,8 @@ fn s_env(
   js_set(env, "gradeSaturation", to_js(grade_saturation))
   js_set(env, "gradeContrast", to_js(grade_contrast))
   js_set(env, "gradeVignette", to_js(grade_vignette))
+  js_set(env, "aperture", to_js(aperture))
+  js_set(env, "focus", to_js(focus))
   engine_do(state, "environment", [to_js(env)])
 }
 

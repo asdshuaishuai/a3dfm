@@ -544,6 +544,14 @@ pub extern "js" fn wasm_star_field(exports : JsObject) -> Int32 =
   #| (exports) => exports.star_field()
 
 ///|
+pub extern "js" fn wasm_aperture(exports : JsObject) -> Int32 =
+  #| (exports) => exports.aperture()
+
+///|
+pub extern "js" fn wasm_focus(exports : JsObject) -> Int32 =
+  #| (exports) => exports.focus()
+
+///|
 pub extern "js" fn wasm_sky_table_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.sky_table_address()
 

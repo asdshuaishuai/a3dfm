@@ -199,6 +199,8 @@ pub enum Command {
     Int32,
     Int32,
     Int32,
+    Int32,
+    Int32,
   )
   SpawnMesh(Int32, Vec3, Vec3, Vec3, Int32)
   Texture(Int32, Int32)
@@ -411,6 +413,8 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       Command::Environment(
         reader.i32(),
         reader.color(),
+        reader.i32(),
+        reader.i32(),
         reader.i32(),
         reader.i32(),
         reader.i32(),
@@ -671,6 +675,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
       haze,
       haze_distance,
       star_field,
+      aperture,
+      focus,
     ) =>
       world.set_environment(
         exposure,
@@ -696,6 +702,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
         haze~,
         haze_distance~,
         star_field~,
+        aperture~,
+        focus~,
       )
     Command::SpawnMesh(mesh_id, position, scale, rotation, color) =>
       world.spawn_mesh(mesh_id, position, scale, rotation, color)

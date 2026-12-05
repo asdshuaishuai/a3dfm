@@ -168,5 +168,7 @@ fn build_scene_02_lens(state : AppState) -> Unit {
     haze=0.35F,
     haze_distance=16.0F,
     grade_vignette=0.18F,
+    aperture=0.12F,
+    focus=3.0F,
   )
 }

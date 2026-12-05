@@ -1931,6 +1931,192 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+const LENS_DEPTH_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform highp sampler2D uDepth;
+  #|uniform vec2 uFull;
+  #|out vec4 outColor;
+  #|float linearDepth(float d) {
+  #|  float nearPlane = 0.05;
+  #|  float farPlane = 200.0;
+  #|  float z = d * 2.0 - 1.0;
+  #|  return (2.0 * nearPlane * farPlane) / ((farPlane + nearPlane) - z * (farPlane - nearPlane));
+  #|}
+  #|float depthAt(ivec2 p) {
+  #|  return linearDepth(texelFetch(uDepth, clamp(p, ivec2(0), ivec2(uFull) - 1), 0).r);
+  #|}
+  #|void main() {
+  #|  ivec2 p = ivec2(gl_FragCoord.xy);
+  #|  float around = min(
+  #|    min(depthAt(p + ivec2(1, 0)), depthAt(p - ivec2(1, 0))),
+  #|    min(depthAt(p + ivec2(0, 1)), depthAt(p - ivec2(0, 1)))
+  #|  );
+  #|  // a texel that straddles a silhouette is resolved at its pixel centre alone while its
+  #|  // colour averages every sample: the lens reads it as near as the nearest surface it
+  #|  // touches. The view depth over 200 units sits in sixteen bits split over two channels,
+  #|  // so that a context without float colour buffers keeps it
+  #|  float scaled = clamp(min(depthAt(p), around), 0.0, 200.0) / 200.0 * 65535.0;
+  #|  float high = floor(scaled / 256.0);
+  #|  outColor = vec4(high / 255.0, (scaled - high * 256.0) / 255.0, 0.0, 1.0);
+  #|}
+
+///|
+const DOF_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uSource;
+  #|uniform sampler2D uLensDepth;
+  #|uniform vec2 uFull;
+  #|uniform vec2 uHalf;
+  #|uniform vec2 uLens;
+  #|uniform float uFocal;
+  #|out vec4 outColor;
+  #|float lensCircle(float z) {
+  #|  return uLens.x * uFocal * (uFull.y * 0.5) / uLens.y * abs(1.0 - uLens.y / z);
+  #|}
+  #|float lensDepth(ivec2 p) {
+  #|  vec2 pair = round(texelFetch(uLensDepth, clamp(p, ivec2(0), ivec2(uFull) - 1), 0).rg * 255.0);
+  #|  return (pair.x * 256.0 + pair.y) / 65535.0 * 200.0;
+  #|}
+  #|void main() {
+  #|  vec2 point = floor(gl_FragCoord.xy) + 0.5;
+  #|  vec2 centre = point * 2.0;
+  #|  vec2 uv = point / uHalf;
+  #|  // the disc is gathered at half resolution, one lens sample per tap. The texel's colour
+  #|  // is the average of the four full-resolution texels under it, so its depth is the
+  #|  // nearest the lens reads among them: a texel holding part of a nearer surface is
+  #|  // blurred by that surface's disc, whichever of its rows the surface covers
+  #|  ivec2 corner = ivec2(centre);
+  #|  float depth = min(
+  #|    min(lensDepth(corner), lensDepth(corner + ivec2(-1, 0))),
+  #|    min(lensDepth(corner + ivec2(0, -1)), lensDepth(corner + ivec2(-1, -1)))
+  #|  );
+  #|  // no wider than the tap budget covers: beyond it the disc would be a scatter of points
+  #|  float radius = min(lensCircle(depth) * 0.5, 7.0);
+  #|  vec3 sum = texture(uSource, clamp(uv, 0.001, 0.999)).rgb;
+  #|  if (radius > 0.75) {
+  #|    int taps = int(clamp(ceil(radius * radius * 1.5), 6.0, 64.0));
+  #|    // a golden-angle spiral turned per pixel; each tap is the last one turned by the
+  #|    // golden angle again, so the loop carries no trigonometry
+  #|    float turn = 6.2831853 * fract(52.9829189 * fract(dot(point, vec2(0.06711056, 0.00583715))));
+  #|    vec2 direction = vec2(cos(turn), sin(turn));
+  #|    float spread = radius * 2.0 / sqrt(float(taps));
+  #|    vec3 total = sum;
+  #|    for (int index = 0; index < 64; index++) {
+  #|      if (index >= taps) {
+  #|        break;
+  #|      }
+  #|      vec2 offset = direction * (spread * sqrt(float(index) + 0.5));
+  #|      // the tap is one texel, colour and depth alike: a filtered colour would carry the
+  #|      // far side of a silhouette into a tap whose depth is on the near side
+  #|      ivec2 tapTexel = clamp(ivec2(floor(centre + offset)), ivec2(0), ivec2(uFull) - 1);
+  #|      float tapDepth = lensDepth(tapTexel);
+  #|      // a lens sample's ray is read where it meets the depth it finds: a sharper layer's
+  #|      // footprint around this pixel is the smaller, so the sample is drawn in by the
+  #|      // ratio of the two discs; a blurrier one is read where it lies. A surface in focus
+  #|      // therefore neither bleeds nor takes colour, whatever side of a silhouette its
+  #|      // pixel centre falls
+  #|      float scale = min(1.0, min(lensCircle(tapDepth) * 0.5, 7.0) / radius);
+  #|      ivec2 sampleTexel = clamp(ivec2(floor(centre + offset * scale)), ivec2(0), ivec2(uFull) - 1);
+  #|      total += texelFetch(uSource, sampleTexel, 0).rgb;
+  #|      direction = vec2(
+  #|        direction.x * -0.73736888 - direction.y * 0.67549029,
+  #|        direction.x * 0.67549029 + direction.y * -0.73736888
+  #|      );
+  #|    }
+  #|    sum = total / (1.0 + float(taps));
+  #|  }
+  #|  // premultiplied by its share of the blur: a texel in focus adds nothing to a blurred neighbour
+  #|  float blend = clamp(radius * 2.0 - 1.0, 0.0, 1.0);
+  #|  outColor = vec4(sum * blend, blend);
+  #|}
+
+///|
+const PRESENT_LENS_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec2 vUv;
+  #|uniform sampler2D uSceneColor;
+  #|uniform sampler2D uAoTexture;
+  #|uniform sampler2D uBloomTexture;
+  #|uniform sampler2D uBloomTexture1;
+  #|uniform sampler2D uBloomTexture2;
+  #|uniform float uAoStrength;
+  #|uniform float uBloomStrength;
+  #|uniform float uGradeSaturation;
+  #|uniform float uGradeContrast;
+  #|uniform float uGradeVignette;
+  #|uniform float uGradeLift;
+  #|uniform float uGradeGamma;
+  #|uniform float uGradeGain;
+  #|uniform float uGradeTone;
+  #|uniform float uLinear;
+  #|uniform sampler2D uDofTexture;
+  #|uniform highp sampler2D uDepth;
+  #|uniform vec2 uFull;
+  #|uniform vec2 uLens;
+  #|uniform float uFocal;
+  #|out vec4 outColor;
+  #|vec3 acesFilm(vec3 x) {
+  #|  float a = 2.51;
+  #|  float b = 0.03;
+  #|  float c = 2.43;
+  #|  float d = 0.59;
+  #|  float e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
+  #|}
+  #|vec3 toSrgb(vec3 value) {
+  #|  vec3 low = value * 12.92;
+  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
+  #|}
+  #|float linearDepth(float d) {
+  #|  float nearPlane = 0.05;
+  #|  float farPlane = 200.0;
+  #|  float z = d * 2.0 - 1.0;
+  #|  return (2.0 * nearPlane * farPlane) / ((farPlane + nearPlane) - z * (farPlane - nearPlane));
+  #|}
+  #|float lensCircle(float z) {
+  #|  return uLens.x * uFocal * (uFull.y * 0.5) / uLens.y * abs(1.0 - uLens.y / z);
+  #|}
+  #|void main() {
+  #|  vec2 uv = clamp(vUv, 0.001, 0.999);
+  #|  vec3 color = texture(uSceneColor, uv).rgb;
+  #|  // in focus is a disc under a pixel wide; the blur takes over from there
+  #|  float disc = lensCircle(linearDepth(texelFetch(uDepth, ivec2(floor(uv * uFull)), 0).r));
+  #|  vec4 gathered = texture(uDofTexture, uv);
+  #|  vec3 blurred = gathered.a > 0.0001 ? gathered.rgb / gathered.a : color;
+  #|  color = mix(color, blurred, clamp(disc - 1.0, 0.0, 1.0));
+  #|  float ao = texture(uAoTexture, uv).r;
+  #|  vec3 bloom = texture(uBloomTexture, uv).rgb * 0.5
+  #|    + texture(uBloomTexture1, uv).rgb * 0.3
+  #|    + texture(uBloomTexture2, uv).rgb * 0.2;
+  #|  vec3 graded = color * mix(1.0, ao, uAoStrength) + bloom * uBloomStrength;
+  #|  if (uLinear > 0.5) {
+  #|    graded = toSrgb(acesFilm(graded));
+  #|  }
+  #|  if (uGradeTone > 0.5) {
+  #|    graded = clamp((graded * (2.51 * graded + vec3(0.03))) / (graded * (2.43 * graded + vec3(0.59)) + vec3(0.14)), 0.0, 1.0);
+  #|  }
+  #|  if (uGradeLift != 0.0 || uGradeGamma != 1.0 || uGradeGain != 1.0) {
+  #|    graded = pow(clamp(graded * uGradeGain + vec3(uGradeLift), 0.0, 1.0), vec3(1.0 / uGradeGamma));
+  #|  }
+  #|  if (uGradeSaturation != 1.0) {
+  #|    float luma = dot(graded, vec3(0.2126, 0.7152, 0.0722));
+  #|    graded = mix(vec3(luma), graded, uGradeSaturation);
+  #|  }
+  #|  if (uGradeContrast != 1.0) {
+  #|    graded = clamp((graded - vec3(0.5)) * uGradeContrast + vec3(0.5), 0.0, 1.0);
+  #|  }
+  #|  if (uGradeVignette > 0.0) {
+  #|    float d = distance(uv, vec2(0.5)) * 1.41421356;
+  #|    graded *= 1.0 - uGradeVignette * smoothstep(0.4, 1.0, d);
+  #|  }
+  #|  outColor = vec4(graded, 1.0);
+  #|}
+
+///|
 const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -2843,6 +3029,12 @@ priv struct GlRenderer {
   mut scene_height : Int32
   present_program : GlProgram
   present_uniforms : JsObject
+  present_lens_program : GlProgram
+  present_lens_uniforms : JsObject
+  dof_program : GlProgram
+  dof_uniforms : JsObject
+  lens_depth_program : GlProgram
+  lens_depth_uniforms : JsObject
   ao_program : GlProgram
   ao_uniforms : JsObject
   ao_blur_program : GlProgram
@@ -2878,6 +3070,14 @@ priv struct GlRenderer {
   mut bloom_blur_framebuffer : GlFramebuffer?
   mut bloom_width : Int32
   mut bloom_height : Int32
+  mut lens_texture : GlTexture?
+  mut lens_framebuffer : GlFramebuffer?
+  mut lens_width : Int32
+  mut lens_height : Int32
+  mut lens_depth_texture : GlTexture?
+  mut lens_depth_framebuffer : GlFramebuffer?
+  mut lens_depth_width : Int32
+  mut lens_depth_height : Int32
   mut bloom_level1_texture : GlTexture?
   mut bloom_level1_framebuffer : GlFramebuffer?
   mut bloom_level1_blur_texture : GlTexture?
@@ -3872,6 +4072,21 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     PRESENT_FRAGMENT_SOURCE,
   )
+  let present_lens_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    PRESENT_LENS_FRAGMENT_SOURCE,
+  )
+  let dof_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    DOF_FRAGMENT_SOURCE,
+  )
+  let lens_depth_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    LENS_DEPTH_FRAGMENT_SOURCE,
+  )
   let accum_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
@@ -3991,6 +4206,18 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
     "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
     "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear",
+  ])
+  let present_lens_uniforms = uniform_map(gl, present_lens_program, [
+    "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
+    "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
+    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear", "uDofTexture",
+    "uDepth", "uFull", "uLens", "uFocal",
+  ])
+  let dof_uniforms = uniform_map(gl, dof_program, [
+    "uSource", "uLensDepth", "uFull", "uHalf", "uLens", "uFocal",
+  ])
+  let lens_depth_uniforms = uniform_map(gl, lens_depth_program, [
+    "uDepth", "uFull",
   ])
   let accum_uniforms = uniform_map(gl, accum_program, ["uScene", "uWeight"])
   let ao_uniforms = uniform_map(gl, ao_program, [
@@ -4137,6 +4364,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     scene_height: 0,
     present_program,
     present_uniforms,
+    present_lens_program,
+    present_lens_uniforms,
+    dof_program,
+    dof_uniforms,
+    lens_depth_program,
+    lens_depth_uniforms,
     ao_program,
     ao_uniforms,
     ao_blur_program,
@@ -4172,6 +4405,14 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     bloom_blur_framebuffer: None,
     bloom_width: 0,
     bloom_height: 0,
+    lens_texture: None,
+    lens_framebuffer: None,
+    lens_width: 0,
+    lens_height: 0,
+    lens_depth_texture: None,
+    lens_depth_framebuffer: None,
+    lens_depth_width: 0,
+    lens_depth_height: 0,
     bloom_level1_texture: None,
     bloom_level1_framebuffer: None,
     bloom_level1_blur_texture: None,
@@ -4233,6 +4474,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "screenSpaceReflectionMaxRoughness",
     to_js(if renderer.hdr { 0.6F } else { 0.7F }),
   )
+  js_set(features, "depthOfField", to_js("thin-lens-gather-half-res"))
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
   js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))
   js_set(
@@ -7364,6 +7606,7 @@ fn render_color(
   let bloom_strength : Float = from_js(js_get(environment, "bloomStrength")) *
     renderer.quality_bloom
   let has_bloom = bloom_strength > 0.0001
+  let has_lens = js_float(js_get(plan, "environment"), "aperture") > 0.0001
   let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let mut has_refractive = false
   for index in opaque_count..<groups.length() {
@@ -7400,7 +7643,8 @@ fn render_color(
     has_ssr ||
     has_volume ||
     has_sky_bg ||
-    has_structure
+    has_structure ||
+    has_lens
   let linear = offscreen && renderer.hdr
   if renderer.present_only {
     if has_bloom {
@@ -7745,8 +7989,23 @@ fn render_color(
       if renderer.still {
         accumulate_frame(renderer, width, height)
       } else {
+        if has_lens {
+          // the blur reads the frame's depth; the passes before may not have drawn it
+          if !has_ao && !reflect_overlay {
+            render_depth_prepass(renderer, plan, groups, width, height)
+          }
+          run_lens_depth(renderer, width, height)
+          run_lens(renderer, plan, width, height)
+        }
         present_scene(
-          renderer, plan, width, height, has_bloom, bloom_strength, linear,
+          renderer,
+          plan,
+          width,
+          height,
+          has_bloom,
+          bloom_strength,
+          linear,
+          lens=has_lens,
         )
       }
     }
@@ -7951,6 +8210,203 @@ fn render_still_gl(
 }
 
 ///|
+fn ensure_lens_target(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  let half_width = if width / 2 < 1 { 1 } else { width / 2 }
+  let half_height = if height / 2 < 1 { 1 } else { height / 2 }
+  if renderer.lens_texture is Some(_) &&
+    renderer.lens_width == half_width &&
+    renderer.lens_height == half_height {
+    return
+  }
+  let gl = renderer.gl
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE5"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  colour_storage(gl, half_width, half_height, renderer.hdr)
+  for
+    (name, value) in [
+      ("TEXTURE_WRAP_S", "CLAMP_TO_EDGE"),
+      ("TEXTURE_WRAP_T", "CLAMP_TO_EDGE"),
+      ("TEXTURE_MIN_FILTER", "LINEAR"),
+      ("TEXTURE_MAG_FILTER", "LINEAR"),
+    ] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, value),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error("WebGL2 lens blur framebuffer is incomplete: \{status}")
+  }
+  renderer.lens_texture = Some(texture)
+  renderer.lens_framebuffer = Some(framebuffer)
+  renderer.lens_width = half_width
+  renderer.lens_height = half_height
+}
+
+///|
+fn ensure_lens_depth_target(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.lens_depth_texture is Some(_) &&
+    renderer.lens_depth_width == width &&
+    renderer.lens_depth_height == height {
+    return
+  }
+  let gl = renderer.gl
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  colour_storage(gl, width, height, renderer.hdr)
+  for
+    (name, value) in [
+      ("TEXTURE_WRAP_S", "CLAMP_TO_EDGE"),
+      ("TEXTURE_WRAP_T", "CLAMP_TO_EDGE"),
+      ("TEXTURE_MIN_FILTER", "NEAREST"),
+      ("TEXTURE_MAG_FILTER", "NEAREST"),
+    ] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, value),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error("WebGL2 lens depth framebuffer is incomplete: \{status}")
+  }
+  renderer.lens_depth_texture = Some(texture)
+  renderer.lens_depth_framebuffer = Some(framebuffer)
+  renderer.lens_depth_width = width
+  renderer.lens_depth_height = height
+}
+
+///|
+// the depth the lens reads: one pass over the depth pre-pass, before anything gathers
+fn run_lens_depth(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  let gl = renderer.gl
+  ensure_lens_depth_target(renderer, width, height)
+  if renderer.lens_depth_framebuffer is Some(framebuffer) {
+    gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    // the gather leaves this target on its own sampler unit: a texture that is both
+    // sampled and drawn into drops the whole draw without an error
+    gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, width, height)
+    gl_use_program(gl, renderer.lens_depth_program)
+    gl_bind_vao(gl, to_js(renderer.present_vao))
+    gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+    if renderer.ssr_depth_texture is Some(depth) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
+    }
+    gl_uniform1i(gl, js_get(to_js(renderer.lens_depth_uniforms), "uDepth"), 1)
+    gl_uniform2f(
+      gl,
+      js_get(to_js(renderer.lens_depth_uniforms), "uFull"),
+      Float::from_int(width),
+      Float::from_int(height),
+    )
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    profile_mark(renderer, "lensDepth")
+  }
+}
+
+///|
+// the lens blur of one frame, gathered at half resolution from the resolved frame
+// and the depth the lens reads
+fn run_lens(
+  renderer : GlRenderer,
+  plan : JsValue,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  let gl = renderer.gl
+  let environment = js_get(plan, "environment")
+  ensure_lens_target(renderer, width, height)
+  if renderer.lens_framebuffer is Some(framebuffer) {
+    gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, renderer.lens_width, renderer.lens_height)
+    gl_use_program(gl, renderer.dof_program)
+    gl_bind_vao(gl, to_js(renderer.present_vao))
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    if renderer.scene_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_uniform1i(gl, js_get(to_js(renderer.dof_uniforms), "uSource"), 0)
+    gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+    if renderer.lens_depth_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_uniform1i(gl, js_get(to_js(renderer.dof_uniforms), "uLensDepth"), 2)
+    gl_uniform2f(
+      gl,
+      js_get(to_js(renderer.dof_uniforms), "uFull"),
+      Float::from_int(width),
+      Float::from_int(height),
+    )
+    gl_uniform2f(
+      gl,
+      js_get(to_js(renderer.dof_uniforms), "uHalf"),
+      Float::from_int(renderer.lens_width),
+      Float::from_int(renderer.lens_height),
+    )
+    gl_uniform2f(
+      gl,
+      js_get(to_js(renderer.dof_uniforms), "uLens"),
+      js_float(environment, "aperture"),
+      js_float(environment, "focus"),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(renderer.dof_uniforms), "uFocal"),
+      js_float(js_get(plan, "camera"), "focal"),
+    )
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    profile_mark(renderer, "dof")
+  }
+}
+
+///|
 fn present_scene(
   renderer : GlRenderer,
   plan : JsValue,
@@ -7959,9 +8415,15 @@ fn present_scene(
   has_bloom : Bool,
   bloom_strength : Float,
   linear : Bool,
+  lens~ : Bool = false,
 ) -> Unit {
   let gl = renderer.gl
   let environment = js_get(plan, "environment")
+  let uniforms = if lens {
+    renderer.present_lens_uniforms
+  } else {
+    renderer.present_uniforms
+  }
   let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
   let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
   let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
@@ -7977,10 +8439,17 @@ fn present_scene(
   gl_viewport(gl, 0, 0, width, height)
   gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_disable(gl, gl_const(gl, "BLEND"))
-  gl_use_program(gl, renderer.present_program)
+  gl_use_program(
+    gl,
+    if lens {
+      renderer.present_lens_program
+    } else {
+      renderer.present_program
+    },
+  )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.present_uniforms), "uLinear"),
+    js_get(to_js(uniforms), "uLinear"),
     if linear {
       1.0F
     } else {
@@ -7992,16 +8461,12 @@ fn present_scene(
   if renderer.scene_texture is Some(texture) {
     gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
   }
-  gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uSceneColor"), 0)
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uSceneColor"), 0)
   gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
-  gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uAoTexture"), 1)
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uAoTexture"), 1)
   // the occlusion was applied to the diffuse albedo while the scene was shaded
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uAoStrength"),
-    0.0F,
-  )
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uAoStrength"), 0.0F)
   gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
   if has_bloom {
     if renderer.bloom_texture is Some(texture) {
@@ -8014,7 +8479,7 @@ fn present_scene(
       to_js(renderer.white_texture),
     )
   }
-  gl_uniform1i(gl, js_get(to_js(renderer.present_uniforms), "uBloomTexture"), 2)
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uBloomTexture"), 2)
   gl_active_texture(gl, gl_const(gl, "TEXTURE3"))
   if has_bloom {
     if renderer.bloom_level1_texture is Some(texture) {
@@ -8027,11 +8492,7 @@ fn present_scene(
       to_js(renderer.white_texture),
     )
   }
-  gl_uniform1i(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uBloomTexture1"),
-    3,
-  )
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uBloomTexture1"), 3)
   gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
   if has_bloom {
     if renderer.bloom_level2_texture is Some(texture) {
@@ -8044,14 +8505,10 @@ fn present_scene(
       to_js(renderer.white_texture),
     )
   }
-  gl_uniform1i(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uBloomTexture2"),
-    4,
-  )
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uBloomTexture2"), 4)
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.present_uniforms), "uBloomStrength"),
+    js_get(to_js(uniforms), "uBloomStrength"),
     if has_bloom {
       bloom_strength
     } else {
@@ -8060,39 +8517,44 @@ fn present_scene(
   )
   gl_uniform1f(
     gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeSaturation"),
+    js_get(to_js(uniforms), "uGradeSaturation"),
     grade_saturation,
   )
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeContrast"),
-    grade_contrast,
-  )
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeVignette"),
-    grade_vignette,
-  )
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeLift"),
-    grade_lift,
-  )
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeGamma"),
-    grade_gamma,
-  )
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeGain"),
-    grade_gain,
-  )
-  gl_uniform1f(
-    gl,
-    js_get(to_js(renderer.present_uniforms), "uGradeTone"),
-    grade_tone,
-  )
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uGradeContrast"), grade_contrast)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uGradeVignette"), grade_vignette)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uGradeLift"), grade_lift)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uGradeGamma"), grade_gamma)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uGradeGain"), grade_gain)
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uGradeTone"), grade_tone)
+  if lens {
+    gl_active_texture(gl, gl_const(gl, "TEXTURE5"))
+    if renderer.lens_texture is Some(texture) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_uniform1i(gl, js_get(to_js(uniforms), "uDofTexture"), 5)
+    gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
+    if renderer.ssr_depth_texture is Some(depth) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
+    }
+    gl_uniform1i(gl, js_get(to_js(uniforms), "uDepth"), 6)
+    gl_uniform2f(
+      gl,
+      js_get(to_js(uniforms), "uFull"),
+      Float::from_int(width),
+      Float::from_int(height),
+    )
+    gl_uniform2f(
+      gl,
+      js_get(to_js(uniforms), "uLens"),
+      js_float(environment, "aperture"),
+      js_float(environment, "focus"),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(uniforms), "uFocal"),
+      js_float(js_get(plan, "camera"), "focal"),
+    )
+  }
   gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
   profile_mark(renderer, "present")
   gl_enable(gl, gl_const(gl, "DEPTH_TEST"))

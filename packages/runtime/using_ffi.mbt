@@ -181,6 +181,8 @@ pub using @ffi {
   wasm_exports,
   wasm_haze,
   wasm_haze_distance,
+  wasm_aperture,
+  wasm_focus,
   wasm_star_field,
   wasm_install,
   wasm_install_address,

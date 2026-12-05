@@ -268,6 +268,8 @@ pub(all) struct Environment {
   haze : Float
   hazeDistance : Float
   starField : Float
+  aperture : Float
+  focus : Float
 }
 
 ///|

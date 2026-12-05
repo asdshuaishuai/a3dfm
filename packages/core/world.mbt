@@ -157,6 +157,8 @@ pub struct World {
   mut haze : Int32
   mut haze_distance : Int32
   mut star_field : Int32
+  mut aperture : Int32
+  mut focus : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -226,6 +228,8 @@ pub fn World::new() -> World {
     haze: 0,
     haze_distance: 10 * ONE,
     star_field: 0,
+    aperture: 0,
+    focus: ONE,
     last_spawned: 0,
     last_error: ERR_NONE,
     query_id: 0,
@@ -268,6 +272,8 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.haze = 0
   self.haze_distance = 10 * ONE
   self.star_field = 0
+  self.aperture = 0
+  self.focus = ONE
   self.last_spawned = 0
   self.last_error = ERR_NONE
   self.query_id = 0
@@ -361,6 +367,8 @@ pub fn World::copy(self : World) -> World {
     haze: self.haze,
     haze_distance: self.haze_distance,
     star_field: self.star_field,
+    aperture: self.aperture,
+    focus: self.focus,
     last_spawned: self.last_spawned,
     last_error: self.last_error,
     query_id: self.query_id,
@@ -537,6 +545,16 @@ pub fn World::haze_distance(self : World) -> Int32 {
 ///|
 pub fn World::star_field(self : World) -> Int32 {
   self.star_field
+}
+
+///|
+pub fn World::aperture(self : World) -> Int32 {
+  self.aperture
+}
+
+///|
+pub fn World::focus(self : World) -> Int32 {
+  self.focus
 }
 
 ///|
@@ -1432,6 +1450,8 @@ pub fn World::set_environment(
   haze~ : Int32 = 0,
   haze_distance~ : Int32 = 10 * ONE,
   star_field~ : Int32 = 0,
+  aperture~ : Int32 = 0,
+  focus~ : Int32 = ONE,
 ) -> Int32 {
   if ssr_strength < 0 || ssr_strength > ONE {
     return self.fail(ERR_INVALID_VALUE)
@@ -1452,6 +1472,12 @@ pub fn World::set_environment(
     return self.fail(ERR_INVALID_VALUE)
   }
   if star_field < 0 || star_field > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if aperture < 0 || aperture > ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if focus < ONE / 4 || focus > 200 * ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if sky_strength < 0 || sky_strength > ONE {
@@ -1511,6 +1537,8 @@ pub fn World::set_environment(
   self.haze = haze
   self.haze_distance = haze_distance
   self.star_field = star_field
+  self.aperture = aperture
+  self.focus = focus
   self.succeed()
   ERR_NONE
 }
@@ -1568,6 +1596,10 @@ pub fn World::state_hash(self : World) -> UInt64 {
   }
   if self.star_field > 0 {
     hash = hash_u64(hash, self.star_field.reinterpret_as_uint().to_uint64())
+  }
+  if self.aperture > 0 {
+    hash = hash_u64(hash, self.aperture.reinterpret_as_uint().to_uint64())
+    hash = hash_u64(hash, self.focus.reinterpret_as_uint().to_uint64())
   }
   for entity in self.entities {
     if entity.alive {

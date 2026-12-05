@@ -2874,6 +2874,7 @@ fn create_webgpu_renderer_state(
     to_js("specular-cone-half-res"),
   )
   js_set(features, "screenSpaceReflectionMaxRoughness", to_js(0.6F))
+  js_set(features, "depthOfField", to_js("thin-lens-gather-half-res"))
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
   js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))
   js_set(features, "hdrScene", to_js("rgba16float"))
@@ -3823,6 +3824,7 @@ fn render_webgpu_color(
   let bloom_strength : Float = from_js(js_get(environment, "bloomStrength")) *
     renderer.quality_bloom
   let has_bloom = bloom_strength > 0.0001
+  let has_lens = js_float(environment, "aperture") > 0.0001
   let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let sky_bg : Float = from_js(js_get(environment, "skyBackground"))
   // aerial perspective state, read by write_uniform for every draw of this frame
@@ -3874,6 +3876,7 @@ fn render_webgpu_color(
     !has_overlay &&
     !has_sky_bg &&
     !has_structure &&
+    !has_lens &&
     !renderer.still {
     if gpu_profile_step(renderer, "color") {
       gpu_flush(renderer, encoder)
@@ -3921,7 +3924,7 @@ fn render_webgpu_color(
   } else {
     to_js(renderer.white_texture.view)
   }
-  if has_transmission || has_ao || has_ssr || has_volume {
+  if has_transmission || has_ao || has_ssr || has_volume || has_lens {
     if gpu_profile_step(renderer, "depth") {
       gpu_flush(renderer, encoder)
       return
@@ -4226,6 +4229,7 @@ fn render_webgpu_color(
         white,
         white,
         white,
+        white_view(renderer),
       ),
       renderer.post.accumulate.view,
       if renderer.still_first {
@@ -4236,6 +4240,18 @@ fn render_webgpu_color(
       "store",
     )
     return
+  }
+  if has_lens {
+    if gpu_profile_step(renderer, "lensDepth") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    render_webgpu_lens_depth(renderer, encoder)
+    if gpu_profile_step(renderer, "dof") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    render_webgpu_dof(renderer, encoder, plan, final_view, final_key)
   }
   if has_bloom {
     if gpu_profile_step(renderer, "bloom") {
@@ -4264,6 +4280,7 @@ fn render_webgpu_color(
     0.0F,
     bloom_strength,
     final_key,
+    lens=has_lens,
   )
 }
 

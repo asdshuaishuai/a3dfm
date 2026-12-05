@@ -386,6 +386,8 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       haze: fixed_point(metrics[@core.METRIC_HAZE]),
       hazeDistance: fixed_point(metrics[@core.METRIC_HAZE_DISTANCE]),
       starField: fixed_point(metrics[@core.METRIC_STAR_FIELD]),
+      aperture: fixed_point(metrics[@core.METRIC_APERTURE]),
+      focus: fixed_point(metrics[@core.METRIC_FOCUS]),
     },
     entities: js_array_from(entities),
     diagnostics: js_array_new(),
@@ -613,6 +615,8 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       haze: fixed_point(wasm_haze(state.exports)),
       hazeDistance: fixed_point(wasm_haze_distance(state.exports)),
       starField: fixed_point(wasm_star_field(state.exports)),
+      aperture: fixed_point(wasm_aperture(state.exports)),
+      focus: fixed_point(wasm_focus(state.exports)),
     },
     hash,
     hashHex: hash_hex(hash),
@@ -776,6 +780,8 @@ fn read_plan(
       haze: fixed_point(word(view, 67)),
       hazeDistance: fixed_point(word(view, 68)),
       starField: fixed_point(word(view, 69)),
+      aperture: fixed_point(word(view, @core.REQUEST_APERTURE)),
+      focus: fixed_point(word(view, @core.REQUEST_FOCUS)),
     },
     entityCount: count,
     lamps: js_array_from(frame_lamps(view)),
@@ -1037,8 +1043,10 @@ fn environment_command(
   haze : Float,
   haze_distance : Float,
   star_field : Float,
+  aperture : Float,
+  focus : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(92)
+  let command = command_buffer(100)
   put_u8(command, 0, @core.CMD_ENVIRONMENT)
   put_i32(command, 1, fixed(exposure))
   put_color(command, 5, ambient_color)
@@ -1063,6 +1071,8 @@ fn environment_command(
   put_i32(command, 80, fixed(haze))
   put_i32(command, 84, fixed(haze_distance))
   put_i32(command, 88, fixed(star_field))
+  put_i32(command, 92, fixed(aperture))
+  put_i32(command, 96, fixed(focus))
   command
 }
 
@@ -2653,6 +2663,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         10.0F,
       )
       let star_field = js_float_or(js_get(to_js(config), "starField"), 0.0F)
+      let aperture = js_float_or(js_get(to_js(config), "aperture"), 0.0F)
+      let focus = js_float_or(js_get(to_js(config), "focus"), 1.0F)
       let observation = execute_command(
         state,
         environment_command(
@@ -2660,6 +2672,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
           bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
           grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
           ambient_model, lamp_shadows, sky_background, haze, haze_distance, star_field,
+          aperture, focus,
         ),
       )
       sync_last_code(api, state)

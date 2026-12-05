@@ -19,7 +19,7 @@ export const TOPICS = [
   { name: "scene", about: "entities: shapes, transforms, parents, labels, colliders" },
   { name: "camera", about: "where the scene is seen from" },
   { name: "material", about: "surfaces: PBR parameters, opacity, maps, parallax" },
-  { name: "light", about: "key light, lamps, environment (exposure, grading, sky, haze, stars)" },
+  { name: "light", about: "key light, lamps, environment (exposure, grading, sky, haze, stars, lens)" },
   { name: "time", about: "tracks, emitters, stateful simulation: motion as structure" },
   { name: "volume", about: "scatter fields: clouds, plumes, fog" },
   { name: "spacetime", about: "gravitational lensing and accretion disks" },

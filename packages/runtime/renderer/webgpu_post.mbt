@@ -20,6 +20,7 @@ const POST_SHADER : String =
   #|@group(1) @binding(5) var auxD: texture_2d<f32>;
   #|@group(1) @binding(6) var sceneDepth: texture_depth_2d;
   #|@group(1) @binding(7) var postSampler: sampler;
+  #|@group(1) @binding(8) var lensBlur: texture_2d<f32>;
   #|
   #|struct PostVertexOutput {
   #|  @builtin(position) position: vec4f,
@@ -77,6 +78,108 @@ const POST_SHADER : String =
   #|  return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
   #|}
   #|
+  #|// the blur disc of a point at view depth z, in pixels of the full frame
+  #|fn lensCircle(z: f32) -> f32 {
+  #|  return post.value5.x * post.value6.x * (post.value0.y * 0.5) / post.value5.y * abs(1.0 - post.value5.y / z);
+  #|}
+  #|
+  #|// interleaved gradient noise turns every pixel's tap spiral
+  #|fn lensTurn(p: vec2f) -> f32 {
+  #|  return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
+  #|}
+  #|
+  #|@fragment
+  #|fn dofMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let full = post.value0.xy;
+  #|  let half = post.value0.zw;
+  #|  // the pixel's centre in rows counted from the bottom, as the scene's uv is
+  #|  let point = vec2f(floor(position.x) + 0.5, half.y - 0.5 - floor(position.y));
+  #|  let centre = point * 2.0;
+  #|  let uv = point / half;
+  #|  // the disc is gathered at half resolution, one lens sample per tap. The texel's colour
+  #|  // is the average of the four full-resolution texels under it, so its depth is the
+  #|  // nearest the lens reads among them: a texel holding part of a nearer surface is
+  #|  // blurred by that surface's disc, whichever of its rows the surface covers
+  #|  let corner = vec2i(centre);
+  #|  let depth = min(
+  #|    min(fetchLensDepth(corner), fetchLensDepth(corner + vec2i(-1, 0))),
+  #|    min(fetchLensDepth(corner + vec2i(0, -1)), fetchLensDepth(corner + vec2i(-1, -1)))
+  #|  );
+  #|  // no wider than the tap budget covers: beyond it the disc would be a scatter of points
+  #|  let radius = min(lensCircle(depth) * 0.5, 7.0);
+  #|  var sum = fetchColor(source, uv);
+  #|  if (radius > 0.75) {
+  #|    let taps = i32(clamp(ceil(radius * radius * 1.5), 6.0, 64.0));
+  #|    // a golden-angle spiral turned per pixel; each tap is the last one turned by the
+  #|    // golden angle again, so the loop carries no trigonometry
+  #|    let turn = 6.2831853 * lensTurn(point);
+  #|    var direction = vec2f(cos(turn), sin(turn));
+  #|    let spread = radius * 2.0 / sqrt(f32(taps));
+  #|    var total = sum;
+  #|    for (var index = 0; index < 64; index = index + 1) {
+  #|      if (index >= taps) {
+  #|        break;
+  #|      }
+  #|      let offset = direction * (spread * sqrt(f32(index) + 0.5));
+  #|      // the tap is one texel, colour and depth alike: a filtered colour would carry the
+  #|      // far side of a silhouette into a tap whose depth is on the near side
+  #|      let tapTexel = clamp(vec2i(floor(centre + offset)), vec2i(0), vec2i(full) - vec2i(1));
+  #|      let tapDepth = fetchLensDepth(tapTexel);
+  #|      // a lens sample's ray is read where it meets the depth it finds: a sharper layer's
+  #|      // footprint around this pixel is the smaller, so the sample is drawn in by the
+  #|      // ratio of the two discs; a blurrier one is read where it lies. A surface in focus
+  #|      // therefore neither bleeds nor takes colour, whatever side of a silhouette its
+  #|      // pixel centre falls
+  #|      let scale = min(1.0, min(lensCircle(tapDepth) * 0.5, 7.0) / radius);
+  #|      let sampleTexel = clamp(vec2i(floor(centre + offset * scale)), vec2i(0), vec2i(full) - vec2i(1));
+  #|      total = total + textureLoad(source, vec2i(sampleTexel.x, i32(full.y) - 1 - sampleTexel.y), 0).rgb;
+  #|      direction = vec2f(
+  #|        direction.x * -0.73736888 - direction.y * 0.67549029,
+  #|        direction.x * 0.67549029 + direction.y * -0.73736888,
+  #|      );
+  #|    }
+  #|    sum = total / (1.0 + f32(taps));
+  #|  }
+  #|  // premultiplied by its share of the blur: a texel in focus adds nothing to a blurred neighbour
+  #|  let blend = clamp(radius * 2.0 - 1.0, 0.0, 1.0);
+  #|  return vec4f(sum * blend, blend);
+  #|}
+  #|
+  #|@fragment
+  #|fn presentLensMain(input: PostVertexOutput) -> @location(0) vec4f {
+  #|  let uv = clamp(input.uv, vec2f(0.001), vec2f(0.999));
+  #|  // in focus is a disc under a pixel wide; the blur takes over from there
+  #|  let disc = lensCircle(linearDepth(fetchDepth(vec2i(floor(uv * post.value0.xy)))));
+  #|  let clamped = clamp(uv, vec2f(0.001), vec2f(0.999));
+  #|  let gathered = textureSampleLevel(lensBlur, postSampler, textureUv(clamped), 0.0);
+  #|  let blurred = select(fetchColor(source, uv), gathered.rgb / max(gathered.a, 0.0001), gathered.a > 0.0001);
+  #|  let color = mix(fetchColor(source, uv), blurred, clamp(disc - 1.0, 0.0, 1.0));
+  #|  let ao = fetchScalar(auxA, uv);
+  #|  let bloom = fetchColor(auxB, uv) * 0.5 + fetchColor(auxC, uv) * 0.3 + fetchColor(auxD, uv) * 0.2;
+  #|  var graded = color * mix(1.0, ao, post.value2.z) + bloom * post.value2.w;
+  #|  if (post.value4.w > 0.5) {
+  #|    graded = postSrgb(postAces(graded));
+  #|  }
+  #|  if (post.value4.z > 0.5) {
+  #|    graded = clamp((graded * (2.51 * graded + vec3f(0.03))) / (graded * (2.43 * graded + vec3f(0.59)) + vec3f(0.14)), vec3f(0.0), vec3f(1.0));
+  #|  }
+  #|  if (post.value3.w != 0.0 || post.value4.x != 1.0 || post.value4.y != 1.0) {
+  #|    graded = pow(clamp(graded * post.value4.y + vec3f(post.value3.w), vec3f(0.0), vec3f(1.0)), vec3f(1.0 / post.value4.x));
+  #|  }
+  #|  if (post.value3.x != 1.0) {
+  #|    let luma = dot(graded, vec3f(0.2126, 0.7152, 0.0722));
+  #|    graded = mix(vec3f(luma), graded, post.value3.x);
+  #|  }
+  #|  if (post.value3.y != 1.0) {
+  #|    graded = clamp((graded - vec3f(0.5)) * post.value3.y + vec3f(0.5), vec3f(0.0), vec3f(1.0));
+  #|  }
+  #|  if (post.value3.z > 0.0) {
+  #|    let d = distance(uv, vec2f(0.5)) * 1.41421356;
+  #|    graded = graded * (1.0 - post.value3.z * smoothstep(0.4, 1.0, d));
+  #|  }
+  #|  return vec4f(graded, 1.0);
+  #|}
+  #|
   #|fn clampPixel(p: vec2i) -> vec2i {
   #|  return clamp(p, vec2i(0), vec2i(post.value0.xy) - vec2i(1));
   #|}
@@ -85,6 +188,31 @@ const POST_SHADER : String =
   #|  let clamped = clampPixel(p);
   #|  let row = i32(post.value0.y) - 1 - clamped.y;
   #|  return textureLoad(sceneDepth, vec2i(clamped.x, row), 0);
+  #|}
+  #|
+  #|// the depth the lens reads, in view units: of one texel and the four it touches
+  #|fn lensDepthAt(p: vec2i) -> f32 {
+  #|  let around = min(
+  #|    min(linearDepth(fetchDepth(p + vec2i(1, 0))), linearDepth(fetchDepth(p - vec2i(1, 0)))),
+  #|    min(linearDepth(fetchDepth(p + vec2i(0, 1))), linearDepth(fetchDepth(p - vec2i(0, 1))))
+  #|  );
+  #|  return min(linearDepth(fetchDepth(p)), around);
+  #|}
+  #|
+  #|// a texel that straddles a silhouette is resolved at its pixel centre alone, while its
+  #|// colour averages every sample: read as that centre it belongs to the far side, and its
+  #|// near half travels into the far blur. The lens therefore reads each texel as near as the
+  #|// nearest surface it touches
+  #|@fragment
+  #|fn lensDepthMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let p = vec2i(i32(floor(position.x)), i32(post.value0.y) - 1 - i32(floor(position.y)));
+  #|  return vec4f(lensDepthAt(p), 0.0, 0.0, 1.0);
+  #|}
+  #|
+  #|fn fetchLensDepth(p: vec2i) -> f32 {
+  #|  let clamped = clampPixel(p);
+  #|  let row = i32(post.value0.y) - 1 - clamped.y;
+  #|  return textureLoad(auxA, vec2i(clamped.x, row), 0).r;
   #|}
   #|
   #|fn tapPoint(p: vec2i, fallback: f32) -> vec3f {
@@ -1363,7 +1491,13 @@ const POST_PASS_SSR_TRACE : Int32 = 16
 const POST_PASS_SSR_REPLACE : Int32 = 17
 
 ///|
-const POST_PASS_COUNT : Int32 = 18
+const POST_PASS_DOF : Int32 = 18
+
+///|
+const POST_PASS_LENS_DEPTH : Int32 = 19
+
+///|
+const POST_PASS_COUNT : Int32 = 20
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 56
@@ -1395,6 +1529,9 @@ priv struct GpuPost {
   bloom_blur_pipeline : GpuRenderPipeline
   bloom_downsample_pipeline : GpuRenderPipeline
   present_pipeline : GpuRenderPipeline
+  present_lens_pipeline : GpuRenderPipeline
+  dof_pipeline : GpuRenderPipeline
+  lens_depth_pipeline : GpuRenderPipeline
   accumulate_pipeline : GpuRenderPipeline
   depth_pipeline : GpuRenderPipeline
   depth_data : JsFloat32Array
@@ -1430,6 +1567,8 @@ priv struct GpuPost {
   mut ssr_extra : GpuTarget
   mut ssr_trace : GpuTarget
   mut ssr_trace_meta : GpuTarget
+  mut lens : GpuTarget
+  mut lens_depth : GpuTarget
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -1455,7 +1594,7 @@ fn uniform_layout_descriptor() -> JsObject {
 ///|
 fn post_texture_layout_descriptor() -> JsObject {
   let entries : Array[JsObject] = []
-  for binding in [1, 2, 3, 4, 5] {
+  for binding in [1, 2, 3, 4, 5, 8] {
     entries.push(layout_entry(binding, "texture", sampler_type("float")))
   }
   entries.push(layout_entry(6, "texture", sampler_type("depth")))
@@ -1896,6 +2035,15 @@ fn create_gpu_post(
     present_pipeline: create_post_pipeline(
       device, post_shader, "presentMain", format, post_pipeline_layout,
     ),
+    present_lens_pipeline: create_post_pipeline(
+      device, post_shader, "presentLensMain", format, post_pipeline_layout,
+    ),
+    dof_pipeline: create_post_pipeline(
+      device, post_shader, "dofMain", "rgba16float", post_pipeline_layout,
+    ),
+    lens_depth_pipeline: create_post_pipeline(
+      device, post_shader, "lensDepthMain", "rgba16float", post_pipeline_layout,
+    ),
     accumulate_pipeline: create_blended_post_pipeline(
       device, post_shader, "accumulateMain", "rgba16float", post_pipeline_layout,
     ),
@@ -1953,6 +2101,8 @@ fn create_gpu_post(
     ssr_extra: empty_target(),
     ssr_trace: empty_target(),
     ssr_trace_meta: empty_target(),
+    lens: empty_target(),
+    lens_depth: empty_target(),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -2491,6 +2641,7 @@ fn render_webgpu_volumes(
         renderer.post.ao.view,
         renderer.post.ao.view,
         renderer.post.ao.view,
+        white_view(renderer),
       )
       let up_desc = js_object_new()
       js_set(
@@ -2647,6 +2798,8 @@ fn ensure_post_targets(
   destroy_target(renderer.post.ssr_extra)
   destroy_target(renderer.post.ssr_trace)
   destroy_target(renderer.post.ssr_trace_meta)
+  destroy_target(renderer.post.lens)
+  destroy_target(renderer.post.lens_depth)
   let device = renderer.device
   let ao_width = half_size(width)
   let ao_height = half_size(height)
@@ -2704,6 +2857,15 @@ fn ensure_post_targets(
     half_size(height),
     "rgba16float",
   )
+  // the lens blur is gathered at half resolution and laid over the sharp frame
+  renderer.post.lens = create_target(
+    device,
+    half_size(width),
+    half_size(height),
+    "rgba16float",
+  )
+  // the depth the lens reads, per texel of the full frame
+  renderer.post.lens_depth = create_target(device, width, height, "rgba16float")
   renderer.post.groups = js_object_new()
   renderer.post.version = renderer.post.version + 1
   renderer.post.width = width
@@ -2745,6 +2907,7 @@ fn post_textures(
   second : JsValue,
   third : JsValue,
   fourth : JsValue,
+  lens : JsValue,
 ) -> GpuBindGroup {
   let cache_key = "\{key}-\{renderer.post.version}"
   let cached = js_get(to_js(renderer.post.groups), cache_key)
@@ -2765,6 +2928,7 @@ fn post_textures(
         bind_group_entry(5, fourth),
         bind_group_entry(6, renderer.scene_depth_view),
         bind_group_entry(7, to_js(renderer.post.sampler)),
+        bind_group_entry(8, lens),
       ]),
     ),
   )
@@ -3050,6 +3214,7 @@ fn render_webgpu_ssr_trace(
       renderer.post.ssr_frame.view,
       renderer.post.ssr_extra.view,
       white,
+      white_view(renderer),
     ),
   )
   gpu_pass_draw(pass, 3)
@@ -3113,6 +3278,7 @@ fn render_webgpu_ssr_replace(
       renderer.post.ssr_material.view,
       renderer.post.ssr_frame.view,
       renderer.post.ssr_shading.view,
+      white_view(renderer),
     ),
   )
   gpu_pass_draw(pass, 3)
@@ -3149,7 +3315,16 @@ fn render_webgpu_ao(
     encoder,
     renderer.post.ssao_pipeline,
     POST_PASS_SSAO,
-    post_textures(renderer, "ssao", white, white, white, white, white),
+    post_textures(
+      renderer,
+      "ssao",
+      white,
+      white,
+      white,
+      white,
+      white,
+      white_view(renderer),
+    ),
     renderer.post.ao.view,
     "clear",
     "store",
@@ -3173,6 +3348,7 @@ fn render_webgpu_ao(
       white,
       white,
       white,
+      white_view(renderer),
     ),
     renderer.post.ao_blur.view,
     "clear",
@@ -3207,6 +3383,7 @@ fn render_webgpu_blur(
       white,
       white,
       white,
+      white_view(renderer),
     ),
     temporary.view,
     "clear",
@@ -3226,6 +3403,7 @@ fn render_webgpu_blur(
       white,
       white,
       white,
+      white_view(renderer),
     ),
     target.view,
     "clear",
@@ -3251,7 +3429,16 @@ fn render_webgpu_downsample(
     encoder,
     renderer.post.bloom_downsample_pipeline,
     index,
-    post_textures(renderer, key, source.view, white, white, white, white),
+    post_textures(
+      renderer,
+      key,
+      source.view,
+      white,
+      white,
+      white,
+      white,
+      white_view(renderer),
+    ),
     target.view,
     "clear",
     "store",
@@ -3284,7 +3471,16 @@ fn render_webgpu_bloom(
     encoder,
     renderer.post.bloom_pipeline,
     POST_PASS_BLOOM_EXTRACT,
-    post_textures(renderer, "extract", source, white, white, white, white),
+    post_textures(
+      renderer,
+      "extract",
+      source,
+      white,
+      white,
+      white,
+      white,
+      white_view(renderer),
+    ),
     bloom.view,
     "clear",
     "store",
@@ -3335,6 +3531,94 @@ fn render_webgpu_bloom(
 }
 
 ///|
+// the depth the lens reads: one pass over the depth pre-pass, before anything gathers
+fn render_webgpu_lens_depth(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+) -> Unit {
+  let white = white_view(renderer)
+  post_write(renderer, POST_PASS_LENS_DEPTH, [
+    Float::from_int(renderer.post.width),
+    Float::from_int(renderer.post.height),
+  ])
+  run_post_pass(
+    renderer,
+    encoder,
+    renderer.post.lens_depth_pipeline,
+    POST_PASS_LENS_DEPTH,
+    post_textures(
+      renderer, "lens-depth", white, white, white, white, white, white,
+    ),
+    renderer.post.lens_depth.view,
+    "clear",
+    "store",
+  )
+}
+
+///|
+// the lens blur of one frame, gathered at half resolution from the resolved frame
+// and the depth the lens reads
+fn render_webgpu_dof(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+  source : JsValue,
+  source_key : String,
+) -> Unit {
+  let environment = js_get(plan, "environment")
+  let white = white_view(renderer)
+  post_write(renderer, POST_PASS_DOF, [
+    Float::from_int(renderer.post.width),
+    Float::from_int(renderer.post.height),
+    Float::from_int(renderer.post.lens.width),
+    Float::from_int(renderer.post.lens.height),
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    js_float(environment, "aperture"),
+    js_float(environment, "focus"),
+    0.0F,
+    0.0F,
+    js_float(js_get(plan, "camera"), "focal"),
+    0.0F,
+    0.0F,
+    0.0F,
+  ])
+  run_post_pass(
+    renderer,
+    encoder,
+    renderer.post.dof_pipeline,
+    POST_PASS_DOF,
+    post_textures(
+      renderer,
+      "dof-\{source_key}",
+      source,
+      renderer.post.lens_depth.view,
+      white,
+      white,
+      white,
+      white,
+    ),
+    renderer.post.lens.view,
+    "clear",
+    "store",
+  )
+}
+
+///|
 fn render_webgpu_present(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
@@ -3346,14 +3630,26 @@ fn render_webgpu_present(
   ao_strength : Float,
   bloom_strength : Float,
   source_key : String,
+  lens~ : Bool = false,
 ) -> Unit {
   let environment = js_get(plan, "environment")
   let white = white_view(renderer)
   let lit_ao = ao_strength > 0.0001
   let lit_bloom = bloom_strength > 0.0001
+  // with the lens open the frame's size, the aperture, the focus and the focal join
+  let frame_width = if lens {
+    Float::from_int(renderer.post.width)
+  } else {
+    0.0F
+  }
+  let frame_height = if lens {
+    Float::from_int(renderer.post.height)
+  } else {
+    0.0F
+  }
   post_write(renderer, POST_PASS_PRESENT, [
-    0.0F,
-    0.0F,
+    frame_width,
+    frame_height,
     0.0F,
     0.0F,
     0.0F,
@@ -3372,15 +3668,31 @@ fn render_webgpu_present(
     js_float(environment, "gradeGain"),
     js_float(environment, "gradeTone"),
     1.0F,
+    js_float(environment, "aperture"),
+    js_float(environment, "focus"),
+    0.0F,
+    0.0F,
+    js_float(js_get(plan, "camera"), "focal"),
+    0.0F,
+    0.0F,
+    0.0F,
   ])
   run_post_pass(
     renderer,
     encoder,
-    renderer.post.present_pipeline,
+    if lens {
+      renderer.post.present_lens_pipeline
+    } else {
+      renderer.post.present_pipeline
+    },
     POST_PASS_PRESENT,
     post_textures(
       renderer,
-      "present-\{source_key}",
+      if lens {
+        "presentLens-\{source_key}"
+      } else {
+        "present-\{source_key}"
+      },
       source,
       if lit_ao {
         renderer.post.ao_blur.view
@@ -3399,6 +3711,11 @@ fn render_webgpu_present(
       },
       if lit_bloom {
         renderer.post.level2.view
+      } else {
+        white
+      },
+      if lens {
+        renderer.post.lens.view
       } else {
         white
       },

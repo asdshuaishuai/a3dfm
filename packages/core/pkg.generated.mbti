@@ -398,6 +398,8 @@ pub const METRIC_AO_RADIUS : Int32 = 29
 
 pub const METRIC_AO_STRENGTH : Int32 = 28
 
+pub const METRIC_APERTURE : Int32 = 80
+
 pub const METRIC_BLOOM_STRENGTH : Int32 = 30
 
 pub const METRIC_BLOOM_THRESHOLD : Int32 = 31
@@ -415,6 +417,8 @@ pub const METRIC_CELESTIAL : Int32 = 68
 pub const METRIC_ENTITY_COUNT : Int32 = 6
 
 pub const METRIC_EXPOSURE : Int32 = 25
+
+pub const METRIC_FOCUS : Int32 = 81
 
 pub const METRIC_FRAME_HEIGHT : Int32 = 20
 
@@ -490,7 +494,7 @@ pub const METRIC_SKY_BACKGROUND : Int32 = 56
 
 pub const METRIC_SKY_STRENGTH : Int32 = 43
 
-pub const METRIC_SLOTS : Int32 = 80
+pub const METRIC_SLOTS : Int32 = 82
 
 pub const METRIC_SPACE_TIME : Int32 = 60
 
@@ -620,15 +624,19 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 47
+pub const PLAN_VERSION : Int32 = 48
 
-pub const PROTOCOL_VERSION : Int32 = 46
+pub const PROTOCOL_VERSION : Int32 = 47
 
-pub const REQUEST_HEADER_WORDS : Int32 = 90
+pub const REQUEST_APERTURE : Int32 = 70
+
+pub const REQUEST_FOCUS : Int32 = 71
+
+pub const REQUEST_HEADER_WORDS : Int32 = 92
 
 pub const REQUEST_STAR_FIELD : Int32 = 69
 
-pub const REQUEST_STRUCTURE : Int32 = 70
+pub const REQUEST_STRUCTURE : Int32 = 72
 
 pub const RIPPLE_FIELDS : Int32 = 11
 
@@ -946,7 +954,7 @@ pub enum Command {
   Camera(@fixed.Vec3, @fixed.Vec3)
   CameraFocal(@fixed.Vec3, @fixed.Vec3, Int32)
   Light(@fixed.Vec3, Int32)
-  Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   SpawnMesh(Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32)
   Texture(Int32, Int32)
   NormalTexture(Int32, Int32)
@@ -1353,6 +1361,8 @@ pub struct World {
   mut haze : Int32
   mut haze_distance : Int32
   mut star_field : Int32
+  mut aperture : Int32
+  mut focus : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -1374,6 +1384,7 @@ pub fn World::ambient_intensity(Self) -> Int32
 pub fn World::ambient_model(Self) -> Int32
 pub fn World::ao_radius(Self) -> Int32
 pub fn World::ao_strength(Self) -> Int32
+pub fn World::aperture(Self) -> Int32
 pub fn World::attach_sim(Self, ParticleSimState?) -> Unit
 pub fn World::bloom_strength(Self) -> Int32
 pub fn World::bloom_threshold(Self) -> Int32
@@ -1402,6 +1413,7 @@ pub fn World::entity_count(Self) -> Int32
 pub fn World::evaluate(Self, Int32) -> Unit
 pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
+pub fn World::focus(Self) -> Int32
 pub fn World::grade_contrast(Self) -> Int32
 pub fn World::grade_gain(Self) -> Int32
 pub fn World::grade_gamma(Self) -> Int32
@@ -1452,7 +1464,7 @@ pub fn World::set_collider(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_color(Self, Int32, Int32) -> Int32
 pub fn World::set_emissive_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_emitter(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, collide? : Int32, restitution? : Int32, friction? : Int32, drag? : Int32, settle_speed? : Int32) -> Int32
-pub fn World::set_environment(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, haze? : Int32, haze_distance? : Int32, star_field? : Int32) -> Int32
+pub fn World::set_environment(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, haze? : Int32, haze_distance? : Int32, star_field? : Int32, aperture? : Int32, focus? : Int32) -> Int32
 pub fn World::set_height_scale(Self, Int32, Int32) -> Int32
 pub fn World::set_height_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_lamp(Self, Int32, Int32, Int32) -> Int32

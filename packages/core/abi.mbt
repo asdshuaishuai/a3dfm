@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 46
+pub const PROTOCOL_VERSION : Int32 = 47
 
 ///|
-pub const PLAN_VERSION : Int32 = 47
+pub const PLAN_VERSION : Int32 = 48
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -147,10 +147,16 @@ pub const INSTALL_HEADER_WORDS : Int32 = 39 + STRUCTURE_WORDS
 pub const REQUEST_STAR_FIELD : Int32 = 69
 
 ///|
-pub const REQUEST_STRUCTURE : Int32 = 70
+pub const REQUEST_APERTURE : Int32 = 70
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = 70 + STRUCTURE_WORDS
+pub const REQUEST_FOCUS : Int32 = 71
+
+///|
+pub const REQUEST_STRUCTURE : Int32 = 72
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = 72 + STRUCTURE_WORDS
 
 ///|
 pub const ENT_BONE_BASE : Int32 = 63
@@ -168,7 +174,13 @@ pub const METRIC_SPACE_TIME : Int32 = 60
 pub const METRIC_CELESTIAL : Int32 = 60 + SPACE_TIME_WORDS
 
 ///|
-pub const METRIC_SLOTS : Int32 = 60 + STRUCTURE_WORDS
+pub const METRIC_APERTURE : Int32 = METRIC_CELESTIAL + CELESTIAL_WORDS
+
+///|
+pub const METRIC_FOCUS : Int32 = METRIC_APERTURE + 1
+
+///|
+pub const METRIC_SLOTS : Int32 = 62 + STRUCTURE_WORDS
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -542,7 +554,7 @@ test "abi layout constants and texture slots stay consistent" {
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
-  assert_eq(METRIC_CELESTIAL + CELESTIAL_WORDS, METRIC_SLOTS)
+  assert_eq(METRIC_FOCUS + 1, METRIC_SLOTS)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_HEADER_WORDS)
   assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_HEADER_WORDS)
   assert_true(

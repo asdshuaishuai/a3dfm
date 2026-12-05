@@ -278,7 +278,7 @@ test("screen-space reflection strength is gated environment state like the other
   const plan = engine.renderPlan();
   assert.ok(Math.abs(plan.environment.ssrStrength - 0.8) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
-  assert.equal(observation.planLength, (90 + 64) * 4);
+  assert.equal(observation.planLength, (92 + 64) * 4);
   twin.environment({ ssrStrength: 0.8 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
 });
@@ -312,7 +312,7 @@ test("shadow softness is gated environment state that leaves default hashes alon
   assert.ok(Math.abs(plan.environment.shadowSoftness - 0.6) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (90 + 64) * 4);
+  assert.equal(observation.planLength, (92 + 64) * 4);
   twin.environment({ shadowSoftness: 0.6 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
   const before = engine.observe().stateHashHex;
@@ -358,7 +358,7 @@ test("the ambient model is gated environment state that leaves default hashes al
   assert.equal(plan.environment.ambientModel, "sky");
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (90 + 64) * 4);
+  assert.equal(observation.planLength, (92 + 64) * 4);
   assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", SKY_COLUMNS, SKY_ROWS, 1, "rgba8"]);
   assert.equal(plan.skyTable.pixels.length, SKY_COLUMNS * SKY_ROWS * 4);
   assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
@@ -492,7 +492,7 @@ test("lamp shadows are gated environment state that leaves default hashes alone"
   assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
   assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(engine.observe().planLength, (90 + 2 * 64) * 4);
+  assert.equal(engine.observe().planLength, (92 + 2 * 64) * 4);
   assert.equal(engine.environment({ lampShadows: 1.5 }).lastError, -5);
   assert.equal(engine.environment({ lampShadows: -0.1 }).lastError, -5);
   assert.equal(engine.observe().environment.lampShadows, 0);
@@ -584,6 +584,64 @@ test("aerial perspective haze is validated, hashed only when on, and reaches obs
   engine.beginRevision();
   engine.environment({ haze: 0.25 });
   assert.equal(engine.observeActive().environment.haze, 0.25);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
+});
+
+test("the lens is gated environment state: a shut aperture leaves every hash alone and focus rides with it", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  for (const target of [plain, engine]) {
+    target.reset(91);
+    target.spawn({ shape: "cube", position: [0, 0, 0] });
+  }
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(plain.observe().environment.aperture, 0);
+  assert.equal(plain.observe().environment.focus, 1);
+  const plainPlan = plain.renderPlan();
+  // focus alone is not state: with the aperture shut nothing is blurred
+  assert.equal(engine.environment({ focus: 4 }).lastError, 0);
+  assert.equal(engine.observe().environment.focus, 4);
+  assert.equal(engine.renderPlan().environment.focus, 4);
+  assert.equal(engine.installManifest().environment.focus, 4);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plainPlan.hashHex);
+  assert.equal(engine.environment({ aperture: 1.5 }).lastError, -5);
+  assert.equal(engine.environment({ aperture: -0.1 }).lastError, -5);
+  assert.equal(engine.environment({ aperture: 0.25, focus: 0.1 }).lastError, -5);
+  assert.equal(engine.environment({ aperture: 0.25, focus: 300 }).lastError, -5);
+  assert.equal(engine.observe().environment.aperture, 0);
+  assert.equal(engine.environment({ aperture: 0.25, focus: 4 }).lastError, 0);
+  assert.equal(engine.observe().environment.aperture, 0.25);
+  assert.equal(engine.renderPlan().environment.aperture, 0.25);
+  assert.equal(engine.renderPlan().environment.focus, 4);
+  assert.notEqual(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.renderPlan().installHashHex, plainPlan.installHashHex);
+  assert.notEqual(engine.renderPlan().hashHex, plainPlan.hashHex);
+  // the focus is part of the gated pair: another focus is another state
+  const other = create_agent_field(bytes);
+  other.reset(91);
+  other.spawn({ shape: "cube", position: [0, 0, 0] });
+  other.environment({ aperture: 0.25, focus: 5 });
+  assert.notEqual(other.renderPlan().hashHex, engine.renderPlan().hashHex);
+  // and shutting the aperture gives back the default hashes whatever the focus says
+  // (the command count is part of the sequence, so the control runs as many commands)
+  const control = create_agent_field(bytes);
+  control.reset(91);
+  control.spawn({ shape: "cube", position: [0, 0, 0] });
+  for (let step = 0; step < 3; step += 1) assert.equal(control.environment({}).lastError, 0);
+  assert.equal(engine.environment({ aperture: 0, focus: 7 }).lastError, 0);
+  assert.equal(engine.observe().environment.focus, 7);
+  assert.equal(engine.observe().stateHashHex, control.observe().stateHashHex);
+  assert.equal(engine.renderPlan().installHashHex, control.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, control.renderPlan().hashHex);
+  assert.equal(engine.environment({ aperture: 1, focus: 0.25 }).lastError, 0);
+  assert.equal(engine.environment({ aperture: 1, focus: 200 }).lastError, 0);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  engine.environment({ aperture: 0.5, focus: 2 });
+  assert.equal(engine.observeActive().environment.aperture, 0.5);
   engine.rollbackRevision();
   assert.equal(engine.observe().stateHashHex, before);
 });

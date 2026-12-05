@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-two analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-three analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -28,7 +28,9 @@
 //                                        screen occlusion, the parallax lookup shift
 //                                        of a height map, additive blending, the
 //                                        material-scatter law, the aerial-perspective
-//                                        law, the baked occlusion map, volume light
+//                                        law, the baked occlusion map, the lens
+//                                        in playback (the blur disc of one frame
+//                                        against the closed form), volume light
 //                                        marching and phase, the column's shadow
 //                                        under an 8-degree light (grazingSun), the
 //                                        noise-source field (light, haze, half
@@ -2630,6 +2632,27 @@ async function pageOracles(config) {
     const dofFocus = edgeProfile(await capture(engine, backend, "still-dof-focus", [32, aperture, stillDepth]), dofPlan, null, aperture);
     const discRadius = (value) => 2 * Math.sqrt(Math.max(value.variance - dofSharp.variance, 0));
     const expectedRadius = aperture * dofPlan.camera.focal / focus * Math.abs(1 - focus / stillDepth) * height / 2;
+    // Depth of field in playback: the same slab and the same closed form, through
+    // the post chain's half-resolution gather instead of 32 accumulated samples
+    const lensAperture = 0.12;
+    const lensClosedForm = (open) => open * dofPlan.camera.focal / focus * Math.abs(1 - focus / stillDepth) * height / 2;
+    const lensEnvironment = { ...dofPlan.environment };
+    for (const key of Object.keys(lensEnvironment)) if (typeof lensEnvironment[key] === "string" && lensEnvironment[key].startsWith("#")) lensEnvironment[key] = Number.parseInt(lensEnvironment[key].slice(1), 16);
+    // the sharp reference goes through the same offscreen path: with every effect off the
+    // frame is presented straight from the multisampled target, and a resolve averages
+    // linear radiance where the direct path averages tone-mapped samples. The aperture is
+    // a twentieth of the measured one, so the path is taken and the disc is a twentieth of
+    // a pixel: under what the gather and the composite respond to
+    engine.environment({ ...lensEnvironment, aperture: lensAperture / 20, focus });
+    const lensSharp = edgeProfile(await capture(engine, backend, "lens-sharp"), dofPlan, null, 0);
+    engine.environment({ ...lensEnvironment, aperture: lensAperture, focus });
+    const lensNear = edgeProfile(await capture(engine, backend, "lens-near"), dofPlan, null, lensClosedForm(lensAperture));
+    engine.environment({ ...lensEnvironment, aperture: 2 * lensAperture, focus });
+    const lensWide = edgeProfile(await capture(engine, backend, "lens-wide"), dofPlan, null, lensClosedForm(2 * lensAperture));
+    engine.environment({ ...lensEnvironment, aperture: lensAperture, focus: stillDepth });
+    const lensFocus = edgeProfile(await capture(engine, backend, "lens-focus"), dofPlan, null, lensAperture);
+    engine.environment(lensEnvironment);
+    const lensDisc = (value) => 2 * Math.sqrt(Math.max(value.variance - lensSharp.variance, 0));
     // Space-time structure. The lensing is each backend's own integration of null
     // geodesics, so it is checked against two references that share no code with it:
     // the shadow of a static observer, sin(a) = b_crit * sqrt(1 - 1/D) / D with
@@ -2875,6 +2898,7 @@ async function pageOracles(config) {
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
+      lensDoF: { measured: lensDisc(lensNear), expected: lensClosedForm(lensAperture), near: lensNear, wide: lensWide, focus: lensFocus, sharp: lensSharp },
       stillLevel: { measured: faceLevel(stillAa), expected: faceLevel(stillPlain) },
       bakeMap,
       aoMap,
@@ -3138,7 +3162,21 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"stillDoF".padEnd(17)} ${ok ? "pass" : "FAIL"}  blur disc radius at the slab 5.9 away with focus 3, 32 samples: measured ${(dof.measured ?? 0).toFixed(2)} px, closed form ${(dof.expected ?? 0).toFixed(2)} px, error ${(100 * error).toFixed(1)}% (tolerance 25%); doubling the aperture scales the variance by ${linear.toFixed(2)} (3.2 to 4.8); focusing on the slab leaves ${focusBlur.toFixed(3)} px^2 (below 0.15)`);
         if (process.env.TRACE) console.log(`  dof raw ${JSON.stringify({ sharp: dof.sharp, near: dof.near, wide: dof.wide, focus: dof.focus })}`);
-      }
+      
+      {
+        const lens = entry.lensDoF;
+        const error = Math.abs((lens.measured ?? 0) / (lens.expected ?? 1) - 1);
+        const near = lens.near.variance - lens.sharp.variance;
+        const linear = ((lens.wide.variance ?? 0) - (lens.sharp.variance ?? 0)) / Math.max(near, 1e-9);
+        const focusBlur = ((lens.focus.variance ?? 0) - (lens.sharp.variance ?? 0));
+        // the gather is capped at 64 taps and reads one texel per tap, and the blur is laid
+        // over the sharp frame where the disc is under a pixel: both leave a little less
+        // than the closed form
+        const ok = error <= 0.25 && linear >= 2.8 && linear <= 4.8 && focusBlur <= 0.25;
+        failed ||= !ok;
+        console.log(`  ${"lensDoF".padEnd(17)} ${ok ? "pass" : "FAIL"}  blur disc radius at the slab 5.9 away with focus 3, one frame through the post chain: measured ${(lens.measured ?? 0).toFixed(2)} px, closed form ${(lens.expected ?? 0).toFixed(2)} px, error ${(100 * error).toFixed(1)}% (tolerance 25%); doubling the aperture scales the variance by ${linear.toFixed(2)} (2.8 to 4.8); focusing on the slab leaves ${focusBlur.toFixed(3)} px^2 (below 0.25)`);
+        if (process.env.TRACE) console.log(`  lens raw ${JSON.stringify({ sharp: lens.sharp, near: lens.near, wide: lens.wide, focus: lens.focus })}`);
+      }}
       {
         const finding = entry.aoMap;
         const indirect = Math.abs(finding.indirect / finding.openExpected - 1);

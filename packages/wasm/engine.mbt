@@ -858,6 +858,8 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_AMBIENT_MODEL, world.ambient_model())
   host_metric(@core.METRIC_LAMP_SHADOWS, world.lamp_shadows())
   host_metric(@core.METRIC_SKY_BACKGROUND, world.sky_background())
+  host_metric(@core.METRIC_APERTURE, world.aperture())
+  host_metric(@core.METRIC_FOCUS, world.focus())
   host_metric(@core.METRIC_HAZE, world.haze())
   host_metric(@core.METRIC_HAZE_DISTANCE, world.haze_distance())
   host_metric(@core.METRIC_STAR_FIELD, world.star_field())
@@ -1378,6 +1380,24 @@ pub fn sky_background() -> Int32 {
   match runtime.candidate {
     Some(world) => world.sky_background()
     None => runtime.world.sky_background()
+  }
+}
+
+///|
+#export_name("aperture")
+pub fn aperture() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.aperture()
+    None => runtime.world.aperture()
+  }
+}
+
+///|
+#export_name("focus")
+pub fn focus() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.focus()
+    None => runtime.world.focus()
   }
 }
 
@@ -2027,6 +2047,10 @@ pub fn render() -> Int32 {
   if world.star_field() > 0 {
     hash = hash_i32(hash, world.star_field())
   }
+  if world.aperture() > 0 {
+    hash = hash_i32(hash, world.aperture())
+    hash = hash_i32(hash, world.focus())
+  }
   hash = hash_i32(hash, camera.focal())
   let lamps = lamp_slots(world)
   hash = hash_i32(hash, lamps.length())
@@ -2189,6 +2213,8 @@ pub fn render() -> Int32 {
   write_word(66, world.sky_background())
   write_word(67, world.haze())
   write_word(68, world.haze_distance())
+  write_word(@core.REQUEST_APERTURE, world.aperture())
+  write_word(@core.REQUEST_FOCUS, world.focus())
   write_word(@core.REQUEST_STAR_FIELD, world.star_field())
   let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
     matrices[index]

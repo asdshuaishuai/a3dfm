@@ -146,7 +146,7 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
       vec(track.wrap)
       put(track.key_count)
       for index in 0..<(track.key_count * 4) {
-        put(track.keys[index])
+        wide(put, track.keys[index])
       }
     }
   }

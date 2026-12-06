@@ -1136,7 +1136,7 @@ pub fn render_at(tick : Int32) -> Int32 {
 const TIME_MAGIC : Int32 = @core.TIME_MAGIC
 
 ///|
-const TIME_VERSION : Int32 = 1
+const TIME_VERSION : Int32 = 2
 
 ///|
 const TIME_ADDRESS : Int32 = @core.TIME_ADDRESS

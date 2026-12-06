@@ -280,7 +280,7 @@ pub const MAX_CELESTIAL_TEMPERATURE : Int32 = 40_000
 
 pub const MAX_CHECKPOINTS : Int32 = 32
 
-pub const MAX_COMMAND_BYTES : Int32 = 16_512
+pub const MAX_COMMAND_BYTES : Int32 = 32_900
 
 pub const MAX_COORD : Int32 = 1_048_576
 
@@ -646,9 +646,9 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 50
+pub const PLAN_VERSION : Int32 = 51
 
-pub const PROTOCOL_VERSION : Int32 = 49
+pub const PROTOCOL_VERSION : Int32 = 50
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -800,7 +800,7 @@ pub const TRACK_ROTATION : Int32 = 2
 
 pub const TRACK_ROUGHNESS : Int32 = 9
 
-pub const TRACK_SAMPLE_WORDS : Int32 = 13
+pub const TRACK_SAMPLE_WORDS : Int32 = 16
 
 pub const TRACK_SCALE : Int32 = 1
 
@@ -857,6 +857,8 @@ pub fn diffusion_noise(FixedArray[Float], UInt32, Float) -> FixedArray[Float]
 pub fn diffusion_noise_correlated(FixedArray[Float], Int32, Int32, UInt32, Float) -> FixedArray[Float]
 
 pub fn div(Int32, Int32) -> Int32
+
+pub fn hash_axis(UInt64, Int64) -> UInt64
 
 pub fn hash_u64(UInt64, UInt64) -> UInt64
 
@@ -1335,7 +1337,7 @@ pub struct Track {
   offset : Int32
   relative : Bool
   key_count : Int32
-  keys : FixedArray[Int32]
+  keys : FixedArray[Int64]
   angles : Bool
   wrap : @fixed.Vec3
 }
@@ -1353,7 +1355,7 @@ pub struct TrackSpec {
   offset : Int32
   relative : Bool
   key_count : Int32
-  keys : FixedArray[Int32]
+  keys : FixedArray[Int64]
   angles : Bool
   wrap : @fixed.Vec3
 }
@@ -1531,7 +1533,9 @@ pub fn World::set_space_time(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_specular(Self, Int32, Int32) -> Int32
 pub fn World::set_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_track(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Bool, FixedArray[Int32], Int32) -> Int32
+pub fn World::set_track_at(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Bool, FixedArray[Int64], Int32) -> Int32
 pub fn World::set_track_periodic(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Bool, FixedArray[Int32], Int32, Bool, @fixed.Vec3) -> Int32
+pub fn World::set_track_periodic_at(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Bool, FixedArray[Int64], Int32, Bool, @fixed.Vec3) -> Int32
 pub fn World::set_transmission(Self, Int32, Int32) -> Int32
 pub fn World::set_uv_transform(Self, Int32, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::shadow_softness(Self) -> Int32

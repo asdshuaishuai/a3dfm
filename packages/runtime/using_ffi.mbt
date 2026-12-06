@@ -138,6 +138,7 @@ pub using @ffi {
   js_u8_array_new,
   js_undefined,
   js_vec2,
+  js_double_or_nan,
   js_place,
   js_vec3,
   lamp_object,

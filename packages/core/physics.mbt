@@ -513,8 +513,8 @@ pub fn World::physics_report(
       if track.property != TRACK_POSITION && track.property != TRACK_ROTATION {
         continue
       }
-      let from = track_sample(track, tick)
-      let to = track_sample(track, tick + 1)
+      let from = track_sample(track, tick).to_vec()
+      let to = track_sample(track, tick + 1).to_vec()
       let step = fn(ahead : Int32, behind : Int32) -> Int32 {
         if track.angles {
           track_wrap_angle(ahead - behind)

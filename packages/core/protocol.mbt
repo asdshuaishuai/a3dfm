@@ -319,8 +319,9 @@ pub struct TrackSpec {
   length : Int32
   offset : Int32
   relative : Bool
+  // every key word in 64 bits: a place is a world place, the rest are 32-bit words
   key_count : Int32
-  keys : FixedArray[Int32]
+  keys : FixedArray[Int64]
   angles : Bool
   wrap : Vec3
 }
@@ -509,9 +510,9 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       if key_count < 0 || key_count > MAX_TRACK_KEYS {
         return Err(ERR_MALFORMED)
       }
-      let keys = FixedArray::make(key_count * 4, 0)
+      let keys = FixedArray::make(key_count * 4, 0L)
       for index in 0..<(key_count * 4) {
-        keys[index] = reader.i32()
+        keys[index] = reader.axis()
       }
       Command::Track(TrackSpec::{
         id,
@@ -745,7 +746,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
     Command::Track(spec) =>
-      world.set_track_periodic(
+      world.set_track_periodic_at(
         spec.id,
         spec.target,
         spec.property,
@@ -953,7 +954,7 @@ test "mesh build commands decode kind parameters and data length" {
 ///|
 test "decode track commands and apply them to the world" {
   let bytes : FixedArray[Byte] = FixedArray::make(
-    TRACK_COMMAND_HEADER_BYTES + 32,
+    TRACK_COMMAND_HEADER_BYTES + 64,
     b'\x00',
   )
   bytes[0] = CMD_TRACK.to_byte()
@@ -961,32 +962,21 @@ test "decode track commands and apply them to the world" {
   bytes[2] = TRACK_POSITION.to_byte()
   bytes[3] = TRACK_LOOP.to_byte()
   bytes[4] = TRACK_LINEAR.to_byte()
-  let words = [
-    1,
-    7,
-    0,
-    60,
-    0,
-    0,
-    2,
-    1,
-    0,
-    2 * ONE,
-    0,
-    0,
-    0,
-    0,
-    0,
-    60,
-    ONE,
-    0,
-    0,
-  ]
-  for index in 0..<words.length() {
-    let value = words[index]
+  // the header in 32-bit words, then every key word in eight bytes
+  let header = [1, 7, 0, 60, 0, 0, 2, 1, 0, 2 * ONE, 0]
+  for index in 0..<header.length() {
+    let value = header[index]
     let base = 5 + index * 4
     for shift in 0..<4 {
       bytes[base + shift] = ((value >> (shift * 8)) & 0xFF).to_byte()
+    }
+  }
+  let keys = [0, 0, 0, 0, 60, ONE, 0, 0]
+  for index in 0..<keys.length() {
+    let value = keys[index].to_int64()
+    let base = TRACK_COMMAND_HEADER_BYTES + index * 8
+    for shift in 0..<8 {
+      bytes[base + shift] = ((value >> (shift * 8)) & 0xFFL).to_byte()
     }
   }
   match decode(bytes) {
@@ -1002,8 +992,8 @@ test "decode track commands and apply them to the world" {
       assert_eq(spec.key_count, 2)
       assert_true(spec.angles)
       assert_eq(spec.wrap.y, 2 * ONE)
-      assert_eq(spec.keys[4], 60)
-      assert_eq(spec.keys[5], ONE)
+      assert_eq(spec.keys[4], 60L)
+      assert_eq(spec.keys[5], ONE.to_int64())
     }
     _ => assert_true(false)
   }

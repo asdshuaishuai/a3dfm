@@ -50,7 +50,7 @@ pub fn hash_vec_l(hash : UInt64, value : Vec3L) -> UInt64 {
 }
 
 ///|
-fn hash_axis(hash : UInt64, value : Int64) -> UInt64 {
+pub fn hash_axis(hash : UInt64, value : Int64) -> UInt64 {
   if value > -2_147_483_648L && value <= 2_147_483_647L {
     hash_u64(hash, value.to_int().reinterpret_as_uint().to_uint64())
   } else {

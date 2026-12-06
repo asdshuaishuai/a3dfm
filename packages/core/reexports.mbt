@@ -24,6 +24,7 @@ pub using @fixed {
   div,
   hash_u64,
   hash_vec,
+  hash_axis,
   hash_vec_l,
   isqrt,
   mul,

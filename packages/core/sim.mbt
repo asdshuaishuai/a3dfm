@@ -334,7 +334,7 @@ pub fn World::sim_author_hash(self : World) -> UInt64 {
       hash = hash_vec(hash, track.wrap)
     }
     for k in 0..<(track.key_count * 4) {
-      hash = hash_u64(hash, track.keys[k].reinterpret_as_uint().to_uint64())
+      hash = hash_axis(hash, track.keys[k])
     }
   }
   hash

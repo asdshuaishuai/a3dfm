@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 49
+pub const PROTOCOL_VERSION : Int32 = 50
 
 ///|
-pub const PLAN_VERSION : Int32 = 50
+pub const PLAN_VERSION : Int32 = 51
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -17,9 +17,9 @@ pub const MAX_FRAME_WIDTH : Int32 = 1920
 pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 ///|
-// a track at the key cap is the largest command: 33 bytes and 16 a key, so
-// 16 417 of them
-pub const MAX_COMMAND_BYTES : Int32 = 16_512
+// a track at the key cap is the largest command: 49 bytes and 32 a key, so
+// 32 817 of them
+pub const MAX_COMMAND_BYTES : Int32 = 32_900
 
 ///|
 pub const MESH_HEADER_BYTES : Int32 = 32
@@ -620,7 +620,7 @@ test "abi layout constants and texture slots stay consistent" {
   assert_true(
     TIME_ADDRESS + (4 + MAX_TRACKS * TRACK_SAMPLE_WORDS) * 4 <= SCATTER_ADDRESS,
   )
-  assert_true(33 + 16 * MAX_TRACK_KEYS <= MAX_COMMAND_BYTES)
+  assert_true(49 + 32 * MAX_TRACK_KEYS <= MAX_COMMAND_BYTES)
   let entity = Entity::{
     ..Entity::empty(),
     texture_id: 1,

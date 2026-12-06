@@ -38,6 +38,8 @@ pub fn cos_q(Int32) -> Int32
 
 pub fn div(Int32, Int32) -> Int32
 
+pub fn hash_axis(UInt64, Int64) -> UInt64
+
 pub fn hash_u64(UInt64, UInt64) -> UInt64
 
 pub fn hash_vec(UInt64, Vec3) -> UInt64

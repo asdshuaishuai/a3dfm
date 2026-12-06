@@ -296,3 +296,374 @@ test "the anchor frame and the world frame are the same map read from two places
   copy.reset(2U)
   assert_true(same_wide(copy.anchor(), Vec3L::zero()))
 }
+
+///|
+let far_shift : Vec3L = Vec3L::{
+  x: 1_000_000L * 65_536L,
+  y: -2_000_000L * 65_536L,
+  z: 3_000_000L * 65_536L,
+}
+
+///|
+// a scene with an orb on every kind of position track, placed at a shift:
+// keys, an orbit, a spring and noise each drive one orb, a relative track
+// leans on a fifth, and the camera and the light ride tracks of their own
+fn tracked_scene(shift : Vec3L) -> (World, FixedArray[Int32]) raise {
+  let world = World::new()
+  world.reset(23U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let ids = FixedArray::make(5, 0)
+  for index in 0..<5 {
+    ids[index] = world.spawn_at(SHAPE_ORB, shift, unit, Vec3::zero(), 0x808080)
+  }
+  let x = shift.x
+  let y = shift.y
+  let z = shift.z
+  let one = ONE.to_int64()
+  let at = fn(
+    id : Int32,
+    target : Int32,
+    property : Int32,
+    kind : Int32,
+    mode : Int32,
+    interp : Int32,
+    length : Int32,
+    relative : Bool,
+    keys : Array[Int64],
+    count : Int32,
+  ) -> Int32 {
+    world.set_track_periodic_at(
+      id,
+      target,
+      property,
+      kind,
+      mode,
+      interp,
+      0,
+      length,
+      0,
+      relative,
+      wide_keys(keys),
+      count,
+      false,
+      Vec3::zero(),
+    )
+  }
+  assert_eq(
+    at(
+      1,
+      ids[0],
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_SMOOTH,
+      120,
+      false,
+      [0L, x, y, z, 60L, x + one, y + one / 2, z - one, 120L, x, y, z],
+      3,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    at(
+      2,
+      ids[1],
+      TRACK_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      360,
+      false,
+      [x + 3 * one, y, z - one, 2 * one, one / 2, 360L, 90L, one / 3],
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    at(
+      3,
+      ids[2],
+      TRACK_POSITION,
+      TRACK_SPRING,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      120,
+      false,
+      [x, y, z, x + one, y + one, z + 2 * one, 16 * one, one / 2],
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    at(
+      4,
+      ids[3],
+      TRACK_POSITION,
+      TRACK_NOISE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      120,
+      false,
+      [x, y, z, one / 4, one / 8, one / 2, one, 3L, 7L, 0L, 0L, 0L],
+      3,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    at(
+      5,
+      ids[4],
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      60,
+      true,
+      [0L, one / 4, 0L, 0L, 60L, -one / 2, one / 8, 0L],
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    at(
+      6,
+      0,
+      TRACK_CAMERA_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      240,
+      false,
+      [x, y + one, z + 6 * one, one / 2, one / 4, 240L, 0L, 0L],
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    at(
+      7,
+      0,
+      TRACK_LIGHT_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      90,
+      false,
+      [
+        0L,
+        x - 4 * one,
+        y + 8 * one,
+        z + 5 * one,
+        90L,
+        x - 2 * one,
+        y + 9 * one,
+        z + 4 * one,
+      ],
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_camera_at(shift.plus(Vec3::{ x: 0, y: 0, z: 6 * ONE, }), shift),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_light_at(
+      shift.plus(Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, }),
+      0xFFF1D6,
+    ),
+    ERR_NONE,
+  )
+  (world, ids)
+}
+
+///|
+test "a track evaluated a million units away is the one at the origin plus the shift, whatever its kind" {
+  let (home, home_ids) = tracked_scene(Vec3L::zero())
+  let (away, away_ids) = tracked_scene(far_shift)
+  for id in 0..<5 {
+    assert_eq(home_ids[id], away_ids[id])
+  }
+  for tick in [0, 1, 17, 45, 60, 61, 119, 120, 180, 240, 359, 720] {
+    let here = home.copy()
+    here.evaluate(tick)
+    let there = away.copy()
+    there.evaluate(tick)
+    for index in 0..<5 {
+      let id = home_ids[index]
+      let near = here.entity(here.find_index(id)).position()
+      let far = there.entity(there.find_index(id)).position()
+      assert_true(same_wide(far, near.add(far_shift)))
+    }
+    assert_true(
+      same_wide(
+        there.camera().position(),
+        here.camera().position().add(far_shift),
+      ),
+    )
+    assert_true(
+      same_wide(there.camera().target(), here.camera().target().add(far_shift)),
+    )
+    assert_true(
+      same_wide(there.light_position(), here.light_position().add(far_shift)),
+    )
+  }
+}
+
+///|
+test "a track given in the world frame and the same one given in the anchor frame are one track" {
+  let (_, home_ids) = tracked_scene(Vec3L::zero())
+  let anchored = World::new()
+  anchored.reset(23U)
+  anchored.set_anchor(far_shift)
+  let orb = anchored.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  let keys = FixedArray::makei(12, fn(index : Int32) -> Int32 {
+    [0, ONE, 2 * ONE, 0, 60, 3 * ONE, -ONE, ONE / 2, 120, ONE, 2 * ONE, 0][index]
+  })
+  assert_eq(
+    anchored.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      keys,
+      3,
+    ),
+    ERR_NONE,
+  )
+  let placed = World::new()
+  placed.reset(23U)
+  let other = placed.spawn_at(
+    SHAPE_ORB,
+    far_shift,
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(
+    placed.set_track_at(
+      1,
+      other,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      wide_keys([
+        0L,
+        far_shift.x + ONE.to_int64(),
+        far_shift.y + 2 * ONE.to_int64(),
+        far_shift.z,
+        60L,
+        far_shift.x + 3 * ONE.to_int64(),
+        far_shift.y - ONE.to_int64(),
+        far_shift.z + ONE.to_int64() / 2,
+        120L,
+        far_shift.x + ONE.to_int64(),
+        far_shift.y + 2 * ONE.to_int64(),
+        far_shift.z,
+      ]),
+      3,
+    ),
+    ERR_NONE,
+  )
+  // the anchor is where the 32-bit words were written from, so the two
+  // describe the same keys once it is added
+  assert_eq(anchored.temporal_hash(), placed.temporal_hash())
+  let here = anchored.copy()
+  here.evaluate(45)
+  let there = placed.copy()
+  there.evaluate(45)
+  assert_true(
+    same_wide(
+      here.entity(here.find_index(orb)).position(),
+      there.entity(there.find_index(other)).position(),
+    ),
+  )
+  // a track one step away in the world is another track, hash and all
+  let (away, _) = tracked_scene(far_shift)
+  let (moved, _) = tracked_scene(far_shift.plus(Vec3::{ x: 1, y: 0, z: 0, }))
+  assert_not_eq(moved.temporal_hash(), away.temporal_hash())
+  assert_not_eq(home_ids[0], 0)
+}
+
+///|
+test "a sample carries a far place as its two words, and an emitter launches from the pose its track gives" {
+  let (home, home_ids) = tracked_scene(Vec3L::zero())
+  let (away, away_ids) = tracked_scene(far_shift)
+  assert_eq(
+    home.set_emitter(
+      home_ids[0],
+      32,
+      0,
+      0,
+      0,
+      0,
+      60,
+      60,
+      5,
+      -16 * ONE,
+      0,
+      0,
+      0,
+      0,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    away.set_emitter(
+      away_ids[0],
+      32,
+      0,
+      0,
+      0,
+      0,
+      60,
+      60,
+      5,
+      -16 * ONE,
+      0,
+      0,
+      0,
+      0,
+    ),
+    ERR_NONE,
+  )
+  // the particles fly in the anchor frame, so the far scene sets its anchor
+  // where it stands
+  away.set_anchor(far_shift)
+  for tick in [0, 23, 61, 130] {
+    let here = home.launch_pose(home.find_index(home_ids[0]), tick)
+    let there = away.launch_pose(away.find_index(away_ids[0]), tick)
+    assert_true(same_place(here.0, there.0))
+    assert_true(same_place(here.1, there.1))
+  }
+  let samples = FixedArray::make(7 * TRACK_SAMPLE_WORDS, 0)
+  assert_eq(away.track_samples(45, samples), 7)
+  let low = samples[4].reinterpret_as_uint().to_uint64()
+  let high = samples[5].reinterpret_as_uint().to_uint64()
+  let value = (low | (high << 32)).reinterpret_as_int64()
+  let there = away.copy()
+  there.evaluate(45)
+  assert_eq(value, there.entity(there.find_index(away_ids[0])).position().x)
+  // the relative track's sample is its offset, and the flag says so
+  // three quarters of the way to the second key's y
+  assert_eq(samples[4 * TRACK_SAMPLE_WORDS + 6], 3 * ONE / 32)
+  assert_eq(samples[4 * TRACK_SAMPLE_WORDS + 15], 1)
+  assert_eq(samples[TRACK_SAMPLE_WORDS + 15], 0)
+}

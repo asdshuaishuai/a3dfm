@@ -7,7 +7,7 @@ pub const MAX_TRACK_KEYS : Int32 = 1024
 ///|
 // the keys of a track that holds none, shared by every empty track: a world
 // and every copy of it hold no key storage until a track is set
-let track_no_keys : FixedArray[Int32] = FixedArray::make(0, 0)
+let track_no_keys : FixedArray[Int64] = FixedArray::make(0, 0L)
 
 ///|
 pub const TICK_RATE : Int32 = 60
@@ -103,7 +103,9 @@ pub const TRACK_LINEAR : Int32 = 0
 pub const TRACK_SMOOTH : Int32 = 1
 
 ///|
-pub const TRACK_SAMPLE_WORDS : Int32 = 13
+// a track's sample: id, target, property, kind, the value (a low and a high
+// word per axis), the velocity, the local tick, the loop index, the relative flag
+pub const TRACK_SAMPLE_WORDS : Int32 = 16
 
 ///|
 // how far an angle track's keys may go, in radians: 4096 is about 652 turns and
@@ -124,7 +126,10 @@ pub struct Track {
   offset : Int32
   relative : Bool
   key_count : Int32
-  keys : FixedArray[Int32]
+  // every word of a track's keys in 64 bits: a place is a world place, and
+  // the words that stay small (a tick, a radius, an angle, an offset) are read
+  // back into 32 bits where they are used
+  keys : FixedArray[Int64]
   angles : Bool
   wrap : Vec3
 }
@@ -164,12 +169,78 @@ fn track_wrap_angle(angle : Int32) -> Int32 {
 }
 
 ///|
+// a Q16.16 product taken in an Int64 and left there: what mul_round is
+// without the narrowing, so a place blends over the whole world
+fn mul_wide(a : Int64, b : Int64) -> Int64 {
+  (a * b + 32_768L) >> 16
+}
+
+///|
+fn track_abs(value : Int64) -> Int64 {
+  if value < 0L {
+    -value
+  } else {
+    value
+  }
+}
+
+///|
+fn track_fits(value : Int64) -> Bool {
+  value >= -2_147_483_648L && value <= 2_147_483_647L
+}
+
+///|
+// a value held at the ends of the 32-bit frame
+fn track_narrow(value : Int64) -> Int32 {
+  if value < -2_147_483_648L {
+    -2_147_483_648
+  } else if value > 2_147_483_647L {
+    2_147_483_647
+  } else {
+    value.to_int()
+  }
+}
+
+///|
+fn track_low(value : Int64) -> Int32 {
+  (value & 0xFFFF_FFFFL).to_int()
+}
+
+///|
+fn track_high(value : Int64) -> Int32 {
+  (value >> 32).to_int()
+}
+
+///|
+// a world place kept inside the world
+fn track_clamp(value : Int64) -> Int64 {
+  if value < -MAX_WORLD {
+    -MAX_WORLD
+  } else if value > MAX_WORLD {
+    MAX_WORLD
+  } else {
+    value
+  }
+}
+
+///|
+// the properties whose value is a place: given in the world frame by an
+// absolute track, as a 32-bit offset by a relative one
+fn track_place_property(property : Int32) -> Bool {
+  property == TRACK_POSITION ||
+  property == TRACK_CAMERA_POSITION ||
+  property == TRACK_CAMERA_TARGET ||
+  property == TRACK_LIGHT_POSITION
+}
+
+///|
 // a value on a wrapped axis, brought back to within half a period of the
 // reference it is measured from
-fn track_wrap_about(reference : Int32, value : Int32, period : Int32) -> Int32 {
+fn track_wrap_about(reference : Int64, value : Int64, period : Int32) -> Int64 {
   if period == 0 {
     return value
   }
+  let period = period.to_int64()
   let offset = value - reference
   let shifted = offset + period / 2
   // the whole turns the offset covers, rounded down whichever way the
@@ -194,29 +265,35 @@ fn track_wrap_valid(wrap : Vec3) -> Bool {
 }
 
 ///|
-// the bound a track's value has to meet: the property's own, unless the track
-// is periodic, in which case a rotation may turn many times and a wrapped axis
-// may run two worlds wide
+// the bound a track's value has to meet: the world's for a place an absolute
+// track names, and the property's own for everything that stays in 32 bits,
+// unless the track is periodic, in which case a rotation may turn many times
 fn track_bound_valid(
   angles : Bool,
   wrap : Vec3,
   relative : Bool,
   property : Int32,
-  x : Int32,
-  y : Int32,
-  z : Int32,
+  x : Int64,
+  y : Int64,
+  z : Int64,
 ) -> Bool {
-  if angles {
-    abs_int(x) <= TRACK_ANGLE_LIMIT &&
-    abs_int(y) <= TRACK_ANGLE_LIMIT &&
-    abs_int(z) <= TRACK_ANGLE_LIMIT
+  if track_place_property(property) && !relative {
+    Vec3L::{ x, y, z, }.valid()
+  } else if !track_fits(x) || !track_fits(y) || !track_fits(z) {
+    false
+  } else if angles {
+    abs_int(x.to_int()) <= TRACK_ANGLE_LIMIT &&
+    abs_int(y.to_int()) <= TRACK_ANGLE_LIMIT &&
+    abs_int(z.to_int()) <= TRACK_ANGLE_LIMIT
   } else if track_wraps(wrap) {
     let bound = fn(value : Int32, period : Int32) -> Bool {
       abs_int(value) <= (if period == 0 { MAX_COORD } else { 2 * MAX_COORD })
     }
-    bound(x, wrap.x) && bound(y, wrap.y) && bound(z, wrap.z)
+    bound(x.to_int(), wrap.x) &&
+    bound(y.to_int(), wrap.y) &&
+    bound(z.to_int(), wrap.z)
   } else {
-    track_range_valid(relative, property, x, y, z)
+    track_range_valid(relative, property, x.to_int(), y.to_int(), z.to_int())
   }
 }
 
@@ -277,25 +354,34 @@ fn track_world_property(property : Int32) -> Bool {
 }
 
 ///|
-fn track_orbit_valid(keys : FixedArray[Int32], wrap : Vec3) -> Bool {
-  let centre = Vec3::{ x: keys[0], y: keys[1], z: keys[2], }
-  let reach_x = abs_int(keys[0]) + abs_int(keys[3])
-  let reach_z = abs_int(keys[2]) + abs_int(keys[4])
-  let reach = fn(period : Int32) -> Int32 {
-    if period == 0 {
-      MAX_COORD
+// an orbit: its radii are 32-bit words. An absolute one may run anywhere in
+// the world as long as what it reaches stays inside it; a relative one is an
+// offset, so the centre and what it reaches stay within reach of the entity
+fn track_orbit_valid(
+  keys : FixedArray[Int64],
+  wrap : Vec3,
+  relative : Bool,
+) -> Bool {
+  let reach_x = track_abs(keys[0]) + track_abs(keys[3])
+  let reach_z = track_abs(keys[2]) + track_abs(keys[4])
+  let limit = fn(period : Int32) -> Int64 {
+    if relative {
+      (if period == 0 { MAX_COORD } else { 2 * MAX_COORD }).to_int64()
     } else {
-      2 * MAX_COORD
+      MAX_WORLD
     }
   }
-  keys[3] >= 0 &&
-  keys[4] >= 0 &&
-  abs_int(centre.y) <= reach(wrap.y) &&
-  reach_x <= reach(wrap.x) &&
-  reach_z <= reach(wrap.z) &&
-  keys[5] > 0 &&
-  keys[6] >= -MAX_TICK &&
-  keys[6] <= MAX_TICK
+  track_fits(keys[3]) &&
+  track_fits(keys[4]) &&
+  keys[3] >= 0L &&
+  keys[4] >= 0L &&
+  (relative || track_fits(keys[5])) &&
+  track_abs(keys[1]) <= (if relative { limit(wrap.y) } else { MAX_WORLD }) &&
+  reach_x <= limit(wrap.x) &&
+  reach_z <= limit(wrap.z) &&
+  keys[5] > 0L &&
+  keys[6] >= -MAX_TICK.to_int64() &&
+  keys[6] <= MAX_TICK.to_int64()
 }
 
 ///|
@@ -327,6 +413,8 @@ pub fn World::track(self : World, index : Int32) -> Track {
 }
 
 ///|
+// a track whose values are given in the anchor frame, as the 32-bit words
+// they always were: its places are world places once the anchor is added
 pub fn World::set_track(
   self : World,
   id : Int32,
@@ -361,6 +449,76 @@ pub fn World::set_track(
 }
 
 ///|
+pub fn World::set_track_at(
+  self : World,
+  id : Int32,
+  target : Int32,
+  property : Int32,
+  kind : Int32,
+  mode : Int32,
+  interp : Int32,
+  start : Int32,
+  length : Int32,
+  offset : Int32,
+  relative : Bool,
+  keys : FixedArray[Int64],
+  key_count : Int32,
+) -> Int32 {
+  self.set_track_periodic_at(
+    id,
+    target,
+    property,
+    kind,
+    mode,
+    interp,
+    start,
+    length,
+    offset,
+    relative,
+    keys,
+    key_count,
+    false,
+    Vec3::zero(),
+  )
+}
+
+///|
+// the keys of a track authored in the anchor frame, as the world frame words
+// them: a tick is a tick, a place gets the anchor, an offset stays itself
+fn World::track_keys_placed(
+  self : World,
+  kind : Int32,
+  property : Int32,
+  relative : Bool,
+  keys : FixedArray[Int32],
+) -> FixedArray[Int64] {
+  let placed = track_place_property(property) && !relative
+  let stored = FixedArray::make(keys.length(), 0L)
+  for index in 0..<keys.length() {
+    let word = keys[index].to_int64()
+    // the axis a place word names: xyz behind the tick of a key, then from
+    // the first word of every other kind (a spring has two places in a row)
+    let axis = if kind == TRACK_KEYS { index % 4 - 1 } else { index % 3 }
+    let is_place = if kind == TRACK_KEYS {
+      index % 4 != 0
+    } else if kind == TRACK_SPRING {
+      index < 6
+    } else {
+      index < 3
+    }
+    let anchor = if axis == 0 {
+      self.anchor.x
+    } else if axis == 1 {
+      self.anchor.y
+    } else {
+      self.anchor.z
+    }
+    stored[index] = if placed && is_place { anchor + word } else { word }
+  }
+  stored
+}
+
+///|
 // `angles` reads a rotation track's components as angles that may turn many
 // times; `wrap` gives a position track a spatial period per axis, so what it
 // moves comes back round instead of running out of the world
@@ -377,6 +535,48 @@ pub fn World::set_track_periodic(
   offset : Int32,
   relative : Bool,
   keys : FixedArray[Int32],
+  key_count : Int32,
+  angles : Bool,
+  wrap : Vec3,
+) -> Int32 {
+  if keys.length() < key_count * 4 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  self.set_track_periodic_at(
+    id,
+    target,
+    property,
+    kind,
+    mode,
+    interp,
+    start,
+    length,
+    offset,
+    relative,
+    self.track_keys_placed(kind, property, relative, keys),
+    key_count,
+    angles,
+    wrap,
+  )
+}
+
+///|
+// a track whose places are world places. An absolute position track names
+// where its target stands in the world; a relative one, like every track of
+// another property, carries 32-bit words: an offset, an angle, a share
+pub fn World::set_track_periodic_at(
+  self : World,
+  id : Int32,
+  target : Int32,
+  property : Int32,
+  kind : Int32,
+  mode : Int32,
+  interp : Int32,
+  start : Int32,
+  length : Int32,
+  offset : Int32,
+  relative : Bool,
+  keys : FixedArray[Int64],
   key_count : Int32,
   angles : Bool,
   wrap : Vec3,
@@ -427,16 +627,17 @@ pub fn World::set_track_periodic(
     return self.fail(ERR_INVALID_VALUE)
   }
   if kind == TRACK_ORBIT {
-    if key_count != 2 || !track_orbit_valid(keys, wrap) {
+    if key_count != 2 || !track_orbit_valid(keys, wrap, relative) {
       return self.fail(ERR_INVALID_VALUE)
     }
   } else if kind == TRACK_KEYS {
     for index in 0..<key_count {
       let base = index * 4
-      let tick = keys[base]
-      if tick < 0 ||
+      let tick = keys[base].to_int()
+      if !track_fits(keys[base]) ||
+        tick < 0 ||
         tick > length ||
-        (index > 0 && tick <= keys[base - 4]) ||
+        (index > 0 && tick <= keys[base - 4].to_int()) ||
         !track_bound_valid(
           angles,
           wrap,
@@ -470,10 +671,10 @@ pub fn World::set_track_periodic(
   if target != WORLD_TARGET && track_wraps(wrap) {
     // what wraps comes back within half a period of where it was authored,
     // so that half period has to fit inside the world
-    let authored = self.entity_anchored(self.find_index(target))
-    if abs_int(authored.x) + wrap.x / 2 > MAX_COORD ||
-      abs_int(authored.y) + wrap.y / 2 > MAX_COORD ||
-      abs_int(authored.z) + wrap.z / 2 > MAX_COORD {
+    let authored = self.entities[self.find_index(target)].position()
+    if track_abs(authored.x) + (wrap.x.to_int64() >> 1) > MAX_WORLD ||
+      track_abs(authored.y) + (wrap.y.to_int64() >> 1) > MAX_WORLD ||
+      track_abs(authored.z) + (wrap.z.to_int64() >> 1) > MAX_WORLD {
       return self.fail(ERR_INVALID_VALUE)
     }
   }
@@ -495,7 +696,7 @@ pub fn World::set_track_periodic(
   }
   // the keys are stored as many as there are and never written again, so a
   // track costs what it holds
-  let stored = FixedArray::make(key_count * 4, 0)
+  let stored = FixedArray::make(key_count * 4, 0L)
   for index in 0..<(key_count * 4) {
     stored[index] = keys[index]
   }
@@ -578,13 +779,13 @@ fn track_loop_index(track : Track, tick : Int32) -> Int32 {
 }
 
 ///|
-fn track_key(keys : FixedArray[Int32], base : Int32) -> Vec3 {
-  Vec3::{ x: keys[base + 1], y: keys[base + 2], z: keys[base + 3], }
+fn track_key(keys : FixedArray[Int64], base : Int32) -> Vec3L {
+  Vec3L::{ x: keys[base + 1], y: keys[base + 2], z: keys[base + 3], }
 }
 
 ///|
-fn track_blend(a : Int32, b : Int32, fraction : Int32) -> Int32 {
-  a + mul_round(fraction, b - a)
+fn track_blend(a : Int64, b : Int64, fraction : Int32) -> Int64 {
+  a + mul_wide(fraction.to_int64(), b - a)
 }
 
 ///|
@@ -594,25 +795,25 @@ fn track_smooth(fraction : Int32) -> Int32 {
 }
 
 ///|
-fn track_orbit(keys : FixedArray[Int32], moment : Int32) -> Vec3 {
-  let period = keys[5]
-  let step = (moment + keys[6]) % period
+fn track_orbit(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
+  let period = keys[5].to_int()
+  let step = (moment + keys[6].to_int()) % period
   let step = if step < 0 { step + period } else { step }
   let angle = (step.to_int64() * TAU.to_int64() / period.to_int64()).to_int()
-  let along = mul_round(keys[3], cos_q(angle))
-  let across = mul_round(keys[4], sin_q(angle))
-  let turn = keys[7]
-  let cos_turn = cos_q(turn)
-  let sin_turn = sin_q(turn)
-  Vec3::{
-    x: keys[0] + mul_round(along, cos_turn) - mul_round(across, sin_turn),
+  let along = mul_wide(keys[3], cos_q(angle).to_int64())
+  let across = mul_wide(keys[4], sin_q(angle).to_int64())
+  let turn = keys[7].to_int()
+  let cos_turn = cos_q(turn).to_int64()
+  let sin_turn = sin_q(turn).to_int64()
+  Vec3L::{
+    x: keys[0] + mul_wide(along, cos_turn) - mul_wide(across, sin_turn),
     y: keys[1],
-    z: keys[2] + mul_round(along, sin_turn) + mul_round(across, cos_turn),
+    z: keys[2] + mul_wide(along, sin_turn) + mul_wide(across, cos_turn),
   }
 }
 
 ///|
-fn track_value(track : Track, moment : Int32) -> Vec3 {
+fn track_value(track : Track, moment : Int32) -> Vec3L {
   if track.kind == TRACK_ORBIT {
     return track_orbit(track.keys, moment)
   }
@@ -625,10 +826,10 @@ fn track_value(track : Track, moment : Int32) -> Vec3 {
   }
   let count = track.key_count
   let last = (count - 1) * 4
-  if count == 1 || moment <= track.keys[0] {
+  if count == 1 || moment <= track.keys[0].to_int() {
     return track_key(track.keys, 0)
   }
-  if moment >= track.keys[last] {
+  if moment >= track.keys[last].to_int() {
     return track_key(track.keys, last)
   }
   // the keys' ticks rise strictly, so the segment is the one found by halving:
@@ -637,22 +838,23 @@ fn track_value(track : Track, moment : Int32) -> Vec3 {
   let mut high = count - 1
   while high - low > 1 {
     let middle = (low + high) / 2
-    if track.keys[middle * 4] <= moment {
+    if track.keys[middle * 4].to_int() <= moment {
       low = middle
     } else {
       high = middle
     }
   }
   let base = low * 4
-  let span = track.keys[base + 4] - track.keys[base]
+  let span = track.keys[base + 4].to_int() - track.keys[base].to_int()
   let mut fraction = ((
-    ((moment - track.keys[base]).to_int64() << 16) + (span.to_int64() >> 1)
+    ((moment - track.keys[base].to_int()).to_int64() << 16) +
+    (span.to_int64() >> 1)
   ) /
   span.to_int64()).to_int()
   if track.interp == TRACK_SMOOTH {
     fraction = track_smooth(fraction)
   }
-  Vec3::{
+  Vec3L::{
     x: track_blend(track.keys[base + 1], track.keys[base + 5], fraction),
     y: track_blend(track.keys[base + 2], track.keys[base + 6], fraction),
     z: track_blend(track.keys[base + 3], track.keys[base + 7], fraction),
@@ -696,104 +898,108 @@ fn apply_material_track(
 }
 
 ///|
-fn exp_neg_q(x : Int32) -> Int32 {
-  if x >= 12 * ONE {
-    return 0
+fn exp_neg_q(x : Int64) -> Int64 {
+  let unit = ONE.to_int64()
+  if x >= 12L * unit {
+    return 0L
   }
-  let steps = 1 + x / (ONE / 2)
+  let steps = 1L + x / (unit / 2L)
   let u = x / steps
-  let mut term = ONE
-  let mut sum = ONE
+  let mut term = unit
+  let mut sum = unit
   for degree in 1..<=5 {
-    term = (mul_round(term, u) + degree / 2) / degree
+    term = (mul_wide(term, u) + (degree / 2).to_int64()) / degree.to_int64()
     sum += if degree % 2 == 1 { -term } else { term }
   }
   let mut result = sum
-  for _ in 1..<steps {
-    result = mul_round(result, sum)
+  for _ in 1..<steps.to_int() {
+    result = mul_wide(result, sum)
   }
   result
 }
 
 ///|
-fn sqrt_q(value : Int32) -> Int32 {
-  if value <= 0 {
-    0
+fn sqrt_q(value : Int64) -> Int64 {
+  if value <= 0L {
+    0L
   } else {
-    isqrt(value.to_int64() * 65536L).to_int()
+    isqrt(value * 65536L)
   }
 }
 
 ///|
 fn track_spring_valid(
-  keys : FixedArray[Int32],
+  keys : FixedArray[Int64],
   property : Int32,
   relative : Bool,
   angles : Bool,
   wrap : Vec3,
 ) -> Bool {
-  let from = Vec3::{ x: keys[0], y: keys[1], z: keys[2], }
-  let to = Vec3::{ x: keys[3], y: keys[4], z: keys[5], }
+  let from = Vec3L::{ x: keys[0], y: keys[1], z: keys[2], }
+  let to = Vec3L::{ x: keys[3], y: keys[4], z: keys[5], }
   track_bound_valid(angles, wrap, relative, property, from.x, from.y, from.z) &&
   track_bound_valid(angles, wrap, relative, property, to.x, to.y, to.z) &&
   (
-    keys[7] >= ONE ||
+    keys[7] >= ONE.to_int64() ||
     track_bound_valid(
       angles,
       wrap,
       relative,
       property,
-      2 * to.x - from.x,
-      2 * to.y - from.y,
-      2 * to.z - from.z,
+      2L * to.x - from.x,
+      2L * to.y - from.y,
+      2L * to.z - from.z,
     )
   ) &&
-  keys[6] >= ONE / 16 &&
-  keys[6] <= 64 * ONE &&
-  keys[7] >= 0 &&
-  keys[7] <= 4 * ONE
+  keys[6] >= (ONE / 16).to_int64() &&
+  keys[6] <= 64L * ONE.to_int64() &&
+  keys[7] >= 0L &&
+  keys[7] <= 4L * ONE.to_int64()
 }
 
 ///|
-fn track_spring(keys : FixedArray[Int32], moment : Int32) -> Vec3 {
-  let seconds = moment * ONE / TICK_RATE
+fn track_spring(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
+  let unit = ONE.to_int64()
+  let seconds = (moment * ONE / TICK_RATE).to_int64()
   let omega = keys[6]
   let zeta = keys[7]
-  let decay = exp_neg_q(mul_round(mul_round(zeta, omega), seconds))
-  let mut envelope = mul_round(decay, ONE + mul_round(omega, seconds))
-  if zeta < ONE {
-    let damped_squared = mul_round(
-      mul_round(omega, omega),
-      ONE - mul_round(zeta, zeta),
+  let decay = exp_neg_q(mul_wide(mul_wide(zeta, omega), seconds))
+  let mut envelope = mul_wide(decay, unit + mul_wide(omega, seconds))
+  if zeta < unit {
+    let damped_squared = mul_wide(
+      mul_wide(omega, omega),
+      unit - mul_wide(zeta, zeta),
     )
     let damped = sqrt_q(damped_squared)
-    if damped > 0 {
-      let phase = mul_round(damped, seconds)
-      let ratio = (mul_round(zeta, omega).to_int64() *
-      65536L /
-      damped.to_int64()).to_int()
-      envelope = mul_round(decay, cos_q(phase) + mul_round(ratio, sin_q(phase)))
+    if damped > 0L {
+      let phase = mul_wide(damped, seconds)
+      let ratio = mul_wide(zeta, omega) * 65536L / damped
+      envelope = mul_wide(
+        decay,
+        cos_q(phase.to_int()).to_int64() +
+        mul_wide(ratio, sin_q(phase.to_int()).to_int64()),
+      )
     }
   }
-  Vec3::{
-    x: keys[3] + mul_round(keys[0] - keys[3], envelope),
-    y: keys[4] + mul_round(keys[1] - keys[4], envelope),
-    z: keys[5] + mul_round(keys[2] - keys[5], envelope),
+  Vec3L::{
+    x: keys[3] + mul_wide(keys[0] - keys[3], envelope),
+    y: keys[4] + mul_wide(keys[1] - keys[4], envelope),
+    z: keys[5] + mul_wide(keys[2] - keys[5], envelope),
   }
 }
 
 ///|
 fn track_noise_valid(
-  keys : FixedArray[Int32],
+  keys : FixedArray[Int64],
   property : Int32,
   relative : Bool,
   angles : Bool,
   wrap : Vec3,
 ) -> Bool {
-  let base = Vec3::{ x: keys[0], y: keys[1], z: keys[2], }
-  let reach_x = 2 * keys[3]
-  let reach_y = 2 * keys[4]
-  let reach_z = 2 * keys[5]
+  let base = Vec3L::{ x: keys[0], y: keys[1], z: keys[2], }
+  let reach_x = 2L * keys[3]
+  let reach_y = 2L * keys[4]
+  let reach_z = 2L * keys[5]
   track_bound_valid(angles, wrap, relative, property, base.x, base.y, base.z) &&
   track_bound_valid(
     angles,
@@ -813,13 +1019,13 @@ fn track_noise_valid(
     base.y + reach_y,
     base.z + reach_z,
   ) &&
-  keys[3] >= 0 &&
-  keys[4] >= 0 &&
-  keys[5] >= 0 &&
-  keys[6] > 0 &&
-  keys[6] <= 64 * ONE &&
-  keys[7] >= 1 &&
-  keys[7] <= 4
+  keys[3] >= 0L &&
+  keys[4] >= 0L &&
+  keys[5] >= 0L &&
+  keys[6] > 0L &&
+  keys[6] <= 64L * ONE.to_int64() &&
+  keys[7] >= 1L &&
+  keys[7] <= 4L
 }
 
 ///|
@@ -829,10 +1035,10 @@ fn noise_lattice(cell : Int64, stream : Int32, seed : Int32) -> Int32 {
 
 ///|
 fn track_noise(
-  keys : FixedArray[Int32],
+  keys : FixedArray[Int64],
   moment : Int32,
   period : Int32,
-) -> Vec3 {
+) -> Vec3L {
   let current = noise_value(keys, moment)
   if period <= 0 || moment * 2 < period {
     return current
@@ -840,19 +1046,19 @@ fn track_noise(
   let earlier = noise_value(keys, moment - period)
   let blend = ((moment * 2 - period).to_int64() * 65536L / period.to_int64()).to_int()
   let weight = mul_round(mul_round(blend, blend), 3 * ONE - 2 * blend)
-  Vec3::{
-    x: current.x + mul_round(weight, earlier.x - current.x),
-    y: current.y + mul_round(weight, earlier.y - current.y),
-    z: current.z + mul_round(weight, earlier.z - current.z),
+  Vec3L::{
+    x: current.x + mul_wide(weight.to_int64(), earlier.x - current.x),
+    y: current.y + mul_wide(weight.to_int64(), earlier.y - current.y),
+    z: current.z + mul_wide(weight.to_int64(), earlier.z - current.z),
   }
 }
 
 ///|
-fn noise_value(keys : FixedArray[Int32], moment : Int32) -> Vec3 {
-  let seconds = moment * ONE / TICK_RATE
-  let phase = mul_round(seconds, keys[6]).to_int64()
+fn noise_value(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
+  let seconds = (moment * ONE / TICK_RATE).to_int64()
+  let phase = mul_wide(seconds, keys[6])
   let sums = [0, 0, 0]
-  for octave in 0..<keys[7] {
+  for octave in 0..<keys[7].to_int() {
     let expanded = phase << octave
     let cell = expanded >> 16
     let fraction = (expanded & 0xFFFFL).to_int()
@@ -863,20 +1069,20 @@ fn noise_value(keys : FixedArray[Int32], moment : Int32) -> Vec3 {
     let scale = 1 << octave
     for axis in 0..<3 {
       let stream = axis * 977 + octave * 131 + 1
-      let low = noise_lattice(cell, stream, keys[8])
-      let high = noise_lattice(cell + 1L, stream, keys[8])
+      let low = noise_lattice(cell, stream, keys[8].to_int())
+      let high = noise_lattice(cell + 1L, stream, keys[8].to_int())
       sums[axis] += (low + mul_round(weight, high - low)) / scale
     }
   }
-  Vec3::{
-    x: keys[0] + mul_round(keys[3], sums[0]),
-    y: keys[1] + mul_round(keys[4], sums[1]),
-    z: keys[2] + mul_round(keys[5], sums[2]),
+  Vec3L::{
+    x: keys[0] + mul_wide(keys[3], sums[0].to_int64()),
+    y: keys[1] + mul_wide(keys[4], sums[1].to_int64()),
+    z: keys[2] + mul_wide(keys[5], sums[2].to_int64()),
   }
 }
 
 ///|
-fn track_sample(track : Track, tick : Int32) -> Vec3 {
+fn track_sample(track : Track, tick : Int32) -> Vec3L {
   track_value(track, track_local(track, tick))
 }
 
@@ -956,35 +1162,30 @@ fn material_value(entity : Entity, property : Int32) -> Vec3 {
 }
 
 ///|
-// a position track lands in the anchor frame, where its values are written,
-// and is kept in the world frame
-fn World::track_place(
-  self : World,
-  current : Vec3L,
-  value : Vec3,
-  relative : Bool,
-) -> Vec3L {
-  let base = if relative { self.anchored(current) } else { Vec3::zero() }
-  self.placed(Vec3::{
-    x: clamp(base.x + value.x, -MAX_COORD, MAX_COORD),
-    y: clamp(base.y + value.y, -MAX_COORD, MAX_COORD),
-    z: clamp(base.z + value.z, -MAX_COORD, MAX_COORD),
-  })
+// where a position track lands: an absolute one names a world place, which
+// was kept inside the world when the track was set; a relative one is a
+// 32-bit offset added to the pose it is applied to
+fn track_place(current : Vec3L, value : Vec3L, relative : Bool) -> Vec3L {
+  Vec3L::{
+    x: track_clamp((if relative { current.x } else { 0L }) + value.x),
+    y: track_clamp((if relative { current.y } else { 0L }) + value.y),
+    z: track_clamp((if relative { current.z } else { 0L }) + value.z),
+  }
 }
 
 ///|
-fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
+fn World::apply_track(self : World, track : Track, value : Vec3L) -> Unit {
   let relative = track.relative
   if track.target == WORLD_TARGET {
     if track.property == TRACK_CAMERA_POSITION {
       self.camera = Camera::{
         ..self.camera,
-        position: self.track_place(self.camera.position, value, relative),
+        position: track_place(self.camera.position, value, relative),
       }
     } else if track.property == TRACK_CAMERA_TARGET {
       self.camera = Camera::{
         ..self.camera,
-        target: self.track_place(self.camera.target, value, relative),
+        target: track_place(self.camera.target, value, relative),
       }
     } else if track.property == TRACK_LIGHT_COLOR {
       let current = Vec3::{
@@ -992,7 +1193,7 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
         y: ((self.light_color >> 8) & 0xFF) * ONE / 255,
         z: (self.light_color & 0xFF) * ONE / 255,
       }
-      let next = track_combine(current, value, relative, 0, ONE)
+      let next = track_combine(current, value.to_vec(), relative, 0, ONE)
       self.light_color = (mul_round(clamp(next.x, 0, ONE), 255) << 16) |
         (mul_round(clamp(next.y, 0, ONE), 255) << 8) |
         mul_round(clamp(next.z, 0, ONE), 255)
@@ -1002,16 +1203,12 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
         y: ((self.ambient_color >> 8) & 0xFF) * ONE / 255,
         z: (self.ambient_color & 0xFF) * ONE / 255,
       }
-      let next = track_combine(current, value, relative, 0, ONE)
+      let next = track_combine(current, value.to_vec(), relative, 0, ONE)
       self.ambient_color = (mul_round(clamp(next.x, 0, ONE), 255) << 16) |
         (mul_round(clamp(next.y, 0, ONE), 255) << 8) |
         mul_round(clamp(next.z, 0, ONE), 255)
     } else {
-      self.light_position = self.track_place(
-        self.light_position,
-        value,
-        relative,
-      )
+      self.light_position = track_place(self.light_position, value, relative)
     }
     return
   }
@@ -1023,34 +1220,40 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
   if track.property == TRACK_POSITION {
     // a wrapped axis is measured from the pose the entity was authored in,
     // which pass 0 may already have replaced and pass 1 adds to
-    let authored = self.anchored(self.launch[index])
-    let current = self.anchored(entity.position)
+    let authored = self.launch[index]
+    let current = entity.position
     let place = fn(
-      now : Int32,
-      rest : Int32,
-      value : Int32,
+      now : Int64,
+      rest : Int64,
+      value : Int64,
       period : Int32,
-    ) -> Int32 {
+    ) -> Int64 {
       if period == 0 {
-        clamp((if relative { now } else { 0 }) + value, -MAX_COORD, MAX_COORD)
+        track_clamp((if relative { now } else { 0L }) + value)
       } else if relative {
-        clamp(now + track_wrap_about(0, value, period), -MAX_COORD, MAX_COORD)
+        track_clamp(now + track_wrap_about(0L, value, period))
       } else {
-        clamp(track_wrap_about(rest, value, period), -MAX_COORD, MAX_COORD)
+        track_clamp(track_wrap_about(rest, value, period))
       }
     }
     self.entities[index] = Entity::{
       ..entity,
-      position: self.placed(Vec3::{
+      position: Vec3L::{
         x: place(current.x, authored.x, value.x, track.wrap.x),
         y: place(current.y, authored.y, value.y, track.wrap.y),
         z: place(current.z, authored.z, value.z, track.wrap.z),
-      }),
+      },
     }
   } else if track.property == TRACK_SCALE {
     self.entities[index] = Entity::{
       ..entity,
-      scale: track_combine(entity.scale(), value, relative, 1, 16 * ONE),
+      scale: track_combine(
+        entity.scale(),
+        value.to_vec(),
+        relative,
+        1,
+        16 * ONE,
+      ),
     }
   } else if track.property == TRACK_ROTATION {
     // an angle track keeps turning past one revolution: the entity receives the
@@ -1058,7 +1261,7 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
     let reach = if track.angles { TRACK_ANGLE_LIMIT } else { MAX_COORD }
     let combined = track_combine(
       entity.rotation(),
-      value,
+      value.to_vec(),
       relative,
       -reach,
       reach,
@@ -1078,7 +1281,7 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
   } else if track.property == TRACK_UV_OFFSET {
     let offset = track_combine(
       Vec3::{ x: entity.uv_offset_x, y: entity.uv_offset_y, z: 0, },
-      value,
+      value.to_vec(),
       relative,
       -16 * ONE,
       16 * ONE,
@@ -1092,12 +1295,12 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
     let combined = if relative {
       let current = material_value(entity, track.property)
       Vec3::{
-        x: clamp(current.x + value.x, 0, ONE),
-        y: clamp(current.y + value.y, 0, ONE),
-        z: clamp(current.z + value.z, 0, ONE),
+        x: clamp(current.x + value.x.to_int(), 0, ONE),
+        y: clamp(current.y + value.y.to_int(), 0, ONE),
+        z: clamp(current.z + value.z.to_int(), 0, ONE),
       }
     } else {
-      value
+      value.to_vec()
     }
     self.entities[index] = apply_material_track(
       entity,
@@ -1110,7 +1313,7 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
         ..self.lamps[index],
         intensity: track_combine_scalar(
           self.lamps[index].intensity(),
-          value.x,
+          value.x.to_int(),
           relative,
           8 * ONE,
         ),
@@ -1127,7 +1330,12 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
         field.diffusivity
       }
       let limit = if iterations { MAX_SCATTER_ITERATIONS * ONE } else { ONE }
-      let combined = track_combine_scalar(authored, value.x, relative, limit)
+      let combined = track_combine_scalar(
+        authored,
+        value.x.to_int(),
+        relative,
+        limit,
+      )
       self.scatters[index] = Scatter::{
         ..field,
         iterations: if iterations {
@@ -1145,14 +1353,19 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
   } else if track.property == TRACK_OPACITY {
     self.entities[index] = Entity::{
       ..entity,
-      opacity: track_combine_scalar(entity.opacity(), value.x, relative, ONE),
+      opacity: track_combine_scalar(
+        entity.opacity(),
+        value.x.to_int(),
+        relative,
+        ONE,
+      ),
     }
   } else {
     self.entities[index] = Entity::{
       ..entity,
       emissive: track_combine_scalar(
         entity.emissive(),
-        value.x,
+        value.x.to_int(),
         relative,
         4 * ONE,
       ),
@@ -1161,6 +1374,8 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
 }
 
 ///|
+// the pose an entity's emitter launches from at a tick: its authored pose plus
+// what the tracks put on it then, in the anchor frame where particles fly
 pub fn World::launch_pose(
   self : World,
   index : Int32,
@@ -1170,7 +1385,7 @@ pub fn World::launch_pose(
     let still = self.entities[index].rotation()
     return (self.entity_anchored(index), still)
   }
-  let mut position = self.anchored(self.launch[index])
+  let mut position = self.launch[index]
   let mut rotation = self.launch_turn[index]
   if self.launch_state[index] == 2 {
     let id = self.entities[index].id()
@@ -1182,17 +1397,11 @@ pub fn World::launch_pose(
           (track.property == TRACK_POSITION || track.property == TRACK_ROTATION) {
           let value = track_sample(track, tick)
           if track.property == TRACK_POSITION {
-            position = track_combine(
-              position,
-              value,
-              track.relative,
-              -MAX_COORD,
-              MAX_COORD,
-            )
+            position = track_place(position, value, track.relative)
           } else {
             rotation = track_combine(
               rotation,
-              value,
+              value.to_vec(),
               track.relative,
               -MAX_COORD,
               MAX_COORD,
@@ -1202,7 +1411,7 @@ pub fn World::launch_pose(
       }
     }
   }
-  (position, rotation)
+  (self.anchored(position), rotation)
 }
 
 ///|
@@ -1241,11 +1450,9 @@ pub fn World::temporal_hash(self : World) -> UInt64 {
         )
         hash = hash_vec(hash, track.wrap)
       }
+      // a word that fits an Int32 hashes as the one it always was
       for index in 0..<(track.key_count * 4) {
-        hash = hash_u64(
-          hash,
-          track.keys[index].reinterpret_as_uint().to_uint64(),
-        )
+        hash = hash_axis(hash, track.keys[index])
       }
     }
   }
@@ -1315,10 +1522,11 @@ pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
 }
 
 ///|
-// the central difference over one tick, in units per second; a turning angle
-// track can cross many radians in a tick, so the product is taken in 64 bits
-fn track_velocity(ahead : Int32, behind : Int32) -> Int32 {
-  ((ahead.to_int64() - behind.to_int64()) * TICK_RATE.to_int64() / 2).to_int()
+// the central difference over one tick, in units per second, held at the ends
+// of the 32-bit frame; a turning angle track can cross many radians in a tick,
+// so the product is taken in 64 bits
+fn track_velocity(ahead : Int64, behind : Int64) -> Int32 {
+  track_narrow((ahead - behind) * TICK_RATE.to_int64() / 2L)
 }
 
 ///|
@@ -1343,15 +1551,20 @@ pub fn World::track_samples(
     output[base + 1] = track.target
     output[base + 2] = track.property
     output[base + 3] = track.kind
-    output[base + 4] = value.x
-    output[base + 5] = value.y
-    output[base + 6] = value.z
-    output[base + 7] = track_velocity(ahead.x, behind.x)
-    output[base + 8] = track_velocity(ahead.y, behind.y)
-    output[base + 9] = track_velocity(ahead.z, behind.z)
-    output[base + 10] = track_local(track, tick)
-    output[base + 11] = track_loop_index(track, tick)
-    output[base + 12] = if track.relative { 1 } else { 0 }
+    // the value as three Int64, a low and a high word each: a place comes
+    // back as it is in the world, any other word with a zero or a minus one
+    output[base + 4] = track_low(value.x)
+    output[base + 5] = track_high(value.x)
+    output[base + 6] = track_low(value.y)
+    output[base + 7] = track_high(value.y)
+    output[base + 8] = track_low(value.z)
+    output[base + 9] = track_high(value.z)
+    output[base + 10] = track_velocity(ahead.x, behind.x)
+    output[base + 11] = track_velocity(ahead.y, behind.y)
+    output[base + 12] = track_velocity(ahead.z, behind.z)
+    output[base + 13] = track_local(track, tick)
+    output[base + 14] = track_loop_index(track, tick)
+    output[base + 15] = if track.relative { 1 } else { 0 }
     count += 1
   }
   count

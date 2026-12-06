@@ -1065,7 +1065,7 @@ pub fn js_vec2(value : JsValue) -> Vec3F {
 }
 
 ///|
-fn js_double_or_nan(value : JsValue) -> Double {
+pub fn js_double_or_nan(value : JsValue) -> Double {
   if js_is_number(value) {
     from_js(value)
   } else {

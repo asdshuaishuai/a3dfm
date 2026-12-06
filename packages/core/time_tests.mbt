@@ -4,6 +4,11 @@ fn track_keys(values : Array[Int32]) -> FixedArray[Int32] {
 }
 
 ///|
+fn wide_keys(values : Array[Int64]) -> FixedArray[Int64] {
+  FixedArray::makei(values.length(), fn(index : Int32) { values[index] })
+}
+
+///|
 fn position_at(world : World, tick : Int32) -> Vec3 {
   let copy = world.copy()
   copy.evaluate(tick)
@@ -305,17 +310,52 @@ test "tracks bind stable ids and reject invalid input" {
     ),
     ERR_INVALID_VALUE,
   )
+  // an absolute orbit may centre anywhere in the world, as long as what it
+  // reaches stays inside it: a unit past the edge is refused, a unit inside
+  // the edge is not
+  let wide_orbit = fn(centre : Int64) -> FixedArray[Int64] {
+    wide_keys([centre, 0L, 0L, ONE.to_int64(), 0L, 60L, 0L, 0L])
+  }
   assert_eq(
-    place(
+    world.set_track_periodic_at(
       1,
       orb,
       TRACK_POSITION,
       TRACK_ORBIT,
-      track_keys([MAX_COORD, 0, 0, ONE, 0, 60, 0, 0]),
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      wide_orbit(MAX_WORLD),
       2,
+      false,
+      Vec3::zero(),
     ),
     ERR_INVALID_VALUE,
   )
+  assert_eq(world.track_count(), 0)
+  assert_eq(
+    world.set_track_periodic_at(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_ORBIT,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      wide_orbit(MAX_WORLD - ONE.to_int64()),
+      2,
+      false,
+      Vec3::zero(),
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.clear_track(1), ERR_NONE)
   assert_eq(world.track_count(), 0)
   assert_eq(
     place(
@@ -483,14 +523,19 @@ test "track samples report value velocity and loop phase" {
   assert_eq(output[0], 1)
   assert_eq(output[1], orb)
   assert_eq(output[2], TRACK_POSITION)
+  // the value is a low and a high word per axis, then the velocity, the local
+  // tick, the loop index and the relative flag
   assert_true(near_int(output[4], ONE / 2, 16))
-  assert_true(near_int(output[7], ONE, 64))
-  assert_eq(output[8], 0)
-  assert_eq(output[10], 30)
+  assert_eq(output[5], 0)
+  assert_eq(output[6], 0)
+  assert_true(near_int(output[10], ONE, 64))
   assert_eq(output[11], 0)
+  assert_eq(output[13], 30)
+  assert_eq(output[14], 0)
+  assert_eq(output[15], 0)
   assert_eq(world.track_samples(100, output), 1)
-  assert_eq(output[10], 30)
-  assert_eq(output[11], 1)
+  assert_eq(output[13], 30)
+  assert_eq(output[14], 1)
   let scalar = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
   assert_eq(
     world.set_track(
@@ -776,22 +821,40 @@ test "procedural tracks are validated over the whole range they can reach" {
       count,
     )
   }
-  // the base alone is in range; the octaves on top of it leave the world
-  let outside = track_keys([
-    15 * ONE + 9 * ONE / 10,
-    0,
-    0,
-    ONE / 10,
-    0,
-    0,
-    ONE,
-    4,
-    11,
-    0,
-    0,
-    0,
+  // the base alone is in the world; the octaves on top of it leave it
+  let outside = wide_keys([
+    MAX_WORLD - ONE.to_int64() / 10,
+    0L,
+    0L,
+    ONE.to_int64() / 10,
+    0L,
+    0L,
+    ONE.to_int64(),
+    4L,
+    11L,
+    0L,
+    0L,
+    0L,
   ])
-  assert_eq(track(TRACK_POSITION, TRACK_NOISE, outside, 3), ERR_INVALID_VALUE)
+  assert_eq(
+    world.set_track_periodic_at(
+      1,
+      mote,
+      TRACK_POSITION,
+      TRACK_NOISE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      outside,
+      3,
+      false,
+      Vec3::zero(),
+    ),
+    ERR_INVALID_VALUE,
+  )
   let inside = track_keys([
     15 * ONE + 8 * ONE / 10,
     0,
@@ -992,11 +1055,12 @@ test "relative tracks add to the absolute result and replay from a copy" {
     )
   }
   let slide = track_keys([0, ONE, 0, 0, 60, ONE, 0, 0])
-  // a relative offset rides on the authored value and is clamped into range
+  // a relative offset rides on the authored value; the world has room for
+  // the sum, where the 32-bit frame used to stop it at 16
   assert_eq(track(1, TRACK_POSITION, true, slide), ERR_NONE)
   let copy = world.copy()
   copy.evaluate(30)
-  assert_eq(copy.entity_anchored(slot).x, 16 * ONE)
+  assert_eq(copy.entity_anchored(slot).x, 16 * ONE + ONE / 2)
   // an absolute track replaces it, and the relative one still adds afterwards
   assert_eq(
     track(
@@ -1035,9 +1099,9 @@ test "relative tracks add to the absolute result and replay from a copy" {
   // a sample reports the offset, flagged as relative
   let output = FixedArray::make(3 * TRACK_SAMPLE_WORDS, 0)
   assert_eq(world.track_samples(30, output), 3)
-  assert_eq(output[TRACK_SAMPLE_WORDS + 5], ONE / 4)
-  assert_eq(output[TRACK_SAMPLE_WORDS + 12], 1)
-  assert_eq(output[12], 0)
+  assert_eq(output[TRACK_SAMPLE_WORDS + 6], ONE / 4)
+  assert_eq(output[TRACK_SAMPLE_WORDS + 15], 1)
+  assert_eq(output[15], 0)
   // the flag is part of the authored state
   let plain = world.copy()
   assert_eq(plain.clear_track(2), ERR_NONE)
@@ -1275,7 +1339,6 @@ test "angle tracks turn past one revolution and wrapped tracks come back round" 
   assert_false(world.temporal_hash() == bare_hash)
   // a switch on the wrong property, or a period that is not one, is rejected
   // without touching the track
-  let travel = track_keys([0, 0, 0, 0, 720, -20 * ONE, 0, 0])
   let wrap = Vec3::{ x: 8 * ONE, y: 0, z: 0, }
   assert_eq(
     set(1, wheel, TRACK_ROTATION, TRACK_KEYS, plain, 2, false, wrap),
@@ -1302,12 +1365,58 @@ test "angle tracks turn past one revolution and wrapped tracks come back round" 
   // leaves half a period behind the origin
   let tile = world.spawn(SHAPE_CUBE, Vec3::zero(), unit, Vec3::zero(), 0x808080)
   let tile_slot = world.find_index(tile)
+  let travel = track_keys([0, 0, 0, 0, 720, -20 * ONE, 0, 0])
   assert_eq(
-    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, false, none),
+    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, true, none),
+    ERR_INVALID_VALUE,
+  )
+  // a place past the edge of the world is refused, period or no period
+  let beyond = wide_keys([
+    0L,
+    0L,
+    0L,
+    0L,
+    720L,
+    -(MAX_WORLD + ONE.to_int64()),
+    0L,
+    0L,
+  ])
+  assert_eq(
+    world.set_track_periodic_at(
+      2,
+      tile,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      720,
+      0,
+      false,
+      beyond,
+      2,
+      false,
+      none,
+    ),
     ERR_INVALID_VALUE,
   )
   assert_eq(
-    set(2, tile, TRACK_POSITION, TRACK_KEYS, travel, 2, true, none),
+    world.set_track_periodic_at(
+      2,
+      tile,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      720,
+      0,
+      false,
+      beyond,
+      2,
+      false,
+      wrap,
+    ),
     ERR_INVALID_VALUE,
   )
   assert_eq(
@@ -1398,10 +1507,11 @@ test "angle tracks turn past one revolution and wrapped tracks come back round" 
   assert_true(near_int(place_at(world, lane_slot, 144).x, -7 * ONE, 12))
   // each track's own rounding sits on the result, so two of them reach twenty
   assert_true(near_int(place_at(world, lane_slot, 288).x, ONE, 24))
-  // half a period has to fit between the authored position and the edge
-  let far = world.spawn(
+  // half a period has to fit between the authored position and the edge of
+  // the world: three units short of it, with half a period of four to go
+  let far = world.spawn_at(
     SHAPE_CUBE,
-    Vec3::{ x: 14 * ONE, y: 0, z: 0, },
+    Vec3L::{ x: MAX_WORLD - 3 * ONE.to_int64(), y: 0L, z: 0L, },
     unit,
     Vec3::zero(),
     0x808080,
@@ -1418,16 +1528,29 @@ test "angle tracks turn past one revolution and wrapped tracks come back round" 
     }),
     ERR_NONE,
   )
-  // an orbit may reach twice as far on a wrapped axis
+  // an absolute orbit may reach anywhere in the world; a relative one is an
+  // offset, and may reach twice as far on a wrapped axis
   let wide = track_keys([0, 0, 0, 20 * ONE, 0, 720, 0, 0])
-  assert_eq(
-    set(6, tile, TRACK_POSITION, TRACK_ORBIT, wide, 2, false, none),
-    ERR_INVALID_VALUE,
-  )
-  assert_eq(
-    set(6, tile, TRACK_POSITION, TRACK_ORBIT, wide, 2, false, wrap),
-    ERR_NONE,
-  )
+  let offset_orbit = fn(period : Vec3) -> Int32 {
+    world.set_track_periodic(
+      6,
+      tile,
+      TRACK_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      720,
+      0,
+      true,
+      wide,
+      2,
+      false,
+      period,
+    )
+  }
+  assert_eq(offset_orbit(none), ERR_INVALID_VALUE)
+  assert_eq(offset_orbit(wrap), ERR_NONE)
   let orbit_slot = world.find_index(tile)
   assert_eq(place_at(world, orbit_slot, 0).x, -4 * ONE)
   // and a noise track may wander through many turns only as an angle track

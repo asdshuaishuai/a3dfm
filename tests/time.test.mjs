@@ -236,7 +236,7 @@ test("angle tracks turn past one revolution and wrapped position tracks come bac
   const turning = { id: 1, target: wheel, property: "rotation", kind: "keys", mode: "loop", length: 720, keys: spin };
   assert.ok(engine.track(turning).lastError < 0, "a plain rotation track took 150 radians");
   assert.equal(engine.track({ ...turning, angles: true }).lastError, 0);
-  assert.ok(engine.track({ ...turning, property: "position" }).lastError < 0, "angles on a position track");
+  assert.ok(engine.track({ ...turning, property: "position", angles: true }).lastError < 0, "angles on a position track");
   const draw = (tick, id = wheel) => engine.renderAt(tick).draws.find((entry) => entry.id === id);
   // the entity receives its orientation modulo a turn, so the rotation never leaves [-pi, pi) ...
   for (let tick = 0; tick <= 720; tick += 7) {
@@ -269,7 +269,8 @@ test("angle tracks turn past one revolution and wrapped position tracks come bac
   // the road: five periods of travel in one loop, brought back each time it leaves half a period behind
   const tile = engine.spawn({ shape: "cube", scale: [1, 0.1, 8] }).lastSpawned;
   const road = { id: 2, target: tile, property: "position", kind: "keys", mode: "loop", length: 720, keys: [[0, 0, 0, 0], [720, -20, 0, 0]] };
-  assert.ok(engine.track(road).lastError < 0, "a plain position track took twenty units");
+  // twenty units is nowhere in particular in the world: only the period brings it back
+  assert.equal(engine.track(road).lastError, 0, "a plain position track runs twenty units");
   assert.equal(engine.track({ ...road, wrap: [8, 0, 0] }).lastError, 0);
   assert.ok(engine.track({ ...road, property: "rotation", angles: true, wrap: [8, 0, 0] }).lastError < 0, "wrap on a rotation track");
   const x = (tick) => draw(tick, tile).position.x;
@@ -277,13 +278,14 @@ test("angle tracks turn past one revolution and wrapped position tracks come bac
   assert.ok(x(145) > 3.9, `past it, back round: ${x(145)}`);
   assert.ok(Math.abs(x(288)) < 1e-3 && Math.abs(Math.abs(x(432)) - 4) < 1e-3 && Math.abs(x(576)) < 1e-3, "each period returns");
   assert.equal(engine.renderAt(720).snapshotHashHex, engine.renderAt(0).snapshotHashHex);
-  // a period is at most the two worlds a wrapped axis may span, and half of it has to fit between
-  // the authored position and the edge of the world
+  // a period is at most the two 16-unit boxes a wrapped axis may span, and half of it has to fit
+  // between the authored position and the edge of the world
   const wide = engine.track({ ...road, wrap: [33, 0, 0] });
   assert.ok(wide.lastError < 0, "a period of 33");
   assert.ok(wide.diagnostics.some((entry) => entry.param === "wrap"), JSON.stringify(wide.diagnostics));
-  const far = engine.spawn({ shape: "orb", position: [14, 0, 0] }).lastSpawned;
-  assert.ok(engine.track({ ...road, target: far }).lastError < 0, "half a period would leave the world");
+  // three units short of the edge of the world, with half a period of four to go
+  const far = engine.spawn({ shape: "orb", position: [2 ** 30 - 3, 0, 0] }).lastSpawned;
+  assert.ok(engine.track({ ...road, target: far, wrap: [8, 0, 0] }).lastError < 0, "half a period would leave the world");
   assert.equal(engine.track({ ...road, target: far, wrap: [4, 0, 0] }).lastError, 0);
 });
 

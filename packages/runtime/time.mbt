@@ -1,4 +1,6 @@
 ///|
+// every word of a track's keys is eight bytes on the command: a place is a
+// world place, the rest are 32-bit words with a zero above them
 fn track_command(
   id : Int32,
   target : Int32,
@@ -10,14 +12,14 @@ fn track_command(
   length : Int32,
   offset : Int32,
   relative : Bool,
-  keys : Array[Int32],
+  keys : Array[Int64],
   angles : Bool,
   wrap_x : Int32,
   wrap_y : Int32,
   wrap_z : Int32,
 ) -> FixedArray[Byte] {
   let command = command_buffer(
-    @core.TRACK_COMMAND_HEADER_BYTES + keys.length() * 4,
+    @core.TRACK_COMMAND_HEADER_BYTES + keys.length() * 8,
   )
   put_u8(command, 0, @core.CMD_TRACK)
   put_u8(command, 1, kind)
@@ -36,7 +38,7 @@ fn track_command(
   put_i32(command, 41, wrap_y)
   put_i32(command, 45, wrap_z)
   for index in 0..<keys.length() {
-    put_i32(command, @core.TRACK_COMMAND_HEADER_BYTES + index * 4, keys[index])
+    put_i64(command, @core.TRACK_COMMAND_HEADER_BYTES + index * 8, keys[index])
   }
   command
 }
@@ -101,71 +103,130 @@ fn track_property_name(property : Int32) -> String {
 }
 
 ///|
-fn track_keys(config : JsObject) -> Result[Array[Int32], Int32] {
+// the properties whose value is a place: a world place on an absolute track,
+// an offset on a relative one
+fn track_place_property(property : Int32) -> Bool {
+  property == @core.TRACK_POSITION ||
+  property == @core.TRACK_CAMERA_POSITION ||
+  property == @core.TRACK_CAMERA_TARGET ||
+  property == @core.TRACK_LIGHT_POSITION
+}
+
+///|
+// a place word: read as a double and rounded to the step, so a far scene is
+// authored to the step it asks for. What is not a finite number within 2^53
+// steps is encoded outside every range and refused by the core
+fn track_place_word(value : Double) -> Int64 {
+  fixed64(value)
+}
+
+///|
+fn track_keys(
+  config : JsObject,
+  property : Int32,
+  relative : Bool,
+) -> Result[Array[Int64], Int32] {
   let list = js_get(to_js(config), "keys")
   if !js_is_array(list) ||
     js_array_length(list) < 1 ||
     js_array_length(list) > @core.MAX_TRACK_KEYS {
     return Err(@core.ERR_INVALID_VALUE)
   }
-  let keys : Array[Int32] = []
+  let place = track_place_property(property) && !relative
+  let keys : Array[Int64] = []
   for index in 0..<js_array_length(list) {
     let entry = js_array_get(list, index)
     if !js_is_array(entry) || js_array_length(entry) != 4 {
       return Err(@core.ERR_INVALID_VALUE)
     }
-    keys.push(js_int_or(js_array_get(entry, 0), -1))
+    keys.push(js_whole(js_array_get(entry, 0)).to_int64())
     for component in 1..<4 {
-      keys.push(fixed(js_float_or(js_array_get(entry, component), 0.0F)))
+      let value = js_array_get(entry, component)
+      keys.push(
+        if place {
+          track_place_word(js_double_or_nan(value))
+        } else {
+          fixed(js_float_or(value, 0.0F)).to_int64()
+        },
+      )
     }
   }
   Ok(keys)
 }
 
 ///|
-fn track_orbit_keys(config : JsObject) -> Result[Array[Int32], Int32] {
-  let centre = js_vec3(js_get(to_js(config), "centre"))
+// the centre of an orbit, the ends of a spring or the base of a noise track
+fn track_base(
+  config : JsObject,
+  key : String,
+  relative : Bool,
+) -> (Int64, Int64, Int64) {
+  let base = js_place(js_get(to_js(config), key))
+  let word = fn(axis : Double) -> Int64 {
+    if relative {
+      fixed(Float::from_double(axis)).to_int64()
+    } else {
+      track_place_word(axis)
+    }
+  }
+  (word(base.x), word(base.y), word(base.z))
+}
+
+///|
+fn track_orbit_keys(
+  config : JsObject,
+  relative : Bool,
+) -> Result[Array[Int64], Int32] {
+  let (x, y, z) = track_base(config, "centre", relative)
   let radii = js_vec2(js_get(to_js(config), "radii"))
   let period = cfg_int(config, "period", 0)
   if period <= 0 {
     return Err(@core.ERR_INVALID_VALUE)
   }
   Ok([
-    fixed(centre.x),
-    fixed(centre.y),
-    fixed(centre.z),
-    fixed(radii.x),
-    fixed(radii.y),
-    period,
-    cfg_int(config, "phase", 0),
-    cfg_fixed(config, "yaw", 0.0F),
+    x,
+    y,
+    z,
+    fixed(radii.x).to_int64(),
+    fixed(radii.y).to_int64(),
+    period.to_int64(),
+    cfg_int(config, "phase", 0).to_int64(),
+    cfg_fixed(config, "yaw", 0.0F).to_int64(),
   ])
 }
 
 ///|
-fn track_spring_keys(config : JsObject) -> Result[Array[Int32], Int32] {
-  let from = js_vec3(js_get(to_js(config), "from"))
-  let to = js_vec3(js_get(to_js(config), "to"))
+fn track_spring_keys(
+  config : JsObject,
+  relative : Bool,
+) -> Result[Array[Int64], Int32] {
+  let from = track_base(config, "from", relative)
+  let to = track_base(config, "to", relative)
   let omega = cfg_fixed(config, "omega", 0.0F)
   let damping = cfg_fixed(config, "damping", -1.0F)
   if omega < 0 || omega > 64 * 65536 || damping < 0 || damping > 4 * 65536 {
     return Err(@core.ERR_INVALID_VALUE)
   }
   Ok([
-    fixed(from.x),
-    fixed(from.y),
-    fixed(from.z),
-    fixed(to.x),
-    fixed(to.y),
-    fixed(to.z),
-    omega,
-    damping,
+    from.0,
+    from.1,
+    from.2,
+    to.0,
+    to.1,
+    to.2,
+    omega.to_int64(),
+    damping.to_int64(),
   ])
 }
 
 ///|
-fn track_noise_keys(config : JsObject) -> Result[Array[Int32], Int32] {
-  let base = js_vec3(js_get(to_js(config), "base"))
+
+///|
+fn track_noise_keys(
+  config : JsObject,
+  relative : Bool,
+) -> Result[Array[Int64], Int32] {
+  let base = track_base(config, "base", relative)
   let amplitude = js_vec3(js_get(to_js(config), "amplitude"))
   let frequency = cfg_fixed(config, "frequency", 0.0F)
   let octaves = cfg_int(config, "octaves", 0)
@@ -183,18 +244,18 @@ fn track_noise_keys(config : JsObject) -> Result[Array[Int32], Int32] {
     return Err(@core.ERR_INVALID_VALUE)
   }
   Ok([
-    fixed(base.x),
-    fixed(base.y),
-    fixed(base.z),
-    fixed(amplitude.x),
-    fixed(amplitude.y),
-    fixed(amplitude.z),
-    frequency,
-    octaves,
-    seed,
-    0,
-    0,
-    0,
+    base.0,
+    base.1,
+    base.2,
+    fixed(amplitude.x).to_int64(),
+    fixed(amplitude.y).to_int64(),
+    fixed(amplitude.z).to_int64(),
+    frequency.to_int64(),
+    octaves.to_int64(),
+    seed.to_int64(),
+    0L,
+    0L,
+    0L,
   ])
 }
 
@@ -225,14 +286,15 @@ fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
     "smooth" => @core.TRACK_SMOOTH
     _ => return Err(@core.ERR_INVALID_VALUE)
   }
+  let relative = js_bool(to_js(config), "relative")
   let key_source = if kind == @core.TRACK_ORBIT {
-    track_orbit_keys(config)
+    track_orbit_keys(config, relative)
   } else if kind == @core.TRACK_SPRING {
-    track_spring_keys(config)
+    track_spring_keys(config, relative)
   } else if kind == @core.TRACK_NOISE {
-    track_noise_keys(config)
+    track_noise_keys(config, relative)
   } else {
-    track_keys(config)
+    track_keys(config, property, relative)
   }
   let keys = match key_source {
     Ok(values) => values
@@ -249,7 +311,7 @@ fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
       cfg_int(config, "start", 0),
       cfg_int(config, "length", 0),
       cfg_int(config, "offset", 0),
-      js_bool(to_js(config), "relative"),
+      relative,
       keys,
       js_bool(to_js(config), "angles"),
       track_wrap(config, 0),
@@ -275,6 +337,28 @@ fn track_vector(view : JsDataView, base : Int32) -> JsObject {
   js_set(object, "y", to_js(fixed_point(word(view, base + 1))))
   js_set(object, "z", to_js(fixed_point(word(view, base + 2))))
   object
+}
+
+///|
+// the value of a track of 32-bit words: each axis is a low word with its zero
+// or its minus one above it, so the axes stand two words apart
+fn track_scalar_value(view : JsDataView, base : Int32) -> JsObject {
+  let object = js_object_new()
+  js_set(object, "x", to_js(fixed_point(word(view, base))))
+  js_set(object, "y", to_js(fixed_point(word(view, base + 2))))
+  js_set(object, "z", to_js(fixed_point(word(view, base + 4))))
+  object
+}
+
+///|
+// the value of a track of places: each axis its two words, read back as it
+// stands in the world
+fn track_place_value(view : JsDataView, base : Int32) -> Vec3D {
+  Vec3D::{
+    x: wide_point(word(view, base), word(view, base + 1)),
+    y: wide_point(word(view, base + 2), word(view, base + 3)),
+    z: wide_point(word(view, base + 4), word(view, base + 5)),
+  }
 }
 
 ///|
@@ -312,11 +396,17 @@ fn track_sample_state(state : EngineState, tick : Int32) -> JsArray {
         },
       ),
     )
-    js_set(object, "value", to_js(track_vector(view, base + 4)))
-    js_set(object, "velocity", to_js(track_vector(view, base + 7)))
-    js_set(object, "local", to_js(word(view, base + 10)))
-    js_set(object, "loop", to_js(word(view, base + 11)))
-    js_set(object, "relative", to_js(word(view, base + 12) == 1))
+    // a track of places reports its value as the Int64 it is, exact however
+    // far it stands; every other track as the 32-bit word it always was
+    if track_place_property(property) {
+      js_set(object, "value", to_js(track_place_value(view, base + 4)))
+    } else {
+      js_set(object, "value", to_js(track_scalar_value(view, base + 4)))
+    }
+    js_set(object, "velocity", to_js(track_vector(view, base + 10)))
+    js_set(object, "local", to_js(word(view, base + 13)))
+    js_set(object, "loop", to_js(word(view, base + 14)))
+    js_set(object, "relative", to_js(word(view, base + 15) == 1))
     samples.push(object)
   }
   js_array_from(samples)

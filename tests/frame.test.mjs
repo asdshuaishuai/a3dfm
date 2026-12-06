@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes, scene } from "./helpers.mjs";
+import { bytes, near, scene } from "./helpers.mjs";
 
 // The world frame: a position reaches the core as Q16.16 in an Int64, however
 // far it is; a number a double cannot count down to the step, or that is not a
@@ -212,4 +212,98 @@ test("the sky irradiance table is built from the light relative to the render or
   // one unit between the light and where it was: another table
   engine.light([37, 8, 11], 0xfff1d6);
   assert.notDeepEqual(table(engine), home);
+});
+
+// Tracks in the world frame: an absolute track of places names world places,
+// so a far scene moves as the same scene does at the origin, to the step.
+
+test("tracks carry a scene a million units away as they carry one at the origin: every value is the home one plus the shift", () => {
+  const shift = [1_000_000, -2_000_000, 3_000_000];
+  const lift = (place) => place.map((value, axis) => value + shift[axis]);
+  const build = (engine, move) => {
+    engine.reset(29);
+    const orbs = [0, 1, 2, 3, 4].map(() => engine.spawn({ shape: "orb", position: move([0, 0, 0]), scale: [0.2, 0.2, 0.2] }).lastSpawned);
+    const put = (spec) => assert.equal(engine.track(spec).lastError, 0, JSON.stringify(engine.track(spec).diagnostics));
+    put({ id: 1, target: orbs[0], property: "position", kind: "keys", mode: "loop", interp: "smooth", length: 120, keys: [[0, ...move([0, 0, 0])], [60, ...move([1, 0.5, -1])], [120, ...move([0, 0, 0])]] });
+    put({ id: 2, target: orbs[1], property: "position", kind: "orbit", mode: "loop", length: 360, centre: move([3, 0, -1]), radii: [2, 0.5], period: 360, phase: 90, yaw: 1 / 3 });
+    put({ id: 3, target: orbs[2], property: "position", kind: "spring", length: 120, from: move([0, 0, 0]), to: move([1, 1, 2]), omega: 16, damping: 0.5 });
+    put({ id: 4, target: orbs[3], property: "position", kind: "noise", mode: "loop", length: 120, base: move([0, 0, 0]), amplitude: [0.25, 0.125, 0.5], frequency: 1, octaves: 3, seed: 7 });
+    put({ id: 5, target: orbs[4], property: "position", kind: "keys", relative: true, length: 60, keys: [[0, 0.25, 0, 0], [60, -0.5, 0.125, 0]] });
+    put({ id: 6, target: 0, property: "cameraPosition", kind: "orbit", mode: "loop", length: 240, centre: move([0, 1, 6]), radii: [0.5, 0.25], period: 240 });
+    put({ id: 7, target: 0, property: "lightPosition", kind: "keys", length: 90, keys: [[0, ...move([-4, 8, 5])], [90, ...move([-2, 9, 4])]] });
+    assert.equal(engine.camera(move([0, 0, 6]), move([0, 0, 0])).lastError, 0);
+    assert.equal(engine.light(move([-4, 8, 5]), 0xfff1d6).lastError, 0);
+    return orbs;
+  };
+  const home = create_agent_field(bytes);
+  const away = create_agent_field(bytes);
+  const homeOrbs = build(home, (place) => place);
+  const awayOrbs = build(away, lift);
+  const world = (plan, draw) => plus(draw.position, plan.origin);
+  const apart = (place, other) => less(place, other);
+  for (const tick of [0, 17, 45, 60, 61, 119, 130, 240, 359]) {
+    const here = home.renderAt(tick);
+    const there = away.renderAt(tick);
+    for (let index = 0; index < 5; index += 1) {
+      const a = here.draws.find((draw) => draw.id === homeOrbs[index]);
+      const b = there.draws.find((draw) => draw.id === awayOrbs[index]);
+      const moved = apart(world(there, b), world(here, a));
+      for (let axis = 0; axis < 3; axis += 1) {
+        assert.ok(near([moved.x, moved.y, moved.z][axis], shift[axis], 0.00002), `tick ${tick} orb ${index} axis ${axis}`);
+      }
+    }
+    // the orbiting camera and the tracked light: the home ones plus the shift
+    const eye = apart(plus(there.camera.position, there.origin), plus(here.camera.position, here.origin));
+    const light = apart(plus(there.light.position, there.origin), plus(here.light.position, here.origin));
+    for (const moved of [eye, light]) {
+      assert.ok(near(moved.x, shift[0], 0.00002) && near(moved.y, shift[1], 0.00002) && near(moved.z, shift[2], 0.00002), `tick ${tick}`);
+    }
+    // the samples speak of the world: an absolute track's value is the home one plus the shift, exactly; a relative one is the same offset
+    const homeSamples = home.sampleTracks(tick);
+    const awaySamples = away.sampleTracks(tick);
+    assert.equal(homeSamples.length, 7);
+    for (let index = 0; index < 7; index += 1) {
+      const a = homeSamples[index].value;
+      const b = awaySamples[index].value;
+      if (awaySamples[index].relative) {
+        assert.deepEqual([b.x, b.y, b.z], [a.x, a.y, a.z]);
+      } else {
+        assert.deepEqual([b.x - a.x, b.y - a.y, b.z - a.z], shift);
+      }
+      assert.ok(near(awaySamples[index].velocity.x, homeSamples[index].velocity.x, 0.001) && near(awaySamples[index].velocity.z, homeSamples[index].velocity.z, 0.001));
+    }
+    for (const [x, y] of probePixels) {
+      assert.equal(away.query(x, y).id, home.query(x, y).id, `tick ${tick} pixel ${x},${y}`);
+    }
+  }
+  // the far scene is another state
+  assert.notEqual(away.observe().stateHashHex, home.observe().stateHashHex);
+  assert.notEqual(away.installManifest().hashHex, home.installManifest().hashHex);
+});
+
+test("a track's place is written to the step a million units out, and one past the edge of the world is refused", () => {
+  const step = (value) => Math.round(value * 65536) / 65536;
+  const engine = create_agent_field(bytes);
+  engine.reset(5);
+  const far = [1_000_000.3, -2_000_000.7, 3_000_000.1];
+  const orb = engine.spawn({ shape: "orb", position: far }).lastSpawned;
+  const end = [1_000_000.9, -2_000_000.1, 3_000_000.6];
+  assert.equal(engine.track({ id: 1, target: orb, property: "position", kind: "keys", length: 60, keys: [[0, ...far], [60, ...end]] }).lastError, 0);
+  const [first, last] = [engine.sampleTracks(0)[0].value, engine.sampleTracks(60)[0].value];
+  assert.deepEqual([first.x, first.y, first.z], far.map(step));
+  assert.deepEqual([last.x, last.y, last.z], end.map(step));
+  // a relative track is an offset and stays within sixteen units
+  assert.equal(engine.track({ id: 2, target: orb, property: "position", kind: "keys", relative: true, length: 60, keys: [[0, 0, 0, 0], [60, 20, 0, 0]] }).lastError, -5);
+  // the edge of the world: one step past it is refused, on every kind
+  const edge = 2 ** 30;
+  const beyond = { base: 0, target: orb, length: 60 };
+  assert.equal(engine.track({ ...beyond, id: 2, property: "position", kind: "keys", keys: [[0, ...far], [60, edge + 1 / 65536, 0, 0]] }).lastError, -5);
+  assert.equal(engine.track({ ...beyond, id: 2, property: "position", kind: "orbit", centre: [edge, 0, 0], radii: [1, 0], period: 60 }).lastError, -5);
+  assert.equal(engine.track({ ...beyond, id: 2, property: "position", kind: "spring", from: [0, 0, 0], to: [edge + 1 / 65536, 0, 0], omega: 16, damping: 1 }).lastError, -5);
+  // and a spring that would swing past where it aims, past the edge
+  assert.equal(engine.track({ ...beyond, id: 2, property: "position", kind: "spring", from: [edge - 1, 0, 0], to: [edge - 0.25, 0, 0], omega: 16, damping: 0.5 }).lastError, -5);
+  assert.equal(engine.track({ ...beyond, id: 2, property: "position", kind: "noise", base: [edge - 0.25, 0, 0], amplitude: [0.25, 0, 0], frequency: 1, octaves: 1, seed: 1 }).lastError, -5);
+  assert.equal(engine.track({ ...beyond, id: 2, property: "position", kind: "orbit", centre: [edge - 1, 0, 0], radii: [1, 0], period: 60 }).lastError, 0);
+  // ... while one centred a unit inside may reach exactly the edge: tick 0 sits at centre plus the radius
+  assert.equal(engine.sampleTracks(0).find((track) => track.id === 2).value.x, edge);
 });

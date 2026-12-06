@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-three analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-four analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -2894,7 +2894,49 @@ async function pageOracles(config) {
       wide: shadowBand(white, midRadius),
     };
     celestialDisk.rightReference /= Math.max(celestialDisk.pixels, 1);
+    // The render origin. The same scene with a jet and a turning slab, placed
+    // twice with both cameras outside the box of +-16 the world origin covers,
+    // a whole number of units apart. A plan is written relative to the
+    // camera's position snapped to the unit grid, so the plan words, the
+    // particles, the frame and the picks are the same at both places.
+    const farOriginProbe = async (lift) => {
+      engine.reset(101);
+      // the particles fly in the anchor's frame, so the anchor stands where the scene does
+      engine.anchor(lift([0, 0, 0]));
+      const focus = engine.spawn({ shape: "orb", position: lift([0, 0, 0]), scale: [0.6, 0.6, 0.6], color: 0xffffff }).lastSpawned;
+      const slab = engine.spawn({ shape: "cube", position: lift([1.4, -0.3, -1.2]), scale: [0.8, 0.25, 0.8], color: 0x808080 }).lastSpawned;
+      engine.track({ id: 1, target: slab, property: "rotation", kind: "keys", mode: "loop", length: 120, keys: [[0, 0, 0, 0], [60, 0, 1.2, 0.3], [120, 0, 0, 0]] });
+      const nozzle = engine.spawn({ shape: "orb", position: lift([0, 1.2, 0]), scale: [0.04, 0.04, 0.04], color: 0xffffff }).lastSpawned;
+      engine.opacity(nozzle, 0);
+      engine.emitter({ target: nozzle, count: 64, speed: 1.5, spread: 0.4, tilt: 0, gravity: 2, life: 40, period: 60, seed: 9, floor: -16 });
+      engine.camera(lift([0.3, 0.4, 6]), lift([0, 0, 0]));
+      engine.light(lift([-4, 8, 5]), 0xfff1d6);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.5 });
+      engine.renderAt(37);
+      const memory = engine.exports.memory;
+      const exports = engine.exports;
+      const words = new Uint8Array(memory.buffer, exports.plan_address() + 104 * 4, exports.plan_length() - 104 * 4).slice();
+      const particles = new Uint8Array(memory.buffer, exports.particles_address(), exports.particles_length()).slice();
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return { shot, words, particles, picked: [engine.query(384, 240).id, engine.query(300, 262).id, engine.query(60, 60).id], origin: [plan.origin.x, plan.origin.y, plan.origin.z] };
+    };
+    const sameBytes = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+    const originNear = await farOriginProbe((place) => place.map((value, axis) => value + [20, -20, 40][axis]));
+    const originFar = await farOriginProbe((place) => place.map((value, axis) => value + [20 + 1000000, -20 - 2000000, 40 + 3000000][axis]));
+    const farOrigin = {
+      frameBytes: originNear.shot.length,
+      differingBytes: originNear.shot.reduce((count, value, index) => count + (value !== originFar.shot[index] ? 1 : 0), 0),
+      planWords: originNear.words.length,
+      sameWords: sameBytes(originNear.words, originFar.words),
+      particleBytes: originNear.particles.length,
+      sameParticles: originNear.particles.length > 0 && sameBytes(originNear.particles, originFar.particles),
+      picked: [originNear.picked, originFar.picked],
+      nearOrigin: originNear.origin,
+      farOrigin: originFar.origin,
+    };
     results[backend] = {
+      farOrigin,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
@@ -3177,6 +3219,16 @@ async function checkPhysics() {
         console.log(`  ${"lensDoF".padEnd(17)} ${ok ? "pass" : "FAIL"}  blur disc radius at the slab 5.9 away with focus 3, one frame through the post chain: measured ${(lens.measured ?? 0).toFixed(2)} px, closed form ${(lens.expected ?? 0).toFixed(2)} px, error ${(100 * error).toFixed(1)}% (tolerance 25%); doubling the aperture scales the variance by ${linear.toFixed(2)} (2.8 to 4.8); focusing on the slab leaves ${focusBlur.toFixed(3)} px^2 (below 0.25)`);
         if (process.env.TRACE) console.log(`  lens raw ${JSON.stringify({ sharp: lens.sharp, near: lens.near, wide: lens.wide, focus: lens.focus })}`);
       }}
+      {
+        const origin = entry.farOrigin ?? {};
+        const near = origin.nearOrigin ?? [0, 0, 0];
+        const far = origin.farOrigin ?? [0, 0, 0];
+        const shift = far.map((value, axis) => value - near[axis]);
+        const pickedSame = Array.isArray(origin.picked?.[0]) && origin.picked[0].join() === origin.picked[1]?.join();
+        const ok = origin.differingBytes === 0 && origin.sameWords === true && origin.sameParticles === true && pickedSame && origin.picked[0][0] > 0 && shift.join() === "1000000,-2000000,3000000";
+        failed ||= !ok;
+        console.log(`  ${"farOrigin".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same scene with a jet and a turning slab, placed twice with both cameras outside the box of +-16, a million units apart: ${origin.differingBytes} of ${origin.frameBytes} frame bytes differ; ${origin.planWords} bytes of plan words ${origin.sameWords ? "identical" : "DIFFER"}; ${origin.particleBytes} bytes of particles ${origin.sameParticles ? "identical" : "DIFFER"}; picks ${JSON.stringify(origin.picked)}; render origins ${near.join("/")} and ${far.join("/")}`);
+      }
       {
         const finding = entry.aoMap;
         const indirect = Math.abs(finding.indirect / finding.openExpected - 1);

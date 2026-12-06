@@ -234,6 +234,224 @@ pub fn World::entity_bounds(
 }
 
 ///|
+// a box as it stands in the world: where its centre is, how far it reaches
+// along each of its own three axes, and which way those axes point. The rules
+// test a box against this and not against the upright box that encloses it,
+// which called a touch at a corner a collision and took the empty corners of
+// a turned box for the box itself
+priv struct Obb {
+  cx : Float
+  cy : Float
+  cz : Float
+  hx : Float
+  hy : Float
+  hz : Float
+  ux : Float
+  uy : Float
+  uz : Float
+  vx : Float
+  vy : Float
+  vz : Float
+  wx : Float
+  wy : Float
+  wz : Float
+}
+
+///|
+// what the rules test a solid as: its kind, the upright box that encloses it
+// (for the bounds of the world and for what stands under what) and the box
+// it is when it is one
+priv struct Shape {
+  kind : Int32
+  bounds : Array[Float]
+  obb : Obb
+}
+
+///|
+fn shape_of(
+  entity : Entity,
+  matrix : Mat4,
+  meshes : MeshStore?,
+  bounds : Array[Float],
+  kind : Int32,
+) -> Shape {
+  let values = matrix.values
+  // the three columns of the matrix are the box's own axes, as long as the box is along them
+  let ax = values[0]
+  let ay = values[1]
+  let az = values[2]
+  let bx = values[4]
+  let by = values[5]
+  let bz = values[6]
+  let dx = values[8]
+  let dy = values[9]
+  let dz = values[10]
+  let la = (ax * ax + ay * ay + az * az).sqrt()
+  let lb = (bx * bx + by * by + bz * bz).sqrt()
+  let ld = (dx * dx + dy * dy + dz * dz).sqrt()
+  let ia = if la > 1.0e-12F { 1.0F / la } else { 0.0F }
+  let ib = if lb > 1.0e-12F { 1.0F / lb } else { 0.0F }
+  let id = if ld > 1.0e-12F { 1.0F / ld } else { 0.0F }
+  // a mesh's own box need not be centred on the entity: its centre rides the axes
+  let oa = mesh_center_offset(entity, meshes, 0)
+  let ob = mesh_center_offset(entity, meshes, 1)
+  let od = mesh_center_offset(entity, meshes, 2)
+  Shape::{
+    kind,
+    bounds,
+    obb: Obb::{
+      cx: values[12] + oa * ax + ob * bx + od * dx,
+      cy: values[13] + oa * ay + ob * by + od * dy,
+      cz: values[14] + oa * az + ob * bz + od * dz,
+      hx: local_half_extents(entity, meshes, 0) * la,
+      hy: local_half_extents(entity, meshes, 1) * lb,
+      hz: local_half_extents(entity, meshes, 2) * ld,
+      ux: ax * ia,
+      uy: ay * ia,
+      uz: az * ia,
+      vx: bx * ib,
+      vy: by * ib,
+      vz: bz * ib,
+      wx: dx * id,
+      wy: dy * id,
+      wz: dz * id,
+    },
+  }
+}
+
+///|
+// how much of their lengths two intervals share along a direction, nothing
+// when a gap opens along it: each box's reach along the direction is what it
+// measures on its own three axes. An interval that lies inside the other
+// shares all of itself, which is what the rules have always reported for a
+// slab buried in a cube: its whole thickness and not the distance that would
+// pull the cube off it
+fn obb_overlap_along(first : Float, second : Float, gap : Float) -> Float {
+  if gap >= first + second {
+    0.0F
+  } else if gap <= (first - second).abs() {
+    if first < second {
+      2.0F * first
+    } else {
+      2.0F * second
+    }
+  } else {
+    first + second - gap
+  }
+}
+
+///|
+fn obb_reach(
+  obb : Obb,
+  x : Float,
+  y : Float,
+  z : Float,
+  other : Obb,
+  gap : Float,
+) -> Float {
+  let first = obb.hx * (obb.ux * x + obb.uy * y + obb.uz * z).abs() +
+    obb.hy * (obb.vx * x + obb.vy * y + obb.vz * z).abs() +
+    obb.hz * (obb.wx * x + obb.wy * y + obb.wz * z).abs()
+  let second = other.hx * (other.ux * x + other.uy * y + other.uz * z).abs() +
+    other.hy * (other.vx * x + other.vy * y + other.vz * z).abs() +
+    other.hz * (other.wx * x + other.wy * y + other.wz * z).abs()
+  obb_overlap_along(first, second, gap)
+}
+
+///|
+// the depth at which two boxes meet, zero when they do not: the shallowest of
+// their overlaps along the fifteen directions that can part two boxes, the
+// six faces and the nine edges crossed. A direction along which two edges
+// lie on one line says nothing the faces have not said and is passed over
+fn obb_overlap(first : Obb, second : Obb) -> Float {
+  let dx = second.cx - first.cx
+  let dy = second.cy - first.cy
+  let dz = second.cz - first.cz
+  let mut shallowest = 1.0e30F
+  let mut parted = false
+  let face = fn(x : Float, y : Float, z : Float) -> Unit {
+    let overlap = obb_reach(
+      first,
+      x,
+      y,
+      z,
+      second,
+      (dx * x + dy * y + dz * z).abs(),
+    )
+    if overlap <= 0.0F {
+      parted = true
+    } else if overlap < shallowest {
+      shallowest = overlap
+    }
+  }
+  face(first.ux, first.uy, first.uz)
+  face(first.vx, first.vy, first.vz)
+  face(first.wx, first.wy, first.wz)
+  face(second.ux, second.uy, second.uz)
+  face(second.vx, second.vy, second.vz)
+  face(second.wx, second.wy, second.wz)
+  for one in 0..<3 {
+    for two in 0..<3 {
+      let (ax, ay, az) = match one {
+        0 => (first.ux, first.uy, first.uz)
+        1 => (first.vx, first.vy, first.vz)
+        _ => (first.wx, first.wy, first.wz)
+      }
+      let (bx, by, bz) = match two {
+        0 => (second.ux, second.uy, second.uz)
+        1 => (second.vx, second.vy, second.vz)
+        _ => (second.wx, second.wy, second.wz)
+      }
+      let x = ay * bz - az * by
+      let y = az * bx - ax * bz
+      let z = ax * by - ay * bx
+      let length = (x * x + y * y + z * z).sqrt()
+      // the reach is measured along the direction as it is; dividing by its
+      // length at the end gives the depth in world units
+      let overlap = obb_reach(
+        first,
+        x,
+        y,
+        z,
+        second,
+        (dx * x + dy * y + dz * z).abs(),
+      )
+      // two edges that lie almost on one line name no direction: their faces
+      // have said all there is to say
+      if length > 1.0e-4F {
+        let depth = overlap / length
+        if depth <= 0.0F {
+          parted = true
+        } else if depth < shallowest {
+          shallowest = depth
+        }
+      }
+    }
+  }
+  if parted {
+    0.0F
+  } else {
+    shallowest
+  }
+}
+
+///|
+// how far a point is from the nearest point of a box, and nothing when the
+// point is inside it
+fn obb_distance(x : Float, y : Float, z : Float, obb : Obb) -> Float {
+  let px = x - obb.cx
+  let py = y - obb.cy
+  let pz = z - obb.cz
+  let a = px * obb.ux + py * obb.uy + pz * obb.uz
+  let b = px * obb.vx + py * obb.vy + pz * obb.vz
+  let d = px * obb.wx + py * obb.wy + pz * obb.wz
+  let qa = if a < -obb.hx { -obb.hx } else if a > obb.hx { obb.hx } else { a }
+  let qb = if b < -obb.hy { -obb.hy } else if b > obb.hy { obb.hy } else { b }
+  let qd = if d < -obb.hz { -obb.hz } else if d > obb.hz { obb.hz } else { d }
+  ((a - qa) * (a - qa) + (b - qb) * (b - qb) + (d - qd) * (d - qd)).sqrt()
+}
+
+///|
 fn bounds_overlap(
   first : Array[Float],
   second : Array[Float],
@@ -259,81 +477,45 @@ fn sphere_radius(bounds : Array[Float]) -> Float {
 }
 
 ///|
-fn penetration(
-  first : Array[Float],
-  first_kind : Int32,
-  second : Array[Float],
-  second_kind : Int32,
-) -> Float {
-  let box_depth = {
-    let mut shallowest = 1.0e30F
-    for axis in 0..<3 {
-      let overlap = bounds_overlap(first, second, axis)
-      if overlap <= 0.0F {
-        shallowest = 0.0F
-        break
-      }
-      if overlap < shallowest {
-        shallowest = overlap
-      }
-    }
-    shallowest
-  }
-  if first_kind == COLLIDER_BOX && second_kind == COLLIDER_BOX {
-    return box_depth
-  }
-  if first_kind == COLLIDER_SPHERE && second_kind == COLLIDER_SPHERE {
-    let dx = (first[0] + first[3] - second[0] - second[3]) / 2.0F
-    let dy = (first[1] + first[4] - second[1] - second[4]) / 2.0F
-    let dz = (first[2] + first[5] - second[2] - second[5]) / 2.0F
-    return sphere_radius(first) +
-      sphere_radius(second) -
+// how deep one solid is in another, zero when they do not meet. Two spheres
+// meet by their centres; a sphere and a box by the nearest point of the box
+// to the sphere's centre; two boxes along the directions that can part them
+fn penetration(first : Shape, second : Shape) -> Float {
+  if first.kind == COLLIDER_SPHERE && second.kind == COLLIDER_SPHERE {
+    let a = first.bounds
+    let b = second.bounds
+    let dx = (a[0] + a[3] - b[0] - b[3]) / 2.0F
+    let dy = (a[1] + a[4] - b[1] - b[4]) / 2.0F
+    let dz = (a[2] + a[5] - b[2] - b[5]) / 2.0F
+    return sphere_radius(a) +
+      sphere_radius(b) -
       (dx * dx + dy * dy + dz * dz).sqrt()
   }
-  if first_kind == COLLIDER_SPHERE {
-    return sphere_radius(first) - box_distance(first, second)
+  if first.kind == COLLIDER_SPHERE {
+    return sphere_radius(first.bounds) -
+      obb_distance(
+        (first.bounds[0] + first.bounds[3]) / 2.0F,
+        (first.bounds[1] + first.bounds[4]) / 2.0F,
+        (first.bounds[2] + first.bounds[5]) / 2.0F,
+        second.obb,
+      )
   }
-  sphere_radius(second) - box_distance(second, first)
+  if second.kind == COLLIDER_SPHERE {
+    return sphere_radius(second.bounds) -
+      obb_distance(
+        (second.bounds[0] + second.bounds[3]) / 2.0F,
+        (second.bounds[1] + second.bounds[4]) / 2.0F,
+        (second.bounds[2] + second.bounds[5]) / 2.0F,
+        first.obb,
+      )
+  }
+  obb_overlap(first.obb, second.obb)
 }
 
 ///|
-fn box_distance(sphere : Array[Float], box : Array[Float]) -> Float {
-  let cx = (sphere[0] + sphere[3]) / 2.0F
-  let cy = (sphere[1] + sphere[4]) / 2.0F
-  let cz = (sphere[2] + sphere[5]) / 2.0F
-  let dx = if cx < box[0] {
-    box[0] - cx
-  } else if cx > box[3] {
-    cx - box[3]
-  } else {
-    0.0F
-  }
-  let dy = if cy < box[1] {
-    box[1] - cy
-  } else if cy > box[4] {
-    cy - box[4]
-  } else {
-    0.0F
-  }
-  let dz = if cz < box[2] {
-    box[2] - cz
-  } else if cz > box[5] {
-    cz - box[5]
-  } else {
-    0.0F
-  }
-  (dx * dx + dy * dy + dz * dz).sqrt()
-}
-
-///|
-fn contains_point(
-  bounds : Array[Float],
-  kind : Int32,
-  x : Float,
-  y : Float,
-  z : Float,
-) -> Bool {
-  if kind == COLLIDER_SPHERE {
+fn contains_point(shape : Shape, x : Float, y : Float, z : Float) -> Bool {
+  if shape.kind == COLLIDER_SPHERE {
+    let bounds = shape.bounds
     let cx = (bounds[0] + bounds[3]) / 2.0F
     let cy = (bounds[1] + bounds[4]) / 2.0F
     let cz = (bounds[2] + bounds[5]) / 2.0F
@@ -342,12 +524,19 @@ fn contains_point(
     let dz = cz - z
     return (dx * dx + dy * dy + dz * dz).sqrt() <= sphere_radius(bounds)
   }
-  x >= bounds[0] &&
-  x <= bounds[3] &&
-  y >= bounds[1] &&
-  y <= bounds[4] &&
-  z >= bounds[2] &&
-  z <= bounds[5]
+  let obb = shape.obb
+  let px = x - obb.cx
+  let py = y - obb.cy
+  let pz = z - obb.cz
+  let a = px * obb.ux + py * obb.uy + pz * obb.uz
+  let b = px * obb.vx + py * obb.vy + pz * obb.vz
+  let d = px * obb.wx + py * obb.wy + pz * obb.wz
+  a >= -obb.hx &&
+  a <= obb.hx &&
+  b >= -obb.hy &&
+  b <= obb.hy &&
+  d >= -obb.hz &&
+  d <= obb.hz
 }
 
 ///|
@@ -385,15 +574,48 @@ pub fn World::physics_report(
   let tolerance = Float::from_int(PHYSICS_TOLERANCE) / 65_536.0F
   let solids = FixedArray::make(self.used, false)
   let bounds : Array[Array[Float]] = []
+  let shapes : Array[Shape] = []
   for slot in 0..<self.used {
     if self.entities[slot].alive() && self.colliders[slot].alive {
       solids[slot] = true
     }
-    bounds.push(
+    let box = if solids[slot] {
+      self.entity_bounds(slot, matrices, meshes)
+    } else {
+      []
+    }
+    bounds.push(box)
+    shapes.push(
       if solids[slot] {
-        self.entity_bounds(slot, matrices, meshes)
+        shape_of(
+          self.entities[slot],
+          matrices[slot],
+          meshes,
+          box,
+          self.colliders[slot].kind,
+        )
       } else {
-        []
+        Shape::{
+          kind: COLLIDER_NONE,
+          bounds: box,
+          obb: Obb::{
+            cx: 0.0F,
+            cy: 0.0F,
+            cz: 0.0F,
+            hx: 0.0F,
+            hy: 0.0F,
+            hz: 0.0F,
+            ux: 1.0F,
+            uy: 0.0F,
+            uz: 0.0F,
+            vx: 0.0F,
+            vy: 1.0F,
+            vz: 0.0F,
+            wx: 0.0F,
+            wy: 0.0F,
+            wz: 1.0F,
+          },
+        }
       },
     )
   }
@@ -423,12 +645,7 @@ pub fn World::physics_report(
       if !solids[second] {
         continue
       }
-      let depth = penetration(
-        first_bounds,
-        self.colliders[first].kind,
-        bounds[second],
-        self.colliders[second].kind,
-      )
+      let depth = penetration(shapes[first], shapes[second])
       if depth > tolerance {
         count = push_finding(
           output,
@@ -495,7 +712,7 @@ pub fn World::physics_report(
       if !solids[solid] || solid == source {
         continue
       }
-      if contains_point(bounds[solid], self.colliders[solid].kind, x, y, z) {
+      if contains_point(shapes[solid], x, y, z) {
         count = push_finding(
           output,
           count,

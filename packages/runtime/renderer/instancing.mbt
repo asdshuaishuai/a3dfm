@@ -6,7 +6,11 @@ const INSTANCE_CACHE_LIMIT : Int32 = @core.MAX_ENTITIES
 
 ///|
 priv struct DrawGroup {
+  // the sixteen hex digits of the key's two words, named once per group for
+  // the renderers' caches
   key : String
+  lo : Int32
+  hi : Int32
   first : JsValue
   draws : Array[JsValue]
 }
@@ -31,25 +35,17 @@ fn group_refractive(group : DrawGroup) -> Bool {
 }
 
 ///|
-fn group_key(draw : JsValue, plan : JsValue) -> String {
-  let shape = js_int(draw, "shape")
-  let mesh = if shape == @core.SHAPE_MESH {
-    "mesh-\{js_int(draw, "meshId")}"
+// which draws may share one instanced draw: the bridge mixed the key from the
+// plan words that decide how a draw is shaded (read_entity). The selected draw
+// is marked, so the selection never lands on its twins
+fn group_key(draw : JsValue, plan : JsValue) -> (Int32, Int32) {
+  let lo = js_int(draw, "groupKeyLo")
+  let hi = js_int(draw, "groupKeyHi")
+  if js_int(draw, "id") == js_int(plan, "selectedId") {
+    (lo ^ 0x05E1ECE0, hi ^ 0x50E1ECE0)
   } else {
-    "shape-\{shape}"
+    (lo, hi)
   }
-  let selected = js_int(draw, "id") == js_int(plan, "selectedId")
-  let uv_scale = js_vec2(js_get(draw, "uvScale"))
-  let uv_offset = js_vec2(js_get(draw, "uvOffset"))
-  let color = if selected { "selected" } else { js_string(draw, "color") }
-  let mut textures = ""
-  for slot in 0..<@core.TEXTURE_SLOT_COUNT {
-    textures = "\{textures}|s\{slot}:\{js_int(draw, @core.texture_slot_field(slot))}"
-  }
-  // a skinned draw owns its palette run, so it is never batched with another
-  let bones = draw_bone_base(draw)
-  let palette = if bones >= 0 { "|b\{bones}" } else { "" }
-  "\{mesh}\{textures}\{palette}|\{color}|\{js_float(draw, "metallic")}|\{js_float(draw, "roughness")}|\{js_float(draw, "emissive")}|\{js_float(draw, "opacity")}|\{js_float(draw, "transmission")}|\{js_float(draw, "absorption")}|\{js_int(draw, "pattern")}|\{js_float(draw, "patternScale")}|\{js_float(draw, "clearcoat")}|\{js_float(draw, "specular")}|\{js_string(draw, "opacityMode")}|hs\{js_float(draw, "heightScale")}|sc\{js_float(draw, "scatter")}|uv\{uv_scale.x},\{uv_scale.y},\{uv_offset.x},\{uv_offset.y}"
 }
 
 ///|
@@ -58,10 +54,10 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
   let draws = js_get(plan, "draws")
   for index in 0..<js_array_length(draws) {
     let draw = js_array_get(draws, index)
-    let key = group_key(draw, plan)
+    let (lo, hi) = group_key(draw, plan)
     let mut existing = -1
     for group_index in 0..<groups.length() {
-      if groups[group_index].key == key {
+      if groups[group_index].lo == lo && groups[group_index].hi == hi {
         existing = group_index
         break
       }
@@ -69,7 +65,13 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
     if existing >= 0 {
       groups[existing].draws.push(draw)
     } else {
-      groups.push(DrawGroup::{ key, first: draw, draws: [draw], })
+      groups.push(DrawGroup::{
+        key: Pair::new(lo, hi).hex(),
+        lo,
+        hi,
+        first: draw,
+        draws: [draw],
+      })
     }
   }
   groups
@@ -184,38 +186,27 @@ fn instance_matrices(group : DrawGroup) -> Array[Float] {
 }
 
 ///|
-fn group_mix_i32(hash : UInt64, value : Int32) -> UInt64 {
-  (hash ^ value.reinterpret_as_uint().to_uint64()) * 1_099_511_628_211UL
-}
-
-///|
+// the group's own matrices as two 32-bit words: what a draw's matrices became
+// this frame was mixed by the bridge (matrixHashLo / matrixHashHi), and a
+// particle draw's are read here from its typed array
 fn group_snapshot_hash(group : DrawGroup) -> String {
-  let mut hash = 14_695_981_039_346_656_037UL
-  hash = group_mix_i32(hash, group.draws.length())
+  let hash = Pair::new(0x6A09E667, 0x3C6EF372)
+  hash.mix(group.draws.length())
   for draw in group.draws {
-    hash = group_mix_i32(hash, js_int(draw, "id"))
+    hash.mix(js_int(draw, "id"))
     let particles = js_int(draw, "particleCount")
-    hash = group_mix_i32(hash, particles)
+    hash.mix(particles)
     if particles > 0 {
       let matrices : JsFloat32Array = from_js(js_get(draw, "particleMatrices"))
       for index in 0..<(particles * INSTANCE_FLOATS) {
-        hash = group_mix_i32(
-          hash,
-          float_get(matrices, index).reinterpret_as_int(),
-        )
+        hash.mix(float_get(matrices, index).reinterpret_as_int())
       }
     } else {
-      let model = js_numbers(js_get(draw, "model"))
-      let normal = js_numbers(js_get(draw, "normalMatrix"))
-      for index in 0..<16 {
-        hash = group_mix_i32(hash, model[index].reinterpret_as_int())
-      }
-      for index in 0..<9 {
-        hash = group_mix_i32(hash, normal[index].reinterpret_as_int())
-      }
+      hash.mix(js_int(draw, "matrixHashLo"))
+      hash.mix(js_int(draw, "matrixHashHi"))
     }
   }
-  hash_hex(hash)
+  hash.hex()
 }
 
 ///|

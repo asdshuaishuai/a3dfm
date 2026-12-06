@@ -33,6 +33,7 @@ pub using @ffi {
   type MeshResource,
   type MeshUploadResult,
   type Observation,
+  type Pair,
   type ObservationText,
   type SceneBatch,
   type PaintResult,

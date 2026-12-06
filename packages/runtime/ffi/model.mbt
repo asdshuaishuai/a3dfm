@@ -140,6 +140,14 @@ pub(all) struct Entity {
   mut particleCount : Int32
   mut particleMatrices : JsValue
   mut label : String
+  // mixed where the plan's words are read (read_entity): which draws may share
+  // an instanced draw, and what became of this draw's matrices this frame. The
+  // grouping used to spell both out again from the fields above, as a string
+  // of them and as a 64-bit mix
+  groupKeyLo : Int32
+  groupKeyHi : Int32
+  matrixHashLo : Int32
+  matrixHashHi : Int32
 }
 
 ///|
@@ -891,16 +899,56 @@ pub fn fixed_vec3(view : JsDataView, index : Int32) -> Vec3F {
 }
 
 ///|
+// two 32-bit words used as one 64-bit accumulator: a word is mixed into both,
+// the low one through a bijection and the high one by a wrapping multiply and
+// add. Per frame and per entity there is no 64-bit arithmetic here, which the
+// JS backend performs on big integers, and no string is built
+pub struct Pair {
+  mut lo : Int32
+  mut hi : Int32
+}
+
+///|
+pub fn Pair::new(lo : Int32, hi : Int32) -> Pair {
+  Pair::{ lo, hi, }
+}
+
+///|
+pub fn Pair::mix(self : Pair, value : Int32) -> Unit {
+  let mut x = self.lo ^ value
+  x = x ^ (x >> 16)
+  x = x * 0x7FEB352D
+  x = x ^ (x >> 15)
+  x = x * 0x746CA68B
+  x = x ^ (x >> 16)
+  self.lo = x
+  self.hi = self.hi * 0x1E3779B1 + value
+}
+
+///|
+// the sixteen hex digits of a pair, the high word first
+pub fn Pair::hex(self : Pair) -> String {
+  pad_left(self.hi.reinterpret_as_uint().to_string(radix=16), 8, "0") +
+  pad_left(self.lo.reinterpret_as_uint().to_string(radix=16), 8, "0")
+}
+
+///|
 pub fn read_entity(
   view : JsDataView,
   cursor : Int32,
   with_matrices~ : Bool = true,
   world_position~ : Bool = true,
 ) -> Entity {
+  // the group key and the matrix hash are mixed here, where the words are
+  // read, instead of being spelled out again from the JS object by the grouping
+  let key = Pair::new(0x6A09E667, 0x3C6EF372)
+  let matrices = Pair::new(0x6A09E667, 0x3C6EF372)
   let model = if with_matrices {
     let model_values : Array[Float] = []
     for index in 0..<16 {
-      model_values.push(float_word(view, cursor + @core.ENT_MODEL + index))
+      let value = float_word(view, cursor + @core.ENT_MODEL + index)
+      model_values.push(value)
+      matrices.mix(value.reinterpret_as_int())
     }
     js_array_from(model_values)
   } else {
@@ -909,17 +957,74 @@ pub fn read_entity(
   let normal_matrix = if with_matrices {
     let normal_values : Array[Float] = []
     for index in 0..<9 {
-      normal_values.push(
-        float_word(view, cursor + @core.ENT_NORMAL_MATRIX + index),
-      )
+      let value = float_word(view, cursor + @core.ENT_NORMAL_MATRIX + index)
+      normal_values.push(value)
+      matrices.mix(value.reinterpret_as_int())
     }
     js_array_from(normal_values)
   } else {
     js_array_new()
   }
+  let shape = word(view, cursor + @core.ENT_SHAPE)
+  let mesh_id = word(view, cursor + @core.ENT_MESH_ID)
+  // a built-in shape never shares a key with a mesh: the shape sits below every mesh id
+  key.mix(if shape == @core.SHAPE_MESH { mesh_id } else { shape - 1000 })
+  let texture_id = word(view, cursor + @core.ENT_TEX_COLOR)
+  key.mix(texture_id)
+  let normal_texture_id = word(view, cursor + @core.ENT_TEX_NORMAL)
+  key.mix(normal_texture_id)
+  let roughness_texture_id = word(view, cursor + @core.ENT_TEX_ROUGHNESS)
+  key.mix(roughness_texture_id)
+  let emissive_texture_id = word(view, cursor + @core.ENT_TEX_EMISSIVE)
+  key.mix(emissive_texture_id)
+  let metallic_texture_id = word(view, cursor + @core.ENT_TEX_METALLIC)
+  key.mix(metallic_texture_id)
+  let ao_texture_id = word(view, cursor + @core.ENT_TEX_AO)
+  key.mix(ao_texture_id)
+  let height_texture_id = word(view, cursor + @core.ENT_TEX_HEIGHT)
+  key.mix(height_texture_id)
+  // a skinned draw owns its palette run, so it is never batched with another
+  let bone_base = word(view, cursor + @core.ENT_BONE_BASE)
+  key.mix(bone_base)
+  let color_word = word(view, cursor + @core.ENT_COLOR)
+  key.mix(color_word)
+  let metallic = float_word(view, cursor + @core.ENT_METALLIC)
+  key.mix(metallic.reinterpret_as_int())
+  let roughness = float_word(view, cursor + @core.ENT_ROUGHNESS)
+  key.mix(roughness.reinterpret_as_int())
+  let emissive = float_word(view, cursor + @core.ENT_EMISSIVE)
+  key.mix(emissive.reinterpret_as_int())
+  let opacity = float_word(view, cursor + @core.ENT_OPACITY)
+  key.mix(opacity.reinterpret_as_int())
+  let transmission = float_word(view, cursor + @core.ENT_TRANSMISSION)
+  key.mix(transmission.reinterpret_as_int())
+  let absorption = float_word(view, cursor + @core.ENT_ABSORPTION)
+  key.mix(absorption.reinterpret_as_int())
+  let pattern = word(view, cursor + @core.ENT_PATTERN)
+  key.mix(pattern)
+  let pattern_scale = float_word(view, cursor + @core.ENT_PATTERN_SCALE)
+  key.mix(pattern_scale.reinterpret_as_int())
+  let clearcoat = float_word(view, cursor + @core.ENT_CLEARCOAT)
+  key.mix(clearcoat.reinterpret_as_int())
+  let specular = float_word(view, cursor + @core.ENT_SPECULAR)
+  key.mix(specular.reinterpret_as_int())
+  let opacity_mode = word(view, cursor + @core.ENT_OPACITY_MODE)
+  key.mix(opacity_mode)
+  let height_scale = float_word(view, cursor + @core.ENT_HEIGHT_SCALE)
+  key.mix(height_scale.reinterpret_as_int())
+  let scatter = float_word(view, cursor + @core.ENT_SCATTER)
+  key.mix(scatter.reinterpret_as_int())
+  let uv_scale_x = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X))
+  key.mix(uv_scale_x.reinterpret_as_int())
+  let uv_scale_y = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y))
+  key.mix(uv_scale_y.reinterpret_as_int())
+  let uv_offset_x = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X))
+  key.mix(uv_offset_x.reinterpret_as_int())
+  let uv_offset_y = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_Y))
+  key.mix(uv_offset_y.reinterpret_as_int())
   Entity::{
     id: word(view, cursor + @core.ENT_ID),
-    shape: word(view, cursor + @core.ENT_SHAPE),
+    shape,
     position: if world_position {
       world_vec3(view, cursor + @core.ENT_POS_X)
     } else {
@@ -927,45 +1032,41 @@ pub fn read_entity(
     },
     scale: render_vec3(view, cursor + @core.ENT_SCALE_X),
     rotation: render_vec3(view, cursor + @core.ENT_ROT_X),
-    color: color_hex(word(view, cursor + @core.ENT_COLOR)),
-    metallic: float_word(view, cursor + @core.ENT_METALLIC),
-    roughness: float_word(view, cursor + @core.ENT_ROUGHNESS),
-    emissive: float_word(view, cursor + @core.ENT_EMISSIVE),
-    pattern: word(view, cursor + @core.ENT_PATTERN),
-    patternScale: float_word(view, cursor + @core.ENT_PATTERN_SCALE),
-    clearcoat: float_word(view, cursor + @core.ENT_CLEARCOAT),
-    meshId: word(view, cursor + @core.ENT_MESH_ID),
-    textureId: word(view, cursor + @core.ENT_TEX_COLOR),
-    normalTextureId: word(view, cursor + @core.ENT_TEX_NORMAL),
-    roughnessTextureId: word(view, cursor + @core.ENT_TEX_ROUGHNESS),
-    emissiveTextureId: word(view, cursor + @core.ENT_TEX_EMISSIVE),
+    color: color_hex(color_word),
+    metallic,
+    roughness,
+    emissive,
+    pattern,
+    patternScale: pattern_scale,
+    clearcoat,
+    meshId: mesh_id,
+    textureId: texture_id,
+    normalTextureId: normal_texture_id,
+    roughnessTextureId: roughness_texture_id,
+    emissiveTextureId: emissive_texture_id,
     parentId: word(view, cursor + @core.ENT_PARENT_ID),
     model,
     normalMatrix: normal_matrix,
-    uvScale: Vec3F::{
-      x: fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X)),
-      y: fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y)),
-      z: 0.0F,
-    },
-    uvOffset: Vec3F::{
-      x: fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X)),
-      y: fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_Y)),
-      z: 0.0F,
-    },
+    uvScale: Vec3F::{ x: uv_scale_x, y: uv_scale_y, z: 0.0F, },
+    uvOffset: Vec3F::{ x: uv_offset_x, y: uv_offset_y, z: 0.0F, },
     particleCount: 0,
     particleMatrices: js_null(),
     label: "",
-    metallicTextureId: word(view, cursor + @core.ENT_TEX_METALLIC),
-    opacity: float_word(view, cursor + @core.ENT_OPACITY),
-    transmission: float_word(view, cursor + @core.ENT_TRANSMISSION),
-    absorption: float_word(view, cursor + @core.ENT_ABSORPTION),
-    specular: float_word(view, cursor + @core.ENT_SPECULAR),
-    opacityMode: opacity_mode_name(word(view, cursor + @core.ENT_OPACITY_MODE)),
-    aoTextureId: word(view, cursor + @core.ENT_TEX_AO),
-    heightTextureId: word(view, cursor + @core.ENT_TEX_HEIGHT),
-    heightScale: float_word(view, cursor + @core.ENT_HEIGHT_SCALE),
-    scatter: float_word(view, cursor + @core.ENT_SCATTER),
-    boneBase: word(view, cursor + @core.ENT_BONE_BASE),
+    metallicTextureId: metallic_texture_id,
+    opacity,
+    transmission,
+    absorption,
+    specular,
+    opacityMode: opacity_mode_name(opacity_mode),
+    aoTextureId: ao_texture_id,
+    heightTextureId: height_texture_id,
+    heightScale: height_scale,
+    scatter,
+    boneBase: bone_base,
+    groupKeyLo: key.lo,
+    groupKeyHi: key.hi,
+    matrixHashLo: matrices.lo,
+    matrixHashHi: matrices.hi,
   }
 }
 

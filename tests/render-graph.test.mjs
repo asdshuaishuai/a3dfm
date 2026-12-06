@@ -84,3 +84,100 @@ test("instance groups track per-group snapshot hashes so static groups stay unto
   assert.notEqual(hashOf(at0, 0), hashOf(at30, 0));
   assert.equal(hashOf(at0, 1), hashOf(at30, 1));
 });
+
+test("two draws share a group exactly when every word that decides how they are shaded is equal", () => {
+  // the key is mixed by the bridge from the plan's own words, two 32-bit words instead of the string of every
+  // field: this list is what says the words it mixes are the ones that matter
+  const matte = { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+  const upload = (engine) => engine.uploadTexture({ width: 4, height: 4, pixels: new Uint8Array(64).fill(200), wrap: 1, filter: 1 }).id;
+  const twins = (engine) => {
+    engine.reset(1);
+    return [engine.spawn({ shape: "cube", position: [-1, 0, 0] }).lastSpawned, engine.spawn({ shape: "cube", position: [1, 0, 0] }).lastSpawned];
+  };
+  const code = (result) => (typeof result === "number" ? result : (result.lastError ?? result.code ?? 0));
+  const build = (vary) => {
+    const engine = create_agent_field(bytes);
+    const [a, b] = twins(engine);
+    assert.ok(code(vary(engine, a, b)) >= 0, "the variation itself was refused");
+    return build_instance_groups(engine.renderPlan());
+  };
+  const same = build(() => 0);
+  assert.deepEqual([same.length, same[0].count], [1, 2]);
+  const counts = (groups) => [groups.length, ...groups.map((group) => group.count)];
+  const apart = [
+    ["colour", (e, a, b) => e.color(b, 0xff0000)],
+    ["metallic", (e, a, b) => e.material(b, { ...matte, metallic: 0.25 })],
+    ["roughness", (e, a, b) => e.material(b, { ...matte, roughness: 0.75 })],
+    ["emissive", (e, a, b) => e.material(b, { ...matte, emissive: 0.5 })],
+    ["pattern", (e, a, b) => e.material(b, { ...matte, pattern: 1 })],
+    ["pattern scale", (e, a, b) => e.material(b, { ...matte, patternScale: 2 })],
+    ["clearcoat", (e, a, b) => e.material(b, { ...matte, clearcoat: 0.5 })],
+    ["material scatter", (e, a, b) => e.material(b, { ...matte, scatter: 0.5 })],
+    ["opacity", (e, a, b) => e.opacity(b, 0.5)],
+    ["transmission", (e, a, b) => e.transmission(b, 0.5)],
+    ["absorption", (e, a, b) => e.absorption(b, 0.5)],
+    ["specular", (e, a, b) => e.specular(b, 0.5)],
+    ["opacity mode", (e, a, b) => e.opacityMode(b, "cutout")],
+    ["height scale", (e, a, b) => e.heightScale(b, 0.2)],
+    ["uv scale", (e, a, b) => e.uvTransform(b, { scale: [2, 1], offset: [0, 0] })],
+    ["uv offset", (e, a, b) => e.uvTransform(b, { scale: [1, 1], offset: [0.25, 0] })],
+    ["colour texture", (e, a, b) => e.texture(b, upload(e))],
+    ["normal texture", (e, a, b) => e.normalTexture(b, upload(e))],
+    ["roughness texture", (e, a, b) => e.roughnessTexture(b, upload(e))],
+    ["emissive texture", (e, a, b) => e.emissiveTexture(b, upload(e))],
+    ["metallic texture", (e, a, b) => e.metallicTexture(b, upload(e))],
+    ["occlusion texture", (e, a, b) => e.aoTexture(b, upload(e))],
+    ["height texture", (e, a, b) => e.heightTexture(b, upload(e))],
+  ];
+  for (const [name, vary] of apart) assert.deepEqual(counts(build(vary)), [2, 1, 1], name);
+  // the shape, the mesh and a palette run of one's own
+  const shapes = create_agent_field(bytes);
+  shapes.spawn({ shape: "cube", position: [-1, 0, 0] });
+  shapes.spawn({ shape: "orb", position: [1, 0, 0] });
+  assert.deepEqual(counts(build_instance_groups(shapes.renderPlan())), [2, 1, 1]);
+  const meshes = create_agent_field(bytes);
+  const box = meshes.buildMesh({ kind: "box" });
+  const sphere = meshes.buildMesh({ kind: "sphere" });
+  meshes.spawnMesh({ meshId: box.id, position: [-2, 0, 0] });
+  meshes.spawnMesh({ meshId: box.id, position: [-1, 0, 0] });
+  meshes.spawnMesh({ meshId: sphere.id, position: [1, 0, 0] });
+  assert.deepEqual(counts(build_instance_groups(meshes.renderPlan())), [2, 2, 1]);
+  const skinned = create_agent_field(bytes);
+  skinned.reset(5);
+  const bone = skinned.spawn({ shape: "orb", position: [3, 0, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  skinned.opacityMode(bone, "hidden");
+  const sheet = skinned.buildMesh({ kind: "box" });
+  skinned.spawnMesh({ meshId: sheet.id, position: [-1, 0, 0] });
+  skinned.spawnMesh({ meshId: sheet.id, position: [1, 0, 0] });
+  assert.deepEqual(counts(build_instance_groups(skinned.renderPlan())), [1, 2]);
+  const perVertex = (fill) => Array.from({ length: sheet.vertexCount }, () => fill).flat();
+  assert.equal(skinned.skin(sheet.id, { bones: [bone], indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]) }).lastError, 0);
+  // every skinned draw owns its palette run
+  assert.deepEqual(counts(build_instance_groups(skinned.renderPlan())), [2, 1, 1]);
+  // the selected draw stands alone
+  const plain = create_agent_field(bytes);
+  const [a] = twins(plain);
+  const plan = plain.renderPlan();
+  assert.equal(build_instance_groups({ ...plan, selectedId: 0 }).length, 1);
+  assert.deepEqual(counts(build_instance_groups({ ...plan, selectedId: a })), [2, 1, 1]);
+});
+
+test("a group is named by sixteen hex digits that stay while what it draws stays, and are the same in another engine", () => {
+  const scene = () => {
+    const engine = create_agent_field(bytes);
+    engine.reset(1);
+    const moving = engine.spawn({ shape: "cube", position: [-1, 0, 0], color: 0xff4040 }).lastSpawned;
+    engine.spawn({ shape: "orb", position: [1, 0, 0], color: 0x4080ff });
+    engine.track({ id: 1, target: moving, property: "position", kind: "keys", length: 60, keys: [[0, -1, 0, 0], [60, 1, 0, 0]] });
+    return engine;
+  };
+  const engine = scene();
+  const at0 = build_instance_groups(engine.renderAt(0));
+  const at30 = build_instance_groups(engine.renderAt(30));
+  for (const group of at0) assert.match(group.key, /^[0-9a-f]{16}$/);
+  assert.equal(new Set(at0.map((group) => group.key)).size, at0.length);
+  assert.deepEqual(at30.map((group) => group.key), at0.map((group) => group.key));
+  // and the names come from the scene: another engine with the same scene names them the same
+  const other = scene();
+  assert.deepEqual(build_instance_groups(other.renderAt(0)).map((group) => [group.key, group.snapshotHash]), at0.map((group) => [group.key, group.snapshotHash]));
+});

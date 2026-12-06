@@ -1059,16 +1059,20 @@ fn evaluated_copy(tick : Int32) -> @core.World {
 
 ///|
 fn evaluated_copy_checked(tick : Int32) -> Result[@core.World, Int32] {
-  let authored = active_copy()
-  let world = authored.copy()
-  world.evaluate(tick)
-  if authored.has_colliding_emitters() {
+  // one copy of the authored world, private to this frame: the simulation is
+  // stepped on it before the tracks are evaluated on it, since evaluation is
+  // not idempotent and the simulation must read the authored poses
+  let world = active_copy()
+  let mut stepped : @core.ParticleSimState? = None
+  if world.has_colliding_emitters() {
     match
-      active_sim_cache().evaluate(authored, tick, @core.MAX_SIM_STEPS_PER_CALL) {
-      Ok(sim) => world.attach_sim(Some(sim))
+      active_sim_cache().evaluate(world, tick, @core.MAX_SIM_STEPS_PER_CALL) {
+      Ok(sim) => stepped = Some(sim)
       Err(code) => return Err(code)
     }
   }
+  world.evaluate(tick)
+  world.attach_sim(stepped)
   Ok(world)
 }
 

@@ -17,6 +17,10 @@ const OBS_MODE : Int32 = 4
 const OBS_SKY : Int32 = 5
 
 ///|
+// a world position: a low and a high word per axis
+const OBS_PLACE : Int32 = 6
+
+///|
 const OBS_CAMERA : Int32 = 0
 
 ///|
@@ -35,10 +39,13 @@ const OBS_ONE : Int32 = 65_536
 const OBSERVED_WORDS : Int32 = @core.ENTITY_WORDS - 26
 
 ///|
-const LAMP_WORDS : Int32 = 6
+// a lamp in a line: id, its world position, colour, intensity
+const LAMP_WORDS : Int32 = 9
 
 ///|
-const WORLD_HEAD_WORDS : Int32 = 39
+// the world in lines: the camera position and target (six words each), the
+// focal length, the light position (six words) and colour, the environment, three counts
+const WORLD_HEAD_WORDS : Int32 = 48
 
 ///|
 const WORLD_WORDS : Int32 = WORLD_HEAD_WORDS + @core.MAX_LAMPS * LAMP_WORDS
@@ -64,8 +71,8 @@ let observed_fields : Array[ObservedField] = [
   ObservedField::{
     name: "position",
     offset: @core.ENT_POS_X,
-    count: 3,
-    kind: OBS_NUMBER,
+    count: 6,
+    kind: OBS_PLACE,
     identity: true,
   },
   ObservedField::{
@@ -271,9 +278,11 @@ priv struct WorldField {
 }
 
 ///|
+// where a world line reads its environment: plain words of the plan header.
+// The camera, the light and the counts are read in observed_capture
 let world_plan_slots : Array[Int32] = [
-  9, 10, 11, 12, 13, 14, 21, 15, 16, 17, 18, 24, 25, 26, 27, 28, 29, 30, 31, 32,
-  33, 34, 35, 36, 37, 42, 43, 63, 64, 65, 66, 67, 68, 69, 70, 71, 0, 0, 0,
+  24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 42, 43, 63, 64, 65, 66,
+  67, 68, 69, 70, 71,
 ]
 
 ///|
@@ -285,24 +294,24 @@ let world_fields : Array[WorldField] = [
     group: OBS_CAMERA,
     name: "position",
     index: 0,
-    count: 3,
-    kind: OBS_NUMBER,
+    count: 6,
+    kind: OBS_PLACE,
     default: 0,
     always: true,
   },
   WorldField::{
     group: OBS_CAMERA,
     name: "target",
-    index: 3,
-    count: 3,
-    kind: OBS_NUMBER,
+    index: 6,
+    count: 6,
+    kind: OBS_PLACE,
     default: 0,
     always: true,
   },
   WorldField::{
     group: OBS_CAMERA,
     name: "focal",
-    index: 6,
+    index: 12,
     count: 1,
     kind: OBS_NUMBER,
     default: 0,
@@ -311,16 +320,16 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_LIGHT,
     name: "position",
-    index: 7,
-    count: 3,
-    kind: OBS_NUMBER,
+    index: 13,
+    count: 6,
+    kind: OBS_PLACE,
     default: 0,
     always: true,
   },
   WorldField::{
     group: OBS_LIGHT,
     name: "color",
-    index: 10,
+    index: 19,
     count: 1,
     kind: OBS_COLOUR,
     default: 0,
@@ -329,7 +338,7 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_ENVIRONMENT,
     name: "exposure",
-    index: 11,
+    index: 20,
     count: 1,
     kind: OBS_NUMBER,
     default: OBS_ONE,
@@ -338,7 +347,7 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_ENVIRONMENT,
     name: "ambientColor",
-    index: 12,
+    index: 21,
     count: 1,
     kind: OBS_COLOUR,
     default: 0xFFFFFF,
@@ -347,87 +356,6 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_ENVIRONMENT,
     name: "ambientIntensity",
-    index: 13,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: OBS_ONE,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "aoStrength",
-    index: 14,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: 0,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "aoRadius",
-    index: 15,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: OBS_ONE / 2,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "bloomStrength",
-    index: 16,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: 0,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "bloomThreshold",
-    index: 17,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: 3 * OBS_ONE / 4,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "gradeSaturation",
-    index: 18,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: OBS_ONE,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "gradeContrast",
-    index: 19,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: OBS_ONE,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "gradeVignette",
-    index: 20,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: 0,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "gradeLift",
-    index: 21,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: 0,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "gradeGamma",
     index: 22,
     count: 1,
     kind: OBS_NUMBER,
@@ -436,17 +364,8 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "gradeGain",
+    name: "aoStrength",
     index: 23,
-    count: 1,
-    kind: OBS_NUMBER,
-    default: OBS_ONE,
-    always: false,
-  },
-  WorldField::{
-    group: OBS_ENVIRONMENT,
-    name: "gradeTone",
-    index: 24,
     count: 1,
     kind: OBS_NUMBER,
     default: 0,
@@ -454,7 +373,16 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "skyStrength",
+    name: "aoRadius",
+    index: 24,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: OBS_ONE / 2,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "bloomStrength",
     index: 25,
     count: 1,
     kind: OBS_NUMBER,
@@ -463,34 +391,34 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "shadowSoftness",
+    name: "bloomThreshold",
     index: 26,
     count: 1,
     kind: OBS_NUMBER,
-    default: 0,
+    default: 3 * OBS_ONE / 4,
     always: false,
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "ssrStrength",
+    name: "gradeSaturation",
     index: 27,
     count: 1,
     kind: OBS_NUMBER,
-    default: 0,
+    default: OBS_ONE,
     always: false,
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "ambientModel",
+    name: "gradeContrast",
     index: 28,
     count: 1,
-    kind: OBS_SKY,
-    default: 0,
+    kind: OBS_NUMBER,
+    default: OBS_ONE,
     always: false,
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "lampShadows",
+    name: "gradeVignette",
     index: 29,
     count: 1,
     kind: OBS_NUMBER,
@@ -499,7 +427,7 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "skyBackground",
+    name: "gradeLift",
     index: 30,
     count: 1,
     kind: OBS_NUMBER,
@@ -508,25 +436,25 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "haze",
+    name: "gradeGamma",
     index: 31,
     count: 1,
     kind: OBS_NUMBER,
-    default: 0,
+    default: OBS_ONE,
     always: false,
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "hazeDistance",
+    name: "gradeGain",
     index: 32,
     count: 1,
     kind: OBS_NUMBER,
-    default: 10 * OBS_ONE,
+    default: OBS_ONE,
     always: false,
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "starField",
+    name: "gradeTone",
     index: 33,
     count: 1,
     kind: OBS_NUMBER,
@@ -535,7 +463,7 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "aperture",
+    name: "skyStrength",
     index: 34,
     count: 1,
     kind: OBS_NUMBER,
@@ -544,8 +472,89 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_ENVIRONMENT,
-    name: "focus",
+    name: "shadowSoftness",
     index: 35,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "ssrStrength",
+    index: 36,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "ambientModel",
+    index: 37,
+    count: 1,
+    kind: OBS_SKY,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "lampShadows",
+    index: 38,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "skyBackground",
+    index: 39,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "haze",
+    index: 40,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "hazeDistance",
+    index: 41,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 10 * OBS_ONE,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "starField",
+    index: 42,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "aperture",
+    index: 43,
+    count: 1,
+    kind: OBS_NUMBER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_ENVIRONMENT,
+    name: "focus",
+    index: 44,
     count: 1,
     kind: OBS_NUMBER,
     default: OBS_ONE,
@@ -554,7 +563,7 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_COUNTS,
     name: "tracks",
-    index: 36,
+    index: 45,
     count: 1,
     kind: OBS_INTEGER,
     default: 0,
@@ -563,7 +572,7 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_COUNTS,
     name: "lamps",
-    index: 37,
+    index: 46,
     count: 1,
     kind: OBS_INTEGER,
     default: 0,
@@ -572,7 +581,7 @@ let world_fields : Array[WorldField] = [
   WorldField::{
     group: OBS_COUNTS,
     name: "scatters",
-    index: 38,
+    index: 47,
     count: 1,
     kind: OBS_INTEGER,
     default: 0,
@@ -600,7 +609,7 @@ fn observed_index(offset : Int32) -> Int32 {
 
 ///|
 fn observed_is_float(offset : Int32) -> Bool {
-  (offset >= @core.ENT_POS_X && offset <= @core.ENT_ROT_Z) ||
+  (offset >= @core.ENT_SCALE_X && offset <= @core.ENT_ROT_Z) ||
   offset == @core.ENT_METALLIC ||
   offset == @core.ENT_ROUGHNESS ||
   offset == @core.ENT_EMISSIVE ||
@@ -627,10 +636,31 @@ fn observed_fixed(view : JsDataView, index : Int32) -> Int32 {
 }
 
 ///|
+// an Int64 of wasm memory: its low word, then its high word
+fn observed_place(view : JsDataView, index : Int32) -> Int64 {
+  place64(word(view, index), word(view, index + 1))
+}
+
+///|
+fn observed_put_place(
+  snapshot : FixedArray[Int32],
+  index : Int32,
+  value : Int64,
+) -> Unit {
+  snapshot[index] = (value & 0xFFFF_FFFFL).to_int()
+  snapshot[index + 1] = (value >> 32).to_int()
+}
+
+///|
+// one entity's words into its record. An observation carries world positions;
+// a plan carries them relative to the render origin, so the origin goes back
+// on before the record is written: a line always speaks of the world frame
 fn observed_read(
   snapshot : FixedArray[Int32],
   view : JsDataView,
   cursor : Int32,
+  world~ : Bool,
+  origin~ : (Int64, Int64, Int64),
 ) -> Unit {
   let id = word(view, cursor)
   if id >= 1 && id <= @core.MAX_ENTITIES {
@@ -643,6 +673,18 @@ fn observed_read(
         word(view, cursor + offset)
       }
     }
+    if !world {
+      let base = record + observed_index(@core.ENT_POS_X)
+      for axis in 0..<3 {
+        let relative = observed_fixed(view, cursor + @core.ENT_POS_X + axis * 2).to_int64()
+        let shift = match axis {
+          0 => origin.0
+          1 => origin.1
+          _ => origin.2
+        }
+        observed_put_place(snapshot, base + axis * 2, shift + relative)
+      }
+    }
   }
 }
 
@@ -653,6 +695,18 @@ fn observed_capture(
 ) -> FixedArray[Int32] {
   let snapshot = FixedArray::make(observe_snapshot_words(), 0)
   let metrics = state.host.metrics
+  let origin = (
+    observed_place(view, @core.REQUEST_VIEW),
+    observed_place(view, @core.REQUEST_VIEW + 2),
+    observed_place(view, @core.REQUEST_VIEW + 4),
+  )
+  let shift = fn(axis : Int32) -> Int64 {
+    match axis {
+      0 => origin.0
+      1 => origin.1
+      _ => origin.2
+    }
+  }
   let authored = metrics[@core.METRIC_ENTITY_COUNT]
   if authored > 0 {
     let source = memory_data_view(
@@ -662,14 +716,14 @@ fn observed_capture(
     )
     let mut cursor = 0
     for _ in 0..<authored {
-      observed_read(snapshot, source, cursor)
+      observed_read(snapshot, source, cursor, world=true, origin~)
       cursor += ENTITY_WORDS
     }
   }
   let evaluated = word(view, 19)
   let mut cursor = REQUEST_HEADER_WORDS
   for _ in 0..<evaluated {
-    observed_read(snapshot, view, cursor)
+    observed_read(snapshot, view, cursor, world=false, origin~)
     cursor += ENTITY_WORDS
   }
   if state.observed_valid {
@@ -680,7 +734,7 @@ fn observed_capture(
         snapshot[record + observed_index(@core.ENT_OPACITY_MODE)] ==
         @core.OPACITY_HIDDEN
       if hidden {
-        for index in 0..<11 {
+        for index in 0..<14 {
           let kept = record + observed_index(@core.ENT_POS_X + index)
           snapshot[kept] = state.observed[kept]
         }
@@ -691,13 +745,32 @@ fn observed_capture(
       }
     }
   }
+  // the camera and the lamps are evaluated, so they come off the plan: relative
+  // to the render origin there, and put back into the world frame here
   let world = observed_world_base()
-  for index in 0..<WORLD_HEAD_WORDS {
-    snapshot[world + index] = word(view, world_plan_slots[index])
+  for axis in 0..<3 {
+    observed_put_place(
+      snapshot,
+      world + axis * 2,
+      shift(axis) + word(view, 9 + axis).to_int64(),
+    )
+    observed_put_place(
+      snapshot,
+      world + 6 + axis * 2,
+      shift(axis) + word(view, 12 + axis).to_int64(),
+    )
   }
-  snapshot[world + 36] = metrics[@core.METRIC_TRACK_COUNT]
-  snapshot[world + 37] = metrics[@core.METRIC_LAMP_COUNT]
-  snapshot[world + 38] = metrics[@core.METRIC_SCATTER_COUNT]
+  snapshot[world + 12] = word(view, 21)
+  for index in 0..<6 {
+    snapshot[world + 13 + index] = word(view, @core.REQUEST_LIGHT + index)
+  }
+  snapshot[world + 19] = word(view, 18)
+  for index in 0..<world_plan_slots.length() {
+    snapshot[world + 20 + index] = word(view, world_plan_slots[index])
+  }
+  snapshot[world + 45] = metrics[@core.METRIC_TRACK_COUNT]
+  snapshot[world + 46] = metrics[@core.METRIC_LAMP_COUNT]
+  snapshot[world + 47] = metrics[@core.METRIC_SCATTER_COUNT]
   let declared = word(view, 44)
   let lamps = if declared > @core.MAX_LAMPS {
     @core.MAX_LAMPS
@@ -705,12 +778,17 @@ fn observed_capture(
     declared
   }
   for slot in 0..<lamps {
-    for index in 0..<LAMP_WORDS {
-      let word_index = 45 + slot * LAMP_WORDS + index
-      snapshot[world + WORLD_HEAD_WORDS + slot * LAMP_WORDS + index] = word(
-        view, word_index,
+    let base = world + WORLD_HEAD_WORDS + slot * LAMP_WORDS
+    snapshot[base] = word(view, 45 + slot * 6)
+    for axis in 0..<3 {
+      observed_put_place(
+        snapshot,
+        base + 1 + axis * 2,
+        shift(axis) + word(view, 46 + slot * 6 + axis).to_int64(),
       )
     }
+    snapshot[base + 7] = word(view, 49 + slot * 6)
+    snapshot[base + 8] = word(view, 50 + slot * 6)
   }
   snapshot
 }
@@ -726,6 +804,21 @@ fn observed_decimal(value : Int32) -> String {
     fraction = 0
   }
   let sign = if negative && (whole != 0 || fraction != 0) { "-" } else { "" }
+  "\{sign}\{whole}.\{pad_left(fraction.to_string(), 4, "0")}"
+}
+
+///|
+// a world position axis, Q16.16 in an Int64, with four decimals
+fn observed_wide(value : Int64) -> String {
+  let negative = value < 0L
+  let magnitude = if negative { -value } else { value }
+  let mut whole = magnitude >> 16
+  let mut fraction = ((magnitude & 0xFFFFL) * 10_000L + 32_768L) >> 16
+  if fraction == 10_000L {
+    whole += 1L
+    fraction = 0L
+  }
+  let sign = if negative && (whole != 0L || fraction != 0L) { "-" } else { "" }
   "\{sign}\{whole}.\{pad_left(fraction.to_string(), 4, "0")}"
 }
 
@@ -761,6 +854,16 @@ fn observed_value(
     ambient_model_name(words[base])
   } else if kind == OBS_INTEGER {
     words[base].to_string()
+  } else if kind == OBS_PLACE {
+    let parts : Array[String] = []
+    for axis in 0..<(count / 2) {
+      parts.push(
+        observed_wide(
+          place64(words[base + axis * 2], words[base + axis * 2 + 1]),
+        ),
+      )
+    }
+    "[" + parts.join(", ") + "]"
   } else if count == 1 {
     observed_decimal(words[base])
   } else {
@@ -885,7 +988,7 @@ fn observed_error_line(
 
 ///|
 fn observed_lamp_text(words : FixedArray[Int32], base : Int32) -> String {
-  "lamp e\{words[base]} color=\{color_hex(words[base + 4])} intensity=\{observed_decimal(words[base + 5])} position=\{observed_value(OBS_NUMBER, 3, words, base + 1)}"
+  "lamp e\{words[base]} color=\{color_hex(words[base + 7])} intensity=\{observed_decimal(words[base + 8])} position=\{observed_value(OBS_PLACE, 6, words, base + 1)}"
 }
 
 ///|
@@ -930,8 +1033,8 @@ fn observed_lamp_listed(
     return true
   }
   previous[base] != current[base] ||
-  previous[base + 4] != current[base + 4] ||
-  previous[base + 5] != current[base + 5]
+  previous[base + 7] != current[base + 7] ||
+  previous[base + 8] != current[base + 8]
 }
 
 ///|

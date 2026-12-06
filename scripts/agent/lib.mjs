@@ -309,7 +309,7 @@ export const REPAIRS = [
   },
   {
     seen: "AF314 nothing in view",
-    lesson: "the scene is fine and the camera looks the wrong way: camera takes position, then target, both within -16..16. Run inspect lint after placing the camera.",
+    lesson: "the scene is fine and the camera looks the wrong way: camera takes position, then target, both world positions within -1073741824..1073741824. Run inspect lint after placing the camera.",
     setup: [{ method: "spawn", args: [{ shape: "orb", position: [0, 1, 0] }] }],
     broken: { method: "camera", args: [[0, 1, 8], [8, 1, 8]] },
     lint: "AF314",

@@ -1362,6 +1362,16 @@ fn rsi_plan(state : EngineState, spec : RsiSpec) -> RenderPlan raise {
 }
 
 ///|
+// a plan position back in the Float the metrics are computed in
+fn rsi_place(place : Vec3D) -> Vec3F {
+  Vec3F::{
+    x: Float::from_double(place.x),
+    y: Float::from_double(place.y),
+    z: Float::from_double(place.z),
+  }
+}
+
+///|
 fn rsi_scene(state : EngineState, spec : RsiSpec) -> RsiScene raise {
   let observation = observe_state(state, true)
   let plan = rsi_plan(state, spec)
@@ -1371,11 +1381,11 @@ fn rsi_scene(state : EngineState, spec : RsiSpec) -> RsiScene raise {
     state_hash: observation.stateHashHex,
     plan_hash: plan.hashHex,
     selected: plan.selectedId,
-    camera: plan.camera.position,
-    camera_target: plan.camera.target,
+    camera: rsi_place(plan.camera.position),
+    camera_target: rsi_place(plan.camera.target),
     width: plan.width,
     height: plan.height,
-    light: plan.light.position,
+    light: rsi_place(plan.light.position),
     light_color: rsi_colour(plan.light.color, 0xFFF1D6),
     ambient_color: rsi_colour(plan.environment.ambientColor, 0xFFFFFF),
     environment,

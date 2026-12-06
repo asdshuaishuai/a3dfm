@@ -42,10 +42,10 @@ test("rejected commands explain themselves with a code, a parameter and a range"
   // an id given positionally is not in the config, so the message does not pretend to show it
   assert.match(engine.material(99, { roughness: 0.2 }).diagnostics[0].message, /^there is no entity or resource with that id \(ids come from/);
   // a camera coordinate beyond the world is refused with the same code as a coincident one
-  assert.match(engine.camera([0, 4, 20], [0, 0, 0]).diagnostics[0].message, /both lie within -16\.\.16/);
+  assert.match(engine.camera([0, 4, 2_000_000_000], [0, 0, 0]).diagnostics[0].message, /both lie within -1073741824\.\.1073741824/);
   // and the positional camera commands explain themselves when called directly, not only inside a batch
-  assert.deepEqual([engine.camera([0, 4, 20], [0, 0, 0]).diagnostics[0].code, engine.cameraFocal([0, 4, 8], [0, 0, 0], 99).diagnostics[0].code], ["AF203", "AF200"]);
-  assert.match(engine.cameraFocal([0, 4, 8], [0, 0, 0], 99).diagnostics[0].message, /^a value is outside what cameraFocal accepts\. focal within 0\.25\.\.12\.$/);
+  assert.deepEqual([engine.camera([0, 4, 2_000_000_000], [0, 0, 0]).diagnostics[0].code, engine.cameraFocal([0, 4, 8], [0, 0, 0], 99).diagnostics[0].code], ["AF203", "AF200"]);
+  assert.match(engine.cameraFocal([0, 4, 8], [0, 0, 0], 99).diagnostics[0].message, /^a value is outside what cameraFocal accepts\. .*focal within 0\.25\.\.12\.$/);
   // a transaction reports the first failing command in words
   assert.throws(() => {
     engine.transact(() => {

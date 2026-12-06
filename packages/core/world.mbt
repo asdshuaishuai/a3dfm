@@ -179,6 +179,9 @@ pub struct World {
   // the origin of the frame the 32-bit integer math runs in: an evaluation
   // parameter and not state, because an integer translation changes no result
   mut anchor : Vec3L
+  // the origin of the frame the derived quantities are written in (matrices,
+  // picking, the findings): the emitter sets it to the render origin before
+  // it evaluates them; zero is the frame of every scene near home
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
 }
@@ -459,6 +462,62 @@ pub fn World::anchor(self : World) -> Vec3L {
 ///|
 pub fn World::set_anchor(self : World, anchor : Vec3L) -> Unit {
   self.anchor = anchor
+}
+
+///|
+// a world axis snapped to the unit grid, halfway rounding up: the shift floors,
+// so a negative axis lands on the grid line below it as a positive one does
+fn snap_axis(value : Int64) -> Int64 {
+  (value + 32_768L) >> 16 << 16
+}
+
+///|
+// the render origin of a frame: while the camera stays inside the box the
+// world origin covers, that origin; past it, the camera's position snapped to
+// the unit grid. A function of the camera alone, so the same tick gives the
+// same plan however it was reached, and the grid keeps the instance buffers
+// of a slow camera from being rewritten every frame
+pub fn World::render_origin(self : World) -> Vec3L {
+  let at = self.camera.position
+  let low = -MAX_COORD.to_int64()
+  let high = MAX_COORD.to_int64()
+  if at.x >= low &&
+    at.x <= high &&
+    at.y >= low &&
+    at.y <= high &&
+    at.z >= low &&
+    at.z <= high {
+    return Vec3L::zero()
+  }
+  Vec3L::{ x: snap_axis(at.x), y: snap_axis(at.y), z: snap_axis(at.z), }
+}
+
+///|
+// a position in the render frame: the world position less the render origin,
+// taken in an Int64 and only then narrowed, so a scene keeps its precision
+// wherever in the world it stands
+pub fn World::framed(self : World, position : Vec3L) -> Vec3 {
+  position.offset(self.render_origin())
+}
+
+///|
+pub fn World::entity_framed(self : World, index : Int32) -> Vec3 {
+  self.framed(self.entities[index].position)
+}
+
+///|
+pub fn World::camera_position_framed(self : World) -> Vec3 {
+  self.framed(self.camera.position)
+}
+
+///|
+pub fn World::camera_target_framed(self : World) -> Vec3 {
+  self.framed(self.camera.target)
+}
+
+///|
+pub fn World::light_position_framed(self : World) -> Vec3 {
+  self.framed(self.light_position)
 }
 
 ///|

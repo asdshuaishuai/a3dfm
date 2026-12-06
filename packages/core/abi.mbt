@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 48
+pub const PROTOCOL_VERSION : Int32 = 49
 
 ///|
-pub const PLAN_VERSION : Int32 = 49
+pub const PLAN_VERSION : Int32 = 50
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -141,7 +141,11 @@ pub const STRUCTURE_WORDS : Int32 = SPACE_TIME_WORDS + CELESTIAL_WORDS
 pub const INSTALL_STRUCTURE : Int32 = 39
 
 ///|
-pub const INSTALL_HEADER_WORDS : Int32 = 39 + STRUCTURE_WORDS
+// the key light in the world frame: three Int64, each as its low and high word
+pub const INSTALL_LIGHT : Int32 = 39 + STRUCTURE_WORDS
+
+///|
+pub const INSTALL_HEADER_WORDS : Int32 = INSTALL_LIGHT + 6
 
 ///|
 pub const REQUEST_STAR_FIELD : Int32 = 69
@@ -156,10 +160,19 @@ pub const REQUEST_FOCUS : Int32 = 71
 pub const REQUEST_STRUCTURE : Int32 = 72
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = 72 + STRUCTURE_WORDS
+// the origin of the render frame, a world position as three low and high word
+// pairs, and the key light beside it in the world frame: a plan carries every
+// position relative to that origin
+pub const REQUEST_VIEW : Int32 = 72 + STRUCTURE_WORDS
 
 ///|
-pub const ENT_BONE_BASE : Int32 = 63
+pub const REQUEST_LIGHT : Int32 = REQUEST_VIEW + 6
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_LIGHT + 6
+
+///|
+pub const ENT_BONE_BASE : Int32 = 66
 
 ///|
 pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1
@@ -180,7 +193,26 @@ pub const METRIC_APERTURE : Int32 = METRIC_CELESTIAL + CELESTIAL_WORDS
 pub const METRIC_FOCUS : Int32 = METRIC_APERTURE + 1
 
 ///|
-pub const METRIC_SLOTS : Int32 = 62 + STRUCTURE_WORDS
+// the high words of the camera position and target, each an Int64
+pub const METRIC_CAMERA_X_HI : Int32 = METRIC_FOCUS + 1
+
+///|
+pub const METRIC_CAMERA_Y_HI : Int32 = METRIC_CAMERA_X_HI + 1
+
+///|
+pub const METRIC_CAMERA_Z_HI : Int32 = METRIC_CAMERA_X_HI + 2
+
+///|
+pub const METRIC_TARGET_X_HI : Int32 = METRIC_CAMERA_X_HI + 3
+
+///|
+pub const METRIC_TARGET_Y_HI : Int32 = METRIC_CAMERA_X_HI + 4
+
+///|
+pub const METRIC_TARGET_Z_HI : Int32 = METRIC_CAMERA_X_HI + 5
+
+///|
+pub const METRIC_SLOTS : Int32 = METRIC_TARGET_Z_HI + 1
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -192,118 +224,130 @@ pub const ENT_ID : Int32 = 0
 pub const ENT_SHAPE : Int32 = 1
 
 ///|
+// a position is three pairs of words. In a plan the first of each pair is the
+// f32 of the render-frame Q16.16 and the second is zero; in an observation and
+// an installation they are the low and the high word of the world-frame Int64
 pub const ENT_POS_X : Int32 = 2
 
 ///|
-pub const ENT_POS_Y : Int32 = 3
+pub const ENT_POS_X_HI : Int32 = 3
 
 ///|
-pub const ENT_POS_Z : Int32 = 4
+pub const ENT_POS_Y : Int32 = 4
 
 ///|
-pub const ENT_SCALE_X : Int32 = 5
+pub const ENT_POS_Y_HI : Int32 = 5
 
 ///|
-pub const ENT_SCALE_Y : Int32 = 6
+pub const ENT_POS_Z : Int32 = 6
 
 ///|
-pub const ENT_SCALE_Z : Int32 = 7
+pub const ENT_POS_Z_HI : Int32 = 7
 
 ///|
-pub const ENT_ROT_X : Int32 = 8
+pub const ENT_SCALE_X : Int32 = 8
 
 ///|
-pub const ENT_ROT_Y : Int32 = 9
+pub const ENT_SCALE_Y : Int32 = 9
 
 ///|
-pub const ENT_ROT_Z : Int32 = 10
+pub const ENT_SCALE_Z : Int32 = 10
 
 ///|
-pub const ENT_COLOR : Int32 = 11
+pub const ENT_ROT_X : Int32 = 11
 
 ///|
-pub const ENT_METALLIC : Int32 = 12
+pub const ENT_ROT_Y : Int32 = 12
 
 ///|
-pub const ENT_ROUGHNESS : Int32 = 13
+pub const ENT_ROT_Z : Int32 = 13
 
 ///|
-pub const ENT_EMISSIVE : Int32 = 14
+pub const ENT_COLOR : Int32 = 14
 
 ///|
-pub const ENT_PATTERN : Int32 = 15
+pub const ENT_METALLIC : Int32 = 15
 
 ///|
-pub const ENT_PATTERN_SCALE : Int32 = 16
+pub const ENT_ROUGHNESS : Int32 = 16
 
 ///|
-pub const ENT_CLEARCOAT : Int32 = 17
+pub const ENT_EMISSIVE : Int32 = 17
 
 ///|
-pub const ENT_MESH_ID : Int32 = 18
+pub const ENT_PATTERN : Int32 = 18
 
 ///|
-pub const ENT_TEX_COLOR : Int32 = 19
+pub const ENT_PATTERN_SCALE : Int32 = 19
 
 ///|
-pub const ENT_TEX_NORMAL : Int32 = 20
+pub const ENT_CLEARCOAT : Int32 = 20
 
 ///|
-pub const ENT_TEX_ROUGHNESS : Int32 = 21
+pub const ENT_MESH_ID : Int32 = 21
 
 ///|
-pub const ENT_TEX_EMISSIVE : Int32 = 22
+pub const ENT_TEX_COLOR : Int32 = 22
 
 ///|
-pub const ENT_PARENT_ID : Int32 = 23
+pub const ENT_TEX_NORMAL : Int32 = 23
 
 ///|
-pub const ENT_MODEL : Int32 = 24
+pub const ENT_TEX_ROUGHNESS : Int32 = 24
 
 ///|
-pub const ENT_NORMAL_MATRIX : Int32 = 40
+pub const ENT_TEX_EMISSIVE : Int32 = 25
 
 ///|
-pub const ENT_UV_SCALE_X : Int32 = 49
+pub const ENT_PARENT_ID : Int32 = 26
 
 ///|
-pub const ENT_UV_SCALE_Y : Int32 = 50
+pub const ENT_MODEL : Int32 = 27
 
 ///|
-pub const ENT_UV_OFFSET_X : Int32 = 51
+pub const ENT_NORMAL_MATRIX : Int32 = 43
 
 ///|
-pub const ENT_UV_OFFSET_Y : Int32 = 52
+pub const ENT_UV_SCALE_X : Int32 = 52
 
 ///|
-pub const ENT_TEX_METALLIC : Int32 = 53
+pub const ENT_UV_SCALE_Y : Int32 = 53
 
 ///|
-pub const ENT_OPACITY : Int32 = 54
+pub const ENT_UV_OFFSET_X : Int32 = 54
 
 ///|
-pub const ENT_TRANSMISSION : Int32 = 55
+pub const ENT_UV_OFFSET_Y : Int32 = 55
 
 ///|
-pub const ENT_ABSORPTION : Int32 = 56
+pub const ENT_TEX_METALLIC : Int32 = 56
 
 ///|
-pub const ENT_SPECULAR : Int32 = 57
+pub const ENT_OPACITY : Int32 = 57
 
 ///|
-pub const ENT_OPACITY_MODE : Int32 = 58
+pub const ENT_TRANSMISSION : Int32 = 58
 
 ///|
-pub const ENT_TEX_AO : Int32 = 59
+pub const ENT_ABSORPTION : Int32 = 59
 
 ///|
-pub const ENT_TEX_HEIGHT : Int32 = 60
+pub const ENT_SPECULAR : Int32 = 60
 
 ///|
-pub const ENT_HEIGHT_SCALE : Int32 = 61
+pub const ENT_OPACITY_MODE : Int32 = 61
 
 ///|
-pub const ENT_SCATTER : Int32 = 62
+pub const ENT_TEX_AO : Int32 = 62
+
+///|
+pub const ENT_TEX_HEIGHT : Int32 = 63
+
+///|
+pub const ENT_HEIGHT_SCALE : Int32 = 64
+
+///|
+pub const ENT_SCATTER : Int32 = 65
 
 ///|
 pub const METRIC_PROTOCOL : Int32 = 1
@@ -554,9 +598,13 @@ test "abi layout constants and texture slots stay consistent" {
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
-  assert_eq(METRIC_FOCUS + 1, METRIC_SLOTS)
-  assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_HEADER_WORDS)
-  assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_HEADER_WORDS)
+  assert_eq(METRIC_TARGET_Z_HI + 1, METRIC_SLOTS)
+  assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
+  assert_eq(REQUEST_VIEW + 6, REQUEST_LIGHT)
+  assert_eq(REQUEST_LIGHT + 6, REQUEST_HEADER_WORDS)
+  assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_LIGHT)
+  assert_eq(INSTALL_LIGHT + 6, INSTALL_HEADER_WORDS)
+  assert_eq(ENT_POS_Z_HI + 1, ENT_SCALE_X)
   assert_true(
     INSTALL_ADDRESS + (INSTALL_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
     OBSERVE_ADDRESS,

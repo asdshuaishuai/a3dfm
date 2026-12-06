@@ -89,10 +89,24 @@ pub(all) struct Vec3F {
 }
 
 ///|
+// a position of the world frame as the page reads and writes it: a double per
+// axis, which holds every Q16.16 step of the world exactly
+pub(all) struct Vec3D {
+  x : Double
+  y : Double
+  z : Double
+}
+
+///|
+pub fn Vec3D::zero() -> Vec3D {
+  Vec3D::{ x: 0.0, y: 0.0, z: 0.0, }
+}
+
+///|
 pub(all) struct Entity {
   id : Int32
   shape : Int32
-  position : Vec3F
+  position : Vec3D
   scale : Vec3F
   rotation : Vec3F
   color : String
@@ -232,14 +246,14 @@ pub(all) struct RsiResult {
 
 ///|
 pub(all) struct Camera {
-  position : Vec3F
-  target : Vec3F
+  position : Vec3D
+  target : Vec3D
   focal : Float
 }
 
 ///|
 pub(all) struct Light {
-  position : Vec3F
+  position : Vec3D
   color : String
 }
 
@@ -277,7 +291,7 @@ pub(all) struct Lamp {
   id : Int32
   color : String
   intensity : Float
-  position : Vec3F
+  position : Vec3D
 }
 
 ///|
@@ -383,6 +397,7 @@ pub(all) struct RenderPlan {
   height : Int32
   selectedId : Int32
   staged : Bool
+  origin : Vec3D
   camera : Camera
   light : Light
   lamps : JsArray
@@ -628,8 +643,8 @@ pub let outside_every_wide_range : Int64 = 9_223_372_036_854_775_807L
 
 ///|
 // a position of the world frame: the number times 65 536, rounded, in an Int64
-pub fn fixed64(value : Float) -> Int64 {
-  let scaled = value.to_double() * 65_536.0
+pub fn fixed64(value : Double) -> Int64 {
+  let scaled = value * 65_536.0
   if scaled == scaled &&
     scaled >= -9_007_199_254_740_992.0 &&
     scaled < 9_007_199_254_740_992.0 {
@@ -640,12 +655,45 @@ pub fn fixed64(value : Float) -> Int64 {
 }
 
 ///|
-// a world position in Q16.16 back as a number: exact while the axis is inside
-// 2^53, which every axis the bridge accepts is
-pub fn wide_point(low : Int32, high : Int32) -> Float {
-  let value = low.reinterpret_as_uint().to_uint64() |
-    (high.reinterpret_as_uint().to_uint64() << 32)
-  Float::from_double(value.to_double() / 65_536.0)
+// an Int64 out of its low and high word
+pub fn place64(low : Int32, high : Int32) -> Int64 {
+  (low.reinterpret_as_uint().to_uint64() |
+  (high.reinterpret_as_uint().to_uint64() << 32)).reinterpret_as_int64()
+}
+
+///|
+// a world position axis in Q16.16 back as a number: exact, the axis being
+// inside 2^53
+pub fn wide_point(low : Int32, high : Int32) -> Double {
+  place64(low, high).to_double() / 65_536.0
+}
+
+///|
+// a position as three low and high word pairs
+pub fn world_vec3(view : JsDataView, index : Int32) -> Vec3D {
+  Vec3D::{
+    x: wide_point(word(view, index), word(view, index + 1)),
+    y: wide_point(word(view, index + 2), word(view, index + 3)),
+    z: wide_point(word(view, index + 4), word(view, index + 5)),
+  }
+}
+
+///|
+// a position relative to another, both read as Int64 and subtracted before
+// either becomes a number
+pub fn place_minus(view : JsDataView, index : Int32, origin : Int32) -> Double {
+  let place = place64(word(view, index), word(view, index + 1))
+  let base = place64(word(view, origin), word(view, origin + 1))
+  (place - base).to_double() / 65_536.0
+}
+
+///|
+pub fn relative_vec3(view : JsDataView, index : Int32, origin : Int32) -> Vec3D {
+  Vec3D::{
+    x: place_minus(view, index, origin),
+    y: place_minus(view, index + 2, origin + 2),
+    z: place_minus(view, index + 4, origin + 4),
+  }
 }
 
 ///|
@@ -766,7 +814,7 @@ pub fn put_i64(buffer : FixedArray[Byte], index : Int32, value : Int64) -> Unit 
 pub fn put_place(
   buffer : FixedArray[Byte],
   index : Int32,
-  value : Vec3F,
+  value : Vec3D,
 ) -> Unit {
   put_i64(buffer, index, fixed64(value.x))
   put_i64(buffer, index + 8, fixed64(value.y))
@@ -804,6 +852,25 @@ pub fn render_vec3(view : JsDataView, index : Int32) -> Vec3F {
 }
 
 ///|
+pub fn fixed_vec3d(view : JsDataView, index : Int32) -> Vec3D {
+  Vec3D::{
+    x: word(view, index).to_double() / 65_536.0,
+    y: word(view, index + 1).to_double() / 65_536.0,
+    z: word(view, index + 2).to_double() / 65_536.0,
+  }
+}
+
+///|
+// a plan position: the f32 of each axis, its zero word skipped
+pub fn render_vec3d(view : JsDataView, index : Int32) -> Vec3D {
+  Vec3D::{
+    x: float_word(view, index).to_double(),
+    y: float_word(view, index + 2).to_double(),
+    z: float_word(view, index + 4).to_double(),
+  }
+}
+
+///|
 pub fn fixed_vec3(view : JsDataView, index : Int32) -> Vec3F {
   Vec3F::{
     x: fixed_point(word(view, index)),
@@ -817,6 +884,7 @@ pub fn read_entity(
   view : JsDataView,
   cursor : Int32,
   with_matrices~ : Bool = true,
+  world_position~ : Bool = true,
 ) -> Entity {
   let model = if with_matrices {
     let model_values : Array[Float] = []
@@ -841,7 +909,11 @@ pub fn read_entity(
   Entity::{
     id: word(view, cursor + @core.ENT_ID),
     shape: word(view, cursor + @core.ENT_SHAPE),
-    position: render_vec3(view, cursor + @core.ENT_POS_X),
+    position: if world_position {
+      world_vec3(view, cursor + @core.ENT_POS_X)
+    } else {
+      render_vec3d(view, cursor + @core.ENT_POS_X)
+    },
     scale: render_vec3(view, cursor + @core.ENT_SCALE_X),
     rotation: render_vec3(view, cursor + @core.ENT_ROT_X),
     color: color_hex(word(view, cursor + @core.ENT_COLOR)),
@@ -989,6 +1061,50 @@ pub fn js_vec2(value : JsValue) -> Vec3F {
       y: js_number_or_nan(js_get(value, "y")),
       z: 0.0F,
     }
+  }
+}
+
+///|
+fn js_double_or_nan(value : JsValue) -> Double {
+  if js_is_number(value) {
+    from_js(value)
+  } else {
+    not_a_number.to_double()
+  }
+}
+
+///|
+// a position off the page: read as a double, so every step the world can hold
+// arrives as it was written
+pub fn js_place(value : JsValue) -> Vec3D {
+  if js_is_array(value) {
+    Vec3D::{
+      x: js_double_or_nan(js_array_get(value, 0)),
+      y: js_double_or_nan(js_array_get(value, 1)),
+      z: js_double_or_nan(js_array_get(value, 2)),
+    }
+  } else if js_is_null(value) {
+    Vec3D::{
+      x: not_a_number.to_double(),
+      y: not_a_number.to_double(),
+      z: not_a_number.to_double(),
+    }
+  } else {
+    Vec3D::{
+      x: js_double_or_nan(js_get(value, "x")),
+      y: js_double_or_nan(js_get(value, "y")),
+      z: js_double_or_nan(js_get(value, "z")),
+    }
+  }
+}
+
+///|
+pub fn config_place(config : JsObject, key : String) -> Vec3D {
+  let value = js_get(to_js(config), key)
+  if js_is_undefined(value) {
+    Vec3D::zero()
+  } else {
+    js_place(value)
   }
 }
 

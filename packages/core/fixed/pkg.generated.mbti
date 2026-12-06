@@ -22,6 +22,8 @@ pub const ERR_UNKNOWN_COMMAND : Int32 = -2
 
 pub const MAX_COORD : Int32 = 1_048_576
 
+pub const MAX_WORLD : Int64 = 0x0000_4000_0000_0000
+
 pub const ONE : Int32 = 65_536
 
 pub const PI : Int32 = 205_887

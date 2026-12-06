@@ -6,8 +6,8 @@ import { bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
   const engine = create_agent_field(bytes);
-  assert.equal(engine.exports.protocol_version(), 48);
-  assert.equal(engine.exports.plan_version(), 49);
+  assert.equal(engine.exports.protocol_version(), 49);
+  assert.equal(engine.exports.plan_version(), 50);
   assert.equal(engine.exports.frame_width(), 768);
   assert.equal(engine.exports.frame_height(), 480);
   assert.ok(engine.exports.memory instanceof WebAssembly.Memory);
@@ -110,7 +110,7 @@ test("linear frame plans are deterministic across replay", () => {
   assert.deepEqual(firstPlan, secondPlan);
   assert.equal(firstPlan.draws.length, 16);
   assert.equal(firstPlan.triangles, 12 * 3 + 20 * 13);
-  assert.equal(first.observe().planLength, (92 + 16 * 64) * 4);
+  assert.equal(first.observe().planLength, (104 + 16 * 67) * 4);
   assert.equal(firstPlan.hashHex.length, 16);
 });
 
@@ -469,9 +469,10 @@ test("rolling back a transaction reclaims staged mesh and texture quotas and cle
         pixels: new Uint8Array(16).fill(120),
       }).id;
       stagedProcTexId = engine.uploadProceduralTexture({ kind: "wood", width: 16, height: 16, seed: 5 }).id;
-      engine.spawn({ shape: "cube", position: [999, 0, 0] });
+      // a position beyond the world is what fails here: 999 is inside it since the world widened
+      engine.spawn({ shape: "cube", position: [2_000_000_000, 0, 0] });
     });
-  }, /position must be from -16 to 16/);
+  }, /position must be from -1073741824 to 1073741824/);
   assert.equal(stagedMeshId, 2);
   assert.equal(stagedTexId, 2);
   assert.equal(stagedProcTexId, 3);

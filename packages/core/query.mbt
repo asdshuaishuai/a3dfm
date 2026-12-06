@@ -43,9 +43,10 @@ fn query_world(
     return 0
   }
   let camera = world.camera
-  // the ray and the entities meet in the anchor frame
-  let origin_at = world.camera_position_anchored()
-  let forward = world.camera_target_anchored().sub(origin_at).normalize()
+  // the ray and the entities meet in the frame the derived quantities are
+  // written in
+  let origin_at = world.camera_position_framed()
+  let forward = world.camera_target_framed().sub(origin_at).normalize()
   let right = forward.cross(Vec3::{ x: 0, y: ONE, z: 0, }).normalize()
   let up = right.cross(forward)
   let ndc_x = (2 * pixel_x - width) * ONE / width

@@ -14,6 +14,7 @@ pub using @fixed {
   ERR_SIM_BUDGET,
   ERR_UNKNOWN_COMMAND,
   MAX_COORD,
+  MAX_WORLD,
   ONE,
   PI,
   TAU,

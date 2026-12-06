@@ -110,6 +110,10 @@ extern "wasm" fn memory_store_f32(address : Int32, value : Float) -> Unit =
 fn host_metric(field : Int32, value : Int32) -> Unit = "agentfield" "metric"
 
 ///|
+// an entity's position is three pairs of words. In an observation and an
+// installation it is the world position, an Int64 per axis as its low and high
+// word; in a plan it is that position less the render origin, as the f32 of a
+// Q16.16 followed by a zero
 fn write_entity_at(
   base : Int32,
   cursor : Int32,
@@ -117,6 +121,8 @@ fn write_entity_at(
   model : @core.Mat4?,
   normal_matrix : FixedArray[Float]?,
   bone_base : Int32,
+  world_position~ : Bool,
+  origin~ : @core.Vec3L,
 ) -> Unit {
   let put = fn(offset : Int32, value : Int32) -> Unit {
     memory_store_i32(base + (cursor + offset) * 4, value)
@@ -126,9 +132,22 @@ fn write_entity_at(
   let rotation = entity.rotation()
   put(@core.ENT_ID, entity.id())
   put(@core.ENT_SHAPE, entity.shape())
-  put(@core.ENT_POS_X, f32_bits_q(position.x.to_int()))
-  put(@core.ENT_POS_Y, f32_bits_q(position.y.to_int()))
-  put(@core.ENT_POS_Z, f32_bits_q(position.z.to_int()))
+  if world_position {
+    put(@core.ENT_POS_X, place_low(position.x))
+    put(@core.ENT_POS_X_HI, place_high(position.x))
+    put(@core.ENT_POS_Y, place_low(position.y))
+    put(@core.ENT_POS_Y_HI, place_high(position.y))
+    put(@core.ENT_POS_Z, place_low(position.z))
+    put(@core.ENT_POS_Z_HI, place_high(position.z))
+  } else {
+    let at = position.offset(origin)
+    put(@core.ENT_POS_X, f32_bits_q(at.x))
+    put(@core.ENT_POS_X_HI, 0)
+    put(@core.ENT_POS_Y, f32_bits_q(at.y))
+    put(@core.ENT_POS_Y_HI, 0)
+    put(@core.ENT_POS_Z, f32_bits_q(at.z))
+    put(@core.ENT_POS_Z_HI, 0)
+  }
   put(@core.ENT_SCALE_X, f32_bits_q(scale.x))
   put(@core.ENT_SCALE_Y, f32_bits_q(scale.y))
   put(@core.ENT_SCALE_Z, f32_bits_q(scale.z))
@@ -294,6 +313,35 @@ fn f32_bits_q(value : Int32) -> Int32 {
 ///|
 fn hash_i32(hash : UInt64, value : Int32) -> UInt64 {
   hash_u64(hash, value.reinterpret_as_uint().to_uint64())
+}
+
+///|
+// a world position axis on the install and plan hashes: inside an Int32 it is
+// the f32 word it always was; wider, a word no narrow axis spells (the bits of
+// a negative zero, which a scaled integer never yields), then its two words
+fn hash_place(hash : UInt64, value : Int64) -> UInt64 {
+  if value > -2_147_483_648L && value <= 2_147_483_647L {
+    hash_i32(hash, f32_bits_q(value.to_int()))
+  } else {
+    let marked = hash_i32(hash, -2_147_483_648)
+    hash_i32(hash_i32(marked, place_low(value)), place_high(value))
+  }
+}
+
+///|
+// the low and the high word of a world position axis
+fn place_low(value : Int64) -> Int32 {
+  (value & 0xFFFF_FFFFL).to_int()
+}
+
+///|
+fn place_high(value : Int64) -> Int32 {
+  ((value >> 32) & 0xFFFF_FFFFL).to_int()
+}
+
+///|
+fn place_is_zero(place : @core.Vec3L) -> Bool {
+  place.x == 0L && place.y == 0L && place.z == 0L
 }
 
 ///|
@@ -826,6 +874,12 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_TARGET_X, camera.target().x.to_int())
   host_metric(@core.METRIC_TARGET_Y, camera.target().y.to_int())
   host_metric(@core.METRIC_TARGET_Z, camera.target().z.to_int())
+  host_metric(@core.METRIC_CAMERA_X_HI, place_high(camera.position().x))
+  host_metric(@core.METRIC_CAMERA_Y_HI, place_high(camera.position().y))
+  host_metric(@core.METRIC_CAMERA_Z_HI, place_high(camera.position().z))
+  host_metric(@core.METRIC_TARGET_X_HI, place_high(camera.target().x))
+  host_metric(@core.METRIC_TARGET_Y_HI, place_high(camera.target().y))
+  host_metric(@core.METRIC_TARGET_Z_HI, place_high(camera.target().z))
   host_metric(@core.METRIC_FRAME_WIDTH, runtime.frame_width)
   host_metric(@core.METRIC_FRAME_HEIGHT, runtime.frame_height)
   host_metric(@core.METRIC_STAGED, if is_staged { 1 } else { 0 })
@@ -907,7 +961,16 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() {
-      write_entity_at(OBSERVE_ADDRESS, cursor, entity, None, None, -1)
+      write_entity_at(
+        OBSERVE_ADDRESS,
+        cursor,
+        entity,
+        None,
+        None,
+        -1,
+        world_position=true,
+        origin=@core.Vec3L::zero(),
+      )
       cursor += ENTITY_WORDS
     }
   }
@@ -1442,7 +1505,9 @@ fn emit_sky_table(world : @core.World) -> Unit {
   }
   let colour = world.ambient_color()
   let light_colour = world.light_color()
-  let position = world.light_position()
+  // the table is indexed by the light's azimuth in the render frame, the
+  // frame every position the shader reads is in, so it is built from the same
+  let position = world.light_position_framed()
   let dome = Float::from_int(world.sky_strength()) / 65536.0F
   let mut key = 0x51E1A7C3D90B4F62UL
   let mut key_words = [colour, world.ambient_intensity(), world.sky_strength()]
@@ -1773,9 +1838,9 @@ fn emit_install() -> UInt64 {
   hash = hash_i32(hash, 1)
   hash = hash_i32(hash, world.sequence())
   hash = hash_i32(hash, if is_staged { 1 } else { 0 })
-  hash = hash_i32(hash, light.x.to_int())
-  hash = hash_i32(hash, light.y.to_int())
-  hash = hash_i32(hash, light.z.to_int())
+  hash = hash_place(hash, light.x)
+  hash = hash_place(hash, light.y)
+  hash = hash_place(hash, light.z)
   hash = hash_i32(hash, world.light_color())
   let lamps = lamp_slots(world)
   hash = hash_i32(hash, lamps.length())
@@ -1816,9 +1881,9 @@ fn emit_install() -> UInt64 {
       let rotation = entity.rotation()
       hash = hash_i32(hash, entity.id())
       hash = hash_i32(hash, entity.shape())
-      hash = hash_i32(hash, f32_bits_q(position.x.to_int()))
-      hash = hash_i32(hash, f32_bits_q(position.y.to_int()))
-      hash = hash_i32(hash, f32_bits_q(position.z.to_int()))
+      hash = hash_place(hash, position.x)
+      hash = hash_place(hash, position.y)
+      hash = hash_place(hash, position.z)
       hash = hash_i32(hash, f32_bits_q(scale.x))
       hash = hash_i32(hash, f32_bits_q(scale.y))
       hash = hash_i32(hash, f32_bits_q(scale.z))
@@ -1917,6 +1982,12 @@ fn emit_install() -> UInt64 {
   write_install_word(8, light.x.to_int())
   write_install_word(9, light.y.to_int())
   write_install_word(10, light.z.to_int())
+  write_install_word(@core.INSTALL_LIGHT, place_low(light.x))
+  write_install_word(@core.INSTALL_LIGHT + 1, place_high(light.x))
+  write_install_word(@core.INSTALL_LIGHT + 2, place_low(light.y))
+  write_install_word(@core.INSTALL_LIGHT + 3, place_high(light.y))
+  write_install_word(@core.INSTALL_LIGHT + 4, place_low(light.z))
+  write_install_word(@core.INSTALL_LIGHT + 5, place_high(light.z))
   write_install_word(11, world.light_color())
   write_install_word(12, world.exposure())
   write_install_word(13, world.ambient_color())
@@ -1958,6 +2029,8 @@ fn emit_install() -> UInt64 {
         Some(model),
         Some(model.normal_matrix()),
         -1,
+        world_position=true,
+        origin=@core.Vec3L::zero(),
       )
       cursor += ENTITY_WORDS
     }
@@ -1983,6 +2056,13 @@ pub fn render() -> Int32 {
   let is_staged = staged()
   let camera = world.camera()
   let light = world.light_position()
+  // every position a plan carries is relative to the render origin, and the
+  // origin itself rides in the header: a frame means the same wherever in the
+  // world its scene stands
+  let origin = world.render_origin()
+  let camera_at = world.camera_position_framed()
+  let target_at = world.camera_target_framed()
+  let light_at = world.light_position_framed()
   let matrices = world.world_matrices()
   let mut count = 0
   let mut triangles = 0
@@ -1998,12 +2078,20 @@ pub fn render() -> Int32 {
   hash = hash_i32(hash, runtime.frame_height)
   hash = hash_i32(hash, if is_staged { 1 } else { 0 })
   hash = hash_i32(hash, world.query_id())
-  hash = hash_i32(hash, camera.position().x.to_int())
-  hash = hash_i32(hash, camera.position().y.to_int())
-  hash = hash_i32(hash, camera.position().z.to_int())
-  hash = hash_i32(hash, camera.target().x.to_int())
-  hash = hash_i32(hash, camera.target().y.to_int())
-  hash = hash_i32(hash, camera.target().z.to_int())
+  hash = hash_i32(hash, camera_at.x)
+  hash = hash_i32(hash, camera_at.y)
+  hash = hash_i32(hash, camera_at.z)
+  hash = hash_i32(hash, target_at.x)
+  hash = hash_i32(hash, target_at.y)
+  hash = hash_i32(hash, target_at.z)
+  if !place_is_zero(origin) {
+    hash = hash_place(hash, origin.x)
+    hash = hash_place(hash, origin.y)
+    hash = hash_place(hash, origin.z)
+    hash = hash_place(hash, light.x)
+    hash = hash_place(hash, light.y)
+    hash = hash_place(hash, light.z)
+  }
   hash = hash_i32(hash, world.exposure())
   hash = hash_i32(hash, world.ambient_color())
   hash = hash_i32(hash, world.ambient_intensity())
@@ -2066,14 +2154,13 @@ pub fn render() -> Int32 {
   for i in 0..<@core.MAX_ENTITIES {
     let entity = world.entity(i)
     if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
-      let position = entity.position()
       let scale = entity.scale()
       let rotation = entity.rotation()
       hash = hash_i32(hash, entity.id())
       hash = hash_i32(hash, entity.shape())
-      hash = hash_i32(hash, f32_bits_q(position.x.to_int()))
-      hash = hash_i32(hash, f32_bits_q(position.y.to_int()))
-      hash = hash_i32(hash, f32_bits_q(position.z.to_int()))
+      hash = hash_i32(hash, f32_bits_q(world.entity_framed(i).x))
+      hash = hash_i32(hash, f32_bits_q(world.entity_framed(i).y))
+      hash = hash_i32(hash, f32_bits_q(world.entity_framed(i).z))
       hash = hash_i32(hash, f32_bits_q(scale.x))
       hash = hash_i32(hash, f32_bits_q(scale.y))
       hash = hash_i32(hash, f32_bits_q(scale.z))
@@ -2161,15 +2248,15 @@ pub fn render() -> Int32 {
   write_word(6, runtime.frame_height)
   write_word(7, world.query_id())
   write_word(8, if is_staged { 1 } else { 0 })
-  write_word(9, camera.position().x.to_int())
-  write_word(10, camera.position().y.to_int())
-  write_word(11, camera.position().z.to_int())
-  write_word(12, camera.target().x.to_int())
-  write_word(13, camera.target().y.to_int())
-  write_word(14, camera.target().z.to_int())
-  write_word(15, light.x.to_int())
-  write_word(16, light.y.to_int())
-  write_word(17, light.z.to_int())
+  write_word(9, camera_at.x)
+  write_word(10, camera_at.y)
+  write_word(11, camera_at.z)
+  write_word(12, target_at.x)
+  write_word(13, target_at.y)
+  write_word(14, target_at.z)
+  write_word(15, light_at.x)
+  write_word(16, light_at.y)
+  write_word(17, light_at.z)
   write_word(18, world.light_color())
   write_word(19, count)
   write_word(20, triangles + particle_triangles)
@@ -2216,6 +2303,18 @@ pub fn render() -> Int32 {
   write_word(@core.REQUEST_APERTURE, world.aperture())
   write_word(@core.REQUEST_FOCUS, world.focus())
   write_word(@core.REQUEST_STAR_FIELD, world.star_field())
+  write_word(@core.REQUEST_VIEW, place_low(origin.x))
+  write_word(@core.REQUEST_VIEW + 1, place_high(origin.x))
+  write_word(@core.REQUEST_VIEW + 2, place_low(origin.y))
+  write_word(@core.REQUEST_VIEW + 3, place_high(origin.y))
+  write_word(@core.REQUEST_VIEW + 4, place_low(origin.z))
+  write_word(@core.REQUEST_VIEW + 5, place_high(origin.z))
+  write_word(@core.REQUEST_LIGHT, place_low(light.x))
+  write_word(@core.REQUEST_LIGHT + 1, place_high(light.x))
+  write_word(@core.REQUEST_LIGHT + 2, place_low(light.y))
+  write_word(@core.REQUEST_LIGHT + 3, place_high(light.y))
+  write_word(@core.REQUEST_LIGHT + 4, place_low(light.z))
+  write_word(@core.REQUEST_LIGHT + 5, place_high(light.z))
   let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
     matrices[index]
   })
@@ -2239,7 +2338,7 @@ pub fn render() -> Int32 {
           Some(mesh) =>
             if mesh.is_skinned() {
               if authored.length() == 0 {
-                authored = active_world().world_matrices()
+                authored = active_world().world_matrices_from(origin)
               }
               bone_base = slots
               slots += emit_palette(
@@ -2256,6 +2355,8 @@ pub fn render() -> Int32 {
         Some(model),
         Some(model.normal_matrix()),
         bone_base,
+        world_position=false,
+        origin~,
       )
       cursor += ENTITY_WORDS
     }

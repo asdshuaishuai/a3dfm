@@ -99,7 +99,7 @@ test("a rejected candidate leaves the published state, the plan and the selectio
     metrics: [{ kind: "distance" }, { kind: "picking" }],
     mutations: [
       { op: "move", to: [8, 8, 8], rate: 1 },
-      { op: "set", ops: [{ method: "move", args: [target, [99, 0, 0]] }] },
+      { op: "set", ops: [{ method: "move", args: [target, [2_000_000_000, 0, 0]] }] },
       { op: "set", ops: [] },
       { op: "set", ops: [{ method: "delete", args: [target] }] },
     ],

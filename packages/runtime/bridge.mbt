@@ -342,15 +342,33 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
     planLength: metrics[@core.METRIC_PLAN_LENGTH],
     queryId: metrics[@core.METRIC_QUERY_ID],
     camera: Camera::{
-      position: Vec3F::{
-        x: fixed_point(metrics[@core.METRIC_CAMERA_X]),
-        y: fixed_point(metrics[@core.METRIC_CAMERA_Y]),
-        z: fixed_point(metrics[@core.METRIC_CAMERA_Z]),
+      position: Vec3D::{
+        x: wide_point(
+          metrics[@core.METRIC_CAMERA_X],
+          metrics[@core.METRIC_CAMERA_X_HI],
+        ),
+        y: wide_point(
+          metrics[@core.METRIC_CAMERA_Y],
+          metrics[@core.METRIC_CAMERA_Y_HI],
+        ),
+        z: wide_point(
+          metrics[@core.METRIC_CAMERA_Z],
+          metrics[@core.METRIC_CAMERA_Z_HI],
+        ),
       },
-      target: Vec3F::{
-        x: fixed_point(metrics[@core.METRIC_TARGET_X]),
-        y: fixed_point(metrics[@core.METRIC_TARGET_Y]),
-        z: fixed_point(metrics[@core.METRIC_TARGET_Z]),
+      target: Vec3D::{
+        x: wide_point(
+          metrics[@core.METRIC_TARGET_X],
+          metrics[@core.METRIC_TARGET_X_HI],
+        ),
+        y: wide_point(
+          metrics[@core.METRIC_TARGET_Y],
+          metrics[@core.METRIC_TARGET_Y_HI],
+        ),
+        z: wide_point(
+          metrics[@core.METRIC_TARGET_Z],
+          metrics[@core.METRIC_TARGET_Z_HI],
+        ),
       },
       focal: fixed_point(metrics[@core.METRIC_CAMERA_FOCAL]),
     },
@@ -588,7 +606,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
     triangles: word(view, 7),
     staged: word(view, 6) == 1,
     light: Light::{
-      position: fixed_vec3(view, 8),
+      position: world_vec3(view, @core.INSTALL_LIGHT),
       color: color_hex(word(view, 11)),
     },
     environment: Environment::{
@@ -725,10 +743,13 @@ fn read_plan(
   if install_hash != manifest.hash {
     raise bridge_error("Frame request does not match install manifest")
   }
+  // every position in a plan is relative to its render origin, which rides in
+  // the header: the page adds it back for a world position
+  let origin = world_vec3(view, @core.REQUEST_VIEW)
   let draws : Array[Entity] = []
   let mut cursor = REQUEST_HEADER_WORDS
   for _ in 0..<count {
-    draws.push(read_entity(view, cursor))
+    draws.push(read_entity(view, cursor, world_position=false))
     cursor += ENTITY_WORDS
   }
   apply_labels(state, true, draws)
@@ -747,13 +768,14 @@ fn read_plan(
     height: word(view, 6),
     selectedId: word(view, 7),
     staged: word(view, 8) == 1,
+    origin,
     camera: Camera::{
-      position: fixed_vec3(view, 9),
-      target: fixed_vec3(view, 12),
+      position: fixed_vec3d(view, 9),
+      target: fixed_vec3d(view, 12),
       focal: fixed_point(word(view, 21)),
     },
     light: Light::{
-      position: fixed_vec3(view, 15),
+      position: relative_vec3(view, @core.REQUEST_LIGHT, @core.REQUEST_VIEW),
       color: color_hex(word(view, 18)),
     },
     environment: Environment::{
@@ -842,7 +864,7 @@ fn frame_lamps(view : JsDataView) -> Array[JsObject] {
       id: word(view, base),
       color: color_hex(word(view, base + 4)),
       intensity: fixed_point(word(view, base + 5)),
-      position: fixed_vec3(view, base + 1),
+      position: fixed_vec3d(view, base + 1),
     }
     lamps.push(lamp_object(lamp))
   }
@@ -899,7 +921,7 @@ fn ping_command() -> FixedArray[Byte] {
 ///|
 fn spawn_command(
   shape : Int32,
-  position : Vec3F,
+  position : Vec3D,
   scale : Vec3F,
   rotation : Vec3F,
   color : Int32,
@@ -917,7 +939,7 @@ fn spawn_command(
 ///|
 fn spawn_mesh_command(
   mesh_id : Int32,
-  position : Vec3F,
+  position : Vec3D,
   scale : Vec3F,
   rotation : Vec3F,
   color : Int32,
@@ -934,7 +956,7 @@ fn spawn_mesh_command(
 
 ///|
 // a move carries a world position, the other transforms a 32-bit quantity
-fn move_command(id : Int32, position : Vec3F) -> FixedArray[Byte] {
+fn move_command(id : Int32, position : Vec3D) -> FixedArray[Byte] {
   let command = command_buffer(29)
   put_u8(command, 0, @core.CMD_MOVE)
   put_i32(command, 1, id)
@@ -973,7 +995,7 @@ fn delete_command(id : Int32) -> FixedArray[Byte] {
 }
 
 ///|
-fn camera_command(position : Vec3F, target : Vec3F) -> FixedArray[Byte] {
+fn camera_command(position : Vec3D, target : Vec3D) -> FixedArray[Byte] {
   let command = command_buffer(49)
   put_u8(command, 0, @core.CMD_CAMERA)
   put_place(command, 1, position)
@@ -983,8 +1005,8 @@ fn camera_command(position : Vec3F, target : Vec3F) -> FixedArray[Byte] {
 
 ///|
 fn camera_focal_command(
-  position : Vec3F,
-  target : Vec3F,
+  position : Vec3D,
+  target : Vec3D,
   focal : Float,
 ) -> FixedArray[Byte] {
   let command = command_buffer(53)
@@ -996,7 +1018,7 @@ fn camera_focal_command(
 }
 
 ///|
-fn light_command(position : Vec3F, color : Int32) -> FixedArray[Byte] {
+fn light_command(position : Vec3D, color : Int32) -> FixedArray[Byte] {
   let command = command_buffer(28)
   put_u8(command, 0, @core.CMD_LIGHT)
   put_place(command, 1, position)
@@ -1948,7 +1970,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         "cube" => @core.SHAPE_CUBE
         _ => return failed_command(state, @core.ERR_UNKNOWN_COMMAND)
       }
-      let position = config_vec3(config, "position", Vec3F::zero())
+      let position = config_place(config, "position")
       let scale = config_vec3(config, "scale", Vec3F::one())
       let rotation = config_vec3(config, "rotation", Vec3F::zero())
       let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
@@ -1970,7 +1992,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       note_config(state, "spawnMesh", value)
       let config = config_object(value)
       let mesh_id = js_int_or(js_get(to_js(config), "meshId"), 0)
-      let position = config_vec3(config, "position", Vec3F::zero())
+      let position = config_place(config, "position")
       let scale = config_vec3(config, "scale", Vec3F::one())
       let rotation = config_vec3(config, "rotation", Vec3F::zero())
       let color = js_int_or(js_get(to_js(config), "color"), 0xFFFFFF)
@@ -1993,7 +2015,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       note_config(state, "move", js_undefined())
       let observation = execute_command(
         state,
-        move_command(id, js_vec3(position)),
+        move_command(id, js_place(position)),
       )
       sync_last_code(api, state)
       observation
@@ -2147,7 +2169,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       note_config(state, "camera", js_undefined())
       let observation = execute_command(
         state,
-        camera_command(js_vec3(position), js_vec3(target)),
+        camera_command(js_place(position), js_place(target)),
       )
       sync_last_code(api, state)
       observation
@@ -2164,7 +2186,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       note_config(state, "cameraFocal", js_undefined())
       let observation = execute_command(
         state,
-        camera_focal_command(js_vec3(position), js_vec3(target), focal),
+        camera_focal_command(js_place(position), js_place(target), focal),
       )
       sync_last_code(api, state)
       observation
@@ -2181,7 +2203,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       let observation = execute_command(
         state,
-        light_command(js_vec3(position), color),
+        light_command(js_place(position), color),
       )
       sync_last_code(api, state)
       observation

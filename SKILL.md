@@ -70,8 +70,13 @@ lint, physics), never pixels, so it needs no `sheet`.
 - **Rotation is applied Z, then X, then Y** (`R = Ry * Rx * Rz`): `[0, yaw, 0]` turns about the vertical.
 - **A child's pose is local.** `parent(id, parentId)` takes the child's position, rotation and scale in the
   parent's frame, the parent's scale included, so it follows every track that moves the parent.
-- **Coordinates stay within -16..16**, the camera and the light included. A camera outside is refused
-  with the same code as a camera that coincides with its target (AF203).
+- **World positions reach ±1073741824 units (2^30)** for entities, the camera and the light, in
+  steps of 1/65536; a position outside the world is refused (AF202 / AF200), and a camera outside it
+  with the same code as a camera that coincides with its target (AF203). What moves or interacts is
+  still bounded by -16..16 around the world origin: tracks, emitters, colliders, lamps, fields.
+- **A plan is relative to `plan.origin`**: the world origin while the camera is within -16..16, and
+  the camera's position snapped to the unit grid once it leaves. Add `plan.origin` to a plan's
+  position for a world one; observations and manifests always carry world positions.
 - **Ids.** After a replace, entity ids run 1, 2, ... in spawn order. Mesh and texture ids keep growing
   across scenes until one is released: read them from `created:` and draw them in a later op.
 - **`releaseMesh` / `releaseTexture` free what nothing uses.** A mesh an entity draws or a texture an

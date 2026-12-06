@@ -1,9 +1,9 @@
 ///|
-// the matrix of one entity in the anchor frame, where the 32-bit quantities
-// that place it live
-pub fn entity_matrix(world : World, entity : Entity) -> Mat4 {
+// the matrix of one entity in the render frame of an origin: what places it
+// is its world position less that origin, narrowed only after the difference
+fn matrix_from(entity : Entity, origin : Vec3L) -> Mat4 {
   Mat4::from_trs_q(
-    world.anchored(entity.position),
+    entity.position.offset(origin),
     entity.scale,
     entity.rotation,
   )
@@ -15,9 +15,14 @@ pub fn placed_matrix(position : Vec3, scale : Vec3, rotation : Vec3) -> Mat4 {
 }
 
 ///|
-fn evaluate_world(world : World, index : Int32, depth : Int32) -> Mat4 {
+fn evaluate_world(
+  world : World,
+  index : Int32,
+  depth : Int32,
+  origin : Vec3L,
+) -> Mat4 {
   let entity = world.entities[index]
-  let local_matrix = entity_matrix(world, entity)
+  let local_matrix = matrix_from(entity, origin)
   if entity.parent_id == 0 || depth >= MAX_ENTITIES {
     return local_matrix
   }
@@ -25,12 +30,12 @@ fn evaluate_world(world : World, index : Int32, depth : Int32) -> Mat4 {
   if parent_index < 0 {
     return local_matrix
   }
-  evaluate_world(world, parent_index, depth + 1).multiply(local_matrix)
+  evaluate_world(world, parent_index, depth + 1, origin).multiply(local_matrix)
 }
 
 ///|
 pub fn World::world_matrix(self : World, index : Int32) -> Mat4 {
-  evaluate_world(self, index, 0)
+  evaluate_world(self, index, 0, self.render_origin())
 }
 
 ///|
@@ -40,12 +45,13 @@ fn evaluate_into(
   depth : Int32,
   matrices : FixedArray[Mat4],
   done : FixedArray[Bool],
+  origin : Vec3L,
 ) -> Mat4 {
   if done[index] {
     return matrices[index]
   }
   let entity = world.entities[index]
-  let local_matrix = entity_matrix(world, entity)
+  let local_matrix = matrix_from(entity, origin)
   let matrix = if entity.parent_id == 0 || depth >= MAX_ENTITIES {
     local_matrix
   } else {
@@ -53,7 +59,7 @@ fn evaluate_into(
     if parent_index < 0 {
       local_matrix
     } else {
-      evaluate_into(world, parent_index, depth + 1, matrices, done).multiply(
+      evaluate_into(world, parent_index, depth + 1, matrices, done, origin).multiply(
         local_matrix,
       )
     }
@@ -64,16 +70,25 @@ fn evaluate_into(
 }
 
 ///|
-pub fn World::world_matrices(self : World) -> FixedArray[Mat4] {
+// every entity's matrix in the render frame of an origin
+pub fn World::world_matrices_from(
+  self : World,
+  origin : Vec3L,
+) -> FixedArray[Mat4] {
   let identity = Mat4::identity()
   let matrices = FixedArray::make(MAX_ENTITIES, identity)
   let done = FixedArray::make(MAX_ENTITIES, false)
   for index in 0..<MAX_ENTITIES {
     if self.entities[index].alive && !done[index] {
-      ignore(evaluate_into(self, index, 0, matrices, done))
+      ignore(evaluate_into(self, index, 0, matrices, done, origin))
     }
   }
   matrices
+}
+
+///|
+pub fn World::world_matrices(self : World) -> FixedArray[Mat4] {
+  self.world_matrices_from(self.render_origin())
 }
 
 ///|

@@ -278,7 +278,7 @@ test("screen-space reflection strength is gated environment state like the other
   const plan = engine.renderPlan();
   assert.ok(Math.abs(plan.environment.ssrStrength - 0.8) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
-  assert.equal(observation.planLength, (92 + 64) * 4);
+  assert.equal(observation.planLength, (104 + 67) * 4);
   twin.environment({ ssrStrength: 0.8 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
 });
@@ -312,7 +312,7 @@ test("shadow softness is gated environment state that leaves default hashes alon
   assert.ok(Math.abs(plan.environment.shadowSoftness - 0.6) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (92 + 64) * 4);
+  assert.equal(observation.planLength, (104 + 67) * 4);
   twin.environment({ shadowSoftness: 0.6 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
   const before = engine.observe().stateHashHex;
@@ -358,7 +358,7 @@ test("the ambient model is gated environment state that leaves default hashes al
   assert.equal(plan.environment.ambientModel, "sky");
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (92 + 64) * 4);
+  assert.equal(observation.planLength, (104 + 67) * 4);
   assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", SKY_COLUMNS, SKY_ROWS, 1, "rgba8"]);
   assert.equal(plan.skyTable.pixels.length, SKY_COLUMNS * SKY_ROWS * 4);
   assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
@@ -492,7 +492,7 @@ test("lamp shadows are gated environment state that leaves default hashes alone"
   assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
   assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(engine.observe().planLength, (92 + 2 * 64) * 4);
+  assert.equal(engine.observe().planLength, (104 + 2 * 67) * 4);
   assert.equal(engine.environment({ lampShadows: 1.5 }).lastError, -5);
   assert.equal(engine.environment({ lampShadows: -0.1 }).lastError, -5);
   assert.equal(engine.observe().environment.lampShadows, 0);

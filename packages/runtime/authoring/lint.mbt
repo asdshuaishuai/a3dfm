@@ -78,9 +78,13 @@ fn lint_finding(
 ///|
 pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
   let camera = plan.camera
-  let step_x = camera.target.x - camera.position.x
-  let step_y = camera.target.y - camera.position.y
-  let step_z = camera.target.z - camera.position.z
+  // the plan's arithmetic is in Float: the camera comes back to it once
+  let camera_x = Float::from_double(plan.camera.position.x)
+  let camera_y = Float::from_double(plan.camera.position.y)
+  let camera_z = Float::from_double(plan.camera.position.z)
+  let step_x = Float::from_double(plan.camera.target.x) - camera_x
+  let step_y = Float::from_double(plan.camera.target.y) - camera_y
+  let step_z = Float::from_double(plan.camera.target.z) - camera_z
   let step = (step_x * step_x + step_y * step_y + step_z * step_z).sqrt()
   let step = if step < 0.000001F { 1.0F } else { step }
   let forward_x = step_x / step
@@ -121,9 +125,9 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
       carrier_drawn = true
     }
     let (half_x, half_y, half_z) = box_half(manifest, draw)
-    let origin_x = model[12] - camera.position.x
-    let origin_y = model[13] - camera.position.y
-    let origin_z = model[14] - camera.position.z
+    let origin_x = model[12] - camera_x
+    let origin_y = model[13] - camera_y
+    let origin_z = model[14] - camera_z
     let local_x = normal[0] * origin_x +
       normal[1] * origin_y +
       normal[2] * origin_z
@@ -150,9 +154,9 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
       let wx = model[0] * cx + model[4] * cy + model[8] * cz + model[12]
       let wy = model[1] * cx + model[5] * cy + model[9] * cz + model[13]
       let wz = model[2] * cx + model[6] * cy + model[10] * cz + model[14]
-      let rel_x = wx - camera.position.x
-      let rel_y = wy - camera.position.y
-      let rel_z = wz - camera.position.z
+      let rel_x = wx - camera_x
+      let rel_y = wy - camera_y
+      let rel_z = wz - camera_z
       let distance = (rel_x * rel_x + rel_y * rel_y + rel_z * rel_z).sqrt()
       if distance < nearest {
         nearest = distance
@@ -210,9 +214,9 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
   let entities = if has_structure { total + 1 } else { total }
   if has_structure {
     let centre = js_get(structure, "position")
-    let rel_x = js_float(centre, "x") - camera.position.x
-    let rel_y = js_float(centre, "y") - camera.position.y
-    let rel_z = js_float(centre, "z") - camera.position.z
+    let rel_x = js_float(centre, "x") - camera_x
+    let rel_y = js_float(centre, "y") - camera_y
+    let rel_z = js_float(centre, "z") - camera_z
     let distance = (rel_x * rel_x + rel_y * rel_y + rel_z * rel_z).sqrt()
     let depth = rel_x * forward_x + rel_y * forward_y + rel_z * forward_z
     let radius = js_float(structure, "radius")

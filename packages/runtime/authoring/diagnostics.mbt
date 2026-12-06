@@ -371,7 +371,7 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       severity: "error",
       command,
       param: "",
-      message: "the camera position and target must differ, and both lie within -16..16",
+      message: "the camera position and target must differ, and both lie within -1073741824..1073741824 (2^30 units)",
     })
   } else if code == @core.ERR_SIM_BUDGET {
     findings.push(Finding::{
@@ -401,7 +401,9 @@ pub fn diagnostics_schema() -> JsArray {
     ("AF200", "error", "a value is outside what the command accepts"),
     ("AF201", "warning", "unknown key in a config object; it is ignored"),
     ("AF202", "error", "a parameter is outside its range or enum"),
-    ("AF203", "error", "camera position and target coincide or leave -16..16"),
+    (
+      "AF203", "error", "camera position and target coincide or leave the world (2^30 units to every side)",
+    ),
     ("AF204", "error", "no entity or resource with that id"),
     (
       "AF205", "error", "external mesh feed digest diverged from the recorded replay envelope",

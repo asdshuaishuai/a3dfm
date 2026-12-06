@@ -104,6 +104,10 @@ fn bounded(param : Param) -> Bool {
 let coordinate_span : Float = 16.0F
 
 ///|
+// the world: 2^30 units to every side of the origin, the same Q16.16 step
+let world_span : Float = 1_073_741_824.0F
+
+///|
 let maximum_tick : Float = 5_184_000.0F
 
 ///|
@@ -117,7 +121,7 @@ fn spawn_params(mesh : Bool) -> Array[Param] {
   } else {
     params.push(choice("shape", ["cube", "orb", "torus", "cylinder"]))
   }
-  params.push(vector("position", -coordinate_span, coordinate_span))
+  params.push(vector("position", -world_span, world_span))
   params.push(open_vector("scale", 0.0F, coordinate_span))
   params.push(vector("rotation", -coordinate_span, coordinate_span))
   params.push(count("color", 0.0F, 16_777_215.0))
@@ -126,8 +130,9 @@ fn spawn_params(mesh : Bool) -> Array[Param] {
 
 ///|
 fn api_schema() -> Array[CommandSchema] {
-  let spawn_rule = "scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical"
-  let place = "id, [x, y, z]: every component within -16..16"
+  let spawn_rule = "position is a world position, every component within -1073741824..1073741824 (2^30 units); scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical"
+  let place = "id, [x, y, z]: every component " +
+    "within -1073741824..1073741824 (2^30 units, a world position)"
   [
     CommandSchema::{
       name: "spawn",
@@ -660,21 +665,24 @@ fn api_schema() -> Array[CommandSchema] {
       name: "camera",
       topic: "camera",
       summary: "sets the camera: position, target",
-      rule: "both positions within -16..16",
+      rule: "both positions are world positions, every component " +
+      "within -1073741824..1073741824 (2^30 units); the position differs from the target",
       params: [],
     },
     CommandSchema::{
       name: "cameraFocal",
       topic: "camera",
       summary: "sets the camera and its focal length: position, target, focal",
-      rule: "focal within 0.25..12",
+      rule: "both positions are world positions, every component " +
+      "within -1073741824..1073741824 (2^30 units); focal within 0.25..12",
       params: [],
     },
     CommandSchema::{
       name: "light",
       topic: "light",
       summary: "sets the key light: position, color",
-      rule: "the position is within -16..16; the key light is the only shadow caster",
+      rule: "the position is a world position, every component " +
+      "within -1073741824..1073741824 (2^30 units); the key light is the only shadow caster",
       params: [],
     },
     CommandSchema::{

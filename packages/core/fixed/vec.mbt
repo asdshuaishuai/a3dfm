@@ -135,10 +135,14 @@ pub fn Vec3L::to_vec(self : Vec3L) -> Vec3 {
 }
 
 ///|
-// inside the box the 32-bit frame covers
+pub const MAX_WORLD : Int64 = 0x0000_4000_0000_0000L
+
+///|
+// inside the world: as far as a track's blend of two positions can go without
+// the product of their difference and a Q16.16 fraction leaving an Int64
 pub fn Vec3L::valid(self : Vec3L) -> Bool {
-  let low = -MAX_COORD.to_int64()
-  let high = MAX_COORD.to_int64()
+  let low = -MAX_WORLD
+  let high = MAX_WORLD
   self.x >= low &&
   self.x <= high &&
   self.y >= low &&
@@ -276,7 +280,7 @@ test "a world position is the 32-bit one widened, and hashes as the same three w
       let back = wide.to_vec()
       assert_true(back.x == small.x && back.y == small.y && back.z == small.z)
       assert_eq(hash_vec_l(0UL, wide), hash_vec(0UL, small))
-      assert_true(wide.valid() == small.valid())
+      assert_true(wide.valid())
     }
   }
 }
@@ -287,14 +291,14 @@ fn same(a : Vec3, b : Vec3) -> Bool {
 }
 
 ///|
-test "a world position beyond the 32-bit frame keeps its distance, clamps at the ends and hashes apart from its neighbours" {
+test "a world position beyond the 32-bit frame stays exact, clamps only in the 32-bit frame and hashes apart from its neighbours" {
   let far = Vec3L::{
     x: 1_000_000L * 65_536L,
     y: -2_000_000L * 65_536L,
     z: 3_000_000L * 65_536L,
   }
   assert_false(far.narrow())
-  assert_false(far.valid())
+  assert_true(far.valid())
   let moved = far.plus(Vec3::{ x: ONE, y: 0, z: 0, })
   assert_true(same(moved.offset(far), Vec3::{ x: ONE, y: 0, z: 0, }))
   let origin = far.sub(Vec3L::from_vec(Vec3::{ x: 3 * ONE, y: -ONE, z: 0, }))

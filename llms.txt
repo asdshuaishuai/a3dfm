@@ -7,19 +7,19 @@ Every command returns an observation with `lastError` (0 on success) and `diagno
 ### engine.spawn({ ... })
 
 adds a built-in shape and returns lastSpawned.
-Keys: shape: cube | orb | torus | cylinder; position: [x, y, z]: number [-16, 16]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
-scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
+Keys: shape: cube | orb | torus | cylinder; position: [x, y, z]: number [-1073741824, 1073741824]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
+position is a world position, every component within -1073741824..1073741824 (2^30 units); scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
 
 ### engine.spawnMesh({ ... })
 
 adds an entity that draws a built or uploaded mesh.
-Keys: meshId; position: [x, y, z]: number [-16, 16]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
-scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
+Keys: meshId; position: [x, y, z]: number [-1073741824, 1073741824]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
+position is a world position, every component within -1073741824..1073741824 (2^30 units); scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
 
 ### engine.move(…)
 
 sets an entity position.
-id, [x, y, z]: every component within -16..16.
+id, [x, y, z]: every component within -1073741824..1073741824 (2^30 units, a world position).
 
 ### engine.scale(…)
 
@@ -57,12 +57,12 @@ text up to 64 characters (empty clears); carried by observations, manifests and 
 ### engine.camera(…)
 
 sets the camera: position, target.
-both positions within -16..16.
+both positions are world positions, every component within -1073741824..1073741824 (2^30 units); the position differs from the target.
 
 ### engine.cameraFocal(…)
 
 sets the camera and its focal length: position, target, focal.
-focal within 0.25..12.
+both positions are world positions, every component within -1073741824..1073741824 (2^30 units); focal within 0.25..12.
 
 ## material: surfaces: PBR parameters, opacity, maps, parallax
 
@@ -179,7 +179,7 @@ replaces the whole set: keys you leave out return to their defaults.
 ### engine.light(…)
 
 sets the key light: position, color.
-the position is within -16..16; the key light is the only shadow caster.
+the position is a world position, every component within -1073741824..1073741824 (2^30 units); the key light is the only shadow caster.
 
 ## time: tracks, emitters, stateful simulation: motion as structure
 
@@ -411,7 +411,7 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF200 (error): a value is outside what the command accepts
 - AF201 (warning): unknown key in a config object; it is ignored
 - AF202 (error): a parameter is outside its range or enum
-- AF203 (error): camera position and target coincide or leave -16..16
+- AF203 (error): camera position and target coincide or leave the world (2^30 units to every side)
 - AF204 (error): no entity or resource with that id
 - AF205 (error): external mesh feed digest diverged from the recorded replay envelope
 - AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
@@ -496,5 +496,5 @@ A rejected command changes nothing, so fix it and send the batch again. The diag
   code -7 is busy: the entity still carries a track, lamp, emitter, collider or skin. Clear them first, then delete.
   `{"method":"clearTrack","args":[1]}` then `{"method":"delete","args":[1]}`
 - `AF314 nothing in view`
-  the scene is fine and the camera looks the wrong way: camera takes position, then target, both within -16..16. Run inspect lint after placing the camera.
+  the scene is fine and the camera looks the wrong way: camera takes position, then target, both world positions within -1073741824..1073741824. Run inspect lint after placing the camera.
   `{"method":"camera","args":[[0,1,8],[0,1,0]]}`

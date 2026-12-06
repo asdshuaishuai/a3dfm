@@ -145,15 +145,19 @@ pub fn light_view_projection(plan : JsValue) -> JsFloat32Array {
   let position = js_vec3(js_get(light, "position"))
   let eye = [position.x, position.y, position.z]
   let view = look_at(eye, [0.0F, 0.0F, 0.0F], [0.0F, 1.0F, 0.0F])
-  let projection = ortho(-12.0F, 12.0F, -12.0F, 12.0F, 0.1F, 40.0F)
+  let projection = ortho(
+    -@core.SHADOW_HALF,
+    @core.SHADOW_HALF,
+    -@core.SHADOW_HALF,
+    @core.SHADOW_HALF,
+    @core.SHADOW_NEAR,
+    @core.SHADOW_FAR,
+  )
   js_f32_array(multiply(projection, view))
 }
 
 ///|
 const LAMP_SHADOW_SIZE : Int32 = 512
-
-///|
-const LAMP_SHADOW_FOCAL : Float = 0.2679492
 
 ///|
 pub fn lamp_view_projection(plan : JsValue, lamp : Int32) -> JsFloat32Array {
@@ -166,15 +170,15 @@ pub fn lamp_view_projection(plan : JsValue, lamp : Int32) -> JsFloat32Array {
     0.0F,
     -1.0F,
   ])
-  let near = 0.25F
-  let far = 32.0F
+  let near = @core.LAMP_SHADOW_NEAR
+  let far = @core.LAMP_SHADOW_FAR
   let projection = [
-    LAMP_SHADOW_FOCAL,
+    @core.LAMP_SHADOW_FOCAL,
     0.0F,
     0.0F,
     0.0F,
     0.0F,
-    LAMP_SHADOW_FOCAL,
+    @core.LAMP_SHADOW_FOCAL,
     0.0F,
     0.0F,
     0.0F,
@@ -223,8 +227,8 @@ pub fn camera_view_projection(plan : JsValue) -> JsFloat32Array {
   let width : Float = from_js(js_get(plan, "width"))
   let height : Float = from_js(js_get(plan, "height"))
   let focal = js_float(camera, "focal")
-  let near = 0.05F
-  let far = 200.0F
+  let near = @core.CAMERA_NEAR
+  let far = @core.CAMERA_FAR
   let projection = [
     focal * height / width,
     0.0F,

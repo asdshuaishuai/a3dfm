@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-five analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-six analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -45,7 +45,9 @@
 //                                        table's reference (the same scene a
 //                                        million units apart, the sky table read
 //                                        by the light's azimuth as the camera
-//                                        sees it)
+//                                        sees it), and the frame's visibility
+//                                        (what it leaves out moves no byte, a
+//                                        shadow caster out of the frame stays)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)
@@ -3030,9 +3032,52 @@ async function pageOracles(config) {
       sameSky: azimuthHome.sky.length > 0 && sameBytes(azimuthHome.sky, azimuthAway.sky),
     };
 
+    // The frame draws what it needs and nothing else. A lit floor and an
+    // emissive orb; then the same with a big box far outside the frame and the
+    // shadow box: the frame must not move by a byte, and the plan must say it
+    // left the box out. Then a small caster out of the frame but on the light's
+    // way to the floor: the plan keeps it, and the only change to the frame is
+    // the shadow it throws.
+    const cullingProbe = async (extra) => {
+      engine.reset(104);
+      engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [6, 0.5, 6], color: 0x808080 });
+      const orb = engine.spawn({ shape: "orb", position: [0, 0.6, 0], scale: [0.6, 0.6, 0.6], color: 0xffffff }).lastSpawned;
+      engine.material(orb, { metallic: 0, roughness: 1, emissive: 0.6, pattern: 0, patternScale: 1, clearcoat: 0 });
+      const added = extra ? engine.spawn(extra).lastSpawned : 0;
+      engine.camera([0, 1.5, 8], [0, 0, 0]);
+      engine.light([-4, 8, 5], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.35, bloomStrength: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return { shot, added, drawn: plan.draws.map((draw) => draw.id), culled: plan.culled.map((draw) => draw.id) };
+    };
+    const cullingBase = await cullingProbe(null);
+    const cullingFar = await cullingProbe({ shape: "cube", position: [30, 0, 20], scale: [3, 3, 3], color: 0xff0000 });
+    const cullingCaster = await cullingProbe({ shape: "cube", position: [-2.75, 6, 3.5], scale: [0.25, 0.25, 0.25], color: 0x404040 });
+    let cullingDiffering = 0;
+    let cullingDarkened = 0;
+    let cullingBrightened = 0;
+    for (let index = 0; index < cullingBase.shot.length; index += 1) {
+      if (cullingBase.shot[index] !== cullingFar.shot[index]) cullingDiffering += 1;
+      if (cullingCaster.shot[index] < cullingBase.shot[index]) cullingDarkened += 1;
+      if (cullingCaster.shot[index] > cullingBase.shot[index]) cullingBrightened += 1;
+    }
+    const culling = {
+      frameBytes: cullingBase.shot.length,
+      differingBytes: cullingDiffering,
+      farCulled: cullingFar.culled.includes(cullingFar.added),
+      farDrawn: cullingFar.drawn.includes(cullingFar.added),
+      casterDrawn: cullingCaster.drawn.includes(cullingCaster.added),
+      casterCulled: cullingCaster.culled.includes(cullingCaster.added),
+      darkened: cullingDarkened,
+      brightened: cullingBrightened,
+      baseDraws: cullingBase.drawn.length,
+      baseCulled: cullingBase.culled.length,
+    };
     results[backend] = {
       farOrigin,
       skyAzimuth,
+      culling,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
@@ -3332,6 +3377,12 @@ async function checkPhysics() {
         const ok = finding.sameSky === true && finding.bandOverTwelve === 0 && (finding.bandDiffering ?? 1) * 10 <= (finding.bandPixels ?? 0);
         failed ||= !ok;
         console.log(`  ${"skyAzimuth".padEnd(17)} ${ok ? "pass" : "FAIL"}  a matte orb lit from the left under a dark sky, placed twice eight units apart with its camera and light, inside the box both times: ${finding.skyBytes} bytes of sky table ${finding.sameSky ? "identical" : "DIFFER"}; in the band past the terminator, ${finding.bandDiffering} of ${finding.bandPixels} pixels differ, ${finding.bandOverTwelve} past twelve levels (largest ${finding.bandLargest}); the whole frame ${finding.differingBytes} of ${finding.frameBytes} bytes (limit: a tenth of the band, none past twelve)`);
+      }
+      {
+        const finding = entry.culling ?? {};
+        const ok = finding.differingBytes === 0 && finding.farCulled === true && finding.farDrawn === false && finding.casterDrawn === true && finding.casterCulled === false && finding.darkened > 200 && finding.brightened === 0;
+        failed ||= !ok;
+        console.log(`  ${"culling".padEnd(17)} ${ok ? "pass" : "FAIL"}  a lit floor and an orb, then a box far outside the frame and the shadow box: ${finding.differingBytes} of ${finding.frameBytes} frame bytes differ (limit 0), the plan leaves it out (${finding.farCulled ? "culled" : "DRAWN"}, draws ${finding.baseDraws} either way); then a caster out of the frame but on the light's way to the floor: the plan keeps it (${finding.casterDrawn ? "drawn" : "CULLED"}), ${finding.darkened} bytes darken and ${finding.brightened} brighten (limit: more than 200 darken, none brighten)`);
       }
       {
         const finding = entry.aoMap;

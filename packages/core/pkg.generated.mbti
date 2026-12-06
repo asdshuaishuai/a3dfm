@@ -20,11 +20,15 @@ pub const BAKE_THICKNESS : Int32 = 4
 
 pub const BONE_ADDRESS : Int32 = 2_200_000
 
+pub const CAMERA_FAR : Float = 200.0
+
 pub const CAMERA_FOCAL : Int32 = 88_474
 
 pub const CAMERA_FOCAL_MAX : Int32 = 786432
 
 pub const CAMERA_FOCAL_MIN : Int32 = 16384
+
+pub const CAMERA_NEAR : Float = 0.05
 
 pub const CANONICAL_ADDRESS : Int32 = 7_872_000
 
@@ -277,6 +281,12 @@ pub const INSTALL_MAGIC : Int32 = 0x31494641
 pub const INSTALL_STRUCTURE : Int32 = 39
 
 pub const LAMP_BYTES : Int32 = 13
+
+pub const LAMP_SHADOW_FAR : Float = 32.0
+
+pub const LAMP_SHADOW_FOCAL : Float = 0.2679492
+
+pub const LAMP_SHADOW_NEAR : Float = 0.25
 
 pub const MAX_BAKE_RAYS : Int32 = 64
 
@@ -662,9 +672,9 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 52
+pub const PLAN_VERSION : Int32 = 53
 
-pub const PROTOCOL_VERSION : Int32 = 51
+pub const PROTOCOL_VERSION : Int32 = 52
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -701,6 +711,12 @@ pub const SCATTER_MAGIC : Int32 = 0x53435446
 pub const SCATTER_SOURCE_EMITTER : Int32 = 0
 
 pub const SCATTER_SOURCE_NOISE : Int32 = 1
+
+pub const SHADOW_FAR : Float = 40.0
+
+pub const SHADOW_HALF : Float = 12.0
+
+pub const SHADOW_NEAR : Float = 0.1
 
 pub const SHAPE_CUBE : Int32 = 0
 
@@ -1162,6 +1178,28 @@ pub fn Entity::uv_offset_y(Self) -> Int32
 pub fn Entity::uv_scale_x(Self) -> Int32
 pub fn Entity::uv_scale_y(Self) -> Int32
 
+pub struct Frustum {
+  ex : Float
+  ey : Float
+  ez : Float
+  rx : Float
+  ry : Float
+  rz : Float
+  ux : Float
+  uy : Float
+  uz : Float
+  fx : Float
+  fy : Float
+  fz : Float
+  slope_x : Float
+  slope_y : Float
+  side_x : Float
+  side_y : Float
+  upright : Bool
+}
+pub fn Frustum::build(@fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32) -> Self
+pub fn Frustum::holds(Self, Float, Float, Float, Float) -> Bool
+
 pub struct Lamp {
   alive : Bool
   color : Int32
@@ -1171,6 +1209,13 @@ pub fn Lamp::alive(Self) -> Bool
 pub fn Lamp::color(Self) -> Int32
 pub fn Lamp::empty() -> Self
 pub fn Lamp::intensity(Self) -> Int32
+
+pub struct LampCone {
+  x : Float
+  y : Float
+  z : Float
+}
+pub fn LampCone::holds(Self, Float, Float, Float, Float) -> Bool
 
 pub struct ParticleFlight {
   origin : @fixed.Vec3
@@ -1282,6 +1327,24 @@ pub struct ScatterSpec {
   ambient_gradient : Int32
 }
 
+pub struct ShadowBox {
+  ex : Float
+  ey : Float
+  ez : Float
+  rx : Float
+  ry : Float
+  rz : Float
+  ux : Float
+  uy : Float
+  uz : Float
+  zx : Float
+  zy : Float
+  zz : Float
+  aimed : Bool
+}
+pub fn ShadowBox::build(@fixed.Vec3) -> Self
+pub fn ShadowBox::holds(Self, Float, Float, Float, Float) -> Bool
+
 pub struct SimCache {
   mut author_hash : UInt64
   mut has_current : Bool
@@ -1381,6 +1444,13 @@ pub struct TrackSpec {
   wrap : @fixed.Vec3
 }
 
+pub struct View {
+  frustum : Frustum
+  shadow : ShadowBox
+  cones : FixedArray[LampCone]
+}
+pub fn View::new(Frustum, ShadowBox, FixedArray[LampCone]) -> Self
+
 pub struct World {
   mut entities : FixedArray[Entity]
   mut next_id : Int32
@@ -1472,10 +1542,14 @@ pub fn World::entity_anchored(Self, Int32) -> @fixed.Vec3
 pub fn World::entity_bounds(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?) -> Array[Float]
 pub fn World::entity_count(Self) -> Int32
 pub fn World::entity_framed(Self, Int32) -> @fixed.Vec3
+pub fn World::entity_matters(Self, Int32, View, Float, Float, Float, Float) -> Bool
+pub fn World::entity_radius(Self, Int32, @assets.MeshStore?) -> Float
 pub fn World::evaluate(Self, Int32) -> Unit
 pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
 pub fn World::focus(Self) -> Int32
+pub fn World::frame_matters(Self, FixedArray[@fixed.Mat4], View, @assets.MeshStore?) -> FixedArray[Bool]
+pub fn World::frame_view(Self, FixedArray[@fixed.Mat4], Int32, Int32) -> View
 pub fn World::framed(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::grade_contrast(Self) -> Int32
 pub fn World::grade_gain(Self) -> Int32

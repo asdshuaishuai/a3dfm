@@ -404,6 +404,10 @@ pub(all) struct RenderPlan {
   lamps : JsArray
   environment : Environment
   entityCount : Int32
+  // the entities the frame leaves out, after the draws and in the same words:
+  // their evaluated state is still in the plan, the renderer does not draw them
+  culled : JsArray
+  culledCount : Int32
   triangles : Int32
   tick : Int32
   tickRate : Int32

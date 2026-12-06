@@ -748,9 +748,12 @@ fn read_plan(
   if view_u32(view, 4) != @core.PLAN_VERSION {
     raise bridge_error("Unsupported frame request version")
   }
+  // the header counts what the frame draws; the entities it leaves out follow
+  // them in the same words, so the length counts both spans
   let count = word(view, 19)
-  let expected = (REQUEST_HEADER_WORDS + count * ENTITY_WORDS) * 4
-  if length != expected {
+  let written = (length / 4 - REQUEST_HEADER_WORDS) / ENTITY_WORDS
+  let expected = (REQUEST_HEADER_WORDS + written * ENTITY_WORDS) * 4
+  if length != expected || written < count {
     raise bridge_error("Invalid frame request length: \{length} != \{expected}")
   }
   let install_hash = hash_u64(word(view, 3), word(view, 4))
@@ -768,6 +771,14 @@ fn read_plan(
   }
   apply_labels(state, true, draws)
   attach_particles(state, draws)
+  // after the draws come the entities the frame leaves out, in the same words:
+  // the plan still says everything about the world, the renderer draws the rest
+  let culled : Array[Entity] = []
+  for _ in count..<written {
+    culled.push(read_entity(view, cursor, world_position=false))
+    cursor += ENTITY_WORDS
+  }
+  apply_labels(state, true, culled)
   let (scatters, frame_textures) = read_scatter(state)
   let (sky_table, sky_scale) = read_sky_table(state, frame_textures)
   let hash = hash_u64(word(view, 22), word(view, 23))
@@ -820,6 +831,8 @@ fn read_plan(
       focus: fixed_point(word(view, @core.REQUEST_FOCUS)),
     },
     entityCount: count,
+    culled: js_array_from(culled),
+    culledCount: culled.length(),
     lamps: js_array_from(frame_lamps(view)),
     triangles: word(view, 20),
     tick: word(view, 38),

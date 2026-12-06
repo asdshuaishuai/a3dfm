@@ -105,7 +105,15 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
   let up_z = right_x * forward_y
   let aspect = Float::from_int(plan.width) / Float::from_int(plan.height)
   let focal = camera.focal
-  let draws = to_js(plan.draws)
+  // the plan says the same of every entity, whether the frame draws it or
+  // leaves it out: lint reads both spans and judges the frame by one rule
+  let both : Array[JsValue] = []
+  for span in [to_js(plan.draws), to_js(plan.culled)] {
+    for index in 0..<js_array_length(span) {
+      both.push(js_array_get(span, index))
+    }
+  }
+  let draws = to_js(js_array_from(both))
   let total = js_array_length(draws)
   let inside : Array[Int32] = []
   let unseen : Array[Int32] = []
@@ -210,6 +218,7 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
       coverage += if share < 0.0F { 0.0F } else { share }
     }
   }
+
   // a structure is not a draw, but it is what the frame shows: its matter sizes it
   let entities = if has_structure { total + 1 } else { total }
   if has_structure {

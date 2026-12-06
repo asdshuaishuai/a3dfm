@@ -484,7 +484,11 @@ const solar = () => {
   const built = headless_build_scene(engine, "solar");
   assert.equal(built.lastError, 0);
   assert.deepEqual(built.diagnostics, []);
-  const draw = (tick, label) => engine.renderAt(tick).draws.find((x) => x.label === label);
+  // a planet the frame leaves out is not a draw, but the plan still carries it
+  const draw = (tick, label) => {
+    const plan = engine.renderAt(tick);
+    return plan.draws.find((x) => x.label === label) ?? plan.culled.find((x) => x.label === label);
+  };
   return { engine, built, draw };
 };
 

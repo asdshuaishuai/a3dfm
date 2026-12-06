@@ -720,9 +720,12 @@ fn observed_capture(
       cursor += ENTITY_WORDS
     }
   }
-  let evaluated = word(view, 19)
+  // every entity the plan wrote, the frame's draws and what it left out
+  // alike: both spans carry the evaluated state
+  let written = (wasm_plan_length(state.exports) / 4 - REQUEST_HEADER_WORDS) /
+    ENTITY_WORDS
   let mut cursor = REQUEST_HEADER_WORDS
-  for _ in 0..<evaluated {
+  for _ in 0..<written {
     observed_read(snapshot, view, cursor, world=false, origin~)
     cursor += ENTITY_WORDS
   }

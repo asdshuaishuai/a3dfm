@@ -93,7 +93,8 @@ export function observed(engine) {
 export function observe(engine, tick, watch) {
   const plan = engine.renderAt(tick);
   const state = engine.observe();
-  const draws = plan.draws.map((draw) => ({
+  // the plan says the same of every entity whether the frame draws it or leaves it out of the picture
+  const posed = (drawn) => (draw) => ({
     id: draw.id,
     label: draw.label ?? "",
     shape: draw.shape,
@@ -101,7 +102,9 @@ export function observe(engine, tick, watch) {
     scale: [draw.scale.x, draw.scale.y, draw.scale.z],
     rotation: [draw.rotation.x, draw.rotation.y, draw.rotation.z],
     particles: draw.particleCount ?? 0,
-  }));
+    drawn,
+  });
+  const draws = [...plan.draws.map(posed(true)), ...(plan.culled ?? []).map(posed(false))];
   const watched = watch && watch.length ? draws.filter((draw) => watch.includes(draw.id)) : draws.slice(0, 16);
   return {
     tick,

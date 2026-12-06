@@ -2123,6 +2123,15 @@ pub fn render() -> Int32 {
   let target_at = world.camera_target_framed()
   let light_at = world.light_position_framed()
   let matrices = world.world_matrices()
+  // the plan is written in two spans: the entities the frame needs first,
+  // counted in its header, and the rest after them, so that nothing the plan
+  // says about the world is lost while the renderer draws only what it needs
+  let view = world.frame_view(
+    matrices,
+    runtime.frame_width,
+    runtime.frame_height,
+  )
+  let matters = world.frame_matters(matrices, view, Some(runtime.meshes))
   let mut count = 0
   let mut triangles = 0
   let mut hash = 14_694_088_237_337_031_017UL
@@ -2285,17 +2294,20 @@ pub fn render() -> Int32 {
       let model = matrices[i]
       hash = hash_float_array(hash, model.values)
       hash = hash_float_array(hash, model.normal_matrix())
-      if !world.emitter(i).alive() {
-        triangles += if entity.shape() == @core.SHAPE_MESH {
-          match runtime.meshes.get(entity.mesh_id()) {
-            Some(mesh) => mesh.index_count() / 3
-            None => 0
+      // the header counts and sizes what the frame draws, not what it leaves out
+      if matters[i] {
+        if !world.emitter(i).alive() {
+          triangles += if entity.shape() == @core.SHAPE_MESH {
+            match runtime.meshes.get(entity.mesh_id()) {
+              Some(mesh) => mesh.index_count() / 3
+              None => 0
+            }
+          } else {
+            @core.shape_triangles(entity.shape())
           }
-        } else {
-          @core.shape_triangles(entity.shape())
         }
+        count += 1
       }
-      count += 1
     }
   }
   write_word(0, PLAN_MAGIC)
@@ -2387,37 +2399,41 @@ pub fn render() -> Int32 {
     0,
     @core.Mat4::identity(),
   )
-  for i in 0..<@core.MAX_ENTITIES {
-    let entity = world.entity(i)
-    if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
-      let model = matrices[i]
-      let mut bone_base = -1
-      if entity.shape() == @core.SHAPE_MESH {
-        match runtime.meshes.get(entity.mesh_id()) {
-          Some(mesh) =>
-            if mesh.is_skinned() {
-              if authored.length() == 0 {
-                authored = active_world().world_matrices_from(origin)
+  for pass in 0..<2 {
+    for i in 0..<@core.MAX_ENTITIES {
+      let entity = world.entity(i)
+      if (pass == 0) == matters[i] &&
+        entity.alive() &&
+        entity.opacity_mode() != @core.OPACITY_HIDDEN {
+        let model = matrices[i]
+        let mut bone_base = -1
+        if entity.shape() == @core.SHAPE_MESH {
+          match runtime.meshes.get(entity.mesh_id()) {
+            Some(mesh) =>
+              if mesh.is_skinned() {
+                if authored.length() == 0 {
+                  authored = active_world().world_matrices_from(origin)
+                }
+                bone_base = slots
+                slots += emit_palette(
+                  world, authored, matrices, i, mesh, bone_base,
+                )
               }
-              bone_base = slots
-              slots += emit_palette(
-                world, authored, matrices, i, mesh, bone_base,
-              )
-            }
-          None => ()
+            None => ()
+          }
         }
+        write_entity_at(
+          PLAN_ADDRESS,
+          cursor,
+          entity,
+          Some(model),
+          Some(model.normal_matrix()),
+          bone_base,
+          world_position=false,
+          origin~,
+        )
+        cursor += ENTITY_WORDS
       }
-      write_entity_at(
-        PLAN_ADDRESS,
-        cursor,
-        entity,
-        Some(model),
-        Some(model.normal_matrix()),
-        bone_base,
-        world_position=false,
-        origin~,
-      )
-      cursor += ENTITY_WORDS
     }
   }
   runtime.palette_length = slots * 16 * 4

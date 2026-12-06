@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 51
+pub const PROTOCOL_VERSION : Int32 = 52
 
 ///|
-pub const PLAN_VERSION : Int32 = 52
+pub const PLAN_VERSION : Int32 = 53
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -15,6 +15,36 @@ pub const MAX_FRAME_WIDTH : Int32 = 1920
 
 ///|
 pub const MAX_FRAME_HEIGHT : Int32 = 1080
+
+///|
+// the camera's frustum as both backends project it, and the key light's
+// shadow box: the light looking at the render origin, a box SHADOW_HALF wide
+// either side of its axis and SHADOW_NEAR to SHADOW_FAR deep. The renderer
+// builds its matrices from these, and core decides what a frame needs by them
+pub const CAMERA_NEAR : Float = 0.05F
+
+///|
+pub const CAMERA_FAR : Float = 200.0F
+
+///|
+pub const SHADOW_HALF : Float = 12.0F
+
+///|
+pub const SHADOW_NEAR : Float = 0.1F
+
+///|
+pub const SHADOW_FAR : Float = 40.0F
+
+///|
+// a lamp's shadow map: straight down from the lamp, a square map whose
+// half-width is the depth divided by LAMP_SHADOW_FOCAL
+pub const LAMP_SHADOW_FOCAL : Float = 0.2679492F
+
+///|
+pub const LAMP_SHADOW_NEAR : Float = 0.25F
+
+///|
+pub const LAMP_SHADOW_FAR : Float = 32.0F
 
 ///|
 // a track at the key cap is the largest command: 49 bytes and 32 a key, so

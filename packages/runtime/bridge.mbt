@@ -759,12 +759,16 @@ fn read_plan(
   if view_u32(view, 4) != @core.PLAN_VERSION {
     raise bridge_error("Unsupported frame request version")
   }
-  // the header counts what the frame draws; the entities it leaves out follow
-  // them in the same words, so the length counts both spans
+  // the header counts what the frame draws and what it leaves out: a record
+  // of sixty-seven words for each of the first, then four words for each of
+  // the rest, so the length counts both
   let count = word(view, 19)
-  let written = (length / 4 - REQUEST_HEADER_WORDS) / ENTITY_WORDS
-  let expected = (REQUEST_HEADER_WORDS + written * ENTITY_WORDS) * 4
-  if length != expected || written < count {
+  let culled = word(view, @core.REQUEST_CULLED)
+  let expected = (
+      REQUEST_HEADER_WORDS + count * ENTITY_WORDS + culled * @core.CULLED_WORDS
+    ) *
+    4
+  if length != expected {
     raise bridge_error("Invalid frame request length: \{length} != \{expected}")
   }
   let install_hash = hash_u64(word(view, 3), word(view, 4))
@@ -837,7 +841,7 @@ fn read_plan(
     entityCount: count,
     culled: js_array_new(),
     culledReady: false,
-    culledCount: written - count,
+    culledCount: culled,
     lamps: js_array_from(frame_lamps(view)),
     triangles: word(view, 20),
     tick: word(view, 38),
@@ -931,34 +935,67 @@ fn plan_particles(
 }
 
 ///|
-// one record's entity object: its words read again, with its label and, for an
-// emitter, the particles that stand for it
+// the evaluated readout of a tick (`observe_evaluated` in the wasm host):
+// every alive entity as that tick evaluates it, in the record format of a
+// plan and with its matrices, in the observation region. None when the tick
+// cannot be evaluated now, and none when the scene has moved past the plan the
+// caller holds: the readout evaluates the world as it is and says so by
+// another snapshot hash
+fn evaluated_readout(
+  state : EngineState,
+  tick : Int32,
+  snapshot : UInt64,
+) -> JsDataView? {
+  if wasm_observe_evaluated(state.exports, tick) < 0 {
+    return None
+  }
+  let hash = hash_u64(
+    wasm_evaluated_snapshot_lo(state.exports),
+    wasm_evaluated_snapshot_hi(state.exports),
+  )
+  if hash != snapshot {
+    return None
+  }
+  Some(
+    memory_data_view(
+      state.memory,
+      wasm_observe_address(state.exports),
+      wasm_evaluated_length(state.exports),
+    ),
+  )
+}
+
+///|
+// one record's entity object: its words read again, with its label and, for a
+// record of the plan, the particles that stand for an emitter. `at` is where
+// the record begins in the view: a plan's records follow its header, the
+// readout's begin at its first word
 fn plan_entity(
   plan : RenderPlan,
   view : JsDataView,
   labels : Map[Int32, String],
-  index : Int32,
+  at : Int32,
+  in_plan~ : Bool = true,
 ) -> Entity {
-  let entity = read_entity(
-    view,
-    REQUEST_HEADER_WORDS + index * ENTITY_WORDS,
-    world_position=false,
-  )
+  let entity = read_entity(view, at, world_position=false)
   match labels.get(entity.id) {
     Some(text) => entity.label = text
     None => ()
   }
-  let counts : JsInt32Array = from_js(plan.particleCounts)
-  if !js_is_null(plan.particleCounts) && i32_get(counts, index) > 0 {
-    entity.particleCount = i32_get(counts, index)
-    entity.particleMatrices = js_array_get(plan.particles, index)
+  if in_plan {
+    let index = (at - REQUEST_HEADER_WORDS) / ENTITY_WORDS
+    let counts : JsInt32Array = from_js(plan.particleCounts)
+    if !js_is_null(plan.particleCounts) && i32_get(counts, index) > 0 {
+      entity.particleCount = i32_get(counts, index)
+      entity.particleMatrices = js_array_get(plan.particles, index)
+    }
   }
   entity
 }
 
 ///|
-// the entity objects of records [first, first + count): made when a tool first
-// reads a span, from the plan's own words
+// the entity objects of the plan's records [first, first + count): made when a
+// tool first reads them, from the plan's own words
 fn plan_span(
   state : EngineState,
   plan : RenderPlan,
@@ -970,7 +1007,14 @@ fn plan_span(
   let labels = active_labels(state, true)
   let entities : Array[Entity] = []
   for index in first..<(first + count) {
-    entities.push(plan_entity(plan, view, labels, index))
+    entities.push(
+      plan_entity(
+        plan,
+        view,
+        labels,
+        REQUEST_HEADER_WORDS + index * ENTITY_WORDS,
+      ),
+    )
   }
   js_array_from(entities)
 }
@@ -985,9 +1029,116 @@ fn plan_draws(state : EngineState, plan : RenderPlan) -> JsArray {
 }
 
 ///|
+fn label_of(labels : Map[Int32, String], id : Int32) -> String {
+  match labels.get(id) {
+    Some(text) => text
+    None => ""
+  }
+}
+
+///|
+// what a plan that can no longer be completed says of an entity it left out:
+// its id and where it stood. Everything else is left at nothing
+fn plan_named(
+  view : JsDataView,
+  labels : Map[Int32, String],
+  at : Int32,
+) -> Entity {
+  let id = word(view, at)
+  Entity::{
+    id,
+    shape: 0,
+    position: Vec3D::{
+      x: float_word(view, at + 1).to_double(),
+      y: float_word(view, at + 2).to_double(),
+      z: float_word(view, at + 3).to_double(),
+    },
+    scale: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
+    rotation: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
+    color: color_hex(0),
+    metallic: 0.0F,
+    roughness: 0.0F,
+    emissive: 0.0F,
+    opacity: 0.0F,
+    transmission: 0.0F,
+    specular: 0.0F,
+    opacityMode: opacity_mode_name(0),
+    absorption: 0.0F,
+    pattern: 0,
+    patternScale: 0.0F,
+    clearcoat: 0.0F,
+    meshId: 0,
+    textureId: 0,
+    normalTextureId: 0,
+    roughnessTextureId: 0,
+    emissiveTextureId: 0,
+    metallicTextureId: 0,
+    aoTextureId: 0,
+    heightTextureId: 0,
+    heightScale: 0.0F,
+    scatter: 0.0F,
+    boneBase: -1,
+    parentId: 0,
+    model: js_array_new(),
+    normalMatrix: js_array_new(),
+    uvScale: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
+    uvOffset: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
+    particleCount: 0,
+    particleMatrices: js_null(),
+    label: label_of(labels, id),
+    groupKeyLo: 0,
+    groupKeyHi: 0,
+    matrixHashLo: 0,
+    matrixHashHi: 0,
+  }
+}
+
+///|
+// the entities the frame left out, as the objects they always were: completed
+// from the evaluated readout of the plan's tick, where each has the record the
+// plan did not write for it. The plan's own bytes name each one by four words
+fn plan_left_out(state : EngineState, plan : RenderPlan) -> JsArray {
+  let words : JsInt32Array = from_js(plan.words)
+  let view = words_view(words)
+  let labels = active_labels(state, true)
+  let entities : Array[Entity] = []
+  let mut cursor = REQUEST_HEADER_WORDS + plan.entityCount * ENTITY_WORDS
+  let readout = evaluated_readout(state, plan.tick, plan.snapshotHash)
+  // the readout's records by id
+  let records : Map[Int32, Int32] = Map([])
+  let source = match readout {
+    Some(records_view) => {
+      let total = wasm_evaluated_length(state.exports) / 4 / ENTITY_WORDS
+      for index in 0..<total {
+        records.set(
+          word(records_view, index * ENTITY_WORDS + @core.ENT_ID),
+          index * ENTITY_WORDS,
+        )
+      }
+      records_view
+    }
+    None => view
+  }
+  let complete = readout is Some(_)
+  for _ in 0..<plan.culledCount {
+    let id = i32_get(words, cursor)
+    let record = if complete { records.get(id) } else { None }
+    match record {
+      Some(at) =>
+        entities.push(plan_entity(plan, source, labels, at, in_plan=false))
+      None => entities.push(plan_named(view, labels, cursor))
+    }
+    cursor += @core.CULLED_WORDS
+  }
+  js_array_from(entities)
+}
+
+///|
+// the entities the frame left out. A tool reading them gets what it always
+// got; the frame itself never asks
 fn plan_culled(state : EngineState, plan : RenderPlan) -> JsArray {
   if !plan.culledReady {
-    plan.culled = plan_span(state, plan, plan.entityCount, plan.culledCount)
+    plan.culled = plan_left_out(state, plan)
     plan.culledReady = true
   }
   plan.culled
@@ -1001,7 +1152,14 @@ fn plan_draw_at(
   index : Int32,
 ) -> JsValue {
   let words : JsInt32Array = from_js(plan.words)
-  to_js(plan_entity(plan, words_view(words), active_labels(state, true), index))
+  to_js(
+    plan_entity(
+      plan,
+      words_view(words),
+      active_labels(state, true),
+      REQUEST_HEADER_WORDS + index * ENTITY_WORDS,
+    ),
+  )
 }
 
 ///|

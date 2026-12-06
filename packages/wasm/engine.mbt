@@ -263,6 +263,8 @@ priv struct Runtime {
   // floats of its own, written afresh every frame and never made per entity
   mut plan_matrices : FixedArray[@core.Mat4]
   mut plan_normals : FixedArray[FixedArray[Float]]
+  mut evaluated_snapshot : UInt64
+  mut evaluated_length : Int32
   noise_seeds : FixedArray[Int32]
   noise_textures : FixedArray[FixedArray[Byte]]
   mut noise_next : Int32
@@ -314,6 +316,8 @@ let runtime : Runtime = Runtime::{
   staged_texture_holes: FixedArray::make(@core.MAX_TEXTURES, false),
   plan_matrices: FixedArray::make(0, @core.Mat4::identity()),
   plan_normals: FixedArray::make(0, FixedArray::make(9, 0.0F)),
+  evaluated_snapshot: 0UL,
+  evaluated_length: 0,
   noise_seeds: FixedArray::make(@core.NOISE_SLOTS, -1),
   noise_textures: FixedArray::make(
     @core.NOISE_SLOTS,
@@ -1081,6 +1085,62 @@ pub fn observe() -> Int32 {
 pub fn observe_active() -> Int32 {
   emit_observation(active_world(), staged())
   0
+}
+
+///|
+// every alive entity the way a tick evaluates it, in the record format of a
+// plan and with its matrices, written into the observation region: the
+// evaluated readout for whoever reads the whole evaluated world (the compact
+// observation, and the completion of what a plan left out). On demand — no
+// frame calls it. The readout's snapshot hash is what says whether it is the
+// world a given plan was made for
+#export_name("observe_evaluated")
+pub fn observe_evaluated(tick : Int32) -> Int32 {
+  let world = match evaluated_copy_checked(tick) {
+    Ok(evaluated) => evaluated
+    Err(code) => return code
+  }
+  let origin = world.render_origin()
+  let matrices = world.world_matrices_from(origin)
+  let mut cursor = 0
+  for i in 0..<world.used {
+    let entity = world.entity(i)
+    if entity.alive() {
+      let model = matrices[i]
+      write_entity_at(
+        OBSERVE_ADDRESS,
+        cursor,
+        entity,
+        Some(model),
+        Some(model.normal_matrix()),
+        -1,
+        world_position=false,
+        origin~,
+      )
+      cursor += ENTITY_WORDS
+    }
+  }
+  runtime.evaluated_snapshot = world.snapshot_hash(tick)
+  runtime.evaluated_length = cursor * 4
+  0
+}
+
+///|
+#export_name("evaluated_snapshot_lo")
+pub fn evaluated_snapshot_lo() -> Int32 {
+  hash_lo(runtime.evaluated_snapshot)
+}
+
+///|
+#export_name("evaluated_snapshot_hi")
+pub fn evaluated_snapshot_hi() -> Int32 {
+  hash_hi(runtime.evaluated_snapshot)
+}
+
+///|
+#export_name("evaluated_length")
+pub fn evaluated_length() -> Int32 {
+  runtime.evaluated_length
 }
 
 ///|
@@ -2235,16 +2295,13 @@ pub fn render() -> Int32 {
   frame_slots(world.capacity)
   let matrices = runtime.plan_matrices
   let normals = runtime.plan_normals
-  world.write_world_matrices(origin, matrices)
-  // the plan is written in two spans: the entities the frame needs first,
-  // counted in its header, and the rest after them, so that nothing the plan
-  // says about the world is lost while the renderer draws only what it needs
-  let view = world.frame_view(
-    matrices,
-    runtime.frame_width,
-    runtime.frame_height,
-  )
-  let matters = world.frame_matters(matrices, view, Some(runtime.meshes))
+  // where every entity stands comes first, before a matrix is made for any
+  // entity's own sake (V2 work package 3.3 step 5): a root's place is its own
+  // position, a child's takes its chain's matrices. The frame does the full
+  // work of a record only for what it draws; the rest it names by four words
+  let (places, written) = world.frame_places(origin, matrices)
+  let view = world.frame_view(places, runtime.frame_width, runtime.frame_height)
+  let matters = world.frame_matters_at(places, view, Some(runtime.meshes))
   // the palettes of a frame share one budget of slots; it is counted before a
   // word of the plan is written, so a frame that does not fit leaves the last
   // plan whole
@@ -2331,96 +2388,100 @@ pub fn render() -> Int32 {
   hash = hash_i32(hash, lamps.length())
   for slot in lamps {
     let lamp = world.lamps[slot]
-    let translation = (matrices[slot].values[12] * 65536.0F).to_int()
+    let translation = (places[slot * 3] * 65536.0F).to_int()
     hash = hash_i32(hash, translation)
-    hash = hash_i32(hash, (matrices[slot].values[13] * 65536.0F).to_int())
-    hash = hash_i32(hash, (matrices[slot].values[14] * 65536.0F).to_int())
+    hash = hash_i32(hash, (places[slot * 3 + 1] * 65536.0F).to_int())
+    hash = hash_i32(hash, (places[slot * 3 + 2] * 65536.0F).to_int())
     hash = hash_i32(hash, lamp.color)
     hash = hash_i32(hash, lamp.intensity)
   }
+  let mut culled = 0
   for i in 0..<matters.length() {
     let entity = world.entity(i)
     if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
-      let scale = entity.scale()
-      let rotation = entity.rotation()
-      // the entity's place in the render frame, read once
-      let framed = world.entities[i].position.offset(origin)
-      hash = hash_i32(hash, entity.id())
-      hash = hash_i32(hash, entity.shape())
-      hash = hash_i32(hash, f32_bits_q(framed.x))
-      hash = hash_i32(hash, f32_bits_q(framed.y))
-      hash = hash_i32(hash, f32_bits_q(framed.z))
-      hash = hash_i32(hash, f32_bits_q(scale.x))
-      hash = hash_i32(hash, f32_bits_q(scale.y))
-      hash = hash_i32(hash, f32_bits_q(scale.z))
-      hash = hash_i32(hash, f32_bits_q(rotation.x))
-      hash = hash_i32(hash, f32_bits_q(rotation.y))
-      hash = hash_i32(hash, f32_bits_q(rotation.z))
-      hash = hash_i32(hash, entity.color())
-      hash = hash_i32(hash, f32_bits_q(entity.metallic()))
-      hash = hash_i32(hash, f32_bits_q(entity.roughness()))
-      hash = hash_i32(hash, f32_bits_q(entity.emissive()))
-      hash = hash_i32(hash, f32_bits_q(entity.opacity()))
-      hash = hash_i32(hash, f32_bits_q(entity.transmission()))
-      hash = hash_i32(hash, f32_bits_q(entity.absorption()))
-      hash = hash_i32(hash, f32_bits_q(entity.specular()))
-      hash = hash_i32(hash, entity.opacity_mode())
-      if entity.ao_texture_id() > 0 {
-        hash = hash_i32(hash, entity.ao_texture_id())
-      }
-      if entity.height_texture_id() > 0 {
-        hash = hash_i32(hash, entity.height_texture_id())
-      }
-      if entity.height_scale() != 0 {
-        hash = hash_i32(hash, entity.height_scale())
-      }
-      if entity.scatter() > 0 {
-        hash = hash_i32(hash, entity.scatter())
-      }
-      hash = hash_i32(hash, entity.pattern())
-      hash = hash_i32(hash, entity.pattern_scale())
-      hash = hash_i32(hash, entity.clearcoat())
-      hash = hash_i32(hash, entity.mesh_id())
-      hash = hash_i32(hash, entity.texture_id())
-      hash = hash_i32(hash, entity.normal_texture_id())
-      hash = hash_i32(hash, entity.roughness_texture_id())
-      hash = hash_i32(hash, entity.emissive_texture_id())
-      hash = hash_i32(hash, entity.metallic_texture_id())
-      for slot in 0..<@core.TEXTURE_SLOT_COUNT {
-        let texture_id = entity.texture_slot(slot)
-        if texture_id > 0 {
-          match runtime.textures.get(texture_id) {
-            Some(texture) => {
-              hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-              hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+      if matters[i] {
+        let scale = entity.scale()
+        let rotation = entity.rotation()
+        // the entity's place in the render frame, read once
+        let framed = world.entities[i].position.offset(origin)
+        hash = hash_i32(hash, entity.id())
+        hash = hash_i32(hash, entity.shape())
+        hash = hash_i32(hash, f32_bits_q(framed.x))
+        hash = hash_i32(hash, f32_bits_q(framed.y))
+        hash = hash_i32(hash, f32_bits_q(framed.z))
+        hash = hash_i32(hash, f32_bits_q(scale.x))
+        hash = hash_i32(hash, f32_bits_q(scale.y))
+        hash = hash_i32(hash, f32_bits_q(scale.z))
+        hash = hash_i32(hash, f32_bits_q(rotation.x))
+        hash = hash_i32(hash, f32_bits_q(rotation.y))
+        hash = hash_i32(hash, f32_bits_q(rotation.z))
+        hash = hash_i32(hash, entity.color())
+        hash = hash_i32(hash, f32_bits_q(entity.metallic()))
+        hash = hash_i32(hash, f32_bits_q(entity.roughness()))
+        hash = hash_i32(hash, f32_bits_q(entity.emissive()))
+        hash = hash_i32(hash, f32_bits_q(entity.opacity()))
+        hash = hash_i32(hash, f32_bits_q(entity.transmission()))
+        hash = hash_i32(hash, f32_bits_q(entity.absorption()))
+        hash = hash_i32(hash, f32_bits_q(entity.specular()))
+        hash = hash_i32(hash, entity.opacity_mode())
+        if entity.ao_texture_id() > 0 {
+          hash = hash_i32(hash, entity.ao_texture_id())
+        }
+        if entity.height_texture_id() > 0 {
+          hash = hash_i32(hash, entity.height_texture_id())
+        }
+        if entity.height_scale() != 0 {
+          hash = hash_i32(hash, entity.height_scale())
+        }
+        if entity.scatter() > 0 {
+          hash = hash_i32(hash, entity.scatter())
+        }
+        hash = hash_i32(hash, entity.pattern())
+        hash = hash_i32(hash, entity.pattern_scale())
+        hash = hash_i32(hash, entity.clearcoat())
+        hash = hash_i32(hash, entity.mesh_id())
+        hash = hash_i32(hash, entity.texture_id())
+        hash = hash_i32(hash, entity.normal_texture_id())
+        hash = hash_i32(hash, entity.roughness_texture_id())
+        hash = hash_i32(hash, entity.emissive_texture_id())
+        hash = hash_i32(hash, entity.metallic_texture_id())
+        for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+          let texture_id = entity.texture_slot(slot)
+          if texture_id > 0 {
+            match runtime.textures.get(texture_id) {
+              Some(texture) => {
+                hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+                hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+              }
+              None => ()
+            }
+          }
+        }
+        if entity.shape() == @core.SHAPE_MESH {
+          match runtime.meshes.get(entity.mesh_id()) {
+            Some(mesh) => {
+              hash = hash_i32(hash, hash_lo(mesh.parameter_hash()))
+              hash = hash_i32(hash, hash_hi(mesh.parameter_hash()))
             }
             None => ()
           }
         }
-      }
-      if entity.shape() == @core.SHAPE_MESH {
-        match runtime.meshes.get(entity.mesh_id()) {
-          Some(mesh) => {
-            hash = hash_i32(hash, hash_lo(mesh.parameter_hash()))
-            hash = hash_i32(hash, hash_hi(mesh.parameter_hash()))
-          }
-          None => ()
-        }
-      }
-      hash = hash_i32(hash, entity.parent_id())
-      hash = hash_i32(hash, entity.uv_scale_x())
-      hash = hash_i32(hash, entity.uv_scale_y())
-      hash = hash_i32(hash, entity.uv_offset_x())
-      hash = hash_i32(hash, entity.uv_offset_y())
-      let model = matrices[i]
-      hash = hash_float_array(hash, model.values)
-      // the normal matrix is written into the slot's own nine floats, mixed
-      // here and written into the plan below
-      let normal = normals[i]
-      model.normal_matrix_into(normal)
-      hash = hash_float_array(hash, normal)
-      // the header counts and sizes what the frame draws, not what it leaves out
-      if matters[i] {
+        hash = hash_i32(hash, entity.parent_id())
+        hash = hash_i32(hash, entity.uv_scale_x())
+        hash = hash_i32(hash, entity.uv_scale_y())
+        hash = hash_i32(hash, entity.uv_offset_x())
+        hash = hash_i32(hash, entity.uv_offset_y())
+        // the matrix of what the frame draws: written now unless the places
+        // wrote it with a chain
+        world.frame_matrix(i, origin, matrices, written)
+        let model = matrices[i]
+        hash = hash_float_array(hash, model.values)
+        // the normal matrix is written into the slot's own nine floats, mixed
+        // here and written into the plan below
+        let normal = normals[i]
+        model.normal_matrix_into(normal)
+        hash = hash_float_array(hash, normal)
+        // the header counts and sizes what the frame draws
         if !world.emitter(i).alive() {
           triangles += if entity.shape() == @core.SHAPE_MESH {
             match runtime.meshes.get(entity.mesh_id()) {
@@ -2432,6 +2493,15 @@ pub fn render() -> Int32 {
           }
         }
         count += 1
+      } else {
+        // named, not written: its id and where it stands, the words a record
+        // of it would carry (its own position, as a record's is)
+        let named_at = world.entities[i].position.offset(origin)
+        hash = hash_i32(hash, entity.id())
+        hash = hash_i32(hash, f32_bits_q(named_at.x))
+        hash = hash_i32(hash, f32_bits_q(named_at.y))
+        hash = hash_i32(hash, f32_bits_q(named_at.z))
+        culled += 1
       }
     }
   }
@@ -2457,6 +2527,7 @@ pub fn render() -> Int32 {
   write_word(19, count)
   write_word(20, triangles + particle_triangles)
   write_word(21, camera.focal())
+  write_word(@core.REQUEST_CULLED, culled)
   write_word(22, hash_lo(hash))
   write_word(23, hash_hi(hash))
   write_word(24, world.exposure())
@@ -2484,9 +2555,9 @@ pub fn render() -> Int32 {
     let slot = lamps[index]
     let lamp = world.lamps[slot]
     write_word(45 + index * 6, world.entities[slot].id())
-    write_word(46 + index * 6, (matrices[slot].values[12] * 65536.0F).to_int())
-    write_word(47 + index * 6, (matrices[slot].values[13] * 65536.0F).to_int())
-    write_word(48 + index * 6, (matrices[slot].values[14] * 65536.0F).to_int())
+    write_word(46 + index * 6, (places[slot * 3] * 65536.0F).to_int())
+    write_word(47 + index * 6, (places[slot * 3 + 1] * 65536.0F).to_int())
+    write_word(48 + index * 6, (places[slot * 3 + 2] * 65536.0F).to_int())
     write_word(49 + index * 6, lamp.color)
     write_word(50 + index * 6, lamp.intensity)
   }
@@ -2518,6 +2589,14 @@ pub fn render() -> Int32 {
   write_word(@core.REQUEST_LIGHT + 3, place_high(light.y))
   write_word(@core.REQUEST_LIGHT + 4, place_low(light.z))
   write_word(@core.REQUEST_LIGHT + 5, place_high(light.z))
+  // the carriers of a structure are poses before they are draws: a carrier may
+  // be hidden or out of the picture, and its evaluated matrix is made all the same
+  if world.space_time_index() >= 0 {
+    world.frame_matrix(world.space_time_index(), origin, matrices, written)
+  }
+  if world.celestial_index() >= 0 {
+    world.frame_matrix(world.celestial_index(), origin, matrices, written)
+  }
   let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
     matrices[index]
   })
@@ -2531,41 +2610,64 @@ pub fn render() -> Int32 {
     0,
     @core.Mat4::identity(),
   )
-  for pass in 0..<2 {
-    for i in 0..<matters.length() {
-      let entity = world.entity(i)
-      if (pass == 0) == matters[i] &&
-        entity.alive() &&
-        entity.opacity_mode() != @core.OPACITY_HIDDEN {
-        let model = matrices[i]
-        let mut bone_base = -1
-        if entity.shape() == @core.SHAPE_MESH {
-          match runtime.meshes.get(entity.mesh_id()) {
-            Some(mesh) =>
-              if mesh.is_skinned() {
-                if authored.length() == 0 {
-                  authored = active_world().world_matrices_from(origin)
-                }
-                bone_base = slots
-                slots += emit_palette(
-                  world, authored, matrices, i, mesh, bone_base,
+  for i in 0..<matters.length() {
+    let entity = world.entity(i)
+    if matters[i] &&
+      entity.alive() &&
+      entity.opacity_mode() != @core.OPACITY_HIDDEN {
+      let model = matrices[i]
+      world.frame_matrix(i, origin, matrices, written)
+      let mut bone_base = -1
+      if entity.shape() == @core.SHAPE_MESH {
+        match runtime.meshes.get(entity.mesh_id()) {
+          Some(mesh) =>
+            if mesh.is_skinned() {
+              if authored.length() == 0 {
+                authored = active_world().world_matrices_from(origin)
+              }
+              // a bone is not drawn and may be hidden or out of the picture:
+              // its evaluated matrix is made for the palette all the same
+              for id in mesh.bones() {
+                world.frame_matrix(
+                  world.index_of(id),
+                  origin,
+                  matrices,
+                  written,
                 )
               }
-            None => ()
-          }
+              bone_base = slots
+              slots += emit_palette(
+                world, authored, matrices, i, mesh, bone_base,
+              )
+            }
+          None => ()
         }
-        write_entity_at(
-          PLAN_ADDRESS,
-          cursor,
-          entity,
-          Some(model),
-          Some(normals[i]),
-          bone_base,
-          world_position=false,
-          origin~,
-        )
-        cursor += ENTITY_WORDS
       }
+      write_entity_at(
+        PLAN_ADDRESS,
+        cursor,
+        entity,
+        Some(model),
+        Some(normals[i]),
+        bone_base,
+        world_position=false,
+        origin~,
+      )
+      cursor += ENTITY_WORDS
+    }
+  }
+  // what the frame leaves out follows the records, named by four words each
+  for i in 0..<matters.length() {
+    let entity = world.entity(i)
+    if !matters[i] &&
+      entity.alive() &&
+      entity.opacity_mode() != @core.OPACITY_HIDDEN {
+      let named_at = world.entities[i].position.offset(origin)
+      write_word(cursor, entity.id())
+      write_word(cursor + 1, f32_bits_q(named_at.x))
+      write_word(cursor + 2, f32_bits_q(named_at.y))
+      write_word(cursor + 3, f32_bits_q(named_at.z))
+      cursor += @core.CULLED_WORDS
     }
   }
   runtime.palette_length = slots * 16 * 4

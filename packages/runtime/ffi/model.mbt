@@ -44,6 +44,12 @@ pub const INSTALL_STRUCTURE : Int32 = @core.INSTALL_STRUCTURE
 pub const REQUEST_STRUCTURE : Int32 = @core.REQUEST_STRUCTURE
 
 ///|
+pub const REQUEST_CULLED : Int32 = @core.REQUEST_CULLED
+
+///|
+pub const CULLED_WORDS : Int32 = @core.CULLED_WORDS
+
+///|
 pub const SPACE_TIME_WORDS : Int32 = @core.SPACE_TIME_WORDS
 
 ///|

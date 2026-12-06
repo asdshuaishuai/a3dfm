@@ -290,7 +290,7 @@ test "view: places come first: every entity stands where its matrix puts it, bit
   let kept = FixedArray::makei(world.used, fn(_ : Int32) {
     Mat4::{ values: FixedArray::make(16, 0.0F), }
   })
-  let places = world.frame_places(origin, kept)
+  let (places, written) = world.frame_places(origin, kept)
   assert_eq(places.length(), world.used * 3)
   for index in 0..<world.used {
     if world.entities[index].alive {
@@ -322,4 +322,23 @@ test "view: places come first: every entity stands where its matrix puts it, bit
   // the scene has some of each, so the agreement above says something
   assert_true(by_places[world.index_of(centre)])
   assert_false(by_places[world.index_of(far)])
+  // a root nothing hung from had no matrix yet: asked for, it is the matrix made anew
+  for id in [centre, far] {
+    let index = world.index_of(id)
+    assert_false(written[index])
+    world.frame_matrix(index, origin, kept, written)
+    assert_true(written[index])
+    for offset in 0..<16 {
+      assert_eq(
+        kept[index].values[offset].reinterpret_as_int(),
+        made[index].values[offset].reinterpret_as_int(),
+      )
+    }
+  }
+  // and one asked for twice is not rewritten into anything else
+  world.frame_matrix(world.index_of(grandchild), origin, kept, written)
+  assert_eq(
+    kept[world.index_of(grandchild)].values[12].reinterpret_as_int(),
+    made[world.index_of(grandchild)].values[12].reinterpret_as_int(),
+  )
 }

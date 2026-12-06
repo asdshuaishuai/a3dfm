@@ -193,8 +193,19 @@ test "capacity: the last slot of the largest tier evaluates, draws and simulates
   assert_true(view_near(matrices[4095].values[12], 7.0F, 0.0001F))
   assert_true(view_near(matrices[4095].values[13], 7.0F, 0.0001F))
   assert_true(view_near(matrices[4095].values[14], 7.0F, 0.0001F))
-  let view = evaluated.frame_view(matrices, FRAME_WIDTH, FRAME_HEIGHT)
-  let matters = evaluated.frame_matters(matrices, view, None)
+  let (places, _written) = evaluated.frame_places(
+    evaluated.render_origin(),
+    FixedArray::makei(4096, fn(_ : Int32) {
+      Mat4::{ values: FixedArray::make(16, 0.0F), }
+    }),
+  )
+  let view = evaluated.frame_view(places, FRAME_WIDTH, FRAME_HEIGHT)
+  // sorted by places as by matrices: the last tier's frame draws the same 4096
+  let matters = evaluated.frame_matters_at(places, view, None)
+  let by_matrices = evaluated.frame_matters(matrices, view, None)
+  for index in 0..<4096 {
+    assert_eq(matters[index], by_matrices[index])
+  }
   assert_eq(matters.length(), 4096)
   let mut drawn = 0
   for index in 0..<4096 {

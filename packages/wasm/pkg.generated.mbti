@@ -12,9 +12,9 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 55
+pub const PLAN_VERSION : Int32 = 56
 
-pub const PROTOCOL_VERSION : Int32 = 54
+pub const PROTOCOL_VERSION : Int32 = 55
 
 pub fn ambient_model() -> Int32
 
@@ -67,6 +67,12 @@ pub fn diffusion_restore(Int32) -> Int32
 pub fn entity_capacity() -> Int32
 
 pub fn entity_slots_used() -> Int32
+
+pub fn evaluated_length() -> Int32
+
+pub fn evaluated_snapshot_hi() -> Int32
+
+pub fn evaluated_snapshot_lo() -> Int32
 
 pub fn focus() -> Int32
 
@@ -129,6 +135,8 @@ pub fn observe() -> Int32
 pub fn observe_active() -> Int32
 
 pub fn observe_address() -> Int32
+
+pub fn observe_evaluated(Int32) -> Int32
 
 pub fn particles_address() -> Int32
 

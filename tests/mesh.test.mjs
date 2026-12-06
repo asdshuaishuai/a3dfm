@@ -337,7 +337,7 @@ test("custom meshes carry resource identity through entities and frame plans", (
   assert.equal(manifest.meshes[0].hashHex, uploaded.hashHex);
   assert.deepEqual(manifest.meshes[0].vertices, vertices);
   assert.deepEqual(manifest.meshes[0].indices, [0, 1, 2]);
-  assert.equal(engine.observe().planLength, (104 + 67) * 4);
+  assert.equal(engine.observe().planLength, (105 + 67) * 4);
   const missing = engine.spawnMesh({ meshId: 99 });
   assert.equal(missing.lastError, -4);
   assert.equal(missing.entityCount, 1);

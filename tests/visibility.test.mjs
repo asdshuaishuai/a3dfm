@@ -7,7 +7,7 @@ import { bytes, scene } from "./helpers.mjs";
 // and what it leaves out after it, in the same words. An entity matters to a
 // frame when its sphere meets the camera's frustum or the key light's shadow
 // box; what acts beyond its own surface never leaves. Nothing the plan says
-// about the world is lost: a track's evaluated pose is in `draws` or in `culled`.
+// about the world is lost: a track's evaluated pose is in `draws`, and in `culled` through the evaluated readout.
 
 const stage = (engine, shift = [0, 0, 0]) => {
   engine.reset(23);
@@ -25,16 +25,21 @@ const stage = (engine, shift = [0, 0, 0]) => {
 const ids = (span) => span.map((draw) => draw.id);
 const world = (plan, draw) => ({ x: draw.position.x + plan.origin.x, y: draw.position.y + plan.origin.y, z: draw.position.z + plan.origin.z });
 
-test("the frame's draws come first and what it leaves out follows, in the same words and the same length of plan", () => {
+test("the frame's records are what it draws, and what it leaves out follows, named by four words", () => {
   const engine = create_agent_field(bytes);
   const { orb, behind, out } = stage(engine);
   const plan = engine.renderAt(0);
   assert.deepEqual(ids(plan.draws), [orb, behind]);
   assert.deepEqual(ids(plan.culled), [out]);
   assert.deepEqual([plan.entityCount, plan.culledCount], [2, 1]);
-  // the plan is as long as it was before the split: three entities, sixty-seven words each
-  assert.equal(engine.exports.plan_length(), (104 + 3 * 67) * 4);
-  // what is left out is a whole record, with its evaluated pose and its matrix
+  // the header, a record of sixty-seven words for each draw, four words for what is left out
+  assert.equal(engine.exports.plan_length(), (105 + 2 * 67 + 4) * 4);
+  // the four words are the id and where it stands, the words its record would carry for them
+  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (105 + 2 * 67) * 4, 4);
+  assert.equal(named[0], out);
+  const floats = new Float32Array(named.buffer, named.byteOffset + 4, 3);
+  assert.deepEqual([...floats], [12, 0, 9.5]);
+  // what is left out reads as a whole record all the same: completed from the evaluated readout of the tick
   const left = plan.culled[0];
   assert.equal(left.model.length, 16);
   assert.deepEqual([left.model[12], left.model[13], left.model[14]], [12, 0, 9.5]);
@@ -56,7 +61,7 @@ test("an entity the frame left out becomes a draw when it comes into the picture
   assert.equal(engine.light([60, 50, 60], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();
   assert.deepEqual([ids(plan.draws), ids(plan.culled)], [[], [orb, behind, out]]);
-  assert.equal(engine.exports.plan_length(), (104 + 3 * 67) * 4);
+  assert.equal(engine.exports.plan_length(), (105 + 3 * 4) * 4);
   // the key light's shadow box alone keeps an entity that is out of the picture
   assert.equal(engine.light([-4, 8, 5], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();
@@ -154,4 +159,48 @@ test("the reference scene draws everything it holds", () => {
   const plan = engine.renderPlan();
   assert.equal(plan.draws.length, 16);
   assert.equal(plan.culledCount, 0);
+});
+
+test("what the frame leaves out is completed on first read, and a plan the scene has moved past keeps to its own words", () => {
+  const engine = create_agent_field(bytes);
+  const { out } = stage(engine);
+  // a plan read while it is current gets the whole evaluated record, as before the frame stopped writing it
+  const current = engine.renderPlan();
+  const left = current.culled[0];
+  assert.equal(left.model.length, 16);
+  assert.deepEqual([left.scale.x, left.scale.y, left.scale.z], [1, 1, 1]);
+  // a plan at another tick, not read until the scene has moved on: the evaluated readout can only
+  // evaluate now, and says so by another snapshot hash, so the plan keeps to the id and the place it carries
+  const stale = engine.renderAt(1);
+  assert.equal(engine.scale(out, [2, 3, 4]).lastError, 0);
+  assert.equal(engine.move(out, [12, 3, 9.5]).lastError, 0);
+  engine.renderAt(1);
+  const kept = stale.culled[0];
+  assert.deepEqual([kept.id, kept.position.x, kept.position.y, kept.position.z], [out, 12, 0, 9.5]);
+  assert.deepEqual([kept.model.length, kept.normalMatrix.length, kept.scale.x], [0, 0, 0]);
+  // the plan that is current again says what the world is now, whichever span the entity is in
+  const now = engine.renderPlan();
+  const again = [...now.draws, ...now.culled].find((draw) => draw.id === out);
+  assert.deepEqual([again.position.y, again.scale.x, again.model.length], [3, 2, 16]);
+});
+
+test("a bone the frame neither draws nor names is evaluated all the same for the palette of the skinned draw", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(31);
+  const mesh = engine.buildMesh({ kind: "box" });
+  const skinned = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0] }).lastSpawned;
+  // out of the picture, out of the shadow box, and hidden: no record of it in the plan
+  const bone = engine.spawn({ shape: "orb", position: [12, 0, 9.5], scale: [0.1, 0.1, 0.1] }).lastSpawned;
+  engine.opacityMode(bone, "hidden");
+  const perVertex = (quad) => Array.from({ length: mesh.vertexCount }, () => quad).flat();
+  assert.equal(engine.skin(mesh.id, { bones: [bone], indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]) }).lastError, 0);
+  assert.equal(engine.track({ id: 1, target: bone, property: "position", kind: "keys", length: 10, keys: [[0, 12, 0, 9.5], [10, 12, 3, 9.5]] }).lastError, 0);
+  engine.camera([0, 0, 6], [0, 0, 0]);
+  const at0 = engine.renderAt(0);
+  assert.deepEqual([at0.entityCount, at0.culledCount], [1, 0]);
+  // where the bone is against where it was authored: nothing at the first tick, and at the fifth half of
+  // the three units it rises over the track
+  assert.deepEqual([...at0.bones], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const at5 = [...engine.renderAt(5).bones];
+  assert.ok(Math.abs(at5[13] - 1.5) < 1e-4, `the palette's translation is ${at5[13]}`);
 });

@@ -324,11 +324,11 @@ pub fn World::entity_matters(
 
 ///|
 // the view of one frame, read off the world: its camera and key light in the
-// render frame, and the lamps' cones while lamp shadows are on. The matrices
-// are the frame's, so a lamp sits where its matrix puts it
+// render frame, and the lamps' cones while lamp shadows are on. The places
+// are the frame's, so a lamp sits where its holder stands
 pub fn World::frame_view(
   self : World,
-  matrices : FixedArray[Mat4],
+  places : FixedArray[Float],
   width : Int32,
   height : Int32,
 ) -> View {
@@ -341,11 +341,10 @@ pub fn World::frame_view(
     let mut found = 0
     for slot in 0..<self.used {
       if found < cones.length() && self.lamp(slot).alive() {
-        let model = matrices[slot]
         cones[found] = LampCone::{
-          x: model.values[12],
-          y: model.values[13],
-          z: model.values[14],
+          x: places[slot * 3],
+          y: places[slot * 3 + 1],
+          z: places[slot * 3 + 2],
         }
         found += 1
       }
@@ -373,12 +372,13 @@ pub fn World::frame_view(
 // 5): a root stands at its own position, which is the translation its matrix
 // carries, the same float the same way; a child stands where its chain puts
 // it, which takes the chain's matrices, written into the slots the caller
-// keeps. Three floats per slot
+// keeps. Three floats per slot, and which slots had their matrix written on
+// the way (frame_matrix writes any other)
 pub fn World::frame_places(
   self : World,
   origin : Vec3L,
   matrices : FixedArray[Mat4],
-) -> FixedArray[Float] {
+) -> (FixedArray[Float], FixedArray[Bool]) {
   let places = FixedArray::make(self.used * 3, 0.0F)
   let done = FixedArray::make(self.used, false)
   for index in 0..<self.used {
@@ -400,7 +400,23 @@ pub fn World::frame_places(
       }
     }
   }
-  places
+  (places, done)
+}
+
+///|
+// the matrix of one entity for the frame, in its slot: written now unless the
+// places already wrote it (a child, and the chain it hangs from). A root that
+// nothing hung from is the one frame_places left out
+pub fn World::frame_matrix(
+  self : World,
+  index : Int32,
+  origin : Vec3L,
+  matrices : FixedArray[Mat4],
+  written : FixedArray[Bool],
+) -> Unit {
+  if !written[index] {
+    ignore(write_evaluate(self, index, 0, matrices, written, origin))
+  }
 }
 
 ///|

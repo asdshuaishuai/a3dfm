@@ -470,6 +470,25 @@ pub extern "js" fn wasm_observe_active(exports : JsObject) -> Unit =
   #| (exports) => exports.observe_active()
 
 ///|
+pub extern "js" fn wasm_observe_evaluated(
+  exports : JsObject,
+  tick : Int32,
+) -> Int32 =
+  #| (exports, tick) => exports.observe_evaluated(tick)
+
+///|
+pub extern "js" fn wasm_evaluated_snapshot_lo(exports : JsObject) -> Int32 =
+  #| (exports) => exports.evaluated_snapshot_lo()
+
+///|
+pub extern "js" fn wasm_evaluated_snapshot_hi(exports : JsObject) -> Int32 =
+  #| (exports) => exports.evaluated_snapshot_hi()
+
+///|
+pub extern "js" fn wasm_evaluated_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.evaluated_length()
+
+///|
 pub extern "js" fn wasm_observe_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.observe_address()
 

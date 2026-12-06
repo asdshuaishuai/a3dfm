@@ -658,6 +658,48 @@ fn observed_put_place(
 }
 
 ///|
+// where an entity the plan only names stood: the four words of one the frame
+// left out, when no evaluated record of it can be had
+fn observed_read_place(
+  snapshot : FixedArray[Int32],
+  ids : Map[Int32, Int32],
+  view : JsDataView,
+  cursor : Int32,
+  origin~ : (Int64, Int64, Int64),
+) -> Unit {
+  let id = word(view, cursor)
+  let record = observed_record(ids, id)
+  if id >= 1 {
+    let base = record + observed_index(@core.ENT_POS_X)
+    for axis in 0..<3 {
+      let relative = observed_fixed(view, cursor + 1 + axis).to_int64()
+      let shift = match axis {
+        0 => origin.0
+        1 => origin.1
+        _ => origin.2
+      }
+      observed_put_place(snapshot, base + axis * 2, shift + relative)
+    }
+  }
+}
+
+///|
+// an entity's record is found through its id. Ids only grow: a world that has
+// spawned and deleted many of them has ids far past any table that could be
+// indexed by them, so each observation hands its records out in the order it
+// first meets the ids
+fn observed_record(ids : Map[Int32, Int32], id : Int32) -> Int32 {
+  match ids.get(id) {
+    Some(base) => base
+    None => {
+      let base = WORLD_WORDS + (ids.length() + 1) * OBSERVED_WORDS
+      ids.set(id, base)
+      base
+    }
+  }
+}
+
+///|
 // one entity's words into its record. An observation carries world positions;
 // a plan carries them relative to the render origin, so the origin goes back
 // on before the record is written: a line always speaks of the world frame
@@ -670,18 +712,7 @@ fn observed_read(
   origin~ : (Int64, Int64, Int64),
 ) -> Unit {
   let id = word(view, cursor)
-  // an entity's record is found through its id. Ids only grow: a world that
-  // has spawned and deleted many of them has ids far past any table that
-  // could be indexed by them, so each observation hands its records out in
-  // the order it first meets the ids
-  let record = match ids.get(id) {
-    Some(base) => base
-    None => {
-      let base = WORLD_WORDS + (ids.length() + 1) * OBSERVED_WORDS
-      ids.set(id, base)
-      base
-    }
-  }
+  let record = observed_record(ids, id)
   if id >= 1 {
     for index in 0..<OBSERVED_WORDS {
       let offset = observed_offset(index)
@@ -751,14 +782,46 @@ fn observed_capture(
       cursor += ENTITY_WORDS
     }
   }
-  // every entity the plan wrote, the frame's draws and what it left out
-  // alike: both spans carry the evaluated state
-  let written = (wasm_plan_length(state.exports) / 4 - REQUEST_HEADER_WORDS) /
-    ENTITY_WORDS
+  // every entity the frame draws, from the plan's records
+  let draws = word(view, 19)
   let mut cursor = REQUEST_HEADER_WORDS
-  for _ in 0..<written {
+  for _ in 0..<draws {
     observed_read(snapshot, ids, view, cursor, world=false, origin~)
     cursor += ENTITY_WORDS
+  }
+  // what the frame left out is named by four words; its evaluated record comes
+  // from the readout of the plan's tick, which says the same of it the plan's
+  // record used to
+  let left_out = word(view, @core.REQUEST_CULLED)
+  if left_out > 0 {
+    let readout = evaluated_readout(
+      state,
+      word(view, 38),
+      hash_u64(word(view, 40), word(view, 41)),
+    )
+    let records : Map[Int32, Int32] = Map([])
+    let source = match readout {
+      Some(records_view) => {
+        let total = wasm_evaluated_length(state.exports) / 4 / ENTITY_WORDS
+        for index in 0..<total {
+          records.set(
+            word(records_view, index * ENTITY_WORDS + @core.ENT_ID),
+            index * ENTITY_WORDS,
+          )
+        }
+        records_view
+      }
+      None => view
+    }
+    for _ in 0..<left_out {
+      match records.get(word(view, cursor)) {
+        Some(at) =>
+          observed_read(snapshot, ids, source, at, world=false, origin~)
+        // a plan that cannot be completed: where the entity stood is all it says
+        None => observed_read_place(snapshot, ids, view, cursor, origin~)
+      }
+      cursor += @core.CULLED_WORDS
+    }
   }
   // a hidden entity is a pose: its position and its drift stay as they were
   // last said, which is in the record its id had in the last observation

@@ -2932,7 +2932,8 @@ async function pageOracles(config) {
       engine.renderAt(37);
       const memory = engine.exports.memory;
       const exports = engine.exports;
-      const words = new Uint8Array(memory.buffer, exports.plan_address() + 104 * 4, exports.plan_length() - 104 * 4).slice();
+      // past the header: the records of what the frame draws and the four words of what it leaves out
+      const words = new Uint8Array(memory.buffer, exports.plan_address() + 105 * 4, exports.plan_length() - 105 * 4).slice();
       const particles = new Uint8Array(memory.buffer, exports.particles_address(), exports.particles_length()).slice();
       const shot = await capture(engine, backend);
       const plan = engine.renderPlan();

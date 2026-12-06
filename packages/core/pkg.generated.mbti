@@ -152,6 +152,8 @@ pub const CONV_CHANNELS : Int32 = 6
 
 pub const CONV_TAPS : Int32 = 9
 
+pub const CULLED_WORDS : Int32 = 4
+
 pub const DIFFUSION_CHECKPOINT_VERSION : Int32 = 3
 
 pub const DIFFUSION_PARAMETERS : Int32 = 727
@@ -686,23 +688,25 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 55
+pub const PLAN_VERSION : Int32 = 56
 
-pub const PROTOCOL_VERSION : Int32 = 54
+pub const PROTOCOL_VERSION : Int32 = 55
 
 pub const REQUEST_APERTURE : Int32 = 70
 
+pub const REQUEST_CULLED : Int32 = 72
+
 pub const REQUEST_FOCUS : Int32 = 71
 
-pub const REQUEST_HEADER_WORDS : Int32 = 104
+pub const REQUEST_HEADER_WORDS : Int32 = 105
 
-pub const REQUEST_LIGHT : Int32 = 98
+pub const REQUEST_LIGHT : Int32 = 99
 
 pub const REQUEST_STAR_FIELD : Int32 = 69
 
-pub const REQUEST_STRUCTURE : Int32 = 72
+pub const REQUEST_STRUCTURE : Int32 = 73
 
-pub const REQUEST_VIEW : Int32 = 92
+pub const REQUEST_VIEW : Int32 = 93
 
 pub const RIPPLE_FIELDS : Int32 = 11
 
@@ -1588,11 +1592,12 @@ pub fn World::evaluate(Self, Int32) -> Unit
 pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
 pub fn World::focus(Self) -> Int32
+pub fn World::frame_matrix(Self, Int32, @fixed.Vec3L, FixedArray[@fixed.Mat4], FixedArray[Bool]) -> Unit
 pub fn World::frame_matters(Self, FixedArray[@fixed.Mat4], View, @assets.MeshStore?) -> FixedArray[Bool]
 pub fn World::frame_matters_at(Self, FixedArray[Float], View, @assets.MeshStore?) -> FixedArray[Bool]
 pub fn World::frame_palette_slots(Self, @assets.MeshStore) -> Int32
-pub fn World::frame_places(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> FixedArray[Float]
-pub fn World::frame_view(Self, FixedArray[@fixed.Mat4], Int32, Int32) -> View
+pub fn World::frame_places(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> (FixedArray[Float], FixedArray[Bool])
+pub fn World::frame_view(Self, FixedArray[Float], Int32, Int32) -> View
 pub fn World::framed(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::grade_contrast(Self) -> Int32
 pub fn World::grade_gain(Self) -> Int32

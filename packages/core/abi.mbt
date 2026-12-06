@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 54
+pub const PROTOCOL_VERSION : Int32 = 55
 
 ///|
-pub const PLAN_VERSION : Int32 = 55
+pub const PLAN_VERSION : Int32 = 56
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -187,13 +187,25 @@ pub const REQUEST_APERTURE : Int32 = 70
 pub const REQUEST_FOCUS : Int32 = 71
 
 ///|
-pub const REQUEST_STRUCTURE : Int32 = 72
+// how many entities the frame leaves out. Each is named after the records it
+// draws, by CULLED_WORDS: what a plan carries of them (V2 work package 3.3
+// step 5)
+pub const REQUEST_CULLED : Int32 = 72
+
+///|
+pub const REQUEST_STRUCTURE : Int32 = 73
 
 ///|
 // the origin of the render frame, a world position as three low and high word
 // pairs, and the key light beside it in the world frame: a plan carries every
 // position relative to that origin
-pub const REQUEST_VIEW : Int32 = 72 + STRUCTURE_WORDS
+pub const REQUEST_VIEW : Int32 = 73 + STRUCTURE_WORDS
+
+///|
+// what a plan carries of an entity the frame leaves out: its id and where it
+// stands in the render frame, three floats. The frame does its full work — a
+// matrix, the hash of every field, sixty-seven words — only for what it draws
+pub const CULLED_WORDS : Int32 = 4
 
 ///|
 pub const REQUEST_LIGHT : Int32 = REQUEST_VIEW + 6
@@ -653,6 +665,8 @@ test "abi layout constants and texture slots stay consistent" {
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
   assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_ENTITY_CAPACITY)
   assert_eq(METRIC_ENTITY_CAPACITY + 1, METRIC_SLOTS)
+  assert_eq(REQUEST_FOCUS + 1, REQUEST_CULLED)
+  assert_eq(REQUEST_CULLED + 1, REQUEST_STRUCTURE)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
   assert_eq(REQUEST_VIEW + 6, REQUEST_LIGHT)
   assert_eq(REQUEST_LIGHT + 6, REQUEST_HEADER_WORDS)

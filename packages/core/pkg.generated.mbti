@@ -922,6 +922,8 @@ pub fn div(Int32, Int32) -> Int32
 
 pub fn entity_tier(Int32) -> Int32
 
+pub fn fixed_float(Int32) -> Float
+
 pub fn hash_axis(UInt64, Int64) -> UInt64
 
 pub fn hash_u64(UInt64, UInt64) -> UInt64
@@ -1587,7 +1589,9 @@ pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
 pub fn World::focus(Self) -> Int32
 pub fn World::frame_matters(Self, FixedArray[@fixed.Mat4], View, @assets.MeshStore?) -> FixedArray[Bool]
+pub fn World::frame_matters_at(Self, FixedArray[Float], View, @assets.MeshStore?) -> FixedArray[Bool]
 pub fn World::frame_palette_slots(Self, @assets.MeshStore) -> Int32
+pub fn World::frame_places(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> FixedArray[Float]
 pub fn World::frame_view(Self, FixedArray[@fixed.Mat4], Int32, Int32) -> View
 pub fn World::framed(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::grade_contrast(Self) -> Int32

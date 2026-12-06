@@ -368,28 +368,80 @@ pub fn World::frame_view(
 }
 
 ///|
-// for every slot: does the entity drawn there matter to the frame? Its sphere
-// sits where its matrix puts it, as wide as its shape at its largest scale
-pub fn World::frame_matters(
+// where every entity's sphere sits in the render frame of an origin, read
+// before a matrix is made for any entity's own sake (V2 work package 3.3 step
+// 5): a root stands at its own position, which is the translation its matrix
+// carries, the same float the same way; a child stands where its chain puts
+// it, which takes the chain's matrices, written into the slots the caller
+// keeps. Three floats per slot
+pub fn World::frame_places(
   self : World,
+  origin : Vec3L,
   matrices : FixedArray[Mat4],
+) -> FixedArray[Float] {
+  let places = FixedArray::make(self.used * 3, 0.0F)
+  let done = FixedArray::make(self.used, false)
+  for index in 0..<self.used {
+    let entity = self.entities[index]
+    if entity.alive {
+      if entity.parent_id == 0 {
+        let at = entity.position.offset(origin)
+        places[index * 3] = fixed_float(at.x)
+        places[index * 3 + 1] = fixed_float(at.y)
+        places[index * 3 + 2] = fixed_float(at.z)
+      } else {
+        if !done[index] {
+          ignore(write_evaluate(self, index, 0, matrices, done, origin))
+        }
+        let placed = matrices[index].values
+        places[index * 3] = placed[12]
+        places[index * 3 + 1] = placed[13]
+        places[index * 3 + 2] = placed[14]
+      }
+    }
+  }
+  places
+}
+
+///|
+// for every slot: does the entity drawn there matter to the frame? Its sphere
+// sits where frame_places put it, as wide as its shape at its largest scale
+pub fn World::frame_matters_at(
+  self : World,
+  places : FixedArray[Float],
   view : View,
   meshes : MeshStore?,
 ) -> FixedArray[Bool] {
   let matters = FixedArray::make(self.used, false)
   for index in 0..<self.used {
     let entity = self.entities[index]
-    if entity.alive() && entity.opacity_mode() != OPACITY_HIDDEN {
-      let model = matrices[index]
+    if entity.alive && entity.opacity_mode() != OPACITY_HIDDEN {
       matters[index] = self.entity_matters(
         index,
         view,
-        model.values[12],
-        model.values[13],
-        model.values[14],
+        places[index * 3],
+        places[index * 3 + 1],
+        places[index * 3 + 2],
         self.entity_radius(index, meshes),
       )
     }
   }
   matters
+}
+
+///|
+pub fn World::frame_matters(
+  self : World,
+  matrices : FixedArray[Mat4],
+  view : View,
+  meshes : MeshStore?,
+) -> FixedArray[Bool] {
+  let places = FixedArray::make(self.used * 3, 0.0F)
+  for index in 0..<self.used {
+    let values = matrices[index].values
+    places[index * 3] = values[12]
+    places[index * 3 + 1] = values[13]
+    places[index * 3 + 2] = values[14]
+  }
+  self.frame_matters_at(places, view, meshes)
 }

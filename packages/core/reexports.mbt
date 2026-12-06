@@ -1,6 +1,7 @@
 ///|
 pub using @fixed {
   type Mat4,
+  fixed_float,
   write_trs_q,
   type Quat,
   type Sha256,

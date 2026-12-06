@@ -15,7 +15,8 @@ pub fn Mat4::identity() -> Mat4 {
 }
 
 ///|
-fn fixed_float(value : Int32) -> Float {
+// a Q16.16 word as the Float the evaluated frame is computed in
+pub fn fixed_float(value : Int32) -> Float {
   Float::from_int(value) / Float::from_int(ONE)
 }
 

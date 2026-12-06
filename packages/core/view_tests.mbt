@@ -235,3 +235,91 @@ test "view: what acts beyond its surface is kept whatever the view, and the rest
     ),
   )
 }
+
+///|
+test "view: places come first: every entity stands where its matrix puts it, bit for bit, and a chain is sorted the same either way" {
+  let world = World::new()
+  world.reset(11U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  // roots at several poses, one of them beside the shadow box and behind the camera
+  let centre = world.spawn_at(
+    SHAPE_CUBE,
+    spot(0, 0, 0),
+    Vec3::{ x: ONE, y: 2 * ONE, z: ONE, },
+    Vec3::{ x: ONE / 5, y: PI / 6, z: -PI / 7, },
+    0x808080,
+  )
+  let far = world.spawn_at(
+    SHAPE_ORB,
+    spot(12 * ONE, 0, 19 * ONE / 2),
+    unit,
+    Vec3::zero(),
+    0x808080,
+  )
+  // a chain: the parent turned and flattened, the child off its centre, a grandchild further out
+  let parent = world.spawn_at(
+    SHAPE_CUBE,
+    spot(2 * ONE, ONE, 0),
+    Vec3::{ x: 2 * ONE, y: ONE / 2, z: ONE, },
+    Vec3::{ x: 0, y: PI / 2, z: 0, },
+    0x808080,
+  )
+  let child = world.spawn_at(
+    SHAPE_ORB,
+    spot(ONE, 0, 0),
+    unit,
+    Vec3::{ x: PI / 4, y: 0, z: 0, },
+    0x808080,
+  )
+  let grandchild = world.spawn_at(
+    SHAPE_ORB,
+    spot(0, 2 * ONE, 0),
+    unit,
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(world.set_parent(child, parent), ERR_NONE)
+  assert_eq(world.set_parent(grandchild, child), ERR_NONE)
+  assert_eq(world.set_camera_at(spot(0, 0, 6 * ONE), spot(0, 0, 0)), ERR_NONE)
+  assert_eq(
+    world.set_light_at(spot(-4 * ONE, 8 * ONE, 5 * ONE), 0xFFF1D6),
+    ERR_NONE,
+  )
+  let origin = world.render_origin()
+  let made = world.world_matrices_from(origin)
+  let kept = FixedArray::makei(world.used, fn(_ : Int32) {
+    Mat4::{ values: FixedArray::make(16, 0.0F), }
+  })
+  let places = world.frame_places(origin, kept)
+  assert_eq(places.length(), world.used * 3)
+  for index in 0..<world.used {
+    if world.entities[index].alive {
+      for axis in 0..<3 {
+        assert_eq(
+          places[index * 3 + axis].reinterpret_as_int(),
+          made[index].values[12 + axis].reinterpret_as_int(),
+        )
+      }
+    }
+  }
+  let view = View::new(
+    Frustum::build(
+      world.camera_position_framed(),
+      world.camera_target_framed(),
+      world.camera().focal(),
+      FRAME_WIDTH,
+      FRAME_HEIGHT,
+    ),
+    ShadowBox::build(world.light_position_framed()),
+    FixedArray::make(0, LampCone::{ x: 0.0F, y: 0.0F, z: 0.0F, }),
+  )
+  let by_matrices = world.frame_matters(made, view, None)
+  let by_places = world.frame_matters_at(places, view, None)
+  assert_eq(by_places.length(), by_matrices.length())
+  for index in 0..<world.used {
+    assert_eq(by_places[index], by_matrices[index])
+  }
+  // the scene has some of each, so the agreement above says something
+  assert_true(by_places[world.index_of(centre)])
+  assert_false(by_places[world.index_of(far)])
+}

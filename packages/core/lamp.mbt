@@ -80,7 +80,7 @@ pub fn World::clear_lamp(self : World, id : Int32) -> Int32 {
 ///|
 pub fn World::lamp_hash(self : World) -> UInt64 {
   let mut hash = 0x7B1D3E9F52A6C80DUL
-  for slot in 0..<self.capacity {
+  for slot in 0..<self.used {
     let lamp = self.lamps[slot]
     if lamp.alive {
       for word in [self.entities[slot].id(), lamp.color, lamp.intensity] {

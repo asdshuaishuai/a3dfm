@@ -165,6 +165,10 @@ pub struct World {
   // the entity budget: one of the four tiers, and the size of the eight
   // per-slot tables. No word of any hash names it
   mut capacity : Int32
+  // one past the last slot that holds an alive entity. Every pass over the
+  // alive entities of a world counts to it and not to the capacity, so a
+  // world with a large budget and few entities spends what a small one does
+  mut used : Int32
   mut next_id : Int32
   mut seed : UInt32
   mut sequence : Int32
@@ -242,6 +246,7 @@ pub fn World::new() -> World {
     launch_state: FixedArray::make(ENTITY_CAPACITY_DEFAULT, 0),
     sim_state: None,
     capacity: ENTITY_CAPACITY_DEFAULT,
+    used: 0,
     next_id: 1,
     seed: 0U,
     sequence: 0,
@@ -295,6 +300,7 @@ pub fn World::new() -> World {
 pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.entities = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Entity::empty())
   self.capacity = ENTITY_CAPACITY_DEFAULT
+  self.used = 0
   self.next_id = 1
   self.seed = seed
   self.sequence = 0
@@ -362,6 +368,13 @@ pub fn World::capacity(self : World) -> Int32 {
 }
 
 ///|
+// one past the last slot that holds an alive entity: kept as entities come
+// and go, the same as the scan below says
+pub fn World::used(self : World) -> Int32 {
+  self.used
+}
+
+///|
 // one past the last slot that holds an alive entity: every alive entity of
 // the world sits in a slot below it
 pub fn World::used_slots(self : World) -> Int32 {
@@ -401,7 +414,7 @@ pub fn World::set_capacity(self : World, count : Int32) -> Int32 {
     self.succeed()
     return ERR_NONE
   }
-  if self.used_slots() > tier {
+  if self.used > tier {
     return self.fail(ERR_INVALID_VALUE)
   }
   self.entities = resized(self.entities, tier, Entity::empty())
@@ -421,7 +434,7 @@ pub fn World::set_capacity(self : World, count : Int32) -> Int32 {
 ///|
 pub fn World::copy(self : World) -> World {
   let entities = FixedArray::make(self.capacity, Entity::empty())
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     entities[i] = self.entities[i]
   }
   let tracks = FixedArray::make(MAX_TRACKS, Track::empty())
@@ -429,34 +442,35 @@ pub fn World::copy(self : World) -> World {
     tracks[i] = self.tracks[i]
   }
   let emitters = FixedArray::make(self.capacity, Emitter::empty())
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     emitters[i] = self.emitters[i]
   }
   let colliders = FixedArray::make(self.capacity, Collider::empty())
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     colliders[i] = self.colliders[i]
   }
   let lamps = FixedArray::make(self.capacity, Lamp::empty())
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     lamps[i] = self.lamps[i]
   }
   let scatters = FixedArray::make(self.capacity, Scatter::empty())
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     scatters[i] = self.scatters[i]
   }
   let launch = FixedArray::make(self.capacity, Vec3L::zero())
   let launch_turn = FixedArray::make(self.capacity, Vec3::zero())
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     launch[i] = self.launch[i]
     launch_turn[i] = self.launch_turn[i]
   }
   let launch_state = FixedArray::make(self.capacity, 0)
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     launch_state[i] = self.launch_state[i]
   }
   World::{
     entities,
     capacity: self.capacity,
+    used: self.used,
     tracks,
     temporal: self.temporal,
     temporal_valid: self.temporal_valid,
@@ -613,7 +627,7 @@ pub fn World::near_anchor(self : World, index : Int32) -> Bool {
 // whether a box around an origin covers everything that is written in the
 // frame of the anchor, so the anchor may stand there
 pub fn World::anchor_reaches(self : World, origin : Vec3L) -> Bool {
-  for index in 0..<self.capacity {
+  for index in 0..<self.used {
     if self.entities[index].alive() &&
       self.needs_anchor(index) &&
       !self.near_anchor_from(index, origin) {
@@ -1075,7 +1089,7 @@ pub fn World::index_of(self : World, id : Int32) -> Int32 {
 
 ///|
 fn World::find_index(self : World, id : Int32) -> Int32 {
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     let entity = self.entities[i]
     if entity.alive && entity.id == id {
       return i
@@ -1086,12 +1100,18 @@ fn World::find_index(self : World, id : Int32) -> Int32 {
 
 ///|
 fn World::free_index(self : World) -> Int32 {
-  for i in 0..<self.capacity {
+  for i in 0..<self.used {
     if !self.entities[i].alive {
       return i
     }
   }
-  -1
+  // every slot below the last alive one is taken: the one past them is the
+  // first free one when the table has it
+  if self.used < self.capacity {
+    self.used
+  } else {
+    -1
+  }
 }
 
 ///|
@@ -1196,6 +1216,9 @@ pub fn World::spawn_at(
     uv_offset_x: 0,
     uv_offset_y: 0,
   }
+  if index >= self.used {
+    self.used = index + 1
+  }
   self.last_spawned = id
   self.succeed()
   id
@@ -1269,6 +1292,9 @@ pub fn World::spawn_mesh_at(
     uv_scale_y: ONE,
     uv_offset_x: 0,
     uv_offset_y: 0,
+  }
+  if index >= self.used {
+    self.used = index + 1
   }
   self.last_spawned = id
   self.succeed()
@@ -1681,6 +1707,10 @@ pub fn World::delete_entity(self : World, id : Int32) -> Int32 {
     return self.fail(ERR_BUSY)
   }
   self.entities[index] = Entity::empty()
+  // the range ends at the last slot still alive
+  while self.used > 0 && !self.entities[self.used - 1].alive {
+    self.used -= 1
+  }
   self.succeed()
   ERR_NONE
 }

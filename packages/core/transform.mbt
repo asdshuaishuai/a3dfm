@@ -76,9 +76,9 @@ pub fn World::world_matrices_from(
   origin : Vec3L,
 ) -> FixedArray[Mat4] {
   let identity = Mat4::identity()
-  let matrices = FixedArray::make(self.capacity, identity)
-  let done = FixedArray::make(self.capacity, false)
-  for index in 0..<self.capacity {
+  let matrices = FixedArray::make(self.used, identity)
+  let done = FixedArray::make(self.used, false)
+  for index in 0..<self.used {
     if self.entities[index].alive && !done[index] {
       ignore(evaluate_into(self, index, 0, matrices, done, origin))
     }

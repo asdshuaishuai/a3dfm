@@ -108,7 +108,7 @@ pub fn World::set_collider(
 ///|
 pub fn World::collider_hash(self : World) -> UInt64 {
   let mut hash = 0xC2B2AE3D27D4EB4FUL
-  for slot in 0..<self.capacity {
+  for slot in 0..<self.used {
     let collider = self.colliders[slot]
     if collider.alive {
       for word in [self.entities[slot].id(), collider.kind, collider.flags] {
@@ -383,9 +383,9 @@ pub fn World::physics_report(
 ) -> Int32 {
   let mut count = 0
   let tolerance = Float::from_int(PHYSICS_TOLERANCE) / 65_536.0F
-  let solids = FixedArray::make(self.capacity, false)
+  let solids = FixedArray::make(self.used, false)
   let bounds : Array[Array[Float]] = []
-  for slot in 0..<self.capacity {
+  for slot in 0..<self.used {
     if self.entities[slot].alive() && self.colliders[slot].alive {
       solids[slot] = true
     }
@@ -397,7 +397,7 @@ pub fn World::physics_report(
       },
     )
   }
-  for first in 0..<self.capacity {
+  for first in 0..<self.used {
     if !solids[first] {
       continue
     }
@@ -419,7 +419,7 @@ pub fn World::physics_report(
         0.0F,
       )
     }
-    for second in (first + 1)..<self.capacity {
+    for second in (first + 1)..<self.used {
       if !solids[second] {
         continue
       }
@@ -446,7 +446,7 @@ pub fn World::physics_report(
     }
     let bottom = first_bounds[1]
     let mut gap = bottom
-    for support in 0..<self.capacity {
+    for support in 0..<self.used {
       if !solids[support] || support == first {
         continue
       }
@@ -483,7 +483,7 @@ pub fn World::physics_report(
       )
     }
   }
-  for source in 0..<self.capacity {
+  for source in 0..<self.used {
     if !self.entities[source].alive() || !self.emitters[source].alive {
       continue
     }
@@ -491,7 +491,7 @@ pub fn World::physics_report(
     let x = Float::from_int(origin.x) / 65_536.0F
     let y = Float::from_int(origin.y) / 65_536.0F
     let z = Float::from_int(origin.z) / 65_536.0F
-    for solid in 0..<self.capacity {
+    for solid in 0..<self.used {
       if !solids[solid] || solid == source {
         continue
       }

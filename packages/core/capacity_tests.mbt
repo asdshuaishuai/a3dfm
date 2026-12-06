@@ -286,3 +286,84 @@ test "capacity: the budget travels as a command of its own, and reaches the worl
   assert_eq(staged.capacity(), 4096)
   assert_eq(world.capacity(), 1024)
 }
+
+///|
+// the kept range and a scan of the whole table must say the same, and nothing
+// alive may sit past its end
+fn capacity_check(world : World) -> Unit raise {
+  assert_eq(world.used(), world.used_slots())
+  for index in world.used()..<world.capacity() {
+    assert_false(world.entities[index].alive)
+  }
+}
+
+///|
+test "capacity: the slots in use end one past the last alive one, through spawns, deletes, copies, resizes and a reset" {
+  let world = World::new()
+  assert_eq(world.used(), 0)
+  let first = capacity_fill(world, 5)
+  assert_eq(first, 5)
+  assert_eq(world.used(), 5)
+  // the last one gone: the range shrinks with it; one lower gone: it does not
+  assert_eq(world.delete_entity(5), ERR_NONE)
+  assert_eq(world.used(), 4)
+  assert_eq(world.delete_entity(2), ERR_NONE)
+  assert_eq(world.used(), 4)
+  assert_eq(capacity_fill(world, 1), 6)
+  // the lowest free slot is taken first, so the range does not grow
+  assert_eq(world.index_of(6), 1)
+  assert_eq(world.used(), 4)
+  assert_eq(capacity_fill(world, 1), 7)
+  assert_eq(world.index_of(7), 4)
+  assert_eq(world.used(), 5)
+  capacity_check(world)
+  // a deterministic walk of spawns, deletes, copies and resizes
+  let mut step = 12345
+  for round in 0..<600 {
+    step = ((step.to_int64() * 1_103_515_245L + 12_345L) % 2_147_483_647L).to_int()
+    let alive = world.entity_count()
+    if step % 3 == 0 && alive > 0 {
+      // the (step mod alive)-th entity in id order
+      let wanted = step % alive
+      let mut seen = 0
+      let mut target = 0
+      for index in 0..<world.used() {
+        if world.entities[index].alive {
+          if seen == wanted {
+            target = world.entities[index].id()
+          }
+          seen += 1
+        }
+      }
+      assert_eq(world.delete_entity(target), ERR_NONE)
+    } else if alive == world.capacity() {
+      if world.capacity() < 4096 {
+        assert_eq(world.set_capacity(world.capacity() * 4), ERR_NONE)
+      }
+    } else {
+      ignore(capacity_fill(world, 1))
+    }
+    if step % 97 == 0 && world.used() > 1 {
+      // the smallest budget that holds what is in use
+      assert_eq(world.set_capacity(world.used()), ERR_NONE)
+    }
+    capacity_check(world)
+    let copy = world.copy()
+    capacity_check(copy)
+    copy.evaluate(round)
+    capacity_check(copy)
+    assert_eq(copy.used(), world.used())
+  }
+  // everything gone, the range is empty again
+  for index in 0..<world.used() {
+    if world.entities[index].alive {
+      assert_eq(world.delete_entity(world.entities[index].id()), ERR_NONE)
+    }
+  }
+  assert_eq(world.used(), 0)
+  capacity_check(world)
+  ignore(capacity_fill(world, 3))
+  world.reset(5U)
+  assert_eq(world.used(), 0)
+  capacity_check(world)
+}

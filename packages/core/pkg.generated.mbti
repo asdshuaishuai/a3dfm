@@ -1473,6 +1473,7 @@ pub fn View::new(Frustum, ShadowBox, FixedArray[LampCone]) -> Self
 pub struct World {
   mut entities : FixedArray[Entity]
   mut capacity : Int32
+  mut used : Int32
   mut next_id : Int32
   mut seed : UInt32
   mut sequence : Int32
@@ -1682,6 +1683,7 @@ pub fn World::temporal_hash(Self) -> UInt64
 pub fn World::track(Self, Int32) -> Track
 pub fn World::track_count(Self) -> Int32
 pub fn World::track_samples(Self, Int32, FixedArray[Int32]) -> Int32
+pub fn World::used(Self) -> Int32
 pub fn World::used_slots(Self) -> Int32
 pub fn World::world_matrices(Self) -> FixedArray[@fixed.Mat4]
 pub fn World::world_matrices_from(Self, @fixed.Vec3L) -> FixedArray[@fixed.Mat4]

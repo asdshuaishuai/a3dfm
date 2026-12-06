@@ -69,7 +69,7 @@ fn query_world(
   ]
   let mut nearest = FAR
   let mut found = 0
-  for index in 0..<world.capacity {
+  for index in 0..<world.used {
     let entity = world.entities[index]
     if entity.alive {
       let model = world.world_matrix(index)

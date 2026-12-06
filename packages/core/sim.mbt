@@ -220,7 +220,7 @@ pub fn SimCache::adopt(self : SimCache, other : SimCache) -> Unit {
 
 ///|
 pub fn World::has_colliding_emitters(self : World) -> Bool {
-  for slot in 0..<self.capacity {
+  for slot in 0..<self.used {
     if self.entities[slot].alive &&
       self.emitters[slot].alive &&
       self.emitters[slot].collide {
@@ -247,7 +247,7 @@ pub fn World::sim_digest(self : World) -> UInt64 {
 pub fn World::sim_author_hash(self : World) -> UInt64 {
   let mut hash = 0x51A07E3D91C4B271UL
   hash = hash_u64(hash, SIM_VERSION.reinterpret_as_uint().to_uint64())
-  for slot in 0..<self.capacity {
+  for slot in 0..<self.used {
     let entity = self.entities[slot]
     if !entity.alive {
       continue
@@ -407,7 +407,7 @@ fn sim_init(authored : World, author_hash : UInt64) -> ParticleSimState {
   let evaluated = authored.copy()
   evaluated.evaluate(0)
   let mut cursor = 0
-  for slot in 0..<authored.capacity {
+  for slot in 0..<authored.used {
     let entity = authored.entities[slot]
     let emitter = authored.emitters[slot]
     if !entity.alive || !emitter.alive || !emitter.collide {
@@ -607,7 +607,7 @@ fn sim_collide_one(
 ///|
 fn sim_supported(px : Int32, py : Int32, pz : Int32, evaluated : World) -> Bool {
   let probe_y = py - ONE / 32
-  for slot in 0..<evaluated.capacity {
+  for slot in 0..<evaluated.used {
     let collider = evaluated.colliders[slot]
     let entity = evaluated.entities[slot]
     if !collider.alive || !entity.alive || !collider.is_static() {
@@ -652,7 +652,7 @@ fn sim_step(
 ) -> Unit {
   let collider_slots : Array[Int32] = []
   let collider_vels : Array[Vec3] = []
-  for slot in 0..<current.capacity {
+  for slot in 0..<current.used {
     if current.entities[slot].alive && current.colliders[slot].alive {
       collider_slots.push(slot)
       let vel = if current.colliders[slot].is_static() {

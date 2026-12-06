@@ -569,7 +569,11 @@ pub(all) struct EngineState {
   noise_keys : Array[String]
   noise_textures : Array[JsObject]
   mut observed : FixedArray[Int32]
-  mut observed_labels : FixedArray[String]
+  // where each entity id's record starts in `observed`, and the label name it
+  // was last said with: ids only grow, so the snapshot is found through a map
+  // and never indexed by the id itself
+  mut observed_ids : Map[Int32, Int32]
+  mut observed_names : Map[Int32, String]
   mut observed_valid : Bool
   mut last_diagnostics : JsArray
   mut failed_command : String

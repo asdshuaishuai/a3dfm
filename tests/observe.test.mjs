@@ -360,3 +360,34 @@ test("the agent tools observe a scene and step a session compactly", () => {
   assert.equal(report.sequence, 3);
   assert.deepEqual([report.added, report.changed, report.planStale], [[], [], false]);
 });
+
+// Ids only grow. The observation used to keep a record per id in a table of 64, so a world that had spawned and
+// deleted sixty-four entities never spoke of any entity after them.
+test("an entity whose id is past the entity table is still observed: ids only grow", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(31);
+  for (let index = 0; index < 64; index += 1) {
+    const id = engine.spawn({ shape: "orb", position: [0, index - 32, 0], scale: [0.05, 0.05, 0.05] }).lastSpawned;
+    engine.delete(id);
+  }
+  const late = engine.spawn({ shape: "cube", position: [1, 0, 0], scale: [0.5, 0.5, 0.5], color: 0xff0000 }).lastSpawned;
+  assert.ok(late > 64, `id ${late}`);
+  const first = engine.observeText();
+  assert.deepEqual(entityLines(first), [`e${late} shape=cube position=[1.0000, 0.0000, 0.0000] scale=[0.5000, 0.5000, 0.5000] color=#ff0000`], first.text);
+  engine.move(late, [2, 0, 0]);
+  const moved = engine.observeText();
+  assert.deepEqual(entityLines(moved), [`~ e${late} position=[2.0000, 0.0000, 0.0000]`], moved.text);
+  assert.deepEqual(moved.changed.map((entry) => entry.id), [late]);
+  // two entities met in a different order than their ids: records follow ids, not the order of the plan
+  const earlier = engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.2, 0.2, 0.2] }).lastSpawned;
+  const both = engine.observeText();
+  assert.deepEqual(entityLines(both), [`+ e${earlier} shape=orb position=[0.0000, 1.0000, 0.0000] scale=[0.2000, 0.2000, 0.2000] color=#ffffff`], both.text);
+  engine.move(late, [3, 0, 0]);
+  engine.move(earlier, [0, 2, 0]);
+  const two = engine.observeText();
+  assert.deepEqual(two.changed.map((entry) => entry.id), [late, earlier], two.text);
+  engine.delete(late);
+  const gone = engine.observeText();
+  assert.deepEqual(entityLines(gone), [`- e${late}`], gone.text);
+  assert.deepEqual(gone.removed, [late]);
+});

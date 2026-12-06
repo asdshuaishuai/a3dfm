@@ -657,14 +657,26 @@ fn observed_put_place(
 // on before the record is written: a line always speaks of the world frame
 fn observed_read(
   snapshot : FixedArray[Int32],
+  ids : Map[Int32, Int32],
   view : JsDataView,
   cursor : Int32,
   world~ : Bool,
   origin~ : (Int64, Int64, Int64),
 ) -> Unit {
   let id = word(view, cursor)
-  if id >= 1 && id <= @core.MAX_ENTITIES {
-    let record = id * OBSERVED_WORDS
+  // an entity's record is found through its id. Ids only grow: a world that
+  // has spawned and deleted many of them has ids far past any table that
+  // could be indexed by them, so each observation hands its records out in
+  // the order it first meets the ids
+  let record = match ids.get(id) {
+    Some(base) => base
+    None => {
+      let base = (ids.length() + 1) * OBSERVED_WORDS
+      ids.set(id, base)
+      base
+    }
+  }
+  if id >= 1 {
     for index in 0..<OBSERVED_WORDS {
       let offset = observed_offset(index)
       snapshot[record + index] = if observed_is_float(offset) {
@@ -692,8 +704,9 @@ fn observed_read(
 fn observed_capture(
   state : EngineState,
   view : JsDataView,
-) -> FixedArray[Int32] {
+) -> (FixedArray[Int32], Map[Int32, Int32]) {
   let snapshot = FixedArray::make(observe_snapshot_words(), 0)
+  let ids : Map[Int32, Int32] = Map([])
   let metrics = state.host.metrics
   let origin = (
     observed_place(view, @core.REQUEST_VIEW),
@@ -716,7 +729,7 @@ fn observed_capture(
     )
     let mut cursor = 0
     for _ in 0..<authored {
-      observed_read(snapshot, source, cursor, world=true, origin~)
+      observed_read(snapshot, ids, source, cursor, world=true, origin~)
       cursor += ENTITY_WORDS
     }
   }
@@ -726,27 +739,30 @@ fn observed_capture(
     ENTITY_WORDS
   let mut cursor = REQUEST_HEADER_WORDS
   for _ in 0..<written {
-    observed_read(snapshot, view, cursor, world=false, origin~)
+    observed_read(snapshot, ids, view, cursor, world=false, origin~)
     cursor += ENTITY_WORDS
   }
+  // a hidden entity is a pose: its position and its drift stay as they were
+  // last said, which is in the record its id had in the last observation
   if state.observed_valid {
-    for id in 1..<=@core.MAX_ENTITIES {
-      let record = id * OBSERVED_WORDS
-      let hidden = snapshot[record] != 0 &&
-        state.observed[record] != 0 &&
-        snapshot[record + observed_index(@core.ENT_OPACITY_MODE)] ==
-        @core.OPACITY_HIDDEN
-      if hidden {
-        for index in 0..<14 {
-          let kept = record + observed_index(@core.ENT_POS_X + index)
-          snapshot[kept] = state.observed[kept]
-        }
-        for index in 0..<2 {
-          let kept = record + observed_index(@core.ENT_UV_OFFSET_X + index)
-          snapshot[kept] = state.observed[kept]
-        }
+    ids.each(fn(id : Int32, record : Int32) -> Unit {
+      match state.observed_ids.get(id) {
+        Some(before) =>
+          if state.observed[before] != 0 &&
+            snapshot[record + observed_index(@core.ENT_OPACITY_MODE)] ==
+            @core.OPACITY_HIDDEN {
+            for index in 0..<14 {
+              let field = observed_index(@core.ENT_POS_X + index)
+              snapshot[record + field] = state.observed[before + field]
+            }
+            for index in 0..<2 {
+              let field = observed_index(@core.ENT_UV_OFFSET_X + index)
+              snapshot[record + field] = state.observed[before + field]
+            }
+          }
+        None => ()
       }
-    }
+    })
   }
   // the camera and the lamps are evaluated, so they come off the plan: relative
   // to the render origin there, and put back into the world frame here
@@ -793,7 +809,22 @@ fn observed_capture(
     snapshot[base + 7] = word(view, 49 + slot * 6)
     snapshot[base + 8] = word(view, 50 + slot * 6)
   }
-  snapshot
+  (snapshot, ids)
+}
+
+///|
+// smallest first, for as few ids as a scene holds: the lines of an observation
+// keep the order they always had
+fn observed_sort(ids : Array[Int32]) -> Unit {
+  for index in 1..<ids.length() {
+    let value = ids[index]
+    let mut cursor = index - 1
+    while cursor >= 0 && ids[cursor] > value {
+      ids[cursor + 1] = ids[cursor]
+      cursor -= 1
+    }
+    ids[cursor + 1] = value
+  }
 }
 
 ///|
@@ -934,17 +965,21 @@ fn observed_summary(words : FixedArray[Int32], record : Int32) -> String {
 }
 
 ///|
+// the same entity in two observations: its record need not start at the same
+// place in both, so each side has a base of its own
 fn observed_changes(
   previous : FixedArray[Int32],
+  before : Int32,
   current : FixedArray[Int32],
   record : Int32,
 ) -> Array[ObservedField] {
   let fields : Array[ObservedField] = []
   for field in observed_fields {
     let base = record + observed_index(field.offset)
+    let was = before + observed_index(field.offset)
     let mut differs = false
     for index in 0..<field.count {
-      if previous[base + index] != current[base + index] {
+      if previous[was + index] != current[base + index] {
         differs = true
       }
     }
@@ -1055,6 +1090,7 @@ fn observe_text(state : EngineState, all : Bool) -> ObservationText raise {
     ),
   )
   let previous = state.observed
+  let previous_ids = state.observed_ids
   let baseline = state.observed_valid && !all
   let failed = state.last_code < 0 || state.failed_command != ""
   let failure = if state.failed_command != "" {
@@ -1088,7 +1124,7 @@ fn observe_text(state : EngineState, all : Bool) -> ObservationText raise {
       wasm_plan_address(state.exports),
       wasm_plan_length(state.exports),
     )
-    let current = observed_capture(state, view)
+    let (current, current_ids) = observed_capture(state, view)
     let staged = if metrics[@core.METRIC_STAGED] == 1 { " staged" } else { "" }
     lines.push(
       "ok seq=\{metrics[@core.METRIC_SEQUENCE]} rev=\{revision} tick=\{metrics[@core.METRIC_TICK]} entities=\{metrics[@core.METRIC_ENTITY_COUNT]}\{staged} state=\{state_hash}",
@@ -1100,17 +1136,37 @@ fn observe_text(state : EngineState, all : Bool) -> ObservationText raise {
       }
     }
     let labels = active_labels(state, true)
-    let current_labels = FixedArray::make(@core.MAX_ENTITIES + 1, "")
-    for id in 1..<=@core.MAX_ENTITIES {
-      let record = id * OBSERVED_WORDS
-      let alive = current[record] != 0
-      let known = baseline && previous[record] != 0
+    let current_names : Map[Int32, String] = Map([])
+    // every id of this observation and of the last one, smallest first
+    let ids : Array[Int32] = []
+    current_ids.each(fn(id : Int32, _ : Int32) -> Unit { ids.push(id) })
+    previous_ids.each(fn(id : Int32, _ : Int32) -> Unit {
+      if !current_ids.contains(id) {
+        ids.push(id)
+      }
+    })
+    observed_sort(ids)
+    for id in ids {
+      let alive = current_ids.contains(id)
+      let known = baseline && previous_ids.contains(id)
+      let record = match current_ids.get(id) {
+        Some(base) => base
+        None => 0
+      }
+      let before = match previous_ids.get(id) {
+        Some(base) => base
+        None => 0
+      }
+      let was_named = match state.observed_names.get(id) {
+        Some(text) => text
+        None => ""
+      }
       let label_text = match labels.get(id) {
         Some(label) => label
         None => ""
       }
       let name = if label_text == "" { "" } else { " \"\{label_text}\"" }
-      current_labels[id] = name
+      current_names.set(id, name)
       if alive && !known {
         let marker = if baseline { "+ " } else { "" }
         lines.push(
@@ -1120,8 +1176,8 @@ fn observe_text(state : EngineState, all : Bool) -> ObservationText raise {
           added.push(to_js(id))
         }
       } else if alive && known {
-        let fields = observed_changes(previous, current, record)
-        let renamed = state.observed_labels[id] != name
+        let fields = observed_changes(previous, before, current, record)
+        let renamed = was_named != name
         if fields.is_empty() && !renamed {
           unchanged += 1
         } else {
@@ -1145,11 +1201,11 @@ fn observe_text(state : EngineState, all : Bool) -> ObservationText raise {
           changed.push(entry)
         }
       } else if known {
-        lines.push("- e\{id}\{state.observed_labels[id]}")
+        lines.push("- e\{id}\{was_named}")
         removed.push(to_js(id))
       }
     }
-    state.observed_labels = current_labels
+    state.observed_names = current_names
     let world = observed_world_base()
     let groups = observed_groups(previous, current, baseline)
     let mut world_changed = false
@@ -1224,6 +1280,7 @@ fn observe_text(state : EngineState, all : Bool) -> ObservationText raise {
       lines.push("sync: " + parts.join(" "))
     }
     state.observed = current
+    state.observed_ids = current_ids
     state.observed_valid = true
   }
   ObservationText::{

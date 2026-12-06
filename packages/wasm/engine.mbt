@@ -1542,9 +1542,17 @@ fn emit_sky_table(world : @core.World) -> Unit {
   }
   let colour = world.ambient_color()
   let light_colour = world.light_color()
-  // the table is indexed by the light's azimuth in the render frame, the
-  // frame every position the shader reads is in, so it is built from the same
-  let position = world.light_position_framed()
+  // the table is indexed by the light's azimuth as the camera sees it: where
+  // the light stands relative to the camera, which is the same wherever the
+  // scene is placed. Both are render-frame positions, so their difference is
+  // too
+  let light = world.light_position_framed()
+  let camera = world.camera_position_framed()
+  let view = @core.Vec3::{
+    x: light.x - camera.x,
+    y: light.y - camera.y,
+    z: light.z - camera.z,
+  }
   let dome = Float::from_int(world.sky_strength()) / 65536.0F
   let mut key = 0x51E1A7C3D90B4F62UL
   let mut key_words = [colour, world.ambient_intensity(), world.sky_strength()]
@@ -1554,9 +1562,9 @@ fn emit_sky_table(world : @core.World) -> Unit {
       world.ambient_intensity(),
       world.sky_strength(),
       light_colour,
-      position.x.to_int(),
-      position.y.to_int(),
-      position.z.to_int(),
+      view.x.to_int(),
+      view.y.to_int(),
+      view.z.to_int(),
     ]
   }
   for word in key_words {
@@ -1572,9 +1580,9 @@ fn emit_sky_table(world : @core.World) -> Unit {
     world.ambient_intensity(),
     world.sky_strength(),
     light_colour,
-    position.x.to_int(),
-    position.y.to_int(),
-    position.z.to_int(),
+    view.x.to_int(),
+    view.y.to_int(),
+    view.z.to_int(),
   )
   let cells = @core.SKY_CELLS
   memory_store_i32(SKY_TABLE_ADDRESS, SKY_TABLE_MAGIC)

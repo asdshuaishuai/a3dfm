@@ -62,6 +62,8 @@ fn SkyFrame::step(
 ///|
 // the table as it was integrated before the sums were factored out: every sample
 // carries the colours, so a colour change meant integrating the hemisphere again.
+// The sun's glow is not sampled here any more: it is the share of the lobe that
+// stands above the surface's horizon, integrated on a grid of its own.
 // `own_frame` says where the sums that do not see the light take their sample
 // directions from: their own frame, or the light's as before
 fn sky_reference(
@@ -87,6 +89,41 @@ fn sky_reference(
   let light_b = sky_linear(light_colour, 0)
   let (toward_x, toward_y, toward_z) = sky_norm(light_xf, light_yf, light_zf)
   let (light_flat_x, _, light_flat_z) = sky_norm(toward_x, 0.0F, toward_z)
+  // the glow: the share of the lobe above a surface whose normal meets the light
+  // at the cosine `facing`, the same closed form on a ring grid of this file's
+  // own (3000 rings against the table's 256), and taken from the cell's normal
+  // in the light's frame rather than from the cosine the table is indexed by
+  let share = fn(facing : Float) -> Float {
+    let reach = 0.34906585F
+    let steps = 3000
+    let width = reach / Float::from_int(steps)
+    let delta = Float::from_double(@math.asin(facing.to_double()))
+    let mut above = 0.0F
+    let mut all = 0.0F
+    for step in 0..<steps {
+      let theta = (Float::from_int(step) + 0.5F) * width
+      let weight = @math.powf(sky_cos(theta), 160.0F) * sky_sin(theta) * width
+      all += weight
+      let cut = sky_tan(delta) / sky_tan(theta)
+      // a point of the ring stands above the horizon where its angle about the
+      // light has a cosine past `-cut`
+      let fraction = if cut >= 1.0F {
+        1.0F
+      } else if cut <= -1.0F {
+        0.0F
+      } else {
+        Float::from_double(@math.acos((-cut).to_double())) / 3.1415927F
+      }
+      above += weight * fraction
+    }
+    if facing >= sky_sin(reach) {
+      1.0F
+    } else if facing <= -sky_sin(reach) {
+      0.0F
+    } else {
+      above / all
+    }
+  }
   let (flat_x, flat_z) = if own_frame {
     (1.0F, 0.0F)
   } else {
@@ -129,12 +166,21 @@ fn sky_reference(
       let cosine = angle_cos[column]
       let sine = angle_sin[column]
       let own = sky_frame(ring, height, flat_x, flat_z, cosine, sine)
-      let lit = sky_frame(
-        ring, height, light_flat_x, light_flat_z, cosine, sine,
-      )
       let mut sum_r = 0.0F
       let mut sum_g = 0.0F
       let mut sum_b = 0.0F
+      // the glow is a mean over the hemisphere: each of the 400 samples carries it
+      let glow_mean = if dome > 0.0001F {
+        let lit = sky_frame(
+          ring, height, light_flat_x, light_flat_z, cosine, sine,
+        )
+        share(lit.nx * toward_x + lit.ny * toward_y + lit.nz * toward_z) *
+        SKY_LOBE_MEAN *
+        2.5F *
+        dome
+      } else {
+        0.0F
+      }
       for ring_index in 0..<SKY_RINGS {
         let spread = along[ring_index]
         let around = sideways[ring_index]
@@ -150,36 +196,18 @@ fn sky_reference(
           if dome > 0.0001F {
             let lift = @math.powf(sky_smooth(0.0F, 1.0F, step_y), 0.55F)
             let blend = sky_smooth(-0.06F, 0.05F, step_y)
-            let (step_x, step_y_lit, step_z) = lit.step(
-              around,
-              spread,
-              turn_cos[azimuth],
-              turn_sin[azimuth],
-            )
-            let facing = step_x * toward_x +
-              step_y_lit * toward_y +
-              step_z * toward_z
-            let sunglow = @math.powf(
-              if facing > 0.0F {
-                facing
-              } else {
-                0.0F
-              },
-              160.0F,
-            )
             let physical_r = 0.5F +
               (1.25F + (0.55F - 1.25F) * lift - 0.5F) * blend
             let physical_g = 0.4F +
               (1.25F + (0.72F - 1.25F) * lift - 0.4F) * blend
             let physical_b = 0.32F +
               (1.25F + (1.0F - 1.25F) * lift - 0.32F) * blend
-            let glow = sunglow * 2.5F * dome
             sum_r += shade * ambient_r +
-              (ambient_r * (physical_r - shade) + light_r * glow)
+              (ambient_r * (physical_r - shade) + light_r * glow_mean)
             sum_g += shade * ambient_g +
-              (ambient_g * (physical_g - shade) + light_g * glow)
+              (ambient_g * (physical_g - shade) + light_g * glow_mean)
             sum_b += shade * ambient_b +
-              (ambient_b * (physical_b - shade) + light_b * glow)
+              (ambient_b * (physical_b - shade) + light_b * glow_mean)
           } else {
             sum_r += shade * ambient_r
             sum_g += shade * ambient_g
@@ -337,7 +365,7 @@ fn SkyRandom::input(self : SkyRandom, round : Int32) -> SkyInput {
 }
 
 ///|
-test "sky table: the factored sums stay within one 8-bit level of the per-sample integration" {
+test "sky table: the factored sums and the glow's word table stay within one 8-bit level of the reference" {
   let random = SkyRandom::{ state: 0x9E3779B9, }
   let mut tables_with_a_flip = 0
   for round in 0..<60 {
@@ -359,13 +387,17 @@ test "sky table: the factored sums stay within one 8-bit level of the per-sample
         input.strength,
         input.light_colour,
         true,
-        0.00002F,
+        0.0002F,
       ) >
       0 {
       tables_with_a_flip += 1
     }
   }
-  // 7 of 60 when this was written: a texel lands within a rounding of a level edge
+  // 7 of 60 when this was written: a texel lands within a rounding of a level edge.
+  // The bound was 2e-5 while the glow was sampled on the same 400 directions; the
+  // glow now comes from a word table, linear between words, which leaves up to
+  // 5.1e-5 of a texel where the glow is half its value (measured), a fifth of a
+  // percent of a level
   if tables_with_a_flip * 5 > 60 {
     fail("\{tables_with_a_flip} of 60 tables have a texel one level off")
   }
@@ -455,7 +487,8 @@ test "sky table: a colour change only combines the sums again" {
     sky_emit(table, light, random.colour(), light.intensity, 0, random.colour())
     assert_eq(table.integrations, 1)
   }
-  // the dome on and the light still: two passes (the lit sums, the halo), colours stay free
+  // the dome on and the light still: two passes (the lit geometry), colours stay
+  // free
   for _ in 0..<20 {
     sky_emit(
       table,
@@ -465,9 +498,10 @@ test "sky table: a colour change only combines the sums again" {
       19661,
       random.colour(),
     )
-    assert_eq(table.integrations, 3)
+    assert_eq(table.integrations, 2)
   }
-  // the light moves: the halo is integrated again, the geometry is not
+  // the light moves: the glow turns with it out of its own table, nothing is
+  // integrated again
   let moved = SkyInput::{ ..light, y: 6 * ONE, }
   sky_emit(
     table,
@@ -477,18 +511,7 @@ test "sky table: a colour change only combines the sums again" {
     19661,
     light.light_colour,
   )
-  assert_eq(table.integrations, 4)
-  // and with the dome off the light is not an input at all
-  let elsewhere = SkyInput::{ ..light, x: 3 * ONE, y: 4 * ONE, z: -ONE, }
-  sky_emit(
-    table,
-    elsewhere,
-    light.ambient,
-    light.intensity,
-    0,
-    light.light_colour,
-  )
-  assert_eq(table.integrations, 4)
+  assert_eq(table.integrations, 2)
 }
 
 ///|
@@ -621,5 +644,182 @@ test "sky table: without the dome the table's shape is the ambient colour's grey
   let bright_bytes = sky_bytes(bright.table, bright.peak())
   for index in 0..<(SKY_CELLS * 3) {
     assert_true((dark_bytes[index] - bright_bytes[index]).abs() <= 1)
+  }
+}
+
+///|
+// the glow as a brute-force integral: the mean of cos^160 over the hemisphere of
+// a surface whose normal meets the light's direction at the cosine `facing`, on a
+// grid of rings around the light, a point counted whenever it stands above the
+// surface's horizon
+fn sky_glow_brute(facing : Float) -> Float {
+  let (toward_x, toward_y, _) = sky_norm(
+    (1.0F - facing * facing).sqrt(),
+    facing,
+    0.0F,
+  )
+  let reach = 0.34906585F
+  let rings = 400
+  let turns = 1440
+  let width = (1.0F - sky_cos(reach)) / Float::from_int(rings)
+  let turn_cos = FixedArray::make(turns, 0.0F)
+  for turn in 0..<turns {
+    turn_cos[turn] = sky_cos(
+      6.2831853F * Float::from_int(turn) / Float::from_int(turns),
+    )
+  }
+  let mut sum = 0.0F
+  for ring in 0..<rings {
+    let cosine = 1.0F - (Float::from_int(ring) + 0.5F) * width
+    let sine = (1.0F - cosine * cosine).sqrt()
+    let mut above = 0
+    for turn in 0..<turns {
+      // around the light: one axis towards the vertical, the other sideways
+      let step_y = cosine * toward_y + sine * turn_cos[turn] * toward_x
+      if step_y > 0.0F {
+        above += 1
+      }
+    }
+    sum += sky_lobe_weight(cosine) *
+      width *
+      Float::from_int(above) /
+      Float::from_int(turns)
+  }
+  sum
+}
+
+///|
+test "sky table: the glow's share is the lobe's integral above a surface's horizon" {
+  let table = SkyTable::new()
+  sky_emit(
+    table,
+    SkyInput::{
+      ambient: 0x808080,
+      intensity: ONE,
+      strength: ONE,
+      light_colour: 0xFFFFFF,
+      x: 0,
+      y: 4 * ONE,
+      z: 0,
+    },
+    0x808080,
+    ONE,
+    ONE,
+    0xFFFFFF,
+  )
+  assert_true(table.lobe_ready)
+  let samples = Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
+  let mut worst = 0.0F
+  let mut worst_at = 0.0F
+  // facing the light, beside it, at the edge of its reach and below it
+  for
+    facing in [
+      0.95F,
+      0.5F,
+      0.34203533F,
+      0.3F,
+      0.25F,
+      0.15F,
+      0.05F,
+      0.0F,
+      -0.05F,
+      -0.15F,
+      -0.25F,
+      -0.3F,
+      -0.34203533F,
+      -0.5F,
+    ] {
+    let reference = sky_glow_brute(facing)
+    let mine = sky_lobe(table, facing) / samples
+    let relative = (mine - reference).abs() / SKY_LOBE_MEAN
+    if relative > worst {
+      worst = relative
+      worst_at = facing
+    }
+    // whole past the reach, and nothing below it
+    if facing >= sky_sin(SKY_LOBE_REACH) {
+      assert_true((mine / SKY_LOBE_MEAN - 1.0F).abs() < 0.0001F)
+    }
+    if facing <= -sky_sin(SKY_LOBE_REACH) {
+      assert_eq(mine, 0.0F)
+    }
+  }
+  // the edge where the lobe first touches the horizon is the steepest place;
+  // 0.0016 of the mean on a sweep of 681 cosines, and this grid reads lower
+  if worst > 0.004F {
+    fail("worst \{worst} of the lobe's mean at \{worst_at}")
+  }
+  // the shares either side of the horizon add up to the whole lobe
+  for facing in [0.3F, 0.2F, 0.1F, 0.05F, 0.01F] {
+    let both = sky_lobe(table, facing) + sky_lobe(table, -facing)
+    assert_true((both / samples / SKY_LOBE_MEAN - 1.0F).abs() < 0.002F)
+  }
+}
+
+///|
+test "sky table: the glow follows the light as the camera sees it, and moves continuously" {
+  let input = fn(x : Int32, y : Int32, z : Int32) -> SkyInput {
+    SkyInput::{
+      ambient: 0x202020,
+      intensity: ONE,
+      strength: ONE,
+      light_colour: 0xFFF0D6,
+      x,
+      y,
+      z,
+    }
+  }
+  let bytes = fn(view : SkyInput) -> FixedArray[Int32] {
+    let table = SkyTable::new()
+    sky_emit(table, view, view.ambient, ONE, ONE, view.light_colour)
+    sky_bytes(table.table, table.peak)
+  }
+  // the direction alone: twice as far is the same light
+  let near = bytes(input(-4 * ONE, 8 * ONE, 5 * ONE))
+  let far = bytes(input(-8 * ONE, 16 * ONE, 10 * ONE))
+  for index in 0..<(SKY_CELLS * 3) {
+    assert_eq(near[index], far[index])
+  }
+  // and only its height above the camera's horizon: turned about the vertical,
+  // the table's words are the same, because it faces the light
+  let turned = bytes(input(5 * ONE, 8 * ONE, 4 * ONE))
+  for index in 0..<(SKY_CELLS * 3) {
+    assert_eq(near[index], turned[index])
+  }
+  // a small move of the light moves every texel a little: the sampled sum used to
+  // jump by half the glow as a sample entered or left the lobe
+  let table = SkyTable::new()
+  let mut worst = 0.0F
+  let mut worst_step = -1
+  let last = FixedArray::make(SKY_CELLS * 3, 0.0F)
+  for step in 0..<=200 {
+    // the light swings eight degrees about the camera, a fortieth of a degree at a time
+    let angle = 0.7F + Float::from_int(step) * 0.0007F
+    let view = input(
+      (sky_cos(angle) * 6.0F * 65536.0F).to_int(),
+      (sky_sin(angle) * 6.0F * 65536.0F).to_int(),
+      2 * ONE,
+    )
+    sky_emit(table, view, view.ambient, ONE, ONE, view.light_colour)
+    for index in 0..<(SKY_CELLS * 3) {
+      if step > 0 {
+        let reference = table
+          .value(index)
+          .abs()
+          .max(last[index].abs())
+          .max(0.000001F)
+        let change = (table.value(index) - last[index]).abs() / reference
+        if change > worst {
+          worst = change
+          worst_step = step
+        }
+      }
+      last[index] = table.value(index)
+    }
+  }
+  if worst > 0.01F {
+    fail(
+      "a fortieth of a degree moved a texel by \{worst} at step \{worst_step}",
+    )
   }
 }

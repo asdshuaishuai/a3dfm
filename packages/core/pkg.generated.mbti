@@ -724,6 +724,12 @@ pub const SKY_CELLS : Int32 = 544
 
 pub const SKY_COLUMNS : Int32 = 16
 
+pub const SKY_LOBE_MEAN : Float = 0.00621118
+
+pub const SKY_LOBE_REACH : Float = 0.34906585
+
+pub const SKY_LOBE_WORDS : Int32 = 257
+
 pub const SKY_ROWS : Int32 = 32
 
 pub const SKY_TABLE_ADDRESS : Int32 = 7_856_128
@@ -1306,10 +1312,8 @@ pub struct SkyTable {
   physical : FixedArray[Float]
   glow : FixedArray[Float]
   table : FixedArray[Float]
-  mut glow_x : Int32
-  mut glow_y : Int32
-  mut glow_z : Int32
-  mut glow_ready : Bool
+  lobe : FixedArray[Float]
+  mut lobe_ready : Bool
   mut shade_ready : Bool
   mut physical_ready : Bool
   mut integrations : Int32

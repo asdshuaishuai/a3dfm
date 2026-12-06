@@ -614,7 +614,7 @@ const SHADER : String =
   #|  var diffuseLight = environment;
   #|  if (uniforms.skyModel > 0.5) {
   #|    let level = n.xz;
-  #|    let toward = normalize(uniforms.lightPosition.xz + vec2f(1e-5, 0.0));
+  #|    let toward = normalize((uniforms.lightPosition.xyz - uniforms.cameraPosition.xyz).xz + vec2f(1e-5, 0.0));
   #|    let phi = select(atan2(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y), 0.0, length(level) <= 1e-4);
   #|    let tableUv = vec2f((16.0 * (phi + 3.1415927) / 6.2831853 + 0.5) / 17.0, n.y * 0.5 + 0.5);
   #|    diffuseLight = textureSampleLevel(skyTable, sceneSampler, tableUv, 0.0).rgb * uniforms.skyScale;

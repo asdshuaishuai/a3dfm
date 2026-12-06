@@ -183,35 +183,57 @@ test("the compact observation speaks of the world frame for a far scene, and onl
   assert.match(moved.text, /unchanged: 1 entity and world/);
 });
 
-test("the sky irradiance table is built from the light relative to the render origin, which is where the shader reads it", () => {
-  // The table is indexed by the light's azimuth in the render frame. Its
-  // reference is that frame's origin: the world origin while the camera is in
-  // the box, the camera's snapped position outside it. So a scene that moves
-  // out of the box keeps its table only if its light keeps its place relative
-  // to that origin, not to the scene: ten chapters read the table, so the
-  // reference is left as it is and named here.
+test("the sky irradiance table is built from the light as the camera sees it, so a scene carries it wherever it stands", () => {
+  // The table is indexed by the light's azimuth, and by the height of each
+  // table normal above the camera's horizon: what a diffuse surface takes from
+  // the sky depends on where the light stands relative to the viewer and on
+  // nothing else. So the reference is the camera, and a scene moved anywhere,
+  // inside the box or a million units out, keeps every byte of its table.
   const table = (engine) => {
     const texture = engine.renderPlan().frameTextures.find((entry) => entry.key === "sky-irradiance");
     return new Uint8Array(texture.pixels);
   };
-  const engine = create_agent_field(bytes);
-  placed(engine, [0, 0, 0]);
-  engine.environment({ ambientModel: "sky", skyStrength: 1 });
-  const home = table(engine);
-  // the same scene forty units over: the origin is the camera now, and the light
-  // sits six units behind where it sat relative to the origin at home
-  placed(engine, [40, 0, 0]);
-  engine.environment({ ambientModel: "sky", skyStrength: 1 });
-  assert.deepEqual(plain(engine.renderPlan().origin), { x: 40, y: 0, z: 6 });
-  assert.deepEqual(plain(engine.renderPlan().light.position), { x: -4, y: 8, z: -1 });
-  assert.notDeepEqual(table(engine), home);
-  // the light back where it was relative to the origin: the same bytes
-  engine.light([36, 8, 11], 0xfff1d6);
-  assert.deepEqual(plain(engine.renderPlan().light.position), { x: -4, y: 8, z: 5 });
-  assert.deepEqual(table(engine), home);
-  // one unit between the light and where it was: another table
-  engine.light([37, 8, 11], 0xfff1d6);
-  assert.notDeepEqual(table(engine), home);
+  const build = (shift) => {
+    const engine = create_agent_field(bytes);
+    placed(engine, shift);
+    engine.environment({ ambientModel: "sky", skyStrength: 1 });
+    return engine;
+  };
+  const home = table(build([0, 0, 0]));
+  // the same scene forty units over, and a million: the origin is the camera's now
+  const near = build([40, 0, 0]);
+  assert.deepEqual(plain(near.renderPlan().origin), { x: 40, y: 0, z: 6 });
+  assert.deepEqual(table(near), home);
+  const far = build([1_000_000, -2_000_000, 3_000_000]);
+  assert.deepEqual(plain(far.renderPlan().light.position), plain(near.renderPlan().light.position));
+  assert.deepEqual(table(far), home);
+  // the light one unit further from the camera: another table
+  assert.equal(near.light([36, 8, 11], 0xfff1d6).lastError, 0);
+  assert.notDeepEqual(table(near), home);
+  // and the camera along with it: the home table again
+  assert.equal(near.camera([40.25, 0.3, 12], [40, 0, 6]).lastError, 0);
+  assert.deepEqual(table(near), home);
+  // the light behind the camera's back instead of before it: the table turns
+  assert.equal(near.light([44, 8, 11], 0xfff1d6).lastError, 0);
+  const turned = table(near);
+  assert.notDeepEqual(turned, home);
+  // a hundredth of a unit: every texel keeps its level. The glow used to be a
+  // sum over 400 sample directions, of which two or three lay in the sun's lobe,
+  // so a small move of the light moved a texel by half the glow.
+  const still = build([0, 0, 0]);
+  assert.equal(still.camera([0.26, 0.3, 6], [0, 0, 0]).lastError, 0);
+  const moved = table(still);
+  let worst = 0;
+  for (let index = 0; index < moved.length; index += 1) {
+    worst = Math.max(worst, Math.abs(moved[index] - home[index]));
+  }
+  assert.ok(worst <= 1, `a hundredth of a unit moved a texel by ${worst} levels`);
+  // the dome off: the light is no input at all
+  const dark = build([0, 0, 0]);
+  dark.environment({ ambientModel: "sky", skyStrength: 0 });
+  const unlit = table(dark);
+  dark.light([9, -8, 11], 0xfff1d6);
+  assert.deepEqual(table(dark), unlit);
 });
 
 // Tracks in the world frame: an absolute track of places names world places,

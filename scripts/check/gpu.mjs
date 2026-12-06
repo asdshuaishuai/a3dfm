@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-four analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-five analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -41,7 +41,11 @@
 //                                        through it being the scene's own), and
 //                                        skinning (a square carried by its bones,
 //                                        a skinned caster's shadow, vertex
-//                                        colours)
+//                                        colours), the render origin and the sky
+//                                        table's reference (the same scene a
+//                                        million units apart, the sky table read
+//                                        by the light's azimuth as the camera
+//                                        sees it)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)
@@ -2899,7 +2903,15 @@ async function pageOracles(config) {
     // a whole number of units apart. A plan is written relative to the
     // camera's position snapped to the unit grid, so the plan words, the
     // particles, the frame and the picks are the same at both places.
-    const farOriginProbe = async (lift) => {
+    // The scene reads the sky irradiance table, and the table is compared as
+    // bytes. Built from the light as the camera sees it, it is the same at both
+    // places; the same again for a third placement half a unit over, which
+    // snaps the camera into the next unit cell (built from the light relative
+    // to that origin, it would follow the origin instead); and another one for
+    // the light alone half a unit from the camera. `eye` is where the camera
+    // sits in its unit cell and `lightX` the light's offset from the same
+    // origin, both exactly representable.
+    const farOriginProbe = async (lift, eye, lightX) => {
       engine.reset(101);
       // the particles fly in the anchor's frame, so the anchor stands where the scene does
       engine.anchor(lift([0, 0, 0]));
@@ -2909,9 +2921,9 @@ async function pageOracles(config) {
       const nozzle = engine.spawn({ shape: "orb", position: lift([0, 1.2, 0]), scale: [0.04, 0.04, 0.04], color: 0xffffff }).lastSpawned;
       engine.opacity(nozzle, 0);
       engine.emitter({ target: nozzle, count: 64, speed: 1.5, spread: 0.4, tilt: 0, gravity: 2, life: 40, period: 60, seed: 9, floor: -16 });
-      engine.camera(lift([0.3, 0.4, 6]), lift([0, 0, 0]));
-      engine.light(lift([-4, 8, 5]), 0xfff1d6);
-      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.5 });
+      engine.camera(lift([eye, 0.4, 6]), lift([0, 0, 0]));
+      engine.light(lift([lightX, 8, 5]), 0xfff1d6);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.5, ambientModel: "sky", skyStrength: 1 });
       engine.renderAt(37);
       const memory = engine.exports.memory;
       const exports = engine.exports;
@@ -2919,11 +2931,16 @@ async function pageOracles(config) {
       const particles = new Uint8Array(memory.buffer, exports.particles_address(), exports.particles_length()).slice();
       const shot = await capture(engine, backend);
       const plan = engine.renderPlan();
-      return { shot, words, particles, picked: [engine.query(384, 240).id, engine.query(300, 262).id, engine.query(60, 60).id], origin: [plan.origin.x, plan.origin.y, plan.origin.z] };
+      const sky = new Uint8Array(plan.frameTextures.find((entry) => entry.key === "sky-irradiance").pixels).slice();
+      return { shot, words, particles, sky, picked: [engine.query(384, 240).id, engine.query(300, 262).id, engine.query(60, 60).id], origin: [plan.origin.x, plan.origin.y, plan.origin.z] };
     };
     const sameBytes = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
-    const originNear = await farOriginProbe((place) => place.map((value, axis) => value + [20, -20, 40][axis]));
-    const originFar = await farOriginProbe((place) => place.map((value, axis) => value + [20 + 1000000, -20 - 2000000, 40 + 3000000][axis]));
+    const liftedBy = (x, y, z) => (place) => place.map((value, axis) => value + [x, y, z][axis]);
+    const originNear = await farOriginProbe(liftedBy(20, -20, 40), 0.3, -4);
+    const originFar = await farOriginProbe(liftedBy(20 + 1000000, -20 - 2000000, 40 + 3000000), 0.3, -4);
+    const cellNear = await farOriginProbe(liftedBy(20, -20, 40), 0.25, -3.75);
+    const cellFar = await farOriginProbe(liftedBy(20.5, -20, 40), 0.25, -3.75);
+    const shifted = await farOriginProbe(liftedBy(20, -20, 40), 0.25, -3.25);
     const farOrigin = {
       frameBytes: originNear.shot.length,
       differingBytes: originNear.shot.reduce((count, value, index) => count + (value !== originFar.shot[index] ? 1 : 0), 0),
@@ -2934,9 +2951,88 @@ async function pageOracles(config) {
       picked: [originNear.picked, originFar.picked],
       nearOrigin: originNear.origin,
       farOrigin: originFar.origin,
+      skyBytes: originNear.sky.length,
+      sameSky: originNear.sky.length > 0 && sameBytes(originNear.sky, originFar.sky),
+      cellDifferingBytes: cellNear.shot.reduce((count, value, index) => count + (value !== cellFar.shot[index] ? 1 : 0), 0),
+      cellSameSky: cellNear.sky.length > 0 && sameBytes(cellNear.sky, cellFar.sky),
+      cellOrigins: [cellNear.origin, cellFar.origin],
+      shiftedSameSky: cellNear.sky.length > 0 && sameBytes(cellNear.sky, shifted.sky),
     };
+    // The sky table is read by the light's azimuth as the camera sees it. A
+    // A white matte orb lit from its left, low, from far enough that no pixel
+    // of it saturates. Just past its terminator, where the direct light is
+    // nothing, a surface facing within twenty degrees of the light still takes
+    // the sun's glow from the table, and under a dark ambient sky that glow is
+    // most of what it shows. The same scene eight units over, the camera and
+    // the light along with it. Both cameras are inside the box, so the render
+    // origin is the world origin and the light's azimuth in that frame has
+    // turned by thirty degrees, while the table is the same bytes; read by the
+    // render frame's azimuth instead, the glow in that band moves with it.
+    // The band is told by geometry, the orb's normal at each pixel read off
+    // the disc: elsewhere the self-shadowing of the lit side samples the
+    // shadow map at another phase in the two placements.
+    const skyAzimuthProbe = async (shift) => {
+      engine.reset(102);
+      const orb = engine.spawn({ shape: "orb", position: [shift, 0, 0], scale: [0.6, 0.6, 0.6], color: 0xffffff }).lastSpawned;
+      engine.material(orb, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(orb, 0);
+      engine.camera([shift + 0.25, 0.4, 6], [shift, 0, 0]);
+      engine.light([shift - 12, 6, 8], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0x202020, ambientIntensity: 2, ambientModel: "sky", skyStrength: 1 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      const seen = engine.observe();
+      const sky = new Uint8Array(plan.frameTextures.find((entry) => entry.key === "sky-irradiance").pixels).slice();
+      return { shot, sky, width: seen.frameWidth, height: seen.frameHeight };
+    };
+    const azimuthHome = await skyAzimuthProbe(0);
+    const azimuthAway = await skyAzimuthProbe(8);
+    // the orb fills the middle of the frame and the camera looks at its centre;
+    // its radius is read from the lit area, its normals off the disc, and the
+    // light stands at (-12, 6, 8) from it
+    const bandLevel = (frame, x, y) => frame.shot[(y * frame.width + x) * 4];
+    let litPixels = 0;
+    for (let index = 0; index < azimuthHome.shot.length; index += 4) {
+      if (azimuthHome.shot[index] > 12) litPixels += 1;
+    }
+    const radius = Math.sqrt(litPixels / Math.PI);
+    const centreX = azimuthHome.width / 2;
+    const centreY = azimuthHome.height / 2;
+    const toLight = [-12, 6, 8].map((value) => value / Math.sqrt(12 * 12 + 6 * 6 + 8 * 8));
+    let bandPixels = 0;
+    let bandDiffering = 0;
+    let bandOverTwelve = 0;
+    let bandLargest = 0;
+    for (let y = 0; y < azimuthHome.height; y += 1) {
+      for (let x = 0; x < azimuthHome.width; x += 1) {
+        const nx = (x + 0.5 - centreX) / radius;
+        const ny = (centreY - y - 0.5) / radius;
+        const flat = nx * nx + ny * ny;
+        if (flat >= 0.8) continue;
+        const facing = toLight[0] * nx + toLight[1] * ny + toLight[2] * Math.sqrt(1 - flat);
+        if (facing > -0.06 || facing < -0.34) continue;
+        bandPixels += 1;
+        const difference = Math.abs(bandLevel(azimuthHome, x, y) - bandLevel(azimuthAway, x, y));
+        if (difference > 0) bandDiffering += 1;
+        if (difference > 12) bandOverTwelve += 1;
+        bandLargest = Math.max(bandLargest, difference);
+      }
+    }
+    const skyAzimuth = {
+      frameBytes: azimuthHome.shot.length,
+      differingBytes: azimuthHome.shot.reduce((count, value, index) => count + (value !== azimuthAway.shot[index] ? 1 : 0), 0),
+      radius,
+      bandPixels,
+      bandDiffering,
+      bandOverTwelve,
+      bandLargest,
+      skyBytes: azimuthHome.sky.length,
+      sameSky: azimuthHome.sky.length > 0 && sameBytes(azimuthHome.sky, azimuthAway.sky),
+    };
+
     results[backend] = {
       farOrigin,
+      skyAzimuth,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
@@ -3225,9 +3321,17 @@ async function checkPhysics() {
         const far = origin.farOrigin ?? [0, 0, 0];
         const shift = far.map((value, axis) => value - near[axis]);
         const pickedSame = Array.isArray(origin.picked?.[0]) && origin.picked[0].join() === origin.picked[1]?.join();
-        const ok = origin.differingBytes === 0 && origin.sameWords === true && origin.sameParticles === true && pickedSame && origin.picked[0][0] > 0 && shift.join() === "1000000,-2000000,3000000";
+        const cells = origin.cellOrigins ?? [[0, 0, 0], [0, 0, 0]];
+        const cellShift = cells[1].map((value, axis) => value - cells[0][axis]);
+        const ok = origin.differingBytes === 0 && origin.sameWords === true && origin.sameParticles === true && pickedSame && origin.picked[0][0] > 0 && shift.join() === "1000000,-2000000,3000000" && origin.sameSky === true && origin.cellSameSky === true && cellShift.join() === "1,0,0" && origin.shiftedSameSky === false;
         failed ||= !ok;
-        console.log(`  ${"farOrigin".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same scene with a jet and a turning slab, placed twice with both cameras outside the box of +-16, a million units apart: ${origin.differingBytes} of ${origin.frameBytes} frame bytes differ; ${origin.planWords} bytes of plan words ${origin.sameWords ? "identical" : "DIFFER"}; ${origin.particleBytes} bytes of particles ${origin.sameParticles ? "identical" : "DIFFER"}; picks ${JSON.stringify(origin.picked)}; render origins ${near.join("/")} and ${far.join("/")}`);
+        console.log(`  ${"farOrigin".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same scene with a jet, a turning slab and the sky table, placed twice with both cameras outside the box of +-16, a million units apart: ${origin.differingBytes} of ${origin.frameBytes} frame bytes differ; ${origin.planWords} bytes of plan words ${origin.sameWords ? "identical" : "DIFFER"}; ${origin.particleBytes} bytes of particles ${origin.sameParticles ? "identical" : "DIFFER"}; picks ${JSON.stringify(origin.picked)}; render origins ${near.join("/")} and ${far.join("/")}; ${origin.skyBytes} bytes of sky table ${origin.sameSky ? "identical" : "DIFFER"}; the scene half a unit over, which snaps the camera into the next unit cell, light and all: sky table ${origin.cellSameSky ? "identical" : "DIFFER"} (${origin.cellDifferingBytes} frame bytes differ, edge samples the other origin rounds another way, not judged), origins ${cells[0].join("/")} and ${cells[1].join("/")}; the light alone half a unit from the camera: sky table ${origin.shiftedSameSky ? "IDENTICAL" : "another"}`);
+      }
+      {
+        const finding = entry.skyAzimuth ?? {};
+        const ok = finding.sameSky === true && finding.bandOverTwelve === 0 && (finding.bandDiffering ?? 1) * 10 <= (finding.bandPixels ?? 0);
+        failed ||= !ok;
+        console.log(`  ${"skyAzimuth".padEnd(17)} ${ok ? "pass" : "FAIL"}  a matte orb lit from the left under a dark sky, placed twice eight units apart with its camera and light, inside the box both times: ${finding.skyBytes} bytes of sky table ${finding.sameSky ? "identical" : "DIFFER"}; in the band past the terminator, ${finding.bandDiffering} of ${finding.bandPixels} pixels differ, ${finding.bandOverTwelve} past twelve levels (largest ${finding.bandLargest}); the whole frame ${finding.differingBytes} of ${finding.frameBytes} bytes (limit: a tenth of the band, none past twelve)`);
       }
       {
         const finding = entry.aoMap;

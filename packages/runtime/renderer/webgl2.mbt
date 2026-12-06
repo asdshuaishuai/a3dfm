@@ -551,7 +551,7 @@ const FRAGMENT_SOURCE : String =
   #|  vec3 specularLight = environment;
   #|  if (uSkyModel > 0.5) {
   #|    vec2 level = n.xz;
-  #|    vec2 toward = normalize(uLightPosition.xz + vec2(1e-5, 0.0));
+  #|    vec2 toward = normalize((uLightPosition - uCameraPosition).xz + vec2(1e-5, 0.0));
   #|    float phi = length(level) > 1e-4 ? atan(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y) : 0.0;
   #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5);
   #|    diffuseLight = texture(uSkyTable, tableUv).rgb * uSkyScale;

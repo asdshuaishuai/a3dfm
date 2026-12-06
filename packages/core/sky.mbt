@@ -14,15 +14,29 @@ const SKY_RINGS : Int32 = 20
 const SKY_AZIMUTHS : Int32 = 20
 
 ///|
+// the sun's glow in the table: the share of the glow lobe that stands above a
+// surface's horizon, by the cosine of the angle between the surface's normal
+// and the direction to the light. A word a 256th of the way from the cosine
+// where the lobe first touches the horizon to the one where it has left it
+pub const SKY_LOBE_WORDS : Int32 = 257
+
+///|
+// how far from the light the lobe is followed: cos^160 has fallen below 5e-5
+pub const SKY_LOBE_REACH : Float = 0.34906585F
+
+///|
+// the mean of cos^160 over a hemisphere, the whole of the lobe standing on
+// one side: the integral of cos^160 sin from the pole to the horizon is 1/161
+pub const SKY_LOBE_MEAN : Float = 0.00621118F
+
+///|
 pub struct SkyTable {
   shade : FixedArray[Float]
   physical : FixedArray[Float]
   glow : FixedArray[Float]
   table : FixedArray[Float]
-  mut glow_x : Int32
-  mut glow_y : Int32
-  mut glow_z : Int32
-  mut glow_ready : Bool
+  lobe : FixedArray[Float]
+  mut lobe_ready : Bool
   mut shade_ready : Bool
   mut physical_ready : Bool
   mut integrations : Int32
@@ -37,15 +51,103 @@ pub fn SkyTable::new() -> SkyTable {
     physical: FixedArray::make(cells * 3, 0.0F),
     glow: FixedArray::make(cells, 0.0F),
     table: FixedArray::make(cells * 3, 0.0F),
-    glow_x: 0,
-    glow_y: 0,
-    glow_z: 0,
-    glow_ready: false,
+    lobe: FixedArray::make(SKY_LOBE_WORDS, 0.0F),
+    lobe_ready: false,
     shade_ready: false,
     physical_ready: false,
     integrations: 0,
     peak: 1.0F,
   }
+}
+
+///|
+fn sky_tan(value : Float) -> Float {
+  Float::from_double(@math.tan(value.to_double()))
+}
+
+///|
+// cos^160 as a ladder of squares: what powf gave, without the call
+fn sky_lobe_weight(cosine : Float) -> Float {
+  let square = cosine * cosine
+  let fourth = square * square
+  let fifth = fourth * cosine
+  let tenth = fifth * fifth
+  let twentieth = tenth * tenth
+  let fortieth = twentieth * twentieth
+  let eightieth = fortieth * fortieth
+  eightieth * eightieth
+}
+
+///|
+// the share of a ring of radius `theta` around the light that lies above a
+// horizon the light stands `delta` above: the ring is cut by a great circle
+fn sky_ring_share(theta : Float, delta : Float) -> Float {
+  let edge = -(sky_tan(delta) / sky_tan(theta))
+  let edge = if edge < -1.0F {
+    -1.0F
+  } else if edge > 1.0F {
+    1.0F
+  } else {
+    edge
+  }
+  Float::from_double(@math.acos(edge.to_double())) / 3.1415927F
+}
+
+///|
+// the lobe table: for every cosine in the range where the lobe straddles the
+// horizon, the share of the lobe's weight that stands above it, as a sum over
+// 256 rings around the light. A one-time pass, about 12 ms in Node; 512 rings
+// read the same to a part in ten thousand
+fn sky_lobe_build(table : SkyTable) -> Unit {
+  let steps = 256
+  let width = SKY_LOBE_REACH / Float::from_int(steps)
+  let span = sky_sin(SKY_LOBE_REACH)
+  let deltas = FixedArray::make(SKY_LOBE_WORDS, 0.0F)
+  for word in 0..<SKY_LOBE_WORDS {
+    let cosine = -span +
+      2.0F * span * Float::from_int(word) / Float::from_int(SKY_LOBE_WORDS - 1)
+    deltas[word] = Float::from_double(@math.asin(cosine.to_double()))
+  }
+  let shares = FixedArray::make(SKY_LOBE_WORDS, 0.0F)
+  let mut total = 0.0F
+  for step in 0..<steps {
+    let theta = (Float::from_int(step) + 0.5F) * width
+    let weight = sky_lobe_weight(sky_cos(theta)) * sky_sin(theta) * width
+    total += weight
+    for word in 0..<SKY_LOBE_WORDS {
+      shares[word] += weight * sky_ring_share(theta, deltas[word])
+    }
+  }
+  // in the units of the other sums, which are sums over 400 samples
+  let unit = SKY_LOBE_MEAN * Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
+  for word in 0..<SKY_LOBE_WORDS {
+    table.lobe[word] = shares[word] / total * unit
+  }
+  table.lobe_ready = true
+}
+
+///|
+// the glow a surface receives from a light `facing` its normal, by the cosine
+// of that angle: the whole lobe inside seventy degrees, none past a hundred
+// and ten, and between them a word of the table, or the two it lies between
+fn sky_lobe(table : SkyTable, facing : Float) -> Float {
+  let span = sky_sin(SKY_LOBE_REACH)
+  let whole = SKY_LOBE_MEAN * Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
+  if facing >= span {
+    return whole
+  }
+  if facing <= -span {
+    return 0.0F
+  }
+  let place = (facing + span) /
+    (2.0F * span) *
+    Float::from_int(SKY_LOBE_WORDS - 1)
+  let low = place.to_int()
+  if low >= SKY_LOBE_WORDS - 1 {
+    return table.lobe[SKY_LOBE_WORDS - 1]
+  }
+  let near = table.lobe[low]
+  near + (table.lobe[low + 1] - near) * (place - Float::from_int(low))
 }
 
 ///|
@@ -104,19 +206,9 @@ fn sky_cross(
 }
 
 ///|
-// one pass over every sample direction of every cell; each flag says which of the
-// three sums the pass accumulates (the others are left as they were)
-fn sky_integrate(
-  table : SkyTable,
-  flat_x : Float,
-  flat_z : Float,
-  toward_x : Float,
-  toward_y : Float,
-  toward_z : Float,
-  shade : Bool,
-  physical : Bool,
-  glow : Bool,
-) -> Unit {
+// one pass over every sample direction of every cell; each flag says which of
+// the two sums the pass accumulates (the other is left as it was)
+fn sky_integrate(table : SkyTable, shade : Bool, physical : Bool) -> Unit {
   let along = FixedArray::make(SKY_RINGS, 0.0F)
   let sideways = FixedArray::make(SKY_RINGS, 0.0F)
   for ring_index in 0..<SKY_RINGS {
@@ -150,8 +242,8 @@ fn sky_integrate(
     for column in 0..<(SKY_COLUMNS + 1) {
       let cosine = angle_cos[column]
       let sine = angle_sin[column]
-      let normal_x = ring * (flat_x * cosine - flat_z * sine)
-      let normal_z = ring * (flat_x * sine + flat_z * cosine)
+      let normal_x = ring * cosine
+      let normal_z = ring * sine
       let (cross_x, cross_y, cross_z) = if height > 0.9F || height < -0.9F {
         sky_cross(1.0F, 0.0F, 0.0F, normal_x, height, normal_z)
       } else {
@@ -160,27 +252,21 @@ fn sky_integrate(
       let (tangent_x, tangent_y, tangent_z) = sky_norm(
         cross_x, cross_y, cross_z,
       )
-      let (bitangent_x, bitangent_y, bitangent_z) = sky_cross(
+      let (_, bitangent_y, _) = sky_cross(
         normal_x, height, normal_z, tangent_x, tangent_y, tangent_z,
       )
       let mut sum_shade = 0.0F
       let mut sum_physical_r = 0.0F
       let mut sum_physical_g = 0.0F
       let mut sum_physical_b = 0.0F
-      let mut sum_glow = 0.0F
       for ring_index in 0..<SKY_RINGS {
         let spread = along[ring_index]
         let around = sideways[ring_index]
         for azimuth in 0..<SKY_AZIMUTHS {
-          let step_x = around *
-            (tangent_x * turn_cos[azimuth] + bitangent_x * turn_sin[azimuth]) +
-            normal_x * spread
+          // both sums see the height of the sample direction alone
           let step_y = around *
             (tangent_y * turn_cos[azimuth] + bitangent_y * turn_sin[azimuth]) +
             height * spread
-          let step_z = around *
-            (tangent_z * turn_cos[azimuth] + bitangent_z * turn_sin[azimuth]) +
-            normal_z * spread
           if shade {
             let upper = 0.28F + 0.8F * sky_smooth(-0.15F, 0.65F, step_y)
             sum_shade += 0.32F + upper * sky_smooth(-0.35F, 0.05F, step_y)
@@ -195,19 +281,6 @@ fn sky_integrate(
             sum_physical_b += 0.32F +
               (1.25F + (1.0F - 1.25F) * lift - 0.32F) * blend
           }
-          if glow {
-            let facing = step_x * toward_x +
-              step_y * toward_y +
-              step_z * toward_z
-            sum_glow += @math.powf(
-              if facing > 0.0F {
-                facing
-              } else {
-                0.0F
-              },
-              160.0F,
-            )
-          }
         }
       }
       if shade {
@@ -218,9 +291,6 @@ fn sky_integrate(
         table.physical[cell * 3 + 1] = sum_physical_g
         table.physical[cell * 3 + 2] = sum_physical_b
       }
-      if glow {
-        table.glow[cell] = sum_glow
-      }
       cell += 1
     }
   }
@@ -230,59 +300,61 @@ fn sky_integrate(
   if physical {
     table.physical_ready = true
   }
-  if glow {
-    table.glow_ready = true
-  }
   table.integrations += 1
 }
 
 ///|
 // the irradiance of the analytic sky, integrated over the hemisphere around each
 // table normal. The table is linear in the ambient colour and in the light colour:
-// the sums over the sample directions depend on the geometry and on the light
-// direction alone, so they are integrated once and only combined per emit
+// the sums over the sample directions depend on the geometry alone, so they are
+// integrated once and only combined per emit. The glow is not a sum at all: the
+// lobe turns with the light, so what a surface receives depends on the cosine
+// between its normal and the direction to the light and on nothing else, and
+// that is one table of its own. `view` is the light as its camera sees it
 pub fn SkyTable::emit(
   self : SkyTable,
   ambient_colour : Int32,
   ambient_intensity : Int32,
   sky_strength : Int32,
   light_colour : Int32,
-  light_x : Int32,
-  light_y : Int32,
-  light_z : Int32,
+  view_x : Int32,
+  view_y : Int32,
+  view_z : Int32,
 ) -> Unit {
   let intensity = Float::from_int(ambient_intensity) / 65536.0F
   let dome = Float::from_int(sky_strength) / 65536.0F
   let lit = dome > 0.0001F
   let shade = !self.shade_ready && !lit
   let physical = lit && !self.physical_ready
-  let glow = lit &&
-    (
-      !self.glow_ready ||
-      self.glow_x != light_x ||
-      self.glow_y != light_y ||
-      self.glow_z != light_z
-    )
-  // the sums that do not see the light are integrated once, in a frame of their
-  // own: by azimuth they are symmetric up to the sampling, so tying them to the
-  // light would make the table follow the light and depend on where it was
   if shade || physical {
-    sky_integrate(self, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, shade, physical, false)
+    sky_integrate(self, shade, physical)
   }
-  if glow {
-    let position_x = Float::from_int(light_x) / 65536.0F
-    let position_y = Float::from_int(light_y) / 65536.0F
-    let position_z = Float::from_int(light_z) / 65536.0F
-    let (toward_x, toward_y, toward_z) = sky_norm(
-      position_x, position_y, position_z,
+  if lit {
+    if !self.lobe_ready {
+      sky_lobe_build(self)
+    }
+    // in a frame turned so that the light's flat direction is the first axis,
+    // a cell's normal meets the light at the cosine of its ring times the
+    // column's angle, scaled by the light's own distance from the vertical
+    let (_, height, _) = sky_norm(
+      Float::from_int(view_x) / 65536.0F,
+      Float::from_int(view_y) / 65536.0F,
+      Float::from_int(view_z) / 65536.0F,
     )
-    let (flat_x, _, flat_z) = sky_norm(toward_x, 0.0F, toward_z)
-    sky_integrate(
-      self, flat_x, flat_z, toward_x, toward_y, toward_z, false, false, true,
-    )
-    self.glow_x = light_x
-    self.glow_y = light_y
-    self.glow_z = light_z
+    let flat = (1.0F - height * height).sqrt()
+    let mut cell = 0
+    for row in 0..<SKY_ROWS {
+      let ring_y = -1.0F +
+        2.0F * (Float::from_int(row) + 0.5F) / Float::from_int(SKY_ROWS)
+      let ring = (1.0F - ring_y * ring_y).sqrt()
+      for column in 0..<(SKY_COLUMNS + 1) {
+        let angle = -3.1415927F +
+          6.2831853F * Float::from_int(column) / Float::from_int(SKY_COLUMNS)
+        let facing = ring * sky_cos(angle) * flat + ring_y * height
+        self.glow[cell] = sky_lobe(self, facing)
+        cell += 1
+      }
+    }
   }
   let ambient_r = sky_linear(ambient_colour, 16)
   let ambient_g = sky_linear(ambient_colour, 8)
@@ -292,8 +364,8 @@ pub fn SkyTable::emit(
   let light_b = sky_linear(light_colour, 0)
   let inverse = 1.0F / Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
   let halo = 2.5F * dome
-  let mut peak = 0.0F
   let cells = SKY_CELLS
+  let mut peak = 0.0F
   for cell in 0..<cells {
     for channel in 0..<3 {
       let ambient = if channel == 0 {

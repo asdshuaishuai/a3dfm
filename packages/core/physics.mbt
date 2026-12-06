@@ -483,7 +483,7 @@ pub fn World::physics_report(
     if !self.entities[source].alive() || !self.emitters[source].alive {
       continue
     }
-    let origin = self.entities[source].position()
+    let origin = self.entity_anchored(source)
     let x = Float::from_int(origin.x) / 65_536.0F
     let y = Float::from_int(origin.y) / 65_536.0F
     let z = Float::from_int(origin.z) / 65_536.0F

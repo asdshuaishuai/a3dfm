@@ -126,9 +126,9 @@ fn write_entity_at(
   let rotation = entity.rotation()
   put(@core.ENT_ID, entity.id())
   put(@core.ENT_SHAPE, entity.shape())
-  put(@core.ENT_POS_X, f32_bits_q(position.x))
-  put(@core.ENT_POS_Y, f32_bits_q(position.y))
-  put(@core.ENT_POS_Z, f32_bits_q(position.z))
+  put(@core.ENT_POS_X, f32_bits_q(position.x.to_int()))
+  put(@core.ENT_POS_Y, f32_bits_q(position.y.to_int()))
+  put(@core.ENT_POS_Z, f32_bits_q(position.z.to_int()))
   put(@core.ENT_SCALE_X, f32_bits_q(scale.x))
   put(@core.ENT_SCALE_Y, f32_bits_q(scale.y))
   put(@core.ENT_SCALE_Z, f32_bits_q(scale.z))
@@ -820,12 +820,12 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_PLAN_LENGTH, runtime.plan_length)
   host_metric(@core.METRIC_QUERY_ID, world.query_id())
   let camera = world.camera()
-  host_metric(@core.METRIC_CAMERA_X, camera.position().x)
-  host_metric(@core.METRIC_CAMERA_Y, camera.position().y)
-  host_metric(@core.METRIC_CAMERA_Z, camera.position().z)
-  host_metric(@core.METRIC_TARGET_X, camera.target().x)
-  host_metric(@core.METRIC_TARGET_Y, camera.target().y)
-  host_metric(@core.METRIC_TARGET_Z, camera.target().z)
+  host_metric(@core.METRIC_CAMERA_X, camera.position().x.to_int())
+  host_metric(@core.METRIC_CAMERA_Y, camera.position().y.to_int())
+  host_metric(@core.METRIC_CAMERA_Z, camera.position().z.to_int())
+  host_metric(@core.METRIC_TARGET_X, camera.target().x.to_int())
+  host_metric(@core.METRIC_TARGET_Y, camera.target().y.to_int())
+  host_metric(@core.METRIC_TARGET_Z, camera.target().z.to_int())
   host_metric(@core.METRIC_FRAME_WIDTH, runtime.frame_width)
   host_metric(@core.METRIC_FRAME_HEIGHT, runtime.frame_height)
   host_metric(@core.METRIC_STAGED, if is_staged { 1 } else { 0 })
@@ -1452,9 +1452,9 @@ fn emit_sky_table(world : @core.World) -> Unit {
       world.ambient_intensity(),
       world.sky_strength(),
       light_colour,
-      position.x,
-      position.y,
-      position.z,
+      position.x.to_int(),
+      position.y.to_int(),
+      position.z.to_int(),
     ]
   }
   for word in key_words {
@@ -1470,9 +1470,9 @@ fn emit_sky_table(world : @core.World) -> Unit {
     world.ambient_intensity(),
     world.sky_strength(),
     light_colour,
-    position.x,
-    position.y,
-    position.z,
+    position.x.to_int(),
+    position.y.to_int(),
+    position.z.to_int(),
   )
   let cells = @core.SKY_CELLS
   memory_store_i32(SKY_TABLE_ADDRESS, SKY_TABLE_MAGIC)
@@ -1773,9 +1773,9 @@ fn emit_install() -> UInt64 {
   hash = hash_i32(hash, 1)
   hash = hash_i32(hash, world.sequence())
   hash = hash_i32(hash, if is_staged { 1 } else { 0 })
-  hash = hash_i32(hash, light.x)
-  hash = hash_i32(hash, light.y)
-  hash = hash_i32(hash, light.z)
+  hash = hash_i32(hash, light.x.to_int())
+  hash = hash_i32(hash, light.y.to_int())
+  hash = hash_i32(hash, light.z.to_int())
   hash = hash_i32(hash, world.light_color())
   let lamps = lamp_slots(world)
   hash = hash_i32(hash, lamps.length())
@@ -1816,9 +1816,9 @@ fn emit_install() -> UInt64 {
       let rotation = entity.rotation()
       hash = hash_i32(hash, entity.id())
       hash = hash_i32(hash, entity.shape())
-      hash = hash_i32(hash, f32_bits_q(position.x))
-      hash = hash_i32(hash, f32_bits_q(position.y))
-      hash = hash_i32(hash, f32_bits_q(position.z))
+      hash = hash_i32(hash, f32_bits_q(position.x.to_int()))
+      hash = hash_i32(hash, f32_bits_q(position.y.to_int()))
+      hash = hash_i32(hash, f32_bits_q(position.z.to_int()))
       hash = hash_i32(hash, f32_bits_q(scale.x))
       hash = hash_i32(hash, f32_bits_q(scale.y))
       hash = hash_i32(hash, f32_bits_q(scale.z))
@@ -1914,9 +1914,9 @@ fn emit_install() -> UInt64 {
   write_install_word(5, hash_hi(hash))
   write_install_word(6, if is_staged { 1 } else { 0 })
   write_install_word(7, triangles)
-  write_install_word(8, light.x)
-  write_install_word(9, light.y)
-  write_install_word(10, light.z)
+  write_install_word(8, light.x.to_int())
+  write_install_word(9, light.y.to_int())
+  write_install_word(10, light.z.to_int())
   write_install_word(11, world.light_color())
   write_install_word(12, world.exposure())
   write_install_word(13, world.ambient_color())
@@ -1998,12 +1998,12 @@ pub fn render() -> Int32 {
   hash = hash_i32(hash, runtime.frame_height)
   hash = hash_i32(hash, if is_staged { 1 } else { 0 })
   hash = hash_i32(hash, world.query_id())
-  hash = hash_i32(hash, camera.position().x)
-  hash = hash_i32(hash, camera.position().y)
-  hash = hash_i32(hash, camera.position().z)
-  hash = hash_i32(hash, camera.target().x)
-  hash = hash_i32(hash, camera.target().y)
-  hash = hash_i32(hash, camera.target().z)
+  hash = hash_i32(hash, camera.position().x.to_int())
+  hash = hash_i32(hash, camera.position().y.to_int())
+  hash = hash_i32(hash, camera.position().z.to_int())
+  hash = hash_i32(hash, camera.target().x.to_int())
+  hash = hash_i32(hash, camera.target().y.to_int())
+  hash = hash_i32(hash, camera.target().z.to_int())
   hash = hash_i32(hash, world.exposure())
   hash = hash_i32(hash, world.ambient_color())
   hash = hash_i32(hash, world.ambient_intensity())
@@ -2071,9 +2071,9 @@ pub fn render() -> Int32 {
       let rotation = entity.rotation()
       hash = hash_i32(hash, entity.id())
       hash = hash_i32(hash, entity.shape())
-      hash = hash_i32(hash, f32_bits_q(position.x))
-      hash = hash_i32(hash, f32_bits_q(position.y))
-      hash = hash_i32(hash, f32_bits_q(position.z))
+      hash = hash_i32(hash, f32_bits_q(position.x.to_int()))
+      hash = hash_i32(hash, f32_bits_q(position.y.to_int()))
+      hash = hash_i32(hash, f32_bits_q(position.z.to_int()))
       hash = hash_i32(hash, f32_bits_q(scale.x))
       hash = hash_i32(hash, f32_bits_q(scale.y))
       hash = hash_i32(hash, f32_bits_q(scale.z))
@@ -2161,15 +2161,15 @@ pub fn render() -> Int32 {
   write_word(6, runtime.frame_height)
   write_word(7, world.query_id())
   write_word(8, if is_staged { 1 } else { 0 })
-  write_word(9, camera.position().x)
-  write_word(10, camera.position().y)
-  write_word(11, camera.position().z)
-  write_word(12, camera.target().x)
-  write_word(13, camera.target().y)
-  write_word(14, camera.target().z)
-  write_word(15, light.x)
-  write_word(16, light.y)
-  write_word(17, light.z)
+  write_word(9, camera.position().x.to_int())
+  write_word(10, camera.position().y.to_int())
+  write_word(11, camera.position().z.to_int())
+  write_word(12, camera.target().x.to_int())
+  write_word(13, camera.target().y.to_int())
+  write_word(14, camera.target().z.to_int())
+  write_word(15, light.x.to_int())
+  write_word(16, light.y.to_int())
+  write_word(17, light.z.to_int())
   write_word(18, world.light_color())
   write_word(19, count)
   write_word(20, triangles + particle_triangles)

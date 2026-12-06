@@ -40,6 +40,8 @@ pub fn hash_u64(UInt64, UInt64) -> UInt64
 
 pub fn hash_vec(UInt64, Vec3) -> UInt64
 
+pub fn hash_vec_l(UInt64, Vec3L) -> UInt64
+
 pub fn isqrt(Int64) -> Int64
 
 pub fn mul(Int32, Int32) -> Int32
@@ -99,6 +101,21 @@ pub fn Vec3::scale(Self, Int32) -> Self
 pub fn Vec3::sub(Self, Self) -> Self
 pub fn Vec3::valid(Self) -> Bool
 pub fn Vec3::zero() -> Self
+
+pub(all) struct Vec3L {
+  x : Int64
+  y : Int64
+  z : Int64
+}
+pub fn Vec3L::add(Self, Self) -> Self
+pub fn Vec3L::from_vec(Vec3) -> Self
+pub fn Vec3L::narrow(Self) -> Bool
+pub fn Vec3L::offset(Self, Self) -> Vec3
+pub fn Vec3L::plus(Self, Vec3) -> Self
+pub fn Vec3L::sub(Self, Self) -> Self
+pub fn Vec3L::to_vec(Self) -> Vec3
+pub fn Vec3L::valid(Self) -> Bool
+pub fn Vec3L::zero() -> Self
 
 // Type aliases
 

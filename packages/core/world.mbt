@@ -39,8 +39,8 @@ pub const CAMERA_FOCAL_MAX : Int32 = 12 * ONE
 
 ///|
 pub struct Camera {
-  position : Vec3
-  target : Vec3
+  position : Vec3L
+  target : Vec3L
   focal : Int32
 }
 
@@ -54,7 +54,7 @@ pub struct Entity {
   id : Int32
   alive : Bool
   shape : Int32
-  position : Vec3
+  position : Vec3L
   scale : Vec3
   rotation : Vec3
   color : Int32
@@ -92,7 +92,7 @@ pub fn Entity::empty() -> Entity {
     id: 0,
     alive: false,
     shape: SHAPE_CUBE,
-    position: Vec3::zero(),
+    position: Vec3L::zero(),
     scale: Vec3::{ x: ONE, y: ONE, z: ONE, },
     rotation: Vec3::zero(),
     color: 0xFFFFFF,
@@ -132,7 +132,7 @@ pub struct World {
   mut seed : UInt32
   mut sequence : Int32
   mut camera : Camera
-  mut light_position : Vec3
+  mut light_position : Vec3L
   mut light_color : Int32
   mut exposure : Int32
   mut ambient_color : Int32
@@ -174,7 +174,11 @@ pub struct World {
   mut scatters : FixedArray[Scatter]
   mut space_time : SpaceTime
   mut celestial : Celestial
-  mut launch : FixedArray[Vec3]
+  mut launch : FixedArray[Vec3L]
+  mut launch_turn : FixedArray[Vec3]
+  // the origin of the frame the 32-bit integer math runs in: an evaluation
+  // parameter and not state, because an integer translation changes no result
+  mut anchor : Vec3L
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
 }
@@ -192,18 +196,28 @@ pub fn World::new() -> World {
     scatters: FixedArray::make(MAX_ENTITIES, Scatter::empty()),
     space_time: SpaceTime::empty(),
     celestial: Celestial::empty(),
-    launch: FixedArray::make(2 * MAX_ENTITIES, Vec3::zero()),
+    launch: FixedArray::make(MAX_ENTITIES, Vec3L::zero()),
+    launch_turn: FixedArray::make(MAX_ENTITIES, Vec3::zero()),
+    anchor: Vec3L::zero(),
     launch_state: FixedArray::make(MAX_ENTITIES, 0),
     sim_state: None,
     next_id: 1,
     seed: 0U,
     sequence: 0,
     camera: Camera::{
-      position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE, },
-      target: Vec3::zero(),
+      position: Vec3L::{
+        x: (6 * ONE).to_int64(),
+        y: (4 * ONE).to_int64(),
+        z: (8 * ONE).to_int64(),
+      },
+      target: Vec3L::zero(),
       focal: CAMERA_FOCAL,
     },
-    light_position: Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, },
+    light_position: Vec3L::{
+      x: (-4 * ONE).to_int64(),
+      y: (8 * ONE).to_int64(),
+      z: (5 * ONE).to_int64(),
+    },
     light_color: 0xFFF1D6,
     exposure: ONE,
     ambient_color: 0xFFFFFF,
@@ -242,12 +256,21 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.next_id = 1
   self.seed = seed
   self.sequence = 0
+  self.anchor = Vec3L::zero()
   self.camera = Camera::{
-    position: Vec3::{ x: 6 * ONE, y: 4 * ONE, z: 8 * ONE, },
-    target: Vec3::zero(),
+    position: Vec3L::{
+      x: (6 * ONE).to_int64(),
+      y: (4 * ONE).to_int64(),
+      z: (8 * ONE).to_int64(),
+    },
+    target: Vec3L::zero(),
     focal: CAMERA_FOCAL,
   }
-  self.light_position = Vec3::{ x: -4 * ONE, y: 8 * ONE, z: 5 * ONE, }
+  self.light_position = Vec3L::{
+    x: (-4 * ONE).to_int64(),
+    y: (8 * ONE).to_int64(),
+    z: (5 * ONE).to_int64(),
+  }
   self.light_color = 0xFFF1D6
   self.exposure = ONE
   self.ambient_color = 0xFFFFFF
@@ -285,7 +308,8 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
   self.space_time = SpaceTime::empty()
   self.celestial = Celestial::empty()
-  self.launch = FixedArray::make(2 * MAX_ENTITIES, Vec3::zero())
+  self.launch = FixedArray::make(MAX_ENTITIES, Vec3L::zero())
+  self.launch_turn = FixedArray::make(MAX_ENTITIES, Vec3::zero())
   self.launch_state = FixedArray::make(MAX_ENTITIES, 0)
   self.sim_state = None
 }
@@ -316,9 +340,11 @@ pub fn World::copy(self : World) -> World {
   for i in 0..<MAX_ENTITIES {
     scatters[i] = self.scatters[i]
   }
-  let launch = FixedArray::make(2 * MAX_ENTITIES, Vec3::zero())
-  for i in 0..<(2 * MAX_ENTITIES) {
+  let launch = FixedArray::make(MAX_ENTITIES, Vec3L::zero())
+  let launch_turn = FixedArray::make(MAX_ENTITIES, Vec3::zero())
+  for i in 0..<MAX_ENTITIES {
     launch[i] = self.launch[i]
+    launch_turn[i] = self.launch_turn[i]
   }
   let launch_state = FixedArray::make(MAX_ENTITIES, 0)
   for i in 0..<MAX_ENTITIES {
@@ -336,8 +362,10 @@ pub fn World::copy(self : World) -> World {
     space_time: self.space_time,
     celestial: self.celestial,
     launch,
+    launch_turn,
     launch_state,
     sim_state: None,
+    anchor: self.anchor,
     next_id: self.next_id,
     seed: self.seed,
     sequence: self.sequence,
@@ -413,17 +441,61 @@ pub fn World::camera(self : World) -> Camera {
 }
 
 ///|
-pub fn Camera::position(self : Camera) -> Vec3 {
+pub fn Camera::position(self : Camera) -> Vec3L {
   self.position
 }
 
 ///|
-pub fn Camera::target(self : Camera) -> Vec3 {
+pub fn Camera::target(self : Camera) -> Vec3L {
   self.target
 }
 
 ///|
-pub fn World::light_position(self : World) -> Vec3 {
+// the anchor of the frame the 32-bit integer math runs in
+pub fn World::anchor(self : World) -> Vec3L {
+  self.anchor
+}
+
+///|
+pub fn World::set_anchor(self : World, anchor : Vec3L) -> Unit {
+  self.anchor = anchor
+}
+
+///|
+// a world position in the anchor frame: exact while it is inside the 32-bit
+// frame, held at its ends when it is farther
+pub fn World::anchored(self : World, position : Vec3L) -> Vec3 {
+  position.offset(self.anchor)
+}
+
+///|
+// a position of the anchor frame back in the world frame
+pub fn World::placed(self : World, position : Vec3) -> Vec3L {
+  self.anchor.plus(position)
+}
+
+///|
+pub fn World::entity_anchored(self : World, index : Int32) -> Vec3 {
+  self.anchored(self.entities[index].position)
+}
+
+///|
+pub fn World::camera_position_anchored(self : World) -> Vec3 {
+  self.anchored(self.camera.position)
+}
+
+///|
+pub fn World::camera_target_anchored(self : World) -> Vec3 {
+  self.anchored(self.camera.target)
+}
+
+///|
+pub fn World::light_position_anchored(self : World) -> Vec3 {
+  self.anchored(self.light_position)
+}
+
+///|
+pub fn World::light_position(self : World) -> Vec3L {
   self.light_position
 }
 
@@ -599,7 +671,7 @@ pub fn Entity::shape(self : Entity) -> Int32 {
 }
 
 ///|
-pub fn Entity::position(self : Entity) -> Vec3 {
+pub fn Entity::position(self : Entity) -> Vec3L {
   self.position
 }
 
@@ -816,10 +888,24 @@ pub fn shape_triangles(shape : Int32) -> Int32 {
 }
 
 ///|
+// placed in the anchor frame, the one every 32-bit quantity is written in
 pub fn World::spawn(
   self : World,
   shape : Int32,
   position : Vec3,
+  scale : Vec3,
+  rotation : Vec3,
+  color : Int32,
+) -> Int32 {
+  self.spawn_at(shape, self.placed(position), scale, rotation, color)
+}
+
+///|
+// placed at a world position
+pub fn World::spawn_at(
+  self : World,
+  shape : Int32,
+  position : Vec3L,
   scale : Vec3,
   rotation : Vec3,
   color : Int32,
@@ -892,6 +978,18 @@ pub fn World::spawn_mesh(
   rotation : Vec3,
   color : Int32,
 ) -> Int32 {
+  self.spawn_mesh_at(mesh_id, self.placed(position), scale, rotation, color)
+}
+
+///|
+pub fn World::spawn_mesh_at(
+  self : World,
+  mesh_id : Int32,
+  position : Vec3L,
+  scale : Vec3,
+  rotation : Vec3,
+  color : Int32,
+) -> Int32 {
   if mesh_id < 1 ||
     !position.valid() ||
     !valid_scale(scale) ||
@@ -947,6 +1045,15 @@ pub fn World::spawn_mesh(
 
 ///|
 pub fn World::move_entity(self : World, id : Int32, position : Vec3) -> Int32 {
+  self.move_entity_at(id, self.placed(position))
+}
+
+///|
+pub fn World::move_entity_at(
+  self : World,
+  id : Int32,
+  position : Vec3L,
+) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
@@ -1383,9 +1490,19 @@ pub fn World::set_uv_transform(
 
 ///|
 pub fn World::set_camera(self : World, position : Vec3, target : Vec3) -> Int32 {
+  self.set_camera_at(self.placed(position), self.placed(target))
+}
+
+///|
+pub fn World::set_camera_at(
+  self : World,
+  position : Vec3L,
+  target : Vec3L,
+) -> Int32 {
+  let apart = position.sub(target)
   if !position.valid() ||
     !target.valid() ||
-    position.sub(target).length_squared() == 0 {
+    (apart.x == 0L && apart.y == 0L && apart.z == 0L) {
     return self.fail(ERR_CAMERA)
   }
   self.camera = Camera::{ position, target, focal: self.camera.focal, }
@@ -1408,13 +1525,26 @@ pub fn World::set_camera_focal(
     position.sub(target).length_squared() == 0 {
     return self.fail(ERR_CAMERA)
   }
-  self.camera = Camera::{ position, target, focal, }
+  self.camera = Camera::{
+    position: self.placed(position),
+    target: self.placed(target),
+    focal,
+  }
   self.succeed()
   ERR_NONE
 }
 
 ///|
 pub fn World::set_light(self : World, position : Vec3, color : Int32) -> Int32 {
+  self.set_light_at(self.placed(position), color)
+}
+
+///|
+pub fn World::set_light_at(
+  self : World,
+  position : Vec3L,
+  color : Int32,
+) -> Int32 {
   if !position.valid() || !valid_color(color) {
     return self.fail(ERR_INVALID_VALUE)
   }
@@ -1548,9 +1678,9 @@ pub fn World::state_hash(self : World) -> UInt64 {
   let mut hash = 14_694_088_237_337_031_017UL
   hash = hash_u64(hash, self.seed.to_uint64())
   hash = hash_u64(hash, self.sequence.reinterpret_as_uint().to_uint64())
-  hash = hash_vec(hash, self.camera.position)
-  hash = hash_vec(hash, self.camera.target)
-  hash = hash_vec(hash, self.light_position)
+  hash = hash_vec_l(hash, self.camera.position)
+  hash = hash_vec_l(hash, self.camera.target)
+  hash = hash_vec_l(hash, self.light_position)
   hash = hash_u64(hash, self.light_color.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.exposure.reinterpret_as_uint().to_uint64())
   hash = hash_u64(hash, self.ambient_color.reinterpret_as_uint().to_uint64())
@@ -1605,7 +1735,7 @@ pub fn World::state_hash(self : World) -> UInt64 {
     if entity.alive {
       hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.shape.reinterpret_as_uint().to_uint64())
-      hash = hash_vec(hash, entity.position)
+      hash = hash_vec_l(hash, entity.position)
       hash = hash_vec(hash, entity.scale)
       hash = hash_vec(hash, entity.rotation)
       hash = hash_u64(hash, entity.color.reinterpret_as_uint().to_uint64())

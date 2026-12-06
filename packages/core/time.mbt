@@ -470,7 +470,7 @@ pub fn World::set_track_periodic(
   if target != WORLD_TARGET && track_wraps(wrap) {
     // what wraps comes back within half a period of where it was authored,
     // so that half period has to fit inside the world
-    let authored = self.entities[self.find_index(target)].position()
+    let authored = self.entity_anchored(self.find_index(target))
     if abs_int(authored.x) + wrap.x / 2 > MAX_COORD ||
       abs_int(authored.y) + wrap.y / 2 > MAX_COORD ||
       abs_int(authored.z) + wrap.z / 2 > MAX_COORD {
@@ -896,8 +896,8 @@ pub fn World::evaluate(self : World, tick : Int32) -> Unit {
     }
   }
   for slot in 0..<MAX_ENTITIES {
-    self.launch[2 * slot] = self.entities[slot].position()
-    self.launch[2 * slot + 1] = self.entities[slot].rotation()
+    self.launch[slot] = self.entities[slot].position()
+    self.launch_turn[slot] = self.entities[slot].rotation()
     self.launch_state[slot] = if tracked[slot] { 2 } else { 1 }
   }
   for pass in 0..<2 {
@@ -956,30 +956,35 @@ fn material_value(entity : Entity, property : Int32) -> Vec3 {
 }
 
 ///|
+// a position track lands in the anchor frame, where its values are written,
+// and is kept in the world frame
+fn World::track_place(
+  self : World,
+  current : Vec3L,
+  value : Vec3,
+  relative : Bool,
+) -> Vec3L {
+  let base = if relative { self.anchored(current) } else { Vec3::zero() }
+  self.placed(Vec3::{
+    x: clamp(base.x + value.x, -MAX_COORD, MAX_COORD),
+    y: clamp(base.y + value.y, -MAX_COORD, MAX_COORD),
+    z: clamp(base.z + value.z, -MAX_COORD, MAX_COORD),
+  })
+}
+
+///|
 fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
   let relative = track.relative
   if track.target == WORLD_TARGET {
     if track.property == TRACK_CAMERA_POSITION {
       self.camera = Camera::{
         ..self.camera,
-        position: track_combine(
-          self.camera.position,
-          value,
-          relative,
-          -MAX_COORD,
-          MAX_COORD,
-        ),
+        position: self.track_place(self.camera.position, value, relative),
       }
     } else if track.property == TRACK_CAMERA_TARGET {
       self.camera = Camera::{
         ..self.camera,
-        target: track_combine(
-          self.camera.target,
-          value,
-          relative,
-          -MAX_COORD,
-          MAX_COORD,
-        ),
+        target: self.track_place(self.camera.target, value, relative),
       }
     } else if track.property == TRACK_LIGHT_COLOR {
       let current = Vec3::{
@@ -1002,12 +1007,10 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
         (mul_round(clamp(next.y, 0, ONE), 255) << 8) |
         mul_round(clamp(next.z, 0, ONE), 255)
     } else {
-      self.light_position = track_combine(
+      self.light_position = self.track_place(
         self.light_position,
         value,
         relative,
-        -MAX_COORD,
-        MAX_COORD,
       )
     }
     return
@@ -1020,8 +1023,8 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
   if track.property == TRACK_POSITION {
     // a wrapped axis is measured from the pose the entity was authored in,
     // which pass 0 may already have replaced and pass 1 adds to
-    let authored = self.launch[2 * index]
-    let current = entity.position()
+    let authored = self.anchored(self.launch[index])
+    let current = self.anchored(entity.position)
     let place = fn(
       now : Int32,
       rest : Int32,
@@ -1038,11 +1041,11 @@ fn World::apply_track(self : World, track : Track, value : Vec3) -> Unit {
     }
     self.entities[index] = Entity::{
       ..entity,
-      position: Vec3::{
+      position: self.placed(Vec3::{
         x: place(current.x, authored.x, value.x, track.wrap.x),
         y: place(current.y, authored.y, value.y, track.wrap.y),
         z: place(current.z, authored.z, value.z, track.wrap.z),
-      },
+      }),
     }
   } else if track.property == TRACK_SCALE {
     self.entities[index] = Entity::{
@@ -1164,10 +1167,11 @@ pub fn World::launch_pose(
   tick : Int32,
 ) -> (Vec3, Vec3) {
   if self.launch_state[index] == 0 {
-    return (self.entities[index].position(), self.entities[index].rotation())
+    let still = self.entities[index].rotation()
+    return (self.entity_anchored(index), still)
   }
-  let mut position = self.launch[2 * index]
-  let mut rotation = self.launch[2 * index + 1]
+  let mut position = self.anchored(self.launch[index])
+  let mut rotation = self.launch_turn[index]
   if self.launch_state[index] == 2 {
     let id = self.entities[index].id()
     for pass in 0..<2 {
@@ -1253,13 +1257,13 @@ pub fn World::temporal_hash(self : World) -> UInt64 {
 ///|
 pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
   let mut hash = self.state_hash()
-  hash = hash_vec(hash, self.camera.position)
-  hash = hash_vec(hash, self.camera.target)
-  hash = hash_vec(hash, self.light_position)
+  hash = hash_vec_l(hash, self.camera.position)
+  hash = hash_vec_l(hash, self.camera.target)
+  hash = hash_vec_l(hash, self.light_position)
   for entity in self.entities {
     if entity.alive {
       hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())
-      hash = hash_vec(hash, entity.position)
+      hash = hash_vec_l(hash, entity.position)
       hash = hash_vec(hash, entity.scale)
       hash = hash_vec(hash, entity.rotation)
       hash = hash_u64(hash, entity.opacity.reinterpret_as_uint().to_uint64())

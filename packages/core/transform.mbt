@@ -1,12 +1,23 @@
 ///|
-pub fn entity_matrix(entity : Entity) -> Mat4 {
-  Mat4::from_trs_q(entity.position, entity.scale, entity.rotation)
+// the matrix of one entity in the anchor frame, where the 32-bit quantities
+// that place it live
+pub fn entity_matrix(world : World, entity : Entity) -> Mat4 {
+  Mat4::from_trs_q(
+    world.anchored(entity.position),
+    entity.scale,
+    entity.rotation,
+  )
+}
+
+///|
+pub fn placed_matrix(position : Vec3, scale : Vec3, rotation : Vec3) -> Mat4 {
+  Mat4::from_trs_q(position, scale, rotation)
 }
 
 ///|
 fn evaluate_world(world : World, index : Int32, depth : Int32) -> Mat4 {
   let entity = world.entities[index]
-  let local_matrix = entity_matrix(entity)
+  let local_matrix = entity_matrix(world, entity)
   if entity.parent_id == 0 || depth >= MAX_ENTITIES {
     return local_matrix
   }
@@ -34,7 +45,7 @@ fn evaluate_into(
     return matrices[index]
   }
   let entity = world.entities[index]
-  let local_matrix = entity_matrix(entity)
+  let local_matrix = entity_matrix(world, entity)
   let matrix = if entity.parent_id == 0 || depth >= MAX_ENTITIES {
     local_matrix
   } else {
@@ -125,7 +136,7 @@ test "entity rotation matrices are orthonormal for every angle combination" {
           rotation: Vec3::{ x: rx, y: ry, z: rz, },
           scale: Vec3::{ x: ONE, y: ONE, z: ONE, },
         }
-        let values = entity_matrix(entity).values
+        let values = placed_matrix(Vec3::zero(), entity.scale, entity.rotation).values
         let column = fn(index : Int32) -> (Float, Float, Float) {
           (values[index * 4], values[index * 4 + 1], values[index * 4 + 2])
         }
@@ -156,7 +167,7 @@ test "entity rotation matrices are orthonormal for every angle combination" {
     alive: true,
     scale: Vec3::{ x: ONE, y: ONE, z: ONE, },
   }
-  let plain = entity_matrix(unit).values
+  let plain = placed_matrix(Vec3::zero(), unit.scale, unit.rotation).values
   assert_eq(plain[0].reinterpret_as_uint(), 1.0F.reinterpret_as_uint())
   assert_eq(plain[5].reinterpret_as_uint(), 1.0F.reinterpret_as_uint())
   assert_eq(plain[10].reinterpret_as_uint(), 1.0F.reinterpret_as_uint())

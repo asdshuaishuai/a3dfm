@@ -1,4 +1,18 @@
 ///|
+// an axis of the world frame on the stream: inside an Int32 it is the one word
+// it always was, any other is the marker word (Int32's least value, never a
+// narrow axis) followed by its low and high words
+fn wide(put : (Int32) -> Unit, value : Int64) -> Unit {
+  if value > -2_147_483_648L && value <= 2_147_483_647L {
+    put(value.to_int())
+  } else {
+    put(-2_147_483_648)
+    put((value & 0xFFFF_FFFFL).to_int())
+    put((value >> 32).to_int())
+  }
+}
+
+///|
 // "AWF1": an authoritative world, version 1
 pub const CANONICAL_MAGIC : Int32 = 0x31465741
 
@@ -12,6 +26,8 @@ pub const CANONICAL_VERSION : Int32 = 1
 // the state hash leaves out is left out here too: labels, the last spawned or
 // failed command, the pick, the next entity id, and everything that is
 // evaluated from tick to tick
+
+///|
 pub fn World::canonical_words(self : World) -> Array[Int32] {
   let words : Array[Int32] = []
   let put = fn(word : Int32) -> Unit { words.push(word) }
@@ -20,6 +36,11 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
     put(value.y)
     put(value.z)
   }
+  let vec_l = fn(value : Vec3L) -> Unit {
+    wide(put, value.x)
+    wide(put, value.y)
+    wide(put, value.z)
+  }
   let flag = fn(value : Bool) -> Unit { put(if value { 1 } else { 0 }) }
   put(CANONICAL_MAGIC)
   put(CANONICAL_VERSION)
@@ -27,10 +48,10 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
   put(1)
   put(self.seed.reinterpret_as_int())
   put(self.sequence)
-  vec(self.camera.position)
-  vec(self.camera.target)
+  vec_l(self.camera.position)
+  vec_l(self.camera.target)
   put(self.camera.focal)
-  vec(self.light_position)
+  vec_l(self.light_position)
   put(self.light_color)
   put(self.exposure)
   put(self.ambient_color)
@@ -69,7 +90,7 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
     if entity.alive {
       put(entity.id)
       put(entity.shape)
-      vec(entity.position)
+      vec_l(entity.position)
       vec(entity.scale)
       vec(entity.rotation)
       put(entity.color)

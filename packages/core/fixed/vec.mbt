@@ -105,6 +105,103 @@ pub fn Vec3::valid(self : Vec3) -> Bool {
 }
 
 ///|
+// a position in the world frame: Q16.16 in an Int64 per axis, so that the world
+// spans what the 32-bit frame cannot hold while the scale stays the one every
+// command and every hash already uses
+pub(all) struct Vec3L {
+  x : Int64
+  y : Int64
+  z : Int64
+}
+
+///|
+pub fn Vec3L::zero() -> Vec3L {
+  Vec3L::{ x: 0L, y: 0L, z: 0L, }
+}
+
+///|
+pub fn Vec3L::from_vec(value : Vec3) -> Vec3L {
+  Vec3L::{
+    x: value.x.to_int64(),
+    y: value.y.to_int64(),
+    z: value.z.to_int64(),
+  }
+}
+
+///|
+// exact while every axis is inside the 32-bit frame
+pub fn Vec3L::to_vec(self : Vec3L) -> Vec3 {
+  Vec3::{ x: self.x.to_int(), y: self.y.to_int(), z: self.z.to_int(), }
+}
+
+///|
+// inside the box the 32-bit frame covers
+pub fn Vec3L::valid(self : Vec3L) -> Bool {
+  let low = -MAX_COORD.to_int64()
+  let high = MAX_COORD.to_int64()
+  self.x >= low &&
+  self.x <= high &&
+  self.y >= low &&
+  self.y <= high &&
+  self.z >= low &&
+  self.z <= high
+}
+
+///|
+// every axis inside an Int32
+pub fn Vec3L::narrow(self : Vec3L) -> Bool {
+  let low = -2_147_483_648L
+  let high = 2_147_483_647L
+  self.x > low &&
+  self.x <= high &&
+  self.y > low &&
+  self.y <= high &&
+  self.z > low &&
+  self.z <= high
+}
+
+///|
+pub fn Vec3L::add(self : Vec3L, other : Vec3L) -> Vec3L {
+  Vec3L::{ x: self.x + other.x, y: self.y + other.y, z: self.z + other.z, }
+}
+
+///|
+pub fn Vec3L::sub(self : Vec3L, other : Vec3L) -> Vec3L {
+  Vec3L::{ x: self.x - other.x, y: self.y - other.y, z: self.z - other.z, }
+}
+
+///|
+pub fn Vec3L::plus(self : Vec3L, offset : Vec3) -> Vec3L {
+  Vec3L::{
+    x: self.x + offset.x.to_int64(),
+    y: self.y + offset.y.to_int64(),
+    z: self.z + offset.z.to_int64(),
+  }
+}
+
+///|
+// the distance to an origin, held at the ends of the 32-bit frame when it is
+// farther than that
+pub fn Vec3L::offset(self : Vec3L, origin : Vec3L) -> Vec3 {
+  Vec3::{
+    x: span(self.x - origin.x),
+    y: span(self.y - origin.y),
+    z: span(self.z - origin.z),
+  }
+}
+
+///|
+fn span(value : Int64) -> Int32 {
+  if value < -2_147_483_648L {
+    -2_147_483_648
+  } else if value > 2_147_483_647L {
+    2_147_483_647
+  } else {
+    value.to_int()
+  }
+}
+
+///|
 test "vector math" {
   let x = Vec3::{ x: ONE, y: 0, z: 0, }
   let y = Vec3::{ x: 0, y: ONE, z: 0, }
@@ -159,4 +256,91 @@ test "combined rotations keep basis vectors orthonormal" {
       }
     }
   }
+}
+
+///|
+test "a world position is the 32-bit one widened, and hashes as the same three words" {
+  let base = [
+    0,
+    ONE,
+    -3 * ONE / 2,
+    MAX_COORD,
+    -MAX_COORD,
+    0x1234_5678,
+    -0x1234_5678,
+  ]
+  for x in base {
+    for y in base {
+      let small = Vec3::{ x, y, z: -x - y, }
+      let wide = Vec3L::from_vec(small)
+      let back = wide.to_vec()
+      assert_true(back.x == small.x && back.y == small.y && back.z == small.z)
+      assert_eq(hash_vec_l(0UL, wide), hash_vec(0UL, small))
+      assert_true(wide.valid() == small.valid())
+    }
+  }
+}
+
+///|
+fn same(a : Vec3, b : Vec3) -> Bool {
+  a.x == b.x && a.y == b.y && a.z == b.z
+}
+
+///|
+test "a world position beyond the 32-bit frame keeps its distance, clamps at the ends and hashes apart from its neighbours" {
+  let far = Vec3L::{
+    x: 1_000_000L * 65_536L,
+    y: -2_000_000L * 65_536L,
+    z: 3_000_000L * 65_536L,
+  }
+  assert_false(far.narrow())
+  assert_false(far.valid())
+  let moved = far.plus(Vec3::{ x: ONE, y: 0, z: 0, })
+  assert_true(same(moved.offset(far), Vec3::{ x: ONE, y: 0, z: 0, }))
+  let origin = far.sub(Vec3L::from_vec(Vec3::{ x: 3 * ONE, y: -ONE, z: 0, }))
+  assert_true(same(far.offset(origin), Vec3::{ x: 3 * ONE, y: -ONE, z: 0, }))
+  let near = Vec3L::from_vec(Vec3::{ x: 3 * ONE, y: -ONE, z: 0, })
+  assert_true(
+    same(near.add(near).offset(Vec3L::zero()), Vec3::{
+      x: 6 * ONE,
+      y: -2 * ONE,
+      z: 0,
+    }),
+  )
+  assert_true(
+    same(far.offset(Vec3L::zero()), Vec3::{
+      x: 2_147_483_647,
+      y: -2_147_483_648,
+      z: 2_147_483_647,
+    }),
+  )
+  assert_not_eq(hash_vec_l(0UL, far), hash_vec_l(0UL, moved))
+  assert_not_eq(
+    hash_vec_l(0UL, far),
+    hash_vec_l(0UL, Vec3L::{ x: far.x + 4_294_967_296L, y: far.y, z: far.z, }),
+  )
+  assert_eq(hash_vec_l(0UL, far.plus(Vec3::zero())), hash_vec_l(0UL, far))
+  assert_true(
+    same(
+      Vec3L::{ x: -2_147_483_648L, y: 2_147_483_647L, z: 0L, }.offset(
+        Vec3L::zero(),
+      ),
+      Vec3::{ x: -2_147_483_648, y: 2_147_483_647, z: 0, },
+    ),
+  )
+}
+
+///|
+test "the least Int32 is a wide axis: it never passes for the marker" {
+  let edge = Vec3L::{ x: -2_147_483_648L, y: 0L, z: 0L, }
+  assert_false(edge.narrow())
+  assert_not_eq(hash_vec_l(0UL, edge), hash_vec_l(0UL, Vec3L::zero()))
+  assert_not_eq(
+    hash_vec_l(0UL, edge),
+    hash_vec_l(0UL, Vec3L::{
+      x: -2_147_483_648L * 4_294_967_296L,
+      y: 0L,
+      z: 0L,
+    }),
+  )
 }

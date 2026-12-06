@@ -43,7 +43,9 @@ fn query_world(
     return 0
   }
   let camera = world.camera
-  let forward = camera.target.sub(camera.position).normalize()
+  // the ray and the entities meet in the anchor frame
+  let origin_at = world.camera_position_anchored()
+  let forward = world.camera_target_anchored().sub(origin_at).normalize()
   let right = forward.cross(Vec3::{ x: 0, y: ONE, z: 0, }).normalize()
   let up = right.cross(forward)
   let ndc_x = (2 * pixel_x - width) * ONE / width
@@ -55,9 +57,9 @@ fn query_world(
     .add(up.scale(mul(ndc_y, div(ONE, focal))))
     .normalize()
   let world_origin = [
-    Float::from_int(camera.position.x) / Float::from_int(ONE),
-    Float::from_int(camera.position.y) / Float::from_int(ONE),
-    Float::from_int(camera.position.z) / Float::from_int(ONE),
+    Float::from_int(origin_at.x) / Float::from_int(ONE),
+    Float::from_int(origin_at.y) / Float::from_int(ONE),
+    Float::from_int(origin_at.z) / Float::from_int(ONE),
   ]
   let world_direction = [
     Float::from_int(direction.x) / Float::from_int(ONE),
@@ -282,8 +284,13 @@ fn query_mesh(
 }
 
 ///|
-fn query_box(origin : Vec3, direction : Vec3, entity : Entity) -> Int32 {
-  let local_origin = origin.sub(entity.position).inverse_rotate(entity.rotation)
+fn query_box(
+  origin : Vec3,
+  direction : Vec3,
+  entity : Entity,
+  position : Vec3,
+) -> Int32 {
+  let local_origin = origin.sub(position).inverse_rotate(entity.rotation)
   let local_direction = direction.inverse_rotate(entity.rotation)
   let origin_axis = [
     div(local_origin.x, entity.scale.x),
@@ -359,7 +366,7 @@ test "rotated box query uses local bounds" {
     id: 1,
     alive: true,
     shape: SHAPE_CUBE,
-    position: Vec3::zero(),
+    position: Vec3L::zero(),
     scale: Vec3::{ x: 4 * ONE, y: ONE, z: ONE, },
     rotation: Vec3::{ x: 0, y: PI / 2, z: 0, },
     color: 0xFFFFFF,
@@ -395,6 +402,7 @@ test "rotated box query uses local bounds" {
       Vec3::{ x: 0, y: 0, z: 10 * ONE, },
       Vec3::{ x: 0, y: 0, z: -ONE, },
       entity,
+      Vec3::zero(),
     ) >
     0,
   )
@@ -403,6 +411,7 @@ test "rotated box query uses local bounds" {
       Vec3::{ x: 10 * ONE, y: 3 * ONE, z: 0, },
       Vec3::{ x: -ONE, y: 0, z: 0, },
       entity,
+      Vec3::zero(),
     ),
     0,
   )
@@ -490,7 +499,7 @@ test "affine box query accepts off-center rays" {
     id: 1,
     alive: true,
     shape: SHAPE_CUBE,
-    position: Vec3::zero(),
+    position: Vec3L::zero(),
     scale: Vec3::{ x: 2 * ONE, y: 2 * ONE, z: 2 * ONE, },
     rotation: Vec3::zero(),
     color: 0xFFFFFF,
@@ -521,7 +530,7 @@ test "affine box query accepts off-center rays" {
     uv_offset_x: 0,
     uv_offset_y: 0,
   }
-  let scaled = entity_matrix(entity)
+  let scaled = placed_matrix(Vec3::zero(), entity.scale, entity.rotation)
   let inverse = match scaled.inverse() {
     Some(value) => value
     None => abort("singular scale matrix")

@@ -42,6 +42,31 @@ pub fn hash_vec(hash : UInt64, value : Vec3) -> UInt64 {
 }
 
 ///|
+// a world position over the same stream as its 32-bit form: each axis that
+// fits an Int32 is the one word it always was, any other is the marker word
+// (Int32's least value, never a narrow axis) followed by its low and high words
+pub fn hash_vec_l(hash : UInt64, value : Vec3L) -> UInt64 {
+  hash_axis(hash_axis(hash_axis(hash, value.x), value.y), value.z)
+}
+
+///|
+fn hash_axis(hash : UInt64, value : Int64) -> UInt64 {
+  if value > -2_147_483_648L && value <= 2_147_483_647L {
+    hash_u64(hash, value.to_int().reinterpret_as_uint().to_uint64())
+  } else {
+    let low = (value & 0xFFFF_FFFFL).to_int()
+    let high = (value >> 32).to_int()
+    hash_u64(
+      hash_u64(
+        hash_u64(hash, (-2_147_483_648).reinterpret_as_uint().to_uint64()),
+        low.reinterpret_as_uint().to_uint64(),
+      ),
+      high.reinterpret_as_uint().to_uint64(),
+    )
+  }
+}
+
+///|
 pub fn scatter_edge_rate(
   rate : Float,
   difference : Float,

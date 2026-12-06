@@ -7,7 +7,7 @@ fn track_keys(values : Array[Int32]) -> FixedArray[Int32] {
 fn position_at(world : World, tick : Int32) -> Vec3 {
   let copy = world.copy()
   copy.evaluate(tick)
-  copy.entity(0).position()
+  copy.entity_anchored(0)
 }
 
 ///|
@@ -440,13 +440,13 @@ test "world tracks move the camera and the light" {
   )
   let copy = world.copy()
   copy.evaluate(30)
-  assert_true(near_int(copy.camera().position().x, 185_364, 64))
-  assert_true(near_int(copy.camera().position().y, ONE, 16))
-  assert_true(near_int(copy.camera().position().z, 0, 64))
-  assert_true(near_int(copy.camera().target().x, ONE / 2, 16))
-  assert_true(near_int(copy.light_position().x, 0, 16))
-  assert_true(near_int(copy.light_position().y, 2 * ONE, 16))
-  assert_eq(world.camera().position().x, 6 * ONE)
+  assert_true(near_int(copy.camera_position_anchored().x, 185_364, 64))
+  assert_true(near_int(copy.camera_position_anchored().y, ONE, 16))
+  assert_true(near_int(copy.camera_position_anchored().z, 0, 64))
+  assert_true(near_int(copy.camera_target_anchored().x, ONE / 2, 16))
+  assert_true(near_int(copy.light_position_anchored().x, 0, 16))
+  assert_true(near_int(copy.light_position_anchored().y, 2 * ONE, 16))
+  assert_eq(world.camera_position_anchored().x, 6 * ONE)
 }
 
 ///|
@@ -646,11 +646,11 @@ test "noise tracks wander inside their amplitude, stay continuous and replay exa
   )
   assert_eq(noise(good, 3), ERR_NONE)
   world.evaluate(0)
-  let mut previous = world.entities[slot].position()
+  let mut previous = world.entity_anchored(slot)
   let mut travel = 0
   for tick in 1..<=120 {
     world.evaluate(tick)
-    let value = world.entities[slot].position()
+    let value = world.entity_anchored(slot)
     assert_true(abs_int(value.x) <= 3 * ONE / 2 + ONE / 64)
     assert_true(abs_int(value.y) <= 3 * ONE / 4 + ONE / 64)
     assert_true(abs_int(value.z) <= 3 * ONE / 8 + ONE / 64)
@@ -663,11 +663,11 @@ test "noise tracks wander inside their amplitude, stay continuous and replay exa
   }
   assert_true(travel > 100)
   world.evaluate(77)
-  let once = world.entities[slot].position()
+  let once = world.entity_anchored(slot)
   world.evaluate(200)
   world.evaluate(77)
-  assert_eq(world.entities[slot].position().x, once.x)
-  assert_eq(world.entities[slot].position().z, once.z)
+  assert_eq(world.entity_anchored(slot).x, once.x)
+  assert_eq(world.entity_anchored(slot).z, once.z)
 }
 
 ///|
@@ -809,7 +809,7 @@ test "procedural tracks are validated over the whole range they can reach" {
   assert_eq(track(TRACK_POSITION, TRACK_NOISE, inside, 3), ERR_NONE)
   for tick in 0..<=120 {
     world.evaluate(tick)
-    assert_true(world.entities[slot].position().valid())
+    assert_true(world.entity_anchored(slot).valid())
   }
   // a negative amplitude is the other way out
   let inverted = track_keys([0, 0, 0, -ONE, 0, 0, ONE, 1, 11, 0, 0, 0])
@@ -880,7 +880,7 @@ test "noise tracks loop without a seam and repeat exactly" {
   )
   let value = fn(tick : Int32) -> Vec3 {
     world.evaluate(tick)
-    world.entities[slot].position()
+    world.entity_anchored(slot)
   }
   // the step across the seam is no larger than a step inside the loop
   let origin = value(0)
@@ -996,7 +996,7 @@ test "relative tracks add to the absolute result and replay from a copy" {
   assert_eq(track(1, TRACK_POSITION, true, slide), ERR_NONE)
   let copy = world.copy()
   copy.evaluate(30)
-  assert_eq(copy.entities[slot].position().x, 16 * ONE)
+  assert_eq(copy.entity_anchored(slot).x, 16 * ONE)
   // an absolute track replaces it, and the relative one still adds afterwards
   assert_eq(
     track(
@@ -1023,11 +1023,11 @@ test "relative tracks add to the absolute result and replay from a copy" {
   let copy = world.copy()
   copy.evaluate(30)
   let entity = copy.entities[slot]
-  assert_eq(entity.position().x, 2 * ONE)
-  assert_eq(entity.position().y, ONE / 4)
+  assert_eq(copy.entity_anchored(slot).x, 2 * ONE)
+  assert_eq(copy.entity_anchored(slot).y, ONE / 4)
   assert_eq(entity.scale().x, ONE / 2)
   // the authored world is untouched and another copy answers the same
-  assert_eq(world.entities[slot].position().x, 15 * ONE + ONE / 2)
+  assert_eq(world.entity_anchored(slot).x, 15 * ONE + ONE / 2)
   assert_eq(world.entities[slot].scale().x, ONE)
   let again = world.copy()
   again.evaluate(30)
@@ -1193,7 +1193,7 @@ fn rotation_at(world : World, index : Int32, tick : Int32) -> Vec3 {
 fn place_at(world : World, index : Int32, tick : Int32) -> Vec3 {
   let copy = world.copy()
   copy.evaluate(tick)
-  copy.entity(index).position()
+  copy.entity_anchored(index)
 }
 
 ///|

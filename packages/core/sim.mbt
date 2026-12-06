@@ -259,7 +259,7 @@ pub fn World::sim_author_hash(self : World) -> UInt64 {
     hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, entity.shape.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, entity.parent_id.reinterpret_as_uint().to_uint64())
-    hash = hash_vec(hash, entity.position)
+    hash = hash_vec(hash, self.entity_anchored(slot))
     hash = hash_vec(hash, entity.scale)
     hash = hash_vec(hash, entity.rotation)
     if emitter.alive && emitter.collide {
@@ -360,6 +360,7 @@ fn sim_spawn_slot(
 ) -> Unit {
   let emitter = evaluated.emitters[slot]
   let entity = evaluated.entities[slot]
+  let at = evaluated.entity_anchored(slot)
   let seed = emitter.seed
   let life = mul_round(
     particle_rand(item, 1, seed) / 4 + 3 * ONE / 4,
@@ -385,9 +386,9 @@ fn sim_spawn_slot(
     particle_rand(item, 4, seed) * 3 / 5 + 7 * ONE / 10,
     emitter.speed,
   )
-  state.px[cursor] = entity.position.x
-  state.py[cursor] = entity.position.y
-  state.pz[cursor] = entity.position.z
+  state.px[cursor] = at.x
+  state.py[cursor] = at.y
+  state.pz[cursor] = at.z
   state.vx[cursor] = mul_round(direction.x, speed)
   state.vy[cursor] = mul_round(direction.y, speed)
   state.vz[cursor] = mul_round(direction.z, speed)
@@ -501,12 +502,13 @@ fn sim_collide_one(
   emitter : Emitter,
   collider : Collider,
   entity : Entity,
+  position : Vec3,
   collider_vel : Vec3,
 ) -> Bool {
   let rel = Vec3::{
-    x: state.px[cursor] - entity.position.x,
-    y: state.py[cursor] - entity.position.y,
-    z: state.pz[cursor] - entity.position.z,
+    x: state.px[cursor] - position.x,
+    y: state.py[cursor] - position.y,
+    z: state.pz[cursor] - position.z,
   }
   if collider.kind == COLLIDER_SPHERE {
     let mut r = entity.scale.x
@@ -529,9 +531,9 @@ fn sim_collide_one(
     } else {
       Vec3::{ x: 0, y: ONE, z: 0, }
     }
-    state.px[cursor] = entity.position.x + mul_round(normal.x, r)
-    state.py[cursor] = entity.position.y + mul_round(normal.y, r)
-    state.pz[cursor] = entity.position.z + mul_round(normal.z, r)
+    state.px[cursor] = position.x + mul_round(normal.x, r)
+    state.py[cursor] = position.y + mul_round(normal.y, r)
+    state.pz[cursor] = position.z + mul_round(normal.z, r)
     sim_resolve_contact(
       state,
       cursor,
@@ -584,9 +586,9 @@ fn sim_collide_one(
     }
     let world_p = Vec3::{ x: lx, y: ly, z: lz, }.rotate(entity.rotation)
     let world_n = local_n.rotate(entity.rotation)
-    state.px[cursor] = entity.position.x + world_p.x
-    state.py[cursor] = entity.position.y + world_p.y
-    state.pz[cursor] = entity.position.z + world_p.z
+    state.px[cursor] = position.x + world_p.x
+    state.py[cursor] = position.y + world_p.y
+    state.pz[cursor] = position.z + world_p.z
     sim_resolve_contact(
       state,
       cursor,
@@ -609,11 +611,8 @@ fn sim_supported(px : Int32, py : Int32, pz : Int32, evaluated : World) -> Bool 
     if !collider.alive || !entity.alive || !collider.is_static() {
       continue
     }
-    let rel = Vec3::{
-      x: px - entity.position.x,
-      y: probe_y - entity.position.y,
-      z: pz - entity.position.z,
-    }
+    let at = evaluated.entity_anchored(slot)
+    let rel = Vec3::{ x: px - at.x, y: probe_y - at.y, z: pz - at.z, }
     if collider.kind == COLLIDER_SPHERE {
       let mut r = entity.scale.x
       if entity.scale.y > r {
@@ -657,22 +656,12 @@ fn sim_step(
       let vel = if current.colliders[slot].is_static() {
         Vec3::zero()
       } else {
+        let now = current.entity_anchored(slot)
+        let before = previous.entity_anchored(slot)
         Vec3::{
-          x: (
-            current.entities[slot].position.x -
-            previous.entities[slot].position.x
-          ) *
-          TICK_RATE,
-          y: (
-            current.entities[slot].position.y -
-            previous.entities[slot].position.y
-          ) *
-          TICK_RATE,
-          z: (
-            current.entities[slot].position.z -
-            previous.entities[slot].position.z
-          ) *
-          TICK_RATE,
+          x: (now.x - before.x) * TICK_RATE,
+          y: (now.y - before.y) * TICK_RATE,
+          z: (now.z - before.z) * TICK_RATE,
         }
       }
       collider_vels.push(vel)
@@ -705,6 +694,7 @@ fn sim_step(
               emitter,
               current.colliders[c_slot],
               current.entities[c_slot],
+              current.entity_anchored(c_slot),
               collider_vels[c_index],
             ) {
             hit_dynamic = true
@@ -747,6 +737,7 @@ fn sim_step(
             emitter,
             current.colliders[c_slot],
             current.entities[c_slot],
+            current.entity_anchored(c_slot),
             collider_vels[c_index],
           ) {
           any_hit = true

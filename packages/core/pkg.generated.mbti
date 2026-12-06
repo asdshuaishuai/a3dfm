@@ -832,11 +832,13 @@ pub fn diffusion_noise_correlated(FixedArray[Float], Int32, Int32, UInt32, Float
 
 pub fn div(Int32, Int32) -> Int32
 
-pub fn entity_matrix(Entity) -> @fixed.Mat4
+pub fn entity_matrix(World, Entity) -> @fixed.Mat4
 
 pub fn hash_u64(UInt64, UInt64) -> UInt64
 
 pub fn hash_vec(UInt64, @fixed.Vec3) -> UInt64
+
+pub fn hash_vec_l(UInt64, @fixed.Vec3L) -> UInt64
 
 pub fn isqrt(Int64) -> Int64
 
@@ -866,6 +868,8 @@ pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Int32, Bool) -> 
 
 pub fn palette_slots(World, @assets.MeshStore) -> Int32
 
+pub fn placed_matrix(@fixed.Vec3, @fixed.Vec3, @fixed.Vec3) -> @fixed.Mat4
+
 pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
 
 pub fn scatter_edge_rate(Float, Float, Float) -> Float
@@ -888,13 +892,13 @@ pub fn turn_sin(Double) -> Double
 
 // Types and methods
 pub struct Camera {
-  position : @fixed.Vec3
-  target : @fixed.Vec3
+  position : @fixed.Vec3L
+  target : @fixed.Vec3L
   focal : Int32
 }
 pub fn Camera::focal(Self) -> Int32
-pub fn Camera::position(Self) -> @fixed.Vec3
-pub fn Camera::target(Self) -> @fixed.Vec3
+pub fn Camera::position(Self) -> @fixed.Vec3L
+pub fn Camera::target(Self) -> @fixed.Vec3L
 
 pub struct Celestial {
   alive : Bool
@@ -1042,7 +1046,7 @@ pub struct Entity {
   id : Int32
   alive : Bool
   shape : Int32
-  position : @fixed.Vec3
+  position : @fixed.Vec3L
   scale : @fixed.Vec3
   rotation : @fixed.Vec3
   color : Int32
@@ -1093,7 +1097,7 @@ pub fn Entity::opacity_mode(Self) -> Int32
 pub fn Entity::parent_id(Self) -> Int32
 pub fn Entity::pattern(Self) -> Int32
 pub fn Entity::pattern_scale(Self) -> Int32
-pub fn Entity::position(Self) -> @fixed.Vec3
+pub fn Entity::position(Self) -> @fixed.Vec3L
 pub fn Entity::rotation(Self) -> @fixed.Vec3
 pub fn Entity::roughness(Self) -> Int32
 pub fn Entity::roughness_texture_id(Self) -> Int32
@@ -1336,7 +1340,7 @@ pub struct World {
   mut seed : UInt32
   mut sequence : Int32
   mut camera : Camera
-  mut light_position : @fixed.Vec3
+  mut light_position : @fixed.Vec3L
   mut light_color : Int32
   mut exposure : Int32
   mut ambient_color : Int32
@@ -1375,13 +1379,17 @@ pub struct World {
   mut scatters : FixedArray[Scatter]
   mut space_time : SpaceTime
   mut celestial : Celestial
-  mut launch : FixedArray[@fixed.Vec3]
+  mut launch : FixedArray[@fixed.Vec3L]
+  mut launch_turn : FixedArray[@fixed.Vec3]
+  mut anchor : @fixed.Vec3L
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
 }
 pub fn World::ambient_color(Self) -> Int32
 pub fn World::ambient_intensity(Self) -> Int32
 pub fn World::ambient_model(Self) -> Int32
+pub fn World::anchor(Self) -> @fixed.Vec3L
+pub fn World::anchored(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::ao_radius(Self) -> Int32
 pub fn World::ao_strength(Self) -> Int32
 pub fn World::aperture(Self) -> Int32
@@ -1389,6 +1397,8 @@ pub fn World::attach_sim(Self, ParticleSimState?) -> Unit
 pub fn World::bloom_strength(Self) -> Int32
 pub fn World::bloom_threshold(Self) -> Int32
 pub fn World::camera(Self) -> Camera
+pub fn World::camera_position_anchored(Self) -> @fixed.Vec3
+pub fn World::camera_target_anchored(Self) -> @fixed.Vec3
 pub fn World::canonical_sha256(Self) -> FixedArray[Byte]
 pub fn World::canonical_words(Self) -> Array[Int32]
 pub fn World::celestial(Self) -> Celestial
@@ -1408,6 +1418,7 @@ pub fn World::emitter(Self, Int32) -> Emitter
 pub fn World::emitter_count(Self) -> Int32
 pub fn World::emitter_hash(Self) -> UInt64
 pub fn World::entity(Self, Int32) -> Entity
+pub fn World::entity_anchored(Self, Int32) -> @fixed.Vec3
 pub fn World::entity_bounds(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?) -> Array[Float]
 pub fn World::entity_count(Self) -> Int32
 pub fn World::evaluate(Self, Int32) -> Unit
@@ -1434,8 +1445,10 @@ pub fn World::last_error(Self) -> Int32
 pub fn World::last_spawned(Self) -> Int32
 pub fn World::launch_pose(Self, Int32, Int32) -> (@fixed.Vec3, @fixed.Vec3)
 pub fn World::light_color(Self) -> Int32
-pub fn World::light_position(Self) -> @fixed.Vec3
+pub fn World::light_position(Self) -> @fixed.Vec3L
+pub fn World::light_position_anchored(Self) -> @fixed.Vec3
 pub fn World::move_entity(Self, Int32, @fixed.Vec3) -> Int32
+pub fn World::move_entity_at(Self, Int32, @fixed.Vec3L) -> Int32
 pub fn World::new() -> Self
 pub fn World::note_query(Self, Int32) -> Unit
 pub fn World::particle(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32)
@@ -1444,6 +1457,7 @@ pub fn World::particle_hash(Self, Int32) -> UInt64
 pub fn World::particle_state(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32)
 pub fn World::particle_total(Self) -> Int32
 pub fn World::physics_report(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?, FixedArray[Int32]) -> Int32
+pub fn World::placed(Self, @fixed.Vec3) -> @fixed.Vec3L
 pub fn World::query(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::query_id(Self) -> Int32
 pub fn World::query_meshes(Self, @assets.MeshStore, Int32, Int32, Int32, Int32) -> Int32
@@ -1456,8 +1470,10 @@ pub fn World::scatter_sample(Self, Int32, Int32, FixedArray[Float], FixedArray[B
 pub fn World::seed(Self) -> Int32
 pub fn World::sequence(Self) -> Int32
 pub fn World::set_absorption(Self, Int32, Int32) -> Int32
+pub fn World::set_anchor(Self, @fixed.Vec3L) -> Unit
 pub fn World::set_ao_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_camera(Self, @fixed.Vec3, @fixed.Vec3) -> Int32
+pub fn World::set_camera_at(Self, @fixed.Vec3L, @fixed.Vec3L) -> Int32
 pub fn World::set_camera_focal(Self, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
 pub fn World::set_celestial(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_collider(Self, Int32, Int32, Int32) -> Int32
@@ -1469,6 +1485,7 @@ pub fn World::set_height_scale(Self, Int32, Int32) -> Int32
 pub fn World::set_height_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_lamp(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_light(Self, @fixed.Vec3, Int32) -> Int32
+pub fn World::set_light_at(Self, @fixed.Vec3L, Int32) -> Int32
 pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, scatter? : Int32) -> Int32
 pub fn World::set_metallic_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_normal_texture(Self, Int32, Int32) -> Int32
@@ -1496,7 +1513,9 @@ pub fn World::space_time(Self) -> SpaceTime
 pub fn World::space_time_index(Self) -> Int32
 pub fn World::space_time_model(Self) -> @fixed.Mat4?
 pub fn World::spawn(Self, Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
+pub fn World::spawn_at(Self, Int32, @fixed.Vec3L, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
 pub fn World::spawn_mesh(Self, Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
+pub fn World::spawn_mesh_at(Self, Int32, @fixed.Vec3L, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
 pub fn World::ssr_strength(Self) -> Int32
 pub fn World::star_field(Self) -> Int32
 pub fn World::state_hash(Self) -> UInt64
@@ -1533,5 +1552,7 @@ pub using @assets {type Texture}
 pub using @assets {type TextureStore}
 
 pub using @fixed {type Vec3}
+
+pub using @fixed {type Vec3L}
 
 // Traits

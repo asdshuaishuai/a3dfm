@@ -18,7 +18,7 @@ pub const BAKE_CURVATURE : Int32 = 2
 
 pub const BAKE_THICKNESS : Int32 = 4
 
-pub const BONE_ADDRESS : Int32 = 2_200_000
+pub const BONE_ADDRESS : Int32 = 5_275_648
 
 pub const CAMERA_FAR : Float = 200.0
 
@@ -30,7 +30,7 @@ pub const CAMERA_FOCAL_MIN : Int32 = 16384
 
 pub const CAMERA_NEAR : Float = 0.05
 
-pub const CANONICAL_ADDRESS : Int32 = 7_872_000
+pub const CANONICAL_ADDRESS : Int32 = 11_696_224
 
 pub const CANONICAL_MAGIC : Int32 = 0x31465741
 
@@ -133,6 +133,8 @@ pub const CMD_TRACK_CLEAR : Int32 = 0x1B
 pub const CMD_TRANSMISSION : Int32 = 0x16
 
 pub const CMD_UV_TRANSFORM : Int32 = 0x13
+
+pub const CMD_WORLD_BUDGET : Int32 = 0x2E
 
 pub const COLLIDER_BOX : Int32 = 1
 
@@ -278,7 +280,7 @@ pub const FRAME_WIDTH : Int32 = 768
 
 pub const INPUT_ADDRESS : Int32 = 524_288
 
-pub const INSTALL_ADDRESS : Int32 = 1_720_000
+pub const INSTALL_ADDRESS : Int32 = 2_916_352
 
 pub const INSTALL_HEADER_WORDS : Int32 = 65
 
@@ -312,7 +314,7 @@ pub const MAX_DISK_INNER : Int32 = 524288
 
 pub const MAX_DISK_OUTER : Int32 = 1048576
 
-pub const MAX_ENTITIES : Int32 = 64
+pub const MAX_ENTITIES : Int32 = 4096
 
 pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
@@ -336,7 +338,9 @@ pub const MAX_PAINT_RESOLUTION : Int32 = 512
 
 pub const MAX_PAINT_SEEDS : Int32 = 64
 
-pub const MAX_PALETTE_SLOTS : Int32 = 4096
+pub const MAX_PALETTES : Int32 = 256
+
+pub const MAX_PALETTE_SLOTS : Int32 = 16384
 
 pub const MAX_PARTICLES : Int32 = 256
 
@@ -398,7 +402,7 @@ pub const MESH_GRID : Int32 = 10
 
 pub const MESH_HEADER_BYTES : Int32 = 32
 
-pub const MESH_INPUT_ADDRESS : Int32 = 2_500_000
+pub const MESH_INPUT_ADDRESS : Int32 = 6_324_224
 
 pub const MESH_LATHE : Int32 = 7
 
@@ -463,6 +467,8 @@ pub const METRIC_CAMERA_Z : Int32 = 15
 pub const METRIC_CAMERA_Z_HI : Int32 = 84
 
 pub const METRIC_CELESTIAL : Int32 = 68
+
+pub const METRIC_ENTITY_CAPACITY : Int32 = 94
 
 pub const METRIC_ENTITY_COUNT : Int32 = 6
 
@@ -544,7 +550,7 @@ pub const METRIC_SKY_BACKGROUND : Int32 = 56
 
 pub const METRIC_SKY_STRENGTH : Int32 = 43
 
-pub const METRIC_SLOTS : Int32 = 94
+pub const METRIC_SLOTS : Int32 = 95
 
 pub const METRIC_SPACE_TIME : Int32 = 60
 
@@ -584,17 +590,17 @@ pub const MIN_FRAME : Int32 = 64
 
 pub const MIN_STRUCTURE_RADIUS : Int32 = 4096
 
-pub const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+pub const ML_CHECKPOINT_ADDRESS : Int32 = 2_851_008
 
-pub const ML_INPUT_ADDRESS : Int32 = 1_572_864
+pub const ML_INPUT_ADDRESS : Int32 = 2_752_512
 
-pub const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+pub const ML_OUTPUT_ADDRESS : Int32 = 2_818_048
 
-pub const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+pub const ML_REFERENCE_ADDRESS : Int32 = 2_834_624
 
-pub const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+pub const MODEL_INPUT_ADDRESS : Int32 = 10_115_680
 
-pub const NOISE_ADDRESS : Int32 = 5_373_952
+pub const NOISE_ADDRESS : Int32 = 9_198_176
 
 pub const NOISE_CELL_PERIOD : Int32 = 12
 
@@ -614,7 +620,7 @@ pub const NOISE_SLOT_STRIDE : Int32 = 442384
 
 pub const NOISE_VALUE_PERIOD : Int32 = 6
 
-pub const OBSERVE_ADDRESS : Int32 = 1_752_768
+pub const OBSERVE_ADDRESS : Int32 = 4_096_000
 
 pub const ONE : Int32 = 65_536
 
@@ -640,7 +646,7 @@ pub const PAINT_ROUGHNESS : Int32 = 1
 
 pub const PAINT_THICKNESS : Int32 = 5
 
-pub const PARTICLE_ADDRESS : Int32 = 1_114_112
+pub const PARTICLE_ADDRESS : Int32 = 2_228_224
 
 pub const PARTICLE_FLOATS : Int32 = 25
 
@@ -654,7 +660,7 @@ pub const PATTERN_SLOPE : Int32 = 3
 
 pub const PATTERN_SOLID : Int32 = 0
 
-pub const PHYSICS_ADDRESS : Int32 = 7_864_320
+pub const PHYSICS_ADDRESS : Int32 = 11_688_544
 
 pub const PHYSICS_MAGIC : Int32 = 0x50485953
 
@@ -680,9 +686,9 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 53
+pub const PLAN_VERSION : Int32 = 54
 
-pub const PROTOCOL_VERSION : Int32 = 52
+pub const PROTOCOL_VERSION : Int32 = 53
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -700,7 +706,7 @@ pub const REQUEST_VIEW : Int32 = 92
 
 pub const RIPPLE_FIELDS : Int32 = 11
 
-pub const SCATTER_ADDRESS : Int32 = 7_442_432
+pub const SCATTER_ADDRESS : Int32 = 11_266_656
 
 pub const SCATTER_ADVECT : Int32 = 2
 
@@ -756,7 +762,7 @@ pub const SKY_LOBE_WORDS : Int32 = 257
 
 pub const SKY_ROWS : Int32 = 32
 
-pub const SKY_TABLE_ADDRESS : Int32 = 7_856_128
+pub const SKY_TABLE_ADDRESS : Int32 = 11_680_352
 
 pub const SKY_TABLE_MAGIC : Int32 = 0x534B5954
 
@@ -772,7 +778,7 @@ pub const TEXTURE_FILTER_LINEAR : Int32 = 1
 
 pub const TEXTURE_FILTER_NEAREST : Int32 = 0
 
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_276_800
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_101_024
 
 pub const TEXTURE_SLOT_COUNT : Int32 = 7
 
@@ -796,7 +802,7 @@ pub const TEX_SLOT_ROUGHNESS : Int32 = 2
 
 pub const TICK_RATE : Int32 = 60
 
-pub const TIME_ADDRESS : Int32 = 6_815_744
+pub const TIME_ADDRESS : Int32 = 10_639_968
 
 pub const TIME_MAGIC : Int32 = 0x54494D45
 
@@ -861,6 +867,8 @@ pub const TRACK_SPRING : Int32 = 2
 pub const TRACK_TRANSMISSION : Int32 = 11
 
 pub const TRACK_UV_OFFSET : Int32 = 8
+
+pub const WORLD_BUDGET_BYTES : Int32 = 5
 
 pub const WORLD_TARGET : Int32 = 0
 
@@ -1060,6 +1068,7 @@ pub enum Command {
   Celestial(CelestialSpec)
   CelestialClear(Int32)
   Anchor(@fixed.Vec3L)
+  WorldBudget(Int32)
   Scatter(ScatterSpec)
   ScatterClear(Int32)
   EmitterClear(Int32)
@@ -1513,7 +1522,6 @@ pub struct World {
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
 }
-pub fn World::alive_count(Self) -> Int32
 pub fn World::ambient_color(Self) -> Int32
 pub fn World::ambient_intensity(Self) -> Int32
 pub fn World::ambient_model(Self) -> Int32
@@ -1562,6 +1570,7 @@ pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
 pub fn World::focus(Self) -> Int32
 pub fn World::frame_matters(Self, FixedArray[@fixed.Mat4], View, @assets.MeshStore?) -> FixedArray[Bool]
+pub fn World::frame_palette_slots(Self, @assets.MeshStore) -> Int32
 pub fn World::frame_view(Self, FixedArray[@fixed.Mat4], Int32, Int32) -> View
 pub fn World::framed(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::grade_contrast(Self) -> Int32
@@ -1673,6 +1682,7 @@ pub fn World::temporal_hash(Self) -> UInt64
 pub fn World::track(Self, Int32) -> Track
 pub fn World::track_count(Self) -> Int32
 pub fn World::track_samples(Self, Int32, FixedArray[Int32]) -> Int32
+pub fn World::used_slots(Self) -> Int32
 pub fn World::world_matrices(Self) -> FixedArray[@fixed.Mat4]
 pub fn World::world_matrices_from(Self, @fixed.Vec3L) -> FixedArray[@fixed.Mat4]
 pub fn World::world_matrix(Self, Int32) -> @fixed.Mat4

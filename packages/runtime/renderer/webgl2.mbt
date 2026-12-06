@@ -4029,7 +4029,13 @@ fn prepare_installation(
     ) catch {
       error => Err(error)
     }) {
-    Ok(_) => cache_prepare(renderer.installation_cache, manifest, "webgl2", 64)
+    Ok(_) =>
+      cache_prepare(
+        renderer.installation_cache,
+        manifest,
+        "webgl2",
+        @core.MAX_ENTITIES,
+      )
     Err(error) => js_promise_reject(js_error(error.to_string()))
   }
 }
@@ -4515,7 +4521,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
           {
             sync_custom_meshes(renderer, manifest)
             sync_custom_textures(renderer, manifest)
-            cache_ensure(renderer.installation_cache, manifest, "webgl2", 64)
+            cache_ensure(
+              renderer.installation_cache,
+              manifest,
+              "webgl2",
+              @core.MAX_ENTITIES,
+            )
           },
         ) catch {
           error => Err(error)
@@ -4552,7 +4563,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
           {
             sync_custom_meshes(renderer, manifest)
             sync_custom_textures(renderer, manifest)
-            cache_publish(renderer.installation_cache, manifest, "webgl2", 64)
+            cache_publish(
+              renderer.installation_cache,
+              manifest,
+              "webgl2",
+              @core.MAX_ENTITIES,
+            )
           },
         ) catch {
           error => Err(error)

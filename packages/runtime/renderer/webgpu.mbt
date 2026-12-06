@@ -1426,6 +1426,8 @@ priv struct GpuRenderer {
   hdr_single_additive_pipeline : GpuRenderPipeline
   scene_sampler : GpuSampler
   slots : Array[GpuSlot]
+  // what a slot is made from, for the draws past the sixty-four made at start
+  shadow_layout : GpuBindGroupLayout
   mut width : Int32
   mut height : Int32
   mut depth_texture : JsValue
@@ -1860,6 +1862,19 @@ fn bind_group_entry(binding : Int32, resource : JsValue) -> JsObject {
   js_set(entry, "binding", to_js(binding))
   js_set(entry, "resource", to_js(resource))
   entry
+}
+
+///|
+// the slot a draw takes its per-draw uniforms from: the first sixty-four
+// exist from the start, and one more is made whenever a plan reaches past
+// them, up to the most entities a world holds
+fn draw_slot(renderer : GpuRenderer, index : Int32) -> GpuSlot {
+  while renderer.slots.length() <= index {
+    renderer.slots.push(
+      create_slot(renderer.device, renderer.shadow_layout, renderer.palette),
+    )
+  }
+  renderer.slots[index]
 }
 
 ///|
@@ -2563,7 +2578,7 @@ fn prepare_gpu_installation(
         renderer.installation_cache,
         manifest,
         "webgpu",
-        renderer.slots.length(),
+        @core.MAX_ENTITIES,
       )
     Err(error) => js_promise_reject(js_error(error.to_string()))
   }
@@ -2797,6 +2812,7 @@ fn create_webgpu_renderer_state(
     hdr_single_additive_pipeline,
     scene_sampler,
     slots,
+    shadow_layout: shadow_bind_group_layout,
     width: 0,
     height: 0,
     depth_texture: js_null(),
@@ -2916,7 +2932,7 @@ fn create_webgpu_renderer_state(
               renderer.installation_cache,
               manifest,
               "webgpu",
-              renderer.slots.length(),
+              @core.MAX_ENTITIES,
             )
           },
         ) catch {
@@ -2958,7 +2974,7 @@ fn create_webgpu_renderer_state(
               renderer.installation_cache,
               manifest,
               "webgpu",
-              renderer.slots.length(),
+              @core.MAX_ENTITIES,
             )
           },
         ) catch {
@@ -3562,7 +3578,7 @@ fn render_webgpu_lamp_shadow(
   for caster in shadow_casters(groups) {
     let group = caster.1
     let draw = group.first
-    let slot = renderer.slots[caster.0]
+    let slot = draw_slot(renderer, caster.0)
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_shadow_uniform(
       renderer,
@@ -3613,7 +3629,7 @@ fn render_webgpu_shadow(
   for caster in shadow_casters(groups) {
     let group = caster.1
     let draw = group.first
-    let slot = renderer.slots[caster.0]
+    let slot = draw_slot(renderer, caster.0)
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_shadow_uniform(renderer, slot, light_vp, draw_bone_base(draw), 0)
     let mesh = gpu_renderer_mesh(renderer, draw)
@@ -3669,7 +3685,7 @@ fn draw_color_range(
   for index in start..<end {
     let group = groups[index]
     let draw = group.first
-    let slot = renderer.slots[index]
+    let slot = draw_slot(renderer, index)
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_uniform(
       renderer,

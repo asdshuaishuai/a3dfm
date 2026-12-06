@@ -455,7 +455,7 @@ fn lamp_slots(world : @core.World) -> FixedArray[Int32] {
   let count = world.lamp_count()
   let slots = FixedArray::make(count, 0)
   let mut found = 0
-  for slot in 0..<@core.MAX_ENTITIES {
+  for slot in 0..<world.capacity() {
     if found < count && world.lamp(slot).alive() {
       slots[found] = slot
       found += 1
@@ -879,6 +879,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_STATE_HASH_LO, hash_lo(state_hash))
   host_metric(@core.METRIC_STATE_HASH_HI, hash_hi(state_hash))
   host_metric(@core.METRIC_ENTITY_COUNT, world.entity_count())
+  host_metric(@core.METRIC_ENTITY_CAPACITY, world.capacity())
   host_metric(@core.METRIC_LAST_SPAWNED, world.last_spawned())
   host_metric(@core.METRIC_LAST_ERROR, world.last_error())
   host_metric(@core.METRIC_PLAN_HASH_LO, hash_lo(runtime.plan_hash))
@@ -982,7 +983,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_SIM_DIGEST_LO, hash_lo(sim_digest))
   host_metric(@core.METRIC_SIM_DIGEST_HI, hash_hi(sim_digest))
   let mut cursor = 0
-  for i in 0..<@core.MAX_ENTITIES {
+  for i in 0..<world.capacity() {
     let entity = world.entity(i)
     if entity.alive() {
       write_entity_at(
@@ -1266,7 +1267,7 @@ fn scatter_slots(world : @core.World) -> FixedArray[Int32] {
   let count = world.scatter_count()
   let slots = FixedArray::make(count, 0)
   let mut found = 0
-  for slot in 0..<@core.MAX_ENTITIES {
+  for slot in 0..<world.capacity() {
     if found < count && world.scatter(slot).alive() {
       slots[found] = slot
       found += 1
@@ -1503,6 +1504,20 @@ pub fn focus() -> Int32 {
     Some(world) => world.focus()
     None => runtime.world.focus()
   }
+}
+
+///|
+// the entity budget of the world commands reach: one of the four tiers
+#export_name("entity_capacity")
+pub fn entity_capacity() -> Int32 {
+  active_world().capacity()
+}
+
+///|
+// one past the last slot of that world that holds an alive entity
+#export_name("entity_slots_used")
+pub fn entity_slots_used() -> Int32 {
+  active_world().used_slots()
 }
 
 ///|
@@ -1744,7 +1759,7 @@ fn entity_triangles(entity : @core.Entity) -> Int32 {
 fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
   runtime.particle_length = 0
   let mut systems = 0
-  for slot in 0..<@core.MAX_ENTITIES {
+  for slot in 0..<world.capacity() {
     if world.entities[slot].alive() && world.emitter(slot).alive() {
       systems += 1
     }
@@ -1773,7 +1788,7 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
   let mut written = 0
   let mut total = 0
   let mut triangles = 0
-  for slot in 0..<@core.MAX_ENTITIES {
+  for slot in 0..<world.capacity() {
     let entity = world.entities[slot]
     let emitter = world.emitter(slot)
     if !entity.alive() || !emitter.alive() {
@@ -1936,7 +1951,7 @@ fn emit_install() -> UInt64 {
   if world.ssr_strength() > 0 {
     hash = hash_i32(hash, world.ssr_strength())
   }
-  for i in 0..<@core.MAX_ENTITIES {
+  for i in 0..<world.capacity() {
     let entity = world.entity(i)
     if entity.alive() {
       let position = entity.position()
@@ -2081,7 +2096,7 @@ fn emit_install() -> UInt64 {
     write_install_word(INSTALL_STRUCTURE + offset, structure[offset])
   }
   let mut cursor = INSTALL_HEADER_WORDS
-  for i in 0..<@core.MAX_ENTITIES {
+  for i in 0..<world.capacity() {
     let entity = world.entity(i)
     if entity.alive() {
       let model = world.world_matrix(i)
@@ -2136,6 +2151,12 @@ pub fn render() -> Int32 {
     runtime.frame_height,
   )
   let matters = world.frame_matters(matrices, view, Some(runtime.meshes))
+  // the palettes of a frame share one budget of slots; it is counted before a
+  // word of the plan is written, so a frame that does not fit leaves the last
+  // plan whole
+  if world.frame_palette_slots(runtime.meshes) > @core.MAX_PALETTE_SLOTS {
+    return @core.ERR_CAPACITY
+  }
   let mut count = 0
   let mut triangles = 0
   let mut hash = 14_694_088_237_337_031_017UL
@@ -2223,7 +2244,7 @@ pub fn render() -> Int32 {
     hash = hash_i32(hash, lamp.color)
     hash = hash_i32(hash, lamp.intensity)
   }
-  for i in 0..<@core.MAX_ENTITIES {
+  for i in 0..<world.capacity() {
     let entity = world.entity(i)
     if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
       let scale = entity.scale()
@@ -2404,7 +2425,7 @@ pub fn render() -> Int32 {
     @core.Mat4::identity(),
   )
   for pass in 0..<2 {
-    for i in 0..<@core.MAX_ENTITIES {
+    for i in 0..<world.capacity() {
       let entity = world.entity(i)
       if (pass == 0) == matters[i] &&
         entity.alive() &&
@@ -2503,7 +2524,7 @@ pub fn mesh_count() -> Int32 {
 pub fn mesh_referrer(id : Int32) -> Int32 {
   let world = active_world()
   let mut found = 0
-  for index in 0..<@core.MAX_ENTITIES {
+  for index in 0..<world.capacity() {
     let entity = world.entity(index)
     if entity.alive() && entity.mesh_id() == id {
       found = entity.id()
@@ -2569,7 +2590,7 @@ fn store_digest(address : Int32, digest : FixedArray[Byte]) -> Unit {
 fn digest_resources(sha : @core.Sha256, world : @core.World) -> Unit {
   let mesh_wanted = FixedArray::make(@core.MAX_MESHES + 1, false)
   let texture_wanted = FixedArray::make(@core.MAX_TEXTURES + 1, false)
-  for index in 0..<@core.MAX_ENTITIES {
+  for index in 0..<world.capacity() {
     let entity = world.entity(index)
     if entity.alive() {
       let mesh_id = entity.mesh_id()
@@ -3076,7 +3097,7 @@ pub fn texture_count() -> Int32 {
 pub fn texture_referrer(id : Int32) -> Int32 {
   let world = active_world()
   let mut found = 0
-  for index in 0..<@core.MAX_ENTITIES {
+  for index in 0..<world.capacity() {
     let entity = world.entity(index)
     if entity.alive() {
       for slot in 0..<@core.TEXTURE_SLOT_COUNT {

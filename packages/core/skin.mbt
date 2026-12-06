@@ -15,6 +15,25 @@ pub fn palette_slots(world : World, meshes : MeshStore) -> Int32 {
 }
 
 ///|
+// the palette slots a frame writes: one per bone of every alive entity that
+// is not hidden, whether the frame draws it or only carries it
+pub fn World::frame_palette_slots(self : World, meshes : MeshStore) -> Int32 {
+  let mut total = 0
+  for index in 0..<self.capacity {
+    let entity = self.entities[index]
+    if entity.alive &&
+      entity.opacity_mode() != OPACITY_HIDDEN &&
+      entity.shape() == SHAPE_MESH {
+      match meshes.get(entity.mesh_id()) {
+        Some(mesh) => if mesh.is_skinned() { total += mesh.bones().length() }
+        None => ()
+      }
+    }
+  }
+  total
+}
+
+///|
 // the first bone of a skin that is not an alive entity of this world, 0 when
 // they all are
 pub fn missing_bone(world : World, bones : FixedArray[Int32]) -> Int32 {
@@ -246,5 +265,5 @@ test "a skin names entities that exist and keeps them busy" {
   assert_eq(store.get(id).unwrap().colours().length(), 3)
   assert_eq(apply_set_colours(world, store, id, FixedArray::make(0, 0)), id)
   assert_eq(store.get(id).unwrap().colours().length(), 0)
-  assert_eq(MAX_PALETTE_SLOTS, MAX_ENTITIES * MAX_SKIN_BONES)
+  assert_eq(MAX_PALETTE_SLOTS, MAX_PALETTES * MAX_SKIN_BONES)
 }

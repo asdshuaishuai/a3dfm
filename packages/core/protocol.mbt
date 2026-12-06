@@ -160,6 +160,13 @@ pub const CMD_ANCHOR : Int32 = 0x2D
 pub const ANCHOR_BYTES : Int32 = 25
 
 ///|
+// the entity budget a world is given: how many entities it has to hold
+pub const CMD_WORLD_BUDGET : Int32 = 0x2E
+
+///|
+pub const WORLD_BUDGET_BYTES : Int32 = 5
+
+///|
 pub const MIN_FRAME : Int32 = 64
 
 ///|
@@ -235,6 +242,7 @@ pub enum Command {
   Celestial(CelestialSpec)
   CelestialClear(Int32)
   Anchor(Vec3L)
+  WorldBudget(Int32)
   Scatter(ScatterSpec)
   ScatterClear(Int32)
   EmitterClear(Int32)
@@ -584,6 +592,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       })
     CMD_CELESTIAL_CLEAR => Command::CelestialClear(reader.i32())
     CMD_ANCHOR => Command::Anchor(reader.place())
+    CMD_WORLD_BUDGET => Command::WorldBudget(reader.i32())
     CMD_LAMP => {
       let id = reader.i32()
       let color = reader.i32()
@@ -813,6 +822,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
       )
     Command::CelestialClear(id) => world.clear_celestial(id)
     Command::Anchor(place) => world.set_anchor(place)
+    Command::WorldBudget(count) => world.set_capacity(count)
     Command::Scatter(spec) =>
       world.set_scatter(
         spec.id,

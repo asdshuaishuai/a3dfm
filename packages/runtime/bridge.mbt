@@ -52,7 +52,10 @@ fn create_state(bytes : Bytes) -> EngineState {
     external_feed_count: 0,
     noise_keys: [],
     noise_textures: [],
-    observed: FixedArray::make(observe_snapshot_words(), 0),
+    observed: FixedArray::make(
+      observe_snapshot_words(@core.ENTITY_CAPACITY_DEFAULT),
+      0,
+    ),
     observed_ids: Map([]),
     observed_names: Map([]),
     observed_valid: false,
@@ -328,6 +331,7 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
     stateHash: state_hash,
     stateHashHex: hash_hex(state_hash),
     entityCount: entity_count,
+    capacity: metrics[@core.METRIC_ENTITY_CAPACITY],
     lastSpawned: metrics[@core.METRIC_LAST_SPAWNED],
     lastBuiltMesh: metrics[@core.METRIC_LAST_BUILT_MESH],
     tick: metrics[@core.METRIC_TICK],
@@ -653,6 +657,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
     },
     hash,
     hashHex: hash_hex(hash),
+    capacity: wasm_entity_capacity(state.exports),
     meshes: js_array_from(meshes),
     textures: js_array_from(textures),
     entities: js_array_from(entities),
@@ -706,6 +711,11 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
   if render_code == @core.ERR_SIM_BUDGET {
     raise bridge_error(
       "AF206: simulation step budget exceeded (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation first",
+    )
+  }
+  if render_code == @core.ERR_CAPACITY {
+    raise bridge_error(
+      "AF301: the frame's skinned draws need more palette slots than a frame holds (\{@core.MAX_PALETTES} draws of at most \{@core.MAX_SKIN_BONES} bones)",
     )
   }
   if render_code < 0 {
@@ -2752,6 +2762,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_paint(api, state)
   register_time(api, state)
   register_lamp(api, state)
+  register_capacity(api, state)
   register_scatter(api, state)
   register_space_time(api, state)
   register_skin(api, state)

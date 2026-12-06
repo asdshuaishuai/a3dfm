@@ -74,6 +74,10 @@ lint, physics), never pixels, so it needs no `sheet`.
   steps of 1/65536; a position outside the world is refused (AF202 / AF200), and a camera outside it
   with the same code as a camera that coincides with its target (AF203). What moves or interacts is
   still bounded by -16..16 around the world origin: tracks, emitters, colliders, lamps, fields.
+- **A world holds 64 entities until you raise its budget.** Bones are entities, so a detailed skeleton can pass 64:
+  call `engine.worldBudget({ entities: 300 })` first and the world takes the smallest tier that holds it (64, 256,
+  1024 or 4096), inside `applyScene` or on its own. A full table is AF301 and its message says so; a budget smaller
+  than the slots in use is AF202.
 - **Particles, colliders and scatter fields live in a 32-bit frame around an anchor.** Anything that emits, collides
   or carries a field of its own particles — everywhere its position tracks can take it — has to stand within 16 units
   of `engine.anchor([x, y, z])` (the world origin until you call it). Far from the origin, call `anchor` first.

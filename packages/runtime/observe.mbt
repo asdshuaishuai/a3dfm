@@ -621,13 +621,19 @@ fn observed_is_float(offset : Int32) -> Bool {
 }
 
 ///|
-fn observe_snapshot_words() -> Int32 {
-  (@core.MAX_ENTITIES + 1) * OBSERVED_WORDS + WORLD_WORDS
+// a snapshot holds the world's own words first, then a record for every
+// entity its ids name: one per entity at most, so it is sized by the world's
+// budget and not by the most any world holds. The world's words come first,
+// at the same place in every snapshot, so one taken at another budget is
+// compared the same way; the first record's room after them is left empty, so
+// that no record starts at the word a fresh snapshot has as zero
+fn observe_snapshot_words(capacity : Int32) -> Int32 {
+  WORLD_WORDS + (capacity + 2) * OBSERVED_WORDS
 }
 
 ///|
 fn observed_world_base() -> Int32 {
-  (@core.MAX_ENTITIES + 1) * OBSERVED_WORDS
+  0
 }
 
 ///|
@@ -671,7 +677,7 @@ fn observed_read(
   let record = match ids.get(id) {
     Some(base) => base
     None => {
-      let base = (ids.length() + 1) * OBSERVED_WORDS
+      let base = WORLD_WORDS + (ids.length() + 1) * OBSERVED_WORDS
       ids.set(id, base)
       base
     }
@@ -705,9 +711,21 @@ fn observed_capture(
   state : EngineState,
   view : JsDataView,
 ) -> (FixedArray[Int32], Map[Int32, Int32]) {
-  let snapshot = FixedArray::make(observe_snapshot_words(), 0)
-  let ids : Map[Int32, Int32] = Map([])
   let metrics = state.host.metrics
+  // the budget of the world this observation reads; the most any world holds
+  // when none was read yet
+  let capacity = metrics[@core.METRIC_ENTITY_CAPACITY]
+  let snapshot = FixedArray::make(
+    observe_snapshot_words(
+      if capacity > 0 {
+        capacity
+      } else {
+        @core.MAX_ENTITIES
+      },
+    ),
+    0,
+  )
+  let ids : Map[Int32, Int32] = Map([])
   let origin = (
     observed_place(view, @core.REQUEST_VIEW),
     observed_place(view, @core.REQUEST_VIEW + 2),

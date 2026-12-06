@@ -24,7 +24,8 @@ test "capacity: a world starts at the first tier, and a budget rounds up to the 
   assert_eq(world.capacity(), ENTITY_CAPACITY_DEFAULT)
   assert_eq(world.entities.length(), ENTITY_CAPACITY_DEFAULT)
   assert_eq(world.emitters.length(), ENTITY_CAPACITY_DEFAULT)
-  assert_eq(ENTITY_CAPACITY_DEFAULT, MAX_ENTITIES)
+  assert_eq(MAX_ENTITIES, ENTITY_CAPACITY_TIER_4)
+  assert_eq(MAX_ENTITIES, 4096)
   assert_eq(entity_tier(1), 64)
   assert_eq(entity_tier(64), 64)
   assert_eq(entity_tier(65), 256)
@@ -240,4 +241,48 @@ test "capacity: the last slot of the largest tier evaluates, draws and simulates
   // an ordinary emitter on it hashes by its slot like any other
   assert_eq(evaluated.particle_hash(30), evaluated.particle_hash(30))
   assert_not_eq(evaluated.particle_hash(30), evaluated.particle_hash(31))
+}
+
+///|
+fn capacity_bytes(count : Int32) -> FixedArray[Byte] {
+  let bytes = FixedArray::make(WORLD_BUDGET_BYTES, b'\x00')
+  bytes[0] = CMD_WORLD_BUDGET.to_byte()
+  bytes[1] = (count & 0xFF).to_byte()
+  bytes[2] = ((count >> 8) & 0xFF).to_byte()
+  bytes[3] = ((count >> 16) & 0xFF).to_byte()
+  bytes[4] = ((count >> 24) & 0xFF).to_byte()
+  bytes
+}
+
+///|
+test "capacity: the budget travels as a command of its own, and reaches the world it is applied to" {
+  let world = World::new()
+  let decoded = decode(capacity_bytes(300))
+  assert_true(decoded is Ok(Command::WorldBudget(300)))
+  let code = match decoded {
+    Ok(command) => apply(world, command)
+    Err(_) => ERR_MALFORMED
+  }
+  assert_eq(code, ERR_NONE)
+  assert_eq(world.capacity(), 1024)
+  // a count nothing holds is refused, and a table that ends early or runs
+  // long is malformed
+  assert_eq(apply(world, Command::WorldBudget(0)), ERR_INVALID_VALUE)
+  let short = FixedArray::makei(WORLD_BUDGET_BYTES - 1, fn(i : Int32) -> Byte {
+    capacity_bytes(64)[i]
+  })
+  assert_true(decode(short) is Err(ERR_MALFORMED))
+  let long = FixedArray::makei(WORLD_BUDGET_BYTES + 1, fn(i : Int32) -> Byte {
+    if i < WORLD_BUDGET_BYTES {
+      capacity_bytes(64)[i]
+    } else {
+      b'\x00'
+    }
+  })
+  assert_true(decode(long) is Err(ERR_MALFORMED))
+  // a staged copy takes the budget and the published world does not
+  let staged = world.copy()
+  assert_eq(apply(staged, Command::WorldBudget(4096)), ERR_NONE)
+  assert_eq(staged.capacity(), 4096)
+  assert_eq(world.capacity(), 1024)
 }

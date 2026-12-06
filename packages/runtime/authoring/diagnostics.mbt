@@ -181,16 +181,57 @@ fn show_value(value : JsValue) -> String {
 }
 
 ///|
-fn capacity_rule(command : String) -> String {
+fn capacity_rule(state : EngineState, command : String) -> String {
   if command == "track" {
     "all 64 track ids are in use: clear one with clearTrack, or reuse an id"
   } else if command == "lamp" {
     "all 3 lamps are in use: clear one with clearLamp"
   } else if command == "emitter" {
     "the particle budget is full: 256 per emitter and 1024 in total"
+  } else if command == "spawn" || command == "spawnMesh" {
+    // the entity table is the only thing a spawn can find full
+    let capacity = wasm_entity_capacity(state.exports)
+    if capacity < @core.MAX_ENTITIES {
+      "the entity table is full at \{capacity}: raise it first with worldBudget({ entities: \{capacity + 1} }) or more, up to \{@core.MAX_ENTITIES}"
+    } else {
+      "the entity table is full at \{@core.MAX_ENTITIES}, the largest budget a world can be given"
+    }
   } else {
     "a resource limit is full"
   }
+}
+
+///|
+// whether what was asked for is a whole count inside the parameter's range:
+// only then is the engine's refusal about the slots in use
+fn budget_in_range(config : JsValue) -> Bool {
+  let value = config_value(config, "entities")
+  if !js_is_number(value) {
+    return false
+  }
+  let number : Float = from_js(value)
+  number >= 1.0F &&
+  number <= Float::from_int(@core.MAX_ENTITIES) &&
+  number == Float::from_int(number.to_int())
+}
+
+///|
+// a budget that is in range but smaller than the slots in use: the slots are
+// kept when the table is resized, so the last entity in them decides
+fn budget_rule(state : EngineState, config : JsValue) -> String {
+  let used = wasm_entity_slots_used(state.exports)
+  let shown = if used > 0 {
+    "an entity sits in slot \{used - 1}, so"
+  } else {
+    "nothing is alive, so"
+  }
+  let smallest = if used > 0 {
+    @core.entity_tier(used)
+  } else {
+    @core.ENTITY_CAPACITY_DEFAULT
+  }
+  let asked = show_value(config_value(config, "entities"))
+  "\{shown} entities \{smallest} is the smallest budget that keeps what is alive; got \{asked}"
 }
 
 ///|
@@ -259,6 +300,16 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
           message: "\{param.name} must be \{param_rule(param)}; got \{show_value(config_value(config, param.name))}",
         })
       }
+    }
+    if !explained && command == "worldBudget" && budget_in_range(config) {
+      explained = true
+      findings.push(Finding::{
+        code: "AF202",
+        severity: "error",
+        command,
+        param: "entities",
+        message: budget_rule(state, config),
+      })
     }
     if !explained {
       let rules : Array[String] = []
@@ -347,7 +398,7 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       severity: "error",
       command,
       param: "",
-      message: capacity_rule(command),
+      message: capacity_rule(state, command),
     })
   } else if code == @core.ERR_BUSY {
     findings.push(Finding::{
@@ -411,7 +462,9 @@ pub fn diagnostics_schema() -> JsArray {
     (
       "AF206", "error", "simulation jump exceeds the single-call step budget; warmSimulation first",
     ),
-    ("AF301", "error", "a resource limit is full"),
+    (
+      "AF301", "error", "a resource limit is full (the entity table says how to raise it)",
+    ),
     (
       "AF302", "error", "the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole, or a mesh or texture is still used by an entity",
     ),

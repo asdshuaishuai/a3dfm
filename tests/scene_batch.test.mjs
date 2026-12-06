@@ -325,7 +325,7 @@ test("the batch methods are exactly the scene commands", () => {
     "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
     "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "skin",
     "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
-    "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours",
+    "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget",
   ]);
   // every documented command is either batchable or left out on purpose
   const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "observeText", "rsi", "still", "warmSimulation"];

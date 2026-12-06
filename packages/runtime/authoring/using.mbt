@@ -26,4 +26,6 @@ pub using @ffi {
   js_set,
   js_undefined,
   to_js,
+  wasm_entity_capacity,
+  wasm_entity_slots_used,
 }

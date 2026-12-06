@@ -336,9 +336,10 @@ test("particle trails stay inside their own region next to a field", () => {
       }
     }
   }
-  // the region ends before the ML input region and never reaches the scatter region
+  // the region ends before the ML input region (laid out for the most entities a world holds, since Protocol 53)
+  // and never reaches the scatter region
   const end = engine.exports.particles_address() + engine.exports.particles_length();
-  assert.ok(end <= 1572864, `particles end at ${end}`);
+  assert.ok(end <= 2752512, `particles end at ${end}`);
   assert.ok(engine.exports.scatter_address() >= end);
 });
 

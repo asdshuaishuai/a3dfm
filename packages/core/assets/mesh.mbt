@@ -14,9 +14,13 @@ pub const MESH_VERTEX_FLOATS : Int32 = 8
 pub const MAX_SKIN_BONES : Int32 = 64
 
 ///|
-// every skinned draw of a frame takes a run of palette slots; this is the most
-// any world can use, every entity skinned to every bone it may name
-pub const MAX_PALETTE_SLOTS : Int32 = 64 * MAX_SKIN_BONES
+// every skinned draw of a frame takes a run of palette slots: this is how many
+// draws a frame may carry one for, whatever the entity budget is
+pub const MAX_PALETTES : Int32 = 256
+
+///|
+// the slots all the palettes of a frame share: one per bone of as many draws
+pub const MAX_PALETTE_SLOTS : Int32 = MAX_PALETTES * MAX_SKIN_BONES
 
 ///|
 pub struct MeshBounds {

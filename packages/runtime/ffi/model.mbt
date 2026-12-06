@@ -175,6 +175,7 @@ pub(all) struct Observation {
   stateHash : UInt64
   stateHashHex : String
   entityCount : Int32
+  capacity : Int32
   lastSpawned : Int32
   lastBuiltMesh : Int32
   tick : Int32
@@ -365,6 +366,7 @@ pub(all) struct InstallManifest {
   version : Int32
   revision : Int32
   entityCount : Int32
+  capacity : Int32
   triangles : Int32
   staged : Bool
   light : Light

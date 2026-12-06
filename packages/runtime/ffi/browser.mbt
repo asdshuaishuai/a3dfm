@@ -540,6 +540,14 @@ pub extern "js" fn wasm_haze_distance(exports : JsObject) -> Int32 =
   #| (exports) => exports.haze_distance()
 
 ///|
+pub extern "js" fn wasm_entity_capacity(exports : JsObject) -> Int32 =
+  #| (exports) => exports.entity_capacity()
+
+///|
+pub extern "js" fn wasm_entity_slots_used(exports : JsObject) -> Int32 =
+  #| (exports) => exports.entity_slots_used()
+
+///|
 pub extern "js" fn wasm_star_field(exports : JsObject) -> Int32 =
   #| (exports) => exports.star_field()
 

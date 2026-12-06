@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-six analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-seven analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -47,7 +47,10 @@
 //                                        by the light's azimuth as the camera
 //                                        sees it), and the frame's visibility
 //                                        (what it leaves out moves no byte, a
-//                                        shadow caster out of the frame stays)
+//                                        shadow caster out of the frame stays),
+//                                        and the declared entity budget (a world
+//                                        raised past sixty-four draws its last
+//                                        entity the same on both backends)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)
@@ -3074,10 +3077,58 @@ async function pageOracles(config) {
       baseDraws: cullingBase.drawn.length,
       baseCulled: cullingBase.culled.length,
     };
+    // The entity budget is the author's to raise: a world starts at sixty-four
+    // entities and holds more once it is given a bigger budget. Raised to 256 it
+    // holds 196 draws, and every one of them reaches the frame on both backends,
+    // the last past the sixty-four a renderer had slots for at start. 196 small
+    // emissive cubes of one colour on a 14 x 14 grid in front of the camera, a
+    // black light and no ambient: the centre of every cube reads one level;
+    // with the last cube hidden, only its own centre changes.
+    const manyProbe = async (hidden) => {
+      engine.reset(105);
+      engine.worldBudget({ entities: 256 });
+      const centres = [];
+      let last = 0;
+      for (let index = 0; index < 196; index += 1) {
+        const x = ((index % 14) - 6.5) * 0.4;
+        const y = (6.5 - Math.floor(index / 14)) * 0.4;
+        last = engine.spawn({ shape: "cube", position: [x, y, 0], scale: [0.08, 0.08, 0.08], color: 0xff0000 }).lastSpawned;
+        engine.material(last, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+        centres.push([x, y]);
+      }
+      if (hidden) engine.opacityMode(last, "hidden");
+      engine.camera([0, 0, 8], [0, 0, 0]);
+      engine.light([0, 8, 8], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, bloomStrength: 0 });
+      const shot = await capture(engine, backend);
+      // a focal of 1.35 at a depth of eight: the frame is 11.85 high and 18.96 wide
+      const focal = 88474 / 65536;
+      const reds = centres.map(([x, y]) => {
+        const px = Math.round((x / (2 * 8 / focal * (width / height)) + 0.5) * width);
+        const py = Math.round((0.5 - y / (2 * 8 / focal)) * height);
+        return shot[(py * width + px) * 4];
+      });
+      return { reds, last, draws: engine.renderPlan().draws.length, capacity: engine.observe().capacity };
+    };
+    const manyLit = await manyProbe(false);
+    const manyHidden = await manyProbe(true);
+    const manyDraws = {
+      capacity: manyLit.capacity,
+      draws: manyLit.draws,
+      hiddenDraws: manyHidden.draws,
+      level: manyLit.reds[0],
+      last: manyLit.reds[195],
+      hiddenLast: manyHidden.reds[195],
+      // how many of the lit centres read another level than the first
+      uneven: manyLit.reds.filter((value) => value !== manyLit.reds[0]).length,
+      // how many of the other centres moved when the last cube was hidden
+      moved: manyLit.reds.filter((value, index) => index < 195 && value !== manyHidden.reds[index]).length,
+    };
     results[backend] = {
       farOrigin,
       skyAzimuth,
       culling,
+      manyDraws,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
@@ -3383,6 +3434,13 @@ async function checkPhysics() {
         const ok = finding.differingBytes === 0 && finding.farCulled === true && finding.farDrawn === false && finding.casterDrawn === true && finding.casterCulled === false && finding.darkened > 200 && finding.brightened === 0;
         failed ||= !ok;
         console.log(`  ${"culling".padEnd(17)} ${ok ? "pass" : "FAIL"}  a lit floor and an orb, then a box far outside the frame and the shadow box: ${finding.differingBytes} of ${finding.frameBytes} frame bytes differ (limit 0), the plan leaves it out (${finding.farCulled ? "culled" : "DRAWN"}, draws ${finding.baseDraws} either way); then a caster out of the frame but on the light's way to the floor: the plan keeps it (${finding.casterDrawn ? "drawn" : "CULLED"}), ${finding.darkened} bytes darken and ${finding.brightened} brighten (limit: more than 200 darken, none brighten)`);
+      }
+      {
+        const finding = entry.manyDraws ?? {};
+        const other = outcome.results[backend === "webgl2" ? "webgpu" : "webgl2"].manyDraws;
+        const ok = finding.capacity === 256 && finding.draws === 196 && finding.hiddenDraws === 195 && finding.uneven === 0 && finding.last > 150 && finding.hiddenLast < 20 && finding.moved === 0 && Math.abs(finding.level - other.level) <= 1;
+        failed ||= !ok;
+        console.log(`  ${"manyDraws".padEnd(17)} ${ok ? "pass" : "FAIL"}  a world given a budget of ${finding.capacity} holds ${finding.draws} draws and the frame draws them: ${196 - (finding.uneven ?? 196)} of 196 emissive cubes read one level (${finding.level}, the other backend ${other?.level}, limit 1 apart), the last of them ${finding.last} (above 150); with it hidden the plan has ${finding.hiddenDraws} draws, its centre reads ${finding.hiddenLast} (below 20) and ${finding.moved} other centres moved (limit 0)`);
       }
       {
         const finding = entry.aoMap;

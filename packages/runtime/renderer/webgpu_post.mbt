@@ -3750,7 +3750,7 @@ fn render_webgpu_depth(
   gpu_pass_set_pipeline(pass, renderer.post.depth_pipeline)
   for index in 0..<count {
     let group = groups[index]
-    let slot = renderer.slots[index]
+    let slot = draw_slot(renderer, index)
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_shadow_uniform(
       renderer,

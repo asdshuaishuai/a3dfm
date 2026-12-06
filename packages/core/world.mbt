@@ -1,10 +1,11 @@
 ///|
-pub const MAX_ENTITIES : Int32 = 64
+pub const MAX_ENTITIES : Int32 = ENTITY_CAPACITY_TIER_4
 
 ///|
 // the entity budgets a world can be given, smallest first. A world starts at
-// the first and is raised by its author; the largest is the most any world
-// holds, and the size the linear memory is laid out for
+// the first and is raised by its author. MAX_ENTITIES is the largest, the most
+// any world holds: it bounds what a command may ask for and is the size the
+// linear memory is laid out for, and nothing loops to it
 pub const ENTITY_CAPACITY_DEFAULT : Int32 = 64
 
 ///|

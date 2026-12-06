@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 52
+pub const PROTOCOL_VERSION : Int32 = 53
 
 ///|
-pub const PLAN_VERSION : Int32 = 53
+pub const PLAN_VERSION : Int32 = 54
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -64,60 +64,60 @@ pub const INPUT_ADDRESS : Int32 = 524_288
 pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 ///|
-pub const PARTICLE_ADDRESS : Int32 = 1_114_112
+pub const PARTICLE_ADDRESS : Int32 = 2_228_224
 
 ///|
-pub const ML_INPUT_ADDRESS : Int32 = 1_572_864
+pub const ML_INPUT_ADDRESS : Int32 = 2_752_512
 
 ///|
-pub const ML_OUTPUT_ADDRESS : Int32 = 1_638_400
+pub const ML_OUTPUT_ADDRESS : Int32 = 2_818_048
 
 ///|
-pub const ML_REFERENCE_ADDRESS : Int32 = 1_654_976
+pub const ML_REFERENCE_ADDRESS : Int32 = 2_834_624
 
 ///|
-pub const ML_CHECKPOINT_ADDRESS : Int32 = 1_671_360
+pub const ML_CHECKPOINT_ADDRESS : Int32 = 2_851_008
 
 ///|
-pub const INSTALL_ADDRESS : Int32 = 1_720_000
+pub const INSTALL_ADDRESS : Int32 = 2_916_352
 
 ///|
-pub const OBSERVE_ADDRESS : Int32 = 1_752_768
+pub const OBSERVE_ADDRESS : Int32 = 4_096_000
 
 ///|
 // the bone palettes of a frame: one run of matrices per skinned draw
-pub const BONE_ADDRESS : Int32 = 2_200_000
+pub const BONE_ADDRESS : Int32 = 5_275_648
 
 ///|
-pub const MESH_INPUT_ADDRESS : Int32 = 2_500_000
+pub const MESH_INPUT_ADDRESS : Int32 = 6_324_224
 
 ///|
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 3_276_800
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_101_024
 
 ///|
-pub const MODEL_INPUT_ADDRESS : Int32 = 6_291_456
+pub const MODEL_INPUT_ADDRESS : Int32 = 10_115_680
 
 ///|
-pub const TIME_ADDRESS : Int32 = 6_815_744
+pub const TIME_ADDRESS : Int32 = 10_639_968
 
 ///|
-pub const SCATTER_ADDRESS : Int32 = 7_442_432
+pub const SCATTER_ADDRESS : Int32 = 11_266_656
 
 ///|
-pub const SKY_TABLE_ADDRESS : Int32 = 7_856_128
+pub const SKY_TABLE_ADDRESS : Int32 = 11_680_352
 
 ///|
-pub const PHYSICS_ADDRESS : Int32 = 7_864_320
+pub const PHYSICS_ADDRESS : Int32 = 11_688_544
 
 ///|
 // the canonical digests of a receipt: eight words, then three SHA-256 of 32 bytes
-pub const CANONICAL_ADDRESS : Int32 = 7_872_000
+pub const CANONICAL_ADDRESS : Int32 = 11_696_224
 
 ///|
 pub const CANONICAL_WORDS : Int32 = 32
 
 ///|
-pub const NOISE_ADDRESS : Int32 = 5_373_952
+pub const NOISE_ADDRESS : Int32 = 9_198_176
 
 ///|
 pub const NOISE_SIDE : Int32 = 48
@@ -261,7 +261,11 @@ pub const METRIC_ANCHOR_Z_LO : Int32 = METRIC_ANCHOR_X_LO + 4
 pub const METRIC_ANCHOR_Z_HI : Int32 = METRIC_ANCHOR_X_LO + 5
 
 ///|
-pub const METRIC_SLOTS : Int32 = METRIC_ANCHOR_Z_HI + 1
+// the entity budget of the world the observation reads, one of the four tiers
+pub const METRIC_ENTITY_CAPACITY : Int32 = METRIC_ANCHOR_Z_HI + 1
+
+///|
+pub const METRIC_SLOTS : Int32 = METRIC_ENTITY_CAPACITY + 1
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -647,7 +651,8 @@ test "abi layout constants and texture slots stay consistent" {
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
-  assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_SLOTS)
+  assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_ENTITY_CAPACITY)
+  assert_eq(METRIC_ENTITY_CAPACITY + 1, METRIC_SLOTS)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
   assert_eq(REQUEST_VIEW + 6, REQUEST_LIGHT)
   assert_eq(REQUEST_LIGHT + 6, REQUEST_HEADER_WORDS)
@@ -659,13 +664,21 @@ test "abi layout constants and texture slots stay consistent" {
     OBSERVE_ADDRESS,
   )
   assert_true(OBSERVE_ADDRESS + MAX_ENTITIES * ENTITY_WORDS * 4 <= BONE_ADDRESS)
-  assert_true(
-    BONE_ADDRESS + MAX_ENTITIES * MAX_SKIN_BONES * 16 * 4 <= MESH_INPUT_ADDRESS,
-  )
+  // the palettes are budgeted by draw and not by entity
+  assert_true(BONE_ADDRESS + MAX_PALETTE_SLOTS * 16 * 4 <= MESH_INPUT_ADDRESS)
   assert_true(
     PLAN_ADDRESS + (REQUEST_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
     PARTICLE_ADDRESS,
   )
+  // every region that is sized by entities is laid out for the most any world
+  // holds, so a world at any tier writes inside it
+  assert_eq(MAX_ENTITIES, 4096)
+  assert_true(
+    PARTICLE_ADDRESS +
+    (5 + 2 * MAX_ENTITIES + 4 * MAX_PARTICLE_TOTAL * PARTICLE_FLOATS) * 4 <=
+    ML_INPUT_ADDRESS,
+  )
+  assert_true(CANONICAL_ADDRESS + CANONICAL_WORDS * 4 < 12_582_912)
   assert_true(
     TIME_ADDRESS + (4 + MAX_TRACKS * TRACK_SAMPLE_WORDS) * 4 <= SCATTER_ADDRESS,
   )

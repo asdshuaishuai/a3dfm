@@ -42,7 +42,9 @@ pub const MAX_PAINT_RESOLUTION : Int32 = 512
 
 pub const MAX_PAINT_SEEDS : Int32 = 64
 
-pub const MAX_PALETTE_SLOTS : Int32 = 4096
+pub const MAX_PALETTES : Int32 = 256
+
+pub const MAX_PALETTE_SLOTS : Int32 = 16384
 
 pub const MAX_SKIN_BONES : Int32 = 64
 

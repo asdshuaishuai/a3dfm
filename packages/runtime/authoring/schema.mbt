@@ -270,6 +270,13 @@ fn api_schema() -> Array[CommandSchema] {
       params: [count("width", 64.0F, 1920.0F), count("height", 64.0F, 1080.0F)],
     },
     CommandSchema::{
+      name: "worldBudget",
+      topic: "authoring",
+      summary: "gives the world its entity budget: entities is how many it has to hold, and the world takes the smallest of four tiers that holds it (64, 256, 1024 or 4096; a world starts at 64)",
+      rule: "the budget is not in the state, install or plan hash, so one content hashes alike at every tier; it is a staged command like any other (a rollback takes it back) and reset returns to 64; a budget that is smaller than the slots in use is refused, because entities keep their slots",
+      params: [needed(count("entities", 1.0F, 4096.0F))],
+    },
+    CommandSchema::{
       name: "bakeMesh",
       topic: "mesh",
       summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",
@@ -350,7 +357,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "applyScene",
       topic: "authoring",
       summary: "replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name",
-      rule: "every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused",
+      rule: "every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh, worldBudget and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused",
       params: [free("ops"), free("seed"), free("canonical")],
     },
     CommandSchema::{

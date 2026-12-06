@@ -330,6 +330,12 @@ sets the frame the plans are laid out for: width and height in pixels, multiples
 Keys: width: integer [64, 1920]; height: integer [64, 1080].
 the frame size is runtime state, not scene state: reset keeps it and it is not in the state hash, but it is in the plan hash.
 
+### engine.worldBudget({ ... })
+
+gives the world its entity budget: entities is how many it has to hold, and the world takes the smallest of four tiers that holds it (64, 256, 1024 or 4096; a world starts at 64).
+Keys: entities: integer [1, 4096].
+the budget is not in the state, install or plan hash, so one content hashes alike at every tier; it is a staged command like any other (a rollback takes it back) and reset returns to 64; a budget that is smaller than the slots in use is refused, because entities keep their slots.
+
 ### engine.still({ ... })
 
 renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance.
@@ -346,7 +352,7 @@ the first call, or all: true, lists every entity; after a failed command it prin
 
 replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name.
 Keys: ops; seed; canonical.
-every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
+every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh, worldBudget and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused.
 
 ### engine.canonicalDigest(…)
 
@@ -420,7 +426,7 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF204 (error): no entity or resource with that id
 - AF205 (error): external mesh feed digest diverged from the recorded replay envelope
 - AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
-- AF301 (error): a resource limit is full
+- AF301 (error): a resource limit is full (the entity table says how to raise it)
 - AF302 (error): the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole, or a mesh or texture is still used by an entity
 - AF311 (error): the scene has nothing to draw
 - AF312 (warning): the camera sits inside an entity

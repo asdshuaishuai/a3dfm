@@ -27,7 +27,7 @@
 
 当前核心只有：
 
-- `MAX_ENTITIES = 64`；
+- `MAX_ENTITIES = 64`（2026-12-06 起是作者声明的四档预算 64 / 256 / 1024 / 4096，`MAX_ENTITIES` 4096 只是天花板；本节是方向不是现状）；
 - `SHAPE_CUBE`、`SHAPE_ORB`；
 - 平铺 Entity：position、scale、rotation、color。
 

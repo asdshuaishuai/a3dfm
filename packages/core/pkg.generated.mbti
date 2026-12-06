@@ -686,9 +686,9 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 54
+pub const PLAN_VERSION : Int32 = 55
 
-pub const PROTOCOL_VERSION : Int32 = 53
+pub const PROTOCOL_VERSION : Int32 = 54
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -860,6 +860,10 @@ pub const TRACK_SCATTER_DIFFUSIVITY : Int32 = 16
 
 pub const TRACK_SCATTER_ITERATIONS : Int32 = 15
 
+pub const TRACK_SHORTEST : Int32 = 2
+
+pub const TRACK_SLERP : Int32 = 3
+
 pub const TRACK_SMOOTH : Int32 = 1
 
 pub const TRACK_SPRING : Int32 = 2
@@ -881,6 +885,10 @@ pub fn apply_build(World, @assets.MeshStore, Int32, FixedArray[Int32], FixedArra
 pub fn apply_set_colours(World, @assets.MeshStore, Int32, FixedArray[Int32]) -> Int32
 
 pub fn apply_set_skin(World, @assets.MeshStore, Int32, FixedArray[Int32], FixedArray[Int32]) -> Int32
+
+pub fn asin_q(Int32) -> Int32
+
+pub fn atan2_q(Int32, Int32) -> Int32
 
 pub fn bone_in_use(World, @assets.MeshStore, Int32) -> Bool
 
@@ -951,6 +959,12 @@ pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Int32, Bool) -> 
 pub fn palette_slots(World, @assets.MeshStore) -> Int32
 
 pub fn placed_matrix(@fixed.Vec3, @fixed.Vec3, @fixed.Vec3) -> @fixed.Mat4
+
+pub fn quat_from_euler(Int32, Int32, Int32) -> @fixed.Quat
+
+pub fn quat_slerp(@fixed.Quat, @fixed.Quat, Int32) -> @fixed.Quat
+
+pub fn quat_to_euler(@fixed.Quat) -> @fixed.Vec3
 
 pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
 
@@ -1705,6 +1719,8 @@ pub using @assets {type MeshStore}
 pub using @assets {type PaintSeed}
 
 pub using @assets {type PaintSpec}
+
+pub using @fixed {type Quat}
 
 pub using @fixed {type Sha256}
 

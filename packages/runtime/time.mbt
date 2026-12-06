@@ -284,6 +284,8 @@ fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   let interp = match js_string_or(js_get(to_js(config), "interp"), "linear") {
     "linear" => @core.TRACK_LINEAR
     "smooth" => @core.TRACK_SMOOTH
+    "shortest" => @core.TRACK_SHORTEST
+    "slerp" => @core.TRACK_SLERP
     _ => return Err(@core.ERR_INVALID_VALUE)
   }
   let relative = js_bool(to_js(config), "relative")

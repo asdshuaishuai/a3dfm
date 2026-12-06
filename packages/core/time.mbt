@@ -103,6 +103,15 @@ pub const TRACK_LINEAR : Int32 = 0
 pub const TRACK_SMOOTH : Int32 = 1
 
 ///|
+// the two ways the keys of a rotation take the short way round: each
+// component on its own, the keys unwrapped once when the track is set, or
+// the whole orientation along the shortest arc
+pub const TRACK_SHORTEST : Int32 = 2
+
+///|
+pub const TRACK_SLERP : Int32 = 3
+
+///|
 // a track's sample: id, target, property, kind, the value (a low and a high
 // word per axis), the velocity, the local tick, the loop index, the relative flag
 pub const TRACK_SAMPLE_WORDS : Int32 = 16
@@ -166,6 +175,20 @@ fn track_wrap_angle(angle : Int32) -> Int32 {
     wrapped += TAU
   }
   wrapped
+}
+
+///|
+// the step from one angle to another the short way round, in [-π, π): the
+// nearest whole number of turns is taken off it, halves away from zero
+fn track_shortest_step(from : Int64, to : Int64) -> Int64 {
+  let tau = TAU.to_int64()
+  let step = to - from
+  let turns = if step >= 0L {
+    (step + tau / 2) / tau
+  } else {
+    -((-step + tau / 2) / tau)
+  }
+  step - turns * tau
 }
 
 ///|
@@ -668,7 +691,19 @@ pub fn World::set_track_periodic_at(
       kind != TRACK_NOISE
     ) ||
     (mode != TRACK_CLAMP && mode != TRACK_LOOP && mode != TRACK_PINGPONG) ||
-    (interp != TRACK_LINEAR && interp != TRACK_SMOOTH) ||
+    (
+      interp != TRACK_LINEAR &&
+      interp != TRACK_SMOOTH &&
+      interp != TRACK_SHORTEST &&
+      interp != TRACK_SLERP
+    ) ||
+    // the short ways are for the keys of a rotation, and one orientation
+    // cannot be added to another
+    (
+      (interp == TRACK_SHORTEST || interp == TRACK_SLERP) &&
+      (kind != TRACK_KEYS || property != TRACK_ROTATION)
+    ) ||
+    (interp == TRACK_SLERP && relative) ||
     (target == WORLD_TARGET && !track_world_property(property)) ||
     (
       target != WORLD_TARGET &&
@@ -769,6 +804,29 @@ pub fn World::set_track_periodic_at(
   let stored = FixedArray::make(key_count * 4, 0L)
   for index in 0..<(key_count * 4) {
     stored[index] = keys[index]
+  }
+  if interp == TRACK_SHORTEST {
+    // every key is read as the angle nearest the one before it, so the way
+    // from one to the next is the short one and the value does not jump at a
+    // key; what a key comes to read has to stay inside the property's range
+    for index in 1..<key_count {
+      let base = index * 4
+      for axis in 1..<=3 {
+        stored[base + axis] = stored[base + axis - 4] +
+          track_shortest_step(keys[base + axis - 4], keys[base + axis])
+      }
+      if !track_bound_valid(
+          angles,
+          wrap,
+          relative,
+          property,
+          stored[base + 1],
+          stored[base + 2],
+          stored[base + 3],
+        ) {
+        return self.fail(ERR_INVALID_VALUE)
+      }
+    }
   }
   let set = Track::{
     alive: true,
@@ -930,6 +988,26 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
     (span.to_int64() >> 1)
   ) /
   span.to_int64()).to_int()
+  if track.interp == TRACK_SLERP {
+    // the orientation this far along the shortest arc from one key to the
+    // next, in integer arithmetic throughout: the value is hashed
+    let from = quat_from_euler(
+      track.keys[base + 1].to_int(),
+      track.keys[base + 2].to_int(),
+      track.keys[base + 3].to_int(),
+    )
+    let to = quat_from_euler(
+      track.keys[base + 5].to_int(),
+      track.keys[base + 6].to_int(),
+      track.keys[base + 7].to_int(),
+    )
+    let turned = quat_to_euler(quat_slerp(from, to, fraction))
+    return Vec3L::{
+      x: turned.x.to_int64(),
+      y: turned.y.to_int64(),
+      z: turned.z.to_int64(),
+    }
+  }
   if track.interp == TRACK_SMOOTH {
     fraction = track_smooth(fraction)
   }
@@ -1609,6 +1687,15 @@ fn track_velocity(ahead : Int64, behind : Int64) -> Int32 {
 }
 
 ///|
+// the same difference for an angle, taken the short way round: a track that
+// turns a whole circle reads one speed across the seam where its value comes
+// back to where it started. Faster than half a turn in two ticks an angle
+// aliases, as any angle read at a tick does
+fn track_angular_velocity(ahead : Int64, behind : Int64) -> Int32 {
+  track_narrow(track_shortest_step(behind, ahead) * TICK_RATE.to_int64() / 2L)
+}
+
+///|
 pub fn World::track_samples(
   self : World,
   tick : Int32,
@@ -1638,9 +1725,23 @@ pub fn World::track_samples(
     output[base + 7] = track_high(value.y)
     output[base + 8] = track_low(value.z)
     output[base + 9] = track_high(value.z)
-    output[base + 10] = track_velocity(ahead.x, behind.x)
-    output[base + 11] = track_velocity(ahead.y, behind.y)
-    output[base + 12] = track_velocity(ahead.z, behind.z)
+    // a rotation's speed is angular: the difference of its values is taken
+    // the short way round
+    output[base + 10] = if track.property == TRACK_ROTATION {
+      track_angular_velocity(ahead.x, behind.x)
+    } else {
+      track_velocity(ahead.x, behind.x)
+    }
+    output[base + 11] = if track.property == TRACK_ROTATION {
+      track_angular_velocity(ahead.y, behind.y)
+    } else {
+      track_velocity(ahead.y, behind.y)
+    }
+    output[base + 12] = if track.property == TRACK_ROTATION {
+      track_angular_velocity(ahead.z, behind.z)
+    } else {
+      track_velocity(ahead.z, behind.z)
+    }
     output[base + 13] = track_local(track, tick)
     output[base + 14] = track_loop_index(track, tick)
     output[base + 15] = if track.relative { 1 } else { 0 }

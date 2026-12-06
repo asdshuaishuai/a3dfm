@@ -1,6 +1,7 @@
 ///|
 pub using @fixed {
   type Mat4,
+  type Quat,
   type Sha256,
   type Vec3,
   type Vec3L,
@@ -19,6 +20,8 @@ pub using @fixed {
   PI,
   TAU,
   abs_int,
+  asin_q,
+  atan2_q,
   clamp,
   cos_q,
   div,
@@ -29,6 +32,9 @@ pub using @fixed {
   isqrt,
   mul,
   mul_round,
+  quat_from_euler,
+  quat_slerp,
+  quat_to_euler,
   scatter_edge_rate,
   sin_q,
   turn_cos,

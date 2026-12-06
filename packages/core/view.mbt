@@ -339,7 +339,7 @@ pub fn World::frame_view(
       z: 0.0F,
     })
     let mut found = 0
-    for slot in 0..<MAX_ENTITIES {
+    for slot in 0..<self.capacity {
       if found < cones.length() && self.lamp(slot).alive() {
         let model = matrices[slot]
         cones[found] = LampCone::{
@@ -376,8 +376,8 @@ pub fn World::frame_matters(
   view : View,
   meshes : MeshStore?,
 ) -> FixedArray[Bool] {
-  let matters = FixedArray::make(MAX_ENTITIES, false)
-  for index in 0..<MAX_ENTITIES {
+  let matters = FixedArray::make(self.capacity, false)
+  for index in 0..<self.capacity {
     let entity = self.entities[index]
     if entity.alive() && entity.opacity_mode() != OPACITY_HIDDEN {
       let model = matrices[index]

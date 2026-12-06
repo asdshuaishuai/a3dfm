@@ -376,7 +376,7 @@ pub fn World::clear_scatter(self : World, id : Int32) -> Int32 {
 ///|
 pub fn World::scatter_hash(self : World) -> UInt64 {
   let mut hash = 0x5CA77E12F10D4B66UL
-  for slot in 0..<MAX_ENTITIES {
+  for slot in 0..<self.capacity {
     let scatter = self.scatters[slot]
     if scatter.alive {
       for

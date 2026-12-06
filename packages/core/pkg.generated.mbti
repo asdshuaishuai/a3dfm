@@ -156,6 +156,14 @@ pub const DIFFUSION_PARAMETERS : Int32 = 727
 
 pub const EMITTER_BYTES : Int32 = 77
 
+pub const ENTITY_CAPACITY_DEFAULT : Int32 = 64
+
+pub const ENTITY_CAPACITY_TIER_2 : Int32 = 256
+
+pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
+
+pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
+
 pub const ENTITY_WORDS : Int32 = 67
 
 pub const ENT_ABSORPTION : Int32 = 59
@@ -896,6 +904,8 @@ pub fn diffusion_noise_correlated(FixedArray[Float], Int32, Int32, UInt32, Float
 
 pub fn div(Int32, Int32) -> Int32
 
+pub fn entity_tier(Int32) -> Int32
+
 pub fn hash_axis(UInt64, Int64) -> UInt64
 
 pub fn hash_u64(UInt64, UInt64) -> UInt64
@@ -1246,7 +1256,7 @@ pub struct ParticleSimState {
 }
 pub fn ParticleSimState::compute_digest(Self) -> UInt64
 pub fn ParticleSimState::copy(Self) -> Self
-pub fn ParticleSimState::empty() -> Self
+pub fn ParticleSimState::empty(Int32) -> Self
 
 pub struct Scatter {
   alive : Bool
@@ -1453,6 +1463,7 @@ pub fn View::new(Frustum, ShadowBox, FixedArray[LampCone]) -> Self
 
 pub struct World {
   mut entities : FixedArray[Entity]
+  mut capacity : Int32
   mut next_id : Int32
   mut seed : UInt32
   mut sequence : Int32
@@ -1502,6 +1513,7 @@ pub struct World {
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
 }
+pub fn World::alive_count(Self) -> Int32
 pub fn World::ambient_color(Self) -> Int32
 pub fn World::ambient_intensity(Self) -> Int32
 pub fn World::ambient_model(Self) -> Int32
@@ -1521,6 +1533,7 @@ pub fn World::camera_target_anchored(Self) -> @fixed.Vec3
 pub fn World::camera_target_framed(Self) -> @fixed.Vec3
 pub fn World::canonical_sha256(Self) -> FixedArray[Byte]
 pub fn World::canonical_words(Self) -> Array[Int32]
+pub fn World::capacity(Self) -> Int32
 pub fn World::celestial(Self) -> Celestial
 pub fn World::celestial_index(Self) -> Int32
 pub fn World::celestial_model(Self) -> @fixed.Mat4?
@@ -1607,6 +1620,7 @@ pub fn World::set_camera(Self, @fixed.Vec3, @fixed.Vec3) -> Int32
 pub fn World::set_camera_at(Self, @fixed.Vec3L, @fixed.Vec3L) -> Int32
 pub fn World::set_camera_focal(Self, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
 pub fn World::set_camera_focal_at(Self, @fixed.Vec3L, @fixed.Vec3L, Int32) -> Int32
+pub fn World::set_capacity(Self, Int32) -> Int32
 pub fn World::set_celestial(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_collider(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_color(Self, Int32, Int32) -> Int32

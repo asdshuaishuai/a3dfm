@@ -1170,7 +1170,7 @@ pub fn World::evaluate(self : World, tick : Int32) -> Unit {
   if tick < 0 {
     return
   }
-  let tracked = FixedArray::make(MAX_ENTITIES, false)
+  let tracked = FixedArray::make(self.capacity, false)
   for track in self.tracks {
     if track.alive &&
       (track.property == TRACK_POSITION || track.property == TRACK_ROTATION) {
@@ -1180,7 +1180,7 @@ pub fn World::evaluate(self : World, tick : Int32) -> Unit {
       }
     }
   }
-  for slot in 0..<MAX_ENTITIES {
+  for slot in 0..<self.capacity {
     self.launch[slot] = self.entities[slot].position()
     self.launch_turn[slot] = self.entities[slot].rotation()
     self.launch_state[slot] = if tracked[slot] { 2 } else { 1 }

@@ -23,7 +23,7 @@ fn evaluate_world(
 ) -> Mat4 {
   let entity = world.entities[index]
   let local_matrix = matrix_from(entity, origin)
-  if entity.parent_id == 0 || depth >= MAX_ENTITIES {
+  if entity.parent_id == 0 || depth >= world.capacity {
     return local_matrix
   }
   let parent_index = world.find_index(entity.parent_id)
@@ -52,7 +52,7 @@ fn evaluate_into(
   }
   let entity = world.entities[index]
   let local_matrix = matrix_from(entity, origin)
-  let matrix = if entity.parent_id == 0 || depth >= MAX_ENTITIES {
+  let matrix = if entity.parent_id == 0 || depth >= world.capacity {
     local_matrix
   } else {
     let parent_index = world.find_index(entity.parent_id)
@@ -76,9 +76,9 @@ pub fn World::world_matrices_from(
   origin : Vec3L,
 ) -> FixedArray[Mat4] {
   let identity = Mat4::identity()
-  let matrices = FixedArray::make(MAX_ENTITIES, identity)
-  let done = FixedArray::make(MAX_ENTITIES, false)
-  for index in 0..<MAX_ENTITIES {
+  let matrices = FixedArray::make(self.capacity, identity)
+  let done = FixedArray::make(self.capacity, false)
+  for index in 0..<self.capacity {
     if self.entities[index].alive && !done[index] {
       ignore(evaluate_into(self, index, 0, matrices, done, origin))
     }

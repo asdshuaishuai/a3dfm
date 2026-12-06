@@ -2,6 +2,39 @@
 pub const MAX_ENTITIES : Int32 = 64
 
 ///|
+// the entity budgets a world can be given, smallest first. A world starts at
+// the first and is raised by its author; the largest is the most any world
+// holds, and the size the linear memory is laid out for
+pub const ENTITY_CAPACITY_DEFAULT : Int32 = 64
+
+///|
+pub const ENTITY_CAPACITY_TIER_2 : Int32 = 256
+
+///|
+pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
+
+///|
+pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
+
+///|
+// the smallest budget that holds `count` entities, 0 when none does
+pub fn entity_tier(count : Int32) -> Int32 {
+  if count < 1 {
+    0
+  } else if count <= ENTITY_CAPACITY_DEFAULT {
+    ENTITY_CAPACITY_DEFAULT
+  } else if count <= ENTITY_CAPACITY_TIER_2 {
+    ENTITY_CAPACITY_TIER_2
+  } else if count <= ENTITY_CAPACITY_TIER_3 {
+    ENTITY_CAPACITY_TIER_3
+  } else if count <= ENTITY_CAPACITY_TIER_4 {
+    ENTITY_CAPACITY_TIER_4
+  } else {
+    0
+  }
+}
+
+///|
 pub const SHAPE_CUBE : Int32 = 0
 
 ///|
@@ -128,6 +161,9 @@ pub fn Entity::empty() -> Entity {
 ///|
 pub struct World {
   mut entities : FixedArray[Entity]
+  // the entity budget: one of the four tiers, and the size of the eight
+  // per-slot tables. No word of any hash names it
+  mut capacity : Int32
   mut next_id : Int32
   mut seed : UInt32
   mut sequence : Int32
@@ -189,21 +225,22 @@ pub struct World {
 ///|
 pub fn World::new() -> World {
   World::{
-    entities: FixedArray::make(MAX_ENTITIES, Entity::empty()),
+    entities: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Entity::empty()),
     tracks: FixedArray::make(MAX_TRACKS, Track::empty()),
     temporal: 0UL,
     temporal_valid: false,
-    emitters: FixedArray::make(MAX_ENTITIES, Emitter::empty()),
-    colliders: FixedArray::make(MAX_ENTITIES, Collider::empty()),
-    lamps: FixedArray::make(MAX_ENTITIES, Lamp::empty()),
-    scatters: FixedArray::make(MAX_ENTITIES, Scatter::empty()),
+    emitters: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Emitter::empty()),
+    colliders: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Collider::empty()),
+    lamps: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Lamp::empty()),
+    scatters: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Scatter::empty()),
     space_time: SpaceTime::empty(),
     celestial: Celestial::empty(),
-    launch: FixedArray::make(MAX_ENTITIES, Vec3L::zero()),
-    launch_turn: FixedArray::make(MAX_ENTITIES, Vec3::zero()),
+    launch: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3L::zero()),
+    launch_turn: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3::zero()),
     anchor: Vec3L::zero(),
-    launch_state: FixedArray::make(MAX_ENTITIES, 0),
+    launch_state: FixedArray::make(ENTITY_CAPACITY_DEFAULT, 0),
     sim_state: None,
+    capacity: ENTITY_CAPACITY_DEFAULT,
     next_id: 1,
     seed: 0U,
     sequence: 0,
@@ -255,7 +292,8 @@ pub fn World::new() -> World {
 
 ///|
 pub fn World::reset(self : World, seed : UInt32) -> Unit {
-  self.entities = FixedArray::make(MAX_ENTITIES, Entity::empty())
+  self.entities = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Entity::empty())
+  self.capacity = ENTITY_CAPACITY_DEFAULT
   self.next_id = 1
   self.seed = seed
   self.sequence = 0
@@ -305,56 +343,119 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.query_id = 0
   self.tracks = FixedArray::make(MAX_TRACKS, Track::empty())
   self.temporal_valid = false
-  self.emitters = FixedArray::make(MAX_ENTITIES, Emitter::empty())
-  self.colliders = FixedArray::make(MAX_ENTITIES, Collider::empty())
-  self.lamps = FixedArray::make(MAX_ENTITIES, Lamp::empty())
-  self.scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
+  self.emitters = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Emitter::empty())
+  self.colliders = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Collider::empty())
+  self.lamps = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Lamp::empty())
+  self.scatters = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Scatter::empty())
   self.space_time = SpaceTime::empty()
   self.celestial = Celestial::empty()
-  self.launch = FixedArray::make(MAX_ENTITIES, Vec3L::zero())
-  self.launch_turn = FixedArray::make(MAX_ENTITIES, Vec3::zero())
-  self.launch_state = FixedArray::make(MAX_ENTITIES, 0)
+  self.launch = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3L::zero())
+  self.launch_turn = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3::zero())
+  self.launch_state = FixedArray::make(ENTITY_CAPACITY_DEFAULT, 0)
   self.sim_state = None
 }
 
 ///|
+pub fn World::capacity(self : World) -> Int32 {
+  self.capacity
+}
+
+///|
+// one past the last slot that holds an alive entity: every alive entity of
+// the world sits in a slot below it
+pub fn World::used_slots(self : World) -> Int32 {
+  let mut used = 0
+  for index in 0..<self.capacity {
+    if self.entities[index].alive {
+      used = index + 1
+    }
+  }
+  used
+}
+
+///|
+fn[T] resized(source : FixedArray[T], size : Int32, blank : T) -> FixedArray[T] {
+  let target = FixedArray::make(size, blank)
+  let shared = if source.length() < size { source.length() } else { size }
+  for i in 0..<shared {
+    target[i] = source[i]
+  }
+  target
+}
+
+///|
+// gives the world the smallest budget that holds `count` entities, as long
+// as everything alive still fits in it: -5 when no tier holds `count`, or
+// when a smaller one would cut off a slot that holds an alive entity (the
+// slots are kept, so what matters is the last one in use and not how many
+// are). The eight per-slot tables are carried into tables of the new size,
+// slot for slot. Nothing derived from the slots survives a resize:
+// the particle simulation starts again from its own tick 0
+pub fn World::set_capacity(self : World, count : Int32) -> Int32 {
+  let tier = entity_tier(count)
+  if tier == 0 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if tier == self.capacity {
+    self.succeed()
+    return ERR_NONE
+  }
+  if self.used_slots() > tier {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  self.entities = resized(self.entities, tier, Entity::empty())
+  self.emitters = resized(self.emitters, tier, Emitter::empty())
+  self.colliders = resized(self.colliders, tier, Collider::empty())
+  self.lamps = resized(self.lamps, tier, Lamp::empty())
+  self.scatters = resized(self.scatters, tier, Scatter::empty())
+  self.launch = resized(self.launch, tier, Vec3L::zero())
+  self.launch_turn = resized(self.launch_turn, tier, Vec3::zero())
+  self.launch_state = resized(self.launch_state, tier, 0)
+  self.capacity = tier
+  self.sim_state = None
+  self.succeed()
+  ERR_NONE
+}
+
+///|
 pub fn World::copy(self : World) -> World {
-  let entities = FixedArray::make(MAX_ENTITIES, Entity::empty())
-  for i in 0..<MAX_ENTITIES {
+  let entities = FixedArray::make(self.capacity, Entity::empty())
+  for i in 0..<self.capacity {
     entities[i] = self.entities[i]
   }
   let tracks = FixedArray::make(MAX_TRACKS, Track::empty())
   for i in 0..<MAX_TRACKS {
     tracks[i] = self.tracks[i]
   }
-  let emitters = FixedArray::make(MAX_ENTITIES, Emitter::empty())
-  for i in 0..<MAX_ENTITIES {
+  let emitters = FixedArray::make(self.capacity, Emitter::empty())
+  for i in 0..<self.capacity {
     emitters[i] = self.emitters[i]
   }
-  let colliders = FixedArray::make(MAX_ENTITIES, Collider::empty())
-  for i in 0..<MAX_ENTITIES {
+  let colliders = FixedArray::make(self.capacity, Collider::empty())
+  for i in 0..<self.capacity {
     colliders[i] = self.colliders[i]
   }
-  let lamps = FixedArray::make(MAX_ENTITIES, Lamp::empty())
-  for i in 0..<MAX_ENTITIES {
+  let lamps = FixedArray::make(self.capacity, Lamp::empty())
+  for i in 0..<self.capacity {
     lamps[i] = self.lamps[i]
   }
-  let scatters = FixedArray::make(MAX_ENTITIES, Scatter::empty())
-  for i in 0..<MAX_ENTITIES {
+  let scatters = FixedArray::make(self.capacity, Scatter::empty())
+  for i in 0..<self.capacity {
     scatters[i] = self.scatters[i]
   }
-  let launch = FixedArray::make(MAX_ENTITIES, Vec3L::zero())
-  let launch_turn = FixedArray::make(MAX_ENTITIES, Vec3::zero())
-  for i in 0..<MAX_ENTITIES {
+  let launch = FixedArray::make(self.capacity, Vec3L::zero())
+  let launch_turn = FixedArray::make(self.capacity, Vec3::zero())
+  for i in 0..<self.capacity {
     launch[i] = self.launch[i]
     launch_turn[i] = self.launch_turn[i]
   }
-  let launch_state = FixedArray::make(MAX_ENTITIES, 0)
-  for i in 0..<MAX_ENTITIES {
+  let launch_state = FixedArray::make(self.capacity, 0)
+  for i in 0..<self.capacity {
     launch_state[i] = self.launch_state[i]
   }
   World::{
     entities,
+    capacity: self.capacity,
     tracks,
     temporal: self.temporal,
     temporal_valid: self.temporal_valid,
@@ -511,7 +612,7 @@ pub fn World::near_anchor(self : World, index : Int32) -> Bool {
 // whether a box around an origin covers everything that is written in the
 // frame of the anchor, so the anchor may stand there
 pub fn World::anchor_reaches(self : World, origin : Vec3L) -> Bool {
-  for index in 0..<MAX_ENTITIES {
+  for index in 0..<self.capacity {
     if self.entities[index].alive() &&
       self.needs_anchor(index) &&
       !self.near_anchor_from(index, origin) {
@@ -973,7 +1074,7 @@ pub fn World::index_of(self : World, id : Int32) -> Int32 {
 
 ///|
 fn World::find_index(self : World, id : Int32) -> Int32 {
-  for i in 0..<MAX_ENTITIES {
+  for i in 0..<self.capacity {
     let entity = self.entities[i]
     if entity.alive && entity.id == id {
       return i
@@ -984,7 +1085,7 @@ fn World::find_index(self : World, id : Int32) -> Int32 {
 
 ///|
 fn World::free_index(self : World) -> Int32 {
-  for i in 0..<MAX_ENTITIES {
+  for i in 0..<self.capacity {
     if !self.entities[i].alive {
       return i
     }
@@ -1535,7 +1636,7 @@ pub fn World::set_parent(self : World, id : Int32, parent_id : Int32) -> Int32 {
     return self.fail(ERR_INVALID_VALUE)
   }
   let mut ancestor = parent_id
-  for _ in 0..<MAX_ENTITIES {
+  for _ in 0..<self.capacity {
     if ancestor == id {
       return self.fail(ERR_INVALID_VALUE)
     }

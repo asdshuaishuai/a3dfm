@@ -180,7 +180,7 @@ pub fn World::set_emitter(
     return self.fail(ERR_INVALID_VALUE)
   }
   let mut total = count
-  for slot in 0..<MAX_ENTITIES {
+  for slot in 0..<self.capacity {
     if slot != index && self.emitters[slot].alive {
       total += self.emitters[slot].count
     }
@@ -359,7 +359,7 @@ pub fn World::particle_state(
 ///|
 pub fn World::emitter_hash(self : World) -> UInt64 {
   let mut hash = 0x9E3779B97F4A7C15UL
-  for slot in 0..<MAX_ENTITIES {
+  for slot in 0..<self.capacity {
     let emitter = self.emitters[slot]
     if emitter.alive {
       for
@@ -401,7 +401,7 @@ pub fn World::emitter_hash(self : World) -> UInt64 {
 ///|
 pub fn World::particle_hash(self : World, tick : Int32) -> UInt64 {
   let mut hash = self.emitter_hash()
-  for slot in 0..<MAX_ENTITIES {
+  for slot in 0..<self.capacity {
     if !self.emitters[slot].alive {
       continue
     }

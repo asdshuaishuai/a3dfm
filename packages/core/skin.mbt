@@ -2,7 +2,7 @@
 // the palette slots the alive mesh entities of a world use: one per bone
 pub fn palette_slots(world : World, meshes : MeshStore) -> Int32 {
   let mut total = 0
-  for index in 0..<MAX_ENTITIES {
+  for index in 0..<world.capacity {
     let entity = world.entities[index]
     if entity.alive && entity.shape() == SHAPE_MESH {
       match meshes.get(entity.mesh_id()) {
@@ -29,7 +29,7 @@ pub fn missing_bone(world : World, bones : FixedArray[Int32]) -> Int32 {
 ///|
 // whether an alive mesh entity of this world is skinned to `bone`
 pub fn bone_in_use(world : World, meshes : MeshStore, bone : Int32) -> Bool {
-  for index in 0..<MAX_ENTITIES {
+  for index in 0..<world.capacity {
     let entity = world.entities[index]
     if entity.alive && entity.shape() == SHAPE_MESH {
       match meshes.get(entity.mesh_id()) {

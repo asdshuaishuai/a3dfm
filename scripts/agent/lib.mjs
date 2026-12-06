@@ -205,7 +205,7 @@ function entryLines(entry) {
   const lines = [entry.params.length ? `### engine.${entry.name}({ ... })` : `### engine.${entry.name}(…)`, "", entry.summary + "."];
   const args = entry.params.map((param) => {
     if (param.choices) return `${param.name}: ${param.choices.join(" | ")}`;
-    if (param.low === undefined) return param.name;
+    if (param.low === undefined) return param.whole ? `${param.name}: integer` : param.name;
     const span = param.openLow ? `(${param.low}, ${param.high}]` : `[${param.low}, ${param.high}]`;
     return `${param.name}${param.vector ? ": [x, y, z]" : ""}${param.whole ? ": integer" : ": number"} ${span}`;
   });
@@ -292,6 +292,14 @@ export const REPAIRS = [
     broken: { method: "track", args: [{ id: 1, target: 1, property: "position", kind: "orbit", mode: "loop", centre: [0, 1, 0], radii: [3, 3], period: 240 }] },
     code: "AF202",
     fixed: { method: "track", args: [{ id: 1, target: 1, property: "position", kind: "orbit", mode: "loop", length: 240, centre: [0, 1, 0], radii: [3, 3], period: 240 }] },
+  },
+  {
+    seen: "AF202 track: phase must be an integer; got 1.5707964",
+    lesson: "a fraction where the table says integer: nothing is cut to a whole number, the command is refused and names the parameter. An orbit's phase counts ticks, not radians: a quarter turn is a quarter of the period.",
+    setup: [{ method: "spawn", args: [{ shape: "orb" }] }],
+    broken: { method: "track", args: [{ id: 1, target: 1, property: "position", kind: "orbit", mode: "loop", length: 240, centre: [0, 1, 0], radii: [3, 3], period: 240, phase: Math.PI / 2 }] },
+    code: "AF202",
+    fixed: { method: "track", args: [{ id: 1, target: 1, property: "position", kind: "orbit", mode: "loop", length: 240, centre: [0, 1, 0], radii: [3, 3], period: 240, phase: 60 }] },
   },
   {
     seen: "AF101 track: kind must be one of keys, orbit, spring, noise; got obit; did you mean orbit?",

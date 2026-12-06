@@ -180,7 +180,12 @@ fn track_orbit_keys(
   let (x, y, z) = track_base(config, "centre", relative)
   let radii = js_vec2(js_get(to_js(config), "radii"))
   let period = cfg_int(config, "period", 0)
-  if period <= 0 {
+  let phase = cfg_int(config, "phase", 0)
+  // a fraction in either is a word outside every range, and one above zero
+  // would pass for the longest period there is
+  if period <= 0 ||
+    period == outside_every_range ||
+    phase == outside_every_range {
     return Err(@core.ERR_INVALID_VALUE)
   }
   Ok([
@@ -190,7 +195,7 @@ fn track_orbit_keys(
     fixed(radii.x).to_int64(),
     fixed(radii.y).to_int64(),
     period.to_int64(),
-    cfg_int(config, "phase", 0).to_int64(),
+    phase.to_int64(),
     cfg_fixed(config, "yaw", 0.0F).to_int64(),
   ])
 }
@@ -622,7 +627,13 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
       note_config(state, "warmSimulation", js_undefined())
       let budget = js_int_or(budget_value, @core.MAX_SIM_STEPS_PER_CALL)
       let started = performance_now()
-      let reached = wasm_warm_simulation(state.exports, target_tick, budget)
+      // a budget that is not a whole number is a word outside every range,
+      // which the engine would otherwise take for the largest budget there is
+      let reached = if budget == outside_every_range {
+        @core.ERR_INVALID_VALUE
+      } else {
+        wasm_warm_simulation(state.exports, target_tick, budget)
+      }
       let ms = performance_now() - started
       let result = js_object_new()
       if reached < 0 {

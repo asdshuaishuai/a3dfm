@@ -144,12 +144,25 @@ fn violates(param : Param, value : JsValue, nested : Bool) -> Bool {
   }
   if js_is_number(value) {
     let number : Float = from_js(value)
-    // a number outside an Int32 is what js_whole() refuses as well
+    // a number outside an Int32, or a fraction where the schema says integer,
+    // is what js_whole() refuses as well
     return number != number ||
       !(number >= -2_147_483_648.0F && number < 2_147_483_647.0F) ||
+      (param.whole && number != Float::from_int(number.to_int())) ||
       (bounded(param) && outside(param, number))
   }
   !js_is_bool(value) && (bounded(param) || !nested)
+}
+
+///|
+fn range_finding(command : String, param : Param, value : JsValue) -> Finding {
+  Finding::{
+    code: "AF202",
+    severity: "error",
+    command,
+    param: param.name,
+    message: "\{param.name} must be \{param_rule(param)}; got \{show_value(value)}",
+  }
 }
 
 ///|
@@ -290,15 +303,10 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
         })
         continue
       }
-      if value_violates(param, config_value(config, param.name)) {
+      let value = config_value(config, param.name)
+      if value_violates(param, value) {
         explained = true
-        findings.push(Finding::{
-          code: "AF202",
-          severity: "error",
-          command,
-          param: param.name,
-          message: "\{param.name} must be \{param_rule(param)}; got \{show_value(config_value(config, param.name))}",
-        })
+        findings.push(range_finding(command, param, value))
       }
     }
     if !explained && command == "worldBudget" && budget_in_range(config) {
@@ -376,22 +384,32 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
     }
   } else if code == @core.ERR_NOT_FOUND {
     let mut target = ""
+    let mut named = false
     for param in params {
+      // an integer given as a fraction or as something else is the parameter at
+      // fault, not a missing id: name it instead of the id that was looked up
+      let value = config_value(config, param.name)
+      if param.whole && value_violates(param, value) {
+        named = true
+        findings.push(range_finding(command, param, value))
+        continue
+      }
       if param.name == "target" || param.name == "id" || param.name == "meshId" {
         // an id given positionally (material, opacity, bakeMesh) is not in the config
-        let value = config_value(config, param.name)
         if !js_is_undefined(value) {
           target = "\{param.name} \{show_value(value)}: "
         }
       }
     }
-    findings.push(Finding::{
-      code: "AF204",
-      severity: "error",
-      command,
-      param: "",
-      message: "there is no entity or resource with that id (\{target}ids come from lastSpawned, buildMesh or reset)",
-    })
+    if !named {
+      findings.push(Finding::{
+        code: "AF204",
+        severity: "error",
+        command,
+        param: "",
+        message: "there is no entity or resource with that id (\{target}ids come from lastSpawned, buildMesh or reset)",
+      })
+    }
   } else if code == @core.ERR_CAPACITY {
     findings.push(Finding::{
       code: "AF301",

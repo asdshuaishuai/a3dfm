@@ -244,7 +244,9 @@ const t1 = {
   spec: "A ball of radius 0.3 (label `ball`) orbits the point (0, 1, 0) on an ellipse whose radii are 3 along x and 2 along z, once every 240 ticks, for ever. Seen from above it runs clockwise: at tick 0 it is at (3, 1, 0) and at tick 60 at (0, 1, 2).",
   script: (call) => apply(call, orbit()),
   negatives: [
-    { name: "phase in radians", why: "a phase of pi/2 is cut to one tick", fails: "on the ellipse", script: (call) => apply(call, orbit({ phase: Math.PI / 2 })) },
+    // a phase in radians is no longer a near miss: the engine refuses a fraction
+    // in a parameter the schema table says is an integer (AGT-10)
+    { name: "a quarter turn ahead", why: "a phase of 60 ticks starts the ball at (0, 1, 2)", fails: "starts at (3, 1, 0)", script: (call) => apply(call, orbit({ phase: 60 })) },
     { name: "swapped radii", why: "3 along z and 2 along x", fails: "on the ellipse", script: (call) => apply(call, orbit({ radii: [2, 3] })) },
     { name: "twice as fast", why: "a period of 120 ticks", fails: "on the ellipse", script: (call) => apply(call, orbit({ period: 120 })) },
     { name: "once", why: "clamp: the ball stops after one turn", fails: "on the ellipse", script: (call) => apply(call, orbit({ mode: "clamp" })) },
@@ -257,6 +259,7 @@ const t1 = {
     check("label ball", seen.every((item) => item.ball), seen.find((item) => !item.ball)?.tick === undefined ? undefined : `not drawn at tick ${seen.find((item) => !item.ball)?.tick}`);
     if (!seen.every((item) => item.ball)) return verdict();
     check("radius 0.3", widths(seen[0].ball).every((size) => near(size, 0.6, 0.01)), show(widths(seen[0].ball).map((size) => size / 2)));
+    check("starts at (3, 1, 0)", distance(seen[0].ball.position, [3, 1, 0]) < 0.02, show(seen[0].ball.position));
     const off = seen.filter((item) => distance(item.ball.position, closed(item.tick)) > 0.02);
     check("on the ellipse", off.length === 0, off.length ? off.slice(0, 3).map((item) => `tick ${item.tick}: ${show(item.ball.position)} against ${show(closed(item.tick))}`).join("; ") : undefined);
     return verdict();

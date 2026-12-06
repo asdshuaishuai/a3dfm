@@ -688,7 +688,7 @@ fn s_track_orbit(
   rx : Float,
   rz : Float,
   period : Int32,
-  phase : Float,
+  phase : Int32,
   yaw : Float,
 ) -> Unit {
   let cfg = js_object_new()

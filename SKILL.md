@@ -93,7 +93,8 @@ lint, physics), never pixels, so it needs no `sheet`.
   scene relies on in the same call.
 - **Tracks.** `id` is 1..128 with at most 1024 keys each, every track needs `length`, and `mode: "loop"` keeps it going after that. An
   orbit's `phase` counts ticks (a quarter of the period is a quarter turn), not radians.
-- **Integer parameters take integers.** A fractional value is cut to its whole part without a diagnostic.
+- **Integer parameters take integers.** A fraction is refused (`-5`) and the diagnostic names the parameter:
+  `AF202 track: phase must be an integer; got 1.5707964`. Nothing is cut to a whole number.
 - **A busy entity cannot be deleted** (`-7`, AF302): clear its track, lamp, emitter, collider, scatter
   field or skin first.
 - **Limits.** 3 lamps with intensity 0..8, 2 scatter fields (each needs an emitter on its target), one

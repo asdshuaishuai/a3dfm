@@ -269,6 +269,159 @@ test("the API schema is the single source of truth for what the core accepts", (
   assert.equal(probed, boundedTotal, `probed ${probed} of ${boundedTotal} bounded parameters`);
 });
 
+test("a fraction where the schema table says integer is refused and named: nothing cuts 8.5 down to 8", () => {
+  const engine = create_agent_field(bytes);
+  const schema = engine.apiSchema();
+  const mesh = engine.buildMesh({ kind: "box" });
+  const texture = engine.uploadTexture({ width: 2, height: 2, pixels: new Uint8Array(16).fill(255), wrap: 0, filter: 0 });
+  const spring = { kind: "spring", from: [0, 0, 0], to: [1, 0, 0], omega: 16, damping: 0.5 };
+  const noise = { kind: "noise", base: [0, 0, 0], amplitude: [0.5, 0, 0], frequency: 1, octaves: 1, seed: 1 };
+  const orbit = { kind: "orbit", centre: [0, 0, 0], radii: [1, 1], period: 60, phase: 0 };
+  const emitter = (target) => ({ target, count: 8, speed: 1, spread: 0.2, tilt: 0.1, gravity: 1, life: 30, period: 60, seed: 1, floor: -1, trail: 0, burst: 0, stretch: 0, phase: 0 });
+  const density = { octaves: 3, frequency: 1, seed: 1, coverage: 0.5, detail: 0.2, warp: 0.2, baseFeather: 0.1, density: 1, centre: [0, 0, 0], halfExtent: [1, 1, 1] };
+  // the commands whose integers come in a config object: a valid call per
+  // command, with the kind a parameter only exists for
+  const configs = {
+    spawn: () => ({ shape: "orb" }),
+    spawnMesh: () => ({ meshId: mesh.id }),
+    worldBudget: () => ({ entities: 64 }),
+    lamp: (target) => ({ target, color: 0xffffff, intensity: 1 }),
+    spaceTime: (target) => ({ target, radius: 0.5 }),
+    celestial: (target) => {
+      engine.spaceTime({ target, radius: 0.5 });
+      return { target, inner: 3, outer: 9, temperature: 5500, brightness: 1, timeScale: 1, loop: 0, turbulence: 1 };
+    },
+    collider: (target) => ({ target, kind: "box", isStatic: false }),
+    emitter,
+    track: (target, param) => ({ id: 1, target, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]], ...(param === "omega" || param === "damping" ? spring : {}), ...(param === "octaves" || param === "seed" ? noise : {}), ...(param === "period" || param === "phase" ? orbit : {}) }),
+    environment: () => ({}),
+    scatter: (target, param) => {
+      if (["octaves", "seed"].includes(param)) return { target, source: "noise", ...density };
+      engine.emitter(emitter(target));
+      return { target, resolution: 8, iterations: 4, diffusivity: 0.5, extinction: 1, emission: 1, centre: [0, 0, 0], halfExtent: [1, 1, 1] };
+    },
+    uploadTexture: () => ({ width: 2, height: 2, pixels: new Uint8Array(16).fill(255), wrap: 0, filter: 0 }),
+    uploadProceduralTexture: () => ({ kind: "wood", width: 4, height: 4, seed: 1 }),
+    applyScene: () => ({ ops: [], seed: 1 }),
+    still: () => ({}),
+    paint: () => ({ meshId: mesh.id, channel: "color", resolution: 16, iterations: 0, diffusivity: 0.5, edge: 0.25, seeds: [{ u: 0.1, v: 0.1, color: 0xff0000, roughness: 0.5, height: 0.5 }] }),
+    rsi: (target) => ({ target, metrics: [{ kind: "coverage", min: 0.02 }], mutations: [{ op: "move", rate: 0.5 }], budget: { candidates: 2 } }),
+  };
+  // and those that take an integer positionally: [the parameter, the
+  // arguments of a valid call, the place of the fraction, the fraction where
+  // it is not an entity's id]. A place that is a function writes the fraction
+  // into a config object that follows the id
+  const tex = texture.id;
+  const perVertex = (quad) => Array.from({ length: mesh.vertexCount }, () => quad).flat();
+  const bindings = ["texture", "normalTexture", "roughnessTexture", "metallicTexture", "emissiveTexture", "aoTexture", "heightTexture"];
+  const positional = [
+    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
+      const second = {
+        parent: (t, u) => [t, u],
+        move: (t) => [t, [0, 1, 0]],
+        scale: (t) => [t, [1, 1, 1]],
+        rotate: (t) => [t, [0, 0, 0]],
+        label: (t) => [t, "orb"],
+        material: (t) => [t, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }],
+        uvTransform: (t) => [t, { scale: [1, 1], offset: [0, 0] }],
+        opacity: (t) => [t, 0.5],
+        transmission: (t) => [t, 0],
+        absorption: (t) => [t, 0],
+        heightScale: (t) => [t, 0.1],
+        specular: (t) => [t, 1],
+        opacityMode: (t) => [t, "auto"],
+        color: (t) => [t, 0x808080],
+        bakeMesh: (t) => [t, { curvature: true }],
+        vertexColours: (t) => [t, [1, 0, 0]],
+        skin: (t) => [t, { bones: [t], indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]) }],
+      }[name] ?? ((t) => [t]);
+      return [`${name}.${name === "parent" ? "parentId" : name === "clearSkin" ? "id" : name.startsWith("clear") ? "target" : "id"}`, (t, u) => second(t, u)];
+    }),
+    ...bindings.flatMap((name) => [
+      [`${name}.id`, (t) => [t, tex]],
+      [`${name}.textureId`, (t) => [t, tex], 1, tex + 0.5],
+    ]),
+    ["color.color", (t) => [t, 0x808080], 1, 0x808080 + 0.5],
+    ["light.color", () => [[-4, 8, 5], 0xfff1d6], 1, 0xfff1d6 + 0.5],
+    ["material.pattern", (t) => [t, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], (args) => { args[1].pattern = 0.5; }],
+    ["bakeMesh.rays", (t) => [t, { ao: true }], (args) => { args[1].rays = 1.5; }],
+    ["bakeMesh.seed", (t) => [t, { ao: true }], (args) => { args[1].seed = 0.5; }],
+    ["clearTrack.id", () => [1]],
+    ["releaseMesh.id", () => [mesh.id]],
+    ["releaseTexture.id", () => [tex]],
+    ["frameSize.width", () => [768, 480], 0, 64.5],
+    ["frameSize.height", () => [768, 480], 1, 64.5],
+    ["warmSimulation.targetTick", () => [600, 600], 0, 0.5],
+    ["warmSimulation.budgetSteps", () => [600, 600], 1, 100.5],
+    ["uploadMesh.indices", () => [[0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1], [0.5, 1, 2]], 1],
+    ["diffusionReset.seed", () => [1], 0, 1.5],
+    ...["width", "height", "epochs", "seed"].map((param, index) => [`diffusionLearn.${param}`, () => [[0.5], 1, 1, 1, 1], index + 1, 1.5]),
+    ...["width", "height", "passes"].map((param, index) => [`diffusionDenoise.${param}`, () => [[0.5], 1, 1, 1, 0.5], index + 1, 1.5]),
+    ["diffusionLearnTexture.textureId", () => [tex, 1, 1, 0], 0, tex + 0.5],
+    ...["epochs", "seed", "channel"].map((param, index) => [`diffusionLearnTexture.${param}`, () => [tex, 1, 1, 0], index + 1, index === 2 ? 0.5 : 1.5]),
+    ["diffusionLearnTextures.textureIds", () => [[tex], 1, 1], 0, [tex + 0.5]],
+    ...["epochs", "seed"].map((param, index) => [`diffusionLearnTextures.${param}`, () => [[tex], 1, 1], index + 1, 1.5]),
+    ["diffusionTextureField.textureId", () => [tex, 0], 0, tex + 0.5],
+    ["diffusionTextureField.channel", () => [tex, 0], 1, 0.5],
+  ];
+  // a command that returns its data reports its code on the engine
+  const codeOf = (result) => (typeof result === "object" && result !== null && (result.lastError !== undefined || result.code !== undefined) ? (result.lastError ?? result.code) : engine.lastCode);
+  const covered = new Set(positional.map((row) => row[0]));
+  const holes = [];
+  // a valid value plus a half: cut down it would have been accepted silently
+  const ids = { target: 0, id: 0, meshId: mesh.id, textureId: tex };
+  for (const entry of schema) {
+    if (!configs[entry.name]) continue;
+    for (const param of entry.params) {
+      const key = `${entry.name}.${param.name}`;
+      if (param.choices || !param.whole || covered.has(key)) continue;
+      engine.reset(9);
+      const target = engine.spawn({ shape: "orb" }).lastSpawned;
+      ids.target = target;
+      ids.id = target;
+      const config = configs[entry.name](target, param.name);
+      const fraction = (ids[param.name] ?? param.low ?? 1) + 0.5;
+      config[param.name] = fraction;
+      covered.add(key);
+      let result;
+      try {
+        result = engine[entry.name](config);
+      } catch (error) {
+        holes.push(`${key} threw on ${fraction}: ${error.message}`);
+        continue;
+      }
+      if (!(codeOf(result) < 0)) holes.push(`${key} accepted ${fraction}`);
+      else if (Array.isArray(result.diagnostics) && !result.diagnostics.some((item) => item.code === "AF202" && item.param === param.name)) holes.push(`${key} refused ${fraction} without naming it: ${JSON.stringify(result.diagnostics)}`);
+    }
+  }
+  const whole = schema.flatMap((entry) => entry.params.filter((param) => !param.choices && param.whole).map((param) => `${entry.name}.${param.name}`));
+  // every integer the table declares is probed one way or the other, so one
+  // added later has to choose a way
+  assert.deepEqual(whole.filter((key) => !covered.has(key)), []);
+  const shown = (value) => (typeof value === "object" && value !== null ? JSON.stringify(value).slice(0, 60) : String(value));
+  for (const [key, make, place = 0, fraction] of positional) {
+    engine.reset(9);
+    const target = engine.spawn({ shape: "orb" }).lastSpawned;
+    const other = engine.spawn({ shape: "orb", position: [2, 0, 0] }).lastSpawned;
+    const before = engine.observe().stateHashHex;
+    const args = make(target, other);
+    if (typeof place === "function") place(args);
+    else args[place] = fraction ?? args[place] + 0.5;
+    const call = `${key.split(".")[0]}(${args.map(shown).join(", ")})`;
+    let result;
+    try {
+      result = engine[key.split(".")[0]](...args);
+    } catch (error) {
+      holes.push(`${call} threw: ${error.message}`);
+      if (process.env.AGT10_STACK) console.error(error.stack, JSON.stringify(args));
+      continue;
+    }
+    if (!(codeOf(result) < 0)) holes.push(`${call} was accepted`);
+    else if (engine.observe().stateHashHex !== before) holes.push(`${call} was refused but changed the state`);
+  }
+  assert.deepEqual(holes, []);
+});
+
 test("an upload takes the sides the schema table declares, its pixels and nothing wider", () => {
   const engine = create_agent_field(bytes);
   const row = engine.apiSchema().find((entry) => entry.name === "uploadTexture");

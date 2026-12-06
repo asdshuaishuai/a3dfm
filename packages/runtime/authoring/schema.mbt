@@ -81,6 +81,11 @@ fn free(name : String) -> Param {
 }
 
 ///|
+fn whole_free(name : String) -> Param {
+  Param::{ ..free(name), whole: true, }
+}
+
+///|
 fn needed(param : Param) -> Param {
   Param::{ ..param, needed: true, }
 }
@@ -117,7 +122,7 @@ let half_turn : Float = 3.1415927F
 fn spawn_params(mesh : Bool) -> Array[Param] {
   let params : Array[Param] = []
   if mesh {
-    params.push(free("meshId"))
+    params.push(whole_free("meshId"))
   } else {
     params.push(choice("shape", ["cube", "orb", "torus", "cylinder"]))
   }
@@ -189,7 +194,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "sets the material of an entity: id, config",
       rule: "pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface",
       params: [
-        free("id"),
+        whole_free("id"),
         range("metallic", 0.0F, 1.0F),
         range("roughness", 0.0F, 1.0F),
         range("emissive", 0.0F, 4.0F),
@@ -204,63 +209,63 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "material",
       summary: "sets the base colour of an entity: id, 0xRRGGBB",
       rule: "a colour map multiplies it",
-      params: [free("id"), count("color", 0.0F, 16_777_215.0)],
+      params: [whole_free("id"), count("color", 0.0F, 16_777_215.0)],
     },
     CommandSchema::{
       name: "texture",
       topic: "material",
       summary: "binds a colour map to an entity: id, texture id; the map multiplies the base colour",
       rule: "0 unbinds; an unknown texture id is -4",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "normalTexture",
       topic: "material",
       summary: "binds a tangent-space normal map to an entity: id, texture id; keep a procedural normal map smooth at the texel scale",
       rule: "0 unbinds; an unknown texture id is -4",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "roughnessTexture",
       topic: "material",
       summary: "binds a roughness map to an entity: id, texture id; its green channel multiplies the roughness",
       rule: "0 unbinds; an unknown texture id is -4",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "metallicTexture",
       topic: "material",
       summary: "binds a metallic map to an entity: id, texture id; its blue channel multiplies the metallic value",
       rule: "0 unbinds; an unknown texture id is -4",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "emissiveTexture",
       topic: "material",
       summary: "binds an emissive map to an entity: id, texture id; the colour of the map replaces the emissive colour and is scaled by emissive",
       rule: "0 unbinds; an unknown texture id is -4",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "uvTransform",
       topic: "material",
       summary: "scales and offsets the texture coordinates of an entity: id, { scale: [x, y], offset: [x, y] }; a uvOffset track adds to the offset",
       rule: "scale components above 0 and at most 16, offset components within -16..16; the defaults are scale [1, 1] and offset [0, 0]",
-      params: [free("id"), free("scale"), free("offset")],
+      params: [whole_free("id"), free("scale"), free("offset")],
     },
     CommandSchema::{
       name: "opacity",
       topic: "material",
       summary: "sets entity opacity: id, 0..1",
       rule: "",
-      params: [free("id"), range("opacity", 0.0F, 1.0F)],
+      params: [whole_free("id"), range("opacity", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "transmission",
       topic: "material",
       summary: "sets entity transmission: id, 0..1",
       rule: "",
-      params: [free("id"), range("transmission", 0.0F, 1.0F)],
+      params: [whole_free("id"), range("transmission", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "frameSize",
@@ -282,7 +287,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",
       rule: "the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test",
       params: [
-        free("id"),
+        whole_free("id"),
         free("ao"),
         free("curvature"),
         free("thickness"),
@@ -296,7 +301,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "mesh",
       summary: "gives a mesh a colour per vertex (rgb in 0..1, three numbers per vertex) that multiplies the base colour, so one draw shades a beak, an eye and feathers differently; none clears them",
       rule: "id is a built or uploaded mesh; pass exactly three numbers per vertex or none; the colours are part of the mesh content hash and of the install manifest (meshes[].colours, packed words with red in the low byte); updateMesh keeps them",
-      params: [free("id"), vector("colours", 0.0F, 1.0F)],
+      params: [whole_free("id"), vector("colours", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "skin",
@@ -304,7 +309,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick",
       rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw); the bind position of a vertex is in the coordinates of the mesh (installManifest().meshes[].vertices: eight floats per vertex, x, y, z, nx, ny, nz, u, v)",
       params: [
-        free("id"),
+        whole_free("id"),
         needed(free("bones")),
         needed(free("indices")),
         needed(free("weights")),
@@ -315,7 +320,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "mesh",
       summary: "unbinds a mesh from its bones: the vertices are drawn as authored again",
       rule: "id is a built or uploaded mesh",
-      params: [free("id")],
+      params: [whole_free("id")],
     },
     CommandSchema::{
       name: "paint",
@@ -323,7 +328,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",
       rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
       params: [
-        free("meshId"),
+        whole_free("meshId"),
         choice("channel", [
           "color", "roughness", "height", "ao", "curvature", "thickness",
         ]),
@@ -358,7 +363,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "authoring",
       summary: "replaces the whole scene in one transaction: resets the world (with the seed, default 1) and then runs the ops in order, each `{ method, args }` calling the engine method of that name",
       rule: "every op runs on a staged revision that is committed once at the end; the first op the engine rejects rolls the whole batch back (the previous scene, its tick and its labels stay) and the result names its index and diagnostics; at most 512 ops; only scene commands are accepted (spawn, move, material, track, lamp, buildMesh, worldBudget and the like), not reset, frameSize, updateMesh, still or any read; the scene starts at tick 0; returns { code, ops, failedOp, failedMethod, joined, created, diagnostics, state }, created listing what each op made ({ op, method, id }: the entity of a spawn, the mesh or texture of a build or upload); each diagnostic carrying the index of its op; inside a revision that beginRevision opened the batch joins it instead: a good one leaves that revision staged for its owner to commit, a failed one rolls the whole open revision back; inside transact it is refused",
-      params: [free("ops"), free("seed"), free("canonical")],
+      params: [free("ops"), whole_free("seed"), free("canonical")],
     },
     CommandSchema::{
       name: "canonicalDigest",
@@ -396,28 +401,28 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "material",
       summary: "binds an ambient-occlusion map: id, texture id; the map's red channel caps the screen-space occlusion, so only indirect diffuse light darkens where the map is dark",
       rule: "0 unbinds; an unknown texture id is -4",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "heightTexture",
       topic: "material",
       summary: "binds a height map: id, texture id; with heightScale above zero every texture lookup of the entity is offset along the view ray by the map's red channel times the scale (parallax offset mapping)",
       rule: "0 unbinds; an unknown texture id is -4; the map does not perturb the normal",
-      params: [free("id"), free("textureId")],
+      params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
       name: "heightScale",
       topic: "material",
       summary: "sets how far the height map displaces lookups: id, 0..1 in world units (0 is the default and leaves the frame unchanged)",
       rule: "",
-      params: [free("id"), range("scale", 0.0F, 1.0F)],
+      params: [whole_free("id"), range("scale", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "specular",
       topic: "material",
       summary: "sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe)",
       rule: "",
-      params: [free("id"), range("specular", 0.0F, 1.0F)],
+      params: [whole_free("id"), range("specular", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "opacityMode",
@@ -425,7 +430,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "sets how opacity is applied: id, auto (blend below 1), opaque (ignore opacity), cutout (discard below half, depth written), additive (light adds, no depth), hidden (not drawn at all)",
       rule: "a hidden entity is a pose: it keeps its transform, tracks, children, lamp and collider, and draws nothing",
       params: [
-        free("id"),
+        whole_free("id"),
         choice("mode", ["auto", "opaque", "cutout", "additive", "hidden"]),
       ],
     },
@@ -434,7 +439,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "material",
       summary: "sets entity absorption: id, 0..1",
       rule: "",
-      params: [free("id"), range("absorption", 0.0F, 1.0F)],
+      params: [whole_free("id"), range("absorption", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "lamp",
@@ -442,7 +447,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "hangs a fill light on an entity",
       rule: "at most 3 lamps; deleting the entity needs clearLamp first",
       params: [
-        free("target"),
+        whole_free("target"),
         count("color", 0.0F, 16_777_215.0),
         range("intensity", 0.0F, 8.0F),
       ],
@@ -452,7 +457,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "light",
       summary: "removes the lamp of an entity: target",
       rule: "",
-      params: [free("target")],
+      params: [whole_free("target")],
     },
     CommandSchema::{
       name: "spaceTime",
@@ -460,7 +465,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "makes an entity the carrier of a space-time structure: light is integrated through it along null geodesics instead of drawn straight, so whatever is behind it is lensed, and a ray that never comes back is all a black hole is",
       rule: "one structure per world; it replaces the one before it, and it cannot move to another entity while celestial matter is still on the old one; radius is the Schwarzschild radius in world units, where rays terminate; extent is how far out the structure bends light, from four radii to 32 units, by default thirty-two radii; the carrier is a pose, not a body: hide it with opacityMode hidden unless you want a body drawn there; deleting it needs clearSpaceTime first",
       params: [
-        free("target"),
+        whole_free("target"),
         choice("metric", ["schwarzschild"]),
         range("radius", 0.0625F, 2.0F),
         range("extent", 0.25F, 32.0F),
@@ -472,7 +477,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "puts celestial matter on the carrier of a structure: an accretion disk is a thin Keplerian flow of emitting plasma, met along the bent rays, so its far side shows above and below the shadow",
       rule: "the target must already carry the structure (spaceTime first); inner and outer bound the disk in multiples of the structure's radius (3 is the innermost stable circular orbit, the default; nothing orbits stably below it and 1.5 is the photon sphere); outer is at least inner; the disk turns at the Keplerian rate, so its approaching side is brighter and bluer (relativistic beaming, Doppler and gravitational shift); loop above 0 rounds the disk's pattern speeds to whole turns per loop of that many ticks so the disk repeats exactly; turbulence is the strength of the disk's pattern (0 is a smooth disk); deleting the carrier needs clearCelestial first",
       params: [
-        free("target"),
+        whole_free("target"),
         choice("kind", ["accretionDisk"]),
         range("inner", 1.5F, 8.0F),
         range("outer", 2.0F, 16.0F),
@@ -488,14 +493,14 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "spacetime",
       summary: "removes the celestial matter from the carrier of a structure: target",
       rule: "",
-      params: [free("target")],
+      params: [whole_free("target")],
     },
     CommandSchema::{
       name: "clearSpaceTime",
       topic: "spacetime",
       summary: "removes the space-time structure from its carrier: target",
       rule: "clear the celestial matter first",
-      params: [free("target")],
+      params: [whole_free("target")],
     },
     CommandSchema::{
       name: "scatter",
@@ -503,11 +508,11 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters",
       rule: "source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume",
       params: [
-        free("target"),
+        whole_free("target"),
         choice("source", ["emitter", "noise"]),
         count("octaves", 1.0F, 6.0F),
         range("frequency", 0.0625F, 16.0F),
-        free("seed"),
+        whole_free("seed"),
         range("coverage", 0.0F, 1.0F),
         range("detail", 0.0F, 1.0F),
         range("warp", 0.0F, 1.0F),
@@ -535,7 +540,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "attaches a closed-form particle emitter to an entity",
       rule: "period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; the target has to stand within 16 units of the anchor, everywhere its position tracks can take it (engine.anchor moves the anchor); deleting the entity needs clearEmitter first",
       params: [
-        free("target"),
+        whole_free("target"),
         count("count", 1.0F, 256.0),
         range("speed", 0.0F, 16.0F),
         range("spread", 0.0F, half_turn),
@@ -543,7 +548,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("gravity", 0.0F, 64.0F),
         count("life", 1.0F, maximum_tick),
         count("period", 1.0F, maximum_tick),
-        free("seed"),
+        whole_free("seed"),
         range("floor", -coordinate_span, coordinate_span),
         count("trail", 0.0F, 3.0),
         count("burst", 0.0F, maximum_tick),
@@ -561,14 +566,14 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "time",
       summary: "removes a track: track id",
       rule: "",
-      params: [free("id")],
+      params: [whole_free("id")],
     },
     CommandSchema::{
       name: "clearEmitter",
       topic: "time",
       summary: "removes the emitter of an entity: target",
       rule: "a scatter field over it is refused until clearScatter",
-      params: [free("target")],
+      params: [whole_free("target")],
     },
     CommandSchema::{
       name: "warmSimulation",
@@ -584,7 +589,7 @@ fn api_schema() -> Array[CommandSchema] {
       rule: "keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units), except on a target that emits, collides or carries a field, which the track has to keep within 16 units of the anchor; relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds; interp is linear or smooth for any keys and, for the keys of a rotation, also shortest (each component takes the shortest angular step from the key before it, so a key comes to read the angle nearest the previous one and 3 to -3 passes through pi; a whole turn is no turn, use linear for that) or slerp (the orientation along the shortest arc between the two keys; absolute tracks only); sampleTracks reports the velocity of a rotation as the difference taken the short way round",
       params: [
         needed(count("id", 1.0F, 128.0)),
-        free("target"),
+        whole_free("target"),
         choice("property", [
           "position", "scale", "rotation", "opacity", "emissive", "uvOffset", "roughness",
           "metallic", "transmission", "clearcoat", "color", "lampIntensity", "scatterIterations",
@@ -603,8 +608,8 @@ fn api_schema() -> Array[CommandSchema] {
         free("keys"),
         free("centre"),
         free("radii"),
-        free("period"),
-        free("phase"),
+        whole_free("period"),
+        whole_free("phase"),
         free("yaw"),
         free("from"),
         free("to"),
@@ -614,7 +619,7 @@ fn api_schema() -> Array[CommandSchema] {
         free("amplitude"),
         needed_when(above("frequency", 0.0F, 64.0F), "noise"),
         needed_when(count("octaves", 1.0F, 4.0), "noise"),
-        free("seed"),
+        whole_free("seed"),
       ],
     },
     CommandSchema::{
@@ -655,7 +660,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "volume",
       summary: "removes the scatter field of an entity: target",
       rule: "",
-      params: [free("target")],
+      params: [whole_free("target")],
     },
     CommandSchema::{
       name: "collider",
@@ -663,7 +668,7 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "declares an entity as a physics body for checkPhysics",
       rule: "the target has to stand within 16 units of the anchor, everywhere its position tracks can take it (engine.anchor moves the anchor); deleting the entity needs a none collider first",
       params: [
-        free("target"),
+        whole_free("target"),
         choice("kind", ["box", "sphere", "none"]),
         free("isStatic"),
       ],
@@ -761,7 +766,7 @@ fn api_schema() -> Array[CommandSchema] {
         choice("kind", ["wood", "woodNormal", "waterNormal", "caustics"]),
         count("width", 1.0F, 1024.0F),
         count("height", 1.0F, 1024.0F),
-        free("seed"),
+        whole_free("seed"),
         free("tileUnits"),
         free("strength"),
         free("field"),
@@ -777,7 +782,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "diffusion",
       summary: "resets the ML diffusion network: seed",
       rule: "positional arguments (seed); any integer seed, deterministic weight initialisation; the learning rate is fixed inside the network",
-      params: [free("seed")],
+      params: [whole_free("seed")],
     },
     CommandSchema::{
       name: "diffusionLearn",
@@ -786,10 +791,10 @@ fn api_schema() -> Array[CommandSchema] {
       rule: "positional arguments; values.length == width * height, from 1 to 4096 (64x64 at most), width and height above 0; returns loss metrics",
       params: [
         free("values"),
-        free("width"),
-        free("height"),
+        whole_free("width"),
+        whole_free("height"),
         count("epochs", 1.0F, 4096.0F),
-        free("seed"),
+        whole_free("seed"),
       ],
     },
     CommandSchema::{
@@ -798,9 +803,9 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "trains the ML diffusion network on an uploaded texture channel: textureId, epochs, seed, channel",
       rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
       params: [
-        free("textureId"),
+        whole_free("textureId"),
         count("epochs", 1.0F, 4096.0F),
-        free("seed"),
+        whole_free("seed"),
         count("channel", 0.0F, 4.0F),
       ],
     },
@@ -809,7 +814,11 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "diffusion",
       summary: "trains the ML diffusion network across a deterministic multi-texture curriculum: textureIds, epochs, seed",
       rule: "positional arguments; 1..8 textureIds, each present in the texture store and at most 4096 texels; one step per texture per epoch",
-      params: [free("textureIds"), count("epochs", 1.0F, 4096.0F), free("seed")],
+      params: [
+        whole_free("textureIds"),
+        count("epochs", 1.0F, 4096.0F),
+        whole_free("seed"),
+      ],
     },
     CommandSchema::{
       name: "diffusionDenoise",
@@ -818,8 +827,8 @@ fn api_schema() -> Array[CommandSchema] {
       rule: "positional arguments; values.length == width * height, from 1 to 4096; returns { code, values }",
       params: [
         free("values"),
-        free("width"),
-        free("height"),
+        whole_free("width"),
+        whole_free("height"),
         count("passes", 1.0F, 32.0F),
         range("strength", 0.0F, 1.0F),
       ],
@@ -836,7 +845,7 @@ fn api_schema() -> Array[CommandSchema] {
       topic: "diffusion",
       summary: "reads an uploaded texture as a field: textureId, channel",
       rule: "positional arguments; textureId must exist in the texture store and hold at most 4096 texels; channel 0 is luminance, 1..4 are R, G, B, A",
-      params: [free("textureId"), count("channel", 0.0F, 4.0F)],
+      params: [whole_free("textureId"), count("channel", 0.0F, 4.0F)],
     },
   ]
 }
@@ -870,6 +879,8 @@ fn schema_object(entry : CommandSchema) -> JsObject {
       js_set(item, "openLow", to_js(param.open_low))
       js_set(item, "whole", to_js(param.whole))
       js_set(item, "vector", to_js(param.vector))
+    } else if param.whole {
+      js_set(item, "whole", to_js(true))
     }
     params.push(item)
   }

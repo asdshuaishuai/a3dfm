@@ -10,6 +10,8 @@ import { runTask } from "../scripts/agent/bench/run.mjs";
 import { selftest } from "../scripts/agent/bench/selftest.mjs";
 import { SURFACES } from "../scripts/agent/bench/surfaces.mjs";
 import { TASKS } from "../scripts/agent/bench/tasks.mjs";
+import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { bytes } from "./helpers.mjs";
 
 const task = (id) => TASKS.find((item) => item.id === id);
 
@@ -103,6 +105,12 @@ test("the judges pass every reference and fail every near miss on the check writ
   for (const row of rows) assert.equal(row.refused, false, `${row.task} ${row.name}: the script itself was refused`);
   assert.deepEqual(rows.filter((row) => !row.ok), []);
   assert.ok(ok);
+  // radians where ticks belong used to be cut to a whole tick and orbit a
+  // fraction of a turn off; the engine refuses the fraction and names it
+  const engine = create_agent_field(bytes);
+  const radians = engine.track({ id: 1, target: engine.spawn({ shape: "orb" }).lastSpawned, property: "position", kind: "orbit", length: 240, centre: [0, 1, 0], radii: [3, 2], period: 240, phase: Math.PI / 2 });
+  assert.equal(radians.lastError, -5);
+  assert.deepEqual(radians.diagnostics.map((entry) => [entry.code, entry.param]), [["AF202", "phase"]]);
   for (const group of ["modelling", "time", "rendering", "physics"]) assert.equal(TASKS.filter((item) => item.group === group).length, 3, group);
   // the spec is all a model is given: plain language, no engine names in it
   for (const item of TASKS) {

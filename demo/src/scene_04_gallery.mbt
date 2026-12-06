@@ -212,7 +212,7 @@ fn build_scene_04_gallery(state : AppState) -> Unit {
     1.3F,
     1.6F,
     240,
-    0.0F,
+    0,
     0.0F,
   )
   s_track_orbit(
@@ -224,7 +224,7 @@ fn build_scene_04_gallery(state : AppState) -> Unit {
     1.4F,
     1.5F,
     240,
-    3.14159F,
+    120,
     0.0F,
   )
   s_track_keys(state, 3, glass_prism, "rotation", "loop", "linear", 240, [

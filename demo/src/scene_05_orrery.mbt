@@ -210,7 +210,7 @@ fn build_scene_05_orrery(state : AppState) -> Unit {
       planet_radii[i],
       planet_radii[i] * 0.84F,
       planet_periods[i],
-      Float::from_int(i) * 1.4F,
+      (Float::from_int(i) * 1.4F).to_int(),
       Float::from_int(i) * 0.22F,
     )
     if i == 2 {
@@ -234,7 +234,7 @@ fn build_scene_05_orrery(state : AppState) -> Unit {
         0.62F,
         0.62F,
         60,
-        0.0F,
+        0,
         0.0F,
       )
     }
@@ -257,7 +257,7 @@ fn build_scene_05_orrery(state : AppState) -> Unit {
     7.8F,
     7.8F,
     240,
-    0.45F,
+    0,
     0.0F,
   )
   engine_do(state, "cameraFocal", [

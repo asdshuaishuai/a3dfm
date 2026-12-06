@@ -1080,9 +1080,12 @@ pub fn js_int_or(value : JsValue, default : Int32) -> Int32 {
 }
 
 ///|
-// A boolean is a flag read as a count. Anything else that is not a number, or
-// does not fit an Int32, becomes a word outside every range: the core then
-// rejects the command instead of reading NaN as zero or wrapping modulo 2^32.
+// A boolean is a flag read as a count. Anything else that is not a number,
+// does not fit an Int32 or is not a whole one becomes a word outside every
+// range: the core then rejects the command instead of reading NaN as zero,
+// wrapping modulo 2^32, or cutting 8.5 down to 8. The schema says which
+// parameters are counts, and a fraction in one of them is a mistake that
+// used to be made silently (AGT-10)
 pub fn js_whole(value : JsValue) -> Int32 {
   if js_is_bool(value) {
     if from_js(value) {
@@ -1093,7 +1096,12 @@ pub fn js_whole(value : JsValue) -> Int32 {
   } else if js_is_number(value) {
     let number : Double = from_js(value)
     if number >= -2_147_483_648.0 && number < 2_147_483_647.0 {
-      number.to_int()
+      let whole = number.to_int()
+      if number == whole.to_double() {
+        whole
+      } else {
+        outside_every_range
+      }
     } else {
       outside_every_range
     }

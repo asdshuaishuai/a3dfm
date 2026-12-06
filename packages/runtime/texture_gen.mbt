@@ -427,7 +427,11 @@ fn procedural_pixels(config : JsObject) -> Result[TexturePixels, Int32] {
   let width = cfg_int(config, "width", 0)
   let height = cfg_int(config, "height", 0)
   let seed = cfg_int(config, "seed", 1)
-  if seed == outside_every_range {
+  // a side that is not a whole number is a word outside every range: the
+  // generators size their arrays by width times height, so it is refused here
+  if width == outside_every_range ||
+    height == outside_every_range ||
+    seed == outside_every_range {
     return Err(@core.ERR_INVALID_VALUE)
   }
   match kind {

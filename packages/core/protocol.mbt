@@ -165,16 +165,16 @@ pub const CMD_PING : Int32 = 0x7F
 ///|
 pub enum Command {
   Reset(UInt32)
-  Spawn(Int32, Vec3, Vec3, Vec3, Int32)
-  Move(Int32, Vec3)
+  Spawn(Int32, Vec3L, Vec3, Vec3, Int32)
+  Move(Int32, Vec3L)
   Scale(Int32, Vec3)
   Rotate(Int32, Vec3)
   Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   Color(Int32, Int32)
   Delete(Int32)
-  Camera(Vec3, Vec3)
-  CameraFocal(Vec3, Vec3, Int32)
-  Light(Vec3, Int32)
+  Camera(Vec3L, Vec3L)
+  CameraFocal(Vec3L, Vec3L, Int32)
+  Light(Vec3L, Int32)
   Environment(
     Int32,
     Int32,
@@ -202,7 +202,7 @@ pub enum Command {
     Int32,
     Int32,
   )
-  SpawnMesh(Int32, Vec3, Vec3, Vec3, Int32)
+  SpawnMesh(Int32, Vec3L, Vec3, Vec3, Int32)
   Texture(Int32, Int32)
   NormalTexture(Int32, Int32)
   Parent(Int32, Int32)
@@ -377,6 +377,21 @@ fn Reader::color(self : Reader) -> Int32 {
 }
 
 ///|
+
+///|
+// an axis of the world frame: Q16.16 in an Int64, its low word first
+fn Reader::axis(self : Reader) -> Int64 {
+  let low = self.u32()
+  let high = self.u32()
+  (low.to_uint64() | (high.to_uint64() << 32)).reinterpret_as_int64()
+}
+
+///|
+fn Reader::place(self : Reader) -> Vec3L {
+  Vec3L::{ x: self.axis(), y: self.axis(), z: self.axis(), }
+}
+
+///|
 pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
   let reader = Reader::new(data)
   let command = match reader.byte() {
@@ -384,12 +399,12 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_SPAWN =>
       Command::Spawn(
         reader.byte(),
-        reader.vec3(),
+        reader.place(),
         reader.vec3(),
         reader.vec3(),
         reader.color(),
       )
-    CMD_MOVE => Command::Move(reader.i32(), reader.vec3())
+    CMD_MOVE => Command::Move(reader.i32(), reader.place())
     CMD_SCALE => Command::Scale(reader.i32(), reader.vec3())
     CMD_ROTATE => Command::Rotate(reader.i32(), reader.vec3())
     CMD_MATERIAL =>
@@ -405,10 +420,10 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       )
     CMD_COLOR => Command::Color(reader.i32(), reader.color())
     CMD_DELETE => Command::Delete(reader.i32())
-    CMD_CAMERA => Command::Camera(reader.vec3(), reader.vec3())
+    CMD_CAMERA => Command::Camera(reader.place(), reader.place())
     CMD_CAMERA_FOCAL =>
-      Command::CameraFocal(reader.vec3(), reader.vec3(), reader.i32())
-    CMD_LIGHT => Command::Light(reader.vec3(), reader.color())
+      Command::CameraFocal(reader.place(), reader.place(), reader.i32())
+    CMD_LIGHT => Command::Light(reader.place(), reader.color())
     CMD_ENVIRONMENT =>
       Command::Environment(
         reader.i32(),
@@ -440,7 +455,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_SPAWN_MESH =>
       Command::SpawnMesh(
         reader.i32(),
-        reader.vec3(),
+        reader.place(),
         reader.vec3(),
         reader.vec3(),
         reader.color(),
@@ -621,8 +636,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
       ERR_NONE
     }
     Command::Spawn(shape, position, scale, rotation, color) =>
-      world.spawn(shape, position, scale, rotation, color)
-    Command::Move(id, position) => world.move_entity(id, position)
+      world.spawn_at(shape, position, scale, rotation, color)
+    Command::Move(id, position) => world.move_entity_at(id, position)
     Command::Scale(id, scale) => world.set_scale(id, scale)
     Command::Rotate(id, rotation) => world.set_rotation(id, rotation)
     Command::Material(
@@ -647,10 +662,10 @@ pub fn apply(world : World, command : Command) -> Int32 {
       )
     Command::Color(id, color) => world.set_color(id, color)
     Command::Delete(id) => world.delete_entity(id)
-    Command::Camera(position, target) => world.set_camera(position, target)
+    Command::Camera(position, target) => world.set_camera_at(position, target)
     Command::CameraFocal(position, target, focal) =>
-      world.set_camera_focal(position, target, focal)
-    Command::Light(position, color) => world.set_light(position, color)
+      world.set_camera_focal_at(position, target, focal)
+    Command::Light(position, color) => world.set_light_at(position, color)
     Command::Environment(
       exposure,
       ambient_color,
@@ -706,7 +721,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
         focus~,
       )
     Command::SpawnMesh(mesh_id, position, scale, rotation, color) =>
-      world.spawn_mesh(mesh_id, position, scale, rotation, color)
+      world.spawn_mesh_at(mesh_id, position, scale, rotation, color)
     Command::Texture(id, texture_id) => world.set_texture(id, texture_id)
     Command::NormalTexture(id, texture_id) =>
       world.set_normal_texture(id, texture_id)

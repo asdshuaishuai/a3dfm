@@ -1517,19 +1517,26 @@ pub fn World::set_camera_focal(
   target : Vec3,
   focal : Int32,
 ) -> Int32 {
+  self.set_camera_focal_at(self.placed(position), self.placed(target), focal)
+}
+
+///|
+pub fn World::set_camera_focal_at(
+  self : World,
+  position : Vec3L,
+  target : Vec3L,
+  focal : Int32,
+) -> Int32 {
+  let apart = position.sub(target)
   if focal < CAMERA_FOCAL_MIN || focal > CAMERA_FOCAL_MAX {
     return self.fail(ERR_INVALID_VALUE)
   }
   if !position.valid() ||
     !target.valid() ||
-    position.sub(target).length_squared() == 0 {
+    (apart.x == 0L && apart.y == 0L && apart.z == 0L) {
     return self.fail(ERR_CAMERA)
   }
-  self.camera = Camera::{
-    position: self.placed(position),
-    target: self.placed(target),
-    focal,
-  }
+  self.camera = Camera::{ position, target, focal, }
   self.succeed()
   ERR_NONE
 }

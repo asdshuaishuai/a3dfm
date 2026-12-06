@@ -904,13 +904,13 @@ fn spawn_command(
   rotation : Vec3F,
   color : Int32,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(41)
+  let command = command_buffer(53)
   put_u8(command, 0, @core.CMD_SPAWN)
   put_u8(command, 1, shape)
-  put_vec3(command, 2, position)
-  put_vec3(command, 14, scale)
-  put_vec3(command, 26, rotation)
-  put_color(command, 38, color)
+  put_place(command, 2, position)
+  put_vec3(command, 26, scale)
+  put_vec3(command, 38, rotation)
+  put_color(command, 50, color)
   command
 }
 
@@ -922,13 +922,23 @@ fn spawn_mesh_command(
   rotation : Vec3F,
   color : Int32,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(44)
+  let command = command_buffer(56)
   put_u8(command, 0, @core.CMD_SPAWN_MESH)
   put_i32(command, 1, mesh_id)
-  put_vec3(command, 5, position)
-  put_vec3(command, 17, scale)
-  put_vec3(command, 29, rotation)
-  put_color(command, 41, color)
+  put_place(command, 5, position)
+  put_vec3(command, 29, scale)
+  put_vec3(command, 41, rotation)
+  put_color(command, 53, color)
+  command
+}
+
+///|
+// a move carries a world position, the other transforms a 32-bit quantity
+fn move_command(id : Int32, position : Vec3F) -> FixedArray[Byte] {
+  let command = command_buffer(29)
+  put_u8(command, 0, @core.CMD_MOVE)
+  put_i32(command, 1, id)
+  put_place(command, 5, position)
   command
 }
 
@@ -964,10 +974,10 @@ fn delete_command(id : Int32) -> FixedArray[Byte] {
 
 ///|
 fn camera_command(position : Vec3F, target : Vec3F) -> FixedArray[Byte] {
-  let command = command_buffer(25)
+  let command = command_buffer(49)
   put_u8(command, 0, @core.CMD_CAMERA)
-  put_vec3(command, 1, position)
-  put_vec3(command, 13, target)
+  put_place(command, 1, position)
+  put_place(command, 25, target)
   command
 }
 
@@ -977,20 +987,20 @@ fn camera_focal_command(
   target : Vec3F,
   focal : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(29)
+  let command = command_buffer(53)
   put_u8(command, 0, @core.CMD_CAMERA_FOCAL)
-  put_vec3(command, 1, position)
-  put_vec3(command, 13, target)
-  put_i32(command, 25, fixed(focal))
+  put_place(command, 1, position)
+  put_place(command, 25, target)
+  put_i32(command, 49, fixed(focal))
   command
 }
 
 ///|
 fn light_command(position : Vec3F, color : Int32) -> FixedArray[Byte] {
-  let command = command_buffer(16)
+  let command = command_buffer(28)
   put_u8(command, 0, @core.CMD_LIGHT)
-  put_vec3(command, 1, position)
-  put_color(command, 13, color)
+  put_place(command, 1, position)
+  put_color(command, 25, color)
   command
 }
 
@@ -1983,7 +1993,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       note_config(state, "move", js_undefined())
       let observation = execute_command(
         state,
-        transform_command(@core.CMD_MOVE, id, js_vec3(position)),
+        move_command(id, js_vec3(position)),
       )
       sync_last_code(api, state)
       observation

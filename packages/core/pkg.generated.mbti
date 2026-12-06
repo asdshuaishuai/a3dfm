@@ -624,9 +624,9 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 48
+pub const PLAN_VERSION : Int32 = 49
 
-pub const PROTOCOL_VERSION : Int32 = 47
+pub const PROTOCOL_VERSION : Int32 = 48
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -948,18 +948,18 @@ pub fn Collider::kind(Self) -> Int32
 
 pub enum Command {
   Reset(UInt32)
-  Spawn(Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32)
-  Move(Int32, @fixed.Vec3)
+  Spawn(Int32, @fixed.Vec3L, @fixed.Vec3, @fixed.Vec3, Int32)
+  Move(Int32, @fixed.Vec3L)
   Scale(Int32, @fixed.Vec3)
   Rotate(Int32, @fixed.Vec3)
   Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   Color(Int32, Int32)
   Delete(Int32)
-  Camera(@fixed.Vec3, @fixed.Vec3)
-  CameraFocal(@fixed.Vec3, @fixed.Vec3, Int32)
-  Light(@fixed.Vec3, Int32)
+  Camera(@fixed.Vec3L, @fixed.Vec3L)
+  CameraFocal(@fixed.Vec3L, @fixed.Vec3L, Int32)
+  Light(@fixed.Vec3L, Int32)
   Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
-  SpawnMesh(Int32, @fixed.Vec3, @fixed.Vec3, @fixed.Vec3, Int32)
+  SpawnMesh(Int32, @fixed.Vec3L, @fixed.Vec3, @fixed.Vec3, Int32)
   Texture(Int32, Int32)
   NormalTexture(Int32, Int32)
   Parent(Int32, Int32)
@@ -1475,6 +1475,7 @@ pub fn World::set_ao_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_camera(Self, @fixed.Vec3, @fixed.Vec3) -> Int32
 pub fn World::set_camera_at(Self, @fixed.Vec3L, @fixed.Vec3L) -> Int32
 pub fn World::set_camera_focal(Self, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
+pub fn World::set_camera_focal_at(Self, @fixed.Vec3L, @fixed.Vec3L, Int32) -> Int32
 pub fn World::set_celestial(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_collider(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_color(Self, Int32, Int32) -> Int32

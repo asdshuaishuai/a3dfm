@@ -622,6 +622,33 @@ pub fn fixed(value : Float) -> Int32 {
 }
 
 ///|
+// past 2^53 a double no longer counts the Q16.16 steps one by one, so a
+// position beyond it is encoded outside every range instead of rounded
+pub let outside_every_wide_range : Int64 = 9_223_372_036_854_775_807L
+
+///|
+// a position of the world frame: the number times 65 536, rounded, in an Int64
+pub fn fixed64(value : Float) -> Int64 {
+  let scaled = value.to_double() * 65_536.0
+  if scaled == scaled &&
+    scaled >= -9_007_199_254_740_992.0 &&
+    scaled < 9_007_199_254_740_992.0 {
+    @math.round(scaled).to_int64()
+  } else {
+    outside_every_wide_range
+  }
+}
+
+///|
+// a world position in Q16.16 back as a number: exact while the axis is inside
+// 2^53, which every axis the bridge accepts is
+pub fn wide_point(low : Int32, high : Int32) -> Float {
+  let value = low.reinterpret_as_uint().to_uint64() |
+    (high.reinterpret_as_uint().to_uint64() << 32)
+  Float::from_double(value.to_double() / 65_536.0)
+}
+
+///|
 pub fn fixed_point(value : Int32) -> Float {
   Float::from_int(value) / ONE
 }
@@ -726,6 +753,24 @@ pub fn put_vec3(
   put_i32(buffer, index, fixed(value.x))
   put_i32(buffer, index + 4, fixed(value.y))
   put_i32(buffer, index + 8, fixed(value.z))
+}
+
+///|
+pub fn put_i64(buffer : FixedArray[Byte], index : Int32, value : Int64) -> Unit {
+  put_i32(buffer, index, (value & 0xFFFF_FFFFL).to_int())
+  put_i32(buffer, index + 4, (value >> 32).to_int())
+}
+
+///|
+// a world position: three axes of eight bytes each, low word first
+pub fn put_place(
+  buffer : FixedArray[Byte],
+  index : Int32,
+  value : Vec3F,
+) -> Unit {
+  put_i64(buffer, index, fixed64(value.x))
+  put_i64(buffer, index + 8, fixed64(value.y))
+  put_i64(buffer, index + 16, fixed64(value.z))
 }
 
 ///|

@@ -382,3 +382,24 @@ test("a plan the engine cannot render in one call is a receipt with the plan's c
   assert.equal(warmed.worldSha256, refused.worldSha256);
   assert.notEqual(warmed.planSha256, refused.planSha256);
 });
+
+test("a lamp that was cleared leaves no word behind: the canonical digests read the scene and not its history", () => {
+  // the lamp words of the install and plan headers used to be written only for the lamps a frame had, so a scene
+  // that had shown a lamp kept its words after the lamp was cleared and the digests depended on what came before
+  const cleared = fresh();
+  cleared.reset(5);
+  const orb = cleared.spawn({ shape: "orb", position: [0, 1, 0] }).lastSpawned;
+  assert.equal(cleared.lamp({ target: orb, color: 0xffeedd, intensity: 2 }).lastError, 0);
+  assert.equal(cleared.renderAt(0).lamps.length, 1);
+  assert.equal(cleared.clearLamp(orb).lastError, 0);
+  const never = fresh();
+  never.reset(5);
+  never.spawn({ shape: "orb", position: [0, 1, 0] }).lastSpawned;
+  // the same count of commands, two of which changed nothing
+  never.ping();
+  never.ping();
+  const { ms: _, ...after } = cleared.canonicalDigest();
+  const { ms: __, ...without } = never.canonicalDigest();
+  assert.deepEqual(after, without);
+  assert.notEqual(cleared.observe().stateHashHex, fresh().reset(5).stateHashHex);
+});

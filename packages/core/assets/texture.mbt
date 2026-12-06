@@ -38,6 +38,8 @@ pub struct TextureStore {
   textures : FixedArray[Texture?]
   mut count : Int32
   mut total_bytes : Int32
+  // counts every call that may change what the store holds, as the mesh store does
+  mut changes : Int32
 }
 
 ///|
@@ -70,6 +72,7 @@ pub fn TextureStore::new() -> TextureStore {
     textures: FixedArray::make(MAX_TEXTURES, None),
     count: 0,
     total_bytes: 0,
+    changes: 0,
   }
 }
 
@@ -82,6 +85,7 @@ pub fn TextureStore::upload(
   filter : Int32,
   pixels : FixedArray[Byte],
 ) -> Int32 {
+  self.changes += 1
   if width < 1 ||
     width > MAX_TEXTURE_DIMENSION ||
     height < 1 ||
@@ -139,12 +143,18 @@ pub fn TextureStore::count(self : TextureStore) -> Int32 {
 }
 
 ///|
+pub fn TextureStore::changes(self : TextureStore) -> Int32 {
+  self.changes
+}
+
+///|
 pub fn TextureStore::total_bytes(self : TextureStore) -> Int32 {
   self.total_bytes
 }
 
 ///|
 pub fn TextureStore::release(self : TextureStore, id : Int32) -> Int32 {
+  self.changes += 1
   if id < 1 || id > self.count || self.textures[id - 1] is None {
     ERR_NOT_FOUND
   } else {
@@ -163,6 +173,7 @@ pub fn TextureStore::release(self : TextureStore, id : Int32) -> Int32 {
 // empty a slot whatever it holds, its bytes leaving with it: what a rolled-back
 // revision put into a hole
 pub fn TextureStore::forget(self : TextureStore, id : Int32) -> Unit {
+  self.changes += 1
   if id >= 1 && id <= MAX_TEXTURES {
     match self.textures[id - 1] {
       Some(texture) => {
@@ -177,6 +188,7 @@ pub fn TextureStore::forget(self : TextureStore, id : Int32) -> Unit {
 ///|
 // put back a texture as an earlier revision left it
 pub fn TextureStore::restore(self : TextureStore, texture : Texture) -> Unit {
+  self.changes += 1
   if texture.id >= 1 && texture.id <= self.count {
     // the revision may have put a new texture into the released slot
     match self.textures[texture.id - 1] {
@@ -202,6 +214,7 @@ pub fn TextureStore::live(self : TextureStore) -> Int32 {
 
 ///|
 pub fn TextureStore::truncate(self : TextureStore, keep_count : Int32) -> Unit {
+  self.changes += 1
   let target = if keep_count < 0 {
     0
   } else if keep_count > self.count {

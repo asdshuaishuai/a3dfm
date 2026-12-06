@@ -50,6 +50,9 @@ pub(all) struct Mesh {
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
   mut count : Int32
+  // counts every call that may change what the store holds: a cache keyed on
+  // it is stale the moment a new such call forgets to count
+  mut changes : Int32
 }
 
 ///|
@@ -129,7 +132,11 @@ fn mesh_mix_u64(hash : UInt64, value : UInt64) -> UInt64 {
 
 ///|
 pub fn MeshStore::new() -> MeshStore {
-  MeshStore::{ meshes: FixedArray::make(MAX_MESHES, None), count: 0, }
+  MeshStore::{
+    meshes: FixedArray::make(MAX_MESHES, None),
+    count: 0,
+    changes: 0,
+  }
 }
 
 ///|
@@ -260,6 +267,7 @@ pub fn MeshStore::insert(
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
 ) -> Int32 {
+  self.changes += 1
   if vertices.length() < 3 * MESH_VERTEX_FLOATS ||
     vertices.length() % MESH_VERTEX_FLOATS != 0 ||
     vertices.length() / MESH_VERTEX_FLOATS > MAX_MESH_VERTICES ||
@@ -309,6 +317,7 @@ pub fn MeshStore::update(
   id : Int32,
   vertices : FixedArray[Float],
 ) -> Int32 {
+  self.changes += 1
   if id < 1 || id > MAX_MESHES {
     return ERR_NOT_FOUND
   }
@@ -382,6 +391,7 @@ pub fn MeshStore::bake(
   seed : Int32,
   max_thickness : Float,
 ) -> Int32 {
+  self.changes += 1
   if id < 1 || id > MAX_MESHES {
     return ERR_NOT_FOUND
   }
@@ -426,6 +436,7 @@ pub fn MeshStore::set_colours(
   id : Int32,
   colours : FixedArray[Int32],
 ) -> Int32 {
+  self.changes += 1
   if id < 1 || id > MAX_MESHES {
     return ERR_NOT_FOUND
   }
@@ -462,6 +473,7 @@ pub fn MeshStore::set_skin(
   bones : FixedArray[Int32],
   skin : FixedArray[Int32],
 ) -> Int32 {
+  self.changes += 1
   if id < 1 || id > MAX_MESHES {
     return ERR_NOT_FOUND
   }
@@ -529,6 +541,7 @@ pub fn MeshStore::get(self : MeshStore, id : Int32) -> Mesh? {
 ///|
 // put back a mesh as an earlier revision left it; one the revision created is gone
 pub fn MeshStore::restore(self : MeshStore, mesh : Mesh) -> Unit {
+  self.changes += 1
   if mesh.id >= 1 && mesh.id <= self.count {
     self.meshes[mesh.id - 1] = Some(mesh)
   }
@@ -536,6 +549,7 @@ pub fn MeshStore::restore(self : MeshStore, mesh : Mesh) -> Unit {
 
 ///|
 pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
+  self.changes += 1
   if id < 1 || id > self.count || self.meshes[id - 1] is None {
     ERR_NOT_FOUND
   } else {
@@ -547,6 +561,7 @@ pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
 ///|
 // empty a slot whatever it holds: what a rolled-back revision put into a hole
 pub fn MeshStore::forget(self : MeshStore, id : Int32) -> Unit {
+  self.changes += 1
   if id >= 1 && id <= MAX_MESHES {
     self.meshes[id - 1] = None
   }
@@ -570,7 +585,13 @@ pub fn MeshStore::count(self : MeshStore) -> Int32 {
 }
 
 ///|
+pub fn MeshStore::changes(self : MeshStore) -> Int32 {
+  self.changes
+}
+
+///|
 pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
+  self.changes += 1
   let target = if keep_count < 0 {
     0
   } else if keep_count > self.count {

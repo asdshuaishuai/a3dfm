@@ -205,9 +205,11 @@ pub struct MeshBounds {
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
   mut count : Int32
+  mut changes : Int32
 }
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
+pub fn MeshStore::changes(Self) -> Int32
 pub fn MeshStore::count(Self) -> Int32
 pub fn MeshStore::forget(Self, Int32) -> Unit
 pub fn MeshStore::get(Self, Int32) -> Mesh?
@@ -259,7 +261,9 @@ pub struct TextureStore {
   textures : FixedArray[Texture?]
   mut count : Int32
   mut total_bytes : Int32
+  mut changes : Int32
 }
+pub fn TextureStore::changes(Self) -> Int32
 pub fn TextureStore::count(Self) -> Int32
 pub fn TextureStore::forget(Self, Int32) -> Unit
 pub fn TextureStore::get(Self, Int32) -> Texture?

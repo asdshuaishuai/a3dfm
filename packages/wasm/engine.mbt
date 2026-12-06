@@ -213,6 +213,18 @@ priv struct Runtime {
   mut install_length : Int32
   mut install_hash : UInt64
   mut install_revision : Int32
+  // the install is a function of authored state alone, so it is kept from one
+  // frame to the next while nothing that feeds it changed. What says whether
+  // it did: the command counter (every command, and every change of which
+  // world is active), the active world's own sequence and staged flag, and
+  // the two stores' own counters
+  mut install_valid : Bool
+  mut install_epoch : Int32
+  mut install_sequence : Int32
+  mut install_staged : Int32
+  mut install_meshes : Int32
+  mut install_textures : Int32
+  mut authored_changes : Int32
   mut diffusion_network : @core.DiffusionNetwork
   mut diffusion_loss : Float
   mut diffusion_initial_loss : Float
@@ -255,6 +267,13 @@ let runtime : Runtime = Runtime::{
   install_length: 0,
   install_hash: 0UL,
   install_revision: 0,
+  install_valid: false,
+  install_epoch: 0,
+  install_sequence: -1,
+  install_staged: -1,
+  install_meshes: -1,
+  install_textures: -1,
+  authored_changes: 0,
   diffusion_network: @core.DiffusionNetwork::new(1U),
   diffusion_loss: 0.0F,
   diffusion_initial_loss: 0.0F,
@@ -666,6 +685,7 @@ pub fn begin_revision() -> Int32 {
   match runtime.candidate {
     Some(_) => @core.ERR_BUSY
     None => {
+      runtime.authored_changes += 1
       runtime.candidate = Some(runtime.world.copy())
       runtime.staged_mesh_count = runtime.meshes.count()
       runtime.staged_texture_count = runtime.textures.count()
@@ -706,6 +726,8 @@ pub fn commit_revision() -> Int32 {
       runtime.install_length = 0
       runtime.install_hash = 0UL
       runtime.install_revision = 0
+      runtime.authored_changes += 1
+      runtime.install_valid = false
       @core.ERR_NONE
     }
     None => @core.ERR_NOT_FOUND
@@ -718,6 +740,8 @@ pub fn rollback_revision() -> Int32 {
   match runtime.candidate {
     Some(_) => {
       runtime.candidate = None
+      runtime.authored_changes += 1
+      runtime.install_valid = false
       let had_resources = runtime.meshes.live() != runtime.staged_mesh_live ||
         runtime.textures.live() != runtime.staged_texture_live ||
         runtime.staged_meshes.length() > 0
@@ -762,6 +786,9 @@ pub fn rollback_revision() -> Int32 {
 ///|
 #export_name("apply")
 pub fn apply(length : Int32) -> Int32 {
+  // counted before anything is read: a refused command costs a re-emission
+  // and never a stale one
+  runtime.authored_changes += 1
   if length < 1 || length > MAX_COMMAND_BYTES {
     return record_failure(@core.ERR_MALFORMED)
   }
@@ -1017,7 +1044,7 @@ pub fn observe() -> Int32 {
 ///|
 #export_name("observe_active")
 pub fn observe_active() -> Int32 {
-  emit_observation(active_copy(), staged())
+  emit_observation(active_world(), staged())
   0
 }
 
@@ -1083,7 +1110,7 @@ pub fn warm_simulation(target_tick : Int32, budget : Int32) -> Int32 {
   if target_tick < 0 || target_tick > @core.MAX_TICK {
     return @core.ERR_INVALID_VALUE
   }
-  let authored = active_copy()
+  let authored = active_world()
   if !authored.has_colliding_emitters() {
     return target_tick
   }
@@ -1094,7 +1121,7 @@ pub fn warm_simulation(target_tick : Int32, budget : Int32) -> Int32 {
 ///|
 #export_name("sim_active")
 pub fn sim_active() -> Int32 {
-  if active_copy().has_colliding_emitters() {
+  if active_world().has_colliding_emitters() {
     1
   } else {
     0
@@ -1880,7 +1907,7 @@ pub fn track_samples(tick : Int32) -> Int32 {
   if tick < 0 {
     return @core.ERR_INVALID_VALUE
   }
-  let world = active_copy()
+  let world = active_world()
   let output = FixedArray::make(@core.MAX_TRACKS * @core.TRACK_SAMPLE_WORDS, 0)
   let count = world.track_samples(tick, output)
   write_time_word(0, TIME_MAGIC)
@@ -1907,8 +1934,21 @@ pub fn install() -> Int32 {
 
 ///|
 fn emit_install() -> UInt64 {
-  let world = active_copy()
+  // read in place: nothing here changes the world, so it is not copied
+  let world = active_world()
   let is_staged = staged()
+  let staged_word = if is_staged { 1 } else { 0 }
+  let meshes = runtime.meshes.changes()
+  let textures = runtime.textures.changes()
+  let epoch = runtime.authored_changes
+  if runtime.install_valid &&
+    runtime.install_epoch == epoch &&
+    runtime.install_sequence == world.sequence() &&
+    runtime.install_staged == staged_word &&
+    runtime.install_meshes == meshes &&
+    runtime.install_textures == textures {
+    return runtime.install_hash
+  }
   let light = world.light_position()
   let mut count = 0
   let mut triangles = 0
@@ -2091,6 +2131,14 @@ fn emit_install() -> UInt64 {
     write_install_word(30 + index * 3, lamp.color)
     write_install_word(31 + index * 3, lamp.intensity)
   }
+  // every word of the header is written on every emission: the receipt's
+  // canonical digest reads the region's bytes, and a word left over from a
+  // frame that had more lamps would make it depend on the history
+  for index in lamps.length()..<@core.MAX_LAMPS {
+    for word in 0..<3 {
+      write_install_word(29 + index * 3 + word, 0)
+    }
+  }
   write_install_word(38, world.ssr_strength())
   for offset in 0..<@core.STRUCTURE_WORDS {
     write_install_word(INSTALL_STRUCTURE + offset, structure[offset])
@@ -2116,6 +2164,12 @@ fn emit_install() -> UInt64 {
   runtime.install_hash = hash
   runtime.install_length = cursor * 4
   runtime.install_revision = world.sequence()
+  runtime.install_valid = true
+  runtime.install_epoch = epoch
+  runtime.install_sequence = world.sequence()
+  runtime.install_staged = staged_word
+  runtime.install_meshes = meshes
+  runtime.install_textures = textures
   hash
 }
 
@@ -2389,6 +2443,13 @@ pub fn render() -> Int32 {
     write_word(48 + index * 6, (matrices[slot].values[14] * 65536.0F).to_int())
     write_word(49 + index * 6, lamp.color)
     write_word(50 + index * 6, lamp.intensity)
+  }
+  // the rest of the lamp words are written too, as in the install: what a
+  // frame without a lamp in a slot leaves there must not be the last frame's
+  for index in lamps.length()..<@core.MAX_LAMPS {
+    for word in 0..<6 {
+      write_word(45 + index * 6 + word, 0)
+    }
   }
   write_word(63, world.ssr_strength())
   write_word(64, world.ambient_model())
@@ -2759,6 +2820,8 @@ fn apply_mesh_build(input : FixedArray[Byte]) -> Int32 {
   if id < 0 {
     return record_failure(id)
   }
+  // the world is replaced by the one the change was made on
+  runtime.authored_changes += 1
   match runtime.candidate {
     Some(_) => runtime.candidate = Some(candidate)
     None => runtime.world = candidate
@@ -2943,6 +3006,8 @@ pub fn mesh_colours(id : Int32, count : Int32) -> Int32 {
   if code < 0 {
     return record_failure(code)
   }
+  // the world is replaced by the one the change was made on
+  runtime.authored_changes += 1
   match runtime.candidate {
     Some(_) => runtime.candidate = Some(candidate)
     None => runtime.world = candidate
@@ -3004,6 +3069,8 @@ pub fn mesh_skin(id : Int32, bone_count : Int32, vertex_count : Int32) -> Int32 
   if code < 0 {
     return record_failure(code)
   }
+  // the world is replaced by the one the change was made on
+  runtime.authored_changes += 1
   match runtime.candidate {
     Some(_) => runtime.candidate = Some(candidate)
     None => runtime.world = candidate

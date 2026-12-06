@@ -110,6 +110,15 @@ extern "wasm" fn memory_store_f32(address : Int32, value : Float) -> Unit =
 fn host_metric(field : Int32, value : Int32) -> Unit = "agentfield" "metric"
 
 ///|
+// one word of a record, at the byte the record begins. A plain function over
+// an address worked out once per record, not a closure over where the record
+// sits: the frame path writes sixty-seven words per entity, and a closure was
+// made per call
+fn put_at(at : Int32, offset : Int32, value : Int32) -> Unit {
+  memory_store_i32(at + offset * 4, value)
+}
+
+///|
 // an entity's position is three pairs of words. In an observation and an
 // installation it is the world position, an Int64 per axis as its low and high
 // word; in a plan it is that position less the render origin, as the f32 of a
@@ -124,84 +133,90 @@ fn write_entity_at(
   world_position~ : Bool,
   origin~ : @core.Vec3L,
 ) -> Unit {
-  let put = fn(offset : Int32, value : Int32) -> Unit {
-    memory_store_i32(base + (cursor + offset) * 4, value)
-  }
+  let record = base + cursor * 4
   let position = entity.position()
   let scale = entity.scale()
   let rotation = entity.rotation()
-  put(@core.ENT_ID, entity.id())
-  put(@core.ENT_SHAPE, entity.shape())
+  put_at(record, @core.ENT_ID, entity.id())
+  put_at(record, @core.ENT_SHAPE, entity.shape())
   if world_position {
-    put(@core.ENT_POS_X, place_low(position.x))
-    put(@core.ENT_POS_X_HI, place_high(position.x))
-    put(@core.ENT_POS_Y, place_low(position.y))
-    put(@core.ENT_POS_Y_HI, place_high(position.y))
-    put(@core.ENT_POS_Z, place_low(position.z))
-    put(@core.ENT_POS_Z_HI, place_high(position.z))
+    put_at(record, @core.ENT_POS_X, place_low(position.x))
+    put_at(record, @core.ENT_POS_X_HI, place_high(position.x))
+    put_at(record, @core.ENT_POS_Y, place_low(position.y))
+    put_at(record, @core.ENT_POS_Y_HI, place_high(position.y))
+    put_at(record, @core.ENT_POS_Z, place_low(position.z))
+    put_at(record, @core.ENT_POS_Z_HI, place_high(position.z))
   } else {
     let at = position.offset(origin)
-    put(@core.ENT_POS_X, f32_bits_q(at.x))
-    put(@core.ENT_POS_X_HI, 0)
-    put(@core.ENT_POS_Y, f32_bits_q(at.y))
-    put(@core.ENT_POS_Y_HI, 0)
-    put(@core.ENT_POS_Z, f32_bits_q(at.z))
-    put(@core.ENT_POS_Z_HI, 0)
+    put_at(record, @core.ENT_POS_X, f32_bits_q(at.x))
+    put_at(record, @core.ENT_POS_X_HI, 0)
+    put_at(record, @core.ENT_POS_Y, f32_bits_q(at.y))
+    put_at(record, @core.ENT_POS_Y_HI, 0)
+    put_at(record, @core.ENT_POS_Z, f32_bits_q(at.z))
+    put_at(record, @core.ENT_POS_Z_HI, 0)
   }
-  put(@core.ENT_SCALE_X, f32_bits_q(scale.x))
-  put(@core.ENT_SCALE_Y, f32_bits_q(scale.y))
-  put(@core.ENT_SCALE_Z, f32_bits_q(scale.z))
-  put(@core.ENT_ROT_X, f32_bits_q(rotation.x))
-  put(@core.ENT_ROT_Y, f32_bits_q(rotation.y))
-  put(@core.ENT_ROT_Z, f32_bits_q(rotation.z))
-  put(@core.ENT_COLOR, entity.color())
-  put(@core.ENT_METALLIC, f32_bits_q(entity.metallic()))
-  put(@core.ENT_ROUGHNESS, f32_bits_q(entity.roughness()))
-  put(@core.ENT_EMISSIVE, f32_bits_q(entity.emissive()))
-  put(@core.ENT_PATTERN, entity.pattern())
-  put(@core.ENT_PATTERN_SCALE, f32_bits_q(entity.pattern_scale()))
-  put(@core.ENT_CLEARCOAT, f32_bits_q(entity.clearcoat()))
-  put(@core.ENT_MESH_ID, entity.mesh_id())
-  put(@core.ENT_TEX_COLOR, entity.texture_id())
-  put(@core.ENT_TEX_NORMAL, entity.normal_texture_id())
-  put(@core.ENT_TEX_ROUGHNESS, entity.roughness_texture_id())
-  put(@core.ENT_TEX_EMISSIVE, entity.emissive_texture_id())
-  put(@core.ENT_PARENT_ID, entity.parent_id())
+  put_at(record, @core.ENT_SCALE_X, f32_bits_q(scale.x))
+  put_at(record, @core.ENT_SCALE_Y, f32_bits_q(scale.y))
+  put_at(record, @core.ENT_SCALE_Z, f32_bits_q(scale.z))
+  put_at(record, @core.ENT_ROT_X, f32_bits_q(rotation.x))
+  put_at(record, @core.ENT_ROT_Y, f32_bits_q(rotation.y))
+  put_at(record, @core.ENT_ROT_Z, f32_bits_q(rotation.z))
+  put_at(record, @core.ENT_COLOR, entity.color())
+  put_at(record, @core.ENT_METALLIC, f32_bits_q(entity.metallic()))
+  put_at(record, @core.ENT_ROUGHNESS, f32_bits_q(entity.roughness()))
+  put_at(record, @core.ENT_EMISSIVE, f32_bits_q(entity.emissive()))
+  put_at(record, @core.ENT_PATTERN, entity.pattern())
+  put_at(record, @core.ENT_PATTERN_SCALE, f32_bits_q(entity.pattern_scale()))
+  put_at(record, @core.ENT_CLEARCOAT, f32_bits_q(entity.clearcoat()))
+  put_at(record, @core.ENT_MESH_ID, entity.mesh_id())
+  put_at(record, @core.ENT_TEX_COLOR, entity.texture_id())
+  put_at(record, @core.ENT_TEX_NORMAL, entity.normal_texture_id())
+  put_at(record, @core.ENT_TEX_ROUGHNESS, entity.roughness_texture_id())
+  put_at(record, @core.ENT_TEX_EMISSIVE, entity.emissive_texture_id())
+  put_at(record, @core.ENT_PARENT_ID, entity.parent_id())
   match model {
     Some(matrix) =>
       for index in 0..<16 {
-        put(@core.ENT_MODEL + index, matrix.values[index].reinterpret_as_int())
+        put_at(
+          record,
+          @core.ENT_MODEL + index,
+          matrix.values[index].reinterpret_as_int(),
+        )
       }
     None =>
       for index in 0..<16 {
-        put(@core.ENT_MODEL + index, 0)
+        put_at(record, @core.ENT_MODEL + index, 0)
       }
   }
   match normal_matrix {
     Some(matrix) =>
       for index in 0..<9 {
-        put(@core.ENT_NORMAL_MATRIX + index, matrix[index].reinterpret_as_int())
+        put_at(
+          record,
+          @core.ENT_NORMAL_MATRIX + index,
+          matrix[index].reinterpret_as_int(),
+        )
       }
     None =>
       for index in 0..<9 {
-        put(@core.ENT_NORMAL_MATRIX + index, 0)
+        put_at(record, @core.ENT_NORMAL_MATRIX + index, 0)
       }
   }
-  put(@core.ENT_UV_SCALE_X, entity.uv_scale_x())
-  put(@core.ENT_UV_SCALE_Y, entity.uv_scale_y())
-  put(@core.ENT_UV_OFFSET_X, entity.uv_offset_x())
-  put(@core.ENT_UV_OFFSET_Y, entity.uv_offset_y())
-  put(@core.ENT_TEX_METALLIC, entity.metallic_texture_id())
-  put(@core.ENT_OPACITY, f32_bits_q(entity.opacity()))
-  put(@core.ENT_TRANSMISSION, f32_bits_q(entity.transmission()))
-  put(@core.ENT_ABSORPTION, f32_bits_q(entity.absorption()))
-  put(@core.ENT_SPECULAR, f32_bits_q(entity.specular()))
-  put(@core.ENT_OPACITY_MODE, entity.opacity_mode())
-  put(@core.ENT_TEX_AO, entity.ao_texture_id())
-  put(@core.ENT_TEX_HEIGHT, entity.height_texture_id())
-  put(@core.ENT_HEIGHT_SCALE, f32_bits_q(entity.height_scale()))
-  put(@core.ENT_SCATTER, f32_bits_q(entity.scatter()))
-  put(@core.ENT_BONE_BASE, bone_base)
+  put_at(record, @core.ENT_UV_SCALE_X, entity.uv_scale_x())
+  put_at(record, @core.ENT_UV_SCALE_Y, entity.uv_scale_y())
+  put_at(record, @core.ENT_UV_OFFSET_X, entity.uv_offset_x())
+  put_at(record, @core.ENT_UV_OFFSET_Y, entity.uv_offset_y())
+  put_at(record, @core.ENT_TEX_METALLIC, entity.metallic_texture_id())
+  put_at(record, @core.ENT_OPACITY, f32_bits_q(entity.opacity()))
+  put_at(record, @core.ENT_TRANSMISSION, f32_bits_q(entity.transmission()))
+  put_at(record, @core.ENT_ABSORPTION, f32_bits_q(entity.absorption()))
+  put_at(record, @core.ENT_SPECULAR, f32_bits_q(entity.specular()))
+  put_at(record, @core.ENT_OPACITY_MODE, entity.opacity_mode())
+  put_at(record, @core.ENT_TEX_AO, entity.ao_texture_id())
+  put_at(record, @core.ENT_TEX_HEIGHT, entity.height_texture_id())
+  put_at(record, @core.ENT_HEIGHT_SCALE, f32_bits_q(entity.height_scale()))
+  put_at(record, @core.ENT_SCATTER, f32_bits_q(entity.scatter()))
+  put_at(record, @core.ENT_BONE_BASE, bone_base)
 }
 
 ///|
@@ -244,6 +259,10 @@ priv struct Runtime {
   mut staged_texture_live : Int32
   staged_mesh_holes : FixedArray[Bool]
   staged_texture_holes : FixedArray[Bool]
+  // the frame's matrices and normal matrices: one per entity slot, each with
+  // floats of its own, written afresh every frame and never made per entity
+  mut plan_matrices : FixedArray[@core.Mat4]
+  mut plan_normals : FixedArray[FixedArray[Float]]
   noise_seeds : FixedArray[Int32]
   noise_textures : FixedArray[FixedArray[Byte]]
   mut noise_next : Int32
@@ -293,6 +312,8 @@ let runtime : Runtime = Runtime::{
   staged_texture_live: 0,
   staged_mesh_holes: FixedArray::make(@core.MAX_MESHES, false),
   staged_texture_holes: FixedArray::make(@core.MAX_TEXTURES, false),
+  plan_matrices: FixedArray::make(0, @core.Mat4::identity()),
+  plan_normals: FixedArray::make(0, FixedArray::make(9, 0.0F)),
   noise_seeds: FixedArray::make(@core.NOISE_SLOTS, -1),
   noise_textures: FixedArray::make(
     @core.NOISE_SLOTS,
@@ -563,6 +584,20 @@ fn stage_mesh(id : Int32) -> Unit {
       }
       None => ()
     }
+  }
+}
+
+///|
+// the frame's per-slot buffers follow the entity budget, and only upwards: a
+// smaller budget keeps the slots it had
+fn frame_slots(capacity : Int32) -> Unit {
+  if runtime.plan_matrices.length() < capacity {
+    runtime.plan_matrices = FixedArray::makei(capacity, fn(_ : Int32) {
+      @core.Mat4::{ values: FixedArray::make(16, 0.0F), }
+    })
+    runtime.plan_normals = FixedArray::makei(capacity, fn(_ : Int32) {
+      FixedArray::make(9, 0.0F)
+    })
   }
 }
 
@@ -2195,7 +2230,12 @@ pub fn render() -> Int32 {
   let camera_at = world.camera_position_framed()
   let target_at = world.camera_target_framed()
   let light_at = world.light_position_framed()
-  let matrices = world.world_matrices()
+  // every matrix and every normal matrix is written into the slots this host
+  // keeps: nothing is made per entity per frame
+  frame_slots(world.capacity)
+  let matrices = runtime.plan_matrices
+  let normals = runtime.plan_normals
+  world.write_world_matrices(origin, matrices)
   // the plan is written in two spans: the entities the frame needs first,
   // counted in its header, and the rest after them, so that nothing the plan
   // says about the world is lost while the renderer draws only what it needs
@@ -2303,11 +2343,13 @@ pub fn render() -> Int32 {
     if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
       let scale = entity.scale()
       let rotation = entity.rotation()
+      // the entity's place in the render frame, read once
+      let framed = world.entities[i].position.offset(origin)
       hash = hash_i32(hash, entity.id())
       hash = hash_i32(hash, entity.shape())
-      hash = hash_i32(hash, f32_bits_q(world.entity_framed(i).x))
-      hash = hash_i32(hash, f32_bits_q(world.entity_framed(i).y))
-      hash = hash_i32(hash, f32_bits_q(world.entity_framed(i).z))
+      hash = hash_i32(hash, f32_bits_q(framed.x))
+      hash = hash_i32(hash, f32_bits_q(framed.y))
+      hash = hash_i32(hash, f32_bits_q(framed.z))
       hash = hash_i32(hash, f32_bits_q(scale.x))
       hash = hash_i32(hash, f32_bits_q(scale.y))
       hash = hash_i32(hash, f32_bits_q(scale.z))
@@ -2372,7 +2414,11 @@ pub fn render() -> Int32 {
       hash = hash_i32(hash, entity.uv_offset_y())
       let model = matrices[i]
       hash = hash_float_array(hash, model.values)
-      hash = hash_float_array(hash, model.normal_matrix())
+      // the normal matrix is written into the slot's own nine floats, mixed
+      // here and written into the plan below
+      let normal = normals[i]
+      model.normal_matrix_into(normal)
+      hash = hash_float_array(hash, normal)
       // the header counts and sizes what the frame draws, not what it leaves out
       if matters[i] {
         if !world.emitter(i).alive() {
@@ -2513,7 +2559,7 @@ pub fn render() -> Int32 {
           cursor,
           entity,
           Some(model),
-          Some(model.normal_matrix()),
+          Some(normals[i]),
           bone_base,
           world_position=false,
           origin~,

@@ -984,6 +984,8 @@ pub fn turn_cos(Double) -> Double
 
 pub fn turn_sin(Double) -> Double
 
+pub fn write_trs_q(FixedArray[Float], @fixed.Vec3, @fixed.Vec3, @fixed.Vec3) -> Unit
+
 // Errors
 
 // Types and methods
@@ -1702,6 +1704,7 @@ pub fn World::used_slots(Self) -> Int32
 pub fn World::world_matrices(Self) -> FixedArray[@fixed.Mat4]
 pub fn World::world_matrices_from(Self, @fixed.Vec3L) -> FixedArray[@fixed.Mat4]
 pub fn World::world_matrix(Self, Int32) -> @fixed.Mat4
+pub fn World::write_world_matrices(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> Unit
 
 // Type aliases
 pub using @ml {type DiffusionNetwork}

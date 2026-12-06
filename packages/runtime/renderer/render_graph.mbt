@@ -43,7 +43,14 @@ fn lamp_shadow_count(plan : JsValue) -> Int32 {
 
 ///|
 pub fn build_render_graph(plan : JsValue) -> JsObject {
-  let draw_count = js_array_length(js_get(plan, "draws"))
+  // the count, not the objects: reading the draws of a plan the engine made
+  // would make an object per entity. A plan written by hand counts its draws
+  let count = js_get(plan, "entityCount")
+  let draw_count = if js_is_undefined(count) {
+    js_array_length(js_get(plan, "draws"))
+  } else {
+    js_int(plan, "entityCount")
+  }
   let revision = js_int(plan, "revision")
   let install_hash : UInt64 = from_js(js_get(plan, "installHash"))
   let width = js_int(plan, "width")

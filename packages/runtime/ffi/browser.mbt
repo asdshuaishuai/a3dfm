@@ -24,6 +24,10 @@ pub type JsUint32Array
 
 ///|
 #external
+pub type JsInt32Array
+
+///|
+#external
 pub type JsDataView
 
 ///|
@@ -188,6 +192,77 @@ pub extern "js" fn memory_u32(
   #| (memory, offset, length) => new Uint32Array(memory.buffer, offset, length)
 
 ///|
+pub extern "js" fn memory_ints(
+  memory : WasmMemory,
+  offset : Int32,
+  length : Int32,
+) -> JsInt32Array =
+  #| (memory, offset, length) => new Int32Array(memory.buffer, offset, length)
+
+///|
+// the words of a data view from one record on: a second view of the same bytes
+pub extern "js" fn view_words(
+  view : JsDataView,
+  cursor : Int32,
+  count : Int32,
+) -> JsInt32Array =
+  #| (view, cursor, count) => new Int32Array(view.buffer, view.byteOffset + cursor * 4, count)
+
+///|
+pub extern "js" fn i32_get(source : JsInt32Array, index : Int32) -> Int32 =
+  #| (source, index) => source[index]
+
+///|
+pub extern "js" fn i32_array_copy(source : JsInt32Array) -> JsInt32Array =
+  #| (source) => source.slice()
+
+///|
+// the same bytes as floats
+pub extern "js" fn words_floats(words : JsInt32Array) -> JsFloat32Array =
+  #| (words) => new Float32Array(words.buffer, words.byteOffset, words.length)
+
+///|
+// the same bytes as a data view
+pub extern "js" fn words_view(words : JsInt32Array) -> JsDataView =
+  #| (words) => new DataView(words.buffer, words.byteOffset, words.byteLength)
+
+///|
+// a view is good until the memory grows: the buffer it was made on is detached
+// then, and a detached one has no bytes
+pub extern "js" fn view_attached(view : JsValue) -> Bool =
+  #| (view) => view.buffer.byteLength > 0
+
+///|
+// a plan as a plain object with the fields a tool reads: a copy of the record's
+// own properties without the ones the renderer reads it through and the two
+// that say whether its spans were made
+pub extern "js" fn plan_public(plan : JsValue) -> JsObject =
+  #|(plan) => {
+  #|  const copy = { ...plan };
+  #|  for (const name of ["words", "floats", "particleCounts", "particles", "drawsReady", "culledReady"]) { delete copy[name]; }
+  #|  return copy;
+  #|}
+
+///|
+// a property that JSON.stringify, Object.keys and a spread leave out: what the
+// renderer reads a plan through, not what a tool observes
+pub extern "js" fn js_define_hidden(
+  object : JsObject,
+  name : String,
+  value : JsValue,
+) -> Unit =
+  #| (object, name, value) => { Object.defineProperty(object, name, { value, writable: true, configurable: true }); }
+
+///|
+// a property that is computed the first time it is read
+pub extern "js" fn js_define_getter(
+  object : JsObject,
+  name : String,
+  read : () -> JsValue,
+) -> Unit =
+  #| (object, name, read) => { Object.defineProperty(object, name, { get: read, enumerable: true, configurable: true }); }
+
+///|
 pub extern "js" fn memory_data_view(
   memory : WasmMemory,
   offset : Int32,
@@ -260,6 +335,18 @@ pub extern "js" fn floats_set_array(
 ///|
 pub extern "js" fn float_get(source : JsFloat32Array, index : Int32) -> Float =
   #| (source, index) => source[index]
+
+///|
+pub extern "js" fn js_i32_array_new(length : Int32) -> JsInt32Array =
+  #| (length) => new Int32Array(length)
+
+///|
+pub extern "js" fn i32_set(
+  target : JsInt32Array,
+  index : Int32,
+  value : Int32,
+) -> Unit =
+  #| (target, index, value) => { target[index] = value; }
 
 ///|
 pub extern "js" fn js_f32_array_new(length : Int32) -> JsFloat32Array =

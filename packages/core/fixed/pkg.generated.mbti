@@ -70,6 +70,8 @@ pub fn turn_cos(Double) -> Double
 
 pub fn turn_sin(Double) -> Double
 
+pub fn write_trs_q(FixedArray[Float], Vec3, Vec3, Vec3) -> Unit
+
 // Errors
 
 // Types and methods
@@ -82,6 +84,7 @@ pub fn Mat4::identity() -> Self
 pub fn Mat4::inverse(Self) -> Self?
 pub fn Mat4::multiply(Self, Self) -> Self
 pub fn Mat4::normal_matrix(Self) -> FixedArray[Float]
+pub fn Mat4::normal_matrix_into(Self, FixedArray[Float]) -> Unit
 pub fn Mat4::transform_direction(Self, Array[Float]) -> Array[Float]
 pub fn Mat4::transform_point(Self, Array[Float]) -> Array[Float]
 

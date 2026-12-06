@@ -2077,7 +2077,7 @@ fn create_gpu_instance(
   group : DrawGroup,
   snapshot : String,
 ) -> WebGpuInstance {
-  let values = js_f32_array(instance_matrices(group))
+  let values = instance_matrices(group)
   let buffer = gpu_create_buffer(
     renderer.device,
     js_array_length(to_js(values)) * 4,
@@ -2130,7 +2130,7 @@ fn ensure_gpu_instance(
           renderer.device,
           instance.buffer,
           0,
-          js_f32_array(instance_matrices(group)),
+          instance_matrices(group),
         )
         instance.snapshot = snapshot
       }

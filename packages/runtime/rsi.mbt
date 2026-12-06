@@ -1430,7 +1430,12 @@ fn rsi_frame(
     }
   }
   if needs_lint {
-    let report = lint_scene(install_manifest(state), plan)
+    let report = lint_scene(
+      install_manifest(state),
+      plan,
+      plan_draws(state, plan),
+      plan_culled(state, plan),
+    )
     frame.coverage = rsi_number_at(report, "coverage")
     let findings = js_get(report, "findings")
     for index in 0..<js_array_length(findings) {

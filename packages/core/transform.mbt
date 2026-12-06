@@ -92,6 +92,64 @@ pub fn World::world_matrices(self : World) -> FixedArray[Mat4] {
 }
 
 ///|
+fn write_evaluate(
+  world : World,
+  index : Int32,
+  depth : Int32,
+  matrices : FixedArray[Mat4],
+  done : FixedArray[Bool],
+  origin : Vec3L,
+) -> Mat4 {
+  if done[index] {
+    return matrices[index]
+  }
+  let entity = world.entities[index]
+  write_trs_q(
+    matrices[index].values,
+    entity.position.offset(origin),
+    entity.scale,
+    entity.rotation,
+  )
+  let placed = matrices[index]
+  if entity.parent_id != 0 && depth < world.capacity {
+    let parent_index = world.find_index(entity.parent_id)
+    if parent_index >= 0 {
+      let product = write_evaluate(
+        world,
+        parent_index,
+        depth + 1,
+        matrices,
+        done,
+        origin,
+      ).multiply(placed)
+      for offset in 0..<16 {
+        placed.values[offset] = product.values[offset]
+      }
+    }
+  }
+  done[index] = true
+  placed
+}
+
+///|
+// every entity's matrix in the render frame of an origin, written into
+// matrices the caller keeps, one per slot with sixteen floats of its own: what
+// world_matrices_from gives, without an array per entity. A slot is left as it
+// was when nothing alive sits in it
+pub fn World::write_world_matrices(
+  self : World,
+  origin : Vec3L,
+  matrices : FixedArray[Mat4],
+) -> Unit {
+  let done = FixedArray::make(self.used, false)
+  for index in 0..<self.used {
+    if self.entities[index].alive && !done[index] {
+      ignore(write_evaluate(self, index, 0, matrices, done, origin))
+    }
+  }
+}
+
+///|
 pub fn World::inverse_world_matrix(self : World, index : Int32) -> Mat4? {
   self.world_matrix(index).inverse()
 }
@@ -265,4 +323,57 @@ test "normal matrices rotate normals the same way as the model rotates points" {
   assert_true((normal[3] - moved[0]).abs() < 0.00001F)
   assert_true((normal[4] - moved[1]).abs() < 0.00001F)
   assert_true((normal[5] - moved[2]).abs() < 0.00001F)
+}
+
+///|
+test "matrices written into kept floats are the matrices made anew, slot by slot" {
+  let world = World::new()
+  let parent = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    Vec3::{ x: 2 * ONE, y: ONE, z: ONE, },
+    Vec3::{ x: 0, y: 0, z: PI / 2, },
+    0xFFFFFF,
+  )
+  let child = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    Vec3::{ x: ONE, y: 3 * ONE, z: ONE, },
+    Vec3::{ x: PI / 4, y: 0, z: 0, },
+    0xFFFFFF,
+  )
+  let alone = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: -ONE, y: 2 * ONE, z: ONE, },
+    Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2, },
+    Vec3::{ x: 0, y: PI / 6, z: 0, },
+    0xFFFFFF,
+  )
+  ignore(world.set_parent(child, parent))
+  assert_eq(world.delete_entity(alone), ERR_NONE)
+  let made = world.world_matrices()
+  // slots the frame wrote before, with other numbers in them: every live slot is overwritten
+  let kept = FixedArray::makei(made.length(), fn(_ : Int32) {
+    Mat4::{ values: FixedArray::make(16, 7.0F), }
+  })
+  world.write_world_matrices(world.render_origin(), kept)
+  for index in 0..<made.length() {
+    if world.entities[index].alive {
+      for offset in 0..<16 {
+        assert_eq(
+          kept[index].values[offset].reinterpret_as_int(),
+          made[index].values[offset].reinterpret_as_int(),
+        )
+      }
+    }
+  }
+  let child_index = world.find_index(child)
+  let point = kept[child_index].transform_point([1.0F, 0.0F, 0.0F])
+  let expected = made[child_index].transform_point([1.0F, 0.0F, 0.0F])
+  for axis in 0..<3 {
+    assert_eq(
+      point[axis].reinterpret_as_int(),
+      expected[axis].reinterpret_as_int(),
+    )
+  }
 }

@@ -416,7 +416,8 @@ pub(all) struct RenderPlan {
   entityCount : Int32
   // the entities the frame leaves out, after the draws and in the same words:
   // their evaluated state is still in the plan, the renderer does not draw them
-  culled : JsArray
+  mut culled : JsArray
+  mut culledReady : Bool
   culledCount : Int32
   triangles : Int32
   tick : Int32
@@ -425,7 +426,17 @@ pub(all) struct RenderPlan {
   snapshotHashHex : String
   hash : UInt64
   hashHex : String
-  draws : JsArray
+  // the entity objects of the frame, made the first time a tool reads them: the
+  // renderer reads the words below and no object is made per entity
+  mut draws : JsArray
+  mut drawsReady : Bool
+  // the plan region as this plan read it, a copy of its own: the words, the
+  // same bytes as floats, and per draw how many particles stand for it and
+  // where their matrices are
+  words : JsValue
+  floats : JsValue
+  particleCounts : JsValue
+  particles : JsValue
   scatters : JsArray
   frameTextures : JsArray
   skyTable : JsValue
@@ -915,13 +926,7 @@ pub fn Pair::new(lo : Int32, hi : Int32) -> Pair {
 
 ///|
 pub fn Pair::mix(self : Pair, value : Int32) -> Unit {
-  let mut x = self.lo ^ value
-  x = x ^ (x >> 16)
-  x = x * 0x7FEB352D
-  x = x ^ (x >> 15)
-  x = x * 0x746CA68B
-  x = x ^ (x >> 16)
-  self.lo = x
+  self.lo = mix_low(self.lo, value)
   self.hi = self.hi * 0x1E3779B1 + value
 }
 
@@ -933,22 +938,152 @@ pub fn Pair::hex(self : Pair) -> String {
 }
 
 ///|
+// one word into the low half of a pair: a bijection, so two keys differ in it
+// whenever the words that made them differ
+pub fn mix_low(low : Int32, value : Int32) -> Int32 {
+  let mut x = low ^ value
+  x = x ^ (x >> 16)
+  x = x * 0x7FEB352D
+  x = x ^ (x >> 15)
+  x = x * 0x746CA68B
+  x ^ (x >> 16)
+}
+
+///|
+// which draws may share an instanced draw: the plan words that decide how a
+// draw is shaded, mixed into two 32-bit words. This is the one place the key is
+// spelled out. The grouping reads a plan through it with no object made per
+// entity, and read_entity mixes the same for the objects a tool reads. The two
+// words are held in locals: a pair object per entity per frame was a tenth of
+// what the grouping costs
+pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
+  let mut lo = 0x6A09E667
+  let mut hi = 0x3C6EF372
+  let shape = i32_get(words, base + @core.ENT_SHAPE)
+  // a built-in shape never shares a key with a mesh: the shape sits below every mesh id
+  let first = if shape == @core.SHAPE_MESH {
+    i32_get(words, base + @core.ENT_MESH_ID)
+  } else {
+    shape - 1000
+  }
+  lo = mix_low(lo, first)
+  hi = hi * 0x1E3779B1 + first
+  let w = i32_get(words, base + @core.ENT_TEX_COLOR)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_NORMAL)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_ROUGHNESS)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_EMISSIVE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_METALLIC)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_AO)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_HEIGHT)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_BONE_BASE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_COLOR)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_METALLIC)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_ROUGHNESS)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_EMISSIVE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_OPACITY)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TRANSMISSION)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_ABSORPTION)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_PATTERN)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_PATTERN_SCALE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_CLEARCOAT)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_SPECULAR)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_OPACITY_MODE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_HEIGHT_SCALE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_SCATTER)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = fixed_point(i32_get(words, base + @core.ENT_UV_SCALE_X)).reinterpret_as_int()
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = fixed_point(i32_get(words, base + @core.ENT_UV_SCALE_Y)).reinterpret_as_int()
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = fixed_point(i32_get(words, base + @core.ENT_UV_OFFSET_X)).reinterpret_as_int()
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = fixed_point(i32_get(words, base + @core.ENT_UV_OFFSET_Y)).reinterpret_as_int()
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  (lo, hi)
+}
+
+///|
+// what became of a draw's matrices this frame: its sixteen model floats and
+// nine normal-matrix floats, mixed into two 32-bit words
+pub fn plan_matrix_hash(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
+  let mut lo = 0x6A09E667
+  let mut hi = 0x3C6EF372
+  for index in 0..<25 {
+    let w = i32_get(words, base + @core.ENT_MODEL + index)
+    lo = mix_low(lo, w)
+    hi = hi * 0x1E3779B1 + w
+  }
+  (lo, hi)
+}
+
+///|
 pub fn read_entity(
   view : JsDataView,
   cursor : Int32,
   with_matrices~ : Bool = true,
   world_position~ : Bool = true,
 ) -> Entity {
-  // the group key and the matrix hash are mixed here, where the words are
-  // read, instead of being spelled out again from the JS object by the grouping
-  let key = Pair::new(0x6A09E667, 0x3C6EF372)
-  let matrices = Pair::new(0x6A09E667, 0x3C6EF372)
+  // the group key and the matrix hash are mixed from the record's words by the
+  // two functions the grouping reads a plan through, so the objects a tool
+  // reads and the groups the renderer draws cannot disagree
+  let words = view_words(view, cursor, @core.ENTITY_WORDS)
+  let (key_lo, key_hi) = plan_group_key(words, 0)
+  let (matrix_lo, matrix_hi) = if with_matrices {
+    plan_matrix_hash(words, 0)
+  } else {
+    (0x6A09E667, 0x3C6EF372)
+  }
   let model = if with_matrices {
     let model_values : Array[Float] = []
     for index in 0..<16 {
-      let value = float_word(view, cursor + @core.ENT_MODEL + index)
-      model_values.push(value)
-      matrices.mix(value.reinterpret_as_int())
+      model_values.push(float_word(view, cursor + @core.ENT_MODEL + index))
     }
     js_array_from(model_values)
   } else {
@@ -957,9 +1092,9 @@ pub fn read_entity(
   let normal_matrix = if with_matrices {
     let normal_values : Array[Float] = []
     for index in 0..<9 {
-      let value = float_word(view, cursor + @core.ENT_NORMAL_MATRIX + index)
-      normal_values.push(value)
-      matrices.mix(value.reinterpret_as_int())
+      normal_values.push(
+        float_word(view, cursor + @core.ENT_NORMAL_MATRIX + index),
+      )
     }
     js_array_from(normal_values)
   } else {
@@ -967,61 +1102,32 @@ pub fn read_entity(
   }
   let shape = word(view, cursor + @core.ENT_SHAPE)
   let mesh_id = word(view, cursor + @core.ENT_MESH_ID)
-  // a built-in shape never shares a key with a mesh: the shape sits below every mesh id
-  key.mix(if shape == @core.SHAPE_MESH { mesh_id } else { shape - 1000 })
   let texture_id = word(view, cursor + @core.ENT_TEX_COLOR)
-  key.mix(texture_id)
   let normal_texture_id = word(view, cursor + @core.ENT_TEX_NORMAL)
-  key.mix(normal_texture_id)
   let roughness_texture_id = word(view, cursor + @core.ENT_TEX_ROUGHNESS)
-  key.mix(roughness_texture_id)
   let emissive_texture_id = word(view, cursor + @core.ENT_TEX_EMISSIVE)
-  key.mix(emissive_texture_id)
   let metallic_texture_id = word(view, cursor + @core.ENT_TEX_METALLIC)
-  key.mix(metallic_texture_id)
   let ao_texture_id = word(view, cursor + @core.ENT_TEX_AO)
-  key.mix(ao_texture_id)
   let height_texture_id = word(view, cursor + @core.ENT_TEX_HEIGHT)
-  key.mix(height_texture_id)
-  // a skinned draw owns its palette run, so it is never batched with another
   let bone_base = word(view, cursor + @core.ENT_BONE_BASE)
-  key.mix(bone_base)
   let color_word = word(view, cursor + @core.ENT_COLOR)
-  key.mix(color_word)
   let metallic = float_word(view, cursor + @core.ENT_METALLIC)
-  key.mix(metallic.reinterpret_as_int())
   let roughness = float_word(view, cursor + @core.ENT_ROUGHNESS)
-  key.mix(roughness.reinterpret_as_int())
   let emissive = float_word(view, cursor + @core.ENT_EMISSIVE)
-  key.mix(emissive.reinterpret_as_int())
   let opacity = float_word(view, cursor + @core.ENT_OPACITY)
-  key.mix(opacity.reinterpret_as_int())
   let transmission = float_word(view, cursor + @core.ENT_TRANSMISSION)
-  key.mix(transmission.reinterpret_as_int())
   let absorption = float_word(view, cursor + @core.ENT_ABSORPTION)
-  key.mix(absorption.reinterpret_as_int())
   let pattern = word(view, cursor + @core.ENT_PATTERN)
-  key.mix(pattern)
   let pattern_scale = float_word(view, cursor + @core.ENT_PATTERN_SCALE)
-  key.mix(pattern_scale.reinterpret_as_int())
   let clearcoat = float_word(view, cursor + @core.ENT_CLEARCOAT)
-  key.mix(clearcoat.reinterpret_as_int())
   let specular = float_word(view, cursor + @core.ENT_SPECULAR)
-  key.mix(specular.reinterpret_as_int())
   let opacity_mode = word(view, cursor + @core.ENT_OPACITY_MODE)
-  key.mix(opacity_mode)
   let height_scale = float_word(view, cursor + @core.ENT_HEIGHT_SCALE)
-  key.mix(height_scale.reinterpret_as_int())
   let scatter = float_word(view, cursor + @core.ENT_SCATTER)
-  key.mix(scatter.reinterpret_as_int())
   let uv_scale_x = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X))
-  key.mix(uv_scale_x.reinterpret_as_int())
   let uv_scale_y = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y))
-  key.mix(uv_scale_y.reinterpret_as_int())
   let uv_offset_x = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X))
-  key.mix(uv_offset_x.reinterpret_as_int())
   let uv_offset_y = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_Y))
-  key.mix(uv_offset_y.reinterpret_as_int())
   Entity::{
     id: word(view, cursor + @core.ENT_ID),
     shape,
@@ -1063,10 +1169,10 @@ pub fn read_entity(
     heightScale: height_scale,
     scatter,
     boneBase: bone_base,
-    groupKeyLo: key.lo,
-    groupKeyHi: key.hi,
-    matrixHashLo: matrices.lo,
-    matrixHashHi: matrices.hi,
+    groupKeyLo: key_lo,
+    groupKeyHi: key_hi,
+    matrixHashLo: matrix_lo,
+    matrixHashHi: matrix_hi,
   }
 }
 

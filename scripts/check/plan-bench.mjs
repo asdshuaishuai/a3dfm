@@ -7,7 +7,8 @@
 // limit on an orbit; and sixteen entities on the largest budget, which is what a
 // big budget costs a small scene. A scene that repeats its tick would be served
 // from the plan's cache, so every row asks for a new tick; a spawn the engine
-// refuses stops the run instead of shrinking the row.
+// refuses stops the run instead of shrinking the row. The grouping is measured
+// on a fresh plan every sample, because a plan is grouped only once.
 //
 //   node scripts/check/plan-bench.mjs        needs a release build first (npm run build)
 import { readFile } from "node:fs/promises";
@@ -59,11 +60,12 @@ for (const [count, moving, budget] of [[16, false, 64], [64, false, 64], [64, tr
   const passes = Math.max(4, Math.min(300, Math.ceil(20_000 / count)));
   const rounds = count > 1024 ? 5 : 9;
   for (let warm = 0; warm < Math.min(200, passes); warm += 1) engine.renderAt(warm);
-  const plan = moving ? engine.renderAt(3) : engine.renderPlan();
   const wasm = medianMicros(() => exports.render(), passes, rounds);
   // every row asks for a new tick, so the plan is evaluated and read again each time: a repeated tick would be served from the plan's cache
   const bridge = medianMicros((iteration) => engine.renderAt(iteration % 240), passes, rounds);
-  const grouping = medianMicros(() => build_instance_groups(plan), passes, rounds);
-  const frame = bridge + grouping;
+  // a plan is grouped once and remembers its groups, so the grouping is measured on a plan the renderer has not seen
+  const grouped = medianMicros((iteration) => build_instance_groups(engine.renderAt(iteration % 240)), passes, rounds);
+  const grouping = grouped - bridge;
+  const frame = grouped;
   console.log(`${String(count).padStart(8)}  ${String(engine.observe().capacity).padStart(6)}  ${moving ? "yes   " : "no    "} ${microseconds(wasm)}      ${microseconds(bridge)}          ${microseconds(grouping)}    ${microseconds(frame)}    ${microseconds(frame / count)}    ${(1_000_000 / frame).toFixed(0).padStart(5)} fps`);
 }

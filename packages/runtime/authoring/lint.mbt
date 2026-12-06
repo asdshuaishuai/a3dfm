@@ -76,7 +76,12 @@ fn lint_finding(
 }
 
 ///|
-pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
+pub fn lint_scene(
+  manifest : InstallManifest,
+  plan : RenderPlan,
+  draws : JsArray,
+  culled : JsArray,
+) -> JsValue {
   let camera = plan.camera
   // the plan's arithmetic is in Float: the camera comes back to it once
   let camera_x = Float::from_double(plan.camera.position.x)
@@ -108,7 +113,7 @@ pub fn lint_scene(manifest : InstallManifest, plan : RenderPlan) -> JsValue {
   // the plan says the same of every entity, whether the frame draws it or
   // leaves it out: lint reads both spans and judges the frame by one rule
   let both : Array[JsValue] = []
-  for span in [to_js(plan.draws), to_js(plan.culled)] {
+  for span in [to_js(draws), to_js(culled)] {
     for index in 0..<js_array_length(span) {
       both.push(js_array_get(span, index))
     }

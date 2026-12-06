@@ -224,7 +224,7 @@ fn still_frame(
     return Err("the bound renderer cannot accumulate stills")
   }
   let arguments : Array[JsValue] = [
-    to_js(plan),
+    plan_value(state, plan),
     js_undefined(),
     to_js(samples),
     to_js(aperture),
@@ -752,7 +752,7 @@ fn read_plan(
 ) -> RenderPlan raise {
   let address = wasm_plan_address(state.exports)
   let length = wasm_plan_length(state.exports)
-  let view = memory_data_view(state.memory, address, length)
+  let mut view = memory_data_view(state.memory, address, length)
   if view_u32(view, 0) != PLAN_MAGIC {
     raise bridge_error("Invalid frame request magic")
   }
@@ -771,25 +771,18 @@ fn read_plan(
   if install_hash != manifest.hash {
     raise bridge_error("Frame request does not match install manifest")
   }
+  // from here the plan owns its bytes, a copy of the region: the entity objects
+  // a tool reads later are the ones of this frame, not of whatever the engine
+  // rendered since. The renderer reads the words through typed views and no
+  // object is made per entity; the objects are made the first time they are
+  // asked for (plan_draws)
+  let words = i32_array_copy(memory_ints(state.memory, address, length / 4))
+  let floats = words_floats(words)
+  view = words_view(words)
   // every position in a plan is relative to its render origin, which rides in
   // the header: the page adds it back for a world position
   let origin = world_vec3(view, @core.REQUEST_VIEW)
-  let draws : Array[Entity] = []
-  let mut cursor = REQUEST_HEADER_WORDS
-  for _ in 0..<count {
-    draws.push(read_entity(view, cursor, world_position=false))
-    cursor += ENTITY_WORDS
-  }
-  apply_labels(state, true, draws)
-  attach_particles(state, draws)
-  // after the draws come the entities the frame leaves out, in the same words:
-  // the plan still says everything about the world, the renderer draws the rest
-  let culled : Array[Entity] = []
-  for _ in count..<written {
-    culled.push(read_entity(view, cursor, world_position=false))
-    cursor += ENTITY_WORDS
-  }
-  apply_labels(state, true, culled)
+  let (particle_counts, particles) = plan_particles(state, view, count)
   let (scatters, frame_textures) = read_scatter(state)
   let (sky_table, sky_scale) = read_sky_table(state, frame_textures)
   let hash = hash_u64(word(view, 22), word(view, 23))
@@ -842,8 +835,9 @@ fn read_plan(
       focus: fixed_point(word(view, @core.REQUEST_FOCUS)),
     },
     entityCount: count,
-    culled: js_array_from(culled),
-    culledCount: culled.length(),
+    culled: js_array_new(),
+    culledReady: false,
+    culledCount: written - count,
     lamps: js_array_from(frame_lamps(view)),
     triangles: word(view, 20),
     tick: word(view, 38),
@@ -852,7 +846,12 @@ fn read_plan(
     snapshotHashHex: hash_hex(snapshot),
     hash,
     hashHex: hash_hex(hash),
-    draws: js_array_from(draws),
+    draws: js_array_new(),
+    drawsReady: false,
+    words: to_js(words),
+    floats: to_js(floats),
+    particleCounts: particle_counts,
+    particles,
     scatters,
     frameTextures: frame_textures,
     skyTable: sky_table,
@@ -885,6 +884,148 @@ fn read_plan(
 }
 
 ///|
+// per draw of the frame: how many particles stand for it, and the view of their
+// matrices. Both null when the frame has none
+fn plan_particles(
+  state : EngineState,
+  view : JsDataView,
+  count : Int32,
+) -> (JsValue, JsValue) raise {
+  let length = wasm_particles_length(state.exports)
+  if length <= 0 {
+    return (js_null(), js_null())
+  }
+  let address = wasm_particles_address(state.exports)
+  let systems_view = memory_data_view(state.memory, address, length)
+  if word(systems_view, 0) != PARTICLE_MAGIC || word(systems_view, 1) != 1 {
+    raise bridge_error("Invalid particle buffer")
+  }
+  let systems = word(systems_view, 3)
+  let counts = js_i32_array_new(count)
+  let matrices : Array[JsValue] = []
+  for _ in 0..<count {
+    matrices.push(js_null())
+  }
+  let mut offset = 5 + 2 * systems
+  for system in 0..<systems {
+    let id = word(systems_view, 5 + system)
+    let particles = word(systems_view, 5 + systems + system)
+    // the draw that carries the system is found by its id
+    let mut cursor = REQUEST_HEADER_WORDS
+    for index in 0..<count {
+      if word(view, cursor + @core.ENT_ID) == id {
+        i32_set(counts, index, particles)
+        matrices[index] = to_js(
+          memory_floats(
+            state.memory,
+            address + offset * 4,
+            particles * PARTICLE_FLOATS,
+          ),
+        )
+      }
+      cursor += ENTITY_WORDS
+    }
+    offset += particles * PARTICLE_FLOATS
+  }
+  (to_js(counts), to_js(js_array_from(matrices)))
+}
+
+///|
+// one record's entity object: its words read again, with its label and, for an
+// emitter, the particles that stand for it
+fn plan_entity(
+  plan : RenderPlan,
+  view : JsDataView,
+  labels : Map[Int32, String],
+  index : Int32,
+) -> Entity {
+  let entity = read_entity(
+    view,
+    REQUEST_HEADER_WORDS + index * ENTITY_WORDS,
+    world_position=false,
+  )
+  match labels.get(entity.id) {
+    Some(text) => entity.label = text
+    None => ()
+  }
+  let counts : JsInt32Array = from_js(plan.particleCounts)
+  if !js_is_null(plan.particleCounts) && i32_get(counts, index) > 0 {
+    entity.particleCount = i32_get(counts, index)
+    entity.particleMatrices = js_array_get(plan.particles, index)
+  }
+  entity
+}
+
+///|
+// the entity objects of records [first, first + count): made when a tool first
+// reads a span, from the plan's own words
+fn plan_span(
+  state : EngineState,
+  plan : RenderPlan,
+  first : Int32,
+  count : Int32,
+) -> JsArray {
+  let words : JsInt32Array = from_js(plan.words)
+  let view = words_view(words)
+  let labels = active_labels(state, true)
+  let entities : Array[Entity] = []
+  for index in first..<(first + count) {
+    entities.push(plan_entity(plan, view, labels, index))
+  }
+  js_array_from(entities)
+}
+
+///|
+fn plan_draws(state : EngineState, plan : RenderPlan) -> JsArray {
+  if !plan.drawsReady {
+    plan.draws = plan_span(state, plan, 0, plan.entityCount)
+    plan.drawsReady = true
+  }
+  plan.draws
+}
+
+///|
+fn plan_culled(state : EngineState, plan : RenderPlan) -> JsArray {
+  if !plan.culledReady {
+    plan.culled = plan_span(state, plan, plan.entityCount, plan.culledCount)
+    plan.culledReady = true
+  }
+  plan.culled
+}
+
+///|
+// one draw's object, by its record: what a group makes of its first draw
+fn plan_draw_at(
+  state : EngineState,
+  plan : RenderPlan,
+  index : Int32,
+) -> JsValue {
+  let words : JsInt32Array = from_js(plan.words)
+  to_js(plan_entity(plan, words_view(words), active_labels(state, true), index))
+}
+
+///|
+// the plan as the page and the renderers get it: its header as plain fields and
+// the frame's words as two views a tool's JSON leaves out. The entity objects
+// are a getter: the first read makes them, later reads find them
+fn plan_value(state : EngineState, plan : RenderPlan) -> JsValue {
+  // a copy, not the record itself: the record's fields stay what they are
+  let object = plan_public(to_js(plan))
+  js_define_hidden(object, "words", plan.words)
+  js_define_hidden(object, "floats", plan.floats)
+  js_define_hidden(object, "particleCounts", plan.particleCounts)
+  js_define_hidden(object, "particles", plan.particles)
+  js_define_hidden(
+    object,
+    "materialise",
+    to_js(fn(index : Int32) -> JsValue { plan_draw_at(state, plan, index) }),
+  )
+  js_define_getter(object, "draws", fn() { to_js(plan_draws(state, plan)) })
+  js_define_getter(object, "culled", fn() { to_js(plan_culled(state, plan)) })
+  to_js(object)
+}
+
+///|
 fn ambient_model_name(code : Int32) -> String {
   if code == 1 {
     "sky"
@@ -907,38 +1048,6 @@ fn frame_lamps(view : JsDataView) -> Array[JsObject] {
     lamps.push(lamp_object(lamp))
   }
   lamps
-}
-
-///|
-fn attach_particles(state : EngineState, draws : Array[Entity]) -> Unit raise {
-  let length = wasm_particles_length(state.exports)
-  if length <= 0 {
-    return
-  }
-  let address = wasm_particles_address(state.exports)
-  let view = memory_data_view(state.memory, address, length)
-  if word(view, 0) != PARTICLE_MAGIC || word(view, 1) != 1 {
-    raise bridge_error("Invalid particle buffer")
-  }
-  let systems = word(view, 3)
-  let mut offset = 5 + 2 * systems
-  for system in 0..<systems {
-    let id = word(view, 5 + system)
-    let count = word(view, 5 + systems + system)
-    for index in 0..<draws.length() {
-      if draws[index].id == id {
-        draws[index].particleCount = count
-        draws[index].particleMatrices = to_js(
-          memory_floats(
-            state.memory,
-            address + offset * 4,
-            count * PARTICLE_FLOATS,
-          ),
-        )
-      }
-    }
-    offset += count * PARTICLE_FLOATS
-  }
 }
 
 ///|
@@ -2621,7 +2730,9 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
     api,
     "renderPlan",
     to_js(fn() -> JsValue {
-      let served = Ok(render_plan(state)) catch { error => Err(error) }
+      let served = Ok(plan_value(state, render_plan(state))) catch {
+        error => Err(error)
+      }
       mark_served(state)
       js_result(served)
     }),
@@ -3061,11 +3172,16 @@ fn register_authoring(api : JsObject, state : EngineState) -> Unit {
     api,
     "lint",
     to_js(fn() -> JsValue {
-      js_result(
-        Ok(lint_scene(install_manifest(state), render_plan(state))) catch {
-          error => Err(error)
-        },
-      )
+      let lint = fn() -> JsValue raise {
+        let plan = render_plan(state)
+        lint_scene(
+          install_manifest(state),
+          plan,
+          plan_draws(state, plan),
+          plan_culled(state, plan),
+        )
+      }
+      js_result(Ok(lint()) catch { error => Err(error) })
     }),
   )
 }

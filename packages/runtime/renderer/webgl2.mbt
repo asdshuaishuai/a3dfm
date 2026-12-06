@@ -3871,7 +3871,7 @@ fn create_gl_instance(
   snapshot : String,
 ) -> GlInstance {
   let gl = renderer.gl
-  let values = js_f32_array(instance_matrices(group))
+  let values = instance_matrices(group)
   let buffer = gl_create_buffer(gl)
   let vao = gl_create_vao(gl)
   gl_bind_vao(gl, to_js(vao))
@@ -3988,7 +3988,7 @@ fn ensure_gl_instance(
         gl_buffer_data_float(
           gl,
           gl_const(gl, "ARRAY_BUFFER"),
-          js_f32_array(instance_matrices(group)),
+          instance_matrices(group),
           gl_const(gl, "DYNAMIC_DRAW"),
         )
         instance.snapshot = snapshot

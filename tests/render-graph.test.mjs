@@ -181,3 +181,35 @@ test("a group is named by sixteen hex digits that stay while what it draws stays
   const other = scene();
   assert.deepEqual(build_instance_groups(other.renderAt(0)).map((group) => [group.key, group.snapshotHash]), at0.map((group) => [group.key, group.snapshotHash]));
 });
+
+test("a plan reaches the renderer as words: its objects are made when they are read, agree with the words and stay this frame's", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const moving = engine.spawn({ shape: "cube", position: [-1, 0, 0], color: 0xff4040 }).lastSpawned;
+  const orb = engine.spawn({ shape: "orb", position: [1, 0, 0], color: 0x4080ff }).lastSpawned;
+  // behind the camera: in the plan, not drawn
+  engine.spawn({ shape: "orb", position: [0, 0, 30], color: 0x4080ff });
+  assert.equal(engine.emitter({ target: orb, count: 8, speed: 1, spread: 0.2, tilt: 0.1, gravity: 1, life: 30, period: 60, seed: 1, floor: -1 }).lastError, 0);
+  assert.equal(engine.track({ id: 1, target: moving, property: "position", kind: "keys", length: 60, keys: [[0, -1, 0, 0], [60, 1, 0, 0]] }).lastError, 0);
+  const plan = engine.renderAt(0);
+  // the words are a copy of the plan's region, the floats the same bytes, and a tool's keys never list them
+  assert.ok(plan.words instanceof Int32Array);
+  assert.equal(plan.words[0] >>> 0, 0x31524641);
+  assert.equal(plan.floats.buffer, plan.words.buffer);
+  assert.deepEqual([plan.entityCount, plan.culledCount], [2, 1]);
+  const keys = Object.keys(plan);
+  for (const hidden of ["words", "floats", "particleCounts", "particles", "materialise", "groups", "drawsReady", "culledReady"]) assert.ok(!keys.includes(hidden), hidden);
+  // the objects are made when they are first read, and kept
+  const draws = plan.draws;
+  assert.equal(plan.draws, draws);
+  assert.deepEqual(draws.map((draw) => [draw.id, draw.position.x, draw.particleCount]), [[moving, -1, 0], [orb, 1, 8]]);
+  assert.equal(plan.culled[0].id, 3);
+  // a group reads the words and names what the objects name: keys, counts, matrices, particles
+  const shape = (groups) => groups.map((group) => [group.key, group.count, group.snapshotHash, group.first.id, group.draws.map((draw) => draw.id)]);
+  assert.deepEqual(shape(build_instance_groups(engine.renderAt(0))), shape(build_instance_groups({ ...engine.renderAt(0) })));
+  // a plan is its frame's: once the scene moved on, the old plan still shows the frame it was made for
+  assert.equal(engine.move(orb, [1, 2, 0]).lastError, 0);
+  engine.renderAt(30);
+  assert.deepEqual(plan.draws.map((draw) => [draw.id, draw.position.x, draw.position.y]), [[moving, -1, 0], [orb, 1, 0]]);
+  assert.deepEqual(engine.renderAt(30).draws.map((draw) => [draw.id, draw.position.y]), [[moving, 0], [orb, 2]]);
+});

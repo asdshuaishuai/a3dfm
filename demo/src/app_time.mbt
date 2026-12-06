@@ -118,7 +118,7 @@ fn contact_sheet(state : AppState, count : Int32, step : Int32) -> JsValue {
     js_set(entry, "tick", to_js(tick))
     js_set(entry, "snapshotHash", js_get(plan, "snapshotHashHex"))
     js_set(entry, "planHash", js_get(plan, "hashHex"))
-    js_set(entry, "draws", to_js(js_array_length(js_get(plan, "draws"))))
+    js_set(entry, "draws", js_get(plan, "entityCount"))
     frames.push(to_js(entry))
     sheet_show(
       state.sheet,

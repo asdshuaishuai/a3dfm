@@ -17,6 +17,7 @@ pub using @ffi {
   type JsDataView,
   type JsFloat32Array,
   type Pair,
+  type PlanShadowBox,
   type JsObject,
   type JsPromise,
   type JsUint32Array,

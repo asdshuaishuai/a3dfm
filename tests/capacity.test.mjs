@@ -64,7 +64,7 @@ test("a budget takes the smallest tier that holds it, and every table follows", 
   assert.equal(plan.installation.capacity, 0, "no renderer is bound, so no installation is checked");
   assert.equal(engine.installManifest().capacity, 1024);
   // a record of sixty-seven words for each draw, four for each entity the frame leaves out
-  assert.equal(engine.exports.plan_length(), (105 + plan.entityCount * 67 + plan.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + plan.entityCount * 67 + plan.culledCount * 4) * 4);
   assert.equal(whole(plan).length, 256);
   const last = plan.draws.find((draw) => draw.id === 256) ?? plan.culled.find((draw) => draw.id === 256);
   assert.equal(last.color, "#404103");
@@ -74,7 +74,7 @@ test("a budget takes the smallest tier that holds it, and every table follows", 
   fill(engine, 768);
   const full = engine.renderAt(0);
   assert.equal(whole(full).length, 1024);
-  assert.equal(engine.exports.plan_length(), (105 + full.entityCount * 67 + full.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + full.entityCount * 67 + full.culledCount * 4) * 4);
 });
 
 test("one content hashes alike at every tier: no hash names the budget", () => {
@@ -208,7 +208,7 @@ test("the last tier holds four thousand and ninety-six entities, and the frame c
   const observed = engine.observe();
   assert.deepEqual([observed.capacity, observed.entityCount], [4096, 4096]);
   const plan = engine.renderAt(0);
-  assert.equal(engine.exports.plan_length(), (105 + plan.entityCount * 67 + plan.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + plan.entityCount * 67 + plan.culledCount * 4) * 4);
   assert.equal(whole(plan).length, 4096);
   assert.equal(plan.draws.length, plan.entityCount);
   assert.equal(plan.culled.length, plan.culledCount);
@@ -238,7 +238,9 @@ test("the palettes of a frame are budgeted by draw: past the budget the frame is
   assert.equal(engine.skin(mesh.id, { bones, indices: perVertex([0, 0, 0, 0]), weights: perVertex([1, 0, 0, 0]) }).lastError, 0);
   const bodies = [];
   for (let index = 0; index < 256; index += 1) {
-    bodies.push(engine.spawnMesh({ meshId: mesh.id, position: [(index % 16) - 8, 0, ((index / 16) | 0) - 8] }).lastSpawned);
+    // a grid four units either way: every body in the frame's picture, so that
+    // the frame draws all 256 of them (the shadow box follows what it shows)
+    bodies.push(engine.spawnMesh({ meshId: mesh.id, position: [((index % 16) - 8) * 0.5, 0, (((index / 16) | 0) - 8) * 0.5] }).lastSpawned);
   }
   // 256 draws of 64 bones is the whole budget: 16384 slots of sixteen floats
   let plan = engine.renderPlan();

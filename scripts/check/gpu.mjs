@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-seven analytic oracles on
+//   node scripts/check/gpu.mjs physics   render sixty-eight analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -48,6 +48,10 @@
 //                                        sees it), and the frame's visibility
 //                                        (what it leaves out moves no byte, a
 //                                        shadow caster out of the frame stays),
+//                                        the shadow box fitted to what the frame
+//                                        shows (a row of patches wider than the
+//                                        box shades its middle one alone; up
+//                                        close the texel is less than half),
 //                                        and the declared entity budget (a world
 //                                        raised past sixty-four draws its last
 //                                        entity the same on both backends)
@@ -2933,7 +2937,7 @@ async function pageOracles(config) {
       const memory = engine.exports.memory;
       const exports = engine.exports;
       // past the header: the records of what the frame draws and the four words of what it leaves out
-      const words = new Uint8Array(memory.buffer, exports.plan_address() + 105 * 4, exports.plan_length() - 105 * 4).slice();
+      const words = new Uint8Array(memory.buffer, exports.plan_address() + 110 * 4, exports.plan_length() - 110 * 4).slice();
       const particles = new Uint8Array(memory.buffer, exports.particles_address(), exports.particles_length()).slice();
       const shot = await capture(engine, backend);
       const plan = engine.renderPlan();
@@ -3078,6 +3082,71 @@ async function pageOracles(config) {
       baseDraws: cullingBase.drawn.length,
       baseCulled: cullingBase.culled.length,
     };
+    // The shadow box is the frame's own, fitted to what the frame shows. Three
+    // floor patches with a caster over each, in a row across the light and
+    // together wider than the box ever gets, seen from far enough that nothing
+    // stands near the camera and from beside the light, so no caster covers
+    // its own shadow: the box is the widest it gets (half 12) and lies over
+    // the middle patch, so the middle caster is inside it and the outer two
+    // are out. A shaded point keeps a quarter of the key light (the shaders'
+    // own floor), so the middle patch falls to that and the outer two keep
+    // all of theirs. The box that never fitted anything lay over the render
+    // origin and would have shaded the left one alone.
+    const fitStage = (engine, casters) => {
+      engine.reset(110);
+      // the light at (0, 8, 4) looks down its axis onto the origin: x runs
+      // across its box, and a caster four up that axis from a patch lands
+      // on the patch
+      for (const x of [0, 15, 30]) {
+        engine.spawn({ shape: "cube", position: [x, -0.25, 0], scale: [2, 0.5, 2], color: 0x808080 });
+        if (casters) engine.spawn({ shape: "cube", position: [x, 4, 2], scale: [0.5, 0.5, 0.5], color: 0x808080 });
+      }
+      engine.camera([15, 16, -12], [15, 0, 0]);
+      engine.light([0, 8, 4], 0xffffff);
+      engine.environment({ exposure: 4, ambientColor: 0xffffff, ambientIntensity: 0, bloomStrength: 0, shadowSoftness: 0 });
+    };
+    const fitShot = async (casters) => {
+      fitStage(engine, casters);
+      const shot = await capture(engine, backend, `shadow-fit-${casters ? "with" : "bare"}`);
+      const plan = engine.renderPlan();
+      return { shot, at: [0, 15, 30].map((x) => project(plan, [x, 0, 0])), box: plan.shadowBox };
+    };
+    const fitBare = await fitShot(false);
+    const fitWith = await fitShot(true);
+    const fitLit = (index) => Math.max(patchRadiance(fitBare.shot, fitBare.at[index]), 1e-6);
+    // The same up close: a four-unit floor that fills the frame gets a box of
+    // its own, a texel finer than the widest box's by more than half, and the
+    // caster's shadow takes its point down to the same quarter
+    const closeStage = (caster) => {
+      engine.reset(111);
+      engine.spawn({ shape: "cube", position: [0, -0.25, 0], scale: [2, 0.5, 2], color: 0x808080 });
+      if (caster) engine.spawn({ shape: "cube", position: [0, 1, 0.5], scale: [0.25, 0.25, 0.25], color: 0x808080 });
+      engine.camera([0, 1.4, 2.2], [0, 0.2, 0]);
+      engine.light([0, 8, 4], 0xffffff);
+      engine.environment({ exposure: 2, ambientColor: 0xffffff, ambientIntensity: 0, bloomStrength: 0, shadowSoftness: 0 });
+    };
+    const closeShot = async (caster) => {
+      closeStage(caster);
+      const shot = await capture(engine, backend, `shadow-fit-close-${caster ? "with" : "bare"}`);
+      return { shot, at: project(engine.renderPlan(), [0, 0, 0]) };
+    };
+    const closeBare = await closeShot(false);
+    const closeWith = await closeShot(true);
+    closeStage(true);
+    const closePlan = engine.renderPlan();
+    const closeLit = Math.max(patchRadiance(closeBare.shot, closeBare.at), 1e-6);
+    const shadowFit = {
+      left: patchRadiance(fitWith.shot, fitWith.at[0]) / fitLit(0),
+      centre: patchRadiance(fitWith.shot, fitWith.at[1]) / fitLit(1),
+      right: patchRadiance(fitWith.shot, fitWith.at[2]) / fitLit(2),
+      wideHalf: fitWith.box.half,
+      wideCentre: fitWith.box.centre.x,
+      wideTexel: fitWith.box.texel,
+      closeHalf: closePlan.shadowBox.half,
+      closeTexel: closePlan.shadowBox.texel,
+      close: patchRadiance(closeWith.shot, closeWith.at) / closeLit,
+      fitted: fitWith.box.fitted && closePlan.shadowBox.fitted,
+    };
     // The entity budget is the author's to raise: a world starts at sixty-four
     // entities and holds more once it is given a bigger budget. Raised to 256 it
     // holds 196 draws, and every one of them reaches the frame on both backends,
@@ -3129,6 +3198,7 @@ async function pageOracles(config) {
       farOrigin,
       skyAzimuth,
       culling,
+      shadowFit,
       manyDraws,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
@@ -3435,6 +3505,15 @@ async function checkPhysics() {
         const ok = finding.differingBytes === 0 && finding.farCulled === true && finding.farDrawn === false && finding.casterDrawn === true && finding.casterCulled === false && finding.darkened > 200 && finding.brightened === 0;
         failed ||= !ok;
         console.log(`  ${"culling".padEnd(17)} ${ok ? "pass" : "FAIL"}  a lit floor and an orb, then a box far outside the frame and the shadow box: ${finding.differingBytes} of ${finding.frameBytes} frame bytes differ (limit 0), the plan leaves it out (${finding.farCulled ? "culled" : "DRAWN"}, draws ${finding.baseDraws} either way); then a caster out of the frame but on the light's way to the floor: the plan keeps it (${finding.casterDrawn ? "drawn" : "CULLED"}), ${finding.darkened} bytes darken and ${finding.brightened} brighten (limit: more than 200 darken, none brighten)`);
+      }
+      {
+        const finding = entry.shadowFit ?? {};
+        const widest = 24 / 1024;
+        // a shaded point keeps mix(0.25, 1, 0) of the key light's direct term
+        const shaded = (value) => Math.abs(value - 0.25) <= 0.03;
+        const ok = finding.fitted === true && shaded(finding.centre ?? 9) && finding.left >= 0.97 && finding.right >= 0.97 && finding.wideTexel <= widest + 1e-6 && finding.closeTexel <= widest / 2 && shaded(finding.close ?? 9);
+        failed ||= !ok;
+        console.log(`  ${"shadowFit".padEnd(17)} ${ok ? "pass" : "FAIL"}  the shadow box follows what the frame shows: three lit patches in a row thirty units across with a caster over each, the box half ${(finding.wideHalf ?? 0).toFixed(3)} over x = ${(finding.wideCentre ?? 0).toFixed(2)} (texel ${((finding.wideTexel ?? 0) * 1000).toFixed(1)}‰, at most ${(widest * 1000).toFixed(1)}‰): the middle one keeps ${(100 * (finding.centre ?? 9)).toFixed(0)}% of its light (a shaded point keeps 25%), the outer two ${(100 * (finding.left ?? 0)).toFixed(0)}% and ${(100 * (finding.right ?? 0)).toFixed(0)}% (at least 97%); up close, a floor that fills the frame gets half ${(finding.closeHalf ?? 0).toFixed(3)} (texel ${((finding.closeTexel ?? 9) * 1000).toFixed(1)}‰, under half the widest) and its caster's shadow takes the point to ${(100 * (finding.close ?? 9)).toFixed(0)}%`);
       }
       {
         const finding = entry.manyDraws ?? {};

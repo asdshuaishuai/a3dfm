@@ -387,17 +387,34 @@ const SHADER : String =
   #|  vec4f(0.863911398, -0.471600568, 0.984250984, 0.968750000)
   #|);
   #|
+  #|// the shadow box's own measures, read off its matrix: its first row is the
+  #|// light's right axis times 2 / the box's width, its third the light's axis
+  #|// times -2 / the box's depth. One lateral texel in world units and the
+  #|// depth range: the box is fitted to what the frame shows, so the soft path
+  #|// is written in these two
+  #|fn shadowMeasures() -> vec2f {
+  #|  return vec2f(
+  #|    2.0 / (length(vec3f(uniforms.lightVP[0].x, uniforms.lightVP[1].x, uniforms.lightVP[2].x)) * 1024.0),
+  #|    2.0 / length(vec3f(uniforms.lightVP[0].z, uniforms.lightVP[1].z, uniforms.lightVP[2].z))
+  #|  );
+  #|}
+  #|
   #|fn softShadow(projected: vec3f, bias: f32, grad: vec2f, facing: f32, position: vec3f) -> f32 {
+  #|  let box = shadowMeasures();
   #|  let softness = uniforms.shadowSoftness * 0.3;
-  #|  let slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * 0.0234 * 1.2 / 39.9;
+  #|  let slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * box.x * 1.2 / box.y;
   #|  let angle = shadowRotation(vec2f(position.x, uniforms.viewport.y - position.y)) * 6.2831853;
-  #|  let searchRadius = softness * 2.5 * 42.6666667;
+  #|  // the penumbra and the search are a reach in world units, counted in texels
+  #|  let reach = softness * 2.5;
+  #|  let searchRadius = reach / box.x;
   #|  let cosS = cos(angle) * searchRadius;
   #|  let sinS = sin(angle) * searchRadius;
-  #|  let curvedK = 0.0000275 / facing;
-  #|  let linearK = searchRadius * 0.0002069;
+  #|  let curvedK = 2.0 * box.x * box.x / (box.y * facing);
+  #|  let linearK = reach * 0.3522 / box.y;
   #|  let squareK = searchRadius * searchRadius * curvedK;
   #|  let slopeK = searchRadius * slopeBias;
+  #|  // the bias the kernel adds for its width is capped at 0.8 world units
+  #|  let cap = 0.798 / box.y;
   #|  let texel = projected.xy * 1024.0;
   #|  var blockerSum = 0.0;
   #|  var blockerCount = 0.0;
@@ -408,7 +425,7 @@ const SHADER : String =
   #|    let depth = textureLoad(shadowMap, vec2i(vec2f(index.x, 1023.0 - index.y)), 0);
   #|    let centre = (index + vec2f(0.5)) * 0.0009765625;
   #|    let curved = tap.z * linearK + tap.w * squareK;
-  #|    if (depth < projected.z + dot(centre - projected.xy, grad) - bias - min(min(curved, 0.02), tap.z * slopeK)) {
+  #|    if (depth < projected.z + dot(centre - projected.xy, grad) - bias - min(min(curved, cap), tap.z * slopeK)) {
   #|      blockerSum = blockerSum + depth;
   #|      blockerCount = blockerCount + 1.0;
   #|    }
@@ -417,8 +434,9 @@ const SHADER : String =
   #|    return 1.0;
   #|  }
   #|  let blocker = blockerSum / blockerCount;
-  #|  let radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
-  #|  let filterBias = bias + min(min(radius * 0.0002069 + radius * radius * curvedK, 0.02), radius * slopeBias);
+  #|  // the penumbra is as wide, in world units, as softness times the caster's distance along the light
+  #|  let radius = clamp((projected.z - blocker) * box.y * softness / box.x, 1.0, searchRadius);
+  #|  let filterBias = bias + min(min(radius * box.x * 0.3522 / box.y + radius * radius * curvedK, cap), radius * slopeBias);
   #|  let cosF = cos(angle) * radius;
   #|  let sinF = sin(angle) * radius;
   #|  var visibility = 0.0;
@@ -439,13 +457,20 @@ const SHADER : String =
   #|    return 1.0;
   #|  }
   #|  let shadowUv = vec2f(projected.x, 1.0 - projected.y);
-  #|  let bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
+  #|  // the bias is five texels on a grazing face and under two on a frontal one:
+  #|  // 0.12 and 0.04 world units at the widest box, finer as the box tightens
+  #|  let box = shadowMeasures();
+  #|  let bias = box.x * max(5.1072 * (1.0 - dot(normal, lightDirection)), 1.7013) / box.y;
   #|  if (uniforms.shadowSoftness > 0.0001) {
   #|    let geometric = normalize(geometricNormal);
-  #|    let lightRight = vec3f(uniforms.lightVP[0].x, uniforms.lightVP[1].x, uniforms.lightVP[2].x);
-  #|    let lightUp = vec3f(uniforms.lightVP[0].y, uniforms.lightVP[1].y, uniforms.lightVP[2].y);
+  #|    // the light's own axes: the matrix's first two rows, each the axis times 2 / the box's width
+  #|    let rowRight = vec3f(uniforms.lightVP[0].x, uniforms.lightVP[1].x, uniforms.lightVP[2].x);
+  #|    let rowUp = vec3f(uniforms.lightVP[0].y, uniforms.lightVP[1].y, uniforms.lightVP[2].y);
+  #|    let lightRight = rowRight / max(length(rowRight), 0.000001);
+  #|    let lightUp = rowUp / max(length(rowUp), 0.000001);
   #|    let facing = max(dot(geometric, lightDirection), 0.05);
-  #|    let grad = 1.203008 * vec2f(dot(lightRight, geometric), dot(lightUp, geometric)) / facing;
+  #|    // the receiver's slope across the map: a texel step is box.x of the world, and the plane lies a sixth of the way it truly does (all of it turned into acne)
+  #|    let grad = (box.x * 1024.0 / (6.0 * box.y)) * vec2f(dot(lightRight, geometric), dot(lightUp, geometric)) / facing;
   #|    return softShadow(projected, bias, grad, facing, position);
   #|  }
   #|  var visibility = 0.0;
@@ -2896,6 +2921,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "hdrScene", to_js("rgba16float"))
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
+  js_set(features, "shadowFit", to_js("visible-content"))
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))

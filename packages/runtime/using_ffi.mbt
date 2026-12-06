@@ -35,6 +35,7 @@ pub using @ffi {
   type MeshUploadResult,
   type Observation,
   type Pair,
+  type PlanShadowBox,
   type ObservationText,
   type SceneBatch,
   type PaintResult,

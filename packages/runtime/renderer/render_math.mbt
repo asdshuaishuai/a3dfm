@@ -145,15 +145,41 @@ pub fn light_view_projection(plan : JsValue) -> JsFloat32Array {
   let position = js_vec3(js_get(light, "position"))
   let eye = [position.x, position.y, position.z]
   let view = look_at(eye, [0.0F, 0.0F, 0.0F], [0.0F, 1.0F, 0.0F])
+  let box = shadow_box_of(plan)
   let projection = ortho(
-    -@core.SHADOW_HALF,
-    @core.SHADOW_HALF,
-    -@core.SHADOW_HALF,
-    @core.SHADOW_HALF,
-    @core.SHADOW_NEAR,
-    @core.SHADOW_FAR,
+    box.centre.x - box.half,
+    box.centre.x + box.half,
+    box.centre.y - box.half,
+    box.centre.y + box.half,
+    box.near,
+    box.far,
   )
   js_f32_array(multiply(projection, view))
+}
+
+///|
+// the shadow box a plan carries: the one its frame fitted to what it draws.
+// A plan made by hand, without one, gets the box that never fitted anything
+pub fn shadow_box_of(plan : JsValue) -> PlanShadowBox {
+  let box = js_get(plan, "shadowBox")
+  if js_is_undefined(box) || js_is_null(box) {
+    return PlanShadowBox::{
+      centre: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
+      half: @core.SHADOW_HALF,
+      near: @core.SHADOW_NEAR,
+      far: @core.SHADOW_FAR,
+      texel: 2.0F * @core.SHADOW_HALF / Float::from_int(@core.SHADOW_SIZE),
+      fitted: false,
+    }
+  }
+  PlanShadowBox::{
+    centre: js_vec3(js_get(box, "centre")),
+    half: js_float(box, "half"),
+    near: js_float(box, "near"),
+    far: js_float(box, "far"),
+    texel: js_float(box, "texel"),
+    fitted: js_bool(box, "fitted"),
+  }
 }
 
 ///|

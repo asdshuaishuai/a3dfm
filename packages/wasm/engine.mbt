@@ -263,6 +263,7 @@ priv struct Runtime {
   // floats of its own, written afresh every frame and never made per entity
   mut plan_matrices : FixedArray[@core.Mat4]
   mut plan_normals : FixedArray[FixedArray[Float]]
+  mut shadow_fit : @core.ShadowFit
   mut evaluated_snapshot : UInt64
   mut evaluated_length : Int32
   noise_seeds : FixedArray[Int32]
@@ -316,6 +317,7 @@ let runtime : Runtime = Runtime::{
   staged_texture_holes: FixedArray::make(@core.MAX_TEXTURES, false),
   plan_matrices: FixedArray::make(0, @core.Mat4::identity()),
   plan_normals: FixedArray::make(0, FixedArray::make(9, 0.0F)),
+  shadow_fit: @core.ShadowFit::new(0),
   evaluated_snapshot: 0UL,
   evaluated_length: 0,
   noise_seeds: FixedArray::make(@core.NOISE_SLOTS, -1),
@@ -602,6 +604,9 @@ fn frame_slots(capacity : Int32) -> Unit {
     runtime.plan_normals = FixedArray::makei(capacity, fn(_ : Int32) {
       FixedArray::make(9, 0.0F)
     })
+  }
+  if runtime.shadow_fit.radii.length() < capacity {
+    runtime.shadow_fit = @core.ShadowFit::new(capacity)
   }
 }
 
@@ -2300,8 +2305,14 @@ pub fn render() -> Int32 {
   // position, a child's takes its chain's matrices. The frame does the full
   // work of a record only for what it draws; the rest it names by four words
   let (places, written) = world.frame_places(origin, matrices)
-  let view = world.frame_view(places, runtime.frame_width, runtime.frame_height)
-  let matters = world.frame_matters_at(places, view, Some(runtime.meshes))
+  let view = world.frame_view(
+    places,
+    runtime.frame_width,
+    runtime.frame_height,
+    Some(runtime.meshes),
+    runtime.shadow_fit,
+  )
+  let matters = world.frame_matters_by(places, view, runtime.shadow_fit.radii)
   // the palettes of a frame share one budget of slots; it is counted before a
   // word of the plan is written, so a frame that does not fit leaves the last
   // plan whole
@@ -2384,6 +2395,14 @@ pub fn render() -> Int32 {
     hash = hash_i32(hash, world.focus())
   }
   hash = hash_i32(hash, camera.focal())
+  // the shadow box is the frame's own: what it drew decided it, and it decides
+  // in turn what else the next frame of this state and camera draws
+  let shadow = view.shadow
+  hash = hash_i32(hash, shadow.cx.reinterpret_as_int())
+  hash = hash_i32(hash, shadow.cy.reinterpret_as_int())
+  hash = hash_i32(hash, shadow.half.reinterpret_as_int())
+  hash = hash_i32(hash, shadow.near.reinterpret_as_int())
+  hash = hash_i32(hash, shadow.far.reinterpret_as_int())
   let lamps = lamp_slots(world)
   hash = hash_i32(hash, lamps.length())
   for slot in lamps {
@@ -2589,6 +2608,11 @@ pub fn render() -> Int32 {
   write_word(@core.REQUEST_LIGHT + 3, place_high(light.y))
   write_word(@core.REQUEST_LIGHT + 4, place_low(light.z))
   write_word(@core.REQUEST_LIGHT + 5, place_high(light.z))
+  write_word(@core.REQUEST_SHADOW, shadow.cx.reinterpret_as_int())
+  write_word(@core.REQUEST_SHADOW + 1, shadow.cy.reinterpret_as_int())
+  write_word(@core.REQUEST_SHADOW + 2, shadow.half.reinterpret_as_int())
+  write_word(@core.REQUEST_SHADOW + 3, shadow.near.reinterpret_as_int())
+  write_word(@core.REQUEST_SHADOW + 4, shadow.far.reinterpret_as_int())
   // the carriers of a structure are poses before they are draws: a carrier may
   // be hidden or out of the picture, and its evaluated matrix is made all the same
   if world.space_time_index() >= 0 {

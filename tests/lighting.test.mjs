@@ -84,9 +84,26 @@ test("both shader sets carry the same soft-shadow disk and fetch each tap by tex
     const start = Math.max(source.indexOf("float softShadow("), source.indexOf("fn softShadow("));
     return source.slice(start, source.indexOf("shadowFactor(", start));
   });
+  for (const [file, source] of Object.entries(sources)) {
+    // the box's texel and depth range are read off the shadow matrix itself, so
+    // nothing the shaders use can disagree with the box the frame fitted
+    // once where it is defined, once in the soft path and once for the bias
+    assert.equal(source.split("shadowMeasures()").length - 1, 3, `${file} measures the box where it is used`);
+    assert.ok(source.includes("uLightVP[0][0], uLightVP[1][0], uLightVP[2][0]") || source.includes("uniforms.lightVP[0].x, uniforms.lightVP[1].x, uniforms.lightVP[2].x"), `${file} reads the texel off the matrix's first row`);
+    assert.ok(source.includes("uLightVP[0][2], uLightVP[1][2], uLightVP[2][2]") || source.includes("uniforms.lightVP[0].z, uniforms.lightVP[1].z, uniforms.lightVP[2].z"), `${file} reads the depth range off the third row`);
+    // and no constant of the box that never fitted anything is left in the shaders
+    for (const fixed of ["39.9", "42.6666667", "0.0002069", "0.0000275", "* 0.0234", "1.203008"]) {
+      assert.equal(source.includes(fixed), false, `${file} still carries ${fixed}`);
+    }
+    // the receiver's slope across the map is taken on the light's own axes, not
+    // on the matrix's rows (which carry 2 / the box's width), and in the box's texel
+    assert.ok(source.includes("rowRight / max(length(rowRight), 0.000001)"), `${file} takes the light's right axis as a unit vector`);
+    assert.ok(source.includes("rowUp / max(length(rowUp), 0.000001)"), `${file} takes the light's up axis as a unit vector`);
+    assert.equal(source.split("box.x * 1024.0 / (6.0 * box.y)").length - 1, 1, `${file} scales the slope by the box`);
+  }
   for (const body of bodies) {
     // one divide by facing per fragment, not one per tap, and no snap left to undo the fetch by index
-    assert.equal(body.split("0.0000275 / facing").length - 1, 1);
+    assert.equal(body.split("box.x * box.x / (box.y * facing)").length - 1, 1);
     assert.equal(body.split("1023.9999").length - 1, 2);
     assert.equal(body.includes("snapShadowTexel"), false);
     assert.equal(body.includes("tapAllowance"), false);

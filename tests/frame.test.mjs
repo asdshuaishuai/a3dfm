@@ -69,7 +69,7 @@ test("a scene a million units away plans and picks exactly as the same scene som
   assert.equal(here.entityCount, there.entityCount);
   assert.deepEqual([plain(here.camera.position), plain(here.camera.target), here.camera.focal], [plain(there.camera.position), plain(there.camera.target), there.camera.focal]);
   assert.deepEqual([plain(here.light.position), here.light.color], [plain(there.light.position), there.light.color]);
-  const entityWords = (engine) => new Uint8Array(engine.exports.memory.buffer, engine.exports.plan_address() + 105 * 4, engine.exports.plan_length() - 105 * 4).slice();
+  const entityWords = (engine) => new Uint8Array(engine.exports.memory.buffer, engine.exports.plan_address() + 110 * 4, engine.exports.plan_length() - 110 * 4).slice();
   assert.deepEqual(entityWords(far), entityWords(near));
   // picking asks the same ray
   for (const [x, y] of probePixels) {

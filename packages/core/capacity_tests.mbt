@@ -199,7 +199,13 @@ test "capacity: the last slot of the largest tier evaluates, draws and simulates
       Mat4::{ values: FixedArray::make(16, 0.0F), }
     }),
   )
-  let view = evaluated.frame_view(places, FRAME_WIDTH, FRAME_HEIGHT)
+  let view = evaluated.frame_view(
+    places,
+    FRAME_WIDTH,
+    FRAME_HEIGHT,
+    None,
+    ShadowFit::new(4096),
+  )
   // sorted by places as by matrices: the last tier's frame draws the same 4096
   let matters = evaluated.frame_matters_at(places, view, None)
   let by_matrices = evaluated.frame_matters(matrices, view, None)

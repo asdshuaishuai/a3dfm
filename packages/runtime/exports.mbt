@@ -21,8 +21,8 @@ pub fn draw_base_color(draw : JsValue, selected : JsValue) -> JsArray {
 
 ///|
 #export_name("light_view_projection")
-pub fn light_view_projection(light : JsValue) -> JsFloat32Array {
-  @renderer.light_view_projection(light)
+pub fn light_view_projection(plan : JsValue) -> JsFloat32Array {
+  @renderer.light_view_projection(plan)
 }
 
 ///|

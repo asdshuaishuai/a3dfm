@@ -309,17 +309,33 @@ const FRAGMENT_SOURCE : String =
   #|  vec4(-0.924243824f, -0.228086287f, 0.951971638f, 0.906250000f),
   #|  vec4(0.863911398f, -0.471600568f, 0.984250984f, 0.968750000f)
   #|);
+  #|// the shadow box's own measures, read off its matrix: its first row is the
+  #|// light's right axis times 2 / the box's width, its third the light's axis
+  #|// times -2 / the box's depth. One lateral texel in world units and the
+  #|// depth range: the box is fitted to what the frame shows, so the soft path
+  #|// is written in these two
+  #|vec2 shadowMeasures() {
+  #|  return vec2(
+  #|    2.0 / (length(vec3(uLightVP[0][0], uLightVP[1][0], uLightVP[2][0])) * 1024.0),
+  #|    2.0 / length(vec3(uLightVP[0][2], uLightVP[1][2], uLightVP[2][2]))
+  #|  );
+  #|}
   #|float softShadow(vec3 projected, float bias, vec2 grad, float facing) {
+  #|  vec2 box = shadowMeasures();
   #|  float softness = uShadowSoftness * 0.3;
-  #|  float slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * 0.0234 * 1.2 / 39.9;
+  #|  float slopeBias = sqrt(max(1.0 - facing * facing, 0.0)) / facing * box.x * 1.2 / box.y;
   #|  float angle = shadowRotation(gl_FragCoord.xy) * 6.2831853;
-  #|  float searchRadius = softness * 2.5 * 42.6666667;
+  #|  // the penumbra and the search are a reach in world units, counted in texels
+  #|  float reach = softness * 2.5;
+  #|  float searchRadius = reach / box.x;
   #|  float cosS = cos(angle) * searchRadius;
   #|  float sinS = sin(angle) * searchRadius;
-  #|  float curvedK = 0.0000275 / facing;
-  #|  float linearK = searchRadius * 0.0002069;
+  #|  float curvedK = 2.0 * box.x * box.x / (box.y * facing);
+  #|  float linearK = reach * 0.3522 / box.y;
   #|  float squareK = searchRadius * searchRadius * curvedK;
   #|  float slopeK = searchRadius * slopeBias;
+  #|  // the bias the kernel adds for its width is capped at 0.8 world units
+  #|  float cap = 0.798 / box.y;
   #|  vec2 texel = projected.xy * 1024.0;
   #|  float blockerSum = 0.0;
   #|  float blockerCount = 0.0;
@@ -330,7 +346,7 @@ const FRAGMENT_SOURCE : String =
   #|    float depth = texelFetch(uShadowMap, ivec2(index), 0).r;
   #|    vec2 uv = (index + 0.5) * 0.0009765625;
   #|    float curved = tap.z * linearK + tap.w * squareK;
-  #|    if (depth < projected.z + dot(uv - projected.xy, grad) - bias - min(min(curved, 0.02), tap.z * slopeK)) {
+  #|    if (depth < projected.z + dot(uv - projected.xy, grad) - bias - min(min(curved, cap), tap.z * slopeK)) {
   #|      blockerSum += depth;
   #|      blockerCount += 1.0;
   #|    }
@@ -339,8 +355,9 @@ const FRAGMENT_SOURCE : String =
   #|    return 1.0;
   #|  }
   #|  float blocker = blockerSum / blockerCount;
-  #|  float radius = clamp((projected.z - blocker) * 39.9 * softness * 42.6666667, 1.0, searchRadius);
-  #|  float filterBias = bias + min(min(radius * 0.0002069 + radius * radius * curvedK, 0.02), radius * slopeBias);
+  #|  // the penumbra is as wide, in world units, as softness times the caster's distance along the light
+  #|  float radius = clamp((projected.z - blocker) * box.y * softness / box.x, 1.0, searchRadius);
+  #|  float filterBias = bias + min(min(radius * box.x * 0.3522 / box.y + radius * radius * curvedK, cap), radius * slopeBias);
   #|  float cosF = cos(angle) * radius;
   #|  float sinF = sin(angle) * radius;
   #|  float visibility = 0.0;
@@ -359,13 +376,20 @@ const FRAGMENT_SOURCE : String =
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
   #|  }
-  #|  float bias = max(0.003 * (1.0 - dot(normal, lightDirection)), 0.001);
+  #|  // the bias is five texels on a grazing face and under two on a frontal one:
+  #|  // 0.12 and 0.04 world units at the widest box, finer as the box tightens
+  #|  vec2 box = shadowMeasures();
+  #|  float bias = box.x * max(5.1072 * (1.0 - dot(normal, lightDirection)), 1.7013) / box.y;
   #|  if (uShadowSoftness > 0.0001) {
   #|    vec3 geometric = normalize(vNormal);
-  #|    vec3 lightRight = vec3(uLightVP[0][0], uLightVP[1][0], uLightVP[2][0]);
-  #|    vec3 lightUp = vec3(uLightVP[0][1], uLightVP[1][1], uLightVP[2][1]);
+  #|    // the light's own axes: the matrix's first two rows, each the axis times 2 / the box's width
+  #|    vec3 rowRight = vec3(uLightVP[0][0], uLightVP[1][0], uLightVP[2][0]);
+  #|    vec3 rowUp = vec3(uLightVP[0][1], uLightVP[1][1], uLightVP[2][1]);
+  #|    vec3 lightRight = rowRight / max(length(rowRight), 0.000001);
+  #|    vec3 lightUp = rowUp / max(length(rowUp), 0.000001);
   #|    float facing = max(dot(geometric, lightDirection), 0.05);
-  #|    vec2 grad = 1.203008 * vec2(dot(lightRight, geometric), dot(lightUp, geometric)) / facing;
+  #|    // the receiver's slope across the map: a texel step is box.x of the world, and the plane lies a sixth of the way it truly does (all of it turned into acne)
+  #|    vec2 grad = (box.x * 1024.0 / (6.0 * box.y)) * vec2(dot(lightRight, geometric), dot(lightUp, geometric)) / facing;
   #|    return softShadow(projected, bias, grad, facing);
   #|  }
   #|  float visibility = 0.0;
@@ -4490,6 +4514,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   )
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
+  js_set(features, "shadowFit", to_js("visible-content"))
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))

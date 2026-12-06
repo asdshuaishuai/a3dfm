@@ -95,6 +95,20 @@ pub(all) struct Vec3F {
 }
 
 ///|
+// the key light's shadow box, in the light's own frame (the light looking at
+// the render origin): where its axis stands, how wide it is, how near and how
+// far it reaches in front of the light, the world size of one of its texels,
+// and whether the frame had something to fit it to
+pub(all) struct PlanShadowBox {
+  centre : Vec3F
+  half : Float
+  near : Float
+  far : Float
+  texel : Float
+  fitted : Bool
+}
+
+///|
 // a position of the world frame as the page reads and writes it: a double per
 // axis, which holds every Q16.16 step of the world exactly
 pub(all) struct Vec3D {
@@ -454,6 +468,9 @@ pub(all) struct RenderPlan {
   spaceTime : JsValue
   celestial : JsValue
   bones : JsValue
+  // the key light's shadow box as the frame fitted it (ShadowBox on the core
+  // side): what the renderers build their shadow matrix from
+  shadowBox : PlanShadowBox
 }
 
 ///|

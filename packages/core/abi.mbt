@@ -2,7 +2,7 @@
 pub const PROTOCOL_VERSION : Int32 = 55
 
 ///|
-pub const PLAN_VERSION : Int32 = 56
+pub const PLAN_VERSION : Int32 = 57
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -18,9 +18,12 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 ///|
 // the camera's frustum as both backends project it, and the key light's
-// shadow box: the light looking at the render origin, a box SHADOW_HALF wide
-// either side of its axis and SHADOW_NEAR to SHADOW_FAR deep. The renderer
-// builds its matrices from these, and core decides what a frame needs by them
+// shadow box. The light looks at the render origin; the box is fitted to
+// what the frame shows (ShadowBox::fit): no further from the camera than
+// SHADOW_FAR, never wider than SHADOW_HALF or narrower than SHADOW_FIT_MIN,
+// and placed so that what stands within SHADOW_FOCUS of the camera is inside.
+// The renderer builds its matrix from the box a plan carries, and core
+// decides what a frame needs by the same one
 pub const CAMERA_NEAR : Float = 0.05F
 
 ///|
@@ -34,6 +37,15 @@ pub const SHADOW_NEAR : Float = 0.1F
 
 ///|
 pub const SHADOW_FAR : Float = 40.0F
+
+///|
+pub const SHADOW_FIT_MIN : Float = 0.5F
+
+///|
+pub const SHADOW_FOCUS : Float = 12.0F
+
+///|
+pub const SHADOW_SIZE : Int32 = 1024
 
 ///|
 // a lamp's shadow map: straight down from the lamp, a square map whose
@@ -211,7 +223,15 @@ pub const CULLED_WORDS : Int32 = 4
 pub const REQUEST_LIGHT : Int32 = REQUEST_VIEW + 6
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_LIGHT + 6
+// the key light's shadow box in the light's own frame, five floats: the
+// centre's x and y, the half-width (a square box, SHADOW_SIZE texels wide),
+// and how near and how far the box reaches in front of the light. The frame
+// fitted it to what it draws; the renderer builds its matrix from these
+// words and from none of its own
+pub const REQUEST_SHADOW : Int32 = REQUEST_LIGHT + 6
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_SHADOW + 5
 
 ///|
 pub const ENT_BONE_BASE : Int32 = 66
@@ -669,7 +689,8 @@ test "abi layout constants and texture slots stay consistent" {
   assert_eq(REQUEST_CULLED + 1, REQUEST_STRUCTURE)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
   assert_eq(REQUEST_VIEW + 6, REQUEST_LIGHT)
-  assert_eq(REQUEST_LIGHT + 6, REQUEST_HEADER_WORDS)
+  assert_eq(REQUEST_LIGHT + 6, REQUEST_SHADOW)
+  assert_eq(REQUEST_SHADOW + 5, REQUEST_HEADER_WORDS)
   assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_LIGHT)
   assert_eq(INSTALL_LIGHT + 6, INSTALL_HEADER_WORDS)
   assert_eq(ENT_POS_Z_HI + 1, ENT_SCALE_X)

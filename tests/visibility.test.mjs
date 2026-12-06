@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { create_agent_field, light_view_projection } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes, scene } from "./helpers.mjs";
 
 // The plan is written in two spans: what the frame draws, counted in its header,
@@ -8,6 +8,9 @@ import { bytes, scene } from "./helpers.mjs";
 // frame when its sphere meets the camera's frustum or the key light's shadow
 // box; what acts beyond its own surface never leaves. Nothing the plan says
 // about the world is lost: a track's evaluated pose is in `draws`, and in `culled` through the evaluated readout.
+// The shadow box is the frame's own: fitted to what the frame shows (never a
+// coarser texel than the fixed box it replaces), carried in five words after
+// the key light, and the one the renderers build their shadow matrix from.
 
 const stage = (engine, shift = [0, 0, 0]) => {
   engine.reset(23);
@@ -33,9 +36,9 @@ test("the frame's records are what it draws, and what it leaves out follows, nam
   assert.deepEqual(ids(plan.culled), [out]);
   assert.deepEqual([plan.entityCount, plan.culledCount], [2, 1]);
   // the header, a record of sixty-seven words for each draw, four words for what is left out
-  assert.equal(engine.exports.plan_length(), (105 + 2 * 67 + 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + 2 * 67 + 4) * 4);
   // the four words are the id and where it stands, the words its record would carry for them
-  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (105 + 2 * 67) * 4, 4);
+  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (110 + 2 * 67) * 4, 4);
   assert.equal(named[0], out);
   const floats = new Float32Array(named.buffer, named.byteOffset + 4, 3);
   assert.deepEqual([...floats], [12, 0, 9.5]);
@@ -61,7 +64,7 @@ test("an entity the frame left out becomes a draw when it comes into the picture
   assert.equal(engine.light([60, 50, 60], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();
   assert.deepEqual([ids(plan.draws), ids(plan.culled)], [[], [orb, behind, out]]);
-  assert.equal(engine.exports.plan_length(), (105 + 3 * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + 3 * 4) * 4);
   // the key light's shadow box alone keeps an entity that is out of the picture
   assert.equal(engine.light([-4, 8, 5], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();
@@ -203,4 +206,87 @@ test("a bone the frame neither draws nor names is evaluated all the same for the
   assert.deepEqual([...at0.bones], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const at5 = [...engine.renderAt(5).bones];
   assert.ok(Math.abs(at5[13] - 1.5) < 1e-4, `the palette's translation is ${at5[13]}`);
+});
+
+// a floor twenty-four units across with a slab above it, seen from four up
+// under a light off to the side: the scene the shadow oracles use
+const floorStage = (engine) => {
+  engine.reset(9);
+  engine.spawn({ shape: "cube", position: [0, -1, 0], scale: [12, 1, 12], color: 0x808080 });
+  engine.spawn({ shape: "cube", position: [0, 0.05, 0], scale: [0.25, 0.05, 2], color: 0x808080 });
+  engine.camera([-2, 4.2, 0.3], [-2, 0, 0]);
+  engine.light([11, 11, 0], 0xffffff);
+  engine.environment({ shadowSoftness: 1 });
+};
+
+test("the shadow box is the frame's own: five words after the key light, and the shadow matrix is built from them", () => {
+  const engine = create_agent_field(bytes);
+  floorStage(engine);
+  const plan = engine.renderAt(0);
+  const box = plan.shadowBox;
+  assert.equal(box.fitted, true);
+  const words = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + 105 * 4, 5);
+  const floats = new Float32Array(words.buffer, words.byteOffset, 5);
+  assert.deepEqual([...floats], [box.centre.x, box.centre.y, box.half, box.near, box.far]);
+  assert.equal(box.texel, 2 * box.half / 1024);
+  // the piece of the floor in view, not the whole floor: about seven across
+  assert.ok(box.half > 3 && box.half < 6, `half ${box.half}`);
+  // never a coarser texel than the box that never fitted anything, and a sixty-fourth of a unit wide
+  assert.ok(box.texel <= 24 / 1024 + 1e-9);
+  assert.equal(box.half * 64, Math.floor(box.half * 64));
+  assert.ok(box.near >= 0.1 && box.far > box.near);
+  // the shadow matrix is the box's: its first row is the width scaled to two,
+  // its third the depth range scaled to two (column-major: a row is every fourth float)
+  const matrix = light_view_projection(plan);
+  const row = (index) => Math.hypot(matrix[index], matrix[index + 4], matrix[index + 8]);
+  assert.ok(Math.abs(2 / row(0) - 2 * box.half) < 1e-4, `${2 / row(0)} against ${2 * box.half}`);
+  assert.ok(Math.abs(2 / row(2) - (box.far - box.near)) < 1e-4, `${2 / row(2)} against ${box.far - box.near}`);
+  // a plan made by hand, without a box, gets the one that never fitted anything
+  const bare = light_view_projection({ light: plan.light });
+  assert.ok(Math.abs(2 / Math.hypot(bare[0], bare[4], bare[8]) - 24) < 1e-4);
+  // the same frame read again is the same box in the same plan
+  const again = engine.renderPlan();
+  assert.deepEqual([again.shadowBox.centre.x, again.shadowBox.centre.y, again.shadowBox.half, again.shadowBox.near, again.shadowBox.far], [box.centre.x, box.centre.y, box.half, box.near, box.far]);
+  assert.equal(again.hashHex, plan.hashHex);
+  // the box is in the hash: two frames whose boxes differ never share one
+  const other = (() => {
+    engine.camera([-2, 4.2, 0.3], [-1.6, 0, 0]);
+    return engine.renderPlan();
+  })();
+  assert.notEqual(other.hashHex, plan.hashHex);
+  assert.notDeepEqual([other.shadowBox.centre.x, other.shadowBox.centre.y], [box.centre.x, box.centre.y]);
+});
+
+test("shadows follow what the frame shows: a receiver far from the light's axis gets a box of its own, and a frame with nothing to show falls back on the old one", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(6);
+  // the light at (0, 8, 4) looks down z toward the render origin: x is across its box
+  const far = engine.spawn({ shape: "cube", position: [14, 0, 0], scale: [1, 1, 1], color: 0x808080 }).lastSpawned;
+  // out of the picture and above it, on the light's way to the cube: a caster
+  const caster = engine.spawn({ shape: "cube", position: [14, 5, 2.5], scale: [0.5, 0.5, 0.5], color: 0x808080 }).lastSpawned;
+  // behind the camera: nothing to the picture
+  const behind = engine.spawn({ shape: "cube", position: [14, 0, 8], scale: [1, 1, 1], color: 0x808080 }).lastSpawned;
+  assert.equal(engine.camera([14, 0, 4], [14, 0, 0]).lastError, 0);
+  assert.equal(engine.light([0, 8, 4], 0xffffff).lastError, 0);
+  const plan = engine.renderAt(0);
+  const box = plan.shadowBox;
+  assert.equal(box.fitted, true);
+  assert.ok(Math.abs(box.centre.x - 14) < 0.01, `centre ${box.centre.x}`);
+  // one cube two units wide, counted as its sphere: a box a seventh as wide as
+  // the fixed one, a texel nearly seven times finer
+  assert.ok(box.half < 2, `half ${box.half}`);
+  assert.ok(box.texel * 6 < 24 / 1024);
+  assert.deepEqual([ids(plan.draws), ids(plan.culled)], [[far, caster], [behind]]);
+  // nothing in the picture: the render origin's own box, and nothing is left out by it
+  engine.reset(4);
+  engine.spawn({ shape: "cube", position: [0, 0, 14], scale: [1, 1, 1], color: 0x808080 });
+  assert.equal(engine.camera([0, 0, 0], [0, 0, -1]).lastError, 0);
+  assert.equal(engine.light([4, 8, 4], 0xffffff).lastError, 0);
+  const empty = engine.renderPlan();
+  assert.equal(empty.shadowBox.fitted, false);
+  // the words are floats: the fallback's 0.1 is the float nearest a tenth
+  assert.deepEqual(
+    [empty.shadowBox.centre.x, empty.shadowBox.centre.y, empty.shadowBox.half, empty.shadowBox.near, empty.shadowBox.far, empty.shadowBox.texel].map((value) => Math.fround(value)),
+    [0, 0, 12, Math.fround(0.1), 40, 24 / 1024],
+  );
 });

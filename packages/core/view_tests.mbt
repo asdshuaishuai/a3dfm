@@ -342,3 +342,340 @@ test "view: places come first: every entity stands where its matrix puts it, bit
     made[world.index_of(grandchild)].values[12].reinterpret_as_int(),
   )
 }
+
+///|
+// the frame's view of a world as the wasm host takes it: the places first,
+// then the view with its fitted shadow box
+fn view_fitted(world : World) -> (View, FixedArray[Float]) {
+  let origin = world.render_origin()
+  let kept = FixedArray::makei(world.used, fn(_ : Int32) {
+    Mat4::{ values: FixedArray::make(16, 0.0F), }
+  })
+  let (places, _written) = world.frame_places(origin, kept)
+  let view = world.frame_view(
+    places,
+    FRAME_WIDTH,
+    FRAME_HEIGHT,
+    None,
+    ShadowFit::new(world.used),
+  )
+  (view, places)
+}
+
+///|
+test "view: the box's centre slides onto what stands near the camera, and sits on that alone when the near side is wider than the box" {
+  let texel = 2.0F * SHADOW_HALF / Float::from_int(SHADOW_SIZE)
+  // the whole view's centre is far to the right of a near side that fits:
+  // the last texel of the grid the box may stand on, with the near side inside
+  assert_eq(fit_centre(20.0F, -10.0F, -6.0F, 12.0F, texel), 85.0F * texel)
+  assert_eq(fit_centre(-30.0F, -10.0F, -6.0F, 12.0F, texel), -18.0F)
+  // the near side inside the box's reach already: the view's own centre
+  assert_eq(fit_centre(0.0F, -10.0F, -6.0F, 12.0F, texel), 0.0F)
+  // a near side wider than the box: its centre, on the grid
+  assert_true(
+    view_near(fit_centre(0.0F, 10.0F, 40.0F, 12.0F, texel), 25.0F, texel),
+  )
+  // a centre off the grid lands on it, and the near side never falls out
+  let slid = fit_centre(30.0F, -10.02F, -6.0F, 12.0F, texel)
+  assert_eq(slid / texel, (slid / texel).floor())
+  assert_true(slid - 12.0F <= -10.02F)
+}
+
+///|
+test "view: the shadow box is fitted to what the frame shows: a small thing gets a small box, on the light's axis where it stands" {
+  let world = World::new()
+  world.reset(3U)
+  let small = world.spawn_at(
+    SHAPE_CUBE,
+    spot(0, 0, 0),
+    Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2, },
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(world.set_camera_at(spot(0, 0, 6 * ONE), spot(0, 0, 0)), ERR_NONE)
+  assert_eq(
+    world.set_light_at(spot(4 * ONE, 8 * ONE, 4 * ONE), 0xFFF1D6),
+    ERR_NONE,
+  )
+  let (view, places) = view_fitted(world)
+  let box = view.shadow
+  assert_true(box.fitted)
+  // the cube is a box of half 0.5: across the light's diagonal it spans
+  // sqrt(3) / 2, two texels more, and up to the next sixty-fourth
+  assert_eq(box.half, 56.0F / 64.0F)
+  assert_eq(box.half * 64.0F, (box.half * 64.0F).floor())
+  // on the axis through the render origin, where the cube stands
+  assert_true(view_near(box.cx, 0.0F, 0.001F))
+  assert_true(view_near(box.cy, 0.0F, 0.001F))
+  assert_eq(box.half * 2.0F / Float::from_int(SHADOW_SIZE) < 0.0234F, true)
+  assert_true(
+    box.holds(places[0], places[1], places[2], world.entity_radius(0, None)),
+  )
+  assert_true(box.near >= SHADOW_NEAR)
+  assert_true(box.far > box.near)
+  // the same frame fitted again is the same box, bit for bit
+  let (again, _places) = view_fitted(world)
+  assert_eq(again.shadow.cx.reinterpret_as_int(), box.cx.reinterpret_as_int())
+  assert_eq(
+    again.shadow.half.reinterpret_as_int(),
+    box.half.reinterpret_as_int(),
+  )
+  assert_eq(
+    again.shadow.near.reinterpret_as_int(),
+    box.near.reinterpret_as_int(),
+  )
+  assert_eq(again.shadow.far.reinterpret_as_int(), box.far.reinterpret_as_int())
+  ignore(small)
+}
+
+///|
+test "view: a floor counts for the piece of it the frame shows, not for its whole extent" {
+  let world = World::new()
+  world.reset(3U)
+  // a floor twenty-four units across, a slab floating above it, seen from above
+  let floor = world.spawn_at(
+    SHAPE_CUBE,
+    spot(0, -1, 0),
+    Vec3::{ x: 12 * ONE, y: ONE, z: 12 * ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  let slab = world.spawn_at(
+    SHAPE_CUBE,
+    spot(0, 0, 0),
+    Vec3::{ x: ONE / 4, y: ONE / 20, z: 2 * ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(
+    world.set_camera_at(
+      spot(-2 * ONE, 42 * ONE / 10, 3 * ONE / 10),
+      spot(-2 * ONE, 0, 0),
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.set_light_at(spot(11 * ONE, 11 * ONE, 0), 0xFFF1D6), ERR_NONE)
+  let (view, _places) = view_fitted(world)
+  let box = view.shadow
+  assert_true(box.fitted)
+  // the floor's own sphere is seventeen wide; the frame sees about seven of it
+  // across from four up, and the box says so
+  assert_true(world.entity_radius(world.index_of(floor), None) > 16.0F)
+  assert_true(box.half > 3.0F && box.half < 6.0F)
+  // the slab above the floor is inside, and so is every point of the floor
+  // the camera looks at
+  let slab_at = world.entity_framed(world.index_of(slab))
+  assert_true(
+    box.holds(
+      Float::from_int(slab_at.x) / 65536.0F,
+      Float::from_int(slab_at.y) / 65536.0F,
+      Float::from_int(slab_at.z) / 65536.0F,
+      0.0F,
+    ),
+  )
+  assert_true(box.holds(-2.0F, 0.0F, 0.0F, 0.0F))
+  assert_true(box.holds(-4.0F, 0.0F, 1.0F, 0.0F))
+}
+
+///|
+test "view: a view with more in it than the box keeps the width and the texel, and slides onto what stands near the camera" {
+  let world = World::new()
+  world.reset(4U)
+  // four cubes walking away from the camera and to the right: together wider
+  // than the box, the first two within twelve of the camera
+  for step in 0..<4 {
+    ignore(
+      world.spawn_at(
+        SHAPE_CUBE,
+        spot(step * 3 * ONE, 0, -step * 5 * ONE),
+        Vec3::{ x: 4 * ONE, y: 4 * ONE, z: 4 * ONE, },
+        Vec3::zero(),
+        0x808080,
+      ),
+    )
+  }
+  assert_eq(
+    world.set_camera_at(
+      spot(2 * ONE, 4 * ONE, 10 * ONE),
+      spot(4 * ONE, 0, -6 * ONE),
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_light_at(spot(4 * ONE, 8 * ONE, 4 * ONE), 0xFFF1D6),
+    ERR_NONE,
+  )
+  let origin = world.render_origin()
+  let kept = FixedArray::makei(world.used, fn(_ : Int32) {
+    Mat4::{ values: FixedArray::make(16, 0.0F), }
+  })
+  let (places, _written) = world.frame_places(origin, kept)
+  let fit = ShadowFit::new(world.used)
+  let view = world.frame_view(places, FRAME_WIDTH, FRAME_HEIGHT, None, fit)
+  let box = view.shadow
+  assert_true(box.fitted)
+  assert_eq(box.half, SHADOW_HALF)
+  // every cube is in the frame, and together they are wider than the box
+  for index in 0..<world.used {
+    assert_true(
+      view.frustum.holds(
+        places[index * 3],
+        places[index * 3 + 1],
+        places[index * 3 + 2],
+        world.entity_radius(index, None),
+      ),
+    )
+  }
+  assert_true(fit.extents[1] - fit.extents[0] > 2.0F * SHADOW_HALF)
+  // what stands near the camera is inside the box, across and up the light
+  assert_true(box.cx - box.half <= fit.extents[6] + 0.001F)
+  assert_true(box.cx + box.half >= fit.extents[7] - 0.001F)
+  assert_true(box.cy - box.half <= fit.extents[8] + 0.001F)
+  assert_true(box.cy + box.half >= fit.extents[9] - 0.001F)
+  // and the box is not where the centre of the whole view would put it
+  let centre = (fit.extents[0] + fit.extents[1]) * 0.5F
+  assert_true(centre - box.cx > 1.0F)
+}
+
+///|
+test "view: what stands far from the light's axis gets shadows where it is, and what stands far from the frame does not matter" {
+  let world = World::new()
+  world.reset(5U)
+  // the light at (0, 8, 4) looks along -z toward the origin: its axis runs
+  // down the middle of the floor, and x is across it
+  let far = world.spawn_at(
+    SHAPE_CUBE,
+    spot(14 * ONE, 0, 0),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  // out of the frame, on the light's way to the cube: a caster
+  let caster = world.spawn_at(
+    SHAPE_CUBE,
+    spot(14 * ONE, 5 * ONE, 2 * ONE + ONE / 2),
+    Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2, },
+    Vec3::zero(),
+    0x808080,
+  )
+  // behind the camera and beside the box: nothing to the picture
+  let beside = world.spawn_at(
+    SHAPE_CUBE,
+    spot(14 * ONE, 0, 8 * ONE),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(
+    world.set_camera_at(spot(14 * ONE, ONE, 4 * ONE), spot(14 * ONE, 0, 0)),
+    ERR_NONE,
+  )
+  assert_eq(world.set_light_at(spot(0, 8 * ONE, 4 * ONE), 0xFFF1D6), ERR_NONE)
+  let (view, places) = view_fitted(world)
+  let box = view.shadow
+  let fixed = ShadowBox::build(world.light_position_framed())
+  assert_true(box.fitted)
+  // one cube two units across, a unit and three quarters from its middle to
+  // its corner: its sphere is the box, a seventh as wide as the fixed one
+  assert_eq(box.half, 112.0F / 64.0F)
+  assert_true(view_near(box.cx, 14.0F, 0.01F))
+  let far_index = world.index_of(far)
+  let caster_index = world.index_of(caster)
+  let beside_index = world.index_of(beside)
+  let radius = world.entity_radius(far_index, None)
+  // fourteen across the axis: outside the box that never fitted anything
+  assert_false(fixed.holds(places[far_index * 3], 0.0F, 0.0F, radius))
+  assert_true(box.holds(places[far_index * 3], 0.0F, 0.0F, radius))
+  assert_true(
+    world.entity_matters(
+      far_index,
+      view,
+      places[far_index * 3],
+      0.0F,
+      0.0F,
+      radius,
+    ),
+  )
+  assert_true(
+    world.entity_matters(
+      caster_index,
+      view,
+      places[caster_index * 3],
+      places[caster_index * 3 + 1],
+      places[caster_index * 3 + 2],
+      world.entity_radius(caster_index, None),
+    ),
+  )
+  assert_false(
+    world.entity_matters(
+      beside_index,
+      view,
+      places[beside_index * 3],
+      places[beside_index * 3 + 1],
+      places[beside_index * 3 + 2],
+      world.entity_radius(beside_index, None),
+    ),
+  )
+}
+
+///|
+test "view: a frame with nothing to fit falls back on the render origin's own box, and so does a light standing on it" {
+  let world = World::new()
+  world.reset(3U)
+  ignore(
+    world.spawn_at(
+      SHAPE_CUBE,
+      spot(0, 0, 14 * ONE),
+      Vec3::{ x: ONE, y: ONE, z: ONE, },
+      Vec3::zero(),
+      0x808080,
+    ),
+  )
+  // the camera stands at the origin looking away from the cube, which is
+  // behind it and behind the light too: nothing is in the frame
+  assert_eq(world.set_camera_at(spot(0, 0, 0), spot(0, 0, -ONE)), ERR_NONE)
+  assert_eq(
+    world.set_light_at(spot(4 * ONE, 8 * ONE, 4 * ONE), 0xFFF1D6),
+    ERR_NONE,
+  )
+  let (view, _places) = view_fitted(world)
+  assert_false(view.shadow.fitted)
+  assert_eq(view.shadow.half, SHADOW_HALF)
+  assert_eq(view.shadow.near, SHADOW_NEAR)
+  assert_eq(view.shadow.far, SHADOW_FAR)
+  assert_eq(world.set_light_at(spot(0, 0, 0), 0xFFF1D6), ERR_NONE)
+  let (unaimed, _places) = view_fitted(world)
+  assert_false(unaimed.shadow.aimed)
+  assert_false(unaimed.shadow.fitted)
+  assert_true(unaimed.shadow.holds(50.0F, 0.0F, 0.0F, 0.0F))
+}
+
+///|
+test "view: a camera standing inside a box gets the whole of what it can see" {
+  let world = World::new()
+  world.reset(2U)
+  // a room the camera stands in: a box thirty wide, hollow or not is nothing
+  // the fit can know, so the frame's whole reach counts
+  assert_eq(
+    world.spawn_at(
+      SHAPE_CUBE,
+      spot(0, 4 * ONE, 0),
+      Vec3::{ x: 15 * ONE, y: 10 * ONE, z: 15 * ONE, },
+      Vec3::zero(),
+      0x808080,
+    ),
+    1,
+  )
+  assert_eq(
+    world.set_camera_at(spot(0, 2 * ONE, 0), spot(0, 2 * ONE, -ONE)),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_light_at(spot(4 * ONE, 8 * ONE, 4 * ONE), 0xFFF1D6),
+    ERR_NONE,
+  )
+  let (view, _places) = view_fitted(world)
+  let box = view.shadow
+  assert_true(box.fitted)
+  assert_eq(box.half, SHADOW_HALF)
+}

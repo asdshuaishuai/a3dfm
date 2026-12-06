@@ -688,7 +688,7 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 56
+pub const PLAN_VERSION : Int32 = 57
 
 pub const PROTOCOL_VERSION : Int32 = 55
 
@@ -698,9 +698,11 @@ pub const REQUEST_CULLED : Int32 = 72
 
 pub const REQUEST_FOCUS : Int32 = 71
 
-pub const REQUEST_HEADER_WORDS : Int32 = 105
+pub const REQUEST_HEADER_WORDS : Int32 = 110
 
 pub const REQUEST_LIGHT : Int32 = 99
+
+pub const REQUEST_SHADOW : Int32 = 105
 
 pub const REQUEST_STAR_FIELD : Int32 = 69
 
@@ -732,9 +734,15 @@ pub const SCATTER_SOURCE_NOISE : Int32 = 1
 
 pub const SHADOW_FAR : Float = 40.0
 
+pub const SHADOW_FIT_MIN : Float = 0.5
+
+pub const SHADOW_FOCUS : Float = 12.0
+
 pub const SHADOW_HALF : Float = 12.0
 
 pub const SHADOW_NEAR : Float = 0.1
+
+pub const SHADOW_SIZE : Int32 = 1024
 
 pub const SHAPE_CUBE : Int32 = 0
 
@@ -1240,6 +1248,7 @@ pub struct Frustum {
 }
 pub fn Frustum::build(@fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32) -> Self
 pub fn Frustum::holds(Self, Float, Float, Float, Float) -> Bool
+pub fn Frustum::holds_camera(Self, Float, Float, Float, Float) -> Bool
 
 pub struct Lamp {
   alive : Bool
@@ -1382,9 +1391,30 @@ pub struct ShadowBox {
   zy : Float
   zz : Float
   aimed : Bool
+  cx : Float
+  cy : Float
+  half : Float
+  near : Float
+  far : Float
+  fitted : Bool
 }
 pub fn ShadowBox::build(@fixed.Vec3) -> Self
+pub fn ShadowBox::fit(Self, World, FixedArray[Float], Frustum, @assets.MeshStore?, ShadowFit) -> Self
 pub fn ShadowBox::holds(Self, Float, Float, Float, Float) -> Bool
+
+pub(all) struct ShadowFit {
+  radii : FixedArray[Float]
+  held : FixedArray[Bool]
+  live : FixedArray[Bool]
+  camera : FixedArray[Float]
+  light : FixedArray[Float]
+  extents : FixedArray[Float]
+  corners : FixedArray[Float]
+  polygons : FixedArray[Float]
+  points : FixedArray[Float]
+  block : FixedArray[Float]
+}
+pub fn ShadowFit::new(Int32) -> Self
 
 pub struct SimCache {
   mut author_hash : UInt64
@@ -1595,9 +1625,10 @@ pub fn World::focus(Self) -> Int32
 pub fn World::frame_matrix(Self, Int32, @fixed.Vec3L, FixedArray[@fixed.Mat4], FixedArray[Bool]) -> Unit
 pub fn World::frame_matters(Self, FixedArray[@fixed.Mat4], View, @assets.MeshStore?) -> FixedArray[Bool]
 pub fn World::frame_matters_at(Self, FixedArray[Float], View, @assets.MeshStore?) -> FixedArray[Bool]
+pub fn World::frame_matters_by(Self, FixedArray[Float], View, FixedArray[Float]) -> FixedArray[Bool]
 pub fn World::frame_palette_slots(Self, @assets.MeshStore) -> Int32
 pub fn World::frame_places(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> (FixedArray[Float], FixedArray[Bool])
-pub fn World::frame_view(Self, FixedArray[Float], Int32, Int32) -> View
+pub fn World::frame_view(Self, FixedArray[Float], Int32, Int32, @assets.MeshStore?, ShadowFit) -> View
 pub fn World::framed(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::grade_contrast(Self) -> Int32
 pub fn World::grade_gain(Self) -> Int32

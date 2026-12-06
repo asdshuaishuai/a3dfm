@@ -884,6 +884,32 @@ fn read_plan(
       word(view, 38),
     ),
     bones: plan_bones(state),
+    shadowBox: plan_shadow_box(view),
+  }
+}
+
+///|
+// the shadow box the frame fitted, read off the five words after the key
+// light. The words of the box that never fitted anything are the constants
+// the core began with, and that is how a fallback is told apart
+fn plan_shadow_box(view : JsDataView) -> PlanShadowBox {
+  let cx = float_word(view, @core.REQUEST_SHADOW)
+  let cy = float_word(view, @core.REQUEST_SHADOW + 1)
+  let half = float_word(view, @core.REQUEST_SHADOW + 2)
+  let near = float_word(view, @core.REQUEST_SHADOW + 3)
+  let far = float_word(view, @core.REQUEST_SHADOW + 4)
+  let fitted = !(cx == 0.0F &&
+    cy == 0.0F &&
+    half == @core.SHADOW_HALF &&
+    near == @core.SHADOW_NEAR &&
+    far == @core.SHADOW_FAR)
+  PlanShadowBox::{
+    centre: Vec3F::{ x: cx, y: cy, z: 0.0F, },
+    half,
+    near,
+    far,
+    texel: half * 2.0F / Float::from_int(@core.SHADOW_SIZE),
+    fitted,
   }
 }
 

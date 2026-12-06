@@ -307,3 +307,105 @@ test("a track's place is written to the step a million units out, and one past t
   // ... while one centred a unit inside may reach exactly the edge: tick 0 sits at centre plus the radius
   assert.equal(engine.sampleTracks(0).find((track) => track.id === 2).value.x, edge);
 });
+
+// The anchor: particles, colliders and scatter fields are written in the
+// frame of a 32-bit origin, so what carries them has to stand within 16 units
+// of it, and the anchor has to stand where it covers them.
+
+test("a jet and its field plan exactly the same a million units away, with the anchor where the scene stands", () => {
+  const shift = [1_000_000, -2_000_000, 3_000_000];
+  const lift = (place) => place.map((value, axis) => value + shift[axis]);
+  const build = (engine, move) => {
+    engine.reset(31);
+    // the anchor first: nothing may emit outside its box
+    assert.equal(engine.anchor(move([0, 0, 0])).lastError, 0);
+    const nozzle = engine.spawn({ shape: "orb", position: move([0, 1, 0]), scale: [0.15, 0.15, 0.15], color: 0xffffff }).lastSpawned;
+    const put = (result) => assert.equal(result.lastError, 0, JSON.stringify(result.diagnostics));
+    put(engine.track({ id: 1, target: nozzle, property: "position", kind: "keys", mode: "loop", length: 120, keys: [[0, ...move([0, 1, 0])], [60, ...move([0.5, 1.4, -0.3])], [120, ...move([0, 1, 0])]] }));
+    put(engine.emitter({ target: nozzle, count: 24, speed: 2, spread: 0.3, tilt: 0.1, gravity: 1, life: 30, period: 60, seed: 5, floor: -1 }));
+    // the field's box is written in the anchor frame, so it is the same box in both scenes
+    put(engine.scatter({ target: nozzle, resolution: 4, iterations: 2, diffusivity: 0.5, centre: [0, 0.5, 0], halfExtent: [2, 2, 2] }));
+    assert.equal(engine.camera(move([0.25, 1.3, 6]), move([0, 0.5, 0])).lastError, 0);
+    assert.equal(engine.light(move([-4, 8, 5]), 0xfff1d6).lastError, 0);
+    return nozzle;
+  };
+  const near = create_agent_field(bytes);
+  const far = create_agent_field(bytes);
+  const nearNozzle = build(near, (place) => place.map((value, axis) => value + [20, 0, 0][axis]));
+  const farNozzle = build(far, lift);
+  const region = (engine, name) => {
+    const memory = engine.exports.memory;
+    const length = engine.exports[`${name}_length`]();
+    return length > 0 ? new Uint8Array(memory.buffer, engine.exports[`${name}_address`](), length).slice() : new Uint8Array();
+  };
+  assert.deepEqual(plain(near.observe().anchor), { x: 20, y: 0, z: 0 });
+  assert.deepEqual(plain(far.observe().anchor), { x: shift[0], y: shift[1], z: shift[2] });
+  for (const tick of [0, 7, 23, 45, 60, 61, 119]) {
+    const here = near.renderAt(tick);
+    const there = far.renderAt(tick);
+    // the nozzle, the camera and the light: the same words in both plans
+    assert.deepEqual(plain(here.camera.position), plain(there.camera.position));
+    assert.deepEqual(plain(here.light.position), plain(there.light.position));
+    const a = here.draws.find((draw) => draw.id === nearNozzle);
+    const b = there.draws.find((draw) => draw.id === farNozzle);
+    assert.deepEqual([plain(b.position), b.model], [plain(a.position), a.model]);
+    // the particles, and the field past the header that names the origin
+    assert.deepEqual(region(far, "particles"), region(near, "particles"));
+    assert.deepEqual(region(far, "scatter").subarray(40), region(near, "scatter").subarray(40));
+    assert.equal(there.snapshotHashHex.length, 16);
+    // the field's box is where it was relative to the camera; the sample speaks of the world
+    assert.deepEqual(plain(there.scatters[0].centre), plain(here.scatters[0].centre));
+    const homeCentre = near.sampleScatter(tick)[0].centre;
+    const awayCentre = far.sampleScatter(tick)[0].centre;
+    // the near scene itself stands twenty units over
+    assert.deepEqual([awayCentre.x - homeCentre.x, awayCentre.y - homeCentre.y, awayCentre.z - homeCentre.z], [shift[0] - 20, shift[1], shift[2]]);
+    assert.deepEqual([homeCentre.x, homeCentre.y, homeCentre.z], [20, 0.5, 0]);
+    for (const [x, y] of probePixels) {
+      assert.equal(far.query(x, y).id, near.query(x, y).id, `tick ${tick} pixel ${x},${y}`);
+    }
+  }
+  assert.equal(near.renderAt(23).draws.find((draw) => draw.id === nearNozzle).particleCount, 24);
+});
+
+test("the anchor is an evaluation parameter: it covers what is written in its frame, moves no hash and comes home on reset", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(7);
+  const home = engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.2, 0.2, 0.2] }).lastSpawned;
+  assert.equal(engine.emitter({ target: home, count: 8, speed: 1, spread: 0.2, tilt: 0, gravity: 1, life: 30, period: 60, seed: 1, floor: -1 }).lastError, 0);
+  const before = engine.observe();
+  // moving the anchor, as long as its box still covers the emitter, changes no hash and no sequence
+  assert.equal(engine.anchor([10, 0, 0]).lastError, 0);
+  const moved = engine.observe();
+  assert.deepEqual(plain(moved.anchor), { x: 10, y: 0, z: 0 });
+  assert.equal(moved.stateHashHex, before.stateHashHex);
+  assert.equal(moved.installHashHex, before.installHashHex);
+  assert.equal(moved.sequence, before.sequence);
+  assert.equal(engine.renderPlan().hashHex.length, 16);
+  // an anchor that would leave the emitter outside its box is refused, and says why
+  const away = engine.anchor([1_000_000, 0, 0]);
+  assert.equal(away.lastError, -5);
+  assert.match(away.diagnostics[0].message, /anchor/);
+  assert.deepEqual(plain(engine.observe().anchor), { x: 10, y: 0, z: 0 });
+  // nothing may emit, collide or carry a field outside the box
+  const far = engine.spawn({ shape: "orb", position: [1_000_000, 0, 1], scale: [0.2, 0.2, 0.2] }).lastSpawned;
+  const jet = engine.emitter({ target: far, count: 8, speed: 1, spread: 0.2, tilt: 0, gravity: 1, life: 30, period: 60, seed: 1, floor: -1 });
+  assert.equal(jet.lastError, -5);
+  assert.match(jet.diagnostics[0].message, /anchor/);
+  assert.equal(engine.collider({ target: far, kind: "box" }).lastError, -5);
+  // nor may a track take what emits out of the box, which stands around the anchor at ten
+  const out = engine.track({ id: 1, target: home, property: "position", kind: "keys", length: 60, keys: [[0, 0, 1, 0], [60, 30, 1, 0]] });
+  assert.equal(out.lastError, -5);
+  assert.equal(engine.track({ id: 1, target: home, property: "position", kind: "keys", length: 60, keys: [[0, 0, 1, 0], [60, 20, 1, 0]] }).lastError, 0);
+  // the anchor moves to the far orb once nothing emits near the origin, and only then may the orb emit
+  assert.equal(engine.anchor([1_000_000, 0, 0]).lastError, -5);
+  engine.clearTrack(1);
+  engine.clearEmitter(home);
+  assert.equal(engine.anchor([1_000_000, 0, 0]).lastError, 0);
+  assert.equal(engine.emitter({ target: far, count: 8, speed: 1, spread: 0.2, tilt: 0, gravity: 1, life: 30, period: 60, seed: 1, floor: -1 }).lastError, 0);
+  assert.equal(engine.collider({ target: far, kind: "box" }).lastError, 0);
+  assert.equal(engine.camera([1_000_000.25, 0.3, 7], [1_000_000, 0, 1]).lastError, 0);
+  assert.deepEqual(plain(engine.renderPlan().draws.find((draw) => draw.id === far).position), { x: 0, y: 0, z: -6 });
+  // reset brings the anchor home
+  engine.reset(3);
+  assert.deepEqual(plain(engine.observe().anchor), { x: 0, y: 0, z: 0 });
+});

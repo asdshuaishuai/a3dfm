@@ -494,7 +494,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "scatter",
       topic: "volume",
       summary: "gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters",
-      rule: "source emitter (the default) needs the target to carry an emitter and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume",
+      rule: "source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume",
       params: [
         free("target"),
         choice("source", ["emitter", "noise"]),
@@ -526,7 +526,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "emitter",
       topic: "time",
       summary: "attaches a closed-form particle emitter to an entity",
-      rule: "period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; deleting the entity needs clearEmitter first",
+      rule: "period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; the target has to stand within 16 units of the anchor, everywhere its position tracks can take it (engine.anchor moves the anchor); deleting the entity needs clearEmitter first",
       params: [
         free("target"),
         count("count", 1.0F, 256.0),
@@ -574,7 +574,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "track",
       topic: "time",
       summary: "defines or replaces a time track bound to an entity property",
-      rule: "keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units); relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds",
+      rule: "keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units), except on a target that emits, collides or carries a field, which the track has to keep within 16 units of the anchor; relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds",
       params: [
         needed(count("id", 1.0F, 128.0)),
         free("target"),
@@ -654,7 +654,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "collider",
       topic: "scene",
       summary: "declares an entity as a physics body for checkPhysics",
-      rule: "deleting the entity needs a none collider first",
+      rule: "the target has to stand within 16 units of the anchor, everywhere its position tracks can take it (engine.anchor moves the anchor); deleting the entity needs a none collider first",
       params: [
         free("target"),
         choice("kind", ["box", "sphere", "none"]),
@@ -675,6 +675,13 @@ fn api_schema() -> Array[CommandSchema] {
       summary: "sets the camera and its focal length: position, target, focal",
       rule: "both positions are world positions, every component " +
       "within -1073741824..1073741824 (2^30 units); focal within 0.25..12",
+      params: [],
+    },
+    CommandSchema::{
+      name: "anchor",
+      topic: "scene",
+      summary: "sets the anchor: the origin of the frame that particles, colliders and scatter fields are written in",
+      rule: "positional arguments; a world position within -1073741824..1073741824 (2^30 units) whose box of 16 units covers everything that emits, collides or carries a field of particles, everywhere their tracks can take them (set the anchor before those, or keep them near the world origin); reset brings it home; it is an evaluation parameter: not hashed, and the sequence does not move",
       params: [],
     },
     CommandSchema::{

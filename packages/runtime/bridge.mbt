@@ -341,6 +341,20 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
     planHashHex: hash_hex(plan_hash),
     planLength: metrics[@core.METRIC_PLAN_LENGTH],
     queryId: metrics[@core.METRIC_QUERY_ID],
+    anchor: Vec3D::{
+      x: wide_point(
+        metrics[@core.METRIC_ANCHOR_X_LO],
+        metrics[@core.METRIC_ANCHOR_X_HI],
+      ),
+      y: wide_point(
+        metrics[@core.METRIC_ANCHOR_Y_LO],
+        metrics[@core.METRIC_ANCHOR_Y_HI],
+      ),
+      z: wide_point(
+        metrics[@core.METRIC_ANCHOR_Z_LO],
+        metrics[@core.METRIC_ANCHOR_Z_HI],
+      ),
+    },
     camera: Camera::{
       position: Vec3D::{
         x: wide_point(
@@ -1014,6 +1028,14 @@ fn camera_focal_command(
   put_place(command, 1, position)
   put_place(command, 25, target)
   put_i32(command, 49, fixed(focal))
+  command
+}
+
+///|
+fn anchor_command(position : Vec3D) -> FixedArray[Byte] {
+  let command = command_buffer(@core.ANCHOR_BYTES)
+  put_u8(command, 0, @core.CMD_ANCHOR)
+  put_place(command, 1, position)
   command
 }
 

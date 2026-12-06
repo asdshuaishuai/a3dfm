@@ -385,6 +385,76 @@ fn track_orbit_valid(
 }
 
 ///|
+// whether every place a position track can take its target to lies inside the
+// box the 32-bit frame covers around an origin. A relative track adds what it
+// names to where the entity was authored; what is blended between two places
+// or swung through stays inside the box they span
+fn track_near_anchor(
+  world : World,
+  track : Track,
+  index : Int32,
+  origin : Vec3L,
+) -> Bool {
+  if track.property != TRACK_POSITION {
+    return true
+  }
+  let keys = track.keys
+  let authored = world.entities[index].position()
+  let limit = MAX_COORD.to_int64()
+  let inside = fn(x : Int64, y : Int64, z : Int64) -> Bool {
+    track_abs(x - origin.x) <= limit &&
+    track_abs(y - origin.y) <= limit &&
+    track_abs(z - origin.z) <= limit
+  }
+  let holds = fn(x : Int64, y : Int64, z : Int64) -> Bool {
+    if track.relative {
+      inside(authored.x + x, authored.y + y, authored.z + z)
+    } else {
+      inside(x, y, z)
+    }
+  }
+  if track.kind == TRACK_KEYS {
+    for key in 0..<track.key_count {
+      if !holds(keys[key * 4 + 1], keys[key * 4 + 2], keys[key * 4 + 3]) {
+        return false
+      }
+    }
+    true
+  } else if track.kind == TRACK_ORBIT {
+    // the two semi-axes together bound the ellipse turned any way about the vertical
+    let reach = keys[3] + keys[4]
+    let (cx, cy, cz) = if track.relative {
+      (authored.x + keys[0], authored.y + keys[1], authored.z + keys[2])
+    } else {
+      (keys[0], keys[1], keys[2])
+    }
+    inside(cx - reach, cy, cz - reach) && inside(cx + reach, cy, cz + reach)
+  } else if track.kind == TRACK_SPRING {
+    holds(keys[0], keys[1], keys[2]) &&
+    holds(keys[3], keys[4], keys[5]) &&
+    (
+      keys[7] >= ONE.to_int64() ||
+      holds(
+        2L * keys[3] - keys[0],
+        2L * keys[4] - keys[1],
+        2L * keys[5] - keys[2],
+      )
+    )
+  } else {
+    holds(
+      keys[0] - 2L * keys[3],
+      keys[1] - 2L * keys[4],
+      keys[2] - 2L * keys[5],
+    ) &&
+    holds(
+      keys[0] + 2L * keys[3],
+      keys[1] + 2L * keys[4],
+      keys[2] + 2L * keys[5],
+    )
+  }
+}
+
+///|
 pub fn World::track_count(self : World) -> Int32 {
   let mut count = 0
   for track in self.tracks {
@@ -700,7 +770,7 @@ pub fn World::set_track_periodic_at(
   for index in 0..<(key_count * 4) {
     stored[index] = keys[index]
   }
-  self.tracks[id - 1] = Track::{
+  let set = Track::{
     alive: true,
     id,
     target,
@@ -717,6 +787,15 @@ pub fn World::set_track_periodic_at(
     angles,
     wrap,
   }
+  // what emits, collides or carries a field is written in the anchor frame:
+  // the track may not take it out of the box that frame covers
+  if target != WORLD_TARGET &&
+    property == TRACK_POSITION &&
+    self.needs_anchor(self.find_index(target)) &&
+    !track_near_anchor(self, set, self.find_index(target), self.anchor) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  self.tracks[id - 1] = set
   self.temporal_valid = false
   self.succeed()
   ERR_NONE

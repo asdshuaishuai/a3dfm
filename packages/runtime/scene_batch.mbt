@@ -5,12 +5,13 @@ const MAX_BATCH_OPS : Int32 = 512
 let batch_methods : Array[String] = [
   "absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial",
   "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime",
-  "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment",
-  "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture",
-  "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh",
-  "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "skin", "spaceTime",
-  "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
-  "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours",
+  "anchor", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter",
+  "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material",
+  "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint",
+  "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale",
+  "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track",
+  "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform",
+  "vertexColours",
 ]
 
 ///|

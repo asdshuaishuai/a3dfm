@@ -189,6 +189,7 @@ pub(all) struct Observation {
   planHashHex : String
   planLength : Int32
   queryId : Int32
+  anchor : Vec3D
   camera : Camera
   resolution : JsArray
   staged : Bool

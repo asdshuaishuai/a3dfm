@@ -460,8 +460,79 @@ pub fn World::anchor(self : World) -> Vec3L {
 }
 
 ///|
-pub fn World::set_anchor(self : World, anchor : Vec3L) -> Unit {
+// whether a place lies inside the box the 32-bit frame covers around an origin
+fn anchor_inside(place : Vec3L, origin : Vec3L) -> Bool {
+  let limit = MAX_COORD.to_int64()
+  track_abs(place.x - origin.x) <= limit &&
+  track_abs(place.y - origin.y) <= limit &&
+  track_abs(place.z - origin.z) <= limit
+}
+
+///|
+// whether an entity is written in the anchor frame: it emits, it collides, or
+// a field diffuses what it emits
+pub fn World::needs_anchor(self : World, index : Int32) -> Bool {
+  self.emitters[index].alive ||
+  self.colliders[index].alive ||
+  (
+    self.scatters[index].alive() &&
+    self.scatters[index].source() == SCATTER_SOURCE_EMITTER
+  )
+}
+
+///|
+// whether an entity and every place its position tracks can take it to lie
+// inside the box around an origin of the 32-bit frame
+pub fn World::near_anchor_from(
+  self : World,
+  index : Int32,
+  origin : Vec3L,
+) -> Bool {
+  if !anchor_inside(self.entities[index].position(), origin) {
+    return false
+  }
+  let id = self.entities[index].id()
+  for track in self.tracks {
+    if track.alive &&
+      track.target == id &&
+      !track_near_anchor(self, track, index, origin) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+pub fn World::near_anchor(self : World, index : Int32) -> Bool {
+  self.near_anchor_from(index, self.anchor)
+}
+
+///|
+// whether a box around an origin covers everything that is written in the
+// frame of the anchor, so the anchor may stand there
+pub fn World::anchor_reaches(self : World, origin : Vec3L) -> Bool {
+  for index in 0..<MAX_ENTITIES {
+    if self.entities[index].alive() &&
+      self.needs_anchor(index) &&
+      !self.near_anchor_from(index, origin) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+// the anchor of the 32-bit frame: a world place that has to cover, with its
+// box, everything written in that frame. It is an evaluation parameter, not a
+// revision of the scene: it adds no word to any hash and does not advance the
+// sequence, so moving it leaves every hash as it was
+pub fn World::set_anchor(self : World, anchor : Vec3L) -> Int32 {
+  if !anchor.valid() || !self.anchor_reaches(anchor) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
   self.anchor = anchor
+  self.last_error = ERR_NONE
+  ERR_NONE
 }
 
 ///|

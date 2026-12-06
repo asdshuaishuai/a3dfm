@@ -340,6 +340,19 @@ fn place_high(value : Int64) -> Int32 {
 }
 
 ///|
+// a difference taken in an Int64, held at the ends of the 32-bit frame when it
+// is farther than that
+fn shift_word(value : Int64) -> Int32 {
+  if value < -2_147_483_648L {
+    -2_147_483_648
+  } else if value > 2_147_483_647L {
+    2_147_483_647
+  } else {
+    value.to_int()
+  }
+}
+
+///|
 fn place_is_zero(place : @core.Vec3L) -> Bool {
   place.x == 0L && place.y == 0L && place.z == 0L
 }
@@ -829,6 +842,11 @@ pub fn apply(length : Int32) -> Int32 {
           active_sim_cache().clear()
           @core.apply(candidate, command)
         }
+        @core.Command::Anchor(_) => {
+          // the cached particle states are written in the anchor's own frame
+          active_sim_cache().clear()
+          @core.apply(candidate, command)
+        }
         @core.Command::Frame(width, height) =>
           if frame_size_valid(width, height) {
             runtime.frame_width = width
@@ -880,6 +898,12 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_TARGET_X_HI, place_high(camera.target().x))
   host_metric(@core.METRIC_TARGET_Y_HI, place_high(camera.target().y))
   host_metric(@core.METRIC_TARGET_Z_HI, place_high(camera.target().z))
+  host_metric(@core.METRIC_ANCHOR_X_LO, place_low(world.anchor().x))
+  host_metric(@core.METRIC_ANCHOR_X_HI, place_high(world.anchor().x))
+  host_metric(@core.METRIC_ANCHOR_Y_LO, place_low(world.anchor().y))
+  host_metric(@core.METRIC_ANCHOR_Y_HI, place_high(world.anchor().y))
+  host_metric(@core.METRIC_ANCHOR_Z_LO, place_low(world.anchor().z))
+  host_metric(@core.METRIC_ANCHOR_Z_HI, place_high(world.anchor().z))
   host_metric(@core.METRIC_FRAME_WIDTH, runtime.frame_width)
   host_metric(@core.METRIC_FRAME_HEIGHT, runtime.frame_height)
   host_metric(@core.METRIC_STAGED, if is_staged { 1 } else { 0 })
@@ -1195,7 +1219,7 @@ pub fn physics_address() -> Int32 {
 pub fn physics_report(tick : Int32) -> Int32 {
   let moment = if tick < 0 { runtime.tick } else { tick }
   let world = evaluated_copy(moment)
-  let matrices = world.world_matrices()
+  let matrices = world.world_matrices_from(world.anchor())
   let output = FixedArray::make(
     @core.MAX_PHYSICS_FINDINGS * @core.PHYS_WORDS,
     0,
@@ -1300,15 +1324,28 @@ fn emit_scatter(world : @core.World, moment : Int32, sampling : Bool) -> UInt64 
     0.0F,
   )
   memory_store_i32(SCATTER_ADDRESS, SCATTER_MAGIC)
-  memory_store_i32(SCATTER_ADDRESS + 4, 5)
+  // the field boxes are written in the render frame; the origin they are
+  // relative to rides in the header, so a reader finds the world place again
+  let origin = world.render_origin()
+  memory_store_i32(SCATTER_ADDRESS + 4, 6)
   memory_store_i32(SCATTER_ADDRESS + 8, moment)
   memory_store_i32(SCATTER_ADDRESS + 12, slots.length())
-  let mut cursor = SCATTER_ADDRESS + 16
+  memory_store_i32(SCATTER_ADDRESS + 16, place_low(origin.x))
+  memory_store_i32(SCATTER_ADDRESS + 20, place_high(origin.x))
+  memory_store_i32(SCATTER_ADDRESS + 24, place_low(origin.y))
+  memory_store_i32(SCATTER_ADDRESS + 28, place_high(origin.y))
+  memory_store_i32(SCATTER_ADDRESS + 32, place_low(origin.z))
+  memory_store_i32(SCATTER_ADDRESS + 36, place_high(origin.z))
+  let mut cursor = SCATTER_ADDRESS + 40
   for slot in slots {
     let scatter = world.scatter(slot)
     let entity = world.entity(slot)
     let centre = scatter.centre()
     let extent = scatter.half_extent()
+    let anchor = world.anchor()
+    let frame_x = shift_word(anchor.x + centre.x.to_int64() - origin.x)
+    let frame_y = shift_word(anchor.y + centre.y.to_int64() - origin.y)
+    let frame_z = shift_word(anchor.z + centre.z.to_int64() - origin.z)
     let noise = scatter.source() == @core.SCATTER_SOURCE_NOISE
     let noise_slot = if noise { emit_noise(scatter.noise_seed()) } else { -1 }
     let cells = if noise && !sampling {
@@ -1351,9 +1388,9 @@ fn emit_scatter(world : @core.World, moment : Int32, sampling : Bool) -> UInt64 
       scatter.resolution(),
       scatter.iterations(),
       scatter.diffusivity(),
-      centre.x,
-      centre.y,
-      centre.z,
+      frame_x,
+      frame_y,
+      frame_z,
       extent.x,
       extent.y,
       extent.z,
@@ -1703,6 +1740,18 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
   if systems == 0 {
     return 0
   }
+  // the particles fly in the anchor frame and the plan is written in the
+  // render frame: the way from one origin to the other moves them across
+  let anchor = world.anchor()
+  let origin = world.render_origin()
+  let shift = (anchor.x - origin.x, anchor.y - origin.y, anchor.z - origin.z)
+  let framed = fn(x : Int32, y : Int32, z : Int32) -> (Int32, Int32, Int32) {
+    (
+      shift_word(shift.0 + x.to_int64()),
+      shift_word(shift.1 + y.to_int64()),
+      shift_word(shift.2 + z.to_int64()),
+    )
+  }
   write_particle_word(0, PARTICLE_MAGIC)
   write_particle_word(1, PARTICLE_VERSION)
   write_particle_word(2, tick)
@@ -1731,7 +1780,7 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
       }
       for layer in 0..<layers {
         let moment = tick - layer
-        let (x, y, z, fade) = world.particle(
+        let (raw_x, raw_y, raw_z, fade) = world.particle(
           slot,
           item,
           if moment < 0 {
@@ -1740,13 +1789,14 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
             moment
           },
         )
+        let (x, y, z) = framed(raw_x, raw_y, raw_z)
         let ghost = Float::from_int(layer)
         let size = scale *
           Float::from_int(fade) *
           0.0000152587890625F *
           (1.0F - ghost * 0.28F)
         if stretch > 0.0F && fade > 0 {
-          let (px, py, pz, _) = world.particle(
+          let (raw_px, raw_py, raw_pz, _) = world.particle(
             slot,
             item,
             if moment < 1 {
@@ -1755,6 +1805,7 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
               moment - 1
             },
           )
+          let (px, py, pz) = framed(raw_px, raw_py, raw_pz)
           let dx = Float::from_int(x - px) * 0.0000152587890625F
           let dy = Float::from_int(y - py) * 0.0000152587890625F
           let dz = Float::from_int(z - pz) * 0.0000152587890625F

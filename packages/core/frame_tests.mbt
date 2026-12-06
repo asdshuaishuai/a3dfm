@@ -281,7 +281,7 @@ test "the anchor frame and the world frame are the same map read from two places
     y: -2_000_000L * 65_536L,
     z: 3_000_000L * 65_536L,
   }
-  world.set_anchor(far)
+  assert_eq(world.set_anchor(far), ERR_NONE)
   assert_true(same_wide(world.anchor(), far))
   let near = Vec3::{ x: ONE, y: 2 * ONE, z: -ONE, }
   assert_true(same_place(world.anchored(far.plus(near)), near))
@@ -515,7 +515,7 @@ test "a track given in the world frame and the same one given in the anchor fram
   let (_, home_ids) = tracked_scene(Vec3L::zero())
   let anchored = World::new()
   anchored.reset(23U)
-  anchored.set_anchor(far_shift)
+  assert_eq(anchored.set_anchor(far_shift), ERR_NONE)
   let orb = anchored.spawn(
     SHAPE_ORB,
     Vec3::zero(),
@@ -606,47 +606,15 @@ test "a track given in the world frame and the same one given in the anchor fram
 test "a sample carries a far place as its two words, and an emitter launches from the pose its track gives" {
   let (home, home_ids) = tracked_scene(Vec3L::zero())
   let (away, away_ids) = tracked_scene(far_shift)
-  assert_eq(
-    home.set_emitter(
-      home_ids[0],
-      32,
-      0,
-      0,
-      0,
-      0,
-      60,
-      60,
-      5,
-      -16 * ONE,
-      0,
-      0,
-      0,
-      0,
-    ),
-    ERR_NONE,
-  )
-  assert_eq(
-    away.set_emitter(
-      away_ids[0],
-      32,
-      0,
-      0,
-      0,
-      0,
-      60,
-      60,
-      5,
-      -16 * ONE,
-      0,
-      0,
-      0,
-      0,
-    ),
-    ERR_NONE,
-  )
-  // the particles fly in the anchor frame, so the far scene sets its anchor
-  // where it stands
-  away.set_anchor(far_shift)
+  let nozzle = fn(world : World, id : Int32) -> Int32 {
+    world.set_emitter(id, 32, 0, 0, 0, 0, 60, 60, 5, -16 * ONE, 0, 0, 0, 0)
+  }
+  assert_eq(nozzle(home, home_ids[0]), ERR_NONE)
+  // the particles fly in the anchor frame: a far scene sets its anchor where
+  // it stands before anything emits, and what emits outside that box is refused
+  assert_eq(nozzle(away, away_ids[0]), ERR_INVALID_VALUE)
+  assert_eq(away.set_anchor(far_shift), ERR_NONE)
+  assert_eq(nozzle(away, away_ids[0]), ERR_NONE)
   for tick in [0, 23, 61, 130] {
     let here = home.launch_pose(home.find_index(home_ids[0]), tick)
     let there = away.launch_pose(away.find_index(away_ids[0]), tick)
@@ -666,4 +634,181 @@ test "a sample carries a far place as its two words, and an emitter launches fro
   assert_eq(samples[4 * TRACK_SAMPLE_WORDS + 6], 3 * ONE / 32)
   assert_eq(samples[4 * TRACK_SAMPLE_WORDS + 15], 1)
   assert_eq(samples[TRACK_SAMPLE_WORDS + 15], 0)
+}
+
+///|
+let far_one : Int64 = ONE.to_int64()
+
+///|
+fn jet(world : World, id : Int32) -> Int32 {
+  world.set_emitter(id, 32, 0, 0, 0, 0, 60, 60, 5, -16 * ONE, 0, 0, 0, 0)
+}
+
+///|
+test "what emits, collides or carries a field stays inside the anchor's box, tracks and anchor alike" {
+  let world = World::new()
+  world.reset(41U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let far = world.spawn_at(SHAPE_ORB, far_shift, unit, Vec3::zero(), 0x808080)
+  // while the anchor is at the origin, nothing that is written in its frame
+  // may be set a million units away
+  assert_eq(jet(world, far), ERR_INVALID_VALUE)
+  assert_eq(world.set_collider(far, COLLIDER_BOX, 0), ERR_INVALID_VALUE)
+  // and the anchor may not leave behind what already emits there
+  let home = world.spawn(SHAPE_CUBE, Vec3::zero(), unit, Vec3::zero(), 0x808080)
+  assert_eq(jet(world, home), ERR_NONE)
+  assert_eq(world.set_anchor(far_shift), ERR_INVALID_VALUE)
+  assert_eq(world.set_collider(far, COLLIDER_BOX, 0), ERR_INVALID_VALUE)
+  assert_eq(
+    world.set_anchor(Vec3L::{ x: 10 * far_one, y: 0L, z: 0L, }),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_anchor(Vec3L::{ x: 17 * far_one, y: 0L, z: 0L, }),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(world.clear_emitter(home), ERR_NONE)
+  assert_eq(world.set_anchor(far_shift), ERR_NONE)
+  assert_eq(jet(world, far), ERR_NONE)
+  assert_eq(world.set_collider(far, COLLIDER_BOX, 0), ERR_NONE)
+  // nor may a track take what emits out of the box: fifteen units off is
+  // inside it, seventeen is not
+  let journey = fn(reach : Int64) -> FixedArray[Int64] {
+    wide_keys([
+      0L,
+      far_shift.x,
+      far_shift.y,
+      far_shift.z,
+      60L,
+      far_shift.x + reach,
+      far_shift.y,
+      far_shift.z,
+    ])
+  }
+  let drive = fn(reach : Int64) -> Int32 {
+    world.set_track_at(
+      1,
+      far,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      journey(reach),
+      2,
+    )
+  }
+  assert_eq(drive(17 * far_one), ERR_INVALID_VALUE)
+  assert_eq(drive(15 * far_one), ERR_NONE)
+  // a relative offset counts from where the entity was authored
+  assert_eq(world.clear_track(1), ERR_NONE)
+  assert_eq(
+    world.move_entity_at(far, Vec3L::{
+      x: far_shift.x + 15 * far_one,
+      y: far_shift.y,
+      z: far_shift.z,
+    }),
+    ERR_NONE,
+  )
+  let lean = fn(offset : Int64) -> Int32 {
+    world.set_track_at(
+      1,
+      far,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      true,
+      wide_keys([0L, offset, 0L, 0L, 60L, offset, 0L, 0L]),
+      2,
+    )
+  }
+  assert_eq(lean(2 * far_one), ERR_INVALID_VALUE)
+  assert_eq(lean(far_one / 2), ERR_NONE)
+  // the anchor is an evaluation parameter, not state: moving it, as long as
+  // it still covers everything, leaves every hash as it was
+  let state = world.state_hash()
+  let temporal = world.temporal_hash()
+  assert_eq(
+    world.set_anchor(Vec3L::{
+      x: far_shift.x + far_one,
+      y: far_shift.y,
+      z: far_shift.z,
+    }),
+    ERR_NONE,
+  )
+  assert_eq(world.state_hash(), state)
+  assert_eq(world.temporal_hash(), temporal)
+  assert_eq(
+    world.set_anchor(Vec3L::{ x: MAX_WORLD + far_one, y: 0L, z: 0L, }),
+    ERR_INVALID_VALUE,
+  )
+  // a reset brings it home
+  let copy = world.copy()
+  copy.reset(2U)
+  assert_true(same_wide(copy.anchor(), Vec3L::zero()))
+}
+
+///|
+test "the physics rules answer the same a million units away, with the anchor where the scene stands" {
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let build = fn(shift : Vec3L) -> (World, Int32) raise {
+    let world = World::new()
+    world.reset(43U)
+    assert_eq(world.set_anchor(shift), ERR_NONE)
+    let ground = world.spawn_at(
+      SHAPE_CUBE,
+      shift.plus(Vec3::{ x: 0, y: -ONE, z: 0, }),
+      Vec3::{ x: 4 * ONE, y: ONE, z: 4 * ONE, },
+      Vec3::zero(),
+      0x808080,
+    )
+    let crate = world.spawn_at(
+      SHAPE_CUBE,
+      shift.plus(Vec3::{ x: ONE / 2, y: 3 * ONE, z: -ONE, }),
+      unit,
+      Vec3::zero(),
+      0xFFFFFF,
+    )
+    assert_eq(
+      world.set_collider(ground, COLLIDER_BOX, COLLIDER_STATIC),
+      ERR_NONE,
+    )
+    assert_eq(world.set_collider(crate, COLLIDER_BOX, 0), ERR_NONE)
+    (world, crate)
+  }
+  let (home, home_crate) = build(Vec3L::zero())
+  let (away, away_crate) = build(far_shift)
+  assert_eq(home_crate, away_crate)
+  for tick in [0, 30, 90] {
+    let here = home.copy()
+    here.evaluate(tick)
+    let there = away.copy()
+    there.evaluate(tick)
+    let near = FixedArray::make(MAX_PHYSICS_FINDINGS * PHYS_WORDS, 0)
+    let far = FixedArray::make(MAX_PHYSICS_FINDINGS * PHYS_WORDS, 0)
+    let here_count = here.physics_report(
+      tick,
+      here.world_matrices_from(here.anchor()),
+      None,
+      near,
+    )
+    let there_count = there.physics_report(
+      tick,
+      there.world_matrices_from(there.anchor()),
+      None,
+      far,
+    )
+    assert_true(there_count > 0)
+    assert_eq(there_count, here_count)
+    for index in 0..<(here_count * PHYS_WORDS) {
+      assert_eq(far[index], near[index])
+    }
+  }
 }

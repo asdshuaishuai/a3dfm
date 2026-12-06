@@ -154,6 +154,12 @@ pub const CELESTIAL_BYTES : Int32 = 37
 pub const CMD_CELESTIAL_CLEAR : Int32 = 0x2C
 
 ///|
+pub const CMD_ANCHOR : Int32 = 0x2D
+
+///|
+pub const ANCHOR_BYTES : Int32 = 25
+
+///|
 pub const MIN_FRAME : Int32 = 64
 
 ///|
@@ -228,6 +234,7 @@ pub enum Command {
   SpaceTimeClear(Int32)
   Celestial(CelestialSpec)
   CelestialClear(Int32)
+  Anchor(Vec3L)
   Scatter(ScatterSpec)
   ScatterClear(Int32)
   EmitterClear(Int32)
@@ -576,6 +583,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         turbulence: reader.i32(),
       })
     CMD_CELESTIAL_CLEAR => Command::CelestialClear(reader.i32())
+    CMD_ANCHOR => Command::Anchor(reader.place())
     CMD_LAMP => {
       let id = reader.i32()
       let color = reader.i32()
@@ -804,6 +812,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
         spec.turbulence,
       )
     Command::CelestialClear(id) => world.clear_celestial(id)
+    Command::Anchor(place) => world.set_anchor(place)
     Command::Scatter(spec) =>
       world.set_scatter(
         spec.id,

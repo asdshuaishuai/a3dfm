@@ -92,6 +92,10 @@ pub fn World::set_collider(
     flags > COLLIDER_STATIC {
     return self.fail(ERR_INVALID_VALUE)
   }
+  // the rules run in the anchor frame: what collides has to stand inside its box
+  if kind != COLLIDER_NONE && !self.near_anchor(index) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
   if kind == COLLIDER_NONE {
     self.colliders[index] = Collider::empty()
   } else {
@@ -585,7 +589,8 @@ test "physics findings cover overlap, floating, burial, teleporting and bounds" 
   assert_eq(world.set_collider(sunk, COLLIDER_BOX, 0), ERR_NONE)
   assert_eq(world.collider_count(), 4)
   let output = FixedArray::make(MAX_PHYSICS_FINDINGS * PHYS_WORDS, 0)
-  let matrices = world.world_matrices()
+  // the rules run where the colliders were written: the anchor frame
+  let matrices = world.world_matrices_from(world.anchor())
   let count = world.physics_report(0, matrices, None, output)
   let rules = FixedArray::make(MAX_PHYSICS_FINDINGS, 0)
   for index in 0..<count {
@@ -678,7 +683,12 @@ test "physics findings cover overlap, floating, burial, teleporting and bounds" 
   assert_true(teleport_found)
   let copy = world.copy()
   let twin = FixedArray::make(MAX_PHYSICS_FINDINGS * PHYS_WORDS, 0)
-  let copy_count = copy.physics_report(3, copy.world_matrices(), None, twin)
+  let copy_count = copy.physics_report(
+    3,
+    copy.world_matrices_from(copy.anchor()),
+    None,
+    twin,
+  )
   assert_eq(copy_count, jumping)
   for index in 0..<(jumping * PHYS_WORDS) {
     assert_eq(twin[index], output[index])
@@ -706,7 +716,8 @@ test "sphere colliders measure curved penetration" {
   assert_eq(world.set_collider(ball, COLLIDER_SPHERE, 0), ERR_NONE)
   assert_eq(world.set_collider(wall, COLLIDER_BOX, COLLIDER_STATIC), ERR_NONE)
   let output = FixedArray::make(MAX_PHYSICS_FINDINGS * PHYS_WORDS, 0)
-  let matrices = world.world_matrices()
+  // the rules run where the colliders were written: the anchor frame
+  let matrices = world.world_matrices_from(world.anchor())
   let count = world.physics_report(0, matrices, None, output)
   assert_eq(count, 2)
   let mut overlap = 0

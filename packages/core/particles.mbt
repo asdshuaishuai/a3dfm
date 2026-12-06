@@ -134,6 +134,10 @@ pub fn World::set_emitter(
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
+  // the particles fly in the anchor frame: what emits has to stand inside its box
+  if !self.near_anchor(index) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
   if trail < 0 || trail > MAX_PARTICLE_TRAIL {
     return self.fail(ERR_INVALID_VALUE)
   }

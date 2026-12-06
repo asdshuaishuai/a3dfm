@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 50
+pub const PROTOCOL_VERSION : Int32 = 51
 
 ///|
-pub const PLAN_VERSION : Int32 = 51
+pub const PLAN_VERSION : Int32 = 52
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -212,7 +212,26 @@ pub const METRIC_TARGET_Y_HI : Int32 = METRIC_CAMERA_X_HI + 4
 pub const METRIC_TARGET_Z_HI : Int32 = METRIC_CAMERA_X_HI + 5
 
 ///|
-pub const METRIC_SLOTS : Int32 = METRIC_TARGET_Z_HI + 1
+// the anchor of the 32-bit frame, a world place as three low and high word pairs
+pub const METRIC_ANCHOR_X_LO : Int32 = METRIC_TARGET_Z_HI + 1
+
+///|
+pub const METRIC_ANCHOR_X_HI : Int32 = METRIC_ANCHOR_X_LO + 1
+
+///|
+pub const METRIC_ANCHOR_Y_LO : Int32 = METRIC_ANCHOR_X_LO + 2
+
+///|
+pub const METRIC_ANCHOR_Y_HI : Int32 = METRIC_ANCHOR_X_LO + 3
+
+///|
+pub const METRIC_ANCHOR_Z_LO : Int32 = METRIC_ANCHOR_X_LO + 4
+
+///|
+pub const METRIC_ANCHOR_Z_HI : Int32 = METRIC_ANCHOR_X_LO + 5
+
+///|
+pub const METRIC_SLOTS : Int32 = METRIC_ANCHOR_Z_HI + 1
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -598,7 +617,7 @@ test "abi layout constants and texture slots stay consistent" {
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
-  assert_eq(METRIC_TARGET_Z_HI + 1, METRIC_SLOTS)
+  assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_SLOTS)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
   assert_eq(REQUEST_VIEW + 6, REQUEST_LIGHT)
   assert_eq(REQUEST_LIGHT + 6, REQUEST_HEADER_WORDS)

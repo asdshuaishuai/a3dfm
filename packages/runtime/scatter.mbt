@@ -71,11 +71,18 @@ fn scatter_vector(view : JsDataView, index : Int32) -> JsObject {
 }
 
 ///|
-fn scatter_fields(state : EngineState, length : Int32) -> Array[JsObject] {
+// the fields of the SCATTER region. A field's box is written relative to the
+// render origin, which rides in the region's header; `world` adds it back on,
+// for a reader that speaks of the world
+fn scatter_fields(
+  state : EngineState,
+  length : Int32,
+  world~ : Bool = false,
+) -> Array[JsObject] {
   let address = wasm_scatter_address(state.exports)
   let view = memory_data_view(state.memory, address, length)
   let fields : Array[JsObject] = []
-  let mut cursor = 4
+  let mut cursor = 10
   for _ in 0..<word(view, 3) {
     let id = word(view, cursor)
     let resolution = word(view, cursor + 1)
@@ -114,7 +121,25 @@ fn scatter_fields(state : EngineState, length : Int32) -> Array[JsObject] {
       "diffusivity",
       to_js(Float::from_int(word(view, cursor + 3)) / 65536.0F),
     )
-    js_set(field, "centre", to_js(scatter_vector(view, cursor + 4)))
+    let centre = if world {
+      let moved = js_object_new()
+      for axis in 0..<3 {
+        js_set(
+          moved,
+          ["x", "y", "z"][axis],
+          to_js(
+            Float::from_double(
+              fixed_point(word(view, cursor + 4 + axis)).to_double() +
+              wide_point(word(view, 4 + axis * 2), word(view, 5 + axis * 2)),
+            ),
+          ),
+        )
+      }
+      moved
+    } else {
+      scatter_vector(view, cursor + 4)
+    }
+    js_set(field, "centre", to_js(centre))
     js_set(field, "halfExtent", to_js(scatter_vector(view, cursor + 7)))
     js_set(field, "cells", to_js(cells))
     js_set(field, "maxDensity", to_js(peak))
@@ -310,7 +335,7 @@ fn read_scatter(state : EngineState) -> (JsArray, JsArray) raise {
     wasm_scatter_address(state.exports),
     length,
   )
-  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 5 {
+  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 6 {
     raise bridge_error("Invalid scatter buffer")
   }
   let emitted : Array[String] = []
@@ -407,7 +432,7 @@ fn scatter_state(state : EngineState, tick : JsValue) -> JsValue {
   if length == 0 {
     return to_js(js_array_new())
   }
-  to_js(js_array_from(scatter_fields(state, length)))
+  to_js(js_array_from(scatter_fields(state, length, world=true)))
 }
 
 ///|

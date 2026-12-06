@@ -74,6 +74,9 @@ lint, physics), never pixels, so it needs no `sheet`.
   steps of 1/65536; a position outside the world is refused (AF202 / AF200), and a camera outside it
   with the same code as a camera that coincides with its target (AF203). What moves or interacts is
   still bounded by -16..16 around the world origin: tracks, emitters, colliders, lamps, fields.
+- **Particles, colliders and scatter fields live in a 32-bit frame around an anchor.** Anything that emits, collides
+  or carries a field of its own particles — everywhere its position tracks can take it — has to stand within 16 units
+  of `engine.anchor([x, y, z])` (the world origin until you call it). Far from the origin, call `anchor` first.
 - **A plan is relative to `plan.origin`**: the world origin while the camera is within -16..16, and
   the camera's position snapped to the unit grid once it leaves. Add `plan.origin` to a plan's
   position for a world one; observations and manifests always carry world positions.

@@ -567,6 +567,19 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
   )
   js_set(
     api,
+    "anchor",
+    to_js(fn(position : JsValue) -> Observation {
+      note_config(state, "anchor", js_undefined())
+      let observation = execute_command(
+        state,
+        anchor_command(js_place(position)),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
     "track",
     to_js(fn(value : JsValue) -> Observation {
       note_config(state, "track", value)

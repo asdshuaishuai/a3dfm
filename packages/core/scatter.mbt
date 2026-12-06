@@ -325,7 +325,8 @@ pub fn World::set_scatter(
     centre.z + half_extent.z > MAX_COORD {
     return self.fail(ERR_INVALID_VALUE)
   }
-  if source == SCATTER_SOURCE_EMITTER && !self.emitters[index].alive {
+  if source == SCATTER_SOURCE_EMITTER &&
+    (!self.emitters[index].alive || !self.near_anchor(index)) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if !self.scatters[index].alive && self.scatter_count() >= MAX_SCATTERS {

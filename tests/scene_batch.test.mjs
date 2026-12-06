@@ -319,13 +319,13 @@ test("the batch methods are exactly the scene commands", () => {
     return !(result.code === -2 && result.failedOp === -1 && result.diagnostics.some((entry) => entry.code === "AF101"));
   });
   assert.deepEqual(allowed, [
-    "absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial",
-    "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color",
-    "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light",
-    "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent",
-    "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "skin", "spaceTime",
-    "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture",
-    "uploadTexture", "uvTransform", "vertexColours",
+    "absorption", "anchor", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial",
+    "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
+    "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
+    "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
+    "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "skin",
+    "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
+    "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours",
   ]);
   // every documented command is either batchable or left out on purpose
   const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "observeText", "rsi", "still", "warmSimulation"];

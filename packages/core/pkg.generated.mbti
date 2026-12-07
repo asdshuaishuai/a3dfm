@@ -1458,6 +1458,8 @@ pub struct SimCache {
   mut current : ParticleSimState
   mut checkpoints : Array[SimCheckpoint]
   mut last_steps : Int32
+  mut before : World?
+  mut after : World?
 }
 pub fn SimCache::adopt(Self, Self) -> Unit
 pub fn SimCache::author(Self) -> UInt64
@@ -1656,6 +1658,7 @@ pub fn World::entity_framed(Self, Int32) -> @fixed.Vec3
 pub fn World::entity_matters(Self, Int32, View, Float, Float, Float, Float) -> Bool
 pub fn World::entity_radius(Self, Int32, @assets.MeshStore?) -> Float
 pub fn World::evaluate(Self, Int32) -> Unit
+pub fn World::evaluate_kept(Self, Int32, Bool) -> Unit
 pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
 pub fn World::focus(Self) -> Int32
@@ -1711,6 +1714,7 @@ pub fn World::query_id(Self) -> Int32
 pub fn World::query_meshes(Self, @assets.MeshStore, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::render_origin(Self) -> @fixed.Vec3L
 pub fn World::reset(Self, UInt32) -> Unit
+pub fn World::restore_into(Self, Self, Bool) -> Bool
 pub fn World::scatter(Self, Int32) -> Scatter
 pub fn World::scatter_count(Self) -> Int32
 pub fn World::scatter_field(Self, Int32, Int32, FixedArray[Float]) -> Int32

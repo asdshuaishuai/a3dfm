@@ -1245,31 +1245,7 @@ fn track_sample(track : Track, tick : Int32) -> Vec3L {
 
 ///|
 pub fn World::evaluate(self : World, tick : Int32) -> Unit {
-  if tick < 0 {
-    return
-  }
-  let tracked = FixedArray::make(self.used, false)
-  for track in self.tracks {
-    if track.alive &&
-      (track.property == TRACK_POSITION || track.property == TRACK_ROTATION) {
-      let index = self.find_index(track.target)
-      if index >= 0 {
-        tracked[index] = true
-      }
-    }
-  }
-  for slot in 0..<self.used {
-    self.launch[slot] = self.entities[slot].position()
-    self.launch_turn[slot] = self.entities[slot].rotation()
-    self.launch_state[slot] = if tracked[slot] { 2 } else { 1 }
-  }
-  for pass in 0..<2 {
-    for track in self.tracks {
-      if track.alive && track.relative == (pass == 1) {
-        self.apply_track(track, track_sample(track, tick))
-      }
-    }
-  }
+  self.evaluate_kept(tick, true)
 }
 
 ///|

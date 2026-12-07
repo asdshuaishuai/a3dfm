@@ -283,6 +283,13 @@ priv struct Runtime {
   mut cache_on : Bool
   mut fit_on : Bool
   mut frame_kept : Int32
+  // the world the frame evaluates on, kept from the frame before
+  // (frame_world): the entity epoch it was last put back whole under, and how
+  // the last frame put it back, 2 a new copy, 1 whole, 0 where a tick can write
+  mut frame_world : @core.World?
+  mut world_on : Bool
+  mut world_epoch : Int32
+  mut world_restored : Int32
   // where the frame lays out the record of every entity it draws, per slot
   plan_offsets : FixedArray[Int32]
   mut diffusion_network : @core.DiffusionNetwork
@@ -360,6 +367,10 @@ let runtime : Runtime = Runtime::{
   cache_on: true,
   fit_on: true,
   frame_kept: 0,
+  frame_world: None,
+  world_on: true,
+  world_epoch: -1,
+  world_restored: 2,
   plan_offsets: FixedArray::make(@core.MAX_ENTITIES, 0),
   diffusion_network: @core.DiffusionNetwork::new(1U),
   diffusion_loss: 0.0F,
@@ -1337,7 +1348,7 @@ pub fn observe_active() -> Int32 {
 // world a given plan was made for
 #export_name("observe_evaluated")
 pub fn observe_evaluated(tick : Int32) -> Int32 {
-  let world = match evaluated_copy_checked(tick) {
+  let world = match read_evaluated(tick) {
     Ok(evaluated) => evaluated
     Err(code) => return code
   }
@@ -1422,10 +1433,41 @@ fn evaluated_copy(tick : Int32) -> @core.World {
 }
 
 ///|
-fn evaluated_copy_checked(tick : Int32) -> Result[@core.World, Int32] {
-  // one copy of the authored world, private to this frame: the simulation is
-  // stepped on it before the tracks are evaluated on it, since evaluation is
-  // not idempotent and the simulation must read the authored poses
+// the world the frame evaluates on. It is kept from the frame before and put
+// back from the active world where that changed: whole when an entity may have
+// changed, which is the count the frame cache is keyed on (every command but
+// the camera, its focal length, the key light, the environment, the frame's
+// size and a ping; a reset and a revision included), and otherwise only what a
+// tick can write (World::restore_into). Switched off (`world_cache`), it is a
+// fresh copy every frame, as it was
+fn frame_world() -> (@core.World, Bool) {
+  let active = active_world()
+  if !runtime.world_on {
+    runtime.world_restored = 2
+    return (active.copy(), true)
+  }
+  match runtime.frame_world {
+    Some(kept) =>
+      if runtime.world_epoch == runtime.entity_changes {
+        let whole = active.restore_into(kept, false)
+        runtime.world_restored = if whole { 1 } else { 0 }
+        return (kept, whole)
+      }
+    None => ()
+  }
+  let fresh = active.copy()
+  runtime.frame_world = Some(fresh)
+  runtime.world_epoch = runtime.entity_changes
+  runtime.world_restored = 1
+  (fresh, true)
+}
+
+///|
+// a copy of the authored world for a readout (the evaluated readout, a field
+// sampled on demand), made afresh: the simulation is stepped on it before the
+// tracks are evaluated on it, since evaluation is not idempotent and the
+// simulation must read the authored poses. A frame takes the kept one instead
+fn read_evaluated(tick : Int32) -> Result[@core.World, Int32] {
   let world = active_copy()
   let mut stepped : @core.ParticleSimState? = None
   if world.has_colliding_emitters() {
@@ -1436,6 +1478,26 @@ fn evaluated_copy_checked(tick : Int32) -> Result[@core.World, Int32] {
     }
   }
   world.evaluate(tick)
+  world.attach_sim(stepped)
+  Ok(world)
+}
+
+///|
+fn frame_evaluated(tick : Int32) -> Result[@core.World, Int32] {
+  // the world of this frame is the kept one, put back from the authored world
+  // where a tick can write: the simulation is stepped on it before the tracks
+  // are evaluated on it, since evaluation is not idempotent and the simulation
+  // must read the authored poses
+  let (world, fresh) = frame_world()
+  let mut stepped : @core.ParticleSimState? = None
+  if world.has_colliding_emitters() {
+    match
+      active_sim_cache().evaluate(world, tick, @core.MAX_SIM_STEPS_PER_CALL) {
+      Ok(sim) => stepped = Some(sim)
+      Err(code) => return Err(code)
+    }
+  }
+  world.evaluate_kept(tick, fresh)
   world.attach_sim(stepped)
   Ok(world)
 }
@@ -1814,7 +1876,7 @@ pub fn scatter_evaluate(tick : Int32) -> Int32 {
   if moment > @core.MAX_TICK {
     return @core.ERR_INVALID_VALUE
   }
-  let world = match evaluated_copy_checked(moment) {
+  let world = match read_evaluated(moment) {
     Ok(evaluated) => evaluated
     Err(code) => return code
   }
@@ -2637,7 +2699,7 @@ fn drawn_mesh_hash(entity : @core.Entity) -> UInt64 {
 ///|
 #export_name("render")
 pub fn render() -> Int32 {
-  let world = match evaluated_copy_checked(runtime.tick) {
+  let world = match frame_evaluated(runtime.tick) {
     Ok(evaluated) => evaluated
     Err(code) => return code
   }
@@ -3116,6 +3178,24 @@ pub fn fit_cache(on : Int32) -> Int32 {
 #export_name("fit_kept")
 pub fn fit_kept() -> Int32 {
   runtime.shadow_fit.reused()
+}
+
+///|
+// the frame's evaluated world, kept from the frame before: switched off (for
+// the tests and the benchmarks), every frame copies the world afresh and the
+// plan is the same
+#export_name("world_cache")
+pub fn world_cache(on : Int32) -> Int32 {
+  runtime.world_on = on != 0
+  0
+}
+
+///|
+// how the last frame came by its world: 2 a new copy, 1 the kept one put
+// back whole, 0 the kept one put back where a tick can write
+#export_name("world_restored")
+pub fn world_restored() -> Int32 {
+  runtime.world_restored
 }
 
 ///|

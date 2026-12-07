@@ -222,6 +222,10 @@ pub fn track_samples(Int32) -> Int32
 
 pub fn warm_simulation(Int32, Int32) -> Int32
 
+pub fn world_cache(Int32) -> Int32
+
+pub fn world_restored() -> Int32
+
 // Errors
 
 // Types and methods

@@ -50,6 +50,10 @@ pub struct SimCache {
   mut current : ParticleSimState
   mut checkpoints : Array[SimCheckpoint]
   mut last_steps : Int32
+  // the two worlds the steps evaluate on, kept from one step to the next:
+  // the tick a step steps from and the tick it steps to (World::restore_into)
+  mut before : World?
+  mut after : World?
 }
 
 ///|
@@ -160,6 +164,8 @@ pub fn SimCache::new() -> SimCache {
     current: ParticleSimState::empty(ENTITY_CAPACITY_DEFAULT),
     checkpoints: [],
     last_steps: 0,
+    before: None,
+    after: None,
   }
 }
 
@@ -857,6 +863,44 @@ fn sim_find_start(
 }
 
 ///|
+// the two worlds the next step evaluates on: `before` at `tick`, the tick it
+// steps from, and `after` at the next one. They are kept from step to step:
+// the world the last step stepped to is the one this one steps from, and the
+// other is put back from the authored world where a tick can reach it
+// (`World::restore_into`) and evaluated. The first step of a run (`whole`)
+// puts both back whole, since the authored world may be another one than at
+// the last run
+fn SimCache::sim_worlds(
+  self : SimCache,
+  authored : World,
+  tick : Int32,
+  whole : Bool,
+) -> Unit {
+  if whole {
+    match self.before {
+      None => self.before = Some(authored.copy())
+      Some(_) => ()
+    }
+    match self.after {
+      None => self.after = Some(authored.copy())
+      Some(_) => ()
+    }
+  }
+  // the world the last step stepped to is the one this one steps from
+  let held = self.before
+  self.before = self.after
+  self.after = held
+  if whole {
+    let before = self.before.unwrap()
+    ignore(authored.restore_into(before, true))
+    before.evaluate_kept(tick, true)
+  }
+  let after = self.after.unwrap()
+  let whole = authored.restore_into(after, whole)
+  after.evaluate_kept(tick + 1, whole)
+}
+
+///|
 pub fn SimCache::evaluate(
   self : SimCache,
   authored : World,
@@ -883,19 +927,18 @@ pub fn SimCache::evaluate(
     self.last_steps = 0
     return Err(ERR_SIM_BUDGET)
   }
-  // each step needs the colliders evaluated at the previous and the next
-  // tick; a world cannot be re-evaluated in place (relative tracks add to
-  // the current value), so every step starts from a fresh copy of the
-  // authored world: about 11 us per step before any particle is touched
-  let mut prev_world = authored.copy()
-  prev_world.evaluate(state.tick)
+  // the worlds a step evaluates on are kept from step to step (sim_worlds):
+  // each step needs the colliders evaluated at the tick it steps from and at
+  // the one it steps to, and a step makes no copy of the world
+  let start = state.tick
+  let mut stepped = 0
   for _ in 0..<needed {
-    let next_tick = state.tick + 1
-    let next_world = authored.copy()
-    next_world.evaluate(next_tick)
-    sim_step(state, authored, prev_world, next_world, next_tick)
+    ignore(self.sim_worlds(authored, start + stepped, stepped == 0))
+    let previous = self.before.unwrap()
+    let current = self.after.unwrap()
+    sim_step(state, authored, previous, current, start + stepped + 1)
     sim_maybe_checkpoint(self, state)
-    prev_world = next_world
+    stepped += 1
   }
   self.current = state.copy()
   self.has_current = true
@@ -932,15 +975,15 @@ pub fn SimCache::warm(
     return (state.tick, 0, true)
   }
   let steps = if remaining > limit { limit } else { remaining }
-  let mut prev_world = authored.copy()
-  prev_world.evaluate(state.tick)
+  let start = state.tick
+  let mut stepped = 0
   for _ in 0..<steps {
-    let next_tick = state.tick + 1
-    let next_world = authored.copy()
-    next_world.evaluate(next_tick)
-    sim_step(state, authored, prev_world, next_world, next_tick)
+    ignore(self.sim_worlds(authored, start + stepped, stepped == 0))
+    let previous = self.before.unwrap()
+    let current = self.after.unwrap()
+    sim_step(state, authored, previous, current, start + stepped + 1)
     sim_maybe_checkpoint(self, state)
-    prev_world = next_world
+    stepped += 1
   }
   self.current = state.copy()
   self.has_current = true

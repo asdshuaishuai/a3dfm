@@ -760,12 +760,15 @@ fn read_plan(
     raise bridge_error("Unsupported frame request version")
   }
   // the header counts what the frame draws and what it leaves out: a record
-  // of sixty-seven words for each of the first, then four words for each of
-  // the rest, so the length counts both
+  // of seventy-one words for each of the first, the entity's sixty-seven and
+  // the four that key it, then four words for each of the rest, so the length
+  // counts both
   let count = word(view, 19)
   let culled = word(view, @core.REQUEST_CULLED)
   let expected = (
-      REQUEST_HEADER_WORDS + count * ENTITY_WORDS + culled * @core.CULLED_WORDS
+      REQUEST_HEADER_WORDS +
+      count * PLAN_RECORD_WORDS +
+      culled * @core.CULLED_WORDS
     ) *
     4
   if length != expected {
@@ -953,7 +956,7 @@ fn plan_particles(
           ),
         )
       }
-      cursor += ENTITY_WORDS
+      cursor += PLAN_RECORD_WORDS
     }
     offset += particles * PARTICLE_FLOATS
   }
@@ -1003,13 +1006,13 @@ fn plan_entity(
   at : Int32,
   in_plan~ : Bool = true,
 ) -> Entity {
-  let entity = read_entity(view, at, world_position=false)
+  let entity = read_entity(view, at, world_position=false, keyed=in_plan)
   match labels.get(entity.id) {
     Some(text) => entity.label = text
     None => ()
   }
   if in_plan {
-    let index = (at - REQUEST_HEADER_WORDS) / ENTITY_WORDS
+    let index = (at - REQUEST_HEADER_WORDS) / PLAN_RECORD_WORDS
     let counts : JsInt32Array = from_js(plan.particleCounts)
     if !js_is_null(plan.particleCounts) && i32_get(counts, index) > 0 {
       entity.particleCount = i32_get(counts, index)
@@ -1038,7 +1041,7 @@ fn plan_span(
         plan,
         view,
         labels,
-        REQUEST_HEADER_WORDS + index * ENTITY_WORDS,
+        REQUEST_HEADER_WORDS + index * PLAN_RECORD_WORDS,
       ),
     )
   }
@@ -1128,7 +1131,7 @@ fn plan_left_out(state : EngineState, plan : RenderPlan) -> JsArray {
   let view = words_view(words)
   let labels = active_labels(state, true)
   let entities : Array[Entity] = []
-  let mut cursor = REQUEST_HEADER_WORDS + plan.entityCount * ENTITY_WORDS
+  let mut cursor = REQUEST_HEADER_WORDS + plan.entityCount * PLAN_RECORD_WORDS
   let readout = evaluated_readout(state, plan.tick, plan.snapshotHash)
   // the readout's records by id
   let records : Map[Int32, Int32] = Map([])
@@ -1183,7 +1186,7 @@ fn plan_draw_at(
       plan,
       words_view(words),
       active_labels(state, true),
-      REQUEST_HEADER_WORDS + index * ENTITY_WORDS,
+      REQUEST_HEADER_WORDS + index * PLAN_RECORD_WORDS,
     ),
   )
 }

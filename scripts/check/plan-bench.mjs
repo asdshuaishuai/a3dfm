@@ -5,8 +5,13 @@
 // Scenes of 16, 64, 256, 1024 and 4096 entities, each on the smallest entity
 // budget that holds it, standing still and with every entity up to the track
 // limit on an orbit; and sixteen entities on the largest budget, which is what a
-// big budget costs a small scene. A scene that repeats its tick would be served
-// from the plan's cache, so every row asks for a new tick; a spawn the engine
+// big budget costs a small scene. The plan + bridge column asks for a new tick
+// every sample, because a scene that repeated its tick would be served from the
+// plan's cache; that is the cost of a frame in playback, with the frame cache
+// keeping the records of what stands still. The wasm column asks for the same
+// tick again, which since the frame cache (Plan 58) is the path where every
+// still record is kept from the frame before: the whole-world work that no
+// cache takes away, and what a still entity costs on it. A spawn the engine
 // refuses stops the run instead of shrinking the row. The grouping is measured
 // on a fresh plan every sample, because a plan is grouped only once.
 //

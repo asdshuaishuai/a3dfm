@@ -54,6 +54,17 @@ pub fn shadow_instance_groups(plan : JsValue) -> JsArray {
 }
 
 ///|
+// the two keys of a record as the bridge spells them, for the tests: a plan's
+// record carries the keys the wasm host mixed, and the two spellings are one
+#export_name("record_keys")
+pub fn record_keys(words : JsValue, base : Int32) -> JsArray {
+  let typed : JsInt32Array = from_js(words)
+  let (lo, hi) = plan_group_key(typed, base)
+  let (matrix_lo, matrix_hi) = plan_matrix_hash(typed, base)
+  js_array_from([lo, hi, matrix_lo, matrix_hi])
+}
+
+///|
 #export_name("create_meshes")
 pub fn create_meshes() -> JsArray {
   @renderer.create_meshes()

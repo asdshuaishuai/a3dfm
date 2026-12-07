@@ -2,7 +2,7 @@
 pub const PROTOCOL_VERSION : Int32 = 55
 
 ///|
-pub const PLAN_VERSION : Int32 = 57
+pub const PLAN_VERSION : Int32 = 58
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -216,7 +216,8 @@ pub const REQUEST_VIEW : Int32 = 73 + STRUCTURE_WORDS
 ///|
 // what a plan carries of an entity the frame leaves out: its id and where it
 // stands in the render frame, three floats. The frame does its full work — a
-// matrix, the hash of every field, sixty-seven words — only for what it draws
+// matrix, the hash of every field, a record of PLAN_RECORD_WORDS — only for
+// what it draws
 pub const CULLED_WORDS : Int32 = 4
 
 ///|
@@ -238,6 +239,26 @@ pub const ENT_BONE_BASE : Int32 = 66
 
 ///|
 pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1
+
+///|
+// what a plan's record of a drawn entity carries beyond an entity's own words:
+// the key of its instanced group and the hash of its matrices, two words each,
+// mixed where the record is written and kept with it from frame to frame while
+// the entity stands still. An observation and an installation carry the
+// entity's words alone
+pub const ENT_KEY_LO : Int32 = ENTITY_WORDS
+
+///|
+pub const ENT_KEY_HI : Int32 = ENT_KEY_LO + 1
+
+///|
+pub const ENT_MATRIX_LO : Int32 = ENT_KEY_HI + 1
+
+///|
+pub const ENT_MATRIX_HI : Int32 = ENT_MATRIX_LO + 1
+
+///|
+pub const PLAN_RECORD_WORDS : Int32 = ENT_MATRIX_HI + 1
 
 ///|
 pub const METRIC_STAR_FIELD : Int32 = 59
@@ -683,6 +704,7 @@ test "abi layout constants and texture slots stay consistent" {
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
+  assert_eq(ENT_BONE_BASE + 5, PLAN_RECORD_WORDS)
   assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_ENTITY_CAPACITY)
   assert_eq(METRIC_ENTITY_CAPACITY + 1, METRIC_SLOTS)
   assert_eq(REQUEST_FOCUS + 1, REQUEST_CULLED)
@@ -702,7 +724,7 @@ test "abi layout constants and texture slots stay consistent" {
   // the palettes are budgeted by draw and not by entity
   assert_true(BONE_ADDRESS + MAX_PALETTE_SLOTS * 16 * 4 <= MESH_INPUT_ADDRESS)
   assert_true(
-    PLAN_ADDRESS + (REQUEST_HEADER_WORDS + MAX_ENTITIES * ENTITY_WORDS) * 4 <=
+    PLAN_ADDRESS + (REQUEST_HEADER_WORDS + MAX_ENTITIES * PLAN_RECORD_WORDS) * 4 <=
     PARTICLE_ADDRESS,
   )
   // every region that is sized by entities is laid out for the most any world

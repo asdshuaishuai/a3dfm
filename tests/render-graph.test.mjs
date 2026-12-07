@@ -86,8 +86,9 @@ test("instance groups track per-group snapshot hashes so static groups stay unto
 });
 
 test("two draws share a group exactly when every word that decides how they are shaded is equal", () => {
-  // the key is mixed by the bridge from the plan's own words, two 32-bit words instead of the string of every
-  // field: this list is what says the words it mixes are the ones that matter
+  // the key is mixed by the wasm host while it writes a record (record_key: the same two 32-bit words the
+  // bridge mixes for an observation's record, plan_group_key) and carried in the plan's own words: this list,
+  // which varies each field through a command, is what says the words it mixes are the ones that matter
   const matte = { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
   const upload = (engine) => engine.uploadTexture({ width: 4, height: 4, pixels: new Uint8Array(64).fill(200), wrap: 1, filter: 1 }).id;
   const twins = (engine) => {

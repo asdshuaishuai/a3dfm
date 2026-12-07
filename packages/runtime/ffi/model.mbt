@@ -59,6 +59,9 @@ pub const CELESTIAL_WORDS : Int32 = @core.CELESTIAL_WORDS
 pub const ENTITY_WORDS : Int32 = @core.ENTITY_WORDS
 
 ///|
+pub const PLAN_RECORD_WORDS : Int32 = @core.PLAN_RECORD_WORDS
+
+///|
 pub const MAX_DIFFUSION_VALUES : Int32 = @core.MAX_DIFFUSION_VALUES
 
 ///|
@@ -974,11 +977,14 @@ pub fn mix_low(low : Int32, value : Int32) -> Int32 {
 
 ///|
 // which draws may share an instanced draw: the plan words that decide how a
-// draw is shaded, mixed into two 32-bit words. This is the one place the key is
-// spelled out. The grouping reads a plan through it with no object made per
-// entity, and read_entity mixes the same for the objects a tool reads. The two
-// words are held in locals: a pair object per entity per frame was a tenth of
-// what the grouping costs
+// draw is shaded, mixed into two 32-bit words. This is the bridge's spelling of
+// the key: the wasm host mixes the same, from the same words with the same
+// constants, when it writes a record (record_key), and a plan's record carries
+// the two words. The grouping reads them there; this is what read_entity mixes
+// for a record that carries none, an observation's or an installation's, and
+// what the tests hold the host's spelling against. The two words are held in
+// locals: a pair object per entity per frame was a tenth of what the grouping
+// costs
 pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let mut lo = 0x6A09E667
   let mut hi = 0x3C6EF372
@@ -1074,7 +1080,9 @@ pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
 
 ///|
 // what became of a draw's matrices this frame: its sixteen model floats and
-// nine normal-matrix floats, mixed into two 32-bit words
+// nine normal-matrix floats, mixed into two 32-bit words. A plan's record
+// carries them (record_matrix_key in the wasm host mixes them as it writes);
+// this is the same spelling, for the records that carry none and for the tests
 pub fn plan_matrix_hash(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let mut lo = 0x6A09E667
   let mut hi = 0x3C6EF372
@@ -1092,16 +1100,30 @@ pub fn read_entity(
   cursor : Int32,
   with_matrices~ : Bool = true,
   world_position~ : Bool = true,
+  keyed~ : Bool = false,
 ) -> Entity {
-  // the group key and the matrix hash are mixed from the record's words by the
-  // two functions the grouping reads a plan through, so the objects a tool
-  // reads and the groups the renderer draws cannot disagree
+  // a plan's record carries its group key and its matrix hash, mixed where it
+  // was written by the two functions below; any other record has them mixed
+  // here, the same way from the same words, so the objects a tool reads and
+  // the groups the renderer draws cannot disagree
   let words = view_words(view, cursor, @core.ENTITY_WORDS)
-  let (key_lo, key_hi) = plan_group_key(words, 0)
-  let (matrix_lo, matrix_hi) = if with_matrices {
-    plan_matrix_hash(words, 0)
+  let (key_lo, key_hi) = if keyed {
+    (
+      word(view, cursor + @core.ENT_KEY_LO),
+      word(view, cursor + @core.ENT_KEY_HI),
+    )
   } else {
+    plan_group_key(words, 0)
+  }
+  let (matrix_lo, matrix_hi) = if !with_matrices {
     (0x6A09E667, 0x3C6EF372)
+  } else if keyed {
+    (
+      word(view, cursor + @core.ENT_MATRIX_LO),
+      word(view, cursor + @core.ENT_MATRIX_HI),
+    )
+  } else {
+    plan_matrix_hash(words, 0)
   }
   let model = if with_matrices {
     let model_values : Array[Float] = []

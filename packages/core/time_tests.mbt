@@ -1766,3 +1766,190 @@ test "the hash of the tracks is kept from the last time they were read, and foll
   assert_eq(put(fresh, 1, ONE), ERR_NONE)
   assert_eq(world.temporal_hash(), fresh.temporal_hash())
 }
+
+///|
+test "the animated set is what the tracks point at and what hangs from it" {
+  let world = World::new()
+  world.reset(5U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let root = world.spawn(SHAPE_CUBE, Vec3::zero(), unit, Vec3::zero(), 0xFFFFFF)
+  let child = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let leaf = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: 2 * ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let twin = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: 0, y: 0, z: ONE, },
+    unit,
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  assert_eq(world.set_parent(child, root), ERR_NONE)
+  assert_eq(world.set_parent(leaf, child), ERR_NONE)
+  let none = world.frame_animated()
+  assert_eq(none.length(), world.used())
+  for index in 0..<none.length() {
+    assert_false(none[index])
+  }
+  // a track set on the world is not an entity
+  let orbit = track_keys([0, ONE, 0, 4 * ONE, 0, 240, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      WORLD_TARGET,
+      TRACK_CAMERA_POSITION,
+      TRACK_ORBIT,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      240,
+      0,
+      false,
+      orbit,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_false(world.frame_animated()[world.index_of(root)])
+  // what the track points at, its child and its child's child; not its twin
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      2,
+      root,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let animated = world.frame_animated()
+  assert_eq(animated.length(), world.used())
+  assert_true(animated[world.index_of(root)])
+  assert_true(animated[world.index_of(child)])
+  assert_true(animated[world.index_of(leaf)])
+  assert_false(animated[world.index_of(twin)])
+  // the track gone, so is the motion
+  assert_eq(world.clear_track(2), ERR_NONE)
+  assert_false(world.frame_animated()[world.index_of(root)])
+  assert_false(world.frame_animated()[world.index_of(leaf)])
+  // a track on the leaf moves the leaf alone
+  assert_eq(
+    world.set_track(
+      3,
+      leaf,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let tip = world.frame_animated()
+  assert_true(tip[world.index_of(leaf)])
+  assert_false(tip[world.index_of(root)])
+  assert_false(tip[world.index_of(child)])
+  assert_false(tip[world.index_of(twin)])
+}
+
+///|
+test "a track whose entity is gone animates nothing, and a ring of parents ends the walk" {
+  let world = World::new()
+  world.reset(6U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let first = world.spawn(SHAPE_ORB, Vec3::zero(), unit, Vec3::zero(), 0xFFFFFF)
+  let second = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let third = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: 2 * ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      first,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let a = world.index_of(first)
+  let b = world.index_of(second)
+  let c = world.index_of(third)
+  world.entities[a] = { ..world.entities[a], alive: false, }
+  let gone = world.frame_animated()
+  for index in 0..<gone.length() {
+    assert_false(gone[index])
+  }
+  world.entities[a] = { ..world.entities[a], alive: true, }
+  // a ring no command can make: each of the two is the other's parent
+  world.entities[a] = { ..world.entities[a], parent_id: second, }
+  world.entities[b] = { ..world.entities[b], parent_id: first, }
+  let ring = world.frame_animated()
+  assert_true(ring[a])
+  assert_true(ring[b])
+  assert_false(ring[c])
+  // the same ring with a track elsewhere: the walk ends and the ring stays still
+  assert_eq(world.clear_track(1), ERR_NONE)
+  assert_eq(
+    world.set_track(
+      2,
+      third,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  let closed = world.frame_animated()
+  assert_false(closed[a])
+  assert_false(closed[b])
+  assert_true(closed[c])
+}

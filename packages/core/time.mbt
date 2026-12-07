@@ -1273,6 +1273,60 @@ pub fn World::evaluate(self : World, tick : Int32) -> Unit {
 }
 
 ///|
+// the slots whose record a tick can change: the entities the tracks point at,
+// and whatever hangs from them, because a parent's motion is its child's. A
+// track set on the world itself (the camera, the key light, the ambient
+// colour) is not in it. The set follows the tracks alone, so it is read again
+// only when they change
+pub fn World::frame_animated(self : World) -> FixedArray[Bool] {
+  let animated = FixedArray::make(self.used, false)
+  let mut found = 0
+  for track in self.tracks {
+    if track.alive && track.target != WORLD_TARGET {
+      let index = self.find_index(track.target)
+      if index >= 0 {
+        animated[index] = true
+        found += 1
+      }
+    }
+  }
+  if found == 0 {
+    return animated
+  }
+  // the slot of every entity by its id: a parent is found by it once
+  let slots : Map[Int32, Int32] = Map([])
+  for index in 0..<self.used {
+    let entity = self.entities[index]
+    if entity.alive {
+      slots.set(entity.id, index)
+    }
+  }
+  for index in 0..<self.used {
+    let entity = self.entities[index]
+    if entity.alive && !animated[index] && entity.parent_id != 0 {
+      let mut parent = entity.parent_id
+      // a chain is walked up until it meets a track, a root or a parent that
+      // is not there; a ring of parents ends the walk after its own length
+      let mut steps = 0
+      while parent != 0 && steps <= self.used {
+        match slots.get(parent) {
+          Some(slot) =>
+            if animated[slot] {
+              animated[index] = true
+              parent = 0
+            } else {
+              parent = self.entities[slot].parent_id
+            }
+          None => parent = 0
+        }
+        steps += 1
+      }
+    }
+  }
+  animated
+}
+
+///|
 fn track_combine(
   current : Vec3,
   value : Vec3,

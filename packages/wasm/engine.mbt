@@ -47,6 +47,9 @@ const INSTALL_HEADER_WORDS : Int32 = @core.INSTALL_HEADER_WORDS
 const ENTITY_WORDS : Int32 = @core.ENTITY_WORDS
 
 ///|
+const PLAN_RECORD_WORDS : Int32 = @core.PLAN_RECORD_WORDS
+
+///|
 const PLAN_MAGIC : Int32 = @core.PLAN_MAGIC
 
 ///|
@@ -220,6 +223,36 @@ fn write_entity_at(
 }
 
 ///|
+// what the frame before wrote of the entities that stand still (V2 work
+// package 3.3, follow-up): where each one's record lies in the plan, the two
+// words it added to the plan hash, and the hash of the mesh it draws. A frame
+// keeps a record while no change reached an entity, no texture was put up or
+// taken down, the frame is laid out from the same origin, no track can move
+// the entity and the mesh it draws is the same; anything else is written
+// whole, as every record was before. Nothing here is made per entity per
+// frame
+priv struct FrameCache {
+  // the entity epoch and the texture counter the kept records were written
+  // under, the render origin of those frames, and whether the plan holds any
+  mut epoch : Int32
+  mut textures : Int32
+  mut origin : @core.Vec3L
+  mut valid : Bool
+  // the track epoch the animated set was read under, and the slots it covers
+  mut tracks : Int32
+  mut used : Int32
+  // per slot: where the record stands in the plan (-1 none), the two words it
+  // added to the plan hash and the hash of the mesh it draws (0 for a shape)
+  at : FixedArray[Int32]
+  lo : FixedArray[Int32]
+  hi : FixedArray[Int32]
+  mesh_lo : FixedArray[Int32]
+  mesh_hi : FixedArray[Int32]
+  // the slots a tick can change the record of
+  mut animated : FixedArray[Bool]
+}
+
+///|
 priv struct Runtime {
   mut world : @core.World
   mut candidate : @core.World?
@@ -240,6 +273,17 @@ priv struct Runtime {
   mut install_meshes : Int32
   mut install_textures : Int32
   mut authored_changes : Int32
+  // the epochs a frame's cache is keyed on: entity_changes counts every change
+  // that may reach an entity (a command that touches one, a mesh built, a
+  // revision begun, published or dropped), track_changes the ones that may
+  // change which entities a tick moves
+  mut entity_changes : Int32
+  mut track_changes : Int32
+  frame_cache : FrameCache
+  mut cache_on : Bool
+  mut frame_kept : Int32
+  // where the frame lays out the record of every entity it draws, per slot
+  plan_offsets : FixedArray[Int32]
   mut diffusion_network : @core.DiffusionNetwork
   mut diffusion_loss : Float
   mut diffusion_initial_loss : Float
@@ -296,6 +340,25 @@ let runtime : Runtime = Runtime::{
   install_meshes: -1,
   install_textures: -1,
   authored_changes: 0,
+  entity_changes: 0,
+  track_changes: 0,
+  frame_cache: FrameCache::{
+    epoch: 0,
+    textures: 0,
+    origin: @core.Vec3L::zero(),
+    valid: false,
+    tracks: 0,
+    used: 0,
+    at: FixedArray::make(@core.MAX_ENTITIES, -1),
+    lo: FixedArray::make(@core.MAX_ENTITIES, 0),
+    hi: FixedArray::make(@core.MAX_ENTITIES, 0),
+    mesh_lo: FixedArray::make(@core.MAX_ENTITIES, 0),
+    mesh_hi: FixedArray::make(@core.MAX_ENTITIES, 0),
+    animated: FixedArray::make(@core.MAX_ENTITIES, false),
+  },
+  cache_on: true,
+  frame_kept: 0,
+  plan_offsets: FixedArray::make(@core.MAX_ENTITIES, 0),
   diffusion_network: @core.DiffusionNetwork::new(1U),
   diffusion_loss: 0.0F,
   diffusion_initial_loss: 0.0F,
@@ -335,6 +398,16 @@ let runtime : Runtime = Runtime::{
   staged_texture_count: 0,
   sim_cache: @core.SimCache::new(),
   staged_sim_cache: @core.SimCache::new(),
+}
+
+///|
+// a change that may reach the entity in any slot: every kept record of the
+// frame before is dropped. A texture is counted by its store, and a mesh is
+// not counted at all: a kept record remembers the hash of the mesh it draws
+// and is compared where it is drawn (record_stands)
+fn touch_entities() -> Unit {
+  runtime.entity_changes += 1
+  runtime.track_changes += 1
 }
 
 ///|
@@ -425,6 +498,139 @@ fn hash_hi(hash : UInt64) -> Int32 {
 ///|
 fn write_word(index : Int32, value : Int32) -> Unit {
   memory_store_i32(PLAN_ADDRESS + index * 4, value)
+}
+
+///|
+fn load_word(index : Int32) -> Int32 {
+  memory_load_u32(PLAN_ADDRESS + index * 4).reinterpret_as_int()
+}
+
+///|
+// one word into the low half of a pair: the bijection the bridge's grouping
+// has always mixed a key through, spelled here with the same constants
+fn mix_low(low : Int32, value : Int32) -> Int32 {
+  let mut x = low ^ value
+  x = x ^ (x >> 16)
+  x = x * 0x7FEB352D
+  x = x ^ (x >> 15)
+  x = x * 0x746CA68B
+  x ^ (x >> 16)
+}
+
+///|
+// the words of a record that decide how its draw is shaded besides its shape
+// or its mesh, in the order the bridge's grouping has always mixed them in;
+// the uv transform follows them, as the floats its Q16.16 words name
+let key_fields : FixedArray[Int32] = [
+  @core.ENT_TEX_COLOR,
+  @core.ENT_TEX_NORMAL,
+  @core.ENT_TEX_ROUGHNESS,
+  @core.ENT_TEX_EMISSIVE,
+  @core.ENT_TEX_METALLIC,
+  @core.ENT_TEX_AO,
+  @core.ENT_TEX_HEIGHT,
+  @core.ENT_BONE_BASE,
+  @core.ENT_COLOR,
+  @core.ENT_METALLIC,
+  @core.ENT_ROUGHNESS,
+  @core.ENT_EMISSIVE,
+  @core.ENT_OPACITY,
+  @core.ENT_TRANSMISSION,
+  @core.ENT_ABSORPTION,
+  @core.ENT_PATTERN,
+  @core.ENT_PATTERN_SCALE,
+  @core.ENT_CLEARCOAT,
+  @core.ENT_SPECULAR,
+  @core.ENT_OPACITY_MODE,
+  @core.ENT_HEIGHT_SCALE,
+  @core.ENT_SCATTER,
+]
+
+///|
+let key_places : FixedArray[Int32] = [
+  @core.ENT_UV_SCALE_X,
+  @core.ENT_UV_SCALE_Y,
+  @core.ENT_UV_OFFSET_X,
+  @core.ENT_UV_OFFSET_Y,
+]
+
+///|
+// the key of an instanced group, mixed from a record as it stands in the
+// plan (plan_group_key in the bridge, with its constants). A built-in shape
+// never shares a key with a mesh
+fn record_key(record : Int32) -> (Int32, Int32) {
+  let shape = load_word(record + @core.ENT_SHAPE)
+  let mut lo = 0x6A09E667
+  let mut hi = 0x3C6EF372
+  let first = if shape == @core.SHAPE_MESH {
+    load_word(record + @core.ENT_MESH_ID)
+  } else {
+    shape - 1000
+  }
+  lo = mix_low(lo, first)
+  hi = hi * 0x1E3779B1 + first
+  for field in key_fields {
+    let word = load_word(record + field)
+    lo = mix_low(lo, word)
+    hi = hi * 0x1E3779B1 + word
+  }
+  for field in key_places {
+    let word = f32_bits_q(load_word(record + field))
+    lo = mix_low(lo, word)
+    hi = hi * 0x1E3779B1 + word
+  }
+  (lo, hi)
+}
+
+///|
+// what became of a draw's matrices: its sixteen model floats and nine
+// normal-matrix floats, mixed into two words as the bridge mixed them
+fn record_matrix_key(record : Int32) -> (Int32, Int32) {
+  let mut lo = 0x6A09E667
+  let mut hi = 0x3C6EF372
+  for index in 0..<25 {
+    let word = load_word(record + @core.ENT_MODEL + index)
+    lo = mix_low(lo, word)
+    hi = hi * 0x1E3779B1 + word
+  }
+  (lo, hi)
+}
+
+///|
+// the four words a plan's record carries after an entity's own: written once,
+// with the record, and kept with it from frame to frame while the entity
+// stands still
+fn write_record_keys(record : Int32) -> Unit {
+  let (lo, hi) = record_key(record)
+  let (matrix_lo, matrix_hi) = record_matrix_key(record)
+  memory_store_i32(PLAN_ADDRESS + (record + @core.ENT_KEY_LO) * 4, lo)
+  memory_store_i32(PLAN_ADDRESS + (record + @core.ENT_KEY_HI) * 4, hi)
+  memory_store_i32(PLAN_ADDRESS + (record + @core.ENT_MATRIX_LO) * 4, matrix_lo)
+  memory_store_i32(PLAN_ADDRESS + (record + @core.ENT_MATRIX_HI) * 4, matrix_hi)
+}
+
+///|
+// a record from where the frame before left it to where this frame lays it
+// out. The words go up when the record moves down and down when it moves up,
+// so a record may overlap where it came from
+fn move_record(from : Int32, to : Int32) -> Unit {
+  if to < from {
+    for offset in 0..<PLAN_RECORD_WORDS {
+      memory_store_i32(
+        PLAN_ADDRESS + (to + offset) * 4,
+        load_word(from + offset),
+      )
+    }
+  } else {
+    let mut offset = PLAN_RECORD_WORDS - 1
+    while offset >= 0 {
+      memory_store_i32(
+        PLAN_ADDRESS + (to + offset) * 4,
+        load_word(from + offset),
+      )
+      offset -= 1
+    }
+  }
 }
 
 ///|
@@ -730,6 +936,7 @@ pub fn begin_revision() -> Int32 {
     Some(_) => @core.ERR_BUSY
     None => {
       runtime.authored_changes += 1
+      touch_entities()
       runtime.candidate = Some(runtime.world.copy())
       runtime.staged_mesh_count = runtime.meshes.count()
       runtime.staged_texture_count = runtime.textures.count()
@@ -771,6 +978,8 @@ pub fn commit_revision() -> Int32 {
       runtime.install_hash = 0UL
       runtime.install_revision = 0
       runtime.authored_changes += 1
+      // the world is another one now, whatever the sequence says
+      touch_entities()
       runtime.install_valid = false
       @core.ERR_NONE
     }
@@ -785,6 +994,9 @@ pub fn rollback_revision() -> Int32 {
     Some(_) => {
       runtime.candidate = None
       runtime.authored_changes += 1
+      // the frame before may have been the revision's: its records say of a
+      // world that is gone
+      touch_entities()
       runtime.install_valid = false
       let had_resources = runtime.meshes.live() != runtime.staged_mesh_live ||
         runtime.textures.live() != runtime.staged_texture_live ||
@@ -847,6 +1059,15 @@ pub fn apply(length : Int32) -> Int32 {
   match @core.decode(input) {
     Err(code) => record_failure(code)
     Ok(command) => {
+      if command.touches_entities() {
+        runtime.entity_changes += 1
+        match command {
+          @core.Command::Track(_)
+          | @core.Command::TrackClear(_)
+          | @core.Command::Reset(_) => runtime.track_changes += 1
+          _ => ()
+        }
+      }
       let code = match command {
         @core.Command::SpawnMesh(mesh_id, _, _, _, _) =>
           match runtime.meshes.get(mesh_id) {
@@ -2274,6 +2495,127 @@ fn emit_install() -> UInt64 {
 }
 
 ///|
+// what a drawn entity adds to the plan hash: every word of it, folded in the
+// order they always were, into one value. A frame folds the value, so an
+// entity that stands still is folded from the frame before
+fn drawn_contribution(
+  entity : @core.Entity,
+  framed : @core.Vec3,
+  model : @core.Mat4,
+  normal : FixedArray[Float],
+) -> UInt64 {
+  let mut hash = 14_694_088_237_337_031_017UL
+  let scale = entity.scale()
+  let rotation = entity.rotation()
+  hash = hash_i32(hash, entity.id())
+  hash = hash_i32(hash, entity.shape())
+  hash = hash_i32(hash, f32_bits_q(framed.x))
+  hash = hash_i32(hash, f32_bits_q(framed.y))
+  hash = hash_i32(hash, f32_bits_q(framed.z))
+  hash = hash_i32(hash, f32_bits_q(scale.x))
+  hash = hash_i32(hash, f32_bits_q(scale.y))
+  hash = hash_i32(hash, f32_bits_q(scale.z))
+  hash = hash_i32(hash, f32_bits_q(rotation.x))
+  hash = hash_i32(hash, f32_bits_q(rotation.y))
+  hash = hash_i32(hash, f32_bits_q(rotation.z))
+  hash = hash_i32(hash, entity.color())
+  hash = hash_i32(hash, f32_bits_q(entity.metallic()))
+  hash = hash_i32(hash, f32_bits_q(entity.roughness()))
+  hash = hash_i32(hash, f32_bits_q(entity.emissive()))
+  hash = hash_i32(hash, f32_bits_q(entity.opacity()))
+  hash = hash_i32(hash, f32_bits_q(entity.transmission()))
+  hash = hash_i32(hash, f32_bits_q(entity.absorption()))
+  hash = hash_i32(hash, f32_bits_q(entity.specular()))
+  hash = hash_i32(hash, entity.opacity_mode())
+  if entity.ao_texture_id() > 0 {
+    hash = hash_i32(hash, entity.ao_texture_id())
+  }
+  if entity.height_texture_id() > 0 {
+    hash = hash_i32(hash, entity.height_texture_id())
+  }
+  if entity.height_scale() != 0 {
+    hash = hash_i32(hash, entity.height_scale())
+  }
+  if entity.scatter() > 0 {
+    hash = hash_i32(hash, entity.scatter())
+  }
+  hash = hash_i32(hash, entity.pattern())
+  hash = hash_i32(hash, entity.pattern_scale())
+  hash = hash_i32(hash, entity.clearcoat())
+  hash = hash_i32(hash, entity.mesh_id())
+  hash = hash_i32(hash, entity.texture_id())
+  hash = hash_i32(hash, entity.normal_texture_id())
+  hash = hash_i32(hash, entity.roughness_texture_id())
+  hash = hash_i32(hash, entity.emissive_texture_id())
+  hash = hash_i32(hash, entity.metallic_texture_id())
+  for slot in 0..<@core.TEXTURE_SLOT_COUNT {
+    let texture_id = entity.texture_slot(slot)
+    if texture_id > 0 {
+      match runtime.textures.get(texture_id) {
+        Some(texture) => {
+          hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
+          hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
+        }
+        None => ()
+      }
+    }
+  }
+  if entity.shape() == @core.SHAPE_MESH {
+    match runtime.meshes.get(entity.mesh_id()) {
+      Some(mesh) => {
+        hash = hash_i32(hash, hash_lo(mesh.parameter_hash()))
+        hash = hash_i32(hash, hash_hi(mesh.parameter_hash()))
+      }
+      None => ()
+    }
+  }
+  hash = hash_i32(hash, entity.parent_id())
+  hash = hash_i32(hash, entity.uv_scale_x())
+  hash = hash_i32(hash, entity.uv_scale_y())
+  hash = hash_i32(hash, entity.uv_offset_x())
+  hash = hash_i32(hash, entity.uv_offset_y())
+  hash = hash_float_array(hash, model.values)
+  hash = hash_float_array(hash, normal)
+  hash
+}
+
+///|
+// is the mesh a kept record was written against the one the entity draws
+// now? Its whole content is hashed into the record's contribution, so a mesh
+// pushed through updateMesh, baked, coloured or skinned since is told apart
+// here, and costs its own record and no other. A skinned mesh is never kept
+fn record_stands(
+  entity : @core.Entity,
+  cache : FrameCache,
+  index : Int32,
+) -> Bool {
+  if entity.shape() != @core.SHAPE_MESH {
+    return true
+  }
+  match runtime.meshes.get(entity.mesh_id()) {
+    Some(mesh) =>
+      !mesh.is_skinned() &&
+      hash_lo(mesh.parameter_hash()) == cache.mesh_lo[index] &&
+      hash_hi(mesh.parameter_hash()) == cache.mesh_hi[index]
+    None => cache.mesh_lo[index] == 0 && cache.mesh_hi[index] == 0
+  }
+}
+
+///|
+// the hash of the mesh an entity draws, none for a shape or a mesh that is
+// not there: what a kept record remembers of it
+fn drawn_mesh_hash(entity : @core.Entity) -> UInt64 {
+  if entity.shape() == @core.SHAPE_MESH {
+    match runtime.meshes.get(entity.mesh_id()) {
+      Some(mesh) => mesh.parameter_hash()
+      None => 0UL
+    }
+  } else {
+    0UL
+  }
+}
+
+///|
 #export_name("render")
 pub fn render() -> Int32 {
   let world = match evaluated_copy_checked(runtime.tick) {
@@ -2319,8 +2661,6 @@ pub fn render() -> Int32 {
   if world.frame_palette_slots(runtime.meshes) > @core.MAX_PALETTE_SLOTS {
     return @core.ERR_CAPACITY
   }
-  let mut count = 0
-  let mut triangles = 0
   let mut hash = 14_694_088_237_337_031_017UL
   hash = hash_i32(hash, PLAN_VERSION)
   hash = hash_i32(hash, runtime.tick)
@@ -2414,94 +2754,165 @@ pub fn render() -> Int32 {
     hash = hash_i32(hash, lamp.color)
     hash = hash_i32(hash, lamp.intensity)
   }
+  // what this frame may keep of the frame before: the records of the entities
+  // that stand still, while no change reached an entity, no texture was put up
+  // or taken down and the frame is laid out from the same origin. A mesh is
+  // compared where it is drawn. The cache is a speed-up and nothing else: with
+  // it switched off every record is written whole and the plan is the same
+  let cache = runtime.frame_cache
+  let textures = runtime.textures.changes()
+  let keep = runtime.cache_on &&
+    cache.valid &&
+    cache.epoch == runtime.entity_changes &&
+    cache.textures == textures &&
+    cache.origin.x == origin.x &&
+    cache.origin.y == origin.y &&
+    cache.origin.z == origin.z
+  if cache.tracks != runtime.track_changes || cache.used != world.used() {
+    cache.animated = world.frame_animated()
+    cache.tracks = runtime.track_changes
+    if cache.used > world.used() {
+      for index in world.used()..<cache.used {
+        cache.at[index] = -1
+      }
+    }
+    cache.used = world.used()
+  }
+  let animated = cache.animated
+  // where the record of every drawn entity lands; the rest are named after
+  // them. A record the frame does not draw is dead wherever it lay
+  let offsets = runtime.plan_offsets
+  let mut count = 0
   let mut culled = 0
-  for i in 0..<matters.length() {
-    let entity = world.entity(i)
+  let mut cursor = REQUEST_HEADER_WORDS
+  for index in 0..<world.used() {
+    let entity = world.entity(index)
+    let shown = entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN
+    if shown {
+      if matters[index] {
+        offsets[index] = cursor
+        cursor += PLAN_RECORD_WORDS
+        count += 1
+      } else {
+        culled += 1
+      }
+    }
+    if cache.at[index] >= 0 && !(shown && matters[index]) {
+      cache.at[index] = -1
+    }
+  }
+  if keep {
+    // the records that stay, from where the frame before left them to where
+    // this one lays them out. Those that move down go first, in slot order:
+    // where one lands was a record of an entity before it in the order, and
+    // of those, one that stays has already moved or never had to, and the
+    // rest are dead. Then those that move up, against the order, for the
+    // mirror reason
+    for index in 0..<world.used() {
+      let from = cache.at[index]
+      if from >= 0 && offsets[index] < from {
+        move_record(from, offsets[index])
+        cache.at[index] = offsets[index]
+      }
+    }
+    let mut index = world.used() - 1
+    while index >= 0 {
+      let from = cache.at[index]
+      if from >= 0 && offsets[index] > from {
+        move_record(from, offsets[index])
+        cache.at[index] = offsets[index]
+      }
+      index -= 1
+    }
+  }
+  let mut triangles = 0
+  let mut kept = 0
+  let mut slots = 0
+  let mut authored : FixedArray[@core.Mat4] = FixedArray::make(
+    0,
+    @core.Mat4::identity(),
+  )
+  for index in 0..<world.used() {
+    let entity = world.entity(index)
     if entity.alive() && entity.opacity_mode() != @core.OPACITY_HIDDEN {
-      if matters[i] {
-        let scale = entity.scale()
-        let rotation = entity.rotation()
-        // the entity's place in the render frame, read once
-        let framed = world.entities[i].position.offset(origin)
-        hash = hash_i32(hash, entity.id())
-        hash = hash_i32(hash, entity.shape())
-        hash = hash_i32(hash, f32_bits_q(framed.x))
-        hash = hash_i32(hash, f32_bits_q(framed.y))
-        hash = hash_i32(hash, f32_bits_q(framed.z))
-        hash = hash_i32(hash, f32_bits_q(scale.x))
-        hash = hash_i32(hash, f32_bits_q(scale.y))
-        hash = hash_i32(hash, f32_bits_q(scale.z))
-        hash = hash_i32(hash, f32_bits_q(rotation.x))
-        hash = hash_i32(hash, f32_bits_q(rotation.y))
-        hash = hash_i32(hash, f32_bits_q(rotation.z))
-        hash = hash_i32(hash, entity.color())
-        hash = hash_i32(hash, f32_bits_q(entity.metallic()))
-        hash = hash_i32(hash, f32_bits_q(entity.roughness()))
-        hash = hash_i32(hash, f32_bits_q(entity.emissive()))
-        hash = hash_i32(hash, f32_bits_q(entity.opacity()))
-        hash = hash_i32(hash, f32_bits_q(entity.transmission()))
-        hash = hash_i32(hash, f32_bits_q(entity.absorption()))
-        hash = hash_i32(hash, f32_bits_q(entity.specular()))
-        hash = hash_i32(hash, entity.opacity_mode())
-        if entity.ao_texture_id() > 0 {
-          hash = hash_i32(hash, entity.ao_texture_id())
-        }
-        if entity.height_texture_id() > 0 {
-          hash = hash_i32(hash, entity.height_texture_id())
-        }
-        if entity.height_scale() != 0 {
-          hash = hash_i32(hash, entity.height_scale())
-        }
-        if entity.scatter() > 0 {
-          hash = hash_i32(hash, entity.scatter())
-        }
-        hash = hash_i32(hash, entity.pattern())
-        hash = hash_i32(hash, entity.pattern_scale())
-        hash = hash_i32(hash, entity.clearcoat())
-        hash = hash_i32(hash, entity.mesh_id())
-        hash = hash_i32(hash, entity.texture_id())
-        hash = hash_i32(hash, entity.normal_texture_id())
-        hash = hash_i32(hash, entity.roughness_texture_id())
-        hash = hash_i32(hash, entity.emissive_texture_id())
-        hash = hash_i32(hash, entity.metallic_texture_id())
-        for slot in 0..<@core.TEXTURE_SLOT_COUNT {
-          let texture_id = entity.texture_slot(slot)
-          if texture_id > 0 {
-            match runtime.textures.get(texture_id) {
-              Some(texture) => {
-                hash = hash_i32(hash, hash_lo(texture.parameter_hash()))
-                hash = hash_i32(hash, hash_hi(texture.parameter_hash()))
-              }
+      if matters[index] {
+        let at = offsets[index]
+        if keep && cache.at[index] >= 0 && record_stands(entity, cache, index) {
+          // what it added to the hash the frame before
+          hash = hash_i32(hash, cache.lo[index])
+          hash = hash_i32(hash, cache.hi[index])
+          kept += 1
+        } else {
+          // the matrix of what the frame draws: written now unless the places
+          // wrote it with a chain
+          world.frame_matrix(index, origin, matrices, written)
+          let model = matrices[index]
+          let mut bone_base = -1
+          let mut skinned = false
+          if entity.shape() == @core.SHAPE_MESH {
+            match runtime.meshes.get(entity.mesh_id()) {
+              Some(mesh) =>
+                if mesh.is_skinned() {
+                  skinned = true
+                  if authored.length() == 0 {
+                    authored = active_world().world_matrices_from(origin)
+                  }
+                  // a bone is not drawn and may be hidden or out of the
+                  // picture: its evaluated matrix is made for the palette all
+                  // the same
+                  for id in mesh.bones() {
+                    world.frame_matrix(
+                      world.index_of(id),
+                      origin,
+                      matrices,
+                      written,
+                    )
+                  }
+                  bone_base = slots
+                  slots += emit_palette(
+                    world, authored, matrices, index, mesh, bone_base,
+                  )
+                }
               None => ()
             }
           }
-        }
-        if entity.shape() == @core.SHAPE_MESH {
-          match runtime.meshes.get(entity.mesh_id()) {
-            Some(mesh) => {
-              hash = hash_i32(hash, hash_lo(mesh.parameter_hash()))
-              hash = hash_i32(hash, hash_hi(mesh.parameter_hash()))
-            }
-            None => ()
+          // the normal matrix is written into the slot's own nine floats
+          model.normal_matrix_into(normals[index])
+          write_entity_at(
+            PLAN_ADDRESS,
+            at,
+            entity,
+            Some(model),
+            Some(normals[index]),
+            bone_base,
+            world_position=false,
+            origin~,
+          )
+          write_record_keys(at)
+          let pair = drawn_contribution(
+            entity,
+            world.entities[index].position.offset(origin),
+            model,
+            normals[index],
+          )
+          hash = hash_i32(hash, hash_lo(pair))
+          hash = hash_i32(hash, hash_hi(pair))
+          // kept for the next frame unless the tick can reach the record: a
+          // track, a field, or a palette whose place in the frame is counted
+          // as the frame goes
+          if animated[index] || skinned || world.scatter(index).alive() {
+            cache.at[index] = -1
+          } else {
+            cache.at[index] = at
+            cache.lo[index] = hash_lo(pair)
+            cache.hi[index] = hash_hi(pair)
+            let mesh_hash = drawn_mesh_hash(entity)
+            cache.mesh_lo[index] = hash_lo(mesh_hash)
+            cache.mesh_hi[index] = hash_hi(mesh_hash)
           }
         }
-        hash = hash_i32(hash, entity.parent_id())
-        hash = hash_i32(hash, entity.uv_scale_x())
-        hash = hash_i32(hash, entity.uv_scale_y())
-        hash = hash_i32(hash, entity.uv_offset_x())
-        hash = hash_i32(hash, entity.uv_offset_y())
-        // the matrix of what the frame draws: written now unless the places
-        // wrote it with a chain
-        world.frame_matrix(i, origin, matrices, written)
-        let model = matrices[i]
-        hash = hash_float_array(hash, model.values)
-        // the normal matrix is written into the slot's own nine floats, mixed
-        // here and written into the plan below
-        let normal = normals[i]
-        model.normal_matrix_into(normal)
-        hash = hash_float_array(hash, normal)
         // the header counts and sizes what the frame draws
-        if !world.emitter(i).alive() {
+        if !world.emitter(index).alive() {
           triangles += if entity.shape() == @core.SHAPE_MESH {
             match runtime.meshes.get(entity.mesh_id()) {
               Some(mesh) => mesh.index_count() / 3
@@ -2511,19 +2922,27 @@ pub fn render() -> Int32 {
             @core.shape_triangles(entity.shape())
           }
         }
-        count += 1
       } else {
         // named, not written: its id and where it stands, the words a record
         // of it would carry (its own position, as a record's is)
-        let named_at = world.entities[i].position.offset(origin)
-        hash = hash_i32(hash, entity.id())
-        hash = hash_i32(hash, f32_bits_q(named_at.x))
-        hash = hash_i32(hash, f32_bits_q(named_at.y))
-        hash = hash_i32(hash, f32_bits_q(named_at.z))
-        culled += 1
+        let named_at = world.entities[index].position.offset(origin)
+        let id = entity.id()
+        let x = f32_bits_q(named_at.x)
+        let y = f32_bits_q(named_at.y)
+        let z = f32_bits_q(named_at.z)
+        write_word(cursor, id)
+        write_word(cursor + 1, x)
+        write_word(cursor + 2, y)
+        write_word(cursor + 3, z)
+        hash = hash_i32(hash, id)
+        hash = hash_i32(hash, x)
+        hash = hash_i32(hash, y)
+        hash = hash_i32(hash, z)
+        cursor += @core.CULLED_WORDS
       }
     }
   }
+  runtime.frame_kept = kept
   write_word(0, PLAN_MAGIC)
   write_word(1, PLAN_VERSION)
   write_word(2, world.sequence())
@@ -2628,76 +3047,32 @@ pub fn render() -> Int32 {
     hash = hash_i32(hash, structure[offset])
     write_word(REQUEST_STRUCTURE + offset, structure[offset])
   }
-  let mut cursor = REQUEST_HEADER_WORDS
-  let mut slots = 0
-  let mut authored : FixedArray[@core.Mat4] = FixedArray::make(
-    0,
-    @core.Mat4::identity(),
-  )
-  for i in 0..<matters.length() {
-    let entity = world.entity(i)
-    if matters[i] &&
-      entity.alive() &&
-      entity.opacity_mode() != @core.OPACITY_HIDDEN {
-      let model = matrices[i]
-      world.frame_matrix(i, origin, matrices, written)
-      let mut bone_base = -1
-      if entity.shape() == @core.SHAPE_MESH {
-        match runtime.meshes.get(entity.mesh_id()) {
-          Some(mesh) =>
-            if mesh.is_skinned() {
-              if authored.length() == 0 {
-                authored = active_world().world_matrices_from(origin)
-              }
-              // a bone is not drawn and may be hidden or out of the picture:
-              // its evaluated matrix is made for the palette all the same
-              for id in mesh.bones() {
-                world.frame_matrix(
-                  world.index_of(id),
-                  origin,
-                  matrices,
-                  written,
-                )
-              }
-              bone_base = slots
-              slots += emit_palette(
-                world, authored, matrices, i, mesh, bone_base,
-              )
-            }
-          None => ()
-        }
-      }
-      write_entity_at(
-        PLAN_ADDRESS,
-        cursor,
-        entity,
-        Some(model),
-        Some(normals[i]),
-        bone_base,
-        world_position=false,
-        origin~,
-      )
-      cursor += ENTITY_WORDS
-    }
-  }
-  // what the frame leaves out follows the records, named by four words each
-  for i in 0..<matters.length() {
-    let entity = world.entity(i)
-    if !matters[i] &&
-      entity.alive() &&
-      entity.opacity_mode() != @core.OPACITY_HIDDEN {
-      let named_at = world.entities[i].position.offset(origin)
-      write_word(cursor, entity.id())
-      write_word(cursor + 1, f32_bits_q(named_at.x))
-      write_word(cursor + 2, f32_bits_q(named_at.y))
-      write_word(cursor + 3, f32_bits_q(named_at.z))
-      cursor += @core.CULLED_WORDS
-    }
-  }
+  // the plan holds a frame the next one may keep of
+  cache.valid = true
+  cache.epoch = runtime.entity_changes
+  cache.textures = textures
+  cache.origin = origin
   runtime.palette_length = slots * 16 * 4
   runtime.plan_hash = hash
   runtime.plan_length = cursor * 4
   0
+}
+
+///|
+// the frame cache, for the tests and the benchmarks: switched off, every
+// record of every frame is written whole and the plan is the same. What a
+// frame keeps is still noted, so a frame that follows may keep it
+#export_name("frame_cache")
+pub fn frame_cache(on : Int32) -> Int32 {
+  runtime.cache_on = on != 0
+  0
+}
+
+///|
+// how many records the last frame kept from the one before
+#export_name("frame_kept")
+pub fn frame_kept() -> Int32 {
+  runtime.frame_kept
 }
 
 ///|
@@ -2994,6 +3369,7 @@ fn apply_mesh_build(input : FixedArray[Byte]) -> Int32 {
   }
   // the world is replaced by the one the change was made on
   runtime.authored_changes += 1
+  runtime.entity_changes += 1
   match runtime.candidate {
     Some(_) => runtime.candidate = Some(candidate)
     None => runtime.world = candidate

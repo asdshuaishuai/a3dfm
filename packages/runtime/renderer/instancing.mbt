@@ -46,9 +46,10 @@ fn group_refractive(group : DrawGroup) -> Bool {
 }
 
 ///|
-// which draws may share one instanced draw: the key was mixed from the plan
-// words that decide how a draw is shaded (plan_group_key). The selected draw is
-// marked, so the selection never lands on its twins
+// which draws may share one instanced draw: the key is the one the wasm host
+// mixed into the plan's record from the words that decide how a draw is
+// shaded, carried in the record. The selected draw is marked, so the selection
+// never lands on its twins
 fn group_key(draw : JsValue, plan : JsValue) -> (Int32, Int32) {
   let lo = js_int(draw, "groupKeyLo")
   let hi = js_int(draw, "groupKeyHi")
@@ -67,7 +68,7 @@ fn group_typed(group : DrawGroup) -> Bool {
 ///|
 // where a draw's record begins in the plan's words
 fn group_base(group : DrawGroup, index : Int32) -> Int32 {
-  REQUEST_HEADER_WORDS + group.slots[index] * @core.ENTITY_WORDS
+  REQUEST_HEADER_WORDS + group.slots[index] * PLAN_RECORD_WORDS
 }
 
 ///|
@@ -153,8 +154,11 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
   let materialise = js_get(plan, "materialise")
   let groups : Array[DrawGroup] = []
   for index in 0..<js_int(plan, "entityCount") {
-    let base = REQUEST_HEADER_WORDS + index * @core.ENTITY_WORDS
-    let (key_lo, key_hi) = plan_group_key(typed, base)
+    let base = REQUEST_HEADER_WORDS + index * PLAN_RECORD_WORDS
+    let (key_lo, key_hi) = (
+      i32_get(typed, base + @core.ENT_KEY_LO),
+      i32_get(typed, base + @core.ENT_KEY_HI),
+    )
     let (lo, hi) = if i32_get(typed, base + @core.ENT_ID) == selected {
       (key_lo ^ 0x05E1ECE0, key_hi ^ 0x50E1ECE0)
     } else {
@@ -362,8 +366,8 @@ fn instance_matrices(group : DrawGroup) -> JsFloat32Array {
 
 ///|
 // the group's own matrices as two 32-bit words: what a draw's matrices became
-// this frame was mixed from the plan's words (plan_matrix_hash), and a
-// particle draw's are read from its typed array
+// this frame is carried in its record, mixed where the record was written, and
+// a particle draw's are read from its typed array
 fn group_snapshot_hash(group : DrawGroup) -> String {
   let hash = Pair::new(0x6A09E667, 0x3C6EF372)
   if group_typed(group) {
@@ -383,7 +387,10 @@ fn group_snapshot_hash(group : DrawGroup) -> String {
           hash.mix(float_get(matrices, offset).reinterpret_as_int())
         }
       } else {
-        let (matrix_lo, matrix_hi) = plan_matrix_hash(words, base)
+        let (matrix_lo, matrix_hi) = (
+          i32_get(words, base + @core.ENT_MATRIX_LO),
+          i32_get(words, base + @core.ENT_MATRIX_HI),
+        )
         hash.mix(matrix_lo)
         hash.mix(matrix_hi)
       }

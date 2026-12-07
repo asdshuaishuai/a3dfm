@@ -12,7 +12,7 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 57
+pub const PLAN_VERSION : Int32 = 58
 
 pub const PROTOCOL_VERSION : Int32 = 55
 
@@ -76,7 +76,11 @@ pub fn evaluated_snapshot_lo() -> Int32
 
 pub fn focus() -> Int32
 
+pub fn frame_cache(Int32) -> Int32
+
 pub fn frame_height() -> Int32
+
+pub fn frame_kept() -> Int32
 
 pub fn frame_width() -> Int32
 

@@ -184,6 +184,14 @@ pub const ENT_HEIGHT_SCALE : Int32 = 64
 
 pub const ENT_ID : Int32 = 0
 
+pub const ENT_KEY_HI : Int32 = 68
+
+pub const ENT_KEY_LO : Int32 = 67
+
+pub const ENT_MATRIX_HI : Int32 = 70
+
+pub const ENT_MATRIX_LO : Int32 = 69
+
 pub const ENT_MESH_ID : Int32 = 21
 
 pub const ENT_METALLIC : Int32 = 15
@@ -688,7 +696,9 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_VERSION : Int32 = 57
+pub const PLAN_RECORD_WORDS : Int32 = 71
+
+pub const PLAN_VERSION : Int32 = 58
 
 pub const PROTOCOL_VERSION : Int32 = 55
 
@@ -1105,6 +1115,7 @@ pub enum Command {
   Collider(Int32, Int32, Int32)
   Ping
 }
+pub fn Command::touches_entities(Self) -> Bool
 
 pub struct Emitter {
   alive : Bool
@@ -1622,6 +1633,7 @@ pub fn World::evaluate(Self, Int32) -> Unit
 pub fn World::exposure(Self) -> Int32
 pub fn World::fail(Self, Int32) -> Int32
 pub fn World::focus(Self) -> Int32
+pub fn World::frame_animated(Self) -> FixedArray[Bool]
 pub fn World::frame_matrix(Self, Int32, @fixed.Vec3L, FixedArray[@fixed.Mat4], FixedArray[Bool]) -> Unit
 pub fn World::frame_matters(Self, FixedArray[@fixed.Mat4], View, @assets.MeshStore?) -> FixedArray[Bool]
 pub fn World::frame_matters_at(Self, FixedArray[Float], View, @assets.MeshStore?) -> FixedArray[Bool]

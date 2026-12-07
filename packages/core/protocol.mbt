@@ -864,6 +864,91 @@ pub fn apply(world : World, command : Command) -> Int32 {
 }
 
 ///|
+// does the command change what a plan's records say of an entity? Six commands
+// touch the head of a plan alone: the camera, its focal length, the key light,
+// the environment, the frame's size and a ping. Every other one is counted as
+// reaching an entity, the anchor and the budget among them, although neither
+// rewrites one: what a frame keeps from the frame before is dropped whenever
+// one is applied, and dropping too much costs a frame while dropping too
+// little costs the picture. The match names every command and keeps no
+// catch-all: a command that is added is not classified until it is listed here
+pub fn Command::touches_entities(self : Command) -> Bool {
+  match self {
+    Command::Camera(_, _)
+    | Command::CameraFocal(_, _, _)
+    | Command::Light(_, _)
+    | Command::Environment(
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+      _,
+    )
+    | Command::Frame(_, _)
+    | Command::Ping => false
+    Command::Reset(_)
+    | Command::Spawn(_, _, _, _, _)
+    | Command::Move(_, _)
+    | Command::Scale(_, _)
+    | Command::Rotate(_, _)
+    | Command::Material(_, _, _, _, _, _, _, _)
+    | Command::Color(_, _)
+    | Command::Delete(_)
+    | Command::SpawnMesh(_, _, _, _, _)
+    | Command::Texture(_, _)
+    | Command::NormalTexture(_, _)
+    | Command::Parent(_, _)
+    | Command::RoughnessTexture(_, _)
+    | Command::EmissiveTexture(_, _)
+    | Command::UvTransform(_, _, _, _, _)
+    | Command::MetallicTexture(_, _)
+    | Command::Opacity(_, _)
+    | Command::Transmission(_, _)
+    | Command::Specular(_, _)
+    | Command::OpacityMode(_, _)
+    | Command::AoTexture(_, _)
+    | Command::HeightTexture(_, _)
+    | Command::HeightScale(_, _)
+    | Command::Absorption(_, _)
+    | Command::Track(_)
+    | Command::TrackClear(_)
+    | Command::Emitter(_)
+    | Command::Lamp(_, _, _)
+    | Command::LampClear(_)
+    | Command::SpaceTime(_)
+    | Command::SpaceTimeClear(_)
+    | Command::Celestial(_)
+    | Command::CelestialClear(_)
+    | Command::Anchor(_)
+    | Command::WorldBudget(_)
+    | Command::Scatter(_)
+    | Command::ScatterClear(_)
+    | Command::EmitterClear(_)
+    | Command::Collider(_, _, _) => true
+  }
+}
+
+///|
 test "decode reset and ping" {
   match
     decode(([b'\x01', b'\x07', b'\x00', b'\x00', b'\x00'] : FixedArray[Byte])) {
@@ -1078,4 +1163,144 @@ test "decode track commands and apply them to the world" {
   }
   assert_eq(apply(world, Command::TrackClear(1)), ERR_NONE)
   assert_eq(world.track_count(), 0)
+}
+
+///|
+// every field of every entity slot, alive or not: what tells a command that
+// changed no entity from one that did
+fn entity_table_hash(world : World) -> UInt64 {
+  let mut hash = 14_694_088_237_337_031_017UL
+  let word = fn(value : Int32) -> UInt64 {
+    value.reinterpret_as_uint().to_uint64()
+  }
+  let vec = fn(value : Vec3) -> UInt64 {
+    word(value.x) ^ (word(value.y) * 31UL) ^ (word(value.z) * 131UL)
+  }
+  for entity in world.entities {
+    hash = hash_vec_l(hash, entity.position)
+    hash = hash_u64(hash, vec(entity.scale))
+    hash = hash_u64(hash, vec(entity.rotation))
+    hash = hash_u64(hash, if entity.alive { 1UL } else { 0UL })
+    for
+      value in [
+        entity.id,
+        entity.shape,
+        entity.color,
+        entity.metallic,
+        entity.roughness,
+        entity.emissive,
+        entity.opacity,
+        entity.transmission,
+        entity.specular,
+        entity.opacity_mode,
+        entity.ao_texture_id,
+        entity.height_texture_id,
+        entity.height_scale,
+        entity.scatter,
+        entity.absorption,
+        entity.pattern,
+        entity.pattern_scale,
+        entity.clearcoat,
+        entity.mesh_id,
+        entity.texture_id,
+        entity.normal_texture_id,
+        entity.roughness_texture_id,
+        entity.emissive_texture_id,
+        entity.metallic_texture_id,
+        entity.parent_id,
+        entity.uv_scale_x,
+        entity.uv_scale_y,
+        entity.uv_offset_x,
+        entity.uv_offset_y,
+      ] {
+      hash = hash_u64(hash, word(value))
+    }
+  }
+  hash
+}
+
+///|
+test "the commands that touch no entity change none of them, and the others are counted as reaching one" {
+  let world = World::new()
+  world.reset(3U)
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let root = world.spawn(SHAPE_CUBE, Vec3::zero(), unit, Vec3::zero(), 0xFFFFFF)
+  let child = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    unit,
+    Vec3::zero(),
+    0x8080FF,
+  )
+  assert_eq(world.set_parent(child, root), ERR_NONE)
+  let away = Vec3L::{ x: 0L, y: 0L, z: 4L * 65536L, }
+  let focal = world.camera().focal()
+  let heads = [
+    Command::Camera(away, Vec3L::zero()),
+    Command::CameraFocal(away, Vec3L::zero(), focal),
+    Command::Light(Vec3L::{ x: 3L * 65536L, y: 5L * 65536L, z: 0L, }, 0xFFE0B0),
+    Command::Environment(
+      world.exposure(),
+      world.ambient_color(),
+      world.ambient_intensity(),
+      world.ao_strength(),
+      world.ao_radius(),
+      world.bloom_strength(),
+      world.bloom_threshold(),
+      world.grade_saturation(),
+      world.grade_contrast(),
+      world.grade_vignette(),
+      world.grade_lift(),
+      world.grade_gamma(),
+      world.grade_gain(),
+      world.grade_tone(),
+      world.sky_strength(),
+      world.shadow_softness(),
+      world.ssr_strength(),
+      world.ambient_model(),
+      world.lamp_shadows(),
+      world.sky_background(),
+      world.haze(),
+      world.haze_distance(),
+      world.star_field(),
+      world.aperture(),
+      world.focus(),
+    ),
+    Command::Frame(64, 64),
+    Command::Ping,
+  ]
+  for command in heads {
+    assert_false(command.touches_entities())
+    let copy = world.copy()
+    assert_eq(apply(copy, command), ERR_NONE)
+    assert_eq(entity_table_hash(copy), entity_table_hash(world))
+  }
+  let reaching = [
+    Command::Reset(1U),
+    Command::Spawn(SHAPE_ORB, Vec3L::zero(), unit, Vec3::zero(), 0xFFFFFF),
+    Command::Move(root, Vec3L::zero()),
+    Command::Scale(root, unit),
+    Command::Rotate(root, Vec3::zero()),
+    Command::Color(root, 0xFF0000),
+    Command::Parent(child, 0),
+    Command::Opacity(root, ONE),
+    Command::UvTransform(root, ONE, ONE, 0, 0),
+    Command::Absorption(root, 0),
+    Command::Specular(root, ONE),
+    Command::OpacityMode(root, OPACITY_OPAQUE),
+    Command::HeightScale(root, 0),
+    Command::TrackClear(1),
+    Command::LampClear(root),
+    Command::EmitterClear(root),
+    Command::ScatterClear(root),
+    Command::Collider(root, COLLIDER_NONE, 0),
+    Command::SpaceTimeClear(root),
+    Command::CelestialClear(root),
+    Command::Anchor(Vec3L::zero()),
+    Command::WorldBudget(world.capacity()),
+    Command::Delete(child),
+  ]
+  for command in reaching {
+    assert_true(command.touches_entities())
+  }
 }

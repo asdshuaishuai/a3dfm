@@ -787,7 +787,7 @@ fn observed_capture(
   let mut cursor = REQUEST_HEADER_WORDS
   for _ in 0..<draws {
     observed_read(snapshot, ids, view, cursor, world=false, origin~)
-    cursor += ENTITY_WORDS
+    cursor += PLAN_RECORD_WORDS
   }
   // what the frame left out is named by four words; its evaluated record comes
   // from the readout of the plan's tick, which says the same of it the plan's

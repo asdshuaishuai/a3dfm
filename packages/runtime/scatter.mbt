@@ -58,6 +58,8 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 101, cfg_int(config, "scatterOctaves", 1))
   put_i32(command, 105, cfg_fixed(config, "powder", 0.0F))
   put_i32(command, 109, cfg_fixed(config, "ambientGradient", 0.0F))
+  put_i32(command, 113, cfg_fixed(config, "normalShading", 0.0F))
+  put_i32(command, 117, cfg_fixed(config, "rim", 0.0F))
   Ok(command)
 }
 
@@ -218,6 +220,16 @@ fn scatter_fields(
       field,
       "ambientGradient",
       to_js(Float::from_int(word(view, cursor + 33)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "normalShading",
+      to_js(Float::from_int(word(view, cursor + 37)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "rim",
+      to_js(Float::from_int(word(view, cursor + 38)) / 65536.0F),
     )
     let offset = js_array_new()
     js_array_push(

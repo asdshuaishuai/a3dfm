@@ -249,6 +249,8 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
       put(scatter.scatter_octaves)
       put(scatter.powder)
       put(scatter.ambient_gradient)
+      put(scatter.normal_shading)
+      put(scatter.rim)
     }
   }
   put(8)

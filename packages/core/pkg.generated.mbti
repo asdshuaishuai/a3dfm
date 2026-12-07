@@ -700,9 +700,9 @@ pub const PLAN_MAGIC : Int32 = 0x31524641
 
 pub const PLAN_RECORD_WORDS : Int32 = 71
 
-pub const PLAN_VERSION : Int32 = 58
+pub const PLAN_VERSION : Int32 = 59
 
-pub const PROTOCOL_VERSION : Int32 = 55
+pub const PROTOCOL_VERSION : Int32 = 56
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -730,11 +730,11 @@ pub const SCATTER_ADVECT : Int32 = 2
 
 pub const SCATTER_ANISOTROPIC : Int32 = 1
 
-pub const SCATTER_BYTES : Int32 = 113
+pub const SCATTER_BYTES : Int32 = 121
 
 pub const SCATTER_CHANNELS : Int32 = 10
 
-pub const SCATTER_HEADER_WORDS : Int32 = 37
+pub const SCATTER_HEADER_WORDS : Int32 = 39
 
 pub const SCATTER_ISOTROPIC : Int32 = 0
 
@@ -1336,6 +1336,8 @@ pub struct Scatter {
   scatter_octaves : Int32
   powder : Int32
   ambient_gradient : Int32
+  normal_shading : Int32
+  rim : Int32
 }
 pub fn Scatter::alive(Self) -> Bool
 pub fn Scatter::ambient_gradient(Self) -> Int32
@@ -1356,9 +1358,11 @@ pub fn Scatter::light_steps(Self) -> Int32
 pub fn Scatter::noise_frequency(Self) -> Int32
 pub fn Scatter::noise_octaves(Self) -> Int32
 pub fn Scatter::noise_seed(Self) -> Int32
+pub fn Scatter::normal_shading(Self) -> Int32
 pub fn Scatter::operator(Self) -> Int32
 pub fn Scatter::powder(Self) -> Int32
 pub fn Scatter::resolution(Self) -> Int32
+pub fn Scatter::rim(Self) -> Int32
 pub fn Scatter::scatter_octaves(Self) -> Int32
 pub fn Scatter::source(Self) -> Int32
 pub fn Scatter::warp(Self) -> Int32
@@ -1388,6 +1392,8 @@ pub struct ScatterSpec {
   scatter_octaves : Int32
   powder : Int32
   ambient_gradient : Int32
+  normal_shading : Int32
+  rim : Int32
 }
 
 pub struct ShadowBox {
@@ -1721,7 +1727,7 @@ pub fn World::set_parent(Self, Int32, Int32) -> Int32
 pub fn World::set_rotation(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::set_roughness_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_scale(Self, Int32, @fixed.Vec3) -> Int32
-pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, @fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32, Int32, Int32, edge_fade? : Int32, source? : Int32, noise_octaves? : Int32, noise_frequency? : Int32, noise_seed? : Int32, coverage? : Int32, detail? : Int32, warp? : Int32, base_feather? : Int32, density? : Int32, scatter_octaves? : Int32, powder? : Int32, ambient_gradient? : Int32) -> Int32
+pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, @fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32, Int32, Int32, edge_fade? : Int32, source? : Int32, noise_octaves? : Int32, noise_frequency? : Int32, noise_seed? : Int32, coverage? : Int32, detail? : Int32, warp? : Int32, base_feather? : Int32, density? : Int32, scatter_octaves? : Int32, powder? : Int32, ambient_gradient? : Int32, normal_shading? : Int32, rim? : Int32) -> Int32
 pub fn World::set_space_time(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_specular(Self, Int32, Int32) -> Int32
 pub fn World::set_texture(Self, Int32, Int32) -> Int32

@@ -11,7 +11,7 @@ pub const MAX_SCATTER_ITERATIONS : Int32 = 64
 pub const SCATTER_CHANNELS : Int32 = 10
 
 ///|
-pub const SCATTER_HEADER_WORDS : Int32 = 37
+pub const SCATTER_HEADER_WORDS : Int32 = 39
 
 ///|
 pub const MAX_SCATTER_OCTAVES : Int32 = 6
@@ -63,6 +63,8 @@ pub struct Scatter {
   scatter_octaves : Int32
   powder : Int32
   ambient_gradient : Int32
+  normal_shading : Int32
+  rim : Int32
 }
 
 ///|
@@ -92,6 +94,8 @@ pub fn Scatter::empty() -> Scatter {
     scatter_octaves: 1,
     powder: 0,
     ambient_gradient: 0,
+    normal_shading: 0,
+    rim: 0,
   }
 }
 
@@ -168,6 +172,16 @@ pub fn Scatter::powder(self : Scatter) -> Int32 {
 ///|
 pub fn Scatter::ambient_gradient(self : Scatter) -> Int32 {
   self.ambient_gradient
+}
+
+///|
+pub fn Scatter::normal_shading(self : Scatter) -> Int32 {
+  self.normal_shading
+}
+
+///|
+pub fn Scatter::rim(self : Scatter) -> Int32 {
+  self.rim
 }
 
 ///|
@@ -258,6 +272,8 @@ pub fn World::set_scatter(
   scatter_octaves~ : Int32 = 1,
   powder~ : Int32 = 0,
   ambient_gradient~ : Int32 = 0,
+  normal_shading~ : Int32 = 0,
+  rim~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
@@ -273,7 +289,11 @@ pub fn World::set_scatter(
     powder < 0 ||
     powder > ONE ||
     ambient_gradient < 0 ||
-    ambient_gradient > ONE {
+    ambient_gradient > ONE ||
+    normal_shading < 0 ||
+    normal_shading > ONE ||
+    rim < 0 ||
+    rim > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if source == SCATTER_SOURCE_NOISE &&
@@ -357,6 +377,8 @@ pub fn World::set_scatter(
     scatter_octaves,
     powder,
     ambient_gradient,
+    normal_shading,
+    rim,
   }
   self.succeed()
   ERR_NONE
@@ -440,6 +462,13 @@ pub fn World::scatter_hash(self : World) -> UInt64 {
             scatter.powder,
             scatter.ambient_gradient,
           ] {
+          hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+        }
+      }
+      // the normal shading came later and is its own group, so every field
+      // that does not use it keeps its hash
+      if scatter.normal_shading != 0 || scatter.rim != 0 {
+        for word in [scatter.normal_shading, scatter.rim] {
           hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
         }
       }

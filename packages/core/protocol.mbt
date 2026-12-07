@@ -119,7 +119,7 @@ pub const CMD_LAMP_CLEAR : Int32 = 0x22
 pub const CMD_SCATTER : Int32 = 0x23
 
 ///|
-pub const SCATTER_BYTES : Int32 = 113
+pub const SCATTER_BYTES : Int32 = 121
 
 ///|
 pub const CMD_SCATTER_CLEAR : Int32 = 0x24
@@ -320,6 +320,8 @@ pub struct ScatterSpec {
   scatter_octaves : Int32
   powder : Int32
   ambient_gradient : Int32
+  normal_shading : Int32
+  rim : Int32
 }
 
 ///|
@@ -625,6 +627,8 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         scatter_octaves: reader.i32(),
         powder: reader.i32(),
         ambient_gradient: reader.i32(),
+        normal_shading: reader.i32(),
+        rim: reader.i32(),
       })
     CMD_SCATTER_CLEAR => Command::ScatterClear(reader.i32())
     CMD_COLLIDER => {
@@ -849,6 +853,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
         scatter_octaves=spec.scatter_octaves,
         powder=spec.powder,
         ambient_gradient=spec.ambient_gradient,
+        normal_shading=spec.normal_shading,
+        rim=spec.rim,
       )
     Command::ScatterClear(id) => world.clear_scatter(id)
     Command::Collider(id, kind, flags) => world.set_collider(id, kind, flags)

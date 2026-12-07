@@ -677,6 +677,9 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|uniform vec4 uNoiseD;
   #|uniform vec2 uHaze;
   #|uniform vec2 uVolumeConfig;
+  #|#ifdef VOLUME_NORMALS
+  #|uniform vec4 uNormal;
+  #|#endif
   #|out vec4 outColor;
   #|float volumeEdge(vec3 uvw, float fade) {
   #|  if (fade <= 0.0001) return 1.0;
@@ -745,6 +748,36 @@ const VOLUME_FRAGMENT_SOURCE : String =
   // derivatives an implicit level would take in a loop every pixel leaves elsewhere
   #|  return textureLod(uDensity, uvw, 0.0).r * uMaxDensity * volumeEdge(uvw, uEdgeFade);
   #|}
+  #|#ifdef VOLUME_NORMALS
+  #|
+  #|// the normal of a sample: against the density's gradient, so it points out
+  #|// of a dense part; and how much the sample is like a surface, by the share
+  #|// of its density the gradient takes across one cell (a quarter and it is one)
+  #|void volumeNormal(vec3 position, vec3 uvw, float density, vec3 size, out vec3 normal, out float surface) {
+  #|  float step = 1.0 / uNormal.z;
+  #|  vec3 cell = size * step;
+  #|  vec3 gradient;
+  #|  if (uNoiseB.w > 0.5) {
+  #|    // the density of a noise field is a function of several texture reads:
+  #|    // three more of them, forward from the sample, not six
+  #|    gradient = vec3(
+  #|      (volumeDensity(position + vec3(cell.x, 0.0, 0.0), uvw + vec3(step, 0.0, 0.0), false) - density) / cell.x,
+  #|      (volumeDensity(position + vec3(0.0, cell.y, 0.0), uvw + vec3(0.0, step, 0.0), false) - density) / cell.y,
+  #|      (volumeDensity(position + vec3(0.0, 0.0, cell.z), uvw + vec3(0.0, 0.0, step), false) - density) / cell.z
+  #|    );
+  #|  } else {
+  #|    gradient = vec3(
+  #|      (volumeDensity(position + vec3(cell.x, 0.0, 0.0), uvw + vec3(step, 0.0, 0.0), false) - volumeDensity(position - vec3(cell.x, 0.0, 0.0), uvw - vec3(step, 0.0, 0.0), false)) * 0.5 / cell.x,
+  #|      (volumeDensity(position + vec3(0.0, cell.y, 0.0), uvw + vec3(0.0, step, 0.0), false) - volumeDensity(position - vec3(0.0, cell.y, 0.0), uvw - vec3(0.0, step, 0.0), false)) * 0.5 / cell.y,
+  #|      (volumeDensity(position + vec3(0.0, 0.0, cell.z), uvw + vec3(0.0, 0.0, step), false) - volumeDensity(position - vec3(0.0, 0.0, cell.z), uvw - vec3(0.0, 0.0, step), false)) * 0.5 / cell.z
+  #|    );
+  #|  }
+  #|  float length = length(gradient);
+  #|  surface = clamp(length * min(cell.x, min(cell.y, cell.z)) * 4.0 / max(density, 1e-5), 0.0, 1.0);
+  #|  normal = length > 1e-6 ? -gradient / length : vec3(0.0);
+  #|}
+  #|
+  #|#endif
   #|vec3 volumeShadeSample(
   #|  vec3 position,
   #|  vec3 uvw,
@@ -761,6 +794,9 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|) {
   #|  vec3 localAmbient = ambientGrad > 0.0001 ? ambientLight * mix(1.0, 0.45 + 0.55 * clamp(uvw.y, 0.0, 1.0), ambientGrad) : ambientLight;
   #|  vec3 sampleLight = ambientGrad > 0.0001 ? localAmbient + uLightColor * 0.5 : light;
+  #|#ifdef VOLUME_NORMALS
+  #|  float lightShadow = 1.0;
+  #|#endif
   #|  if (shaped) {
   #|    vec3 toLight = uLightPosition - position;
   #|    float lightDistance = length(toLight);
@@ -784,6 +820,9 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|      }
   #|    }
   #|    float cosTheta = dot(direction, lightDirection);
+  #|#ifdef VOLUME_NORMALS
+  #|    lightShadow = exp(-opticalDepth * uExtinction);
+  #|#endif
   #|    if (scatterOctaves <= 1 && powder <= 0.0001) {
   #|      float shadow = exp(-opticalDepth * uExtinction);
   #|      float g = uAnisotropy;
@@ -810,6 +849,32 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|      sampleLight = localAmbient + uLightColor * (0.5 * scatter);
   #|    }
   #|  }
+  #|#ifdef VOLUME_NORMALS
+  #|  // the normal shading came later and stands in its own branch: with both
+  #|  // knobs at nothing the sample is lit exactly as it was. The key light's
+  #|  // share of the sample is wrapped by where the normal faces, and the rim
+  #|  // adds to it where the view grazes the surface of a volume lit from behind,
+  #|  // and what the field puts between that surface and the light dims the rim
+  #|  if (uNormal.x > 0.0001 || uNormal.y > 0.0001) {
+  #|    vec3 normal;
+  #|    float surface;
+  #|    volumeNormal(position, uvw, density, size, normal, surface);
+  #|    vec3 toLight = uLightPosition - position;
+  #|    vec3 lightDirection = toLight / max(length(toLight), 1e-4);
+  #|    vec3 baseAmbient = ambientGrad > 0.0001 ? localAmbient : ambientLight;
+  #|    vec3 key = sampleLight - baseAmbient;
+  #|    float wrap = clamp((dot(normal, lightDirection) + 0.5) / 1.5, 0.0, 1.0);
+  #|    // a normal says a sample faces away from the light; that only keeps the
+  #|    // light off it where the field between them is opaque, which the march
+  #|    // through the field knows and, without it, a surface-like sample is taken to be
+  #|    float gate = uNormal.x * surface * (uLightSteps > 0 ? clamp(1.0 - lightShadow, 0.0, 1.0) : 1.0);
+  #|    key *= mix(1.0, wrap, gate);
+  #|    float grazing = 1.0 - abs(dot(normal, direction));
+  #|    float facing = max(dot(direction, lightDirection), 0.0);
+  #|    key += uLightColor * (0.5 * uNormal.y * surface * grazing * grazing * facing * lightShadow);
+  #|    sampleLight = baseAmbient + key;
+  #|  }
+  #|#endif
   #|  return sampleLight;
   #|}
   #|void main() {
@@ -2978,6 +3043,12 @@ priv struct GlInstance {
 }
 
 ///|
+priv struct GlVolumeNormal {
+  program : GlProgram
+  uniforms : JsObject
+}
+
+///|
 priv struct GlRenderer {
   canvas : JsObject
   gl : Gl
@@ -3116,6 +3187,7 @@ priv struct GlRenderer {
   mut bloom_level2_height : Int32
   volume_program : GlProgram
   volume_uniforms : JsObject
+  mut volume_normal : GlVolumeNormal?
   sky_bg_program : GlProgram
   sky_bg_uniforms : JsObject
   space_time_program : GlProgram
@@ -3133,6 +3205,35 @@ priv struct GlRenderer {
   installation_cache : InstallationCache
   instance_entries : JsObject
   instance_order : Array[String]
+}
+
+///|
+// the volume program's uniforms; the normal shading's program has one more
+fn volume_uniform_names(normals : Bool) -> Array[String] {
+  let names : Array[String] = [
+    "uDensity", "uColour", "uSceneDepth", "uCameraPosition", "uCameraTarget", "uViewport",
+    "uFocal", "uCentre", "uHalfExtent", "uMaxDensity", "uExtinction", "uEmission",
+    "uAmbientColor", "uAmbientIntensity", "uLightColor", "uExposure", "uLinear",
+    "uLightPosition", "uAnisotropy", "uLightSteps", "uEdgeFade", "uNoise", "uNoiseA",
+    "uNoiseB", "uNoiseC", "uNoiseD", "uHaze", "uVolumeConfig",
+  ]
+  if normals {
+    names.push("uNormal")
+  }
+  names
+}
+
+///|
+// the volume fragment shader, with or without the normal shading: the define
+// goes after the version line, which has to stay first
+fn volume_fragment_source(normals : Bool) -> String {
+  if !normals {
+    return VOLUME_FRAGMENT_SOURCE
+  }
+  let version = "#version 300 es\n"
+  version +
+  "#define VOLUME_NORMALS\n" +
+  VOLUME_FRAGMENT_SOURCE[version.length():].to_owned()
 }
 
 ///|
@@ -4261,13 +4362,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let bloom_downsample_uniforms = uniform_map(gl, bloom_downsample_program, [
     "uSource", "uTexel",
   ])
-  let volume_uniforms = uniform_map(gl, volume_program, [
-    "uDensity", "uColour", "uSceneDepth", "uCameraPosition", "uCameraTarget", "uViewport",
-    "uFocal", "uCentre", "uHalfExtent", "uMaxDensity", "uExtinction", "uEmission",
-    "uAmbientColor", "uAmbientIntensity", "uLightColor", "uExposure", "uLinear",
-    "uLightPosition", "uAnisotropy", "uLightSteps", "uEdgeFade", "uNoise", "uNoiseA",
-    "uNoiseB", "uNoiseC", "uNoiseD", "uHaze", "uVolumeConfig",
-  ])
+  let volume_uniforms = uniform_map(
+    gl,
+    volume_program,
+    volume_uniform_names(false),
+  )
   let volume_upsample_uniforms = uniform_map(gl, volume_upsample_program, [
     "uVolumeHalf", "uSceneDepth", "uFullViewport", "uHalfViewport",
   ])
@@ -4457,6 +4556,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     bloom_level2_height: 0,
     volume_program,
     volume_uniforms,
+    volume_normal: None,
     sky_bg_program,
     sky_bg_uniforms,
     space_time_program,
@@ -7252,28 +7352,18 @@ fn ensure_volume_half_resources(
 }
 
 ///|
-fn render_volumes(
+// what the volume program reads for the whole frame; a second volume program
+// is given the same before its first draw of a frame
+fn volume_globals(
+  gl : Gl,
   renderer : GlRenderer,
   plan : JsValue,
-  target_fbo : JsValue,
+  environment : JsValue,
+  camera : JsValue,
+  uniforms : JsValue,
   width : Int32,
   height : Int32,
-) -> Unit raise {
-  let gl = renderer.gl
-  let scatters = js_get(plan, "scatters")
-  let uniforms = to_js(renderer.volume_uniforms)
-  let environment = js_get(plan, "environment")
-  let camera = js_get(plan, "camera")
-  gl_use_program(gl, renderer.volume_program)
-  gl_bind_vao(gl, to_js(renderer.present_vao))
-  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
-  gl_depth_mask(gl, false)
-  gl_enable(gl, gl_const(gl, "BLEND"))
-  gl_blend_func(
-    gl,
-    gl_const(gl, "SRC_ALPHA"),
-    gl_const(gl, "ONE_MINUS_SRC_ALPHA"),
-  )
+) -> Unit {
   gl_uniform3fv(
     gl,
     js_get(uniforms, "uCameraPosition"),
@@ -7335,9 +7425,82 @@ fn render_volumes(
     js_float(environment, "haze"),
     js_float(environment, "hazeDistance"),
   )
+}
+
+///|
+fn ensure_volume_normal(renderer : GlRenderer) -> (GlProgram, JsObject) raise {
+  if renderer.volume_normal is Some(built) {
+    return (built.program, built.uniforms)
+  }
+  let gl = renderer.gl
+  let program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    volume_fragment_source(true),
+  )
+  let uniforms = uniform_map(gl, program, volume_uniform_names(true))
+  renderer.volume_normal = Some({ program, uniforms, })
+  (program, uniforms)
+}
+
+///|
+fn render_volumes(
+  renderer : GlRenderer,
+  plan : JsValue,
+  target_fbo : JsValue,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  let gl = renderer.gl
+  let scatters = js_get(plan, "scatters")
+  let environment = js_get(plan, "environment")
+  let camera = js_get(plan, "camera")
+  gl_use_program(gl, renderer.volume_program)
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_depth_mask(gl, false)
+  gl_enable(gl, gl_const(gl, "BLEND"))
+  gl_blend_func(
+    gl,
+    gl_const(gl, "SRC_ALPHA"),
+    gl_const(gl, "ONE_MINUS_SRC_ALPHA"),
+  )
+  volume_globals(
+    gl,
+    renderer,
+    plan,
+    environment,
+    camera,
+    to_js(renderer.volume_uniforms),
+    width,
+    height,
+  )
+  // a field that uses the normal shading is drawn by its own program, compiled
+  // the first time one is drawn: the default program holds none of that code
+  let mut uniforms = to_js(renderer.volume_uniforms)
+  let mut program = renderer.volume_program
+  let mut shaped_now = false
   for index in 0..<js_array_length(scatters) {
     let field = js_array_get(scatters, index)
     let noise = js_string(field, "source") == "noise"
+    let shaped = js_float(field, "normalShading") > 0.0F ||
+      js_float(field, "rim") > 0.0F
+    if shaped != shaped_now {
+      shaped_now = shaped
+      if shaped {
+        let (normal_program, normal_uniforms) = ensure_volume_normal(renderer)
+        program = normal_program
+        uniforms = to_js(normal_uniforms)
+        gl_use_program(gl, program)
+        volume_globals(
+          gl, renderer, plan, environment, camera, uniforms, width, height,
+        )
+      } else {
+        program = renderer.volume_program
+        uniforms = to_js(renderer.volume_uniforms)
+        gl_use_program(gl, program)
+      }
+    }
     let density = if noise {
       frame_texture_gl(renderer, js_get(field, "noise"))
     } else {
@@ -7391,6 +7554,16 @@ fn render_volumes(
       js_int(field, "lightSteps"),
     )
     gl_uniform1f(gl, js_get(uniforms, "uEdgeFade"), js_float(field, "edgeFade"))
+    if shaped {
+      gl_uniform4f(
+        gl,
+        js_get(uniforms, "uNormal"),
+        js_float(field, "normalShading"),
+        js_float(field, "rim"),
+        Float::from_int(js_int(field, "resolution")),
+        0.0F,
+      )
+    }
     let noise_offset = js_vec2(js_get(field, "offset"))
     let noise_colour = linear_color(js_string(field, "color"))
     gl_uniform4f(
@@ -7491,7 +7664,7 @@ fn render_volumes(
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
         gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
-        gl_use_program(gl, renderer.volume_program)
+        gl_use_program(gl, program)
         gl_blend_func(
           gl,
           gl_const(gl, "SRC_ALPHA"),

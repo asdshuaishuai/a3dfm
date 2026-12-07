@@ -507,7 +507,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "scatter",
       topic: "volume",
       summary: "gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters",
-      rule: "source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; all of these default to off and only shape the volume",
+      rule: "source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; normalShading darkens the side of a dense part that faces away from the key light by the gradient of its density (with lightSteps on, only where the march finds the field between them opaque, so thin cloud stays lit) and rim brightens the thin edges of a volume lit from behind; all of these default to off and only shape the volume",
       params: [
         whole_free("target"),
         choice("source", ["emitter", "noise"]),
@@ -533,6 +533,8 @@ fn api_schema() -> Array[CommandSchema] {
         count("scatterOctaves", 1.0F, 4.0F),
         range("powder", 0.0F, 1.0F),
         range("ambientGradient", 0.0F, 1.0F),
+        range("normalShading", 0.0F, 1.0F),
+        range("rim", 0.0F, 1.0F),
       ],
     },
     CommandSchema::{

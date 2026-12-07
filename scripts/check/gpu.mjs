@@ -71,6 +71,20 @@
 //                                        with it then switches each environment
 //                                        feature off in turn and prints what that
 //                                        saves in a frame, per backend
+//   node scripts/check/gpu.mjs paired <before URL> <after URL> [--frames 30]
+//                                        [--rounds 3] [--scenes a,b] [--pass volume]
+//                                        [--limit 10] [--webgl2 | --standin]
+//                                        the page's own frame time of one build
+//                                        against another's, the same chapters
+//                                        alternating round by round; --pass sums
+//                                        the passes a name matches, --limit fails
+//                                        a ratio above 1 + so many percent.
+//                                        --webgl2 starts the page on WebGL2 and
+//                                        --standin measures through an offscreen
+//                                        WebGPU standin: on a software adapter
+//                                        the page must not try to present WebGPU,
+//                                        so pass one of the two there (and take
+//                                        few frames); serve the builds on two ports
 //
 // Parity is judged on what both backends declare: features one backend lacks
 // are switched off before comparing, and textured scenes get a wider tolerance
@@ -1073,7 +1087,7 @@ async function pageOracles(config) {
     // the particles themselves sit on the centre ray: hide the geometry so the
     // oracle sees the volume alone
     engine.opacity(nozzle, 0);
-    engine.scatter({ target: nozzle, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1, ...(shading ? { anisotropy: shading.anisotropy, lightSteps: shading.lightSteps } : {}) });
+    engine.scatter({ target: nozzle, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1, ...(shading ? { anisotropy: shading.anisotropy, lightSteps: shading.lightSteps, normalShading: shading.normalShading, rim: shading.rim } : {}) });
     if (!withField) engine.clearScatter(nozzle);
     if (withWall) {
       const wall = engine.spawn({ shape: "cube", position: [0, 1.2, -2.4], scale: [5, 5, 0.05], color: 0xffffff }).lastSpawned;
@@ -1084,6 +1098,23 @@ async function pageOracles(config) {
     engine.light(shading ? shading.light : [-3, 6, 4], 0xfff1d6);
     engine.renderAt(20);
     return nozzle;
+  };
+  // A round blob for the normal terms: every particle stands still at the
+  // nozzle, so the splat is one point on the centre of the box — a cell face on
+  // all three axes — and the field is the same on every side of it. (The plume
+  // above is not: it grows denser towards its nozzle, so a sample on the axis
+  // has a normal that tilts off the view.)
+  const blobScene = (engine, withField, shading) => {
+    engine.reset(84);
+    const source = engine.spawn({ shape: "orb", position: [0, 1.2, 0], scale: [0.02, 0.02, 0.02], color: 0xffa040 }).lastSpawned;
+    engine.emitter({ target: source, count: 128, speed: 0, spread: 0, tilt: Math.PI, gravity: 0, life: 40, period: 40, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
+    engine.opacity(source, 0);
+    engine.scatter({ target: source, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1, normalShading: shading.normalShading, rim: shading.rim, lightSteps: shading.lightSteps });
+    if (!withField) engine.clearScatter(source);
+    engine.camera([0, 1.2, 6], [0, 1.2, 0]);
+    engine.light(shading.light, 0xfff1d6);
+    engine.renderAt(20);
+    return source;
   };
   const vector = {
     sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
@@ -1152,11 +1183,13 @@ async function pageOracles(config) {
   // 0.5, and with anisotropy or lightSteps set the key light is attenuated
   // along its own march through the field (Beer-Lambert) and weighted by the
   // Henyey-Greenstein phase, scaled so isotropic reads 1.
-  const volumeRadiance = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
+  const volumeRadiance = (plan, pixelX, pixelY, frameWidth, frameHeight, overrides) => {
     const field = plan.scatters[0];
     const density = plan.frameTextures.find((texture) => texture.key.endsWith("-density"));
     const colour = plan.frameTextures.find((texture) => texture.key.endsWith("-colour"));
     const n = field.resolution;
+    const normalShading = overrides?.normalShading ?? field.normalShading ?? 0;
+    const rim = overrides?.rim ?? field.rim ?? 0;
     const eye = [plan.camera.position.x, plan.camera.position.y, plan.camera.position.z];
     const ndc = [(pixelX + 0.5) / frameWidth * 2 - 1, 1 - (pixelY + 0.5) / frameHeight * 2];
     const forward = vector.norm(vector.sub([plan.camera.target.x, plan.camera.target.y, plan.camera.target.z], eye));
@@ -1204,21 +1237,25 @@ async function pageOracles(config) {
     const ambientTerm = linearHex(Number.parseInt(plan.environment.ambientColor.replace("#", ""), 16)).map((value) => value * plan.environment.ambientIntensity * 0.6);
     const steps = field.lightSteps;
     const g = field.anisotropy;
+    // the normal terms read the density one cell to each side, as the shaders do
+    const cell = size.map((value) => value / n);
+    const densityAt = (point) => trilinear(density, 1, [(point[0] - corner[0]) / size[0], (point[1] - corner[1]) / size[1], (point[2] - corner[2]) / size[2]])[0] * field.maxDensity;
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let transmit = 1;
     const accumulated = [0, 0, 0];
     for (let step = 0; step < 48; step += 1) {
       const position = vector.add(eye, vector.scale(direction, start + (step + 0.5) * stepLength));
       const uvw = [(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]];
-      const rho = trilinear(density, 1, uvw)[0] * field.maxDensity;
+      const rho = densityAt(position);
       if (rho > 0) {
         const alpha = 1 - Math.exp(-rho * field.extinction * stepLength);
         const tint = trilinear(colour, 4, uvw).slice(0, 3);
         let shadow = 1;
         let phase = 1;
+        const toLight = vector.sub(lightPosition, position);
+        const lightDistance = Math.hypot(...toLight);
+        const lightDirection = vector.scale(toLight, 1 / Math.max(lightDistance, 1e-4));
         if (steps > 0 || g > 0) {
-          const toLight = vector.sub(lightPosition, position);
-          const lightDistance = Math.hypot(...toLight);
-          const lightDirection = vector.scale(toLight, 1 / Math.max(lightDistance, 1e-4));
           let lightExit = Infinity;
           for (let axis = 0; axis < 3; axis += 1) {
             const safe = Math.abs(lightDirection[axis]) < 1e-5 ? (lightDirection[axis] < 0 ? -1e-5 : 1e-5) : lightDirection[axis];
@@ -1232,11 +1269,34 @@ async function pageOracles(config) {
             opticalDepth += trilinear(density, 1, [(point[0] - corner[0]) / size[0], (point[1] - corner[1]) / size[1], (point[2] - corner[2]) / size[2]])[0] * field.maxDensity * lightStep;
           }
           shadow = Math.exp(-opticalDepth * field.extinction);
-          const cosTheta = direction[0] * lightDirection[0] + direction[1] * lightDirection[1] + direction[2] * lightDirection[2];
+          const cosTheta = dot(direction, lightDirection);
           phase = (1 - g * g) / Math.pow(Math.max(1 + g * g - 2 * g * cosTheta, 1e-4), 1.5);
         }
+        let key = 0.5 * shadow * phase;
+        if (normalShading > 0 || rim > 0) {
+          // the normal stands against the density's gradient; a sample is a
+          // surface in the share of its density the gradient takes across one
+          // cell, a quarter counting as one
+          const gradient = [0, 1, 2].map((axis) => {
+            const plus = [...position];
+            const minus = [...position];
+            plus[axis] += cell[axis];
+            minus[axis] -= cell[axis];
+            return (densityAt(plus) - densityAt(minus)) * 0.5 / cell[axis];
+          });
+          const length = Math.hypot(...gradient);
+          const surface = clamp(length * Math.min(...cell) * 4 / Math.max(rho, 1e-5), 0, 1);
+          const normal = length > 1e-6 ? gradient.map((value) => -value / length) : [0, 0, 0];
+          const wrap = clamp((dot(normal, lightDirection) + 0.5) / 1.5, 0, 1);
+          const grazing = 1 - Math.abs(dot(normal, direction));
+          const facing = Math.max(dot(direction, lightDirection), 0);
+          // the normal keeps the light off a sample only where the field between them is opaque: what the march knows, and without it every surface-like sample
+          const gate = normalShading * surface * (steps > 0 ? clamp(1 - shadow, 0, 1) : 1);
+          key = key * (1 + (wrap - 1) * gate) + 0.5 * rim * surface * grazing * grazing * facing * shadow;
+        }
+        if (overrides?.noKey) key = 0;
         for (let channel = 0; channel < 3; channel += 1) {
-          accumulated[channel] += transmit * alpha * tint[channel] * (ambientTerm[channel] + keyLinear[channel] * 0.5 * shadow * phase) * field.emission * plan.environment.exposure;
+          accumulated[channel] += transmit * alpha * tint[channel] * (ambientTerm[channel] + keyLinear[channel] * key) * field.emission * plan.environment.exposure;
         }
         transmit *= 1 - alpha;
         if (transmit < 0.01) break;
@@ -1489,6 +1549,10 @@ async function pageOracles(config) {
     const octaves = Math.max(field.scatterOctaves ?? 1, 1);
     const powder = field.powder ?? 0;
     const ambientGrad = field.ambientGradient ?? 0;
+    const normalShading = field.normalShading ?? 0;
+    const rim = field.rim ?? 0;
+    const cell = size.map((value) => value / field.resolution);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let transmit = 1;
     const accumulated = [0, 0, 0];
     for (let step = 0; step < 48; step += 1) {
@@ -1532,8 +1596,26 @@ async function pageOracles(config) {
         if (powder > 0.0001) {
           scatter *= 1 - powder * (1 - Math.exp(-2 * rho * field.extinction)) * (1 - Math.max(cosTheta, 0));
         }
+        let key = 0.5 * scatter;
+        if (normalShading > 0 || rim > 0) {
+          // as in the shaders: the density of a noise field is a function, so
+          // the gradient is three forward differences from the sample
+          const gradient = [0, 1, 2].map((axis) => {
+            const plus = [...position];
+            plus[axis] += cell[axis];
+            return (densityAt(plus, [(plus[0] - corner[0]) / size[0], (plus[1] - corner[1]) / size[1], (plus[2] - corner[2]) / size[2]], false) - rho) / cell[axis];
+          });
+          const length = Math.hypot(...gradient);
+          const surface = clamp(length * Math.min(...cell) * 4 / Math.max(rho, 1e-5), 0, 1);
+          const normal = length > 1e-6 ? gradient.map((value) => -value / length) : [0, 0, 0];
+          const wrap = clamp((dot(normal, lightDirection) + 0.5) / 1.5, 0, 1);
+          const grazing = 1 - Math.abs(dot(normal, direction));
+          const facing = Math.max(dot(direction, lightDirection), 0);
+          const gate = normalShading * surface * (steps > 0 ? clamp(1 - Math.exp(-opticalDepth * field.extinction), 0, 1) : 1);
+          key = key * (1 + (wrap - 1) * gate) + 0.5 * rim * surface * grazing * grazing * facing * Math.exp(-opticalDepth * field.extinction);
+        }
         for (let channel = 0; channel < 3; channel += 1) {
-          const sampleLight = ambientBase[channel] * ambFactor + keyLinear[channel] * 0.5 * scatter;
+          const sampleLight = ambientBase[channel] * ambFactor + keyLinear[channel] * key;
           accumulated[channel] += transmit * alpha * colour[channel] * sampleLight * field.emission * plan.environment.exposure;
         }
         transmit *= 1 - alpha;
@@ -1756,7 +1838,7 @@ async function pageOracles(config) {
       const shot = await capture(engine, backend, `volume-${withWall ? "wall" : "dark"}-${withField ? "field" : "bare"}`);
       const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
       const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
-      return { plan: currentPlan, centre: centrePixel(shot, frameWidth, frameHeight), frameWidth, frameHeight };
+      return { plan: currentPlan, centre: centrePixel(shot, frameWidth, frameHeight), shot, frameWidth, frameHeight };
     };
     const volumeDark = await volumeShot(false, false, true);
     const volumeWall = await volumeShot(true, false, true);
@@ -1795,6 +1877,127 @@ async function pageOracles(config) {
     const phaseFront = await volumeLight({ anisotropy: 0.6, light: front });
     const isoBack = await volumeLight({ anisotropy: 0, light: behind });
     const isoFront = await volumeLight({ anisotropy: 0, light: front });
+    // Volume normal shading and its rim, on a round blob. A sample's normal
+    // stands against the density's gradient, so the side of the blob that faces
+    // a light keeps its key light while the far side loses it; the rim adds
+    // light only where the view grazes the surface, and only from behind the
+    // blob. The readings are pairs of pixels symmetric about the blob's axis
+    // on the centre row (the axis falls between two columns), placed where the
+    // reference marcher says the effect is largest
+    const axisFront = [0, 1.2, 6];
+    const axisBack = [0, 1.2, -6];
+    const side = [-6, 1.2, 0];
+    const blobShot = async (withField, shading) => {
+      blobScene(engine, withField, shading);
+      const currentPlan = engine.renderPlan();
+      const shot = await capture(engine, backend, `blob-${withField ? "field" : "bare"}-${shading.label ?? "plain"}`);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      return { plan: currentPlan, shot, frameWidth, frameHeight };
+    };
+    const volumeAt = (lit, bare, pixel) => {
+      const base = (pixel[1] * lit.frameWidth + pixel[0]) * 4;
+      const alpha = volumeAlpha(lit.plan, pixel[0], pixel[1], lit.frameWidth, lit.frameHeight);
+      const measured = [0, 1, 2].map((channel) => toRadiance(lit.shot[base + channel]) - (1 - alpha) * toRadiance(bare.shot[base + channel]));
+      const expected = volumeRadiance(lit.plan, pixel[0], pixel[1], lit.frameWidth, lit.frameHeight);
+      const mean = (values) => (values[0] + values[1] + values[2]) / 3;
+      return { measured: mean(measured), reference: mean(expected), alpha };
+    };
+    const bareFront = await blobShot(false, { light: axisFront });
+    const bareBack = await blobShot(false, { light: axisBack });
+    const bareSide = await blobShot(false, { light: side });
+    const shapedShots = {};
+    for (const [name, shading] of [
+      ["plainFront", { light: axisFront, label: "front" }],
+      ["plainBack", { light: axisBack, label: "back" }],
+      ["plainSide", { light: side, label: "side" }],
+      ["normalSide", { light: side, normalShading: 1, label: "normal" }],
+      ["plainSideMarch", { light: side, lightSteps: 8, label: "sideMarch" }],
+      ["normalSideMarch", { light: side, lightSteps: 8, normalShading: 1, label: "normalMarch" }],
+      ["rimBack", { light: axisBack, rim: 1, label: "rim" }],
+      ["plainBackMarch", { light: axisBack, lightSteps: 8, label: "backMarch" }],
+      ["rimBackMarch", { light: axisBack, lightSteps: 8, rim: 1, label: "rimMarch" }],
+      ["rimFront", { light: axisFront, rim: 1, label: "rimFront" }],
+    ]) {
+      shapedShots[name] = await blobShot(true, shading);
+    }
+    const centre = [Math.floor(shapedShots.plainBack.frameWidth / 2), Math.floor(shapedShots.plainBack.frameHeight / 2)];
+    const march = (shot, pixel, overrides) => volumeRadiance(shot.plan, pixel[0], pixel[1], shot.frameWidth, shot.frameHeight, overrides);
+    let reach = 1;
+    let reachReference = 0;
+    for (let offset = 1; offset < centre[0]; offset += 1) {
+      const lit = march(shapedShots.plainSide, [centre[0] - offset, centre[1]], { normalShading: 1 });
+      const dark = march(shapedShots.plainSide, [centre[0] - 1 + offset, centre[1]], { normalShading: 1 });
+      const difference = lit[0] + lit[1] + lit[2] - dark[0] - dark[1] - dark[2];
+      if (difference > reachReference) {
+        reachReference = difference;
+        reach = offset;
+      }
+    }
+    let flank = centre;
+    let flankReference = 0;
+    for (let x = 0; x < shapedShots.plainBack.frameWidth; x += 1) {
+      const plain = march(shapedShots.plainBack, [x, centre[1]]);
+      const rimmed = march(shapedShots.plainBack, [x, centre[1]], { rim: 1 });
+      const gain = rimmed[0] + rimmed[1] + rimmed[2] - plain[0] - plain[1] - plain[2];
+      if (gain > flankReference) {
+        flankReference = gain;
+        flank = [x, centre[1]];
+      }
+    }
+    const farPixel = [centre[0] - 1 + reach, centre[1]];
+    const nearPixel = [centre[0] - reach, centre[1]];
+    const shapedRead = (name, bare, pixel) => volumeAt(shapedShots[name], bare, pixel);
+    const normalReadings = {
+      lit: shapedRead("normalSide", bareSide, nearPixel),
+      dark: shapedRead("normalSide", bareSide, farPixel),
+      plainLit: shapedRead("plainSide", bareSide, nearPixel),
+      plainDark: shapedRead("plainSide", bareSide, farPixel),
+    };
+    const marchedReadings = {
+      lit: shapedRead("normalSideMarch", bareSide, nearPixel),
+      dark: shapedRead("normalSideMarch", bareSide, farPixel),
+    };
+    const rimReadings = {
+      back: shapedRead("rimBack", bareBack, flank),
+      plainBack: shapedRead("plainBack", bareBack, flank),
+      front: shapedRead("rimFront", bareFront, flank),
+      plainFront: shapedRead("plainFront", bareFront, flank),
+      centre: shapedRead("rimBack", bareBack, centre),
+      centrePlain: shapedRead("plainBack", bareBack, centre),
+      march: shapedRead("rimBackMarch", bareBack, flank),
+      marchPlain: shapedRead("plainBackMarch", bareBack, flank),
+    };
+    // the floor of the dark flank's share: a sample keeps at least its ambient
+    // term, so the flank reads no less than it would with no key light at all
+    const darkAmbient = march(shapedShots.plainSide, farPixel, { noKey: true });
+    const volumeNormals = {
+      symmetry: normalReadings.plainDark.measured / normalReadings.plainLit.measured,
+      ratio: normalReadings.dark.measured / normalReadings.lit.measured,
+      expected: normalReadings.dark.reference / normalReadings.lit.reference,
+      errorLit: Math.abs(normalReadings.lit.measured / normalReadings.lit.reference - 1),
+      errorDark: Math.abs(normalReadings.dark.measured / normalReadings.dark.reference - 1),
+      reach,
+      marched: marchedReadings.dark.measured / marchedReadings.lit.measured,
+      expectedMarched: marchedReadings.dark.reference / marchedReadings.lit.reference,
+      errorMarched: Math.max(Math.abs(marchedReadings.dark.measured / marchedReadings.dark.reference - 1), Math.abs(marchedReadings.lit.measured / marchedReadings.lit.reference - 1)),
+      floor: (darkAmbient[0] + darkAmbient[1] + darkAmbient[2]) / 3 / normalReadings.lit.reference - 0.02,
+      raw: normalReadings,
+    };
+    const volumeRim = {
+      back: rimReadings.back.measured / rimReadings.plainBack.measured,
+      front: rimReadings.front.measured / rimReadings.plainFront.measured,
+      centre: rimReadings.centre.measured / rimReadings.centrePlain.measured,
+      expectedBack: rimReadings.back.reference / rimReadings.plainBack.reference,
+      expectedFront: rimReadings.front.reference / rimReadings.plainFront.reference,
+      expectedCentre: rimReadings.centre.reference / rimReadings.centrePlain.reference,
+      errorBack: Math.abs(rimReadings.back.measured / rimReadings.back.reference - 1),
+      march: rimReadings.march.measured / rimReadings.marchPlain.measured,
+      expectedMarch: rimReadings.march.reference / rimReadings.marchPlain.reference,
+      errorMarch: Math.abs(rimReadings.march.measured / rimReadings.march.reference - 1),
+      flank,
+      raw: rimReadings,
+    };
     // The occlusion map caps the screen-space occlusion and touches nothing else.
     // A floor carrying a constant map of 128 halves the indirect diffuse light
     // at an open point, leaves its direct light alone, and at the occluded corner
@@ -2420,6 +2623,8 @@ async function pageOracles(config) {
             scatterOctaves: cfg.scatterOctaves,
             powder: cfg.powder,
             ambientGradient: 0,
+            normalShading: cfg.normalShading,
+            rim: cfg.rim,
           });
         }
         engine.camera([0, 0.2, 5], [0, 0.2, 0]);
@@ -2450,6 +2655,20 @@ async function pageOracles(config) {
       multi: flMulti,
       noPowder: flNoPowder,
       powder: flPowder,
+    };
+    // The normal terms on a noise field (fieldNormals): its density is a
+    // function, so the gradient is three forward differences. Lit from behind,
+    // the shaped field reads as its marcher does and differs from the plain
+    // one; with the light at the camera nothing faces it from behind, so the
+    // rim changes nothing there
+    const fnBack = await fieldLightProbe({ scatterOctaves: 1, powder: 0, light: [0, 0.2, -6], normalShading: 1, rim: 1 });
+    const fnFrontPlain = await fieldLightProbe({ scatterOctaves: 1, powder: 0, light: [0, 0.2, 5] });
+    const fnFrontRim = await fieldLightProbe({ scatterOctaves: 1, powder: 0, light: [0, 0.2, 5], rim: 1 });
+    const fieldNormals = {
+      back: fnBack,
+      plain: flSingle,
+      front: fnFrontRim,
+      frontPlain: fnFrontPlain,
     };
     // In-volume aerial perspective (fieldHaze): a black, optically opaque thin
     // noise slab at depths 4 and 14 reads the exact surface-haze closed form
@@ -3217,6 +3436,7 @@ async function pageOracles(config) {
       volumeEdgeFade,
       fieldDensity,
       fieldLight,
+      fieldNormals,
       fieldHaze,
       volumeHalfRes,
       anisotropy: { far: sharpnessRatio(anisotropy[16].far, anisotropy[1].far), near: sharpnessRatio(anisotropy[16].near, anisotropy[1].near), applied: anisotropy.maximum, raw: anisotropy },
@@ -3252,6 +3472,8 @@ async function pageOracles(config) {
         expectedFront: phaseFront.reference / isoFront.reference,
         raw: { phaseBack, phaseFront, isoBack, isoFront },
       },
+      volumeNormals,
+      volumeRim,
       falloff: { measured: near[0] / far[0], expected: attenuation(8) / attenuation(16) },
       lambert: { measured: near[0] / tilted[0], expected: radiance(8, 1) / radiance(8, 0.5) },
       level: { measured: near[0], expected: radiance(8, 1) },
@@ -3340,6 +3562,12 @@ async function checkPhysics() {
         console.log(`  dumped ${path} (${outcome.frameWidth}x${outcome.frameHeight}) `);
       }
     }
+    // what the normal terms have to show beyond parity with the marcher: the
+    // two flanks agree without the knob, the far flank is clearly darker with
+    // it and never darker than with no key light at all, the flank gains at
+    // least LIMITS.rimGain from a rim behind it, and no rim appears in front
+    // or at the centre
+    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03 };
     for (const backend of ["webgl2", "webgpu"]) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
@@ -3637,6 +3865,32 @@ async function checkPhysics() {
         const ok = multiErr <= 0.12 && powderErr <= 0.12 && finding.multi.measured > finding.single.measured * 1.3 && finding.powder.measured < finding.noPowder.measured * 0.85;
         failed ||= !ok;
         console.log(`  ${"fieldLight".padEnd(17)} ${ok ? "pass" : "FAIL"}  4-octave multi-scatter ${finding.multi.measured.toFixed(4)} vs ref ${finding.multi.expected.toFixed(4)} (err ${(100 * multiErr).toFixed(1)}%, >1.3x single ${finding.single.measured.toFixed(4)}); powder 0.7 ${finding.powder.measured.toFixed(4)} vs ref ${finding.powder.expected.toFixed(4)} (err ${(100 * powderErr).toFixed(1)}%, <0.85x off ${finding.noPowder.measured.toFixed(4)})`);
+      }
+      {
+        const finding = entry.fieldNormals;
+        const error = Math.abs(finding.back.measured / finding.back.expected - 1);
+        const change = finding.back.measured / finding.plain.measured - 1;
+        const reference = finding.back.expected / finding.plain.expected - 1;
+        const front = finding.front.measured / finding.frontPlain.measured - 1;
+        const ok = error <= 0.12 && Math.abs(change - reference) <= 0.1 && Math.abs(change) >= LIMITS.noiseChange && Math.abs(front) <= LIMITS.rimNone;
+        failed ||= !ok;
+        console.log(`  ${"fieldNormals".padEnd(17)} ${ok ? "pass" : "FAIL"}  normalShading 1 and rim 1 on a noise field lit from behind, the centre reads ${finding.back.measured.toFixed(4)} against the reference marcher ${finding.back.expected.toFixed(4)} (error ${(100 * error).toFixed(1)}%, tolerance 12%), ${(100 * change).toFixed(0)}% off its plain reading (reference ${(100 * reference).toFixed(0)}%, at least ${Math.round(100 * LIMITS.noiseChange)}% in size); with the light at the camera the rim moves it by ${(100 * front).toFixed(1)}% (at most ${Math.round(100 * LIMITS.rimNone)}%)`);
+        if (process.env.TRACE) console.log(`  field normals raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.volumeNormals;
+        const ratioError = Math.abs(finding.ratio / finding.expected - 1);
+        const ok = finding.errorLit <= 0.12 && finding.errorDark <= 0.12 && ratioError <= 0.12 && Math.abs(finding.symmetry - 1) <= LIMITS.normalSymmetry && finding.ratio <= LIMITS.normalRatio && finding.ratio >= finding.floor && finding.errorMarched <= 0.12;
+        failed ||= !ok;
+        console.log(`  ${"volumeNormals".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light to the left of the blob, flanks ${finding.reach} px either side of the axis: with normalShading 1 the far flank reads ${(100 * finding.ratio).toFixed(0)}% of the near one (reference ${(100 * finding.expected).toFixed(0)}%, at most ${Math.round(100 * LIMITS.normalRatio)}% and at least ${Math.round(100 * finding.floor)}%, the share with no key light at all); without it the two flanks read ${(100 * finding.symmetry).toFixed(1)}% of each other; against the marcher the errors are ${(100 * finding.errorLit).toFixed(1)}% and ${(100 * finding.errorDark).toFixed(1)}% (tolerance 12%); with the key light marched through the field (8 steps) the flanks read ${(100 * finding.marched).toFixed(0)}% (reference ${(100 * finding.expectedMarched).toFixed(0)}%, error ${(100 * finding.errorMarched).toFixed(1)}%)`);
+        if (process.env.TRACE) console.log(`  volume normals raw ${JSON.stringify(finding.raw)}`);
+      }
+      {
+        const finding = entry.volumeRim;
+        const ok = finding.errorBack <= 0.12 && finding.back - 1 >= LIMITS.rimGain && Math.abs(finding.back - finding.expectedBack) <= 0.1 && finding.front <= 1 + LIMITS.rimNone && finding.centre <= 1 + LIMITS.rimNone && finding.errorMarch <= 0.12 && finding.march <= finding.back + LIMITS.rimNone;
+        failed ||= !ok;
+        console.log(`  ${"volumeRim".padEnd(17)} ${ok ? "pass" : "FAIL"}  the rim from behind brightens the blob's limb (pixel ${finding.flank.join(",")}) by ${(100 * (finding.back - 1)).toFixed(0)}% (reference ${(100 * (finding.expectedBack - 1)).toFixed(0)}%, at least ${Math.round(100 * LIMITS.rimGain)}%; against the marcher the error is ${(100 * finding.errorBack).toFixed(1)}%, tolerance 12%), lit from the front by ${(100 * (finding.front - 1)).toFixed(1)}% and at the centre by ${(100 * (finding.centre - 1)).toFixed(1)}% (at most ${Math.round(100 * LIMITS.rimNone)}% each); with the key light marched through the field (8 steps) the limb gains ${(100 * (finding.march - 1)).toFixed(0)}% (reference ${(100 * (finding.expectedMarch - 1)).toFixed(0)}%, against the marcher the error is ${(100 * finding.errorMarch).toFixed(1)}%; never more than without the march, since the field between the limb and the light dims it)`);
+        if (process.env.TRACE) console.log(`  volume rim raw ${JSON.stringify(finding.raw)}`);
       }
       {
         const finding = entry.fieldHaze;
@@ -4031,11 +4285,170 @@ async function checkCost() {
   return failed ? 1 : 0;
 }
 
+// ---------------------------------------------------------------- paired
+
+// What the default path costs is read here. The same chapter of two builds,
+// the pages alternating round by round so that the machine's drift cancels.
+// A real GPU showed nothing when an optional branch with texture reads sat in
+// the volume march loop unexecuted; SwiftShader ran that pass 3.65 times
+// slower, which is what this mode is for.
+async function pageProfile(args) {
+  agentfield.loadScene(args.scene);
+  agentfield.pause();
+  agentfield.engine.renderPlan();
+  const result = await agentfield.profile(args.frames);
+  const matched = result.passes.filter((pass) => new RegExp(args.pattern, "i").test(pass.name));
+  return { frameMs: result.frameMs, passMs: matched.reduce((total, pass) => total + pass.ms, 0), method: result.method };
+}
+
+// The same through an offscreen WebGPU standin: the page has started on
+// WebGL2 and the standin draws the plan of the chapter the page just loaded.
+async function standinProfile(args) {
+  const runtime = await import(`./runtime.js?paired=${Date.now()}`);
+  const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+  let configuration = null;
+  const context = {
+    configure(descriptor) { configuration = descriptor; },
+    getCurrentTexture() {
+      return configuration.device.createTexture({ size: [standin.width, standin.height], format: configuration.format, usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC });
+    },
+    getCanvas() { return standin; },
+  };
+  standin.getContext = (kind) => (kind === "webgpu" ? context : null);
+  const gpu = await runtime.create_webgpu_renderer(standin);
+  if (!gpu) throw new Error("requestAdapter() returned null, so the WebGPU standin cannot be built");
+  const page = agentfield.renderer.features;
+  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48 });
+  agentfield.loadScene(args.scene);
+  agentfield.pause();
+  agentfield.engine.setRenderer(gpu);
+  try {
+    const plan = agentfield.engine.renderPlan();
+    const graph = runtime.build_render_graph(plan);
+    const profiled = await gpu.profilePasses(plan, graph, args.frames);
+    const passes = profiled.passes ?? profiled;
+    const matched = passes.filter((pass) => new RegExp(args.pattern, "i").test(pass.name));
+    return { frameMs: profiled.frameMs, passMs: matched.reduce((total, pass) => total + pass.ms, 0), method: profiled.method ?? "prefix" };
+  } finally {
+    agentfield.engine.setRenderer(agentfield.renderer);
+  }
+}
+
+async function checkPaired() {
+  const usage = "usage: node scripts/check/gpu.mjs paired <before URL> <after URL> [--frames 30] [--rounds 3] [--scenes a,b] [--pass volume] [--limit 10] [--webgl2 | --standin]";
+  const urls = [];
+  let frames = 30;
+  let rounds = 3;
+  let scenes = null;
+  let pattern = null;
+  let limit = null;
+  let standin = false;
+  let webgl2 = false;
+  for (let index = 3; index < process.argv.length; index += 1) {
+    const flag = process.argv[index];
+    const value = process.argv[index + 1];
+    if (!flag.startsWith("--") && urls.length < 2) {
+      urls.push(flag);
+    } else if (flag === "--frames" && value) {
+      frames = Number(value);
+      index += 1;
+    } else if (flag === "--rounds" && value) {
+      rounds = Number(value);
+      index += 1;
+    } else if (flag === "--scenes" && value) {
+      scenes = value.split(",");
+      index += 1;
+    } else if (flag === "--pass" && value) {
+      pattern = value;
+      index += 1;
+    } else if (flag === "--limit" && value) {
+      limit = Number(value);
+      index += 1;
+    } else if (flag === "--standin") {
+      standin = true;
+    } else if (flag === "--webgl2") {
+      webgl2 = true;
+    } else {
+      console.error(usage);
+      return 2;
+    }
+  }
+  if (urls.length !== 2 || !Number.isInteger(frames) || frames < 1 || !Number.isInteger(rounds) || rounds < 1 || (limit !== null && !(limit >= 0)) || (standin && webgl2)) {
+    console.error(usage);
+    return 2;
+  }
+  const open = async (url) => {
+    const page = await connect();
+    await page.send("Page.enable");
+    await page.send("Network.enable");
+    await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+    if (standin || webgl2) {
+      // the page must not try to present WebGPU to its own canvas on a software
+      // adapter, or it loses the instance the standin needs; --webgl2 keeps it
+      // hidden, so the page stays on the path a visitor without WebGPU gets
+      await page.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+      });
+    }
+    await page.send("Page.navigate", { url });
+    let ready = false;
+    let last = "";
+    for (let attempt = 0; attempt < 120 && !ready; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      ready = await page.evaluate((hide) => typeof agentfield === "object" && agentfield !== null && Array.isArray(agentfield.scenes) && typeof agentfield.profile === "function" && (!hide || typeof window.__gpuDescriptor === "object"), standin || webgl2).catch((error) => { last = error.message; return false; });
+    }
+    if (!ready) {
+      await page.close();
+      throw new Error(`the demo at ${url} did not start${last ? `: ${last.slice(0, 300)}` : ""}`);
+    }
+    if (standin) await page.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    return page;
+  };
+  const table = new Map();
+  for (let round = 0; round < rounds; round += 1) {
+    for (const name of round % 2 ? ["after", "before"] : ["before", "after"]) {
+      const page = await open(urls[name === "before" ? 0 : 1]);
+      try {
+        const listed = await page.evaluate(() => agentfield.scenes.map((item) => item.id));
+        for (const scene of listed) {
+          if (scenes && !scenes.includes(scene)) continue;
+          const row = await page.evaluate(standin ? standinProfile : pageProfile, { scene, frames, pattern: pattern ?? "^$" });
+          if (!table.has(scene)) table.set(scene, { before: [], after: [] });
+          table.get(scene)[name].push(row);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }
+  const median = (list) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.floor(sorted.length / 2)]; };
+  const first = [...table.values()][0]?.after[0];
+  console.log(`paired: ${first?.method === "prefix" ? "WebGPU" : "WebGL2"} frame time, before ${urls[0]} against after ${urls[1]}; the median of ${frames} frames per page, the median of ${rounds} rounds (ms)`);
+  console.log(`chapter      frame before / after${pattern ? `      ${pattern} before / after` : ""}`);
+  let failed = false;
+  for (const [scene, rows] of table) {
+    const frame = (side) => median(rows[side].map((row) => row.frameMs));
+    let line = `${scene.padEnd(12)}  ${frame("before").toFixed(2).padStart(8)} / ${frame("after").toFixed(2).padStart(8)}`;
+    if (pattern) line += `      ${median(rows.before.map((row) => row.passMs)).toFixed(2).padStart(8)} / ${median(rows.after.map((row) => row.passMs)).toFixed(2).padStart(8)}`;
+    if (limit !== null) {
+      const watched = pattern ? rows.before.map((row) => row.passMs) : null;
+      const ratio = pattern
+        ? median(rows.after.map((row) => row.passMs)) / Math.max(median(watched), 1e-9)
+        : frame("after") / Math.max(frame("before"), 1e-9);
+      const over = ratio > 1 + limit / 100;
+      failed ||= over;
+      line += `   ratio ${ratio.toFixed(2)}${over ? `  FAIL (above ${1 + limit / 100})` : ""}`;
+    }
+    console.log(line);
+  }
+  return failed ? 1 : 0;
+}
+
 // ---------------------------------------------------------------- entry
 
-const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics, cost: checkCost };
+const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics, cost: checkCost, paired: checkPaired };
 if (!modes[MODE]) {
-  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics|cost>");
+  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics|cost|paired>");
   process.exit(2);
 }
 try {

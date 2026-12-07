@@ -46,7 +46,7 @@ function apart(name, run, inert = false) {
     assert.match(digest.worldSha256, HEX);
     assert.match(digest.installSha256, HEX);
     assert.match(digest.planSha256, HEX);
-    assert.deepEqual([digest.version, digest.protocol, digest.code, digest.staged], [1, 55, 0, false]);
+    assert.deepEqual([digest.version, digest.protocol, digest.code, digest.staged], [1, 56, 0, false]);
   }
   assert.notEqual(one.worldSha256, two.worldSha256, `${name}: the world digest of two worlds that differ in it`);
   assert.equal(one.stateHash !== two.stateHash, !inert, `${name}: the state hash`);
@@ -72,7 +72,7 @@ test("the canonical digests are a function of the commands, in one engine or ano
   first.spawn({ shape: "orb", position: [1, 1, 0] });
   const digest = first.canonicalDigest();
   for (const key of ["worldSha256", "installSha256", "planSha256"]) assert.match(digest[key], HEX);
-  assert.deepEqual([digest.version, digest.protocol, digest.staged, digest.tick, digest.sequence, digest.code], [1, 55, false, 0, 2, 0]);
+  assert.deepEqual([digest.version, digest.protocol, digest.staged, digest.tick, digest.sequence, digest.code], [1, 56, false, 0, 2, 0]);
   const repeated = first.canonicalDigest();
   assert.deepEqual([repeated.worldSha256, repeated.installSha256, repeated.planSha256], [digest.worldSha256, digest.installSha256, digest.planSha256], "reading it again is the same digest");
   const second = fresh();
@@ -220,7 +220,7 @@ test("two worlds that differ in one field of a track, an emitter, a collider, a 
     ["collider.target", (engine, ids, variant) => engine.collider({ target: variant ? ids.floor : ids.orb, kind: "box", isStatic: true }).lastError],
     ["lamp.color", (engine, ids, variant) => engine.lamp({ target: ids.orb, color: variant ? 0xffffff : 0xff0000, intensity: 1 }).lastError],
     ["lamp.intensity", (engine, ids, variant) => engine.lamp({ target: ids.orb, color: 0xffffff, intensity: variant ? 2 : 1 }).lastError],
-    ...["resolution", "iterations", "diffusivity", "extinction", "emission", "anisotropy", "lightSteps", "edgeFade"].map((key) => [`scatter.${key}`, (engine, ids, variant) => { const emitted = engine.emitter({ ...spray, target: ids.orb }); return engine.scatter({ ...field, target: ids.orb, [key]: variant ? { resolution: 16, iterations: 8, diffusivity: 1, extinction: 2, emission: 2, anisotropy: 0.5, lightSteps: 4, edgeFade: 0.4 }[key] : field[key] }).lastError + emitted.lastError; }]),
+    ...["resolution", "iterations", "diffusivity", "extinction", "emission", "anisotropy", "lightSteps", "edgeFade", "normalShading", "rim"].map((key) => [`scatter.${key}`, (engine, ids, variant) => { const emitted = engine.emitter({ ...spray, target: ids.orb }); return engine.scatter({ ...field, target: ids.orb, [key]: variant ? { resolution: 16, iterations: 8, diffusivity: 1, extinction: 2, emission: 2, anisotropy: 0.5, lightSteps: 4, edgeFade: 0.4, normalShading: 0.5, rim: 0.5 }[key] : field[key] }).lastError + emitted.lastError; }]),
     ["scatter.centre", (engine, ids, variant) => { const emitted = engine.emitter({ ...spray, target: ids.orb }); return engine.scatter({ ...field, target: ids.orb, centre: variant ? [0, 1, 0] : [0, 2, 0] }).lastError + emitted.lastError; }],
     ["scatter.halfExtent", (engine, ids, variant) => { const emitted = engine.emitter({ ...spray, target: ids.orb }); return engine.scatter({ ...field, target: ids.orb, halfExtent: variant ? [2, 2, 2] : [3, 2, 2] }).lastError + emitted.lastError; }],
     ["scatter.operator", (engine, ids, variant) => { const emitted = engine.emitter({ ...spray, target: ids.orb }); return engine.scatter({ ...field, target: ids.orb, operator: variant ? "advect" : "isotropic" }).lastError + emitted.lastError; }],

@@ -700,7 +700,7 @@ pub const PLAN_MAGIC : Int32 = 0x31524641
 
 pub const PLAN_RECORD_WORDS : Int32 = 71
 
-pub const PLAN_VERSION : Int32 = 61
+pub const PLAN_VERSION : Int32 = 62
 
 pub const PROTOCOL_VERSION : Int32 = 58
 
@@ -1231,6 +1231,7 @@ pub fn Entity::roughness_texture_id(Self) -> Int32
 pub fn Entity::scale(Self) -> @fixed.Vec3
 pub fn Entity::scatter(Self) -> Int32
 pub fn Entity::shape(Self) -> Int32
+pub fn Entity::snapshot_hash(Self) -> UInt64
 pub fn Entity::specular(Self) -> Int32
 pub fn Entity::texture_id(Self) -> Int32
 pub fn Entity::texture_slot(Self, Int32) -> Int32
@@ -1650,6 +1651,7 @@ pub fn World::delete_entity(Self, Int32) -> Int32
 pub fn World::emitter(Self, Int32) -> Emitter
 pub fn World::emitter_count(Self) -> Int32
 pub fn World::emitter_hash(Self) -> UInt64
+pub fn World::entities_hash(Self) -> UInt64
 pub fn World::entity(Self, Int32) -> Entity
 pub fn World::entity_anchored(Self, Int32) -> @fixed.Vec3
 pub fn World::entity_bounds(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?) -> Array[Float]
@@ -1715,6 +1717,7 @@ pub fn World::query_meshes(Self, @assets.MeshStore, Int32, Int32, Int32, Int32) 
 pub fn World::render_origin(Self) -> @fixed.Vec3L
 pub fn World::reset(Self, UInt32) -> Unit
 pub fn World::restore_into(Self, Self, Bool) -> Bool
+pub fn World::scalars_hash(Self) -> UInt64
 pub fn World::scatter(Self, Int32) -> Scatter
 pub fn World::scatter_count(Self) -> Int32
 pub fn World::scatter_field(Self, Int32, Int32, FixedArray[Float]) -> Int32
@@ -1766,6 +1769,7 @@ pub fn World::sim_digest(Self) -> UInt64
 pub fn World::sky_background(Self) -> Int32
 pub fn World::sky_strength(Self) -> Int32
 pub fn World::snapshot_hash(Self, Int32) -> UInt64
+pub fn World::snapshot_hash_kept(Self, Int32, FixedArray[UInt64], FixedArray[Bool], Bool) -> UInt64
 pub fn World::space_time(Self) -> SpaceTime
 pub fn World::space_time_index(Self) -> Int32
 pub fn World::space_time_model(Self) -> @fixed.Mat4?

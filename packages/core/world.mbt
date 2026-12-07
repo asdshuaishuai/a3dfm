@@ -1969,7 +1969,7 @@ pub fn World::set_environment(
 }
 
 ///|
-pub fn World::state_hash(self : World) -> UInt64 {
+pub fn World::scalars_hash(self : World) -> UInt64 {
   let mut hash = 14_694_088_237_337_031_017UL
   hash = hash_u64(hash, self.seed.to_uint64())
   hash = hash_u64(hash, self.sequence.reinterpret_as_uint().to_uint64())
@@ -2026,6 +2026,14 @@ pub fn World::state_hash(self : World) -> UInt64 {
     hash = hash_u64(hash, self.aperture.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, self.focus.reinterpret_as_uint().to_uint64())
   }
+  hash
+}
+
+///|
+// the scalars of the world (scalars_hash), then its tables in the order they
+// were always taken in
+pub fn World::state_hash(self : World) -> UInt64 {
+  let mut hash = self.scalars_hash()
   for entity in self.entities {
     if entity.alive {
       hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())

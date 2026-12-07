@@ -232,7 +232,12 @@ test "a kept copy put back and evaluated is the copy evaluated afresh, step afte
   // how many commands of the log were a reset, how many touch nothing, and
   // how many set a track on a lamp or a field
   let counts = FixedArray::make(3, 0)
-  // a frame at a tick on the kept copy, against a copy evaluated afresh
+  // what each slot added to the snapshot hash the last time it was hashed,
+  // kept from frame to frame as the host keeps it (Plan 62)
+  let slots = FixedArray::make(MAX_ENTITIES, 0UL)
+  // a frame at a tick on the kept copy, against a copy evaluated afresh; and
+  // the snapshot hash summed from slots a frame need not hash again, against
+  // the one hashed whole
   let frame = fn(whole : Bool, tick : Int32) -> Unit raise {
     ignore(world.restore_into(kept, whole))
     kept.evaluate_kept(tick, whole)
@@ -258,6 +263,10 @@ test "a kept copy put back and evaluated is the copy evaluated afresh, step afte
         )
       }
     }
+    assert_eq(
+      kept.snapshot_hash_kept(tick, slots, world.frame_animated(), whole),
+      kept.snapshot_hash(tick),
+    )
   }
   // a command, and whether the next frame restores the kept copy whole: the
   // rule the wasm host restores under. An entity or a track may have changed,

@@ -2,7 +2,7 @@
 pub const PROTOCOL_VERSION : Int32 = 58
 
 ///|
-pub const PLAN_VERSION : Int32 = 61
+pub const PLAN_VERSION : Int32 = 62
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768

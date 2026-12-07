@@ -250,6 +250,10 @@ priv struct FrameCache {
   mesh_hi : FixedArray[Int32]
   // the slots a tick can change the record of
   mut animated : FixedArray[Bool]
+  // what each slot added to the snapshot hash the last time it was hashed,
+  // and the entity epoch that was under (Plan 62)
+  snap : FixedArray[UInt64]
+  mut snap_epoch : Int32
 }
 
 ///|
@@ -363,6 +367,8 @@ let runtime : Runtime = Runtime::{
     mesh_lo: FixedArray::make(@core.MAX_ENTITIES, 0),
     mesh_hi: FixedArray::make(@core.MAX_ENTITIES, 0),
     animated: FixedArray::make(@core.MAX_ENTITIES, false),
+    snap: FixedArray::make(@core.MAX_ENTITIES, 0UL),
+    snap_epoch: -1,
   },
   cache_on: true,
   fit_on: true,
@@ -2707,7 +2713,33 @@ pub fn render() -> Int32 {
   let particle_triangles = emit_particles(world, runtime.tick)
   let scatter_hash = emit_scatter(world, runtime.tick, false)
   emit_sky_table(world)
-  let snapshot = world.snapshot_hash(runtime.tick)
+  // which slots a tick may move, read before the snapshot is hashed: a slot
+  // it may move is hashed again, and the others only when an entity changed
+  // since they were
+  let frame_cache = runtime.frame_cache
+  if frame_cache.tracks != runtime.track_changes ||
+    frame_cache.used != world.used() {
+    frame_cache.animated = world.frame_animated()
+    frame_cache.tracks = runtime.track_changes
+    if frame_cache.used > world.used() {
+      for index in world.used()..<frame_cache.used {
+        frame_cache.at[index] = -1
+      }
+    }
+    frame_cache.used = world.used()
+  }
+  let snapshot = if runtime.cache_on {
+    let fresh = frame_cache.snap_epoch != runtime.entity_changes
+    frame_cache.snap_epoch = runtime.entity_changes
+    world.snapshot_hash_kept(
+      runtime.tick,
+      frame_cache.snap,
+      frame_cache.animated,
+      fresh,
+    )
+  } else {
+    world.snapshot_hash(runtime.tick)
+  }
   let is_staged = staged()
   let camera = world.camera()
   let light = world.light_position()
@@ -2728,20 +2760,8 @@ pub fn render() -> Int32 {
   // position, a child's takes its chain's matrices. The frame does the full
   // work of a record only for what it draws; the rest it names by four words
   let (places, written) = world.frame_places(origin, matrices)
-  // which slots a tick may move, read before the view: the shadow box is the
-  // frame before's unless a track can reach an entity, and then it is fitted
-  let frame_cache = runtime.frame_cache
-  if frame_cache.tracks != runtime.track_changes ||
-    frame_cache.used != world.used() {
-    frame_cache.animated = world.frame_animated()
-    frame_cache.tracks = runtime.track_changes
-    if frame_cache.used > world.used() {
-      for index in world.used()..<frame_cache.used {
-        frame_cache.at[index] = -1
-      }
-    }
-    frame_cache.used = world.used()
-  }
+  // the shadow box is the frame before's unless a track can reach an entity,
+  // and then it is fitted
   let view = world.frame_view_kept(
     places,
     runtime.frame_width,

@@ -45,7 +45,7 @@ mix(h, v) = ((h ^ (v as u64)) * PRIME) mod 2^64
 2. **`install_hash`（`packages/wasm/engine.mbt`）**：
    - 覆盖当前世界实际引用的网格资源内容哈希（含顶点、索引及烘焙通道）、贴图资源内容哈希（宽、高、wrap、filter、RGBA 字节）与安装头参数。
 3. **`snapshot_hash` 与 `plan_hash`**：
-   - `snapshot_hash` 覆盖当前 `tick` 求值后的世界状态（含轨道求值结果、粒子状态、碰撞仿真摘要 `simDigest`），**不含 `tick` 本身**；组级 `group_snapshot_hash` 用于判定单个实例化组在动画中是否静止，从而复用 GPU 实例缓冲。
+   - `snapshot_hash` 覆盖当前 `tick` 求值后的世界状态（含轨道求值结果、粒子状态、碰撞仿真摘要 `simDigest`），**不含 `tick` 本身**；**构造（Plan 62 起）是按部分合成**：`state_hash` 的标量前缀 → 一个标记这个构造的字 → 每个存活实体自己的 64 位哈希（`Entity::snapshot_hash`，32 个字段）的异或和 → 各表 → 求值后的场参数 → 粒子 → 仿真摘要。覆盖与旧构造相同（旧的把 13 个轨道够得着的字段折叠两遍，新的每个字段一遍），槽位的顺序不再在哈希里。帧里每个槽位那一份按实体变更计数缓存，被轨道指着的槽位每帧重算；`snapshot_hash_kept` 与直接算的逐字相同。相机焦距仍然排除（同 `state_hash`）；组级 `group_snapshot_hash` 用于判定单个实例化组在动画中是否静止，从而复用 GPU 实例缓冲。
    - `plan_hash` 在 `snapshot_hash` 之上混入 `PLAN_VERSION`、`tick`、画幅尺寸、散点场哈希与天空表参数，唯一标识一帧编译产物。
 
 ---

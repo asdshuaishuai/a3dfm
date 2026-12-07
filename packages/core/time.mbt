@@ -1649,36 +1649,129 @@ pub fn World::temporal_hash(self : World) -> UInt64 {
 }
 
 ///|
-pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
-  let mut hash = self.state_hash()
-  hash = hash_vec_l(hash, self.camera.position)
-  hash = hash_vec_l(hash, self.camera.target)
-  hash = hash_vec_l(hash, self.light_position)
-  for entity in self.entities {
+// every field of an entity as one word: what it adds to the snapshot hash
+pub fn Entity::snapshot_hash(self : Entity) -> UInt64 {
+  let mut hash = 0x9E3779B97F4A7C15UL
+  hash = hash_u64(hash, self.id.reinterpret_as_uint().to_uint64())
+  hash = hash_u64(hash, self.shape.reinterpret_as_uint().to_uint64())
+  hash = hash_vec_l(hash, self.position)
+  hash = hash_vec(hash, self.scale)
+  hash = hash_vec(hash, self.rotation)
+  for
+    word in [
+      self.color,
+      self.metallic,
+      self.roughness,
+      self.emissive,
+      self.opacity,
+      self.transmission,
+      self.specular,
+      self.opacity_mode,
+      self.ao_texture_id,
+      self.height_texture_id,
+      self.height_scale,
+      self.scatter,
+      self.absorption,
+      self.pattern,
+      self.pattern_scale,
+      self.clearcoat,
+      self.mesh_id,
+      self.texture_id,
+      self.normal_texture_id,
+      self.roughness_texture_id,
+      self.emissive_texture_id,
+      self.metallic_texture_id,
+      self.parent_id,
+      self.uv_scale_x,
+      self.uv_scale_y,
+      self.uv_offset_x,
+      self.uv_offset_y,
+    ] {
+    hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+  }
+  // a last mix, so that the words are well spread before they are summed
+  hash_u64(hash, 0x517CC1B727220A95UL)
+}
+
+///|
+// the entities of a world as one word: the hash of every alive one, summed,
+// so that the order of the slots is not in it
+pub fn World::entities_hash(self : World) -> UInt64 {
+  let mut sum = 0UL
+  for slot in 0..<self.used {
+    let entity = self.entities[slot]
     if entity.alive {
-      hash = hash_u64(hash, entity.id.reinterpret_as_uint().to_uint64())
-      hash = hash_vec_l(hash, entity.position)
-      hash = hash_vec(hash, entity.scale)
-      hash = hash_vec(hash, entity.rotation)
-      hash = hash_u64(hash, entity.opacity.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.emissive.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(
-        hash,
-        entity.uv_offset_x.reinterpret_as_uint().to_uint64(),
-      )
-      hash = hash_u64(
-        hash,
-        entity.uv_offset_y.reinterpret_as_uint().to_uint64(),
-      )
-      hash = hash_u64(hash, entity.roughness.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.metallic.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(
-        hash,
-        entity.transmission.reinterpret_as_uint().to_uint64(),
-      )
-      hash = hash_u64(hash, entity.clearcoat.reinterpret_as_uint().to_uint64())
-      hash = hash_u64(hash, entity.color.reinterpret_as_uint().to_uint64())
+      sum = sum ^ entity.snapshot_hash()
     }
+  }
+  sum
+}
+
+///|
+pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
+  self.snapshot_finish(self.entities_hash(), tick)
+}
+
+///|
+// the snapshot hash of a world whose entities were hashed before (Plan 62):
+// `slots` holds what each slot added then. The slots a tick may change are
+// hashed again, and every slot when `fresh` says the authored world changed
+// since. The hash is the same as the plain one's, word for word
+pub fn World::snapshot_hash_kept(
+  self : World,
+  tick : Int32,
+  slots : FixedArray[UInt64],
+  animated : FixedArray[Bool],
+  fresh : Bool,
+) -> UInt64 {
+  let mut sum = 0UL
+  for slot in 0..<self.used {
+    let entity = self.entities[slot]
+    if entity.alive {
+      if fresh || animated[slot] {
+        slots[slot] = entity.snapshot_hash()
+      }
+      sum = sum ^ slots[slot]
+    }
+  }
+  self.snapshot_finish(sum, tick)
+}
+
+///|
+// the snapshot hash from its parts: the scalars, the entities as one word,
+// then the tables, the fields as a tick evaluates them, the particles and the
+// simulation, in the order they were always taken in
+fn World::snapshot_finish(
+  self : World,
+  entities : UInt64,
+  tick : Int32,
+) -> UInt64 {
+  let mut hash = self.scalars_hash()
+  hash = hash_u64(hash, 1UL)
+  hash = hash_u64(hash, entities)
+  let mut tracks = 0
+  for track in self.tracks {
+    if track.alive {
+      tracks += 1
+    }
+  }
+  if tracks > 0 {
+    hash = hash_u64(hash, self.temporal_hash())
+  }
+  if self.emitter_count() > 0 {
+    hash = hash_u64(hash, self.emitter_hash())
+  }
+  if self.collider_count() > 0 {
+    hash = hash_u64(hash, self.collider_hash())
+  }
+  if self.lamp_count() > 0 {
+    hash = hash_u64(hash, self.lamp_hash())
+  }
+  if self.scatter_count() > 0 {
+    hash = hash_u64(hash, self.scatter_hash())
+  }
+  if self.space_time.alive || self.celestial.alive {
+    hash = hash_u64(hash, self.structure_hash())
   }
   for field in self.scatters {
     if field.alive() {
@@ -1706,6 +1799,330 @@ pub fn World::snapshot_hash(self : World, tick : Int32) -> UInt64 {
     None => ()
   }
   hash
+}
+
+///|
+test "the snapshot hash moves with every field of an entity and every scalar of the world, and comes back when the field does" {
+  let world = World::new()
+  world.reset(11U)
+  let first = world.spawn(
+    SHAPE_ORB,
+    Vec3::{ x: ONE, y: ONE, z: 0, },
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x336699,
+  )
+  ignore(
+    world.spawn(
+      SHAPE_CUBE,
+      Vec3::{ x: -ONE, y: ONE, z: ONE, },
+      Vec3::{ x: ONE, y: ONE, z: ONE, },
+      Vec3::zero(),
+      0x224488,
+    ),
+  )
+  let index = world.index_of(first)
+  assert_true(index >= 0)
+  let before = world.snapshot_hash(5)
+  let touched : Array[String] = []
+  // one field of the first entity set to another value: the hash has to move,
+  // and to come back with the field
+  let field = fn(name : String, edit : (Entity) -> Entity) -> Unit raise {
+    let entity = world.entities[index]
+    world.entities[index] = edit(entity)
+    assert_not_eq(world.snapshot_hash(5), before)
+    world.entities[index] = entity
+    assert_eq(world.snapshot_hash(5), before)
+    touched.push(name)
+  }
+  field("id", fn(entity : Entity) { Entity::{ ..entity, id: entity.id + 1, } })
+  field("shape", fn(entity : Entity) {
+    Entity::{ ..entity, shape: SHAPE_TORUS, }
+  })
+  field("position", fn(entity : Entity) {
+    Entity::{
+      ..entity,
+      position: Vec3L::{ x: (2 * ONE).to_int64(), y: ONE.to_int64(), z: 0L, },
+    }
+  })
+  field("scale", fn(entity : Entity) {
+    Entity::{ ..entity, scale: Vec3::{ x: 2 * ONE, y: ONE, z: ONE, }, }
+  })
+  field("rotation", fn(entity : Entity) {
+    Entity::{ ..entity, rotation: Vec3::{ x: 0, y: ONE, z: 0, }, }
+  })
+  field("color", fn(entity : Entity) { Entity::{ ..entity, color: 0x112233, } })
+  field("metallic", fn(entity : Entity) { Entity::{ ..entity, metallic: ONE, } })
+  field("roughness", fn(entity : Entity) { Entity::{ ..entity, roughness: 0, } })
+  field("emissive", fn(entity : Entity) { Entity::{ ..entity, emissive: ONE, } })
+  field("opacity", fn(entity : Entity) {
+    Entity::{ ..entity, opacity: ONE / 2, }
+  })
+  field("transmission", fn(entity : Entity) {
+    Entity::{ ..entity, transmission: ONE / 2, }
+  })
+  field("specular", fn(entity : Entity) { Entity::{ ..entity, specular: 0, } })
+  field("opacity_mode", fn(entity : Entity) {
+    Entity::{ ..entity, opacity_mode: 2, }
+  })
+  field("ao_texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, ao_texture_id: 1, }
+  })
+  field("height_texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, height_texture_id: 1, }
+  })
+  field("height_scale", fn(entity : Entity) {
+    Entity::{ ..entity, height_scale: ONE / 4, }
+  })
+  field("scatter", fn(entity : Entity) {
+    Entity::{ ..entity, scatter: ONE / 2, }
+  })
+  field("absorption", fn(entity : Entity) {
+    Entity::{ ..entity, absorption: ONE / 2, }
+  })
+  field("pattern", fn(entity : Entity) { Entity::{ ..entity, pattern: 1, } })
+  field("pattern_scale", fn(entity : Entity) {
+    Entity::{ ..entity, pattern_scale: 2 * ONE, }
+  })
+  field("clearcoat", fn(entity : Entity) {
+    Entity::{ ..entity, clearcoat: ONE, }
+  })
+  field("mesh_id", fn(entity : Entity) { Entity::{ ..entity, mesh_id: 1, } })
+  field("texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, texture_id: 1, }
+  })
+  field("normal_texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, normal_texture_id: 1, }
+  })
+  field("roughness_texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, roughness_texture_id: 1, }
+  })
+  field("emissive_texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, emissive_texture_id: 1, }
+  })
+  field("metallic_texture_id", fn(entity : Entity) {
+    Entity::{ ..entity, metallic_texture_id: 1, }
+  })
+  field("parent_id", fn(entity : Entity) { Entity::{ ..entity, parent_id: 2, } })
+  field("uv_scale_x", fn(entity : Entity) {
+    Entity::{ ..entity, uv_scale_x: 2 * ONE, }
+  })
+  field("uv_scale_y", fn(entity : Entity) {
+    Entity::{ ..entity, uv_scale_y: 2 * ONE, }
+  })
+  field("uv_offset_x", fn(entity : Entity) {
+    Entity::{ ..entity, uv_offset_x: ONE / 4, }
+  })
+  field("uv_offset_y", fn(entity : Entity) {
+    Entity::{ ..entity, uv_offset_y: ONE / 4, }
+  })
+  // every field of an entity but `alive`: a field added to the entity is
+  // added here and to Entity::snapshot_hash
+  assert_eq(touched.length(), 32)
+  // a deleted entity is gone from it
+  let whole = world.copy()
+  assert_eq(world.delete_entity(first), ERR_NONE)
+  let base = world.snapshot_hash(5)
+  assert_not_eq(base, before)
+  // the scalars, one at a time, put back after each
+  let scalars : Array[String] = []
+  let scalar = fn(
+    name : String,
+    edit : (World) -> Unit,
+    undo : (World) -> Unit,
+  ) -> Unit raise {
+    edit(world)
+    assert_not_eq(world.snapshot_hash(5), base, msg=name)
+    undo(world)
+    assert_eq(world.snapshot_hash(5), base, msg=name)
+    scalars.push(name)
+  }
+  scalar("seed", fn(w : World) { w.seed = 12U }, fn(w : World) { w.seed = 11U })
+  scalar("sequence", fn(w : World) { w.sequence += 1 }, fn(w : World) {
+    w.sequence -= 1
+  })
+  scalar(
+    "camera",
+    fn(w : World) {
+      w.camera = Camera::{
+        position: Vec3L::zero(),
+        target: Vec3L::zero(),
+        focal: ONE,
+      }
+    },
+    fn(w : World) { w.camera = whole.camera },
+  )
+  scalar(
+    "light position",
+    fn(w : World) {
+      w.light_position = Vec3L::{
+        x: ONE.to_int64(),
+        y: (2 * ONE).to_int64(),
+        z: (3 * ONE).to_int64(),
+      }
+    },
+    fn(w : World) { w.light_position = whole.light_position },
+  )
+  scalar("light colour", fn(w : World) { w.light_color = 0x123456 }, fn(
+    w : World,
+  ) {
+    w.light_color = whole.light_color
+  })
+  scalar("exposure", fn(w : World) { w.exposure = 2 * ONE }, fn(w : World) {
+    w.exposure = whole.exposure
+  })
+  scalar("ambient colour", fn(w : World) { w.ambient_color = 0x123456 }, fn(
+    w : World,
+  ) {
+    w.ambient_color = whole.ambient_color
+  })
+  scalar("ambient intensity", fn(w : World) { w.ambient_intensity = 0 }, fn(
+    w : World,
+  ) {
+    w.ambient_intensity = whole.ambient_intensity
+  })
+  scalar("haze", fn(w : World) { w.haze = ONE / 2 }, fn(w : World) {
+    w.haze = whole.haze
+  })
+  scalar("aperture", fn(w : World) { w.aperture = ONE / 2 }, fn(w : World) {
+    w.aperture = whole.aperture
+  })
+  // and the rest of them
+  scalar("ao strength", fn(w : World) { w.ao_strength = ONE }, fn(w : World) {
+    w.ao_strength = whole.ao_strength
+  })
+  scalar("ao radius", fn(w : World) { w.ao_radius = ONE }, fn(w : World) {
+    w.ao_radius = whole.ao_radius
+  })
+  scalar("bloom strength", fn(w : World) { w.bloom_strength = ONE }, fn(
+    w : World,
+  ) {
+    w.bloom_strength = whole.bloom_strength
+  })
+  scalar("bloom threshold", fn(w : World) { w.bloom_threshold = ONE }, fn(
+    w : World,
+  ) {
+    w.bloom_threshold = whole.bloom_threshold
+  })
+  scalar("grade saturation", fn(w : World) { w.grade_saturation = 0 }, fn(
+    w : World,
+  ) {
+    w.grade_saturation = whole.grade_saturation
+  })
+  scalar("grade contrast", fn(w : World) { w.grade_contrast = 0 }, fn(
+    w : World,
+  ) {
+    w.grade_contrast = whole.grade_contrast
+  })
+  scalar("grade vignette", fn(w : World) { w.grade_vignette = ONE }, fn(
+    w : World,
+  ) {
+    w.grade_vignette = whole.grade_vignette
+  })
+  scalar("grade lift", fn(w : World) { w.grade_lift = ONE }, fn(w : World) {
+    w.grade_lift = whole.grade_lift
+  })
+  scalar("grade gamma", fn(w : World) { w.grade_gamma = 2 * ONE }, fn(
+    w : World,
+  ) {
+    w.grade_gamma = whole.grade_gamma
+  })
+  scalar("grade gain", fn(w : World) { w.grade_gain = 2 * ONE }, fn(w : World) {
+    w.grade_gain = whole.grade_gain
+  })
+  scalar("grade tone", fn(w : World) { w.grade_tone = 1 }, fn(w : World) {
+    w.grade_tone = whole.grade_tone
+  })
+  scalar("sky strength", fn(w : World) { w.sky_strength = ONE }, fn(w : World) {
+    w.sky_strength = whole.sky_strength
+  })
+  scalar("shadow softness", fn(w : World) { w.shadow_softness = ONE }, fn(
+    w : World,
+  ) {
+    w.shadow_softness = whole.shadow_softness
+  })
+  scalar("ssr strength", fn(w : World) { w.ssr_strength = ONE }, fn(w : World) {
+    w.ssr_strength = whole.ssr_strength
+  })
+  scalar("ambient model", fn(w : World) { w.ambient_model = 1 }, fn(w : World) {
+    w.ambient_model = whole.ambient_model
+  })
+  scalar("lamp shadows", fn(w : World) { w.lamp_shadows = ONE }, fn(w : World) {
+    w.lamp_shadows = whole.lamp_shadows
+  })
+  scalar("sky background", fn(w : World) { w.sky_background = ONE }, fn(
+    w : World,
+  ) {
+    w.sky_background = whole.sky_background
+  })
+  scalar("star field", fn(w : World) { w.star_field = 1 }, fn(w : World) {
+    w.star_field = whole.star_field
+  })
+  // every scalar of the world but the ones no command sets (next_id, the
+  // last spawned, the last error, the query), the anchor, and the camera's
+  // focal length: that one is left out by a recorded decision (the hash
+  // spec, §3; the plan hash names it), and this pins it as it is
+  assert_eq(scalars.length(), 28)
+  let authored = world.state_hash()
+  world.camera = Camera::{ ..world.camera, focal: 2 * ONE, }
+  assert_eq(world.snapshot_hash(5), base)
+  assert_eq(world.state_hash(), authored)
+  world.camera = whole.camera
+  // the knob of a feature that is off is not in it (the rule of words that
+  // join only when they are not the default): the focus with no aperture,
+  // the distance of haze that is off
+  world.aperture = ONE / 2
+  let open = world.snapshot_hash(5)
+  world.focus = 2 * ONE
+  assert_not_eq(world.snapshot_hash(5), open)
+  world.focus = whole.focus
+  world.aperture = whole.aperture
+  assert_eq(world.snapshot_hash(5), base)
+  world.haze_distance = 2 * ONE
+  assert_eq(world.snapshot_hash(5), base)
+  world.haze = ONE / 2
+  let hazy = world.snapshot_hash(5)
+  world.haze_distance = whole.haze_distance
+  assert_not_eq(world.snapshot_hash(5), hazy)
+  world.haze = whole.haze
+  assert_eq(world.snapshot_hash(5), base)
+  // what hangs on an entity: a track, a lamp, a collider
+  let second = world.last_spawned()
+  let keys = FixedArray::make(8, 0)
+  keys[1] = 2 * ONE
+  keys[4] = 60
+  keys[5] = 3 * ONE
+  assert_eq(
+    world.set_track(
+      1,
+      second,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_not_eq(world.snapshot_hash(5), base)
+  let tracked = world.snapshot_hash(5)
+  assert_eq(world.set_lamp(second, 0xFFE0B0, ONE), ERR_NONE)
+  assert_not_eq(world.snapshot_hash(5), tracked)
+  let lamped = world.snapshot_hash(5)
+  assert_eq(world.set_collider(second, COLLIDER_BOX, COLLIDER_STATIC), ERR_NONE)
+  assert_not_eq(world.snapshot_hash(5), lamped)
+  // a tick moves what the track names: the evaluated pose is in it
+  let moved = world.copy()
+  moved.evaluate(20)
+  let still = world.copy()
+  still.evaluate(19)
+  assert_not_eq(moved.snapshot_hash(20), still.snapshot_hash(19))
+  assert_eq(moved.snapshot_hash(20), moved.snapshot_hash(20))
 }
 
 ///|

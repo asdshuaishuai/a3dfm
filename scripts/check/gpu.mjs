@@ -1145,6 +1145,19 @@ async function pageOracles(config) {
     engine.environment({ exposure: 2, ambientColor: 0xffffff, ambientIntensity: 0, bloomStrength: 0, shadowSoftness: 0, aoStrength: 0, ssrStrength: 0 });
     engine.renderAt(20);
   };
+  // A noise cloud eight units deep for the camera to walk into: nothing is
+  // clipped at the box's faces, because the march starts at the eye
+  const insideScene = (engine, withField) => {
+    engine.reset(114);
+    engine.spawn({ shape: "cube", position: [0, -1, 0], scale: [10, 1, 10], color: 0x808080 });
+    const holder = engine.spawn({ shape: "orb", position: [0, 2, 0], scale: [0.02, 0.02, 0.02], color: 0xffffff }).lastSpawned;
+    engine.opacityMode(holder, "hidden");
+    if (withField) {
+      engine.scatter({ target: holder, source: "noise", octaves: 4, frequency: 0.5, seed: 17, coverage: 0.8, detail: 0.2, warp: 0.15, baseFeather: 0.15, density: 1.0, centre: [0, 2, 0], halfExtent: [4, 1.5, 4], extinction: 1.2, emission: 1, edgeFade: 0.1 });
+    }
+    engine.light([4, 8, 4], 0xfff1d6);
+    engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.6, bloomStrength: 0 });
+  };
   const vector = {
     sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
     add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
@@ -2297,6 +2310,37 @@ async function pageOracles(config) {
     });
     const castClear = [-0.3, 0, 1.2];
     const volumeCast = { shadows: castShadows, clear: floorAt(castOn, castClear) / floorAt(castOff, castClear), clearPixel: project(castOn.plan, castClear), box: castOn.plan.shadowBox };
+    // The camera inside a field (volumeInside). It walks along its own view
+    // axis into a noise cloud and out of its far side. The march starts at the
+    // eye, so the cloud ahead depends on where the eye is — from the middle of
+    // the box the centre reads well under what it reads from far outside — and
+    // on both sides of each face the frame reads as the marcher does, which
+    // integrates from the eye too. Past the far face the frame is the one
+    // without the field
+    const insideShot = async (name, z, withField) => {
+      insideScene(engine, withField);
+      engine.camera([0, 2, z], [0, 2, -8]);
+      engine.renderAt(20);
+      const currentPlan = engine.renderPlan();
+      const shot = await capture(engine, backend, name);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      return { plan: currentPlan, shot, frameWidth, frameHeight };
+    };
+    const insideRead = (lit, bare) => {
+      const cx = Math.floor(lit.frameWidth / 2);
+      const cy = Math.floor(lit.frameHeight / 2);
+      const alpha = fieldAlpha(lit.plan, cx, cy, lit.frameWidth, lit.frameHeight);
+      const measured = [0, 1, 2].map((channel) => toRadiance(lit.shot[(cy * lit.frameWidth + cx) * 4 + channel]) - (1 - alpha) * toRadiance(bare.shot[(cy * bare.frameWidth + cx) * 4 + channel]));
+      const reference = fieldRadiance(lit.plan, cx, cy, lit.frameWidth, lit.frameHeight);
+      const mean = (values) => (values[0] + values[1] + values[2]) / 3;
+      return { measured: mean(measured), reference: mean(reference), alpha, frame: toRadiance(lit.shot[(cy * lit.frameWidth + cx) * 4]), bare: toRadiance(bare.shot[(cy * bare.frameWidth + cx) * 4]) };
+    };
+    const insidePlaces = [["far", 12], ["nearFace", 4.25], ["justIn", 3.75], ["deep", 3], ["middle", 0], ["late", -2], ["almostOut", -3], ["past", -4.25]];
+    const volumeInside = {};
+    for (const [name, z] of insidePlaces) {
+      volumeInside[name] = insideRead(await insideShot(`inside-${name}`, z, true), await insideShot(`inside-bare-${name}`, z, false));
+    }
     const volumeRim = {
       back: rimReadings.back.measured / rimReadings.plainBack.measured,
       front: rimReadings.front.measured / rimReadings.plainFront.measured,
@@ -3789,6 +3833,7 @@ async function pageOracles(config) {
       volumeRim,
       volumeReceive,
       volumeCast,
+      volumeInside,
       falloff: { measured: near[0] / far[0], expected: attenuation(8) / attenuation(16) },
       lambert: { measured: near[0] / tilted[0], expected: radiance(8, 1) / radiance(8, 0.5) },
       level: { measured: near[0], expected: radiance(8, 1) },
@@ -3882,7 +3927,7 @@ async function checkPhysics() {
     // it and never darker than with no key light at all, the flank gains at
     // least LIMITS.rimGain from a rim behind it, and no rim appears in front
     // or at the centre
-    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03, receiveKept: 0.7, castError: 0.025, castStill: 0.02, castPair: 0.06, castDepth: 0.2 };
+    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03, receiveKept: 0.7, castError: 0.025, castStill: 0.02, castPair: 0.06, castDepth: 0.2, insideEye: 0.8 };
     for (const backend of ["webgl2", "webgpu"]) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
@@ -4228,6 +4273,16 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"volumeCast".padEnd(17)} ${ok ? "pass" : "FAIL"}  a field's own shadow on a diffuse floor lit by the key light alone, two round blobs over it: under blob A ${shadow(finding.shadows[0])}; under blob B ${shadow(finding.shadows[1])}; a point clear of both (pixel ${finding.clearPixel.join(",")}) moves by ${(100 * Math.abs(finding.clear - 1)).toFixed(1)}% (at most ${Math.round(100 * LIMITS.castStill)}%)`);
         if (process.env.TRACE) console.log(`  volume cast raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.volumeInside;
+        const error = (name) => Math.abs(finding[name].measured / finding[name].reference - 1);
+        // the two readings next to each face, and the marcher's word is only asked for where there is something to read
+        const parity = ["far", "nearFace", "justIn", "deep", "middle", "late", "almostOut"].every((name) => finding[name].reference < 0.05 || error(name) <= 0.12);
+        const ok = parity && finding.middle.measured <= LIMITS.insideEye * finding.far.measured && finding.late.measured <= LIMITS.insideEye * finding.far.measured && Math.abs(finding.past.frame - finding.past.bare) <= 0.002;
+        failed ||= !ok;
+        console.log(`  ${"volumeInside".padEnd(17)} ${ok ? "pass" : "FAIL"}  the camera walks along its view axis into a noise cloud eight units deep and out of its far side, the centre pixel against the marcher (tolerance 12%): from far outside ${finding.far.measured.toFixed(4)} against ${finding.far.reference.toFixed(4)}; a quarter unit outside the near face ${finding.nearFace.measured.toFixed(4)} against ${finding.nearFace.reference.toFixed(4)}, a quarter unit inside it ${finding.justIn.measured.toFixed(4)} against ${finding.justIn.reference.toFixed(4)}; from the middle ${finding.middle.measured.toFixed(4)} against ${finding.middle.reference.toFixed(4)}, two units before the far face ${finding.late.measured.toFixed(4)} against ${finding.late.reference.toFixed(4)} (both at most ${Math.round(100 * LIMITS.insideEye)}% of the reading from far outside, since the march starts at the eye); past the far face the frame is the one without the field (${(100 * Math.abs(finding.past.frame - finding.past.bare) / Math.max(finding.past.bare, 1e-6)).toFixed(1)}% of it off)`);
+        if (process.env.TRACE) console.log(`  volume inside raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.fieldHaze;

@@ -1121,6 +1121,30 @@ async function pageOracles(config) {
     engine.renderAt(20);
     return source;
   };
+  // Two round blobs over a diffuse floor, each with the key light's shadow to
+  // throw on it. The floor is lit by the key light alone and nothing is spread
+  // over the frame after it (bloom lifts a dark spot from the floor around it),
+  // so a point of it reads the map of what the fields keep of that light. The
+  // holders are hidden: no geometry stands on the light's way, and the field
+  // is the caster
+  const castSpots = [[-0.8, 1.2, 0], [0.9, 1.2, 0.4]];
+  const castScene = (engine, knob, drawn) => {
+    engine.reset(112);
+    engine.spawn({ shape: "cube", position: [0, -1, 0], scale: [4, 1, 4], color: 0x808080 });
+    engine.material(1, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    castSpots.forEach((at, index) => {
+      const source = engine.spawn({ shape: "orb", position: at, scale: [0.02, 0.02, 0.02], color: 0xffa040 }).lastSpawned;
+      engine.emitter({ target: source, count: 128, speed: 0, spread: 0, tilt: Math.PI, gravity: 0, life: 40, period: 40, seed: 5 + index, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
+      engine.opacityMode(source, "hidden");
+      if (drawn.includes(index)) {
+        engine.scatter({ target: source, resolution: 16, iterations: 4, diffusivity: 1, centre: at, halfExtent: [1.5, 1.5, 1.5], extinction: 0.6, emission: 1, castShadow: knob });
+      }
+    });
+    engine.camera([0, 2.6, 5.5], [0, 0.5, 0]);
+    engine.light([4, 8, 0], 0xfff1d6);
+    engine.environment({ exposure: 2, ambientColor: 0xffffff, ambientIntensity: 0, bloomStrength: 0, shadowSoftness: 0, aoStrength: 0, ssrStrength: 0 });
+    engine.renderAt(20);
+  };
   const vector = {
     sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
     add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
@@ -2066,6 +2090,213 @@ async function pageOracles(config) {
       darkPixel,
       litPixel,
     };
+    // A field's own shadow on the geometry under it (volumeCast). Two round
+    // blobs over a diffuse floor lit by the key light alone: with the knob on
+    // the floor under a blob reads what the field keeps of the light along the
+    // light's axis through it, which is the density texture integrated from
+    // where the axis enters its box to where it leaves it. A shadowed point
+    // keeps a quarter of the key light in both main shaders, so it reads
+    // 0.25 + 0.75 times that. A point clear of both reads the same with the
+    // knob on and off, and with the knob off the floor reads what it reads
+    // with no field at all. Two fields are in the frame at once, so each is
+    // also read at its own centre against a frame that holds it alone: a
+    // field drawn from another's uniforms lands elsewhere. The matrices are
+    // the renderer's, rebuilt here
+    const castMatrix = {
+      lookAt: (eye) => {
+        const z = vector.norm(eye);
+        const x = vector.norm(vector.cross([0, 1, 0], z));
+        const y = vector.cross(z, x);
+        const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
+      },
+      ortho: (left, right, bottom, top, near, far) => [2 / (right - left), 0, 0, 0, 0, 2 / (top - bottom), 0, 0, 0, 0, -2 / (far - near), 0, -(right + left) / (right - left), -(top + bottom) / (top - bottom), -(far + near) / (far - near), 1],
+      multiply: (a, b) => Array.from({ length: 16 }, (_, at) => {
+        const column = Math.floor(at / 4);
+        const row = at % 4;
+        let value = 0;
+        for (let index = 0; index < 4; index += 1) value += a[index * 4 + row] * b[column * 4 + index];
+        return value;
+      }),
+      apply: (m, point) => [0, 1, 2, 3].map((row) => m[row] * point[0] + m[4 + row] * point[1] + m[8 + row] * point[2] + m[12 + row] * point[3]),
+      invert: (m) => {
+        const rows = [0, 1, 2, 3].map((row) => [...[0, 1, 2, 3].map((column) => m[column * 4 + row]), ...[0, 1, 2, 3].map((column) => (column === row ? 1 : 0))]);
+        for (let column = 0; column < 4; column += 1) {
+          let pivot = column;
+          for (let row = column + 1; row < 4; row += 1) if (Math.abs(rows[row][column]) > Math.abs(rows[pivot][column])) pivot = row;
+          [rows[column], rows[pivot]] = [rows[pivot], rows[column]];
+          const scale = rows[column][column];
+          for (let index = 0; index < 8; index += 1) rows[column][index] /= scale;
+          for (let row = 0; row < 4; row += 1) {
+            if (row === column) continue;
+            const factor = rows[row][column];
+            for (let index = 0; index < 8; index += 1) rows[row][index] -= factor * rows[column][index];
+          }
+        }
+        const inverse = [];
+        for (let column = 0; column < 4; column += 1) for (let row = 0; row < 4; row += 1) inverse.push(rows[row][column + 4]);
+        return inverse;
+      },
+    };
+    // the twin of the frame the renderer marches a casting field in: the
+    // shadow map's own sides, and as deep as the casting fields' boxes plus
+    // two texels
+    const castLightWords = (plan) => {
+      const eye = [plan.light.position.x, plan.light.position.y, plan.light.position.z];
+      const view = castMatrix.lookAt(eye);
+      const box = plan.shadowBox;
+      const toward = [-view[2], -view[6], -view[10]];
+      let near = 40;
+      let far = 0.1;
+      for (const field of plan.scatters) {
+        if (!(field.castShadow > 0.0001)) continue;
+        const depth = (field.centre.x - eye[0]) * toward[0] + (field.centre.y - eye[1]) * toward[1] + (field.centre.z - eye[2]) * toward[2];
+        const reach = field.halfExtent.x * Math.abs(toward[0]) + field.halfExtent.y * Math.abs(toward[1]) + field.halfExtent.z * Math.abs(toward[2]);
+        near = Math.min(near, depth - reach);
+        far = Math.max(far, depth + reach);
+      }
+      near = Math.max(near - box.texel * 2, 0.1);
+      far = Math.min(far + box.texel * 2, 40);
+      if (far < near + box.texel * 4) far = near + box.texel * 4;
+      return castMatrix.multiply(castMatrix.ortho(box.centre.x - box.half, box.centre.x + box.half, box.centre.y - box.half, box.centre.y + box.half, near, far), view);
+    };
+    // a field's density texture, read as the shader reads it: trilinear from
+    // the texel centres, clamped at the edges, times its peak
+    const castDensity = (plan, field) => {
+      const density = plan.frameTextures.find((texture) => texture.key === `scatter-${field.id}-density`);
+      const n = field.resolution;
+      const corner = [field.centre.x - field.halfExtent.x, field.centre.y - field.halfExtent.y, field.centre.z - field.halfExtent.z];
+      const size = [2 * field.halfExtent.x, 2 * field.halfExtent.y, 2 * field.halfExtent.z];
+      const inside = (point) => point.every((value, axis) => value >= corner[axis] && value <= corner[axis] + size[axis]);
+      const at = (point) => {
+        const axes = [0, 1, 2].map((axis) => ((point[axis] - corner[axis]) / size[axis]) * n - 0.5);
+        const lower = axes.map((value) => clamp(Math.floor(value), 0, n - 1));
+        const upper = axes.map((value) => clamp(Math.floor(value) + 1, 0, n - 1));
+        const fraction = axes.map((value) => clamp(value - Math.floor(value), 0, 1));
+        let sum = 0;
+        for (let dz = 0; dz < 2; dz += 1) {
+          for (let dy = 0; dy < 2; dy += 1) {
+            for (let dx = 0; dx < 2; dx += 1) {
+              const weight = (dx ? fraction[0] : 1 - fraction[0]) * (dy ? fraction[1] : 1 - fraction[1]) * (dz ? fraction[2] : 1 - fraction[2]);
+              sum += weight * density.pixels[((dz ? upper[2] : lower[2]) * n + (dy ? upper[1] : lower[1])) * n + (dx ? upper[0] : lower[0])] / 255;
+            }
+          }
+        }
+        return sum * field.maxDensity;
+      };
+      return { corner, size, inside, at };
+    };
+    // what the field takes out of the light along its axis through a point,
+    // from the box's entry to its exit in four hundred steps
+    const castDepth = (plan, field, point) => {
+      const toLight = vector.norm([plan.light.position.x, plan.light.position.y, plan.light.position.z]);
+      const density = castDensity(plan, field);
+      let entry = 0;
+      let exit = Infinity;
+      for (let axis = 0; axis < 3; axis += 1) {
+        const safe = Math.abs(toLight[axis]) < 1e-9 ? (toLight[axis] < 0 ? -1e-9 : 1e-9) : toLight[axis];
+        const near = (density.corner[axis] - point[axis]) / safe;
+        const far = (density.corner[axis] + density.size[axis] - point[axis]) / safe;
+        entry = Math.max(entry, Math.min(near, far));
+        exit = Math.min(exit, Math.max(near, far));
+      }
+      if (exit <= entry) return 0;
+      const steps = 400;
+      const step = (exit - entry) / steps;
+      let depth = 0;
+      for (let index = 0; index < steps; index += 1) depth += density.at(vector.add(point, vector.scale(toLight, entry + (index + 0.5) * step))) * step;
+      return depth;
+    };
+    // the shader's own march, for the four texels a receiver's lookup blends:
+    // thirty-two steps from the frame's near face to its far one, a step
+    // counted only where it falls inside the field's box
+    const castSteps = (plan, field, point) => {
+      const words = castLightWords(plan);
+      const inverse = castMatrix.invert(words);
+      const density = castDensity(plan, field);
+      const texel = (i, j) => {
+        const ndc = [((i + 0.5) / 256) * 2 - 1, ((j + 0.5) / 256) * 2 - 1];
+        const unproject = (depth) => {
+          const clip = castMatrix.apply(inverse, [ndc[0], ndc[1], depth, 1]);
+          return [clip[0] / clip[3], clip[1] / clip[3], clip[2] / clip[3]];
+        };
+        const start = unproject(-1);
+        const end = unproject(1);
+        const length = Math.hypot(...vector.sub(end, start));
+        const step = length / 32;
+        let optical = 0;
+        for (let index = 0; index < 32; index += 1) {
+          const at = vector.add(start, vector.scale(vector.sub(end, start), ((index + 0.5) * step) / length));
+          if (density.inside(at)) optical += density.at(at) * step;
+        }
+        return optical;
+      };
+      const clip = castMatrix.apply(words, [...point, 1]);
+      const x = (clip[0] / clip[3] * 0.5 + 0.5) * 256 - 0.5;
+      const y = (clip[1] / clip[3] * 0.5 + 0.5) * 256 - 0.5;
+      const column = clamp(Math.floor(x), 0, 255);
+      const row = clamp(Math.floor(y), 0, 255);
+      const alongX = clamp(x - Math.floor(x), 0, 1);
+      const alongY = clamp(y - Math.floor(y), 0, 1);
+      const nextColumn = Math.min(column + 1, 255);
+      const nextRow = Math.min(row + 1, 255);
+      return texel(column, row) * (1 - alongX) * (1 - alongY) + texel(nextColumn, row) * alongX * (1 - alongY) + texel(column, nextRow) * (1 - alongX) * alongY + texel(nextColumn, nextRow) * alongX * alongY;
+    };
+    const castShot = async (label, knob, drawn) => {
+      castScene(engine, knob, drawn);
+      const currentPlan = engine.renderPlan();
+      const shot = await capture(engine, backend, label);
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      return { plan: currentPlan, shot, frameWidth, frameHeight };
+    };
+    const castOn = await castShot("castOn", 1, [0, 1]);
+    const castOff = await castShot("castOff", 0, [0, 1]);
+    const castBare = await castShot("castBare", 0, []);
+    const castAlone = [await castShot("castAloneA", 0, [0]), await castShot("castAloneB", 0, [1])];
+    const floorAt = (shot, point) => patchRadiance(shot.shot, project(shot.plan, point));
+    // what the floor is expected to read over the same four pixels the reading
+    // averages: each pixel centre back to the floor, its transmittance, and
+    // the quarter a shadow keeps
+    const castExpected = (plan, point, keep) => {
+      const eye = [plan.camera.position.x, plan.camera.position.y, plan.camera.position.z];
+      const forward = vector.norm(vector.sub([plan.camera.target.x, plan.camera.target.y, plan.camera.target.z], eye));
+      const right = vector.norm(vector.cross(forward, [0, 1, 0]));
+      const up = vector.cross(right, forward);
+      const frameWidth = plan.width;
+      const frameHeight = plan.height;
+      const at = project(plan, point);
+      let sum = 0;
+      for (let y = at[1] - 2; y < at[1] + 2; y += 1) {
+        for (let x = at[0] - 2; x < at[0] + 2; x += 1) {
+          const ndc = [(x + 0.5) / frameWidth * 2 - 1, 1 - (y + 0.5) / frameHeight * 2];
+          const direction = vector.norm(vector.add(vector.add(forward, vector.scale(right, ndc[0] * frameWidth / frameHeight / plan.camera.focal)), vector.scale(up, ndc[1] / plan.camera.focal)));
+          const reach = -eye[1] / direction[1];
+          sum += keep(vector.add(eye, vector.scale(direction, reach)));
+        }
+      }
+      return sum / 16;
+    };
+    // what the frame holds at a world point's pixel
+    const frameAt = (shot, point) => patchRadiance(shot.shot, project(shot.plan, point));
+    const castToLight = vector.norm([4, 8, 0]);
+    // what the floor reads at a point, in fractions of its unshaded radiance:
+    // a quarter kept and three quarters of what every casting field transmits,
+    // by the fine integral or by the shader's own steps
+    const castKept = (plan, point, steps) => castExpected(plan, point, (pixelPoint) => {
+      let transmittance = 1;
+      for (const field of plan.scatters) transmittance *= 1 + (Math.exp(-steps(plan, field, pixelPoint) * field.extinction) - 1) * field.castShadow;
+      return 0.25 + 0.75 * transmittance;
+    });
+    const castShadows = [0, 1].map((index) => {
+      const at = castSpots[index];
+      // the shadow lies away from the light, on the floor under that line
+      const reach = at[1] / castToLight[1];
+      const point = [at[0] - castToLight[0] * reach, 0, at[2] - castToLight[2] * reach];
+      return { point, pixel: project(castOn.plan, point), measured: floorAt(castOn, point) / floorAt(castOff, point), reference: castKept(castOn.plan, point, castDepth), coarse: castKept(castOn.plan, point, castSteps), rest: floorAt(castOff, point) / floorAt(castBare, point), pair: frameAt(castOff, at) / frameAt(castAlone[index], at) };
+    });
+    const castClear = [-0.3, 0, 1.2];
+    const volumeCast = { shadows: castShadows, clear: floorAt(castOn, castClear) / floorAt(castOff, castClear), clearPixel: project(castOn.plan, castClear), box: castOn.plan.shadowBox };
     const volumeRim = {
       back: rimReadings.back.measured / rimReadings.plainBack.measured,
       front: rimReadings.front.measured / rimReadings.plainFront.measured,
@@ -3557,6 +3788,7 @@ async function pageOracles(config) {
       volumeNormals,
       volumeRim,
       volumeReceive,
+      volumeCast,
       falloff: { measured: near[0] / far[0], expected: attenuation(8) / attenuation(16) },
       lambert: { measured: near[0] / tilted[0], expected: radiance(8, 1) / radiance(8, 0.5) },
       level: { measured: near[0], expected: radiance(8, 1) },
@@ -3650,7 +3882,7 @@ async function checkPhysics() {
     // it and never darker than with no key light at all, the flank gains at
     // least LIMITS.rimGain from a rim behind it, and no rim appears in front
     // or at the centre
-    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03, receiveKept: 0.7 };
+    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03, receiveKept: 0.7, castError: 0.025, castStill: 0.02, castPair: 0.06, castDepth: 0.2 };
     for (const backend of ["webgl2", "webgpu"]) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
@@ -3988,6 +4220,14 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"volumeReceive".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light's shadow map inside a round blob, a slab on the light's way to its centre: the pixel ${finding.darkPixel.join(",")} reads ${finding.shadowed.measured.toFixed(4)} with receiveShadow 1 (reference ${finding.shadowed.reference.toFixed(4)}, the ambient term alone ${ambient.toFixed(4)}; at most 15% over it) where the unshaded field reads ${finding.plainDark.measured.toFixed(4)}, so it keeps ${(100 * kept).toFixed(0)}% (at most ${Math.round(100 * LIMITS.receiveKept)}%); a pixel clear of the slab (${finding.litPixel.join(",")}) moves by ${(100 * untouched).toFixed(1)}% (at most ${Math.round(100 * LIMITS.rimNone)}%); with the knob at 0 the slab moves the field by ${(100 * plainError).toFixed(1)}% (parity with the marcher, tolerance 12%; with the light marched through the field the shadowed pixel reads ${finding.marched.measured.toFixed(4)} against ${finding.marched.reference.toFixed(4)}, error ${(100 * marchError).toFixed(1)}%)`);
         if (process.env.TRACE) console.log(`  volume receive raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.volumeCast;
+        const shadow = (entry_) => `the point under it (${entry_.point.map((value) => value.toFixed(2)).join(",")}; pixel ${entry_.pixel.join(",")}) reads ${(100 * entry_.measured).toFixed(1)}% of its unshaded radiance, as a point that keeps a quarter of the key light reads over the density integrated along the light's axis (${(100 * entry_.reference).toFixed(1)}%; the shader's thirty-two steps alone say ${(100 * entry_.coarse).toFixed(1)}%; error at most ${Math.round(100 * LIMITS.castError)} points), with the knob at 0 the floor there reads ${(100 * entry_.rest).toFixed(1)}% of what it reads with no field (at most ${Math.round(100 * LIMITS.castStill)}% off), and in a frame that holds both fields the blob's centre reads ${(100 * entry_.pair).toFixed(1)}% of what it reads alone (at most ${Math.round(100 * LIMITS.castPair)}% off)`;
+        const ok = finding.shadows.every((entry_) => entry_.measured <= 1 - LIMITS.castDepth && Math.abs(entry_.measured - entry_.reference) <= LIMITS.castError && Math.abs(entry_.rest - 1) <= LIMITS.castStill && Math.abs(entry_.pair - 1) <= LIMITS.castPair) && Math.abs(finding.clear - 1) <= LIMITS.castStill;
+        failed ||= !ok;
+        console.log(`  ${"volumeCast".padEnd(17)} ${ok ? "pass" : "FAIL"}  a field's own shadow on a diffuse floor lit by the key light alone, two round blobs over it: under blob A ${shadow(finding.shadows[0])}; under blob B ${shadow(finding.shadows[1])}; a point clear of both (pixel ${finding.clearPixel.join(",")}) moves by ${(100 * Math.abs(finding.clear - 1)).toFixed(1)}% (at most ${Math.round(100 * LIMITS.castStill)}%)`);
+        if (process.env.TRACE) console.log(`  volume cast raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.fieldHaze;

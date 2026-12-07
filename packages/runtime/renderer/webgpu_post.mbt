@@ -416,6 +416,7 @@ const VOLUME_SHADER : String =
   #|  normals: vec4f,
   #|  lightVP: mat4x4f,
   #|  shadowing: vec4f,
+  #|  inverseLightVP: mat4x4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> volume: VolumeUniforms;
@@ -692,6 +693,35 @@ const VOLUME_SHADER : String =
   #|    sampleLight = baseAmbient + (sampleLight - baseAmbient) * mix(1.0, volumeShadowAt(location), volume.shadowing.x);
   #|  }
   #|  return sampleLight;
+  #|}
+  #|
+  #|// the key light's transmittance through this field, seen from the light: a
+  #|// texel is a line along the light's axis through the frame that holds the
+  #|// casting fields, from its near face to its far one, and what the field
+  #|// takes out along it is integrated in a fixed number of steps. The knob is
+  #|// mixed in here; fields
+  #|// that cast multiply into one map through the blend. The rows run
+  #|// top-down here and the light's matrix was written for the other way
+  #|@fragment
+  #|fn fieldShadowMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let uv = (vec2f(position.x, position.y) + 0.5) / volume.viewport.xy;
+  #|  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+  #|  let nearPoint = volume.inverseLightVP * vec4f(ndc, -1.0, 1.0);
+  #|  let farPoint = volume.inverseLightVP * vec4f(ndc, 1.0, 1.0);
+  #|  let start = nearPoint.xyz / nearPoint.w;
+  #|  let end = farPoint.xyz / farPoint.w;
+  #|  let march = distance(end, start);
+  #|  let direction = (end - start) / max(march, 1e-5);
+  #|  let stepLength = march / 32.0;
+  #|  var opticalDepth = 0.0;
+  #|  for (var i = 0; i < 32; i = i + 1) {
+  #|    let point = start + direction * ((f32(i) + 0.5) * stepLength);
+  #|    let uvw = (point - (volume.centre.xyz - volume.halfExtent.xyz)) / (2.0 * volume.halfExtent.xyz);
+  #|    if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
+  #|      opticalDepth += volumeDensityAt(point, uvw, true) * stepLength;
+  #|    }
+  #|  }
+  #|  return vec4f(mix(1.0, exp(-opticalDepth * volume.density.y), volume.shadowing.y), 0.0, 0.0, 1.0);
   #|}
   #|
   #|@fragment
@@ -1607,10 +1637,21 @@ const POST_PASS_DOF : Int32 = 18
 const POST_PASS_LENS_DEPTH : Int32 = 19
 
 ///|
-const POST_PASS_COUNT : Int32 = 20
+const POST_PASS_FIELD_SHADOW : Int32 = 20
 
 ///|
-const POST_UNIFORM_FLOATS : Int32 = 80
+// the second field of a pass: a write reaches the buffer before the whole
+// encoder runs, so two fields drawn from one encoder cannot share a slot
+const POST_PASS_VOLUME_SECOND : Int32 = 21
+
+///|
+const POST_PASS_FIELD_SHADOW_SECOND : Int32 = 22
+
+///|
+const POST_PASS_COUNT : Int32 = 23
+
+///|
+const POST_UNIFORM_FLOATS : Int32 = 96
 
 ///|
 priv struct GpuTarget {
@@ -1676,6 +1717,8 @@ priv struct GpuPost {
   mut final_frame : GpuTarget
   mut accumulate : GpuTarget
   mut volume_half : GpuTarget
+  field_shadow : GpuTarget
+  mut field_shadow_pipeline : GpuRenderPipeline?
   mut ssr_material : GpuTarget
   mut ssr_frame : GpuTarget
   mut ssr_shading : GpuTarget
@@ -2233,6 +2276,13 @@ fn create_gpu_post(
     final_frame: empty_target(),
     accumulate: empty_target(),
     volume_half: empty_target(),
+    field_shadow: create_target(
+      device,
+      FIELD_SHADOW_SIZE,
+      FIELD_SHADOW_SIZE,
+      "rgba16float",
+    ),
+    field_shadow_pipeline: None,
     ssr_material: empty_target(),
     ssr_frame: empty_target(),
     ssr_shading: empty_target(),
@@ -2370,6 +2420,7 @@ fn volume_uniforms(
   max_steps : Int32,
   premul : Float,
   light_vp : JsFloat32Array,
+  light_inverse : Array[Float],
 ) -> Array[Float] {
   let eye = js_vec3(js_get(camera, "position"))
   let target = js_vec3(js_get(camera, "target"))
@@ -2450,9 +2501,12 @@ fn volume_uniforms(
     values.push(lightVP[index])
   }
   values.push(js_float(field, "receiveShadow"))
+  values.push(js_float(field, "castShadow"))
   values.push(0.0F)
   values.push(0.0F)
-  values.push(0.0F)
+  for word in light_inverse {
+    values.push(word)
+  }
   values
 }
 
@@ -2710,10 +2764,197 @@ fn ensure_volume_variant_pipeline(
 }
 
 ///|
+// a field's volume bind group: its textures, the scene depth and the key
+// light's shadow map, cached by field and post version
+fn volume_field_group(renderer : GpuRenderer, field : JsValue) -> GpuBindGroup {
+  let noise = js_string(field, "source") == "noise"
+  let density = if noise {
+    frame_texture_view(renderer, js_get(field, "noise"))
+  } else {
+    frame_texture_view(renderer, js_get(field, "density"))
+  }
+  let colour = if noise {
+    density
+  } else {
+    frame_texture_view(renderer, js_get(field, "colour"))
+  }
+  let noise_view = if noise { density } else { renderer.post.noise_dummy }
+  let id : Int32 = from_js(js_get(field, "id"))
+  let noise_key = if noise { js_string(field, "noiseKey") } else { "" }
+  let cache_key = "\{id}-\{noise_key}-\{renderer.post.version}"
+  let cached = js_get(to_js(renderer.post.volume_groups), cache_key)
+  let group = if js_is_null(cached) || js_is_undefined(cached) {
+    let descriptor = js_object_new()
+    js_set(descriptor, "layout", to_js(renderer.post.volume_texture_layout))
+    js_set(
+      descriptor,
+      "entries",
+      to_js(
+        js_array_from([
+          bind_group_entry(1, density),
+          bind_group_entry(2, colour),
+          bind_group_entry(3, renderer.scene_depth_view),
+          bind_group_entry(4, to_js(renderer.post.sampler)),
+          bind_group_entry(5, noise_view),
+          bind_group_entry(6, to_js(renderer.post.noise_sampler)),
+          bind_group_entry(7, to_js(renderer.shadow_view)),
+          bind_group_entry(8, to_js(renderer.shadow_sampler)),
+        ]),
+      ),
+    )
+    let created = gpu_create_bind_group(renderer.device, descriptor)
+    js_set(renderer.post.volume_groups, cache_key, to_js(created))
+    created
+  } else {
+    from_js(cached)
+  }
+  group
+}
+
+///|
+// the fields' transmittance for the key light, one map that they multiply into
+fn create_field_shadow_pipeline(
+  device : GpuDevice,
+  vertex_shader : GpuShaderModule,
+  fragment_shader : GpuShaderModule,
+  pipeline_layout : JsValue,
+) -> GpuRenderPipeline {
+  let vertex = js_object_new()
+  js_set(vertex, "module", to_js(vertex_shader))
+  js_set(vertex, "entryPoint", to_js("postVertex"))
+  let empty : Array[JsObject] = []
+  js_set(vertex, "buffers", to_js(js_array_from(empty)))
+  let target = js_object_new()
+  js_set(target, "format", to_js("rgba16float"))
+  let product = js_object_new()
+  js_set(product, "srcFactor", to_js("dst"))
+  js_set(product, "dstFactor", to_js("zero"))
+  js_set(product, "operation", to_js("add"))
+  let kept = js_object_new()
+  js_set(kept, "srcFactor", to_js("zero"))
+  js_set(kept, "dstFactor", to_js("zero"))
+  js_set(kept, "operation", to_js("add"))
+  let blend = js_object_new()
+  js_set(blend, "color", to_js(product))
+  js_set(blend, "alpha", to_js(kept))
+  js_set(target, "blend", to_js(blend))
+  let fragment = js_object_new()
+  js_set(fragment, "module", to_js(fragment_shader))
+  js_set(fragment, "entryPoint", to_js("fieldShadowMain"))
+  js_set(fragment, "targets", to_js(js_array_from([target])))
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", pipeline_layout)
+  js_set(descriptor, "vertex", to_js(vertex))
+  js_set(descriptor, "fragment", to_js(fragment))
+  js_set(descriptor, "primitive", to_js(primitive_descriptor()))
+  gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
+fn ensure_field_shadow_pipeline(renderer : GpuRenderer) -> GpuRenderPipeline {
+  if renderer.post.field_shadow_pipeline is Some(pipeline) {
+    return pipeline
+  }
+  let pipeline = create_field_shadow_pipeline(
+    renderer.device,
+    renderer.post.post_shader,
+    renderer.post.volume_shader,
+    renderer.post.volume_pipeline_layout,
+  )
+  renderer.post.field_shadow_pipeline = Some(pipeline)
+  pipeline
+}
+
+///|
+// what the fields that cast keep of the key light on its way to the scene: for
+// each of them a texel is a line along the light's axis through a frame with
+// the shadow map's sides and the casting fields' own depth, and what the field
+// takes out along it is integrated; the fields multiply
+// into one map, cleared to one. Its uniforms have a slot of their own, because
+// a write reaches the buffer before the whole encoder runs, not before its pass
+fn render_webgpu_field_shadow(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+) -> Unit {
+  let pipeline = ensure_field_shadow_pipeline(renderer)
+  let scatters = js_get(plan, "scatters")
+  let environment = js_get(plan, "environment")
+  let camera = js_get(plan, "camera")
+  let light = js_get(plan, "light")
+  let light_words = field_shadow_view_projection_words(plan)
+  let light_inverse = invert4(light_words)
+  let mut first = true
+  let mut ordinal = 0
+  for index in 0..<js_array_length(scatters) {
+    let field = js_array_get(scatters, index)
+    if js_float(field, "castShadow") <= 0.0001F {
+      continue
+    }
+    let slot = if ordinal == 0 {
+      POST_PASS_FIELD_SHADOW
+    } else {
+      POST_PASS_FIELD_SHADOW_SECOND
+    }
+    ordinal += 1
+    post_write(
+      renderer,
+      slot,
+      volume_uniforms(
+        FIELD_SHADOW_SIZE,
+        FIELD_SHADOW_SIZE,
+        environment,
+        camera,
+        light,
+        field,
+        32,
+        0.0F,
+        js_f32_array(light_words),
+        light_inverse,
+      ),
+    )
+    let group = volume_field_group(renderer, field)
+    let clear = js_object_new()
+    js_set(clear, "r", to_js(1.0F))
+    js_set(clear, "g", to_js(1.0F))
+    js_set(clear, "b", to_js(1.0F))
+    js_set(clear, "a", to_js(1.0F))
+    let descriptor = js_object_new()
+    js_set(
+      descriptor,
+      "colorAttachments",
+      to_js(
+        js_array_from([
+          color_attachment(
+            renderer.post.field_shadow.view,
+            js_null(),
+            clear,
+            if first {
+              "clear"
+            } else {
+              "load"
+            },
+            "store",
+          ),
+        ]),
+      ),
+    )
+    first = false
+    let pass = gpu_begin_render_pass(encoder, descriptor)
+    gpu_pass_set_pipeline(pass, pipeline)
+    gpu_pass_set_bind_group(pass, 0, renderer.post.passes[slot].bind_group)
+    gpu_pass_set_bind_group(pass, 1, group)
+    gpu_pass_draw(pass, 3)
+    gpu_pass_end(pass)
+  }
+}
+
+///|
 fn render_webgpu_volumes(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
   plan : JsValue,
+  light_inverse : Array[Float],
 ) -> Unit {
   let scatters = js_get(plan, "scatters")
   let environment = js_get(plan, "environment")
@@ -2722,9 +2963,16 @@ fn render_webgpu_volumes(
   let light_vp = light_view_projection(plan)
   let full_width : Int32 = from_js(js_get(plan, "width"))
   let full_height : Int32 = from_js(js_get(plan, "height"))
+  let mut ordinal = 0
   for index in 0..<js_array_length(scatters) {
     let field = js_array_get(scatters, index)
     let noise = js_string(field, "source") == "noise"
+    let slot = if ordinal == 0 {
+      POST_PASS_VOLUME
+    } else {
+      POST_PASS_VOLUME_SECOND
+    }
+    ordinal += 1
     // 1 the normal shading, 2 the geometry shadow a field receives
     let flags = (if js_float(field, "normalShading") > 0.0F ||
         js_float(field, "rim") > 0.0F {
@@ -2747,20 +2995,9 @@ fn render_webgpu_volumes(
     if scaled {
       ensure_volume_half_target(renderer, draw_width, draw_height)
     }
-    let density = if noise {
-      frame_texture_view(renderer, js_get(field, "noise"))
-    } else {
-      frame_texture_view(renderer, js_get(field, "density"))
-    }
-    let colour = if noise {
-      density
-    } else {
-      frame_texture_view(renderer, js_get(field, "colour"))
-    }
-    let noise_view = if noise { density } else { renderer.post.noise_dummy }
     post_write(
       renderer,
-      POST_PASS_VOLUME,
+      slot,
       volume_uniforms(
         draw_width,
         draw_height,
@@ -2775,37 +3012,10 @@ fn render_webgpu_volumes(
           0.0F
         },
         light_vp,
+        light_inverse,
       ),
     )
-    let id : Int32 = from_js(js_get(field, "id"))
-    let noise_key = if noise { js_string(field, "noiseKey") } else { "" }
-    let cache_key = "\{id}-\{noise_key}-\{renderer.post.version}"
-    let cached = js_get(to_js(renderer.post.volume_groups), cache_key)
-    let group = if js_is_null(cached) || js_is_undefined(cached) {
-      let descriptor = js_object_new()
-      js_set(descriptor, "layout", to_js(renderer.post.volume_texture_layout))
-      js_set(
-        descriptor,
-        "entries",
-        to_js(
-          js_array_from([
-            bind_group_entry(1, density),
-            bind_group_entry(2, colour),
-            bind_group_entry(3, renderer.scene_depth_view),
-            bind_group_entry(4, to_js(renderer.post.sampler)),
-            bind_group_entry(5, noise_view),
-            bind_group_entry(6, to_js(renderer.post.noise_sampler)),
-            bind_group_entry(7, to_js(renderer.shadow_view)),
-            bind_group_entry(8, to_js(renderer.shadow_sampler)),
-          ]),
-        ),
-      )
-      let created = gpu_create_bind_group(renderer.device, descriptor)
-      js_set(renderer.post.volume_groups, cache_key, to_js(created))
-      created
-    } else {
-      from_js(cached)
-    }
+    let group = volume_field_group(renderer, field)
     if scaled {
       let zero = js_object_new()
       js_set(zero, "r", to_js(0.0F))
@@ -2840,7 +3050,7 @@ fn render_webgpu_volumes(
       gpu_pass_set_bind_group(
         half_pass,
         0,
-        renderer.post.passes[POST_PASS_VOLUME].bind_group,
+        renderer.post.passes[slot].bind_group,
       )
       gpu_pass_set_bind_group(half_pass, 1, group)
       gpu_pass_draw(half_pass, 3)
@@ -2918,11 +3128,7 @@ fn render_webgpu_volumes(
           renderer.post.volume_pipeline
         },
       )
-      gpu_pass_set_bind_group(
-        pass,
-        0,
-        renderer.post.passes[POST_PASS_VOLUME].bind_group,
-      )
+      gpu_pass_set_bind_group(pass, 0, renderer.post.passes[slot].bind_group)
       gpu_pass_set_bind_group(pass, 1, group)
       gpu_pass_draw(pass, 3)
       gpu_pass_end(pass)

@@ -42,6 +42,23 @@ fn lamp_shadow_count(plan : JsValue) -> Int32 {
 }
 
 ///|
+// the fields that throw their shadow onto geometry: the pass that draws what
+// the key light loses in them exists only when there is one
+fn field_shadow_count(plan : JsValue) -> Int32 {
+  let scatters = js_get(plan, "scatters")
+  if js_is_undefined(scatters) || js_is_null(scatters) {
+    return 0
+  }
+  let mut count = 0
+  for index in 0..<js_array_length(scatters) {
+    if js_float(js_array_get(scatters, index), "castShadow") > 0.0001F {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
 pub fn build_render_graph(plan : JsValue) -> JsObject {
   // the count, not the objects: reading the draws of a plan the engine made
   // would make an object per entity. A plan written by hand counts its draws
@@ -68,6 +85,8 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
   hash = graph_mix(hash, 2U.to_uint64())
   let lamp_count = lamp_shadow_count(plan)
   hash = graph_mix(hash, lamp_count.reinterpret_as_uint().to_uint64())
+  let field_count = field_shadow_count(plan)
+  hash = graph_mix(hash, field_count.reinterpret_as_uint().to_uint64())
   let graph = js_object_new()
   js_set(graph, "version", to_js(RENDER_GRAPH_VERSION))
   js_set(graph, "revision", to_js(revision))
@@ -92,6 +111,13 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
     )
     js_set(pass, "lamp", to_js(lamp))
     passes.push(pass)
+  }
+  if field_count > 0 {
+    passes.push(
+      graph_pass(
+        "fieldShadow", "fieldShadow", field_count, 1, "clear", "store", "color",
+      ),
+    )
   }
   passes.push(
     graph_pass(

@@ -99,6 +99,7 @@ const SHADER : String =
   #|  lens: vec4f,
   #|  fog: vec4f,
   #|  scatter: f32,
+  #|  fieldShadowOn: f32,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -119,6 +120,7 @@ const SHADER : String =
   #|@group(0) @binding(15) var sceneDepth: texture_depth_2d;
   #|@group(0) @binding(16) var skyTable: texture_2d<f32>;
   #|@group(0) @binding(17) var lampShadow: texture_depth_2d_array;
+  #|@group(0) @binding(24) var fieldShadow: texture_2d<f32>;
   #|@group(0) @binding(18) var aoTexture: texture_2d<f32>;
   #|@group(0) @binding(19) var aoMap: texture_2d<f32>;
   #|@group(0) @binding(20) var aoMapSampler: sampler;
@@ -456,6 +458,16 @@ const SHADER : String =
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
   #|  }
+  #|  var visibility = shadowInBox(projected, normal, geometricNormal, lightDirection, position);
+  #|  // what the fields that cast keep of the key light on their way to this
+  #|  // point, read where the map above was read
+  #|  if (uniforms.fieldShadowOn > 0.5) {
+  #|    visibility = visibility * textureSampleLevel(fieldShadow, sceneSampler, vec2f(projected.x, 1.0 - projected.y), 0.0).r;
+  #|  }
+  #|  return visibility;
+  #|}
+  #|
+  #|fn shadowInBox(projected: vec3f, normal: vec3f, geometricNormal: vec3f, lightDirection: vec3f, position: vec3f) -> f32 {
   #|  let shadowUv = vec2f(projected.x, 1.0 - projected.y);
   #|  // the bias is five texels on a grazing face and under two on a frontal one:
   #|  // 0.12 and 0.04 world units at the widest box, finer as the box tightens
@@ -1698,6 +1710,7 @@ fn bind_group_layout_descriptor() -> JsObject {
   entries.push(layout_entry(17, "texture", lamp_shadow_type))
   entries.push(layout_entry(18, "texture", sampler_type("float")))
   entries.push(layout_entry(23, "buffer", storage_type("read-only-storage")))
+  entries.push(layout_entry(24, "texture", sampler_type("float")))
   let descriptor = js_object_new()
   js_set(descriptor, "entries", to_js(js_array_from(entries)))
   descriptor
@@ -2565,6 +2578,7 @@ fn slot_texture_bind_group(
         bind_group_entry(21, to_js(height_map.view)),
         bind_group_entry(22, to_js(height_map.sampler)),
         bind_group_entry(23, to_js(buffer_resource(renderer.palette))),
+        bind_group_entry(24, renderer.post.field_shadow.view),
       ]),
     ),
   )
@@ -3531,6 +3545,7 @@ fn write_uniform(
   float_set(data, 202, 0.0F)
   float_set(data, 203, 0.0F)
   float_set(data, 204, js_float(draw, "scatter"))
+  float_set(data, 205, if field_shadow_count(plan) > 0 { 1.0F } else { 0.0F })
   for index in 0..<48 {
     float_set(data, 140 + index, float_get(renderer.lamp_matrices, index))
   }
@@ -4184,7 +4199,12 @@ fn render_webgpu_color(
       gpu_flush(renderer, encoder)
       return
     }
-    render_webgpu_volumes(renderer, encoder, plan)
+    render_webgpu_volumes(
+      renderer,
+      encoder,
+      plan,
+      invert4(light_view_projection_words(plan)),
+    )
   }
   if has_transmission || has_overlay || has_volume {
     if gpu_profile_step(renderer, "composite") {
@@ -4636,6 +4656,12 @@ fn render_webgpu_plan(
         js_int(pass, "lamp"),
         groups,
       )
+    } else if js_string(pass, "kind") == "fieldShadow" {
+      if gpu_profile_step(renderer, "fieldShadow") {
+        gpu_flush(renderer, encoder)
+        return
+      }
+      render_webgpu_field_shadow(renderer, encoder, plan)
     } else {
       render_webgpu_color(
         renderer, encoder, plan, light, light_vp, pass, groups,

@@ -156,6 +156,8 @@ const FRAGMENT_SOURCE : String =
   #|in vec4 vShadowCoord;
   #|in vec4 vColour;
   #|uniform sampler2D uShadowMap;
+  #|uniform sampler2D uFieldShadow;
+  #|uniform float uFieldShadowOn;
   #|uniform vec3 uBaseColor;
   #|uniform vec4 uMaterial;
   #|uniform vec4 uPattern;
@@ -371,11 +373,21 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  return visibility / 16.0;
   #|}
+  #|float shadowInBox(vec3 projected, vec3 normal, vec3 lightDirection);
   #|float shadowFactor(vec3 normal, vec3 lightDirection) {
   #|  vec3 projected = vShadowCoord.xyz / vShadowCoord.w * 0.5 + 0.5;
   #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
   #|    return 1.0;
   #|  }
+  #|  float visibility = shadowInBox(projected, normal, lightDirection);
+  #|  // what the fields that cast keep of the key light on their way to this
+  #|  // point, read where the map above was read
+  #|  if (uFieldShadowOn > 0.5) {
+  #|    visibility *= textureLod(uFieldShadow, projected.xy, 0.0).r;
+  #|  }
+  #|  return visibility;
+  #|}
+  #|float shadowInBox(vec3 projected, vec3 normal, vec3 lightDirection) {
   #|  // the bias is five texels on a grazing face and under two on a frontal one:
   #|  // 0.12 and 0.04 world units at the widest box, finer as the box tightens
   #|  vec2 box = shadowMeasures();
@@ -685,6 +697,10 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|uniform sampler2D uShadowMap;
   #|uniform vec4 uVolumeShadow;
   #|#endif
+  #|#ifdef VOLUME_FIELD_SHADOW
+  #|uniform mat4 uInvLightVP;
+  #|uniform vec4 uCastShadow;
+  #|#endif
   #|out vec4 outColor;
   #|float volumeEdge(vec3 uvw, float fade) {
   #|  if (fade <= 0.0001) return 1.0;
@@ -922,6 +938,33 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|#endif
   #|  return sampleLight;
   #|}
+  #|#ifdef VOLUME_FIELD_SHADOW
+  #|// the key light's transmittance through this field, seen from the light: a
+  #|// texel is a line along the light's axis through a frame with the shadow
+  #|// map's sides and the casting fields' own depth, from its near face to its
+  #|// far one, and what the field takes out along it is integrated in a fixed
+  #|// number of steps. The knob is mixed in here; fields that cast multiply
+  #|// into one map through the blend
+  #|void main() {
+  #|  vec2 uv = gl_FragCoord.xy / uViewport;
+  #|  vec4 nearPoint = uInvLightVP * vec4(uv * 2.0 - 1.0, -1.0, 1.0);
+  #|  vec4 farPoint = uInvLightVP * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+  #|  vec3 start = nearPoint.xyz / nearPoint.w;
+  #|  vec3 end = farPoint.xyz / farPoint.w;
+  #|  float march = length(end - start);
+  #|  vec3 direction = (end - start) / max(march, 1e-5);
+  #|  float stepLength = march / 32.0;
+  #|  float opticalDepth = 0.0;
+  #|  for (int i = 0; i < 32; i += 1) {
+  #|    vec3 point = start + direction * ((float(i) + 0.5) * stepLength);
+  #|    vec3 uvw = (point - (uCentre - uHalfExtent)) / (2.0 * uHalfExtent);
+  #|    if (all(greaterThanEqual(uvw, vec3(0.0))) && all(lessThanEqual(uvw, vec3(1.0)))) {
+  #|      opticalDepth += volumeDensity(point, uvw, true) * stepLength;
+  #|    }
+  #|  }
+  #|  outColor = vec4(mix(1.0, exp(-opticalDepth * uExtinction), uCastShadow.x), 0.0, 0.0, 1.0);
+  #|}
+  #|#else
   #|void main() {
   #|  vec2 ndc = (gl_FragCoord.xy / uViewport) * 2.0 - 1.0;
   #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
@@ -1055,6 +1098,7 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|    outColor = vec4(accumulated / alphaTotal, alphaTotal);
   #|  }
   #|}
+  #|#endif
 
 ///|
 const VOLUME_UPSAMPLE_FRAGMENT_SOURCE : String =
@@ -3128,6 +3172,8 @@ priv struct GlRenderer {
   mut volume_half_framebuffer : GlFramebuffer?
   mut volume_half_width : Int32
   mut volume_half_height : Int32
+  mut field_shadow_texture : GlTexture?
+  mut field_shadow_framebuffer : GlFramebuffer?
   ssr_param_program : GlProgram
   ssr_param_uniforms : JsObject
   ssr_trace_program : GlProgram
@@ -3255,7 +3301,8 @@ priv struct GlRenderer {
 
 ///|
 // the volume program's uniforms; a specialised one has those of its switches:
-// 1 the normal shading, 2 the geometry shadow a field receives
+// 1 the normal shading, 2 the geometry shadow a field receives, 4 the map of
+// what a field keeps of the key light on its way to the scene
 fn volume_uniform_names(flags : Int32) -> Array[String] {
   let names : Array[String] = [
     "uDensity", "uColour", "uSceneDepth", "uCameraPosition", "uCameraTarget", "uViewport",
@@ -3271,6 +3318,10 @@ fn volume_uniform_names(flags : Int32) -> Array[String] {
     names.push("uLightVP")
     names.push("uShadowMap")
     names.push("uVolumeShadow")
+  }
+  if (flags & 4) != 0 {
+    names.push("uInvLightVP")
+    names.push("uCastShadow")
   }
   names
 }
@@ -3289,6 +3340,9 @@ fn volume_fragment_source(flags : Int32) -> String {
   }
   if (flags & 2) != 0 {
     defines = defines + "#define VOLUME_GEOMETRY_SHADOW\n"
+  }
+  if (flags & 4) != 0 {
+    defines = defines + "#define VOLUME_FIELD_SHADOW\n"
   }
   version + defines + VOLUME_FRAGMENT_SOURCE[version.length():].to_owned()
 }
@@ -3354,11 +3408,11 @@ fn colour_uniform_names() -> Array[String] {
     "uNormalTexture", "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture",
     "uAoMap", "uAoMapFlag", "uHeightMap", "uHeightScale", "uMetallicFlag", "uOpacity",
     "uTransmission", "uAbsorption", "uSpecular", "uOpacityMode", "uSceneColor", "uSceneDepth",
-    "uTextureFlags", "uSky", "uShadowSoftness", "uFillCount", "uFillPosition[0]",
-    "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]", "uFillColor[1]", "uFillColor[2]",
-    "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]", "uSsr", "uLinear",
-    "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows", "uLampVP",
-    "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones",
+    "uTextureFlags", "uSky", "uShadowSoftness", "uFieldShadow", "uFieldShadowOn",
+    "uFillCount", "uFillPosition[0]", "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]",
+    "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
+    "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
+    "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones",
   ]
 }
 
@@ -4504,6 +4558,8 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     volume_half_framebuffer: None,
     volume_half_width: 0,
     volume_half_height: 0,
+    field_shadow_texture: None,
+    field_shadow_framebuffer: None,
     ssr_param_program,
     ssr_param_uniforms,
     ssr_trace_program,
@@ -7482,7 +7538,8 @@ fn volume_globals(
 
 ///|
 // a specialised volume program, compiled the first time a field that needs
-// its switches is drawn (1 the normal shading, 2 the geometry shadow)
+// its switches is drawn (1 the normal shading, 2 the geometry shadow a field
+// receives, 4 the field's own shadow)
 fn ensure_volume_variant(
   renderer : GlRenderer,
   flags : Int32,
@@ -7501,6 +7558,236 @@ fn ensure_volume_variant(
   let uniforms = uniform_map(gl, program, volume_uniform_names(flags))
   renderer.volume_variants.push({ flags, program, uniforms, })
   (program, uniforms)
+}
+
+///|
+// what one field brings to a volume program: its three textures and the
+// uniforms that describe it. flags says which specialised program is current
+fn volume_field_state(
+  renderer : GlRenderer,
+  field : JsValue,
+  uniforms : JsValue,
+  flags : Int32,
+) -> Unit {
+  let gl = renderer.gl
+  let noise = js_string(field, "source") == "noise"
+  let density = if noise {
+    frame_texture_gl(renderer, js_get(field, "noise"))
+  } else {
+    frame_texture_gl(renderer, js_get(field, "density"))
+  }
+  let colour = if noise {
+    density
+  } else {
+    frame_texture_gl(renderer, js_get(field, "colour"))
+  }
+  let noise_texture = density
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  if renderer.depth_texture is Some(depth_map) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth_map))
+  }
+  gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(density))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(colour))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(noise_texture))
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCentre"),
+    to_js(raw_vec3(js_get(field, "centre"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uHalfExtent"),
+    to_js(raw_vec3(js_get(field, "halfExtent"))),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uMaxDensity"),
+    js_float(field, "maxDensity"),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uExtinction"),
+    js_float(field, "extinction"),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uEmission"), js_float(field, "emission"))
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uAnisotropy"),
+    js_float(field, "anisotropy"),
+  )
+  gl_uniform1i(gl, js_get(uniforms, "uLightSteps"), js_int(field, "lightSteps"))
+  gl_uniform1f(gl, js_get(uniforms, "uEdgeFade"), js_float(field, "edgeFade"))
+  if (flags & 1) != 0 {
+    gl_uniform4f(
+      gl,
+      js_get(uniforms, "uNormal"),
+      js_float(field, "normalShading"),
+      js_float(field, "rim"),
+      Float::from_int(js_int(field, "resolution")),
+      0.0F,
+    )
+  }
+  let noise_offset = js_vec2(js_get(field, "offset"))
+  let noise_colour = linear_color(js_string(field, "color"))
+  gl_uniform4f(
+    gl,
+    js_get(uniforms, "uNoiseA"),
+    js_float(field, "octaves"),
+    js_float(field, "frequency"),
+    js_float(field, "coverage"),
+    js_float(field, "densityScale"),
+  )
+  gl_uniform4f(
+    gl,
+    js_get(uniforms, "uNoiseB"),
+    js_float(field, "detail"),
+    js_float(field, "warp"),
+    js_float(field, "baseFeather"),
+    if noise {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  gl_uniform4f(
+    gl,
+    js_get(uniforms, "uNoiseC"),
+    noise_offset.x,
+    noise_offset.y,
+    from_js(js_array_get(to_js(noise_colour), 0)),
+    from_js(js_array_get(to_js(noise_colour), 1)),
+  )
+  gl_uniform4f(
+    gl,
+    js_get(uniforms, "uNoiseD"),
+    from_js(js_array_get(to_js(noise_colour), 2)),
+    js_float(field, "scatterOctaves"),
+    js_float(field, "powder"),
+    js_float(field, "ambientGradient"),
+  )
+}
+
+///|
+// the key light's transmittance through the fields that cast, a square the
+// size of a quarter of the shadow map's side, made the first time a field casts
+fn ensure_field_shadow_target(renderer : GlRenderer) -> Unit raise {
+  if renderer.field_shadow_framebuffer is Some(_) {
+    return
+  }
+  let gl = renderer.gl
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_null(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "RGBA16F"),
+    FIELD_SHADOW_SIZE,
+    FIELD_SHADOW_SIZE,
+    0,
+    gl_const(gl, "RGBA"),
+    gl_const(gl, "HALF_FLOAT"),
+  )
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "LINEAR"),
+    )
+  }
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "COLOR_ATTACHMENT0")]))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 field shadow framebuffer is incomplete: \{status}",
+    )
+  }
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+  renderer.field_shadow_texture = Some(texture)
+  renderer.field_shadow_framebuffer = Some(framebuffer)
+}
+
+///|
+// what the fields that cast keep of the key light on its way to the scene: for
+// each of them a texel is a line along the light's axis through a frame with
+// the shadow map's sides and the casting fields' own depth, and what the field
+// takes out along it is integrated; the fields multiply into one map, cleared
+// to one
+fn render_field_shadow(renderer : GlRenderer, plan : JsValue) -> Unit raise {
+  ensure_field_shadow_target(renderer)
+  let gl = renderer.gl
+  if renderer.field_shadow_framebuffer is Some(framebuffer) {
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  }
+  gl_viewport(gl, 0, 0, FIELD_SHADOW_SIZE, FIELD_SHADOW_SIZE)
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_depth_mask(gl, false)
+  gl_clear_color(gl, 1.0F, 1.0F, 1.0F, 1.0F)
+  gl_clear(gl, gl_const(gl, "COLOR_BUFFER_BIT"))
+  gl_enable(gl, gl_const(gl, "BLEND"))
+  gl_blend_func(gl, gl_const(gl, "DST_COLOR"), gl_const(gl, "ZERO"))
+  let (program, uniform_map) = ensure_volume_variant(renderer, 4)
+  gl_use_program(gl, program)
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  let uniforms = to_js(uniform_map)
+  let size = Float::from_int(FIELD_SHADOW_SIZE)
+  gl_uniform2f(gl, js_get(uniforms, "uViewport"), size, size)
+  gl_uniform_matrix4fv(
+    gl,
+    js_get(uniforms, "uInvLightVP"),
+    false,
+    js_f32_array(invert4(field_shadow_view_projection_words(plan))),
+  )
+  gl_uniform1i(gl, js_get(uniforms, "uSceneDepth"), 0)
+  gl_uniform1i(gl, js_get(uniforms, "uDensity"), 1)
+  gl_uniform1i(gl, js_get(uniforms, "uColour"), 2)
+  gl_uniform1i(gl, js_get(uniforms, "uNoise"), 4)
+  let scatters = js_get(plan, "scatters")
+  for index in 0..<js_array_length(scatters) {
+    let field = js_array_get(scatters, index)
+    if js_float(field, "castShadow") <= 0.0001F {
+      continue
+    }
+    volume_field_state(renderer, field, uniforms, 4)
+    gl_uniform4f(
+      gl,
+      js_get(uniforms, "uCastShadow"),
+      js_float(field, "castShadow"),
+      0.0F,
+      0.0F,
+      0.0F,
+    )
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  }
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_depth_mask(gl, true)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
 }
 
 ///|
@@ -7599,107 +7886,7 @@ fn render_volumes(
         0.0F,
       )
     }
-    let density = if noise {
-      frame_texture_gl(renderer, js_get(field, "noise"))
-    } else {
-      frame_texture_gl(renderer, js_get(field, "density"))
-    }
-    let colour = if noise {
-      density
-    } else {
-      frame_texture_gl(renderer, js_get(field, "colour"))
-    }
-    let noise_texture = density
-    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-    if renderer.depth_texture is Some(depth_map) {
-      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth_map))
-    }
-    gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
-    gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(density))
-    gl_active_texture(gl, gl_const(gl, "TEXTURE2"))
-    gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(colour))
-    gl_active_texture(gl, gl_const(gl, "TEXTURE4"))
-    gl_bind_texture(gl, gl_const(gl, "TEXTURE_3D"), to_js(noise_texture))
-    gl_uniform3fv(
-      gl,
-      js_get(uniforms, "uCentre"),
-      to_js(raw_vec3(js_get(field, "centre"))),
-    )
-    gl_uniform3fv(
-      gl,
-      js_get(uniforms, "uHalfExtent"),
-      to_js(raw_vec3(js_get(field, "halfExtent"))),
-    )
-    gl_uniform1f(
-      gl,
-      js_get(uniforms, "uMaxDensity"),
-      js_float(field, "maxDensity"),
-    )
-    gl_uniform1f(
-      gl,
-      js_get(uniforms, "uExtinction"),
-      js_float(field, "extinction"),
-    )
-    gl_uniform1f(gl, js_get(uniforms, "uEmission"), js_float(field, "emission"))
-    gl_uniform1f(
-      gl,
-      js_get(uniforms, "uAnisotropy"),
-      js_float(field, "anisotropy"),
-    )
-    gl_uniform1i(
-      gl,
-      js_get(uniforms, "uLightSteps"),
-      js_int(field, "lightSteps"),
-    )
-    gl_uniform1f(gl, js_get(uniforms, "uEdgeFade"), js_float(field, "edgeFade"))
-    if (flags & 1) != 0 {
-      gl_uniform4f(
-        gl,
-        js_get(uniforms, "uNormal"),
-        js_float(field, "normalShading"),
-        js_float(field, "rim"),
-        Float::from_int(js_int(field, "resolution")),
-        0.0F,
-      )
-    }
-    let noise_offset = js_vec2(js_get(field, "offset"))
-    let noise_colour = linear_color(js_string(field, "color"))
-    gl_uniform4f(
-      gl,
-      js_get(uniforms, "uNoiseA"),
-      js_float(field, "octaves"),
-      js_float(field, "frequency"),
-      js_float(field, "coverage"),
-      js_float(field, "densityScale"),
-    )
-    gl_uniform4f(
-      gl,
-      js_get(uniforms, "uNoiseB"),
-      js_float(field, "detail"),
-      js_float(field, "warp"),
-      js_float(field, "baseFeather"),
-      if noise {
-        1.0F
-      } else {
-        0.0F
-      },
-    )
-    gl_uniform4f(
-      gl,
-      js_get(uniforms, "uNoiseC"),
-      noise_offset.x,
-      noise_offset.y,
-      from_js(js_array_get(to_js(noise_colour), 0)),
-      from_js(js_array_get(to_js(noise_colour), 1)),
-    )
-    gl_uniform4f(
-      gl,
-      js_get(uniforms, "uNoiseD"),
-      from_js(js_array_get(to_js(noise_colour), 2)),
-      js_float(field, "scatterOctaves"),
-      js_float(field, "powder"),
-      js_float(field, "ambientGradient"),
-    )
+    volume_field_state(renderer, field, uniforms, flags)
     let scaled = noise && renderer.volume_resolution < 0.999F
     if scaled {
       let vw = scaled_volume_size(width, renderer.volume_resolution)
@@ -8134,6 +8321,29 @@ fn render_color(
     js_float(plan, "skyScale"),
   )
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uSkyTable"), 8)
+  // the fields' transmittance when one casts, the white texture otherwise: a
+  // sampler must always have a complete texture, read or not
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uFieldShadow"), 14)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE14"))
+  if field_shadow_count(plan) > 0 &&
+    renderer.field_shadow_texture is Some(field_shadow) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(field_shadow))
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uFieldShadowOn"),
+    if field_shadow_count(plan) > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   if sky_on {
     let table = frame_texture_gl(renderer, sky_table)
     gl_active_texture(gl, gl_const(gl, "TEXTURE8"))
@@ -8469,6 +8679,8 @@ fn render_still_gl(
       render_shadow(renderer, plan, light_vp, groups)
     } else if js_string(pass, "kind") == "lampShadow" {
       render_lamp_shadow(renderer, plan, groups, js_int(pass, "lamp"))
+    } else if js_string(pass, "kind") == "fieldShadow" {
+      render_field_shadow(renderer, plan)
     }
   }
   renderer.still = true
@@ -8911,6 +9123,8 @@ fn render_webgl2_plan(
       render_shadow(renderer, plan, light_vp, groups)
     } else if js_string(pass, "kind") == "lampShadow" {
       render_lamp_shadow(renderer, plan, groups, js_int(pass, "lamp"))
+    } else if js_string(pass, "kind") == "fieldShadow" {
+      render_field_shadow(renderer, plan)
     } else {
       render_color(renderer, plan, light_vp, groups)
     }

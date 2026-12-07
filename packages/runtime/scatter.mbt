@@ -61,6 +61,7 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 113, cfg_fixed(config, "normalShading", 0.0F))
   put_i32(command, 117, cfg_fixed(config, "rim", 0.0F))
   put_i32(command, 121, cfg_fixed(config, "receiveShadow", 0.0F))
+  put_i32(command, 125, cfg_fixed(config, "castShadow", 0.0F))
   Ok(command)
 }
 
@@ -236,6 +237,11 @@ fn scatter_fields(
       field,
       "receiveShadow",
       to_js(Float::from_int(word(view, cursor + 39)) / 65536.0F),
+    )
+    js_set(
+      field,
+      "castShadow",
+      to_js(Float::from_int(word(view, cursor + 40)) / 65536.0F),
     )
     let offset = js_array_new()
     js_array_push(

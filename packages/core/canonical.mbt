@@ -252,6 +252,7 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
       put(scatter.normal_shading)
       put(scatter.rim)
       put(scatter.receive_shadow)
+      put(scatter.cast_shadow)
     }
   }
   put(8)

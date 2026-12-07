@@ -64,6 +64,28 @@ test("a shadow pass per lamp joins the graph only while lamp shadows are on", ()
   assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
 });
 
+test("a field's own shadow pass joins the graph only while a field casts", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const source = engine.spawn({ shape: "orb", position: [0, 1.2, 0], scale: [0.02, 0.02, 0.02] }).lastSpawned;
+  engine.emitter({ target: source, count: 16, speed: 0, spread: 0, tilt: Math.PI, gravity: 0, life: 40, period: 40, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
+  const field = { target: source, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1 };
+  const plain = build_render_graph(engine.renderPlan());
+  assert.deepEqual(plain.passes.map((pass) => pass.kind), ["shadow", "color"]);
+  assert.equal(engine.scatter(field).lastError, 0);
+  // a field that casts nothing leaves the graph as it was
+  assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
+  assert.equal(engine.scatter({ ...field, castShadow: 1 }).lastError, 0);
+  const on = build_render_graph(engine.renderPlan());
+  assert.deepEqual(on.passes.map((pass) => pass.name), ["shadow", "fieldShadow", "color"]);
+  const pass = on.passes[1];
+  assert.deepEqual([pass.kind, pass.drawCount, pass.sampleCount, pass.loadOp, pass.storeOp, pass.attachments], ["fieldShadow", 1, 1, "clear", "store", "color"]);
+  assert.notEqual(on.hashHex, plain.hashHex);
+  // the knob back at 0 takes the pass away again
+  assert.equal(engine.scatter({ ...field, castShadow: 0 }).lastError, 0);
+  assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
+});
+
 test("instance groups track per-group snapshot hashes so static groups stay untouched", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

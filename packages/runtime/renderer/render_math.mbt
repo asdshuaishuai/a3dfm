@@ -141,6 +141,12 @@ fn js_f32_array(values : Array[Float]) -> JsFloat32Array {
 
 ///|
 pub fn light_view_projection(plan : JsValue) -> JsFloat32Array {
+  js_f32_array(light_view_projection_words(plan))
+}
+
+///|
+// the same matrix as its sixteen words, column-major
+pub fn light_view_projection_words(plan : JsValue) -> Array[Float] {
   let light = js_get(plan, "light")
   let position = js_vec3(js_get(light, "position"))
   let eye = [position.x, position.y, position.z]
@@ -154,7 +160,123 @@ pub fn light_view_projection(plan : JsValue) -> JsFloat32Array {
     box.near,
     box.far,
   )
-  js_f32_array(multiply(projection, view))
+  multiply(projection, view)
+}
+
+///|
+// the light's frame for the map of what the fields that cast keep of the key
+// light: the shadow map's own sides, so a receiver reads both maps at one
+// place, and as deep as the casting fields' boxes plus two texels, so the
+// march's steps all fall where the density is and none of it is cut off in
+// front of the depth the frame's own entities gave the shadow box
+pub fn field_shadow_view_projection_words(plan : JsValue) -> Array[Float] {
+  let light = js_get(plan, "light")
+  let position = js_vec3(js_get(light, "position"))
+  let eye = [position.x, position.y, position.z]
+  let view = look_at(eye, [0.0F, 0.0F, 0.0F], [0.0F, 1.0F, 0.0F])
+  let box = shadow_box_of(plan)
+  // the frame's third row points from the scene back at the light
+  let toward = [-view[2], -view[6], -view[10]]
+  let scatters = js_get(plan, "scatters")
+  let mut near = @core.SHADOW_FAR
+  let mut far = @core.SHADOW_NEAR
+  for index in 0..<js_array_length(scatters) {
+    let field = js_array_get(scatters, index)
+    if js_float(field, "castShadow") <= 0.0001F {
+      continue
+    }
+    let centre = js_vec3(js_get(field, "centre"))
+    let half = js_vec3(js_get(field, "halfExtent"))
+    let depth = (centre.x - eye[0]) * toward[0] +
+      (centre.y - eye[1]) * toward[1] +
+      (centre.z - eye[2]) * toward[2]
+    let reach = half.x * toward[0].abs() +
+      half.y * toward[1].abs() +
+      half.z * toward[2].abs()
+    if depth - reach < near {
+      near = depth - reach
+    }
+    if depth + reach > far {
+      far = depth + reach
+    }
+  }
+  near = near - box.texel * 2.0F
+  far = far + box.texel * 2.0F
+  if near < @core.SHADOW_NEAR {
+    near = @core.SHADOW_NEAR
+  }
+  if far > @core.SHADOW_FAR {
+    far = @core.SHADOW_FAR
+  }
+  if far < near + box.texel * 4.0F {
+    far = near + box.texel * 4.0F
+  }
+  let projection = ortho(
+    box.centre.x - box.half,
+    box.centre.x + box.half,
+    box.centre.y - box.half,
+    box.centre.y + box.half,
+    near,
+    far,
+  )
+  multiply(projection, view)
+}
+
+///|
+// a side of the map of what the fields that cast keep of the key light: a
+// quarter of the shadow map's
+pub const FIELD_SHADOW_SIZE : Int32 = 256
+
+///|
+// the inverse of a column-major 4x4, by Gauss-Jordan with partial pivoting: a
+// texel of the light's transmittance map is a place in the world through it
+pub fn invert4(matrix : Array[Float]) -> Array[Float] {
+  let rows : Array[Array[Float]] = []
+  for row in 0..<4 {
+    let line : Array[Float] = []
+    for column in 0..<4 {
+      line.push(matrix[column * 4 + row])
+    }
+    for column in 0..<4 {
+      line.push(if column == row { 1.0F } else { 0.0F })
+    }
+    rows.push(line)
+  }
+  for column in 0..<4 {
+    let mut pivot = column
+    for row in (column + 1)..<4 {
+      if rows[row][column].abs() > rows[pivot][column].abs() {
+        pivot = row
+      }
+    }
+    if pivot != column {
+      let held = rows[column]
+      rows[column] = rows[pivot]
+      rows[pivot] = held
+    }
+    let scale = rows[column][column]
+    if scale.abs() < 0.0000000001F {
+      continue
+    }
+    for index in 0..<8 {
+      rows[column][index] = rows[column][index] / scale
+    }
+    for row in 0..<4 {
+      if row != column {
+        let factor = rows[row][column]
+        for index in 0..<8 {
+          rows[row][index] = rows[row][index] - factor * rows[column][index]
+        }
+      }
+    }
+  }
+  let inverse : Array[Float] = []
+  for column in 0..<4 {
+    for row in 0..<4 {
+      inverse.push(rows[row][column + 4])
+    }
+  }
+  inverse
 }
 
 ///|

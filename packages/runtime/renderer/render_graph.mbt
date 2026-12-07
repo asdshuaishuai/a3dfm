@@ -1,5 +1,5 @@
 ///|
-const RENDER_GRAPH_VERSION : Int32 = 1
+const RENDER_GRAPH_VERSION : Int32 = 2
 
 ///|
 fn graph_mix(hash : UInt64, value : UInt64) -> UInt64 {
@@ -87,6 +87,16 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
   hash = graph_mix(hash, lamp_count.reinterpret_as_uint().to_uint64())
   let field_count = field_shadow_count(plan)
   hash = graph_mix(hash, field_count.reinterpret_as_uint().to_uint64())
+  // the scene probe exists where a space-time structure stands and the scene
+  // has something to show behind it: six faces of the opaque draws
+  let structure = js_get(plan, "spaceTime")
+  let probed = if (!js_is_null(structure) && !js_is_undefined(structure)) &&
+    draw_count > 0 {
+    1
+  } else {
+    0
+  }
+  hash = graph_mix(hash, probed.reinterpret_as_uint().to_uint64())
   let graph = js_object_new()
   js_set(graph, "version", to_js(RENDER_GRAPH_VERSION))
   js_set(graph, "revision", to_js(revision))
@@ -116,6 +126,19 @@ pub fn build_render_graph(plan : JsValue) -> JsObject {
     passes.push(
       graph_pass(
         "fieldShadow", "fieldShadow", field_count, 1, "clear", "store", "color",
+      ),
+    )
+  }
+  if probed > 0 {
+    passes.push(
+      graph_pass(
+        "probe",
+        "probe",
+        draw_count * 6,
+        1,
+        "clear",
+        "store",
+        "color+depth",
       ),
     )
   }

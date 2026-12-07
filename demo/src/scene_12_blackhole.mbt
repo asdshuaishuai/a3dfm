@@ -12,6 +12,29 @@ fn blackhole_tour(phase : Float) -> Vec3F {
 }
 
 ///|
+// a ring of thin posts that only emit, standing round the structure in the
+// plane of its disk and well outside it. The camera's tour carries each across
+// the axis behind the structure, where the structure bends it into arcs round
+// the shadow; in front of the structure it is drawn straight, over the disk
+fn blackhole_posts(state : AppState, count : Int32, radius : Float) -> Unit {
+  let colours : Array[Int32] = [0xffb347, 0x8fd8ff, 0xfff0d0, 0xff9a76]
+  let still = Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
+  for index in 0..<count {
+    let turn = 6.2831853F * Float::from_int(index) / Float::from_int(count)
+    let half = if index % 2 == 0 { 1.9F } else { 1.3F }
+    let post = s_spawn(
+      state,
+      "cube",
+      Vec3F::{ x: radius * s_cos(turn), y: 0.0F, z: radius * s_sin(turn), },
+      Vec3F::{ x: 0.08F, y: half, z: 0.08F, },
+      still,
+      colours[index % colours.length()],
+    )
+    s_mat(state, post, 0.0F, 0.5F, emissive=2.5F)
+  }
+}
+
+///|
 fn build_scene_12_blackhole(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(112)])
   let unit = Vec3F::{ x: 0.1F, y: 0.1F, z: 0.1F, }
@@ -44,6 +67,7 @@ fn build_scene_12_blackhole(state : AppState) -> Unit {
   js_set(matter, "loop", to_js(2160.0F))
   js_set(matter, "turbulence", to_js(1.0F))
   engine_do(state, "celestial", [to_js(matter)])
+  blackhole_posts(state, 14, 10.0F)
   let start = blackhole_tour(0.0F)
   engine_do(state, "cameraFocal", [
     to_js(s_pt3(start.x, start.y, start.z)),

@@ -1331,6 +1331,16 @@ extern "js" fn gpu_pass_set_bind_group_at(
   #| (pass, index, group, offset) => pass.setBindGroup(index, group, [offset])
 
 ///|
+extern "js" fn gpu_pass_set_viewport(
+  pass : GpuRenderPassEncoder,
+  x : Float,
+  y : Float,
+  width : Float,
+  height : Float,
+) -> Unit =
+  #| (pass, x, y, width, height) => pass.setViewport(x, y, width, height, 0, 1)
+
+///|
 extern "js" fn gpu_pass_set_vertex_buffer(
   pass : GpuRenderPassEncoder,
   slot : Int32,
@@ -1504,6 +1514,10 @@ priv struct GpuRenderer {
   mut still_first : Bool
   mut still_weight : Float
   mut still_shadows : Bool
+  // the scene probe: what the structure pass reads by direction, and what it
+  // was drawn for
+  mut probe_key : String
+  mut probe_face : Int32
   lamp_shadow_view : JsValue
   lamp_layer_views : FixedArray[JsValue]
   lamp_shadow_data : JsFloat32Array
@@ -2891,6 +2905,8 @@ fn create_webgpu_renderer_state(
     still_first: false,
     still_weight: 1.0,
     still_shadows: false,
+    probe_key: "",
+    probe_face: 0,
     scene_view: js_null(),
     scene_version: 0,
     scene_depth_texture: js_null(),
@@ -2936,6 +2952,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
   js_set(features, "shadowFit", to_js("visible-content"))
+  js_set(features, "sceneProbe", to_js("atlas-6-face"))
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))
@@ -3386,27 +3403,60 @@ fn write_uniform(
   light_vp : JsFloat32Array,
   ssr : Float,
   linear : Float,
+  probe~ : Int32 = -1,
 ) -> Unit raise {
   let data = slot.data
   let camera = js_get(plan, "camera")
   let light_position = js_get(plan, "light")
+  // a probe face puts the eye at the structure's centre, turned to the face,
+  // with a focal length of one and a square frame of the face's size
+  let face = probe >= 0
+  let centre = if face {
+    js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+  } else {
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
+  }
+  let turn = if face { probe_axis(probe) } else { (0.0F, 0.0F, 0.0F) }
   set_js_vec3(data, 0, js_get(draw, "position"), 0.0F)
   set_js_vec3(data, 4, js_get(draw, "scale"), 0.0F)
   set_js_vec3(data, 8, js_get(draw, "rotation"), 0.0F)
   set_js_color(data, 12, draw_base_color(draw, plan), 1.0F)
-  set_js_vec3(data, 16, js_get(camera, "position"), 0.0F)
-  set_js_vec3(data, 20, js_get(camera, "target"), 0.0F)
+  if face {
+    float_set(data, 16, centre.x)
+    float_set(data, 17, centre.y)
+    float_set(data, 18, centre.z)
+    float_set(data, 19, 0.0F)
+    float_set(data, 20, centre.x + turn.0)
+    float_set(data, 21, centre.y + turn.1)
+    float_set(data, 22, centre.z + turn.2)
+    float_set(data, 23, 0.0F)
+  } else {
+    set_js_vec3(data, 16, js_get(camera, "position"), 0.0F)
+    set_js_vec3(data, 20, js_get(camera, "target"), 0.0F)
+  }
   set_js_vec3(data, 24, js_get(light_position, "position"), 0.0F)
   set_js_color(data, 28, light, 1.0F)
-  let width : Int32 = from_js(js_get(plan, "width"))
-  let height : Int32 = from_js(js_get(plan, "height"))
+  let width : Int32 = if face {
+    renderer.probe_face
+  } else {
+    from_js(js_get(plan, "width"))
+  }
+  let height : Int32 = if face {
+    renderer.probe_face
+  } else {
+    from_js(js_get(plan, "height"))
+  }
   let environment = js_get(plan, "environment")
   set_vec4(
     data,
     32,
     Float::from_int(width),
     Float::from_int(height),
-    js_float(camera, "focal"),
+    if face {
+      1.0F
+    } else {
+      js_float(camera, "focal")
+    },
     js_float(environment, "exposure"),
   )
   let metallic : Float = from_js(js_get(draw, "metallic"))
@@ -3513,12 +3563,13 @@ fn write_uniform(
     )
   }
   float_set(data, 132, Float::from_int(lamp_count))
-  float_set(data, 133, ssr)
+  // a probe face has none of what reads the frame itself
+  float_set(data, 133, if face { 0.0F } else { ssr })
   float_set(data, 134, linear)
   float_set(data, 135, renderer.sky_model)
   float_set(data, 136, renderer.sky_scale)
   float_set(data, 137, renderer.lamp_shadows)
-  float_set(data, 138, renderer.ao_strength)
+  float_set(data, 138, if face { 0.0F } else { renderer.ao_strength })
   float_set(data, 188, js_float(draw, "specular"))
   float_set(
     data,
@@ -3535,11 +3586,12 @@ fn write_uniform(
       0.0F
     },
   )
-  float_set(data, 192, renderer.jitter_x)
-  float_set(data, 193, renderer.jitter_y)
-  float_set(data, 196, renderer.lens_x)
-  float_set(data, 197, renderer.lens_y)
-  float_set(data, 198, renderer.lens_focus)
+  float_set(data, 192, if face { 0.0F } else { renderer.jitter_x })
+  float_set(data, 193, if face { 0.0F } else { renderer.jitter_y })
+  float_set(data, 196, if face { 0.0F } else { renderer.lens_x })
+  float_set(data, 197, if face { 0.0F } else { renderer.lens_y })
+  // the lens is off but its focus is not zero: the vertex shader divides by it
+  float_set(data, 198, if face { 1.0F } else { renderer.lens_focus })
   float_set(data, 200, renderer.haze)
   float_set(data, 201, renderer.haze_distance)
   float_set(data, 202, 0.0F)
@@ -3722,6 +3774,7 @@ fn draw_color_range(
   param_pass : Bool,
   hdr : Bool,
   single_sample~ : Bool = false,
+  probe~ : Int32 = -1,
 ) -> Unit raise {
   for index in start..<end {
     let group = groups[index]
@@ -3741,6 +3794,7 @@ fn draw_color_range(
       } else {
         0.0F
       },
+      probe~,
     )
     if param_pass {
       gpu_pass_set_pipeline(render_pass, renderer.param_pipeline)
@@ -3817,6 +3871,149 @@ fn draw_color_range(
 }
 
 ///|
+// the groups the opaque pass draws, counted from the start of the ordered
+// list: everything that neither adds, nor blends in the automatic mode below
+// full opacity, nor shows the scene behind it
+fn opaque_draw_count(groups : Array[DrawGroup]) -> Int32 {
+  let mut count = 0
+  for group in groups {
+    let opacity : Float = from_js(js_get(group.first, "opacity"))
+    let transmission : Float = from_js(js_get(group.first, "transmission"))
+    let mode = js_string(group.first, "opacityMode")
+    if mode != "additive" &&
+      !(opacity < 0.9999 && mode == "auto") &&
+      transmission <= 0.0001 {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+// what every draw of a frame reads from the renderer: the sky's table and the
+// aerial perspective, with the occlusion off. The colour pass sets the same
+// before its first draw; the probe runs before it
+fn prepare_gpu_probe(renderer : GpuRenderer, plan : JsValue) -> Unit {
+  let environment = js_get(plan, "environment")
+  renderer.haze = from_js(js_get(environment, "haze"))
+  renderer.haze_distance = from_js(js_get(environment, "hazeDistance"))
+  let sky_table = js_get(plan, "skyTable")
+  if js_is_null(sky_table) || js_is_undefined(sky_table) {
+    renderer.sky_key = "white"
+    renderer.sky_view = to_js(renderer.white_texture.view)
+    renderer.sky_model = 0.0F
+  } else {
+    renderer.sky_key = "sky"
+    renderer.sky_view = frame_texture_view(renderer, sky_table)
+    renderer.sky_model = 1.0F
+  }
+  renderer.sky_scale = js_float(plan, "skyScale")
+  renderer.ao_key = "white"
+  renderer.ao_view = to_js(renderer.white_texture.view)
+}
+
+///|
+// what the probe was drawn for: the scene, its installation, the structure's
+// centre, the size of a face and the sampler's anisotropy
+fn probe_key_of(renderer : GpuRenderer, plan : JsValue) -> String {
+  let centre = js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+  let snapshot = js_string(plan, "snapshotHashHex")
+  let install = js_string(plan, "installHashHex")
+  let face = probe_face_size(js_int(plan, "height"))
+  "\{snapshot}|\{install}|\{centre.x},\{centre.y},\{centre.z}|" +
+  "\{face}|\{renderer.anisotropy}"
+}
+
+///|
+// the scene probe: the opaque scene drawn from the structure's centre into
+// six faces of one atlas, by the main program with the eye put at the centre,
+// turned to a face and given a focal length of one. The lens is taken to sit
+// where the structure is, so what surrounds it is what a bent ray leaves
+// toward; a probe from the camera would move the lens to the eye and repeat
+// whatever stands in front of the structure beside its own outline. Not drawn
+// again while the scene, the centre and the frame are the ones it was drawn
+// for. A write to a uniform buffer reaches the GPU before the whole encoder
+// runs, so every face is drawn by an encoder of its own and submitted on its
+// own; the shadow maps it reads were submitted before this pass began
+fn render_webgpu_probe(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  light : JsArray,
+  light_vp : JsFloat32Array,
+  groups : Array[DrawGroup],
+  count : Int32,
+) -> Unit raise {
+  let face = probe_face_size(js_int(plan, "height"))
+  let key = probe_key_of(renderer, plan)
+  if renderer.probe_key == key {
+    return
+  }
+  ensure_probe(renderer, face)
+  renderer.probe_face = face
+  renderer.probe_key = key
+  prepare_gpu_probe(renderer, plan)
+  let blank = js_object_new()
+  js_set(blank, "r", to_js(0.0F))
+  js_set(blank, "g", to_js(0.0F))
+  js_set(blank, "b", to_js(0.0F))
+  js_set(blank, "a", to_js(0.0F))
+  let scene_key = "fallback-\{renderer.scene_version}"
+  for face_index in 0..<6 {
+    // the first face clears the whole atlas; the others keep what is there
+    let attachment = color_attachment(
+      renderer.post.probe.view,
+      js_null(),
+      blank,
+      if face_index == 0 {
+        "clear"
+      } else {
+        "load"
+      },
+      "store",
+    )
+    let descriptor = js_object_new()
+    js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
+    js_set(
+      descriptor,
+      "depthStencilAttachment",
+      to_js(depth_attachment(to_js(renderer.post.probe_depth.view), "discard")),
+    )
+    let encoder = gpu_create_command_encoder(renderer.device)
+    let pass = gpu_begin_render_pass(encoder, descriptor)
+    // the atlas rows run top-down, as the viewport's do
+    gpu_pass_set_viewport(
+      pass,
+      Float::from_int(face_index % 3 * face),
+      Float::from_int(face_index / 3 * face),
+      Float::from_int(face),
+      Float::from_int(face),
+    )
+    draw_color_range(
+      renderer,
+      pass,
+      plan,
+      light,
+      light_vp,
+      groups,
+      0,
+      count,
+      scene_key,
+      to_js(renderer.white_texture.view),
+      0.0F,
+      false,
+      true,
+      single_sample=true,
+      probe=face_index,
+    )
+    gpu_pass_end(pass)
+    gpu_queue_submit(
+      renderer.device,
+      js_array_from([to_js(gpu_encoder_finish(encoder))]),
+    )
+  }
+}
+
+///|
 fn render_webgpu_color(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
@@ -3839,22 +4036,13 @@ fn render_webgpu_color(
   let load_op = js_string(pass, "loadOp")
   let store_op = js_string(pass, "storeOp")
   let groups = ordered_groups(plan, groups)
-  let mut opaque_count = 0
   let mut has_transmission = false
   for group in groups {
-    let opacity : Float = from_js(js_get(group.first, "opacity"))
-    let transmission : Float = from_js(js_get(group.first, "transmission"))
-    let mode = js_string(group.first, "opacityMode")
-    if mode == "additive" ||
-      (opacity < 0.9999 && mode == "auto") ||
-      transmission > 0.0001 {
-      if transmission > 0.0001 {
-        has_transmission = true
-      }
-    } else {
-      opaque_count = opaque_count + 1
+    if js_float(group.first, "transmission") > 0.0001 {
+      has_transmission = true
     }
   }
+  let opaque_count = opaque_draw_count(groups)
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
     renderer.quality_ao
@@ -4038,9 +4226,7 @@ fn render_webgpu_color(
     ),
   )
   let opaque_pass = gpu_begin_render_pass(encoder, scene_descriptor)
-  if has_structure {
-    render_webgpu_space_time(renderer, opaque_pass, plan, sky_bg, star_field)
-  } else if has_sky_bg {
+  if has_sky_bg && !has_structure {
     render_webgpu_sky_bg(renderer, opaque_pass, plan, sky_bg, star_field)
   }
   draw_color_range(
@@ -4058,6 +4244,18 @@ fn render_webgpu_color(
     false,
     true,
   )
+  if has_structure {
+    // after the scene's own geometry, which has left its depth: the structure
+    // passes only where it stands nearer than that geometry does
+    render_webgpu_space_time(
+      renderer,
+      opaque_pass,
+      plan,
+      sky_bg,
+      star_field,
+      opaque_count > 0,
+    )
+  }
   gpu_pass_end(opaque_pass)
   let mut final_view = renderer.scene_view
   let mut final_key = "scene"
@@ -4601,7 +4799,7 @@ fn render_webgpu_plan(
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
   resize_renderer(renderer, width, height)
-  let encoder = gpu_create_command_encoder(renderer.device)
+  let mut encoder = gpu_create_command_encoder(renderer.device)
   renderer.encoder_flushed = false
   let light_color : String = from_js(js_get(js_get(plan, "light"), "color"))
   let light = linear_color(light_color)
@@ -4662,6 +4860,25 @@ fn render_webgpu_plan(
         return
       }
       render_webgpu_field_shadow(renderer, encoder, plan)
+    } else if js_string(pass, "kind") == "probe" {
+      if gpu_profile_step(renderer, "probe") {
+        gpu_flush(renderer, encoder)
+        return
+      }
+      // the shadow maps the probe reads are in the encoder: it goes to the GPU
+      // before the probe's own encoders, and the frame goes on in a new one.
+      // Only when the probe is drawn again: a frame that keeps the probe keeps
+      // its one submission too
+      if probe_key_of(renderer, plan) != renderer.probe_key {
+        let ordered = ordered_groups(plan, groups)
+        let count = opaque_draw_count(ordered)
+        if count > 0 {
+          gpu_flush(renderer, encoder)
+          render_webgpu_probe(renderer, plan, light, light_vp, ordered, count)
+          encoder = gpu_create_command_encoder(renderer.device)
+          renderer.encoder_flushed = false
+        }
+      }
     } else {
       render_webgpu_color(
         renderer, encoder, plan, light, light_vp, pass, groups,

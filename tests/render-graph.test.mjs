@@ -35,7 +35,7 @@ test("backend-neutral render graph is stable and identity-bound", () => {
   const first = build_render_graph(plan);
   const second = build_render_graph(plan);
   assert.deepEqual(first, second);
-  assert.equal(first.version, 1);
+  assert.equal(first.version, 2);
   assert.deepEqual(first.passes.map((pass) => pass.kind), ["shadow", "color"]);
   assert.equal(first.passes.reduce((sum, pass) => sum + pass.drawCount, 0), 32);
   assert.notEqual(first.hashHex, build_render_graph({ ...plan, selectedId: 16 }).hashHex);
@@ -83,6 +83,29 @@ test("a field's own shadow pass joins the graph only while a field casts", () =>
   assert.notEqual(on.hashHex, plain.hashHex);
   // the knob back at 0 takes the pass away again
   assert.equal(engine.scatter({ ...field, castShadow: 0 }).lastError, 0);
+  assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
+});
+
+test("a scene probe pass joins the graph only where a structure stands and the scene has something to show behind it", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(31);
+  // the carrier is a pose: hidden, it is no draw, so a structure on its own probes nothing
+  const body = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  assert.equal(engine.opacityMode(body, "hidden").lastError, 0);
+  assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
+  assert.equal(engine.spaceTime({ target: body, radius: 0.5 }).lastError, 0);
+  const bare = build_render_graph(engine.renderPlan());
+  assert.deepEqual(bare.passes.map((pass) => pass.kind), ["shadow", "color"]);
+  const rod = engine.spawn({ shape: "cube", position: [0, 0, -6], scale: [0.09, 2.4, 0.09] }).lastSpawned;
+  engine.material(rod, { emissive: 2.5 });
+  const probed = build_render_graph(engine.renderPlan());
+  assert.deepEqual(probed.passes.map((pass) => pass.name), ["shadow", "probe", "color"]);
+  // six faces of the one draw, one sample, its own colour and depth
+  const pass = probed.passes[1];
+  assert.deepEqual([pass.kind, pass.drawCount, pass.sampleCount, pass.loadOp, pass.storeOp, pass.attachments], ["probe", 6, 1, "clear", "store", "color+depth"]);
+  assert.notEqual(probed.hashHex, bare.hashHex);
+  // a scene without the structure keeps the graph it had
+  assert.equal(engine.clearSpaceTime(body).lastError, 0);
   assert.deepEqual(build_render_graph(engine.renderPlan()).passes.map((pass) => pass.kind), ["shadow", "color"]);
 });
 

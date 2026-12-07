@@ -3482,6 +3482,236 @@ async function pageOracles(config) {
       tight: shadowBand(tight, midRadius),
       wide: shadowBand(white, midRadius),
     };
+    // Scene geometry through the structure. What stands behind the lens is seen
+    // along the direction the bent ray leaves by, read from a probe of the
+    // opaque scene drawn from the structure's centre; what stands in front of
+    // it is drawn straight over it, and nothing behind it is drawn straight.
+    // The reference shares no code with the shader: the orbit equation turned
+    // from far past the hole and out again gives each pixel's deflection, the
+    // pixel's direction turned by it is tested against the cone the sphere
+    // fills seen from the centre, and that image's place is compared with the
+    // renderer's. A sphere straight behind forms a ring; moved to the side it
+    // breaks into a primary image farther from the axis on its own side and a
+    // secondary one on the opposite side.
+    const GEOMETRY_DISTANCE = 20;
+    const geometryScene = (place, foreground) => {
+      engine.reset(31);
+      const body = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+      engine.opacityMode(body, "hidden");
+      engine.spaceTime({ target: body, radius: 0.5 });
+      // a small sphere that only emits, half a horizon radius across, `place` in horizon radii
+      const orb = engine.spawn({ shape: "orb", position: vscale(place, 0.5), scale: [0.25, 0.25, 0.25], color: 0xff0000 }).lastSpawned;
+      engine.material(orb, { emissive: 2 });
+      let slab = null;
+      if (foreground) {
+        // 5.4 units from the camera: the outline of its image, corners and all, stays within 80 px of where its centre projects
+        slab = [-2.2, 0.9, 4.6];
+        const front = engine.spawn({ shape: "cube", position: slab, scale: [0.5, 0.5, 0.5], color: 0x00ff00 }).lastSpawned;
+        engine.material(front, { emissive: 1 });
+      }
+      engine.cameraFocal([0, 0, GEOMETRY_DISTANCE * 0.5], [0, 0, 0], 2.2);
+      engine.light([0, 12, 0.001], 0x000000);
+      engine.environment({ bloomStrength: 0, exposure: 1, skyBackground: 0, starField: 0, ambientColor: 0x000000, ambientIntensity: 0 });
+      return slab;
+    };
+    // the deflection of a ray of impact parameter b in horizon radii: the orbit
+    // equation turned from far out past the hole and out again, less the pi of
+    // a straight line; null for a ray that never leaves
+    const orbitDeflection = (b) => {
+      let u = 1e-4;
+      let slope = Math.sqrt(Math.max(1 / (b * b) - u * u * (1 - u), 0));
+      let phi = 0;
+      const rate = (value, flow) => [flow, -value + 1.5 * value * value];
+      for (let step = 0; step < 20000; step += 1) {
+        const stride = 0.002;
+        const [k1u, k1s] = rate(u, slope);
+        const [k2u, k2s] = rate(u + 0.5 * stride * k1u, slope + 0.5 * stride * k1s);
+        const [k3u, k3s] = rate(u + 0.5 * stride * k2u, slope + 0.5 * stride * k2s);
+        const [k4u, k4s] = rate(u + stride * k3u, slope + stride * k3s);
+        u += (stride / 6) * (k1u + 2 * k2u + 2 * k3u + k4u);
+        slope += (stride / 6) * (k1s + 2 * k2s + 2 * k3s + k4s);
+        phi += stride;
+        if (u > 1) return null;
+        // the straight line through the same start and end points sweeps less than pi by the angle it makes there
+        if (slope < 0 && u < 1e-4) return phi + Math.asin(Math.min(u * b, 1)) + Math.asin(Math.min(1e-4 * b, 1)) - Math.PI;
+      }
+      return null;
+    };
+    // the angle a ray of impact parameter b sweeps from the camera's radius, coming in, to far out again, leaving: null for a ray that never leaves. It is what turns the ray after it has left the camera; the angle a straight line from the same place sweeps is taken off it below
+    const orbitSweep = (b) => {
+      let u = 1e-4;
+      let slope = Math.sqrt(Math.max(1 / (b * b) - u * u * (1 - u), 0));
+      let phi = 0;
+      let toCamera = null;
+      const rate = (value, flow) => [flow, -value + 1.5 * value * value];
+      for (let step = 0; step < 40000; step += 1) {
+        const stride = 0.001;
+        const [k1u, k1s] = rate(u, slope);
+        const [k2u, k2s] = rate(u + 0.5 * stride * k1u, slope + 0.5 * stride * k1s);
+        const [k3u, k3s] = rate(u + 0.5 * stride * k2u, slope + 0.5 * stride * k2s);
+        const [k4u, k4s] = rate(u + stride * k3u, slope + stride * k3s);
+        const nextU = u + (stride / 6) * (k1u + 2 * k2u + 2 * k3u + k4u);
+        const nextSlope = slope + (stride / 6) * (k1s + 2 * k2s + 2 * k3s + k4s);
+        if (toCamera === null && nextU >= 1 / GEOMETRY_DISTANCE && slope > 0) toCamera = phi + (stride * (1 / GEOMETRY_DISTANCE - u)) / Math.max(nextU - u, 1e-12);
+        u = nextU;
+        slope = nextSlope;
+        phi += stride;
+        if (u > 1) return null;
+        if (slope < 0 && u < 1e-4) return phi + Math.asin(Math.min(u * b, 1)) - toCamera;
+      }
+      return null;
+    };
+    // a table over impact parameters, from the edge of the shadow out to the camera's radius, the most any direction from it has
+    const sweeps = [];
+    for (let index = 0; index < 1500; index += 1) {
+      const b = B_CRIT * 1.0004 * Math.exp((index / 1499) * Math.log(GEOMETRY_DISTANCE / (B_CRIT * 1.0004)));
+      sweeps.push([b, orbitSweep(b)]);
+    }
+    const sweepOf = (b) => {
+      if (b <= sweeps[0][0]) return null;
+      const slot = Math.log(b / sweeps[0][0]) / Math.log(sweeps[1][0] / sweeps[0][0]);
+      const low = Math.min(Math.floor(slot), sweeps.length - 2);
+      if (sweeps[low][1] === null || sweeps[low + 1][1] === null) return null;
+      const share = slot - low;
+      return sweeps[low][1] * (1 - share) + sweeps[low + 1][1] * share;
+    };
+    // a table over impact parameters, from the edge of the shadow out to 400 radii
+    const deflections = [];
+    for (let index = 0; index < 1500; index += 1) {
+      const b = B_CRIT * 1.0004 * Math.exp((index / 1499) * Math.log(400 / (B_CRIT * 1.0004)));
+      deflections.push([b, orbitDeflection(b)]);
+    }
+    const deflectionOf = (b) => {
+      if (b <= deflections[0][0]) return null;
+      const slot = Math.log(b / deflections[0][0]) / Math.log(deflections[1][0] / deflections[0][0]);
+      const low = Math.min(Math.floor(slot), deflections.length - 2);
+      if (deflections[low][1] === null || deflections[low + 1][1] === null) return null;
+      const share = slot - low;
+      return deflections[low][1] * (1 - share) + deflections[low + 1][1] * share;
+    };
+    // the weak field is a check on the deflection table itself (the report holds the closed form)
+    const weakDeflection = deflectionOf(300);
+    // the coordinate direction a pixel's ray leaves by, as the renderer looks the sky and the scene up by it; null when captured. The pixel's local direction is first the coordinate direction a static observer's ray of that impact parameter has, then the turning left after the camera turns it toward the mass
+    const geometryEye = [0, 0, GEOMETRY_DISTANCE];
+    const geometryExit = (dir) => {
+      const along = vdot(dir, [0, 0, 1]);
+      const sinA = Math.sqrt(Math.max(1 - along * along, 0));
+      if (sinA < 1e-9) return null;
+      // a static observer at D sees a ray of impact parameter b at the local angle sinA = b sqrt(1 - 1 / D + sinA^2 / D) / D
+      const b = (GEOMETRY_DISTANCE * sinA) / Math.sqrt(1 - 1 / GEOMETRY_DISTANCE + (sinA * sinA) / GEOMETRY_DISTANCE);
+      const swept = sweepOf(b);
+      if (swept === null) return null;
+      const sinP = Math.min(b / GEOMETRY_DISTANCE, 1);
+      const coordinate = Math.asin(sinP);
+      const cosCoordinate = Math.sign(along) * Math.sqrt(Math.max(1 - coordinate * coordinate, 0));
+      const start = vnorm(vadd(vscale(vnorm(vsub(dir, [0, 0, along])), sinP), vscale([0, 0, 1], cosCoordinate)));
+      const turned = swept - (Math.PI - coordinate);
+      const outward = vnorm(vsub(geometryEye, vscale(start, vdot(geometryEye, start))));
+      return vnorm(vadd(vscale(start, Math.cos(turned)), vscale(outward, -Math.sin(turned))));
+    };
+    const geometryDir = (x, y) => {
+      const ndcX = ((x + 0.5) / frameWidth) * 2 - 1;
+      const ndcY = 1 - ((y + 0.5) / height) * 2;
+      return vnorm([ndcX * frameWidth / height / 2.2, ndcY / 2.2, -1]);
+    };
+    const geometryShadow = shadowRadius(GEOMETRY_DISTANCE);
+    const redAt = (shot, x, y) => {
+      const base = (y * frameWidth + x) * 4;
+      return shot[base] > 64 && shot[base + 1] < 24 && shot[base + 2] < 24;
+    };
+    // from just outside the shadow outward along an azimuth: the run of pixels
+    // that pass `test`, as the first and the last step of it
+    const ringWalk = (test, azimuth) => {
+      let first = null;
+      let last = null;
+      for (let d = geometryShadow + 1.5; d < frameWidth; d += 0.5) {
+        const x = Math.floor(frameWidth / 2 + d * Math.cos(azimuth));
+        const y = Math.floor(height / 2 - d * Math.sin(azimuth));
+        if (x < 1 || x > frameWidth - 2 || y < 1 || y > height - 2) break;
+        if (test(x, y)) {
+          if (first === null) first = d;
+          last = d;
+        } else if (first !== null) break;
+      }
+      return first === null ? null : { inner: first, outer: last, centre: (first + last) / 2 };
+    };
+    const inCone = (place) => {
+      const direction = vnorm(place);
+      const limit = Math.cos(Math.asin(0.5 / Math.hypot(...place)));
+      return (x, y) => {
+        const exit = geometryExit(geometryDir(x, y));
+        return exit !== null && vdot(exit, direction) >= limit;
+      };
+    };
+    const ringOf = (shot, place) => {
+      const predicted = inCone(place);
+      const centres = [];
+      const widths = [];
+      let error = 0;
+      let errorAt = null;
+      let missing = 0;
+      for (let spoke = 0; spoke < 16; spoke += 1) {
+        const azimuth = (spoke / 16) * Math.PI * 2;
+        const measured = ringWalk((x, y) => redAt(shot, x, y), azimuth);
+        const reference = ringWalk(predicted, azimuth);
+        if (measured === null || reference === null) {
+          missing += 1;
+          continue;
+        }
+        centres.push(measured.centre);
+        widths.push([measured.outer - measured.inner, reference.outer - reference.inner]);
+        if (Math.abs(measured.centre - reference.centre) > error) {
+          error = Math.abs(measured.centre - reference.centre);
+          errorAt = spoke;
+        }
+      }
+      // red where neither the ring's band nor the shadow holds it: the image drawn straight, or smeared
+      let inside = 0;
+      let stray = 0;
+      const high = (centres.length ? Math.max(...centres) : geometryShadow) + (widths.length ? Math.max(...widths.map((pair) => pair[1])) : 0) / 2 + 6;
+      overFrame(shot, (d, r, g, b) => {
+        if (!(r > 64 && g < 24 && b < 24)) return;
+        if (d < geometryShadow - 2) inside += 1;
+        else if (d > high) stray += 1;
+      });
+      return { found: centres.length, missing, error, errorAt, round: centres.length ? Math.max(...centres) - Math.min(...centres) : null, inside, stray, mean: centres.length ? centres.reduce((sum, value) => sum + value, 0) / centres.length : null, width: widths.length ? widths.reduce((sum, pair) => sum + pair[0], 0) / widths.length : null, referenceWidth: widths.length ? widths.reduce((sum, pair) => sum + pair[1], 0) / widths.length : null };
+    };
+    geometryScene([0, 0, -20], false);
+    const ringShot = await capture(engine, backend, "structure-geometry-ring");
+    const ringBehind = ringOf(ringShot, [0, 0, -20]);
+    geometryScene([3, 0, -20], false);
+    const sideShot = await capture(engine, backend, "structure-geometry-side");
+    const sidePredicted = inCone([3, 0, -20]);
+    const ringPrimary = ringWalk((x, y) => redAt(sideShot, x, y), 0);
+    const ringSecondary = ringWalk((x, y) => redAt(sideShot, x, y), Math.PI);
+    const primaryReference = ringWalk(sidePredicted, 0);
+    const secondaryReference = ringWalk(sidePredicted, Math.PI);
+    // off the axis the ring is open: nothing along the two spokes at right angles to the sphere's
+    const openSpokes = [Math.PI / 2, (3 * Math.PI) / 2].map((azimuth) => ringWalk((x, y) => redAt(sideShot, x, y), azimuth));
+    geometryScene([0, 0, -20], true);
+    const frontShot = await capture(engine, backend, "structure-geometry-front");
+    const frontPlan = engine.renderPlan();
+    const slabAt = project(frontPlan, [-2.2, 0.9, 4.6]);
+    // nothing of the cube's own image this far beyond the outline: what bends back to it from round the shadow is another image, and not the one drawn straight
+    const greenAt = (x, y) => {
+      if (x < 1 || x > frameWidth - 2 || y < 1 || y > height - 2) return false;
+      const base = (y * frameWidth + x) * 4;
+      return frontShot[base] < 64 && frontShot[base + 1] > 100 && frontShot[base + 2] < 64;
+    };
+    let greenBeyond = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+      if (greenAt(slabAt[0] + Math.round(dx * 115), slabAt[1] + Math.round(dy * 115))) greenBeyond += 1;
+    }
+    const structureGeometry = {
+      weakDeflection,
+      behind: ringBehind,
+      primary: ringPrimary,
+      secondary: ringSecondary,
+      primaryReference,
+      secondaryReference,
+      open: openSpokes.filter((run) => run !== null).length,
+      front: { at: greenAt(slabAt[0], slabAt[1]), beyond: greenBeyond, ring: ringOf(frontShot, [0, 0, -20]) },
+    };
     celestialDisk.rightReference /= Math.max(celestialDisk.pixels, 1);
     // The render origin. The same scene with a jet and a turning slab, placed
     // twice with both cameras outside the box of +-16 the world origin covers,
@@ -3815,6 +4045,7 @@ async function pageOracles(config) {
       spaceTime,
       celestialDisk,
       structureSky,
+      structureGeometry,
       skinTurn,
       skinShadow,
       vertexColour,
@@ -3964,6 +4195,20 @@ async function checkPhysics() {
         const ok = sky.redExcess > 20 && sky.greenExcess > 20 && sky.lensedShift > 8 && sky.litInside === 0 && sky.litOutside > 50 && band(sky.wide) && band(sky.tight) && sky.moved > 100;
         failed ||= !ok;
         console.log(`  ${"structureSky".padEnd(17)} ${ok ? "pass" : "FAIL"}  the sky through the structure is the scene's own: red ambient reads ${sky.redExcess.toFixed(1)} levels more red than green, green ambient ${sky.greenExcess.toFixed(1)} more green than red; the lensed sky leaves the plain one by up to ${sky.lensedShift} levels; a star field lights ${sky.litOutside} pixels outside the shadow and ${sky.litInside} inside; extent 4 radii moves ${sky.moved} far-field pixels and keeps the shadow between ${sky.tight.high.toFixed(3)} and ${sky.tight.low === null ? "none" : sky.tight.low.toFixed(3)} px (expected ${sky.tight.expected.toFixed(3)})`);
+      }
+      {
+        const finding = entry.structureGeometry;
+        const centre = (run) => (run === null ? null : run.centre);
+        const off = (measured, reference) => (measured === null || reference === null ? null : Math.abs(measured.centre - reference.centre));
+        const primary = off(finding.primary, finding.primaryReference);
+        const secondary = off(finding.secondary, finding.secondaryReference);
+        const behind = finding.behind;
+        // twice the inverse impact parameter, in horizon radii, and its next term 15 pi / 16 over its square
+        const weakField = 2 / 300 + (15 * Math.PI / 16) / 300 ** 2;
+        const ok = Math.abs(finding.weakDeflection / weakField - 1) <= 0.002 && behind.found === 16 && behind.round <= 1.5 && behind.error <= 1.5 && behind.inside === 0 && behind.stray <= 4 && primary !== null && primary <= 2.5 && secondary !== null && secondary <= 2.5 && finding.primary.centre > finding.secondary.centre && finding.open === 0 && finding.front.at && finding.front.beyond === 0 && finding.front.ring.found >= 13 && finding.front.ring.error <= 1.5 && finding.front.ring.inside === 0;
+        failed ||= !ok;
+        console.log(`  ${"structureGeometry".padEnd(17)} ${ok ? "pass" : "FAIL"}  a sphere straight behind the structure forms a ring of ${behind.found} spokes, round within ${behind.round === null ? "none" : behind.round.toFixed(2)} px, its centre off the orbit-equation reference by at most ${behind.error.toFixed(2)} px (spoke ${behind.errorAt}), ${behind.width?.toFixed(1)} px wide against ${behind.referenceWidth?.toFixed(1)}; ${behind.inside} red pixels inside the shadow and ${behind.stray} outside the ring; moved to the side, the primary image sits at ${centre(finding.primary)?.toFixed(1)} px on its own side (reference ${centre(finding.primaryReference)?.toFixed(1)}) and the secondary at ${centre(finding.secondary)?.toFixed(1)} px on the other (reference ${centre(finding.secondaryReference)?.toFixed(1)}), with ${finding.open} of the two spokes at right angles still lit; a cube in front of the structure is drawn straight at its place (${finding.front.at}) with ${finding.front.beyond} of 8 probes clear of its outline lit, and the ring behind it found on ${finding.front.ring.found} of 16 spokes within ${finding.front.ring.error.toFixed(2)} px; the weak-field deflection at 300 radii reads ${finding.weakDeflection.toFixed(6)} against ${weakField.toFixed(6)}`);
+        if (process.env.TRACE) console.log(`  geometry raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.skinTurn;

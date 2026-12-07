@@ -428,6 +428,8 @@ const VOLUME_SHADER : String =
   #|@group(1) @binding(6) var noiseSampler: sampler;
   #|@group(1) @binding(7) var volumeShadow: texture_depth_2d;
   #|@group(1) @binding(8) var volumeShadowSampler: sampler_comparison;
+  #|@group(2) @binding(0) var probeTexture: texture_2d<f32>;
+  #|@group(2) @binding(1) var probeSampler: sampler;
   #|
   #|// the normal shading is a pipeline constant: a pipeline that does not ask
   #|// for it is compiled without that code. It has to be a constant and not a
@@ -924,19 +926,6 @@ const VOLUME_SHADER : String =
   #|  return normalize(tangent * (sinP / sinA) + radial * cosP);
   #|}
   #|
-  #|fn shapeToLocalDir(p: vec3f, v: vec3f) -> vec3f {
-  #|  let dist = length(p);
-  #|  let radial = p / dist;
-  #|  let along = dot(v, radial);
-  #|  let tangent = v - radial * along;
-  #|  let sinP = length(tangent);
-  #|  if (sinP < 1e-6) {
-  #|    return normalize(v);
-  #|  }
-  #|  let sinA = sqrt(max(min(sinP * sinP * (dist - 1.0) / (dist - sinP * sinP), 1.0), 0.0));
-  #|  let cosA = sign(along) * sqrt(max(1.0 - sinA * sinA, 0.0));
-  #|  return normalize(tangent * (sinA / sinP) + radial * cosA);
-  #|}
   #|
   #|fn geodesicTrace(o: vec3f, dir: vec3f, n: vec3f, rIn: f32, rOut: f32) -> GeodesicTrace {
   #|  let start = frameToShapeDir(o, dir);
@@ -975,7 +964,8 @@ const VOLUME_SHADER : String =
   #|  let residual = 1.5 * h2 / (r2 * sqrt(r2));
   #|  let outward = ray.p - ray.v * dot(ray.p, ray.v);
   #|  let shapeDir = normalize(ray.v - outward * (residual / max(length(outward), 1e-6)));
-  #|  result.outDir = shapeToLocalDir(ray.p, shapeDir);
+  #|  // the sky and the scene are looked up by coordinate direction, as the ray leaves for them: in the frame of the place it stopped they would depend on where that is
+  #|  result.outDir = shapeDir;
   #|  result.bend = acos(clamp(dot(dir, result.outDir), -1.0, 1.0));
   #|  return result;
   #|}
@@ -1190,12 +1180,54 @@ const VOLUME_SHADER : String =
   #|  return vec4f(lit, 1.0);
   #|}
   #|
+  #|// the scene probe by direction: six square faces in one atlas, three columns
+  #|// and two rows, each drawn from the structure's centre along an axis of an
+  #|// orthonormal basis with a focal length of one, so the six tile the sphere. A face's own
+  #|// right and up are found by the rule the vertex shader that drew it uses: a
+  #|// cross by the upright axis, so the basis has no axis upright. The atlas
+  #|// rows run top-down, as the viewport's do, so a face's up is the top of its tile
+  #|const PROBE_A = vec3f(0.57735026919, 0.57735026919, 0.57735026919);
+  #|const PROBE_B = vec3f(0.70710678118, -0.70710678118, 0.0);
+  #|const PROBE_C = vec3f(0.40824829046, 0.40824829046, -0.81649658093);
+  #|
+  #|fn probeSample(d: vec3f) -> vec4f {
+  #|  let a = dot(d, PROBE_A);
+  #|  let b = dot(d, PROBE_B);
+  #|  let c = dot(d, PROBE_C);
+  #|  let aa = abs(a);
+  #|  let ab = abs(b);
+  #|  let ac = abs(c);
+  #|  var n = PROBE_A * sign(a);
+  #|  var face = select(1.0, 0.0, a > 0.0);
+  #|  if (ab > aa && ab >= ac) {
+  #|    n = PROBE_B * sign(b);
+  #|    face = select(3.0, 2.0, b > 0.0);
+  #|  } else if (ac > aa) {
+  #|    n = PROBE_C * sign(c);
+  #|    face = select(5.0, 4.0, c > 0.0);
+  #|  }
+  #|  let right = normalize(cross(n, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, n);
+  #|  let slope = vec2f(dot(d, right), dot(d, up)) / max(dot(d, n), 1e-4);
+  #|  let texel = volume.cameraTarget.w;
+  #|  let uv = clamp(vec2f(0.5) + 0.5 * slope, vec2f(texel), vec2f(1.0 - texel));
+  #|  let atlas = vec2f((face % 3.0 + uv.x) / 3.0, (floor(face / 3.0) + 1.0 - uv.y) / 2.0);
+  #|  return textureSampleLevel(probeTexture, probeSampler, atlas, 0.0);
+  #|}
+  #|
   #|// light through a space-time structure: each pixel's ray is integrated along a
   #|// null geodesic, meets whatever matter lies in the structure on the way, and
   #|// ends on the scene's own background along the direction it leaves by. A ray
-  #|// that never leaves brings nothing back, and that is the black hole
+  #|// that never leaves brings nothing back, and that is the black hole. The
+  #|// scene's own geometry is drawn first and has left its depth: the structure
+  #|// reports where it stands along the ray and stays behind what stands nearer
+  #|struct SpaceTimeOutput {
+  #|  @location(0) color: vec4f,
+  #|  @builtin(frag_depth) depth: f32,
+  #|}
+  #|
   #|@fragment
-  #|fn spaceTimeMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|fn spaceTimeMain(@builtin(position) position: vec4f) -> SpaceTimeOutput {
   #|  let viewport = volume.viewport.xy;
   #|  let ndc = vec2f(position.x / viewport.x * 2.0 - 1.0, 1.0 - position.y / viewport.y * 2.0);
   #|  let origin = volume.cameraPosition.xyz;
@@ -1224,32 +1256,47 @@ const VOLUME_SHADER : String =
   #|  var disk = vec4f(0.0);
   #|  var captured = false;
   #|  var hit = false;
+  #|  var hitPos = vec3f(0.0);
+  #|  var scene = vec4f(0.0);
   #|  if (b > reach) {
   #|    // far from the structure the field is weak: the deflection of a straight ray is closed form
-  #|    let outward = o - dir * dot(o, dir);
-  #|    let deflection = 2.0 / b + 0.2945243 / (b * b);
-  #|    outDir = normalize(dir - outward * (deflection / max(length(outward), 1e-6)));
+  #|    let outward = o - start * dot(o, start);
+  #|    let deflection = 2.0 / b + 2.9452431 / (b * b);
+  #|    outDir = normalize(start - outward * (deflection / max(length(outward), 1e-6)));
   #|    bend = deflection;
   #|  } else {
   #|    let trace = geodesicTrace(o, dir, n, rIn, rOut);
   #|    captured = trace.state == 1;
   #|    hit = trace.state == 2;
   #|    if (trace.state == 2) {
+  #|      hitPos = trace.hitPos;
   #|      disk = accretionDisk(trace.hitPos, n, axisA, axisB, lm, camDist, rIn, rOut, volume.shading.x, volume.shading.y, radius, volume.density.y);
   #|    }
   #|    outDir = trace.outDir;
   #|    bend = trace.bend;
   #|  }
   #|  var lit = vec3f(0.0);
+  #|  if (!captured && volume.cameraPosition.w > 0.5) {
+  #|    // what the scene itself shows along the way out, where the probe holds it; the sky behind it elsewhere
+  #|    scene = probeSample(outDir);
+  #|  }
   #|  if (!captured) {
   #|    let compression = clamp(1.0 / (1.0 + 1.5 * bend / max(b, 0.5)), 0.15, 1.0);
   #|    let toCentre = -o / length(o);
   #|    let radialRaw = toCentre - outDir * dot(toCentre, outDir);
   #|    let radialDir = select(radialRaw / length(radialRaw), right, length(radialRaw) < 1e-5);
   #|    let open = select(1.0, 0.0, hit);
-  #|    lit = skyLit(outDir) * open + (starLight(outDir, compression, radialDir) * open + disk.rgb * disk.a * volume.density.z) * volume.viewport.w;
+  #|    let seen = select(0.0, 1.0, scene.a > 1e-4);
+  #|    let sceneLit = scene.rgb / max(scene.a, 1e-4);
+  #|    lit = (skyLit(outDir) * (1.0 - seen) + sceneLit * seen) * open + (starLight(outDir, compression, radialDir) * (1.0 - seen) * open + disk.rgb * disk.a * volume.density.z) * volume.viewport.w;
   #|  }
-  #|  return vec4f(lit, 1.0);
+  #|  // where the structure stands along this ray: the matter that was hit, else the plane through the centre, in the depth the scene's own vertices are given (the clip depth of this API is already 0 to 1)
+  #|  let standZ = dot(centre + hitPos * radius - origin, forward);
+  #|  let standDepth = 1.0002500625 - 0.0500125031 / standZ;
+  #|  var output: SpaceTimeOutput;
+  #|  output.color = vec4f(lit, 1.0);
+  #|  output.depth = select(1.0, clamp(standDepth, 0.0, 1.0), standZ > 1e-6);
+  #|  return output;
   #|}
   #|
 
@@ -1727,6 +1774,12 @@ priv struct GpuPost {
   mut ssr_trace_meta : GpuTarget
   mut lens : GpuTarget
   mut lens_depth : GpuTarget
+  // the scene probe the structure pass reads: its atlas and depth, their
+  // layout and the group that binds them
+  probe_layout : GpuBindGroupLayout
+  mut probe_group : GpuBindGroup
+  mut probe : GpuTarget
+  mut probe_depth : GpuTarget
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -2050,6 +2103,7 @@ fn create_sky_bg_pipeline(
   format : String,
   pipeline_layout : JsValue,
   entry : String,
+  depth_compare~ : String = "always",
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(vertex_shader))
@@ -2065,7 +2119,7 @@ fn create_sky_bg_pipeline(
   let depth = depth_stencil_descriptor()
   js_set(depth, "format", to_js("depth24plus"))
   js_set(depth, "depthWriteEnabled", to_js(false))
-  js_set(depth, "depthCompare", to_js("always"))
+  js_set(depth, "depthCompare", to_js(depth_compare))
   let multisample = js_object_new()
   js_set(multisample, "count", to_js(4))
   let descriptor = js_object_new()
@@ -2076,6 +2130,57 @@ fn create_sky_bg_pipeline(
   js_set(descriptor, "depthStencil", to_js(depth))
   js_set(descriptor, "multisample", to_js(multisample))
   gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
+// the scene probe as the structure pass reads it: its atlas and a sampler
+fn probe_layout_descriptor() -> JsObject {
+  let descriptor = js_object_new()
+  js_set(
+    descriptor,
+    "entries",
+    to_js(
+      js_array_from([
+        layout_entry(0, "texture", sampler_type("float")),
+        layout_entry(1, "sampler", sampler_type("filtering")),
+      ]),
+    ),
+  )
+  descriptor
+}
+
+///|
+// the probe's atlas, three faces by two of `face` to a side in a float colour
+// texture, a depth of the atlas's own size (a pass's attachments share one
+// size; every face's pass clears it), and the group the structure pass reads
+// them through. Made again when the face's size changes
+fn ensure_probe(renderer : GpuRenderer, face : Int32) -> Unit {
+  if renderer.post.probe.width == face * 3 {
+    return
+  }
+  destroy_target(renderer.post.probe)
+  destroy_target(renderer.post.probe_depth)
+  let device = renderer.device
+  renderer.post.probe = create_target(device, face * 3, face * 2, "rgba16float")
+  renderer.post.probe_depth = create_target(
+    device,
+    face * 3,
+    face * 2,
+    "depth32float",
+  )
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", to_js(renderer.post.probe_layout))
+  js_set(
+    descriptor,
+    "entries",
+    to_js(
+      js_array_from([
+        bind_group_entry(0, renderer.post.probe.view),
+        bind_group_entry(1, to_js(renderer.post.sampler)),
+      ]),
+    ),
+  )
+  renderer.post.probe_group = gpu_create_bind_group(device, descriptor)
 }
 
 ///|
@@ -2171,6 +2276,47 @@ fn create_gpu_post(
       pipeline_layout_descriptor(uniform_layout),
     ),
   )
+  // the structure pass reads the probe on a group of its own, past the volume's
+  let probe_layout = gpu_create_bind_group_layout(
+    device,
+    probe_layout_descriptor(),
+  )
+  let none : Array[JsObject] = []
+  let empty_descriptor = js_object_new()
+  js_set(empty_descriptor, "entries", to_js(js_array_from(none)))
+  let empty_layout = gpu_create_bind_group_layout(device, empty_descriptor)
+  let structure_layouts = js_object_new()
+  js_set(
+    structure_layouts,
+    "bindGroupLayouts",
+    to_js(
+      js_array_from([
+        to_js(uniform_layout),
+        to_js(empty_layout),
+        to_js(probe_layout),
+      ]),
+    ),
+  )
+  let structure_pipeline_layout = to_js(
+    gpu_create_pipeline_layout(device, structure_layouts),
+  )
+  let sampler = gpu_create_sampler_filtered(device, 1, 1)
+  // the group the structure pass reads before any probe exists: a flat float
+  // texture, so the draw is valid while the probe is off
+  let probe_dummy = create_target(device, 1, 1, "rgba16float")
+  let probe_descriptor = js_object_new()
+  js_set(probe_descriptor, "layout", to_js(probe_layout))
+  js_set(
+    probe_descriptor,
+    "entries",
+    to_js(
+      js_array_from([
+        bind_group_entry(0, probe_dummy.view),
+        bind_group_entry(1, to_js(sampler)),
+      ]),
+    ),
+  )
+  let probe_group = gpu_create_bind_group(device, probe_descriptor)
   let post_shader = gpu_create_shader_module(device, POST_SHADER)
   let volume_shader = gpu_create_shader_module(device, VOLUME_SHADER)
   let ssr_shader = gpu_create_shader_module(device, SSR_SHADER)
@@ -2188,7 +2334,7 @@ fn create_gpu_post(
   )
   GpuPost::{
     texture_layout,
-    sampler: gpu_create_sampler_filtered(device, 1, 1),
+    sampler,
     noise_sampler: gpu_create_sampler_filtered(device, 0, 1),
     noise_dummy: to_js(gpu_texture_view(noise_dummy)),
     ssao_pipeline: create_post_pipeline(
@@ -2247,8 +2393,15 @@ fn create_gpu_post(
     sky_bg_pipeline: create_sky_bg_pipeline(
       device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout, "skyBgMain",
     ),
+    // the scene's opaque geometry is already there: the structure stays behind what stands nearer than it does
     space_time_pipeline: create_sky_bg_pipeline(
-      device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout, "spaceTimeMain",
+      device,
+      post_shader,
+      volume_shader,
+      "rgba16float",
+      structure_pipeline_layout,
+      "spaceTimeMain",
+      depth_compare="less-equal",
     ),
     ssr_trace_pipeline: create_ssr_trace_pipeline(
       device, ssr_shader, post_pipeline_layout,
@@ -2291,6 +2444,10 @@ fn create_gpu_post(
     ssr_trace_meta: empty_target(),
     lens: empty_target(),
     lens_depth: empty_target(),
+    probe_layout,
+    probe_group,
+    probe: empty_target(),
+    probe_depth: empty_target(),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -2581,13 +2738,16 @@ fn render_webgpu_sky_bg(
 ///|
 // the structure fills the volume's `centre` (its centre and radius) and the
 // far word of `shading` (its extent); the matter fills `halfExtent` (its axis
-// and inner edge) and the first three words of `density` and of `shading`
+// and inner edge) and the first three words of `density` and of `shading`. The
+// far word of `cameraPosition` says whether the scene probe is read and the
+// far word of `cameraTarget` is half a texel of it
 fn render_webgpu_space_time(
   renderer : GpuRenderer,
   pass : GpuRenderPassEncoder,
   plan : JsValue,
   sky_bg : Float,
   star_field : Float,
+  probe : Bool,
 ) -> Unit {
   let camera = js_get(plan, "camera")
   let light = js_get(plan, "light")
@@ -2610,11 +2770,19 @@ fn render_webgpu_space_time(
     eye.x,
     eye.y,
     eye.z,
-    0.0F,
+    if probe {
+      1.0F
+    } else {
+      0.0F
+    },
     target.x,
     target.y,
     target.z,
-    0.0F,
+    if probe {
+      0.5F / Float::from_int(renderer.probe_face)
+    } else {
+      0.0F
+    },
     Float::from_int(from_js(js_get(plan, "width"))),
     Float::from_int(from_js(js_get(plan, "height"))),
     js_float(camera, "focal"),
@@ -2683,6 +2851,7 @@ fn render_webgpu_space_time(
     0,
     renderer.post.passes[POST_PASS_SKY_BG].bind_group,
   )
+  gpu_pass_set_bind_group(pass, 2, renderer.post.probe_group)
   gpu_pass_draw(pass, 3)
 }
 

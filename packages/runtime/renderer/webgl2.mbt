@@ -1804,6 +1804,9 @@ const SPACE_TIME_HEAD : String =
   #|uniform float uStarField;
   #|uniform float uExposure;
   #|uniform float uLinear;
+  #|uniform sampler2D uProbe;
+  #|uniform float uProbeOn;
+  #|uniform float uProbeTexel;
   #|out vec4 outColor;
   #|
 
@@ -1860,20 +1863,6 @@ const SPACE_TIME_FUNCTIONS : String =
   #|  return normalize(tangent * (sinP / sinA) + radial * cosP);
   #|}
   #|
-  #|vec3 shapeToLocalDir(vec3 p, vec3 v) {
-  #|  float dist = length(p);
-  #|  vec3 radial = p / dist;
-  #|  float along = dot(v, radial);
-  #|  vec3 tangent = v - radial * along;
-  #|  float sinP = length(tangent);
-  #|  if (sinP < 1e-6) {
-  #|    return normalize(v);
-  #|  }
-  #|  float sinA = sqrt(max(min(sinP * sinP * (dist - 1.0) / (dist - sinP * sinP), 1.0), 0.0));
-  #|  float cosA = sign(along) * sqrt(max(1.0 - sinA * sinA, 0.0));
-  #|  return normalize(tangent * (sinA / sinP) + radial * cosA);
-  #|}
-  #|
   #|GeodesicTrace geodesicTrace(vec3 o, vec3 dir, vec3 n, float rIn, float rOut) {
   #|  vec3 start = frameToShapeDir(o, dir);
   #|  vec3 cross0 = cross(o, start);
@@ -1911,7 +1900,8 @@ const SPACE_TIME_FUNCTIONS : String =
   #|  float residual = 1.5 * h2 / (r2 * sqrt(r2));
   #|  vec3 outward = ray.p - ray.v * dot(ray.p, ray.v);
   #|  vec3 shapeDir = normalize(ray.v - outward * (residual / max(length(outward), 1e-6)));
-  #|  result.outDir = shapeToLocalDir(ray.p, shapeDir);
+  #|  // the sky and the scene are looked up by coordinate direction, as the ray leaves for them: in the frame of the place it stopped they would depend on where that is
+  #|  result.outDir = shapeDir;
   #|  result.bend = acos(clamp(dot(dir, result.outDir), -1.0, 1.0));
   #|  return result;
   #|}
@@ -1972,6 +1962,42 @@ const SPACE_TIME_FUNCTIONS : String =
   #|
 
 ///|
+// the scene probe by direction: six square faces in one atlas, three columns
+// and two rows, each drawn from the structure's centre along an axis of an
+// orthonormal basis with a focal length of one, so the six tile the sphere. A face's own
+// right and up are found by the rule the vertex shader that drew it uses: a
+// cross by the upright axis, so the basis has no axis upright. The colour is
+// what the frame shows there and the alpha says whether anything is there
+const SPACE_TIME_PROBE : String =
+  #|const vec3 PROBE_A = vec3(0.57735026919, 0.57735026919, 0.57735026919);
+  #|const vec3 PROBE_B = vec3(0.70710678118, -0.70710678118, 0.0);
+  #|const vec3 PROBE_C = vec3(0.40824829046, 0.40824829046, -0.81649658093);
+  #|
+  #|vec4 probeSample(vec3 d) {
+  #|  float a = dot(d, PROBE_A);
+  #|  float b = dot(d, PROBE_B);
+  #|  float c = dot(d, PROBE_C);
+  #|  float aa = abs(a);
+  #|  float ab = abs(b);
+  #|  float ac = abs(c);
+  #|  vec3 n = PROBE_A * sign(a);
+  #|  float face = a > 0.0 ? 0.0 : 1.0;
+  #|  if (ab > aa && ab >= ac) {
+  #|    n = PROBE_B * sign(b);
+  #|    face = b > 0.0 ? 2.0 : 3.0;
+  #|  } else if (ac > aa) {
+  #|    n = PROBE_C * sign(c);
+  #|    face = c > 0.0 ? 4.0 : 5.0;
+  #|  }
+  #|  vec3 right = normalize(cross(n, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, n);
+  #|  vec2 uv = vec2(dot(d, right), dot(d, up)) / max(dot(d, n), 1e-4);
+  #|  uv = clamp(vec2(0.5) + 0.5 * uv, uProbeTexel, 1.0 - uProbeTexel);
+  #|  return textureLod(uProbe, vec2((mod(face, 3.0) + uv.x) / 3.0, ((1.0 - floor(face / 3.0)) + uv.y) / 2.0), 0.0);
+  #|}
+  #|
+
+///|
 const SPACE_TIME_MAIN : String =
   #|void main() {
   #|  vec2 ndc = vUv * 2.0 - 1.0;
@@ -1999,17 +2025,19 @@ const SPACE_TIME_MAIN : String =
   #|  vec4 disk = vec4(0.0);
   #|  bool captured = false;
   #|  bool hit = false;
+  #|  vec3 hitPos = vec3(0.0);
   #|  if (b > reach) {
-  #|    // far from the structure the field is weak: the deflection of a straight ray is closed form
-  #|    vec3 outward = o - dir * dot(o, dir);
-  #|    float deflection = 2.0 / b + 0.2945243 / (b * b);
-  #|    outDir = normalize(dir - outward * (deflection / max(length(outward), 1e-6)));
+  #|    // far from the structure the field is weak: the deflection of a straight ray is closed form, four over the impact parameter and its next term, turned in coordinate directions like the traced branch
+  #|    vec3 outward = o - start * dot(o, start);
+  #|    float deflection = 2.0 / b + 2.9452431 / (b * b);
+  #|    outDir = normalize(start - outward * (deflection / max(length(outward), 1e-6)));
   #|    bend = deflection;
   #|  } else {
   #|    GeodesicTrace trace = geodesicTrace(o, dir, n, rIn, rOut);
   #|    captured = trace.state == 1;
   #|    hit = trace.state == 2;
   #|    if (trace.state == 2) {
+  #|      hitPos = trace.hitPos;
   #|      disk = accretionDisk(trace.hitPos, n, axisA, axisB, lm, camDist, rIn, rOut, uField.x, uField.y, uStructureRadius, uDisk.z);
   #|    }
   #|    outDir = trace.outDir;
@@ -2022,14 +2050,26 @@ const SPACE_TIME_MAIN : String =
   #|    vec3 radialRaw = toCentre - outDir * dot(toCentre, outDir);
   #|    vec3 radialDir = length(radialRaw) < 1e-5 ? right : radialRaw / length(radialRaw);
   #|    float open = hit ? 0.0 : 1.0;
-  #|    lit = skyLit(outDir) * open + (starLight(outDir, compression, radialDir) * open + disk.rgb * disk.a * uDisk.w) * uExposure;
+  #|    // what the scene itself shows along the way out, where the probe holds it; the sky behind it elsewhere
+  #|    vec4 scene = uProbeOn > 0.5 ? probeSample(outDir) : vec4(0.0);
+  #|    float seen = step(1e-4, scene.a);
+  #|    vec3 sceneLit = scene.rgb / max(scene.a, 1e-4);
+  #|    lit = (skyLit(outDir) * (1.0 - seen) + sceneLit * seen) * open + (starLight(outDir, compression, radialDir) * (1.0 - seen) * open + disk.rgb * disk.a * uDisk.w) * uExposure;
   #|  }
   #|  outColor = vec4(uLinear > 0.5 ? lit : toSrgb(acesFilm(lit)), 1.0);
+  #|  // where the structure stands along this ray: the matter that was hit, else the plane through the centre. The scene's own geometry is drawn first, so what stands nearer than this stays in front and what stands farther gives way to the bent image
+  #|  float standZ = dot(uStructureCentre + hitPos * uStructureRadius - uCameraPosition, forward);
+  #|  float standDepth = 0.5 + 0.5 * (1.0005002501 - 0.0999749937 / standZ);
+  #|  gl_FragDepth = standZ > 1e-6 ? clamp(standDepth, 0.0, 1.0) : 1.0;
   #|}
 
 ///|
 fn space_time_fragment_source() -> String {
-  SPACE_TIME_HEAD + SKY_FUNCTIONS + SPACE_TIME_FUNCTIONS + SPACE_TIME_MAIN
+  SPACE_TIME_HEAD +
+  SKY_FUNCTIONS +
+  SPACE_TIME_FUNCTIONS +
+  SPACE_TIME_PROBE +
+  SPACE_TIME_MAIN
 }
 
 ///|
@@ -3174,6 +3214,12 @@ priv struct GlRenderer {
   mut volume_half_height : Int32
   mut field_shadow_texture : GlTexture?
   mut field_shadow_framebuffer : GlFramebuffer?
+  // the scene probe: the opaque scene from the structure's centre in six
+  // directions, in one atlas, for the space-time structure to read by direction
+  mut probe_texture : GlTexture?
+  mut probe_framebuffer : GlFramebuffer?
+  mut probe_face : Int32
+  mut probe_key : String
   ssr_param_program : GlProgram
   ssr_param_uniforms : JsObject
   ssr_trace_program : GlProgram
@@ -4496,7 +4542,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "uCameraPosition", "uCameraTarget", "uViewport", "uFocal", "uStructureCentre",
     "uStructureRadius", "uMatterAxis", "uDisk", "uField", "uAmbientColor", "uAmbientIntensity",
     "uLightColor", "uLightPosition", "uSkyBackground", "uStarField", "uExposure",
-    "uLinear",
+    "uLinear", "uProbe", "uProbeOn", "uProbeTexel",
   ])
   gl_pixel_storei(gl, gl_const(gl, "UNPACK_ALIGNMENT"), 1)
   let (_, profile_target) = create_color_target(gl, 1, 1, false)
@@ -4560,6 +4606,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     volume_half_height: 0,
     field_shadow_texture: None,
     field_shadow_framebuffer: None,
+    probe_texture: None,
+    probe_framebuffer: None,
+    probe_face: 0,
+    probe_key: "",
     ssr_param_program,
     ssr_param_uniforms,
     ssr_trace_program,
@@ -4724,6 +4774,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
   js_set(features, "shadowFit", to_js("visible-content"))
+  js_set(
+    features,
+    "sceneProbe",
+    to_js(if renderer.hdr { "atlas-6-face" } else { "none" }),
+  )
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))
@@ -7282,6 +7337,256 @@ fn render_gl_sky_bg(
 }
 
 ///|
+// the direction the probe's face `face` looks in: along the axes of an
+// orthonormal basis that has no axis upright (the shader's constants,
+// SPACE_TIME_PROBE)
+fn probe_axis(face : Int32) -> (Float, Float, Float) {
+  let a = 0.57735026919F
+  let b = 0.70710678118F
+  let c = 0.40824829046F
+  match face {
+    0 => (a, a, a)
+    1 => (-a, -a, -a)
+    2 => (b, -b, 0.0F)
+    3 => (-b, b, 0.0F)
+    4 => (c, c, -2.0F * c)
+    _ => (-c, -c, 2.0F * c)
+  }
+}
+
+///|
+// one side of a probe face: three quarters of the frame's height, from 96 to
+// 384, in steps of 32. The lens near the shadow shows twice as much direction
+// in a pixel as the frame does, so a texel of the probe may be about twice as
+// wide as a pixel and the image it gives is no coarser than the frame
+fn probe_face_size(height : Int32) -> Int32 {
+  let size = height * 3 / 4 / 32 * 32
+  if size < 96 {
+    96
+  } else if size > 384 {
+    384
+  } else {
+    size
+  }
+}
+
+///|
+// the probe's atlas: three faces by two of `face` to a side in a float colour
+// texture, with a depth of its own
+fn ensure_probe_resources(renderer : GlRenderer, face : Int32) -> Unit raise {
+  if renderer.probe_framebuffer is Some(_) && renderer.probe_face == face {
+    return
+  }
+  let gl = renderer.gl
+  let width = face * 3
+  let height = face * 2
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_null(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "RGBA16F"),
+    width,
+    height,
+    0,
+    gl_const(gl, "RGBA"),
+    gl_const(gl, "HALF_FLOAT"),
+  )
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "LINEAR"),
+    )
+  }
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let depth = gl_create_renderbuffer(gl)
+  gl_bind_renderbuffer(gl, gl_const(gl, "RENDERBUFFER"), depth)
+  gl_renderbuffer_storage_multisample(
+    gl,
+    gl_const(gl, "RENDERBUFFER"),
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+  )
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_framebuffer_renderbuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "RENDERBUFFER"),
+    depth,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "COLOR_ATTACHMENT0")]))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 scene probe framebuffer is incomplete: \{status}",
+    )
+  }
+  renderer.probe_texture = Some(texture)
+  renderer.probe_framebuffer = Some(framebuffer)
+  renderer.probe_face = face
+  renderer.probe_key = ""
+}
+
+///|
+// the scene probe: the opaque scene drawn from the structure's centre into
+// six faces of one atlas, by the main program with the camera put at the
+// centre, turned to a face and given a focal length of one. The lens is taken
+// to sit where the structure is, so what surrounds it is what a bent ray
+// leaves toward; a probe from the camera would move the lens to the eye and
+// repeat whatever stands in front of the structure beside its own outline.
+// Not drawn again while the scene, the centre and the frame are the ones it
+// was drawn for. It holds what stands in each direction, lit the same way and
+// with the same exposure, without the frame's own passes that read the frame
+// (the occlusion, the reflection, the lens)
+fn render_gl_probe(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+  width : Int32,
+  height : Int32,
+  face : Int32,
+  ao_strength : Float,
+) -> Unit raise {
+  let gl = renderer.gl
+  let camera = js_get(plan, "camera")
+  let position = js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+  let snapshot = js_string(plan, "snapshotHashHex")
+  let install = js_string(plan, "installHashHex")
+  let key = "\{snapshot}|\{install}|\{position.x},\{position.y},\{position.z}|" +
+    "\{face}|\{renderer.anisotropy}"
+  if renderer.probe_key == key {
+    return
+  }
+  ensure_probe_resources(renderer, face)
+  let framebuffer = renderer.probe_framebuffer.unwrap()
+  let uniforms = to_js(renderer.uniforms)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_viewport(gl, 0, 0, face * 3, face * 2)
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_depth_mask(gl, true)
+  gl_clear_color(gl, 0.0F, 0.0F, 0.0F, 0.0F)
+  gl_clear(
+    gl,
+    gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
+  )
+  gl_use_program(gl, renderer.program)
+  // the unit the structure pass reads the probe on holds nothing of the probe
+  // while the probe is drawn into
+  gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.shadow_texture),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uAoStrength"), 0.0F)
+  gl_uniform2f(gl, js_get(uniforms, "uJitter"), 0.0F, 0.0F)
+  // the lens is off but its focus is not zero: the vertex shader divides by it
+  gl_uniform4f(gl, js_get(uniforms, "uLens"), 0.0F, 0.0F, 1.0F, 0.0F)
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uViewport"),
+    Float::from_int(face),
+    Float::from_int(face),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uFocal"), 1.0F)
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraPosition"),
+    to_js(js_array_from([position.x, position.y, position.z])),
+  )
+  for face_index in 0..<6 {
+    let (x, y, z) = probe_axis(face_index)
+    gl_uniform3fv(
+      gl,
+      js_get(uniforms, "uCameraTarget"),
+      to_js(js_array_from([position.x + x, position.y + y, position.z + z])),
+    )
+    gl_viewport(
+      gl,
+      face_index % 3 * face,
+      (1 - face_index / 3) * face,
+      face,
+      face,
+    )
+    for index in 0..<opaque_count {
+      draw_color_group(renderer, plan, groups[index], 0.0F)
+    }
+  }
+  // what the frame holds is put back for the passes that follow: the frame's
+  // own clear colour and its camera
+  gl_clear_color(
+    gl,
+    renderer.linear_clear[0],
+    renderer.linear_clear[1],
+    renderer.linear_clear[2],
+    1.0F,
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
+  gl_uniform1f(gl, js_get(uniforms, "uAoStrength"), ao_strength)
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uJitter"),
+    renderer.jitter_x,
+    renderer.jitter_y,
+  )
+  gl_uniform4f(
+    gl,
+    js_get(uniforms, "uLens"),
+    renderer.lens_x,
+    renderer.lens_y,
+    renderer.lens_focus,
+    0.0F,
+  )
+  renderer.probe_key = key
+}
+
+///|
 // the structure's centre, radius and extent come from `plan.spaceTime`; the
 // matter's axis, edges, temperature, brightness, time, loop and turbulence from
 // `plan.celestial`, or nothing when the structure is a bare lens
@@ -7293,6 +7598,7 @@ fn render_gl_space_time(
   sky_bg : Float,
   star_field : Float,
   linear : Bool,
+  probe : Bool,
 ) -> Unit {
   let gl = renderer.gl
   let camera = js_get(plan, "camera")
@@ -7309,7 +7615,8 @@ fn render_gl_space_time(
       fallback
     }
   }
-  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  // the scene's opaque geometry is already there: the structure stays behind what stands nearer than it does and covers what stands farther
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_disable(gl, gl_const(gl, "BLEND"))
   gl_depth_mask(gl, false)
   gl_use_program(gl, renderer.space_time_program)
@@ -7387,6 +7694,26 @@ fn render_gl_space_time(
   gl_uniform1f(gl, js_get(u, "uStarField"), star_field)
   gl_uniform1f(gl, js_get(u, "uExposure"), js_float(environment, "exposure"))
   gl_uniform1f(gl, js_get(u, "uLinear"), if linear { 1.0F } else { 0.0F })
+  // the scene probe on a unit nothing else uses while the structure is drawn
+  gl_uniform1i(gl, js_get(u, "uProbe"), 15)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+  if probe && renderer.probe_texture is Some(texture) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    gl_uniform1f(gl, js_get(u, "uProbeOn"), 1.0F)
+    gl_uniform1f(
+      gl,
+      js_get(u, "uProbeTexel"),
+      0.5F / Float::from_int(renderer.probe_face),
+    )
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+    gl_uniform1f(gl, js_get(u, "uProbeOn"), 0.0F)
+  }
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   gl_bind_vao(gl, to_js(renderer.present_vao))
   gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
   gl_depth_mask(gl, true)
@@ -8420,18 +8747,30 @@ fn render_color(
         gl,
         gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
       )
-      if has_structure {
-        render_gl_space_time(
-          renderer, plan, width, height, sky_bg, star_field, linear,
+      // without float colour targets the scene is drawn tone-mapped, which
+      // the structure pass would tone-map once more
+      let probed = has_structure && opaque_count > 0 && renderer.hdr
+      if probed {
+        render_gl_probe(
+          renderer,
+          plan,
+          groups,
+          opaque_count,
+          width,
+          height,
+          probe_face_size(height),
+          ao_strength,
         )
+        profile_mark(renderer, "probe")
       } else if has_sky_bg {
         render_gl_sky_bg(
           renderer, plan, width, height, sky_bg, star_field, linear,
         )
       }
-      if has_structure || has_sky_bg {
+      if probed || has_sky_bg {
         rebind_main_pass(renderer, false)
         gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
+        gl_viewport(gl, 0, 0, width, height)
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
         gl_bind_texture(
           gl,
@@ -8443,6 +8782,15 @@ fn render_color(
         draw_color_group(renderer, plan, groups[index], 0.0F)
       }
       profile_mark(renderer, "opaque")
+      if has_structure {
+        // after the scene's own geometry, which has left its depth: the
+        // structure passes only where it stands nearer than that geometry does
+        render_gl_space_time(
+          renderer, plan, width, height, sky_bg, star_field, linear, probed,
+        )
+        profile_mark(renderer, "structure")
+        rebind_main_pass(renderer, false)
+      }
       resolve_color(renderer, width, height)
       profile_mark(renderer, "resolve")
       if has_transmission || has_ssr || has_volume {
@@ -9125,7 +9473,8 @@ fn render_webgl2_plan(
       render_lamp_shadow(renderer, plan, groups, js_int(pass, "lamp"))
     } else if js_string(pass, "kind") == "fieldShadow" {
       render_field_shadow(renderer, plan)
-    } else {
+    } else if js_string(pass, "kind") != "probe" {
+      // the probe is drawn inside the colour pass, from what that pass set up
       render_color(renderer, plan, light_vp, groups)
     }
   }

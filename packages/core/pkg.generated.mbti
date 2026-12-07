@@ -1552,6 +1552,7 @@ pub struct World {
   mut capacity : Int32
   mut used : Int32
   mut next_id : Int32
+  mut index : FixedArray[Int64]
   mut seed : UInt32
   mut sequence : Int32
   mut camera : Camera

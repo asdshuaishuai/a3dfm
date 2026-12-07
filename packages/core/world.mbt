@@ -170,6 +170,8 @@ pub struct World {
   // world with a large budget and few entities spends what a small one does
   mut used : Int32
   mut next_id : Int32
+  // from an entity's id to its slot: an index and not state (entity_index.mbt)
+  mut index : FixedArray[Int64]
   mut seed : UInt32
   mut sequence : Int32
   mut camera : Camera
@@ -248,6 +250,7 @@ pub fn World::new() -> World {
     capacity: ENTITY_CAPACITY_DEFAULT,
     used: 0,
     next_id: 1,
+    index: FixedArray::make(index_size(ENTITY_CAPACITY_DEFAULT), 0L),
     seed: 0U,
     sequence: 0,
     camera: Camera::{
@@ -302,6 +305,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.capacity = ENTITY_CAPACITY_DEFAULT
   self.used = 0
   self.next_id = 1
+  self.index = FixedArray::make(index_size(ENTITY_CAPACITY_DEFAULT), 0L)
   self.seed = seed
   self.sequence = 0
   self.anchor = Vec3L::zero()
@@ -426,6 +430,7 @@ pub fn World::set_capacity(self : World, count : Int32) -> Int32 {
   self.launch_turn = resized(self.launch_turn, tier, Vec3::zero())
   self.launch_state = resized(self.launch_state, tier, 0)
   self.capacity = tier
+  self.index_rebuild()
   self.sim_state = None
   self.succeed()
   ERR_NONE
@@ -437,6 +442,7 @@ pub fn World::copy(self : World) -> World {
   for i in 0..<self.used {
     entities[i] = self.entities[i]
   }
+  let index = self.index.copy()
   let tracks = FixedArray::make(MAX_TRACKS, Track::empty())
   for i in 0..<MAX_TRACKS {
     tracks[i] = self.tracks[i]
@@ -486,6 +492,7 @@ pub fn World::copy(self : World) -> World {
     sim_state: None,
     anchor: self.anchor,
     next_id: self.next_id,
+    index,
     seed: self.seed,
     sequence: self.sequence,
     camera: self.camera,
@@ -1089,6 +1096,22 @@ pub fn World::index_of(self : World, id : Int32) -> Int32 {
 
 ///|
 fn World::find_index(self : World, id : Int32) -> Int32 {
+  if id > 0 {
+    let mask = self.index.length() - 1
+    let mut at = self.index_home(id)
+    while self.index[at] != 0L {
+      if index_id(self.index[at]) == id {
+        let slot = index_slot(self.index[at])
+        if slot < self.used &&
+          self.entities[slot].alive &&
+          self.entities[slot].id == id {
+          return slot
+        }
+        break
+      }
+      at = (at + 1) & mask
+    }
+  }
   for i in 0..<self.used {
     let entity = self.entities[i]
     if entity.alive && entity.id == id {
@@ -1219,6 +1242,7 @@ pub fn World::spawn_at(
   if index >= self.used {
     self.used = index + 1
   }
+  self.index_put(id, index)
   self.last_spawned = id
   self.succeed()
   id
@@ -1296,6 +1320,7 @@ pub fn World::spawn_mesh_at(
   if index >= self.used {
     self.used = index + 1
   }
+  self.index_put(id, index)
   self.last_spawned = id
   self.succeed()
   id
@@ -1707,6 +1732,7 @@ pub fn World::delete_entity(self : World, id : Int32) -> Int32 {
     return self.fail(ERR_BUSY)
   }
   self.entities[index] = Entity::empty()
+  self.index_forget(id)
   // the range ends at the last slot still alive
   while self.used > 0 && !self.entities[self.used - 1].alive {
     self.used -= 1

@@ -3452,6 +3452,8 @@ pub fn mesh_read(id : Int32) -> Int32 {
 }
 
 ///|
+
+///|
 #export_name("mesh_paint")
 pub fn mesh_paint(spec_words : Int32) -> Int32 {
   if spec_words < 8 {
@@ -3492,6 +3494,7 @@ pub fn mesh_paint(spec_words : Int32) -> Int32 {
           diffusivity: unit(3),
           edge: unit(4),
           channel: word(5),
+          seam_angle: unit(7),
           seeds,
         }) {
         Err(code) => code

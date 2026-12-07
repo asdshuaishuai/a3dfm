@@ -69,6 +69,7 @@ fn paint_state(state : EngineState, config : JsObject) -> PaintResult {
   let iterations = cfg_int(config, "iterations", 8)
   let diffusivity = cfg_fixed(config, "diffusivity", 1.0F)
   let edge = cfg_fixed(config, "edge", 0.25F)
+  let seam = cfg_fixed(config, "seamAngle", @core.PAINT_SEAM_ANGLE)
   let seeds_value = js_get(to_js(config), "seeds")
   let seeds : Array[JsObject] = []
   if !js_is_undefined(seeds_value) && !js_is_null(seeds_value) {
@@ -131,7 +132,7 @@ fn paint_state(state : EngineState, config : JsObject) -> PaintResult {
   put(4, edge)
   put(5, channel)
   put(6, seeds.length())
-  put(7, 0)
+  put(7, seam)
   for index in 0..<seeds.length() {
     let seed = seeds[index]
     let base = 8 + index * 5

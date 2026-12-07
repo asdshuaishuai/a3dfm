@@ -709,6 +709,62 @@ test("paint fills a parameter domain from sparse seeds and maps baked fields, id
   assert.equal(paintOn(), filled.hashHex);
 });
 
+test("paint stops a colour at a geometric edge by the seam angle, and fills a flat chart with a line", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(13);
+  // the wall and the floor again: the crease between them is a right angle
+  const vertex = (p, n, uv) => [...p, ...n, ...uv];
+  const vertices = [
+    vertex([0, 0, 0.1], [0, 1, 0], [0, 0]), vertex([2, 0, 0.1], [0, 1, 0], [1, 0]), vertex([2, 0, 2.1], [0, 1, 0], [1, 0.5]), vertex([0, 0, 2.1], [0, 1, 0], [0, 0.5]),
+    vertex([-1, 0, 0], [0, 0, 1], [0, 0.5]), vertex([3, 0, 0], [0, 0, 1], [1, 0.5]), vertex([3, 2.1, 0], [0, 0, 1], [1, 1]), vertex([-1, 2.1, 0], [0, 0, 1], [0, 1]),
+  ];
+  const corner = engine.uploadMesh(vertices.flat(), [0, 1, 2, 0, 2, 3, 4, 7, 6, 4, 6, 5]);
+  engine.bakeMesh(corner.id, { ao: true, curvature: true, rays: 32, seed: 3 });
+  const holder = engine.spawnMesh({ meshId: corner.id }).lastSpawned;
+  const texel = (pixels, n, x, y, channel) => pixels[(y * n + x) * 4 + channel];
+  const pixelsOf = (result) => {
+    assert.equal(result.code, 0, JSON.stringify(result.diagnostics));
+    engine.texture(holder, result.id);
+    return engine.installManifest().textures.find((texture) => texture.id === result.id).pixels;
+  };
+  const seeds = [{ u: 0.5, v: 0.1, color: 0xff0000 }, { u: 0.5, v: 0.9, color: 0x0000ff }];
+  const spec = (seamAngle) => engine.paint({ meshId: corner.id, channel: "color", resolution: 32, iterations: 8, diffusivity: 1, edge: 0.0625, ...(seamAngle === undefined ? {} : { seamAngle }), seeds });
+  // by default nothing of the floor's red crosses the crease, and nothing of the wall's blue
+  const shut = spec();
+  const shutPixels = pixelsOf(shut);
+  assert.ok(texel(shutPixels, 32, 16, 16, 0) <= 2 && texel(shutPixels, 32, 16, 17, 0) <= 2, `red above the crease: ${texel(shutPixels, 32, 16, 16, 0)} ${texel(shutPixels, 32, 16, 17, 0)}`);
+  assert.ok(texel(shutPixels, 32, 16, 15, 2) <= 2 && texel(shutPixels, 32, 16, 14, 2) <= 2, `blue below the crease: ${texel(shutPixels, 32, 16, 15, 2)} ${texel(shutPixels, 32, 16, 14, 2)}`);
+  // an angle that still covers a right angle gives the same texture; one that does not lets a tenth of the other colour through
+  assert.equal(spec(30).hashHex, shut.hashHex);
+  assert.equal(spec(90).hashHex, shut.hashHex);
+  const open = spec(180);
+  assert.notEqual(open.hashHex, shut.hashHex);
+  const openPixels = pixelsOf(open);
+  assert.ok(texel(openPixels, 32, 16, 16, 0) >= 20, `red above the crease with no seam: ${texel(openPixels, 32, 16, 16, 0)}`);
+  // the same angle is the same texture again
+  assert.equal(spec(180).id, open.id);
+  for (const seamAngle of [0, 0.5, 181, 400]) {
+    const failed = engine.paint({ meshId: corner.id, channel: "color", resolution: 32, seamAngle, seeds });
+    assert.equal(failed.code, -5, String(seamAngle));
+    assert.ok(failed.diagnostics.some((entry) => entry.code === "AF202" && entry.param === "seamAngle"), `${seamAngle} -> ${JSON.stringify(failed.diagnostics)}`);
+  }
+  // a flat chart with two columns of seeds is a line between them and flat outside
+  const plane = engine.buildMesh({ kind: "plane" });
+  const column = (u, grey) => Array.from({ length: 32 }, (_, k) => ({ u, v: (2 * k + 1) / 64, color: (grey << 16) | (grey << 8) | grey }));
+  const flat = engine.paint({ meshId: plane.id, channel: "color", resolution: 64, iterations: 0, seeds: [...column(0.25, 64), ...column(0.75, 191)] });
+  engine.spawnMesh({ meshId: plane.id });
+  engine.texture(engine.observe().entities.at(-1).id, flat.id);
+  const flatPixels = engine.installManifest().textures.find((texture) => texture.id === flat.id).pixels;
+  for (const x of [0, 8, 15, 49, 56, 63]) {
+    const far = x < 16 ? 64 : 191;
+    assert.ok(Math.abs(texel(flatPixels, 64, x, 32, 0) - far) <= 2, `x ${x} reads ${texel(flatPixels, 64, x, 32, 0)} outside the columns`);
+  }
+  for (const x of [18, 22, 26, 30, 34, 38, 42, 46]) {
+    const line = 64 + 127 * (x - 16) / 32;
+    assert.ok(Math.abs(texel(flatPixels, 64, x, 32, 0) - line) <= 3, `x ${x} reads ${texel(flatPixels, 64, x, 32, 0)}, the line says ${line.toFixed(1)}`);
+  }
+});
+
 test("both renderers bound custom mesh ids and size their tables by the core's cap, so a chapter opened late in a page session installs", async () => {
   // The renderers need a GPU, so this reads their sources. Until 2026-12-04 each still said 64 after the cap in
   // `core` went to 128, and the pelican's bird (mesh 67 once ten chapters are open) threw

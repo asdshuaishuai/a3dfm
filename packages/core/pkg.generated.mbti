@@ -654,6 +654,8 @@ pub const PAINT_HEIGHT : Int32 = 2
 
 pub const PAINT_ROUGHNESS : Int32 = 1
 
+pub const PAINT_SEAM_ANGLE : Float = 45.0
+
 pub const PAINT_THICKNESS : Int32 = 5
 
 pub const PARTICLE_ADDRESS : Int32 = 2_228_224
@@ -978,7 +980,7 @@ pub fn noise_trilinear(FixedArray[Byte], Float, Float, Float, Int32) -> Float
 
 pub fn paint_surface(@assets.Mesh, @assets.MeshBake?, @assets.PaintSpec) -> Result[FixedArray[Byte], Int32]
 
-pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Int32, Bool) -> Int32
+pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Float, Int32, Bool) -> Int32
 
 pub fn palette_slots(World, @assets.MeshStore) -> Int32
 

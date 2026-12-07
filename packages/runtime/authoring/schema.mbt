@@ -326,7 +326,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "paint",
       topic: "mesh",
       summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",
-      rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; iterations run at every level of a coarse-to-fine pyramid and edge is the guide difference that slows the diffusion across a face fourfold; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
+      rule: "meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; the fill is the fixed point of an edge-preserving diffusion solved by multigrid, so the seeds' colour (or roughness or height) fills each connected chart of the layout and stops at a geometric edge: a face whose normals meet at more than seamAngle degrees carries nothing; edge is the tensor difference across a face that slows the diffusion fourfold; iterations are extra red-black half-sweeps on the finest grid after the solve (the solve is already converged, so they move nothing visible); diffusivity only scales the weights and no longer changes a converged fill; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again",
       params: [
         whole_free("meshId"),
         choice("channel", [
@@ -336,6 +336,7 @@ fn api_schema() -> Array[CommandSchema] {
         count("iterations", 0.0F, 64.0F),
         range("diffusivity", 0.0F, 1.0F),
         range("edge", 0.03125F, 4.0F),
+        range("seamAngle", 1.0F, 180.0F),
         free("seeds"),
       ],
     },

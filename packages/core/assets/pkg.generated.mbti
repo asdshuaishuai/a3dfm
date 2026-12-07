@@ -114,6 +114,8 @@ pub const PAINT_HEIGHT : Int32 = 2
 
 pub const PAINT_ROUGHNESS : Int32 = 1
 
+pub const PAINT_SEAM_ANGLE : Float = 45.0
+
 pub const PAINT_THICKNESS : Int32 = 5
 
 pub const RIPPLE_FIELDS : Int32 = 11
@@ -144,7 +146,7 @@ pub fn noise_texture_hash(Int32, Int32) -> UInt64
 
 pub fn paint_surface(Mesh, MeshBake?, PaintSpec) -> Result[FixedArray[Byte], Int32]
 
-pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Int32, Bool) -> Int32
+pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Float, Int32, Bool) -> Int32
 
 pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
 
@@ -239,6 +241,7 @@ pub(all) struct PaintSpec {
   diffusivity : Float
   edge : Float
   channel : Int32
+  seam_angle : Float
   seeds : FixedArray[PaintSeed]
 }
 

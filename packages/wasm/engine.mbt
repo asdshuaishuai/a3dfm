@@ -1789,6 +1789,7 @@ fn emit_scatter(world : @core.World, moment : Int32, sampling : Bool) -> UInt64 
       entity.color(),
       scatter.normal_shading(),
       scatter.rim(),
+      scatter.receive_shadow(),
     ]
     for index in 0..<@core.SCATTER_HEADER_WORDS {
       memory_store_i32(cursor + index * 4, header[index])

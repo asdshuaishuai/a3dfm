@@ -1109,7 +1109,12 @@ async function pageOracles(config) {
     const source = engine.spawn({ shape: "orb", position: [0, 1.2, 0], scale: [0.02, 0.02, 0.02], color: 0xffa040 }).lastSpawned;
     engine.emitter({ target: source, count: 128, speed: 0, spread: 0, tilt: Math.PI, gravity: 0, life: 40, period: 40, seed: 5, floor: -16, trail: 0, burst: 0, stretch: 0, phase: 0 });
     engine.opacity(source, 0);
-    engine.scatter({ target: source, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1, normalShading: shading.normalShading, rim: shading.rim, lightSteps: shading.lightSteps });
+    // an opaque slab on the light's way to the centre of the blob: it stands for
+    // any geometry between a field and the key light
+    if (shading.caster) {
+      engine.spawn({ shape: "cube", position: [1.41, 3.6, 0], scale: [0.2, 0.05, 0.9], color: 0x808080 });
+    }
+    engine.scatter({ target: source, resolution: 16, iterations: 4, diffusivity: 1, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 3, emission: 1, normalShading: shading.normalShading, rim: shading.rim, lightSteps: shading.lightSteps, receiveShadow: shading.receiveShadow });
     if (!withField) engine.clearScatter(source);
     engine.camera([0, 1.2, 6], [0, 1.2, 0]);
     engine.light(shading.light, 0xfff1d6);
@@ -1237,6 +1242,24 @@ async function pageOracles(config) {
     const ambientTerm = linearHex(Number.parseInt(plan.environment.ambientColor.replace("#", ""), 16)).map((value) => value * plan.environment.ambientIntensity * 0.6);
     const steps = field.lightSteps;
     const g = field.anisotropy;
+    // the key light's shadow camera looks from the light towards the origin, so
+    // towards the light is along the light's own position; a sample is shadowed
+    // when a caster stands on that ray before the light
+    const receiveShadow = overrides?.receiveShadow ?? field.receiveShadow ?? 0;
+    const caster = overrides?.caster ?? null;
+    const towardsLight = vector.norm(lightPosition);
+    const shadowed = (point) => {
+      let entry = -Infinity;
+      let exit = Infinity;
+      for (let axis = 0; axis < 3; axis += 1) {
+        const safe = Math.abs(towardsLight[axis]) < 1e-9 ? (towardsLight[axis] < 0 ? -1e-9 : 1e-9) : towardsLight[axis];
+        const near = (caster.centre[axis] - caster.half[axis] - point[axis]) / safe;
+        const far = (caster.centre[axis] + caster.half[axis] - point[axis]) / safe;
+        entry = Math.max(entry, Math.min(near, far));
+        exit = Math.min(exit, Math.max(near, far));
+      }
+      return exit > Math.max(entry, 0);
+    };
     // the normal terms read the density one cell to each side, as the shaders do
     const cell = size.map((value) => value / n);
     const densityAt = (point) => trilinear(density, 1, [(point[0] - corner[0]) / size[0], (point[1] - corner[1]) / size[1], (point[2] - corner[2]) / size[2]])[0] * field.maxDensity;
@@ -1294,6 +1317,9 @@ async function pageOracles(config) {
           const gate = normalShading * surface * (steps > 0 ? clamp(1 - shadow, 0, 1) : 1);
           key = key * (1 + (wrap - 1) * gate) + 0.5 * rim * surface * grazing * grazing * facing * shadow;
         }
+        // the key light's shadow map at the sample: with the knob on, a sample
+        // behind the caster keeps its ambient term and loses the key light's share
+        if (receiveShadow > 0 && caster && shadowed(position)) key *= 1 - receiveShadow;
         if (overrides?.noKey) key = 0;
         for (let channel = 0; channel < 3; channel += 1) {
           accumulated[channel] += transmit * alpha * tint[channel] * (ambientTerm[channel] + keyLinear[channel] * key) * field.emission * plan.environment.exposure;
@@ -1983,6 +2009,62 @@ async function pageOracles(config) {
       errorMarched: Math.max(Math.abs(marchedReadings.dark.measured / marchedReadings.dark.reference - 1), Math.abs(marchedReadings.lit.measured / marchedReadings.lit.reference - 1)),
       floor: (darkAmbient[0] + darkAmbient[1] + darkAmbient[2]) / 3 / normalReadings.lit.reference - 0.02,
       raw: normalReadings,
+    };
+    // Geometry's shadow inside a volume (volumeReceive). The shadow camera
+    // looks from the light towards the origin; an opaque slab stands on its way
+    // to the blob's centre, so the samples behind it lose the key light and
+    // keep the ambient term. The reference decides per sample with a ray from
+    // the sample towards the light. The readings are taken where the reference
+    // says the slab costs the most (deep in its shadow) and where it costs
+    // nothing (clear of it), both on the centre row
+    const caster = { centre: [1.41, 3.6, 0], half: [0.2, 0.05, 0.9] };
+    const oblique = [4, 8, 0];
+    const receiveShots = {};
+    for (const [name, shading] of [
+      ["plain", { light: oblique, caster: true, label: "caster" }],
+      ["receiving", { light: oblique, caster: true, receiveShadow: 1, label: "receiving" }],
+      ["plainMarch", { light: oblique, caster: true, lightSteps: 8, label: "casterMarch" }],
+      ["receivingMarch", { light: oblique, caster: true, lightSteps: 8, receiveShadow: 1, label: "receivingMarch" }],
+    ]) {
+      receiveShots[name] = await blobShot(true, shading);
+    }
+    const bareCaster = await blobShot(false, { light: oblique, caster: true });
+    const receiveMarch = (pixel, overrides) => volumeRadiance(receiveShots.plain.plan, pixel[0], pixel[1], receiveShots.plain.frameWidth, receiveShots.plain.frameHeight, { caster, ...overrides });
+    let darkPixel = centre;
+    let darkDrop = 0;
+    let litPixel = null;
+    let litGain = 0;
+    for (let x = 0; x < receiveShots.plain.frameWidth; x += 1) {
+      const plain = receiveMarch([x, centre[1]]);
+      const shaded = receiveMarch([x, centre[1]], { receiveShadow: 1 });
+      const drop = plain.reduce((sum, value, channel) => sum + value - shaded[channel], 0);
+      if (drop > darkDrop) {
+        darkDrop = drop;
+        darkPixel = [x, centre[1]];
+      }
+      const gain = plain[0] + plain[1] + plain[2];
+      if (Math.abs(drop) < gain * 0.001 && gain > litGain) {
+        litGain = gain;
+        litPixel = [x, centre[1]];
+      }
+    }
+    // each shot against the marcher with the caster: for the plain shots the
+    // field's own knob is 0, so their parity says the slab moves nothing there
+    const receiveRead = (name, pixel) => {
+      const shot = receiveShots[name];
+      const point = volumeAt(shot, bareCaster, pixel);
+      const reference = volumeRadiance(shot.plan, pixel[0], pixel[1], shot.frameWidth, shot.frameHeight, { caster });
+      return { ...point, reference: (reference[0] + reference[1] + reference[2]) / 3 };
+    };
+    const volumeReceive = {
+      shadowed: receiveRead("receiving", darkPixel),
+      plainDark: receiveRead("plain", darkPixel),
+      ambient: receiveMarch(darkPixel, { receiveShadow: 1, noKey: true }),
+      lit: receiveRead("receiving", litPixel),
+      plainLit: receiveRead("plain", litPixel),
+      marched: receiveRead("receivingMarch", darkPixel),
+      darkPixel,
+      litPixel,
     };
     const volumeRim = {
       back: rimReadings.back.measured / rimReadings.plainBack.measured,
@@ -3474,6 +3556,7 @@ async function pageOracles(config) {
       },
       volumeNormals,
       volumeRim,
+      volumeReceive,
       falloff: { measured: near[0] / far[0], expected: attenuation(8) / attenuation(16) },
       lambert: { measured: near[0] / tilted[0], expected: radiance(8, 1) / radiance(8, 0.5) },
       level: { measured: near[0], expected: radiance(8, 1) },
@@ -3567,7 +3650,7 @@ async function checkPhysics() {
     // it and never darker than with no key light at all, the flank gains at
     // least LIMITS.rimGain from a rim behind it, and no rim appears in front
     // or at the centre
-    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03 };
+    const LIMITS = { normalSymmetry: 0.03, normalRatio: 0.85, rimGain: 0.15, rimNone: 0.02, noiseChange: 0.03, receiveKept: 0.7 };
     for (const backend of ["webgl2", "webgpu"]) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
@@ -3891,6 +3974,20 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"volumeRim".padEnd(17)} ${ok ? "pass" : "FAIL"}  the rim from behind brightens the blob's limb (pixel ${finding.flank.join(",")}) by ${(100 * (finding.back - 1)).toFixed(0)}% (reference ${(100 * (finding.expectedBack - 1)).toFixed(0)}%, at least ${Math.round(100 * LIMITS.rimGain)}%; against the marcher the error is ${(100 * finding.errorBack).toFixed(1)}%, tolerance 12%), lit from the front by ${(100 * (finding.front - 1)).toFixed(1)}% and at the centre by ${(100 * (finding.centre - 1)).toFixed(1)}% (at most ${Math.round(100 * LIMITS.rimNone)}% each); with the key light marched through the field (8 steps) the limb gains ${(100 * (finding.march - 1)).toFixed(0)}% (reference ${(100 * (finding.expectedMarch - 1)).toFixed(0)}%, against the marcher the error is ${(100 * finding.errorMarch).toFixed(1)}%; never more than without the march, since the field between the limb and the light dims it)`);
         if (process.env.TRACE) console.log(`  volume rim raw ${JSON.stringify(finding.raw)}`);
+      }
+      {
+        const finding = entry.volumeReceive;
+        const mean = (values) => (values[0] + values[1] + values[2]) / 3;
+        const plainError = Math.abs(finding.plainDark.measured / finding.plainDark.reference - 1);
+        const error = Math.abs(finding.shadowed.measured / finding.shadowed.reference - 1);
+        const marchError = Math.abs(finding.marched.measured / finding.marched.reference - 1);
+        const ambient = mean(finding.ambient);
+        const kept = finding.shadowed.measured / Math.max(finding.plainDark.measured, 1e-9);
+        const untouched = Math.abs(finding.lit.measured / finding.plainLit.measured - 1);
+        const ok = plainError <= 0.12 && error <= 0.12 && marchError <= 0.12 && finding.shadowed.measured <= ambient * 1.15 + 0.002 && kept <= LIMITS.receiveKept && untouched <= LIMITS.rimNone;
+        failed ||= !ok;
+        console.log(`  ${"volumeReceive".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light's shadow map inside a round blob, a slab on the light's way to its centre: the pixel ${finding.darkPixel.join(",")} reads ${finding.shadowed.measured.toFixed(4)} with receiveShadow 1 (reference ${finding.shadowed.reference.toFixed(4)}, the ambient term alone ${ambient.toFixed(4)}; at most 15% over it) where the unshaded field reads ${finding.plainDark.measured.toFixed(4)}, so it keeps ${(100 * kept).toFixed(0)}% (at most ${Math.round(100 * LIMITS.receiveKept)}%); a pixel clear of the slab (${finding.litPixel.join(",")}) moves by ${(100 * untouched).toFixed(1)}% (at most ${Math.round(100 * LIMITS.rimNone)}%); with the knob at 0 the slab moves the field by ${(100 * plainError).toFixed(1)}% (parity with the marcher, tolerance 12%; with the light marched through the field the shadowed pixel reads ${finding.marched.measured.toFixed(4)} against ${finding.marched.reference.toFixed(4)}, error ${(100 * marchError).toFixed(1)}%)`);
+        if (process.env.TRACE) console.log(`  volume receive raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.fieldHaze;

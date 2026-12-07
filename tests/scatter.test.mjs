@@ -476,14 +476,14 @@ test("a noise-source field needs no emitter, validates its parameters and matche
   const rejected = [
     { source: "zzz" }, { octaves: 7 }, { octaves: 0 }, { frequency: 17 }, { frequency: 0.01 }, { coverage: 1.5 }, { coverage: -0.1 },
     { detail: 1.5 }, { warp: -1 }, { baseFeather: 0.005 }, { density: 9 }, { scatterOctaves: 5 }, { scatterOctaves: 0 },
-    { powder: -0.1 }, { ambientGradient: 1.2 }, { normalShading: 1.2 }, { normalShading: -0.1 }, { rim: 2 }, { centre: [15, 0, 0] }, { halfExtent: [0, 1, 1] },
+    { powder: -0.1 }, { ambientGradient: 1.2 }, { normalShading: 1.2 }, { normalShading: -0.1 }, { rim: 2 }, { receiveShadow: 1.5 }, { receiveShadow: -0.1 }, { centre: [15, 0, 0] }, { halfExtent: [0, 1, 1] },
   ];
   for (const bad of rejected) {
     assert.equal(engine.scatter({ ...base, ...bad }).lastError, -5, JSON.stringify(bad));
     assert.equal(engine.observe().stateHash, plain);
   }
   assert.equal(engine.scatter({ ...base, target: 99 }).lastError, -4);
-  const spec = { ...base, centre: [0, 0.5, 0], octaves: 4, frequency: 1.5, seed: 5, coverage: 0.55, detail: 0.3, warp: 0.4, baseFeather: 0.12, density: 2, resolution: 12, extinction: 3, emission: 1, anisotropy: 0.5, lightSteps: 6, scatterOctaves: 2, powder: 0.3, ambientGradient: 0.5, normalShading: 0.6, rim: 0.25 };
+  const spec = { ...base, centre: [0, 0.5, 0], octaves: 4, frequency: 1.5, seed: 5, coverage: 0.55, detail: 0.3, warp: 0.4, baseFeather: 0.12, density: 2, resolution: 12, extinction: 3, emission: 1, anisotropy: 0.5, lightSteps: 6, scatterOctaves: 2, powder: 0.3, ambientGradient: 0.5, normalShading: 0.6, rim: 0.25, receiveShadow: 0.75 };
   const applied = engine.scatter(spec);
   assert.equal(applied.lastError, 0);
   assert.notEqual(engine.observe().stateHash, plain);
@@ -499,8 +499,11 @@ test("a noise-source field needs no emitter, validates its parameters and matche
   assert.ok(near(field.powder, 0.3) && near(field.ambientGradient, 0.5) && near(field.anisotropy, 0.5));
   // the normal shading rides in the record and in the plan's field, in the same units
   assert.ok(near(field.normalShading, 0.6) && near(field.rim, 0.25), `${field.normalShading} ${field.rim}`);
+  // and so does the geometry shadow it receives
+  assert.ok(near(field.receiveShadow, 0.75), `${field.receiveShadow}`);
   const planned = engine.renderPlan().scatters[0];
   assert.ok(near(planned.normalShading, 0.6) && near(planned.rim, 0.25), `${planned.normalShading} ${planned.rim}`);
+  assert.ok(near(planned.receiveShadow, 0.75), `${planned.receiveShadow}`);
   assert.deepEqual([field.offset[0], field.offset[1]], [0, 0]);
   assert.match(field.noiseKey, /^[0-9a-f]{16}$/);
   assert.deepEqual([field.noise.width, field.noise.height, field.noise.depth, field.noise.format, field.noise.wrap, field.noise.static], [48, 48, 48, "rgba8", "repeat", true]);

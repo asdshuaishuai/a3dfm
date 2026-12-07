@@ -11,7 +11,7 @@ pub const MAX_SCATTER_ITERATIONS : Int32 = 64
 pub const SCATTER_CHANNELS : Int32 = 10
 
 ///|
-pub const SCATTER_HEADER_WORDS : Int32 = 39
+pub const SCATTER_HEADER_WORDS : Int32 = 40
 
 ///|
 pub const MAX_SCATTER_OCTAVES : Int32 = 6
@@ -65,6 +65,7 @@ pub struct Scatter {
   ambient_gradient : Int32
   normal_shading : Int32
   rim : Int32
+  receive_shadow : Int32
 }
 
 ///|
@@ -96,6 +97,7 @@ pub fn Scatter::empty() -> Scatter {
     ambient_gradient: 0,
     normal_shading: 0,
     rim: 0,
+    receive_shadow: 0,
   }
 }
 
@@ -182,6 +184,11 @@ pub fn Scatter::normal_shading(self : Scatter) -> Int32 {
 ///|
 pub fn Scatter::rim(self : Scatter) -> Int32 {
   self.rim
+}
+
+///|
+pub fn Scatter::receive_shadow(self : Scatter) -> Int32 {
+  self.receive_shadow
 }
 
 ///|
@@ -274,6 +281,7 @@ pub fn World::set_scatter(
   ambient_gradient~ : Int32 = 0,
   normal_shading~ : Int32 = 0,
   rim~ : Int32 = 0,
+  receive_shadow~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
@@ -293,7 +301,9 @@ pub fn World::set_scatter(
     normal_shading < 0 ||
     normal_shading > ONE ||
     rim < 0 ||
-    rim > ONE {
+    rim > ONE ||
+    receive_shadow < 0 ||
+    receive_shadow > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if source == SCATTER_SOURCE_NOISE &&
@@ -379,6 +389,7 @@ pub fn World::set_scatter(
     ambient_gradient,
     normal_shading,
     rim,
+    receive_shadow,
   }
   self.succeed()
   ERR_NONE
@@ -471,6 +482,13 @@ pub fn World::scatter_hash(self : World) -> UInt64 {
         for word in [scatter.normal_shading, scatter.rim] {
           hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
         }
+      }
+      // and so is the geometry shadow a field receives
+      if scatter.receive_shadow != 0 {
+        hash = hash_u64(
+          hash,
+          scatter.receive_shadow.reinterpret_as_uint().to_uint64(),
+        )
       }
     }
   }

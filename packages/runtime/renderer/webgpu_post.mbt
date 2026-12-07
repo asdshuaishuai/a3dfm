@@ -414,6 +414,8 @@ const VOLUME_SHADER : String =
   #|  noiseC: vec4f,
   #|  noiseD: vec4f,
   #|  normals: vec4f,
+  #|  lightVP: mat4x4f,
+  #|  shadowing: vec4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> volume: VolumeUniforms;
@@ -423,6 +425,8 @@ const VOLUME_SHADER : String =
   #|@group(1) @binding(4) var volumeSampler: sampler;
   #|@group(1) @binding(5) var volumeNoise: texture_3d<f32>;
   #|@group(1) @binding(6) var noiseSampler: sampler;
+  #|@group(1) @binding(7) var volumeShadow: texture_depth_2d;
+  #|@group(1) @binding(8) var volumeShadowSampler: sampler_comparison;
   #|
   #|// the normal shading is a pipeline constant: a pipeline that does not ask
   #|// for it is compiled without that code. It has to be a constant and not a
@@ -430,6 +434,10 @@ const VOLUME_SHADER : String =
   #|// march several times slower with that code merely inside the loop, taken
   #|// or not
   #|override volume_normals : bool = false;
+  #|
+  #|// the second switch, for a field that receives the key light's shadow: its
+  #|// samples read the light's depth map, which the group carries for every field
+  #|override volume_geometry_shadow : bool = false;
   #|
   #|struct VolumeOutput {
   #|  @location(0) colour: vec4f,
@@ -513,6 +521,39 @@ const VOLUME_SHADER : String =
   #|    return noiseDensity(position, lightPass) * volumeEdge(uvw, volume.shading.z);
   #|  }
   #|  return textureSampleLevel(volumeDensity, volumeSampler, uvw, 0.0).r * volume.density.x * volumeEdge(uvw, volume.shading.z);
+  #|}
+  #|
+  #|// the shadow box's own measures, as the main shader reads them off the
+  #|// light's matrix: one lateral texel in world units, and the depth range
+  #|fn volumeShadowMeasures() -> vec2f {
+  #|  return vec2f(
+  #|    2.0 / (length(vec3f(volume.lightVP[0].x, volume.lightVP[1].x, volume.lightVP[2].x)) * 1024.0),
+  #|    2.0 / length(vec3f(volume.lightVP[0].z, volume.lightVP[1].z, volume.lightVP[2].z)),
+  #|  );
+  #|}
+  #|
+  #|// the key light's shadow at a sample: the lookup a surface would get at the
+  #|// same point. The map holds the first caster along the light's axis, so one
+  #|// lookup says whether geometry stands between the sample and the light. A
+  #|// sample has no surface: the frontal face's bias, no slope, the plain
+  #|// 3x3 filter
+  #|fn volumeShadowAt(location: vec3f) -> f32 {
+  #|  let clip = volume.lightVP * vec4f(location, 1.0);
+  #|  let projected = clip.xyz / clip.w * 0.5 + vec3f(0.5);
+  #|  if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) {
+  #|    return 1.0;
+  #|  }
+  #|  let shadowUv = vec2f(projected.x, 1.0 - projected.y);
+  #|  let box = volumeShadowMeasures();
+  #|  let bias = box.x * 1.7013 / box.y;
+  #|  var visibility = 0.0;
+  #|  for (var x: i32 = -1; x <= 1; x = x + 1) {
+  #|    for (var y: i32 = -1; y <= 1; y = y + 1) {
+  #|      let offset = vec2f(f32(x), f32(y)) / 1024.0;
+  #|      visibility += textureSampleCompareLevel(volumeShadow, volumeShadowSampler, shadowUv + offset, projected.z - bias);
+  #|    }
+  #|  }
+  #|  return visibility / 9.0;
   #|}
   #|
   #|// the normal of a sample: against the density's gradient, so it points out
@@ -643,6 +684,12 @@ const VOLUME_SHADER : String =
   #|    let facing = max(dot(direction, lightDirection), 0.0);
   #|    key = key + volume.light.rgb * (0.5 * volume.normals.y * surface * grazing * grazing * facing * lightShadow);
   #|    sampleLight = baseAmbient + key;
+  #|  }
+  #|  // the key light's shadow map says whether geometry stands between this
+  #|  // sample and the light; the rim is the key light's too, so it is dimmed with it
+  #|  if (volume_geometry_shadow && volume.shadowing.x > 0.0001) {
+  #|    let baseAmbient = select(ambientLight, localAmbient, ambientGrad > 0.0001);
+  #|    sampleLight = baseAmbient + (sampleLight - baseAmbient) * mix(1.0, volumeShadowAt(location), volume.shadowing.x);
   #|  }
   #|  return sampleLight;
   #|}
@@ -1563,7 +1610,7 @@ const POST_PASS_LENS_DEPTH : Int32 = 19
 const POST_PASS_COUNT : Int32 = 20
 
 ///|
-const POST_UNIFORM_FLOATS : Int32 = 60
+const POST_UNIFORM_FLOATS : Int32 = 80
 
 ///|
 priv struct GpuTarget {
@@ -1604,8 +1651,8 @@ priv struct GpuPost {
   volume_pipeline_layout : JsValue
   volume_pipeline : GpuRenderPipeline
   volume_half_pipeline : GpuRenderPipeline
-  mut volume_normal_pipeline : GpuRenderPipeline?
-  mut volume_normal_half_pipeline : GpuRenderPipeline?
+  volume_variant_pipelines : Array[GpuRenderPipeline?]
+  volume_variant_half_pipelines : Array[GpuRenderPipeline?]
   volume_upsample_pipeline : GpuRenderPipeline
   sky_bg_pipeline : GpuRenderPipeline
   space_time_pipeline : GpuRenderPipeline
@@ -1751,6 +1798,8 @@ fn volume_texture_layout_descriptor() -> JsObject {
         layout_entry(4, "sampler", sampler_type("filtering")),
         layout_entry(5, "texture", volume),
         layout_entry(6, "sampler", sampler_type("filtering")),
+        layout_entry(7, "texture", sampler_type("depth")),
+        layout_entry(8, "sampler", sampler_type("comparison")),
       ]),
     ),
   )
@@ -1764,7 +1813,7 @@ fn create_volume_pipeline(
   fragment_shader : GpuShaderModule,
   format : String,
   pipeline_layout : JsValue,
-  normals : Bool,
+  flags : Int32,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(vertex_shader))
@@ -1788,9 +1837,10 @@ fn create_volume_pipeline(
   let fragment = js_object_new()
   js_set(fragment, "module", to_js(fragment_shader))
   js_set(fragment, "entryPoint", to_js("volumeMain"))
-  if normals {
+  if flags != 0 {
     let constants = js_object_new()
-    js_set(constants, "volume_normals", to_js(true))
+    js_set(constants, "volume_normals", to_js((flags & 1) != 0))
+    js_set(constants, "volume_geometry_shadow", to_js((flags & 2) != 0))
     js_set(fragment, "constants", to_js(constants))
   }
   js_set(fragment, "targets", to_js(js_array_from([target])))
@@ -1812,7 +1862,7 @@ fn create_volume_half_pipeline(
   fragment_shader : GpuShaderModule,
   format : String,
   pipeline_layout : JsValue,
-  normals : Bool,
+  flags : Int32,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(vertex_shader))
@@ -1824,9 +1874,10 @@ fn create_volume_half_pipeline(
   let fragment = js_object_new()
   js_set(fragment, "module", to_js(fragment_shader))
   js_set(fragment, "entryPoint", to_js("volumeMain"))
-  if normals {
+  if flags != 0 {
     let constants = js_object_new()
-    js_set(constants, "volume_normals", to_js(true))
+    js_set(constants, "volume_normals", to_js((flags & 1) != 0))
+    js_set(constants, "volume_geometry_shadow", to_js((flags & 2) != 0))
     js_set(fragment, "constants", to_js(constants))
   }
   js_set(fragment, "targets", to_js(js_array_from([target])))
@@ -2136,17 +2187,17 @@ fn create_gpu_post(
     volume_texture_layout,
     volume_pipeline: create_volume_pipeline(
       device, post_shader, volume_shader, "rgba16float", volume_pipeline_layout,
-      false,
+      0,
     ),
     volume_half_pipeline: create_volume_half_pipeline(
       device, post_shader, volume_shader, "rgba16float", volume_pipeline_layout,
-      false,
+      0,
     ),
     volume_shader,
     post_shader,
     volume_pipeline_layout,
-    volume_normal_pipeline: None,
-    volume_normal_half_pipeline: None,
+    volume_variant_pipelines: [None, None, None],
+    volume_variant_half_pipelines: [None, None, None],
     volume_upsample_pipeline: create_volume_upsample_pipeline(
       device, post_shader, "rgba16float", post_pipeline_layout,
     ),
@@ -2318,6 +2369,7 @@ fn volume_uniforms(
   field : JsValue,
   max_steps : Int32,
   premul : Float,
+  light_vp : JsFloat32Array,
 ) -> Array[Float] {
   let eye = js_vec3(js_get(camera, "position"))
   let target = js_vec3(js_get(camera, "target"))
@@ -2327,6 +2379,10 @@ fn volume_uniforms(
   let light_color = linear_color(js_string(light, "color"))
   let light_position = js_vec3(js_get(light, "position"))
   let noise_values = volume_noise_values(field)
+  let lightVP = Array::make(16, 0.0F)
+  for index in 0..<16 {
+    lightVP[index] = float_get(light_vp, index)
+  }
   let values = [
     eye.x,
     eye.y,
@@ -2389,6 +2445,14 @@ fn volume_uniforms(
     Float::from_int(js_int(field, "resolution")),
     0.0F,
   ]
+  // then the light's matrix and the switches' second vec4
+  for index in 0..<16 {
+    values.push(lightVP[index])
+  }
+  values.push(js_float(field, "receiveShadow"))
+  values.push(0.0F)
+  values.push(0.0F)
+  values.push(0.0F)
   values
 }
 
@@ -2602,40 +2666,46 @@ fn ensure_volume_half_target(
 }
 
 ///|
-// the volume pipelines with the normal shading, built the first time a field
-// that uses one is drawn
-fn ensure_volume_normal_pipeline(
+// a specialised volume pipeline (1 the normal shading, 2 the geometry shadow
+// a field receives), built the first time a field with those switches is drawn
+fn ensure_volume_variant_pipeline(
   renderer : GpuRenderer,
   half : Bool,
+  flags : Int32,
 ) -> GpuRenderPipeline {
   let post = renderer.post
-  if half {
-    if post.volume_normal_half_pipeline is Some(pipeline) {
-      return pipeline
-    }
-    let pipeline = create_volume_half_pipeline(
+  let built = if half {
+    post.volume_variant_half_pipelines[flags - 1]
+  } else {
+    post.volume_variant_pipelines[flags - 1]
+  }
+  if built is Some(pipeline) {
+    return pipeline
+  }
+  let pipeline = if half {
+    create_volume_half_pipeline(
       renderer.device,
       post.post_shader,
       post.volume_shader,
       "rgba16float",
       post.volume_pipeline_layout,
-      true,
+      flags,
     )
-    post.volume_normal_half_pipeline = Some(pipeline)
-    return pipeline
+  } else {
+    create_volume_pipeline(
+      renderer.device,
+      post.post_shader,
+      post.volume_shader,
+      "rgba16float",
+      post.volume_pipeline_layout,
+      flags,
+    )
   }
-  if post.volume_normal_pipeline is Some(pipeline) {
-    return pipeline
+  if half {
+    post.volume_variant_half_pipelines[flags - 1] = Some(pipeline)
+  } else {
+    post.volume_variant_pipelines[flags - 1] = Some(pipeline)
   }
-  let pipeline = create_volume_pipeline(
-    renderer.device,
-    post.post_shader,
-    post.volume_shader,
-    "rgba16float",
-    post.volume_pipeline_layout,
-    true,
-  )
-  post.volume_normal_pipeline = Some(pipeline)
   pipeline
 }
 
@@ -2649,13 +2719,20 @@ fn render_webgpu_volumes(
   let environment = js_get(plan, "environment")
   let camera = js_get(plan, "camera")
   let light = js_get(plan, "light")
+  let light_vp = light_view_projection(plan)
   let full_width : Int32 = from_js(js_get(plan, "width"))
   let full_height : Int32 = from_js(js_get(plan, "height"))
   for index in 0..<js_array_length(scatters) {
     let field = js_array_get(scatters, index)
     let noise = js_string(field, "source") == "noise"
-    let shaped = js_float(field, "normalShading") > 0.0F ||
-      js_float(field, "rim") > 0.0F
+    // 1 the normal shading, 2 the geometry shadow a field receives
+    let flags = (if js_float(field, "normalShading") > 0.0F ||
+        js_float(field, "rim") > 0.0F {
+        1
+      } else {
+        0
+      }) |
+      (if js_float(field, "receiveShadow") > 0.0F { 2 } else { 0 })
     let scaled = noise && renderer.volume_resolution < 0.999F
     let draw_width = if scaled {
       scaled_volume_size(full_width, renderer.volume_resolution)
@@ -2697,6 +2774,7 @@ fn render_webgpu_volumes(
         } else {
           0.0F
         },
+        light_vp,
       ),
     )
     let id : Int32 = from_js(js_get(field, "id"))
@@ -2717,6 +2795,8 @@ fn render_webgpu_volumes(
             bind_group_entry(4, to_js(renderer.post.sampler)),
             bind_group_entry(5, noise_view),
             bind_group_entry(6, to_js(renderer.post.noise_sampler)),
+            bind_group_entry(7, to_js(renderer.shadow_view)),
+            bind_group_entry(8, to_js(renderer.shadow_sampler)),
           ]),
         ),
       )
@@ -2751,8 +2831,8 @@ fn render_webgpu_volumes(
       let half_pass = gpu_begin_render_pass(encoder, half_desc)
       gpu_pass_set_pipeline(
         half_pass,
-        if shaped {
-          ensure_volume_normal_pipeline(renderer, true)
+        if flags != 0 {
+          ensure_volume_variant_pipeline(renderer, true, flags)
         } else {
           renderer.post.volume_half_pipeline
         },
@@ -2832,8 +2912,8 @@ fn render_webgpu_volumes(
       let pass = gpu_begin_render_pass(encoder, descriptor)
       gpu_pass_set_pipeline(
         pass,
-        if shaped {
-          ensure_volume_normal_pipeline(renderer, false)
+        if flags != 0 {
+          ensure_volume_variant_pipeline(renderer, false, flags)
         } else {
           renderer.post.volume_pipeline
         },

@@ -100,6 +100,7 @@ const SHADER : String =
   #|  fog: vec4f,
   #|  scatter: f32,
   #|  fieldShadowOn: f32,
+  #|  parallaxOcclusion: f32,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -508,11 +509,82 @@ const SHADER : String =
   #|  return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
   #|}
   #|
+  #|// the height map is a volume under the macro surface, and a ray that reads it
+  #|// meets the field's own surface first: with parallax occlusion on the ray sinks a
+  #|// texel of the way at a time until its depth passes the map's height, a secant
+  #|// step and three bisections find where it passed, and every lookup reads the
+  #|// hit; off, one
+  #|// step keeps the map's height at the macro point
+  #|
+  #|fn heightLookup(uv: vec2f, nGeo: vec3f, tangent: vec3f, bitangent: vec3f, tLen2: f32, bLen2: f32, toEye: vec3f) -> vec3f {
+  #|  let facing = max(dot(toEye, nGeo), 0.05);
+  #|  let height = textureSampleLevel(heightMap, heightSampler, uv, 0.0).r * uniforms.heightScale;
+  #|  let slide = (toEye - nGeo * facing) * (height / facing);
+  #|  let shifted = uv - vec2f(dot(slide, tangent) / tLen2, dot(slide, bitangent) / bLen2);
+  #|  if (uniforms.parallaxOcclusion < 0.5) { return vec3f(shifted, height); }
+  #|  if (height <= 0.0) { return vec3f(uv, 0.0); }
+  #|  let eye = normalize(toEye);
+  #|  let slope = max(dot(eye, nGeo), 0.05);
+  #|  let eyeUv = vec2f(dot(eye, tangent) / tLen2, dot(eye, bitangent) / bLen2);
+  #|  let texelStep = vec2f(1.0) / max(vec2f(textureDimensions(heightMap)), vec2f(1.0));
+  #|  let travel = max(abs(eyeUv.x) / texelStep.x, abs(eyeUv.y) / texelStep.y) * uniforms.heightScale / slope;
+  #|  let samples = i32(clamp(ceil(travel), 8.0, 32.0));
+  #|  let stride = uniforms.heightScale / f32(samples);
+  #|  var before = 0.0;
+  #|  var gapBefore = -height;
+  #|  var after = stride;
+  #|  var gapAfter = 0.0;
+  #|  var crossed = false;
+  #|  for (var k = 1; k <= 32; k = k + 1) {
+  #|    if (k > samples) { break; }
+  #|    after = stride * f32(k);
+  #|    gapAfter = after - textureSampleLevel(heightMap, heightSampler, uv - eyeUv * (after / slope), 0.0).r * uniforms.heightScale;
+  #|    if (gapAfter >= 0.0) { crossed = true; break; }
+  #|    before = after;
+  #|    gapBefore = gapAfter;
+  #|  }
+  #|  if (!crossed) { return vec3f(uv - eyeUv * (uniforms.heightScale / slope), uniforms.heightScale); }
+  #|  var uvBefore = uv - eyeUv * (before / slope);
+  #|  var uvAfter = uv - eyeUv * (after / slope);
+  #|  for (var r = 0; r < 4; r = r + 1) {
+  #|    // a secant step first (the root of a linear field in one go), then three of bisection: where the
+  #|    // ray grazes the field the secant alone stands still on one end of the bracket
+  #|    let share = select(0.5, gapBefore / (gapBefore - gapAfter), r == 0);
+  #|    let middle = mix(before, after, share);
+  #|    let uvMiddle = mix(uvBefore, uvAfter, share);
+  #|    let gapMiddle = middle - textureSampleLevel(heightMap, heightSampler, uvMiddle, 0.0).r * uniforms.heightScale;
+  #|    if (gapMiddle < 0.0) { before = middle; gapBefore = gapMiddle; uvBefore = uvMiddle; } else { after = middle; gapAfter = gapMiddle; uvAfter = uvMiddle; }
+  #|  }
+  #|  // the point above the field is the hit, so no hit starts under the surface it is lit from
+  #|  return vec3f(uvBefore, before);
+  #|}
+  #|
+  #|
+  #|// whether the key light reaches a point of the height field: eight samples from
+  #|// there up to the macro surface's plane, and the deepest that lies under the
+  #|// field's own surface, against one sample's rise
+  #|fn heightShadow(uv: vec2f, depth: f32, nGeo: vec3f, tangent: vec3f, bitangent: vec3f, tLen2: f32, bLen2: f32, worldPosition: vec3f) -> f32 {
+  #|  let light = normalize(uniforms.lightPosition.xyz - worldPosition);
+  #|  let lift = dot(light, nGeo);
+  #|  if (lift <= 0.0) { return 1.0; }
+  #|  let lightUv = vec2f(dot(light, tangent) / tLen2, dot(light, bitangent) / bLen2);
+  #|  let rise = depth / (8.0 * lift);
+  #|  var deepest = 0.0;
+  #|  for (var j = 1; j <= 8; j = j + 1) {
+  #|    let along = rise * f32(j);
+  #|    let gap = (depth - along * lift) - textureSampleLevel(heightMap, heightSampler, uv + lightUv * along, 0.0).r * uniforms.heightScale;
+  #|    deepest = max(deepest, gap);
+  #|  }
+  #|  return 1.0 - clamp(deepest / max(depth / 8.0, 1e-6), 0.0, 1.0);
+  #|}
+  #|
+  #|
   #|@fragment
   #|fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
   #|  var uv = input.uv;
   #|  var bumped = input.normal;
   #|  var hasBump = false;
+  #|  var heightVisibility = 1.0;
   #|  if (uniforms.heightScale > 0.0) {
   #|    let nGeo = normalize(input.normal);
   #|    let dp1 = dpdx(input.worldPosition);
@@ -524,9 +596,13 @@ const SHADER : String =
   #|      let tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
   #|      let bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
   #|      let toEye = uniforms.cameraPosition.xyz - input.worldPosition;
-  #|      let facing = max(dot(toEye, nGeo), 0.05);
-  #|      let slide = (toEye - nGeo * facing) * (textureSampleLevel(heightMap, heightSampler, input.uv, 0.0).r * uniforms.heightScale / facing);
-  #|      uv -= vec2f(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      let tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      let bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      let looked = heightLookup(input.uv, nGeo, tangent, bitangent, tLen2, bLen2, toEye);
+  #|      uv = looked.xy;
+  #|      if (uniforms.parallaxOcclusion > 0.5) {
+  #|        heightVisibility = heightShadow(uv, looked.z, nGeo, tangent, bitangent, tLen2, bLen2, input.worldPosition);
+  #|      }
   #|      let texelStep = vec2f(1.0) / max(vec2f(textureDimensions(heightMap)), vec2f(1.0));
   #|      let hL = textureSampleLevel(heightMap, heightSampler, uv - vec2f(texelStep.x, 0.0), 0.0).r;
   #|      let hR = textureSampleLevel(heightMap, heightSampler, uv + vec2f(texelStep.x, 0.0), 0.0).r;
@@ -534,8 +610,6 @@ const SHADER : String =
   #|      let hU = textureSampleLevel(heightMap, heightSampler, uv + vec2f(0.0, texelStep.y), 0.0).r;
   #|      let dhdu = (hR - hL) / (2.0 * texelStep.x);
   #|      let dhdv = (hU - hD) / (2.0 * texelStep.y);
-  #|      let tLen2 = max(dot(tangent, tangent), 1e-8);
-  #|      let bLen2 = max(dot(bitangent, bitangent), 1e-8);
   #|      bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uniforms.heightScale) - (bitangent / bLen2) * (dhdv * uniforms.heightScale));
   #|      hasBump = true;
   #|    }
@@ -592,6 +666,7 @@ const SHADER : String =
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
   #|  if (nDotL > 0.0 || uniforms.scatter > 0.0001) {
   #|    direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, input.normal, l, input.position.xyz));
+  #|    direct *= heightVisibility;
   #|  }
   #|  for (var i: i32 = 0; i < 3; i = i + 1) {
   #|    if (i >= i32(uniforms.fillCount)) {
@@ -821,6 +896,7 @@ const PARAM_SHADER : String =
   #|  lens: vec4f,
   #|  fog: vec4f,
   #|  scatter: f32,
+  #|  parallaxOcclusion: f32,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -960,6 +1036,57 @@ const PARAM_SHADER : String =
   #|// the shading the view ray reflected about the shaded normal, which is where the
   #|// analytic sky is read, and that normal's dot with the view; the last output is the
   #|// share of its own shading a transmissive surface keeps, and zero for an opaque one
+  #|// the height map is a volume under the macro surface, and a ray that reads it
+  #|// meets the field's own surface first: with parallax occlusion on the ray sinks a
+  #|// texel of the way at a time until its depth passes the map's height, a secant
+  #|// step and three bisections find where it passed, and every lookup reads the
+  #|// hit; off, one
+  #|// step keeps the map's height at the macro point
+  #|
+  #|fn heightLookup(uv: vec2f, nGeo: vec3f, tangent: vec3f, bitangent: vec3f, tLen2: f32, bLen2: f32, toEye: vec3f) -> vec3f {
+  #|  let facing = max(dot(toEye, nGeo), 0.05);
+  #|  let height = textureSampleLevel(heightMap, heightSampler, uv, 0.0).r * uniforms.heightScale;
+  #|  let slide = (toEye - nGeo * facing) * (height / facing);
+  #|  let shifted = uv - vec2f(dot(slide, tangent) / tLen2, dot(slide, bitangent) / bLen2);
+  #|  if (uniforms.parallaxOcclusion < 0.5) { return vec3f(shifted, height); }
+  #|  if (height <= 0.0) { return vec3f(uv, 0.0); }
+  #|  let eye = normalize(toEye);
+  #|  let slope = max(dot(eye, nGeo), 0.05);
+  #|  let eyeUv = vec2f(dot(eye, tangent) / tLen2, dot(eye, bitangent) / bLen2);
+  #|  let texelStep = vec2f(1.0) / max(vec2f(textureDimensions(heightMap)), vec2f(1.0));
+  #|  let travel = max(abs(eyeUv.x) / texelStep.x, abs(eyeUv.y) / texelStep.y) * uniforms.heightScale / slope;
+  #|  let samples = i32(clamp(ceil(travel), 8.0, 32.0));
+  #|  let stride = uniforms.heightScale / f32(samples);
+  #|  var before = 0.0;
+  #|  var gapBefore = -height;
+  #|  var after = stride;
+  #|  var gapAfter = 0.0;
+  #|  var crossed = false;
+  #|  for (var k = 1; k <= 32; k = k + 1) {
+  #|    if (k > samples) { break; }
+  #|    after = stride * f32(k);
+  #|    gapAfter = after - textureSampleLevel(heightMap, heightSampler, uv - eyeUv * (after / slope), 0.0).r * uniforms.heightScale;
+  #|    if (gapAfter >= 0.0) { crossed = true; break; }
+  #|    before = after;
+  #|    gapBefore = gapAfter;
+  #|  }
+  #|  if (!crossed) { return vec3f(uv - eyeUv * (uniforms.heightScale / slope), uniforms.heightScale); }
+  #|  var uvBefore = uv - eyeUv * (before / slope);
+  #|  var uvAfter = uv - eyeUv * (after / slope);
+  #|  for (var r = 0; r < 4; r = r + 1) {
+  #|    // a secant step first (the root of a linear field in one go), then three of bisection: where the
+  #|    // ray grazes the field the secant alone stands still on one end of the bracket
+  #|    let share = select(0.5, gapBefore / (gapBefore - gapAfter), r == 0);
+  #|    let middle = mix(before, after, share);
+  #|    let uvMiddle = mix(uvBefore, uvAfter, share);
+  #|    let gapMiddle = middle - textureSampleLevel(heightMap, heightSampler, uvMiddle, 0.0).r * uniforms.heightScale;
+  #|    if (gapMiddle < 0.0) { before = middle; gapBefore = gapMiddle; uvBefore = uvMiddle; } else { after = middle; gapAfter = gapMiddle; uvAfter = uvMiddle; }
+  #|  }
+  #|  // the point above the field is the hit, so no hit starts under the surface it is lit from
+  #|  return vec3f(uvBefore, before);
+  #|}
+  #|
+  #|
   #|@fragment
   #|fn paramMain(input: ParamVertexOutput) -> ParamOutput {
   #|  var uv = input.uv;
@@ -976,9 +1103,10 @@ const PARAM_SHADER : String =
   #|      let tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
   #|      let bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
   #|      let toEye = uniforms.cameraPosition.xyz - input.worldPosition;
-  #|      let facing = max(dot(toEye, nGeo), 0.05);
-  #|      let slide = (toEye - nGeo * facing) * (textureSampleLevel(heightMap, heightSampler, input.uv, 0.0).r * uniforms.heightScale / facing);
-  #|      uv -= vec2f(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      let tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      let bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      let looked = heightLookup(input.uv, nGeo, tangent, bitangent, tLen2, bLen2, toEye);
+  #|      uv = looked.xy;
   #|      let texelStep = vec2f(1.0) / max(vec2f(textureDimensions(heightMap)), vec2f(1.0));
   #|      let hL = textureSampleLevel(heightMap, heightSampler, uv - vec2f(texelStep.x, 0.0), 0.0).r;
   #|      let hR = textureSampleLevel(heightMap, heightSampler, uv + vec2f(texelStep.x, 0.0), 0.0).r;
@@ -986,8 +1114,6 @@ const PARAM_SHADER : String =
   #|      let hU = textureSampleLevel(heightMap, heightSampler, uv + vec2f(0.0, texelStep.y), 0.0).r;
   #|      let dhdu = (hR - hL) / (2.0 * texelStep.x);
   #|      let dhdv = (hU - hD) / (2.0 * texelStep.y);
-  #|      let tLen2 = max(dot(tangent, tangent), 1e-8);
-  #|      let bLen2 = max(dot(bitangent, bitangent), 1e-8);
   #|      bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uniforms.heightScale) - (bitangent / bLen2) * (dhdv * uniforms.heightScale));
   #|      hasBump = true;
   #|    }
@@ -1494,6 +1620,7 @@ priv struct GpuRenderer {
   mut quality_ssr : Float
   mut quality_ao : Float
   mut quality_bloom : Float
+  mut quality_parallax : Float
   mut volume_resolution : Float
   mut volume_steps : Int32
   mut profile_stop : Int32
@@ -2885,6 +3012,7 @@ fn create_webgpu_renderer_state(
     quality_ssr: 1.0,
     quality_ao: 1.0,
     quality_bloom: 1.0,
+    quality_parallax: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     profile_stop: -1,
@@ -2969,6 +3097,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "anisotropy", to_js(1))
   js_set(features, "volumeResolution", to_js(1.0))
   js_set(features, "volumeSteps", to_js(48))
+  js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -3119,6 +3248,7 @@ fn create_webgpu_renderer_state(
       renderer.quality_ssr = quality_flag(config, "ssr")
       renderer.quality_ao = quality_flag(config, "ao")
       renderer.quality_bloom = quality_flag(config, "bloom")
+      renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       let level = quality_anisotropy(config, 16)
       if level != renderer.anisotropy {
         apply_gpu_anisotropy(renderer, level)
@@ -3138,6 +3268,17 @@ fn create_webgpu_renderer_state(
         to_js(renderer.volume_resolution),
       )
       js_set(renderer.features, "volumeSteps", to_js(renderer.volume_steps))
+      js_set(
+        renderer.features,
+        "parallaxOcclusion",
+        to_js(
+          if renderer.quality_parallax > 0.5 {
+            "texel-march-shadow8"
+          } else {
+            "off"
+          },
+        ),
+      )
     }),
   )
   js_set(api, "profileReport", to_js(fn() -> JsArray { js_array_new() }))
@@ -3159,6 +3300,8 @@ fn create_webgpu_renderer_state(
   )
   to_js(api)
 }
+
+///|
 
 ///|
 fn quality_anisotropy(config : JsValue, maximum : Int32) -> Int32 {
@@ -3598,6 +3741,7 @@ fn write_uniform(
   float_set(data, 203, 0.0F)
   float_set(data, 204, js_float(draw, "scatter"))
   float_set(data, 205, if field_shadow_count(plan) > 0 { 1.0F } else { 0.0F })
+  float_set(data, 206, renderer.quality_parallax)
   for index in 0..<48 {
     float_set(data, 140 + index, float_get(renderer.lamp_matrices, index))
   }

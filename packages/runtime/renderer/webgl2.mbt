@@ -119,9 +119,85 @@ const VERTEX_MAIN : String =
   #|}
 
 ///|
-const FRAGMENT_SOURCE : String =
+
+///|
+const FRAGMENT_HEAD : String =
   #|#version 300 es
   #|precision highp float;
+
+///|
+// the height map is a volume under the macro surface, and a ray that reads it
+// meets the field's own surface first: with parallax occlusion on the ray sinks a
+// texel of the way at a time until its depth passes the map's height, a secant
+// step and three bisections find where it passed, and every lookup reads the
+// hit; off, one
+// step keeps the map's height at the macro point. Both main programs share it
+const HEIGHT_SEARCH_SOURCE : String =
+  #|uniform sampler2D uHeightMap;
+  #|uniform float uHeightScale;
+  #|uniform float uParallaxOcclusion;
+  #|vec3 heightLookup(vec2 uv, vec3 nGeo, vec3 tangent, vec3 bitangent, float tLen2, float bLen2, vec3 toEye) {
+  #|  float facing = max(dot(toEye, nGeo), 0.05);
+  #|  float height = textureLod(uHeightMap, uv, 0.0).r * uHeightScale;
+  #|  vec3 slide = (toEye - nGeo * facing) * (height / facing);
+  #|  vec2 shifted = uv - vec2(dot(slide, tangent) / tLen2, dot(slide, bitangent) / bLen2);
+  #|  if (uParallaxOcclusion < 0.5) return vec3(shifted, height);
+  #|  if (height <= 0.0) return vec3(uv, 0.0);
+  #|  vec3 eye = normalize(toEye);
+  #|  float slope = max(dot(eye, nGeo), 0.05);
+  #|  vec2 eyeUv = vec2(dot(eye, tangent) / tLen2, dot(eye, bitangent) / bLen2);
+  #|  vec2 texelStep = 1.0 / max(vec2(textureSize(uHeightMap, 0)), vec2(1.0));
+  #|  float travel = max(abs(eyeUv.x) / texelStep.x, abs(eyeUv.y) / texelStep.y) * uHeightScale / slope;
+  #|  int samples = int(clamp(ceil(travel), 8.0, 32.0));
+  #|  float stride = uHeightScale / float(samples);
+  #|  float before = 0.0;
+  #|  float gapBefore = -height;
+  #|  float after = stride;
+  #|  float gapAfter = 0.0;
+  #|  bool crossed = false;
+  #|  for (int k = 1; k <= 32; k++) {
+  #|    if (k > samples) break;
+  #|    after = stride * float(k);
+  #|    gapAfter = after - textureLod(uHeightMap, uv - eyeUv * (after / slope), 0.0).r * uHeightScale;
+  #|    if (gapAfter >= 0.0) { crossed = true; break; }
+  #|    before = after;
+  #|    gapBefore = gapAfter;
+  #|  }
+  #|  if (!crossed) return vec3(uv - eyeUv * (uHeightScale / slope), uHeightScale);
+  #|  vec2 uvBefore = uv - eyeUv * (before / slope);
+  #|  vec2 uvAfter = uv - eyeUv * (after / slope);
+  #|  // a secant step first (the root of a linear field in one go), then three of bisection: where the
+  #|  // ray grazes the field the secant alone stands still on one end of the bracket
+  #|  for (int r = 0; r < 4; r++) {
+  #|    float share = r == 0 ? gapBefore / (gapBefore - gapAfter) : 0.5;
+  #|    float middle = mix(before, after, share);
+  #|    vec2 uvMiddle = mix(uvBefore, uvAfter, share);
+  #|    float gapMiddle = middle - textureLod(uHeightMap, uvMiddle, 0.0).r * uHeightScale;
+  #|    if (gapMiddle < 0.0) { before = middle; gapBefore = gapMiddle; uvBefore = uvMiddle; } else { after = middle; gapAfter = gapMiddle; uvAfter = uvMiddle; }
+  #|  }
+  #|  // the point above the field is the hit, so no hit starts under the surface it is lit from
+  #|  return vec3(uvBefore, before);
+  #|}
+  #|// whether the key light reaches a point of the height field: eight samples from
+  #|// there up to the macro surface's plane, and the deepest that lies under the
+  #|// field's own surface, against one sample's rise
+  #|float heightShadow(vec2 uv, float depth, vec3 nGeo, vec3 tangent, vec3 bitangent, float tLen2, float bLen2, vec3 lightPosition, vec3 worldPosition) {
+  #|  vec3 light = normalize(lightPosition - worldPosition);
+  #|  float lift = dot(light, nGeo);
+  #|  if (lift <= 0.0) return 1.0;
+  #|  vec2 lightUv = vec2(dot(light, tangent) / tLen2, dot(light, bitangent) / bLen2);
+  #|  float rise = depth / (8.0 * lift);
+  #|  float deepest = 0.0;
+  #|  for (int j = 1; j <= 8; j++) {
+  #|    float along = rise * float(j);
+  #|    float gap = (depth - along * lift) - textureLod(uHeightMap, uv + lightUv * along, 0.0).r * uHeightScale;
+  #|    deepest = max(deepest, gap);
+  #|  }
+  #|  return 1.0 - clamp(deepest / max(depth / 8.0, 1e-6), 0.0, 1.0);
+  #|}
+
+///|
+const FRAGMENT_SOURCE : String =
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
   #|uniform mat4 uLightVP;
@@ -133,8 +209,6 @@ const FRAGMENT_SOURCE : String =
   #|uniform sampler2D uMetallicTexture;
   #|uniform sampler2D uAoMap;
   #|uniform float uAoMapFlag;
-  #|uniform sampler2D uHeightMap;
-  #|uniform float uHeightScale;
   #|uniform vec4 uHaze;
   #|uniform float uScatter;
   #|uniform float uMetallicFlag;
@@ -458,6 +532,7 @@ const FRAGMENT_SOURCE : String =
   #|void main() {
   #|  vec2 uv = vUv;
   #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
+  #|  float heightVisibility = 1.0;
   #|  if (uHeightScale > 0.0) {
   #|    vec3 nGeo = normalize(vNormal);
   #|    vec3 dp1 = dFdx(vWorldPosition);
@@ -469,9 +544,13 @@ const FRAGMENT_SOURCE : String =
   #|      vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
   #|      vec3 bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
   #|      vec3 toEye = uCameraPosition - vWorldPosition;
-  #|      float facing = max(dot(toEye, nGeo), 0.05);
-  #|      vec3 slide = (toEye - nGeo * facing) * (textureLod(uHeightMap, vUv, 0.0).r * uHeightScale / facing);
-  #|      uv -= vec2(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      float tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      float bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      vec3 looked = heightLookup(vUv, nGeo, tangent, bitangent, tLen2, bLen2, toEye);
+  #|      uv = looked.xy;
+  #|      if (uParallaxOcclusion > 0.5) {
+  #|        heightVisibility = heightShadow(uv, looked.z, nGeo, tangent, bitangent, tLen2, bLen2, uLightPosition, vWorldPosition);
+  #|      }
   #|      vec2 texelStep = 1.0 / max(vec2(textureSize(uHeightMap, 0)), vec2(1.0));
   #|      float hL = textureLod(uHeightMap, uv - vec2(texelStep.x, 0.0), 0.0).r;
   #|      float hR = textureLod(uHeightMap, uv + vec2(texelStep.x, 0.0), 0.0).r;
@@ -479,8 +558,6 @@ const FRAGMENT_SOURCE : String =
   #|      float hU = textureLod(uHeightMap, uv + vec2(0.0, texelStep.y), 0.0).r;
   #|      float dhdu = (hR - hL) / (2.0 * texelStep.x);
   #|      float dhdv = (hU - hD) / (2.0 * texelStep.y);
-  #|      float tLen2 = max(dot(tangent, tangent), 1e-8);
-  #|      float bLen2 = max(dot(bitangent, bitangent), 1e-8);
   #|      vec3 bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uHeightScale) - (bitangent / bLen2) * (dhdv * uHeightScale));
   #|      n = normalize(mix(bumped, perturbNormal(bumped, vWorldPosition, uv), uTextureFlags.y));
   #|    }
@@ -531,6 +608,7 @@ const FRAGMENT_SOURCE : String =
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
   #|  if (nDotL > 0.0 || uScatter > 0.0001) {
   #|    direct *= mix(0.25, 1.0, shadowFactor(n, l));
+  #|    direct *= heightVisibility;
   #|  }
   #|  for (int i = 0; i < 3; i++) {
   #|    if (i >= uFillCount) break;
@@ -1187,8 +1265,6 @@ const SSR_PARAM_VERTEX_MAIN : String =
 
 ///|
 const SSR_PARAM_FRAGMENT_SOURCE : String =
-  #|#version 300 es
-  #|precision highp float;
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
   #|in vec2 vUv;
@@ -1197,8 +1273,6 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|uniform sampler2D uNormalTexture;
   #|uniform sampler2D uRoughnessTexture;
   #|uniform sampler2D uMetallicTexture;
-  #|uniform sampler2D uHeightMap;
-  #|uniform float uHeightScale;
   #|uniform vec4 uTextureFlags;
   #|uniform float uMetallicFlag;
   #|uniform float uOpacity;
@@ -1260,9 +1334,10 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|      vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / jacobian;
   #|      vec3 bitangent = (dp2 * duv1.x - dp1 * duv2.x) / jacobian;
   #|      vec3 toEye = uCameraPosition - vWorldPosition;
-  #|      float facing = max(dot(toEye, nGeo), 0.05);
-  #|      vec3 slide = (toEye - nGeo * facing) * (textureLod(uHeightMap, vUv, 0.0).r * uHeightScale / facing);
-  #|      uv -= vec2(dot(slide, tangent) / max(dot(tangent, tangent), 1e-8), dot(slide, bitangent) / max(dot(bitangent, bitangent), 1e-8));
+  #|      float tLen2 = max(dot(tangent, tangent), 1e-8);
+  #|      float bLen2 = max(dot(bitangent, bitangent), 1e-8);
+  #|      vec3 looked = heightLookup(vUv, nGeo, tangent, bitangent, tLen2, bLen2, toEye);
+  #|      uv = looked.xy;
   #|      vec2 texelStep = 1.0 / max(vec2(textureSize(uHeightMap, 0)), vec2(1.0));
   #|      float hL = textureLod(uHeightMap, uv - vec2(texelStep.x, 0.0), 0.0).r;
   #|      float hR = textureLod(uHeightMap, uv + vec2(texelStep.x, 0.0), 0.0).r;
@@ -1270,8 +1345,6 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|      float hU = textureLod(uHeightMap, uv + vec2(0.0, texelStep.y), 0.0).r;
   #|      float dhdu = (hR - hL) / (2.0 * texelStep.x);
   #|      float dhdv = (hU - hD) / (2.0 * texelStep.y);
-  #|      float tLen2 = max(dot(tangent, tangent), 1e-8);
-  #|      float bLen2 = max(dot(bitangent, bitangent), 1e-8);
   #|      vec3 bumped = normalize(nGeo - (tangent / tLen2) * (dhdu * uHeightScale) - (bitangent / bLen2) * (dhdv * uHeightScale));
   #|      n = normalize(mix(bumped, perturbNormal(bumped, vWorldPosition, uv), uTextureFlags.y));
   #|    }
@@ -3204,6 +3277,7 @@ priv struct GlRenderer {
   mut quality_ssr : Float
   mut quality_ao : Float
   mut quality_bloom : Float
+  mut quality_parallax : Float
   mut volume_resolution : Float
   mut volume_steps : Int32
   volume_upsample_program : GlProgram
@@ -3452,9 +3526,9 @@ fn colour_uniform_names() -> Array[String] {
     "uLightColor", "uAmbientColor", "uAmbientIntensity", "uViewport", "uFocal", "uUvTransform",
     "uJitter", "uLens", "uExposure", "uLightVP", "uShadowMap", "uPattern", "uTexture",
     "uNormalTexture", "uRoughnessTexture", "uEmissiveTexture", "uMetallicTexture",
-    "uAoMap", "uAoMapFlag", "uHeightMap", "uHeightScale", "uMetallicFlag", "uOpacity",
-    "uTransmission", "uAbsorption", "uSpecular", "uOpacityMode", "uSceneColor", "uSceneDepth",
-    "uTextureFlags", "uSky", "uShadowSoftness", "uFieldShadow", "uFieldShadowOn",
+    "uAoMap", "uAoMapFlag", "uHeightMap", "uHeightScale", "uParallaxOcclusion", "uMetallicFlag",
+    "uOpacity", "uTransmission", "uAbsorption", "uSpecular", "uOpacityMode", "uSceneColor",
+    "uSceneDepth", "uTextureFlags", "uSky", "uShadowSoftness", "uFieldShadow", "uFieldShadowOn",
     "uFillCount", "uFillPosition[0]", "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]",
     "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
     "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
@@ -4349,7 +4423,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     return js_null()
   }
   let gl : Gl = from_js(context)
-  let program = create_program(gl, vertex_source(), FRAGMENT_SOURCE)
+  let program = create_program(
+    gl,
+    vertex_source(),
+    FRAGMENT_HEAD + HEIGHT_SEARCH_SOURCE + FRAGMENT_SOURCE,
+  )
   let shadow_program = create_program(
     gl,
     shadow_vertex_source(),
@@ -4430,7 +4508,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let ssr_param_program = create_program(
     gl,
     VERTEX_HEAD + SKIN_VERTEX_GLSL + SSR_PARAM_VERTEX_MAIN,
-    SSR_PARAM_FRAGMENT_SOURCE,
+    FRAGMENT_HEAD + HEIGHT_SEARCH_SOURCE + SSR_PARAM_FRAGMENT_SOURCE,
   )
   let ssr_trace_program = create_program(
     gl,
@@ -4596,6 +4674,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     quality_ssr: 1.0,
     quality_ao: 1.0,
     quality_bloom: 1.0,
+    quality_parallax: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     volume_upsample_program,
@@ -4795,6 +4874,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "anisotropy", to_js(1))
   js_set(features, "volumeResolution", to_js(1.0))
   js_set(features, "volumeSteps", to_js(48))
+  js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))
@@ -4954,6 +5034,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_ssr = quality_flag(config, "ssr")
       renderer.quality_ao = quality_flag(config, "ao")
       renderer.quality_bloom = quality_flag(config, "bloom")
+      renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)
@@ -4972,6 +5053,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         to_js(renderer.volume_resolution),
       )
       js_set(renderer.features, "volumeSteps", to_js(renderer.volume_steps))
+      js_set(
+        renderer.features,
+        "parallaxOcclusion",
+        to_js(
+          if renderer.quality_parallax > 0.5 {
+            "texel-march-shadow8"
+          } else {
+            "off"
+          },
+        ),
+      )
     }),
   )
   to_js(api)
@@ -6875,6 +6967,11 @@ fn render_ssr_params(
       Float::from_int(height),
     )
     gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
+    gl_uniform1f(
+      gl,
+      js_get(uniforms, "uParallaxOcclusion"),
+      renderer.quality_parallax,
+    )
     for index in 0..<opaque_count {
       if group_glossy(groups[index]) {
         draw_color_group(
@@ -8368,6 +8465,23 @@ fn quality_flag(config : JsValue, name : String) -> Float {
 }
 
 ///|
+// an effect that stays off until a tier asks for it: a config that does not
+// mention it turns it off
+fn quality_opt_in(config : JsValue, name : String) -> Float {
+  let value = js_get(config, name)
+  if js_is_undefined(value) || js_is_null(value) {
+    0.0
+  } else {
+    let enabled : Bool = from_js(value)
+    if enabled {
+      1.0
+    } else {
+      0.0
+    }
+  }
+}
+
+///|
 fn bind_ao_texture(renderer : GlRenderer, has_ao : Bool) -> Unit {
   let gl = renderer.gl
   renderer.ao_bound = has_ao
@@ -8670,6 +8784,11 @@ fn render_color(
     } else {
       0.0F
     },
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.uniforms), "uParallaxOcclusion"),
+    renderer.quality_parallax,
   )
   if sky_on {
     let table = frame_texture_gl(renderer, sky_table)

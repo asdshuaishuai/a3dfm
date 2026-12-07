@@ -26,7 +26,9 @@
 //                                        blur disc, repeatability and preserved
 //                                        level), the occlusion map capping the
 //                                        screen occlusion, the parallax lookup shift
-//                                        of a height map, additive blending, the
+//                                        of a height map and, with the lever on,
+//                                        the ray's root in a ridge and a pit's
+//                                        self-shadow, additive blending, the
 //                                        material-scatter law, the aerial-perspective
 //                                        law, the baked occlusion map, the lens
 //                                        in playback (the blur disc of one frame
@@ -311,6 +313,7 @@ async function pageCompare(config) {
       anisotropy: agentfield.renderer.features.anisotropy ?? 1,
       volumeResolution: agentfield.renderer.features.volumeResolution ?? 1,
       volumeSteps: agentfield.renderer.features.volumeSteps ?? 48,
+      parallaxOcclusion: (agentfield.renderer.features.parallaxOcclusion ?? "off") !== "off",
     });
   }
   if (config.scene !== "reference") {
@@ -2485,6 +2488,146 @@ async function pageOracles(config) {
       slope: bumpSlope,
       flatRatio: bumpFlatLeft / Math.max(bumpFlatRight, 1e-6),
     };
+    // Parallax occlusion mapping, a quality lever that is off by default (the two
+    // readings above are taken with it off). The height map is a volume under the
+    // macro surface and the ray that reads it meets the field's own surface, not
+    // the map's height at the macro point.
+    //   heightSearch: the same emissive ramp-textured plane seen from [0, 2, 3]
+    //   under a ridge, height 1 - |v - 0.5| * 2, scale 0.8. From the macro lookup
+    //   the ray runs toward -v (a quarter of its z per world unit) and sinks by
+    //   its slope per world unit while the surface rises, so the hit is the root
+    //   of depth(t) = height(v(t)) * scale; the reference solves it on the
+    //   quantised, bilinearly filtered map, from the macro lookup the flat frame
+    //   measured. One step reads the ridge's height at the macro lookup instead
+    //   and has to land measurably elsewhere. A constant map reads the same with
+    //   the lever on as the closed form of heightParallax.
+    //   heightSelfShadow: a pit in the map (texels 6..44 at height 1, so 0.4 deep
+    //   at scale 0.4) lit from [-12, 12, 0]. The floor is in its wall's shadow for
+    //   depth / tan(elevation) behind the wall, as a real wall's would be. The
+    //   march takes eight samples from the floor up to the macro surface's plane
+    //   and the eighth sits on that plane, where nothing can occlude it, so the
+    //   edge lands an eighth of the length short of the geometric one, measured
+    //   from the foot of the wall (where the filtered map starts to rise).
+    const parallaxUnit = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
+    const parallaxRidgeLevel = (y) => Math.round(255 * (1 - Math.abs(y + 0.5 - 32) / 32)) / 255;
+    const parallaxRidge = [];
+    const parallaxConstant = [];
+    const parallaxPit = [];
+    for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) {
+      parallaxRidge.push(Math.round(255 * parallaxRidgeLevel(y)), 0, 0, 255);
+      parallaxConstant.push(255, 0, 0, 255);
+      parallaxPit.push(x >= 6 && x <= 44 ? 255 : 0, 0, 0, 255);
+    }
+    const parallaxLever = (on) => (backend === "webgl2" ? glRenderer : gpu).setQuality({ parallaxOcclusion: on });
+    const parallaxScene = async (map, on, emissive) => {
+      engine.reset(90);
+      const uploaded = engine.uploadTexture({ width: 64, height: 64, pixels: map, wrap: 0, filter: 1 });
+      if (uploaded.code !== 0) throw new Error(`the height map was rejected: ${uploaded.code}`);
+      const plane = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const spawned = engine.spawnMesh({ meshId: plane.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff });
+      engine.material(spawned.lastSpawned, { metallic: 0, roughness: 1, emissive, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.heightTexture(spawned.lastSpawned, uploaded.id);
+      parallaxLever(on);
+      return spawned.lastSpawned;
+    };
+    const parallaxLookupScene = async (map, scale, on) => {
+      const id = await parallaxScene(map, on, 0.5);
+      engine.texture(id, engine.uploadTexture({ width: 64, height: 64, pixels: ramp, wrap: 0, filter: 1 }).id);
+      engine.heightScale(id, scale);
+      engine.camera([0, 2, 3], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      return patchMean(shot, [Math.floor(width / 2), Math.floor(height / 2)]).map((channel) => toRadiance(channel) ** (1 / 2.2));
+    };
+    const parallaxRidgeAt = (v) => {
+      const position = v * 64 - 0.5;
+      const index = Math.floor(position);
+      const blend = position - index;
+      const at = (y) => parallaxRidgeLevel(Math.max(0, Math.min(63, y)));
+      return at(index) * (1 - blend) + at(index + 1) * blend;
+    };
+    // the eye ray through a macro lookup: its depth grows by its slope per world unit, its v drops by a quarter of its z
+    const parallaxRay = (map, flat, scale) => {
+      const eye = parallaxUnit([-((flat[0] - 0.5) * 4), 2, 3 - ((flat[1] - 0.5) * 4)]);
+      const travel = (height) => (scale * height) / eye[1];
+      let low = 0;
+      let high = travel(1);
+      for (let iteration = 0; iteration < 60; iteration += 1) {
+        const middle = (low + high) / 2;
+        if (middle * eye[1] - map(flat[1] - (eye[2] / 4) * middle) * scale < 0) low = middle;
+        else high = middle;
+      }
+      return { v: flat[1] - (eye[2] / 4) * (low + high) / 2, oneStep: flat[1] - (eye[2] / 4) * travel(map(flat[1])) };
+    };
+    const parallaxFlat = await parallaxLookupScene(parallaxConstant, 0, false);
+    const parallaxScale = 0.8;
+    const parallaxOff = await parallaxLookupScene(parallaxRidge, parallaxScale, false);
+    const parallaxOn = await parallaxLookupScene(parallaxRidge, parallaxScale, true);
+    const parallaxRayHit = parallaxRay(parallaxRidgeAt, parallaxFlat, parallaxScale);
+    const parallaxConstantOff = await parallaxLookupScene(parallaxConstant, 0.2, false);
+    const parallaxConstantOn = await parallaxLookupScene(parallaxConstant, 0.2, true);
+    const heightSearch = {
+      flat: heightFlat.slice(0, 2),
+      off: parallaxOff.slice(0, 2),
+      on: parallaxOn.slice(0, 2),
+      expected: parallaxRayHit.v,
+      oneStep: parallaxRayHit.oneStep,
+      constantOff: parallaxConstantOff.slice(0, 2),
+      constantOn: parallaxConstantOn.slice(0, 2),
+      constantExpected: heightExpected,
+    };
+    const parallaxPitScale = 0.4;
+    const parallaxWallFoot = 5.5 / 64;
+    const parallaxPitLight = [-12, 12, 0];
+    // the macro point on the plane's centre line whose lookup, at the floor's depth, lands at u
+    const parallaxMacroForHit = (u) => {
+      let x = (u - 0.5) * 4;
+      for (let iteration = 0; iteration < 6; iteration += 1) {
+        const eye = parallaxUnit([-x, 2, 3]);
+        x = (u + (eye[0] / 4) * (parallaxPitScale / eye[1]) - 0.5) * 4;
+      }
+      return [x, 0, 0];
+    };
+    // the shadow's length behind the wall, in u
+    const parallaxShadowLength = (point) => {
+      const light = parallaxUnit([parallaxPitLight[0] - point[0], parallaxPitLight[1] - point[1], parallaxPitLight[2] - point[2]]);
+      return (parallaxPitScale * Math.hypot(light[0], light[2]) / light[1]) / 4;
+    };
+    const parallaxPitScene = async (on) => {
+      const id = await parallaxScene(parallaxPit, on, 0);
+      engine.specular(id, 0);
+      engine.heightScale(id, parallaxPitScale);
+      engine.camera([0, 2, 3], [0, 0, 0]);
+      engine.light(parallaxPitLight, 0x404040);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      const plan = engine.renderPlan();
+      return { plan, shot: await capture(engine, backend) };
+    };
+    const parallaxPitOff = await parallaxPitScene(false);
+    const parallaxPitOn = await parallaxPitScene(true);
+    parallaxLever(false);
+    const parallaxPitRead = (frame, u) => patchRadiance(frame.shot, project(frame.plan, parallaxMacroForHit(u)));
+    const parallaxShadowLengthU = parallaxShadowLength(parallaxMacroForHit(parallaxWallFoot + 0.1));
+    const parallaxShadowed = parallaxWallFoot + 0.5 * parallaxShadowLengthU;
+    const parallaxLit = parallaxWallFoot + 1.7 * parallaxShadowLengthU;
+    const parallaxLitLevel = parallaxPitRead(parallaxPitOn, parallaxLit);
+    let parallaxEdgeLow = parallaxShadowed;
+    let parallaxEdgeHigh = parallaxLit;
+    for (let iteration = 0; iteration < 9; iteration += 1) {
+      const middle = (parallaxEdgeLow + parallaxEdgeHigh) / 2;
+      if (parallaxPitRead(parallaxPitOn, middle) < 0.5 * parallaxLitLevel) parallaxEdgeLow = middle;
+      else parallaxEdgeHigh = middle;
+    }
+    const heightSelfShadow = {
+      inside: parallaxPitRead(parallaxPitOn, parallaxShadowed) / parallaxLitLevel,
+      insideOff: parallaxPitRead(parallaxPitOff, parallaxShadowed) / parallaxPitRead(parallaxPitOff, parallaxLit),
+      outside: parallaxLitLevel / parallaxPitRead(parallaxPitOff, parallaxLit),
+      // the edge as a share of the shadow's length from the foot of the wall
+      edge: ((parallaxEdgeLow + parallaxEdgeHigh) / 2 - parallaxWallFoot) / parallaxShadowLengthU,
+      expected: 7 / 8,
+      length: parallaxShadowLengthU * 4,
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4015,6 +4158,8 @@ async function pageOracles(config) {
       aoMap,
       heightParallax,
       heightBump,
+      heightSearch,
+      heightSelfShadow,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4379,6 +4524,26 @@ async function checkPhysics() {
         console.log(`  ${"heightBump".padEnd(17)} ${ok ? "pass" : "FAIL"}  linear height ramp (dh/du ${finding.dhdu.toFixed(4)} at the centre pixel after 8-bit quantisation, slope ${finding.slope.toFixed(4)} on a 4x4 plane, scale 1): left/right lit ratio ${finding.ratio.toFixed(3)} against closed form ${finding.expected.toFixed(3)} (error ${(error * 100).toFixed(1)}%, tolerance 4%); flat ratio ${finding.flatRatio.toFixed(3)} (1)`);
       }
       {
+        const finding = entry.heightSearch;
+        const error = Math.abs(finding.on[1] - finding.expected);
+        const apart = Math.abs(finding.on[1] - finding.off[1]);
+        const constant = finding.constantOn[1] - finding.constantOff[1];
+        const constantError = Math.max(Math.abs(constant), Math.abs(finding.constantOn[0] - finding.constantOff[0]));
+        const kept = Math.abs(finding.constantOn[1] - finding.flat[1] - finding.constantExpected[1]);
+        const ok = error <= 0.01 && apart >= 0.05 && Math.abs(finding.on[0] - finding.off[0]) <= 0.01 && constantError <= 0.005 && kept <= 0.01;
+        failed ||= !ok;
+        console.log(`  ${"heightSearch".padEnd(17)} ${ok ? "pass" : "FAIL"}  ridge height map (1 - 2|v - 0.5|, scale 0.8) under the ramp-textured plane, lever on: the lookup reads v ${finding.on[1].toFixed(4)} against the ray's root in the map ${finding.expected.toFixed(4)} (within 0.01), where one step reads ${finding.off[1].toFixed(4)} (closed form ${finding.oneStep.toFixed(4)}), ${(apart * 64).toFixed(1)} texels away (at least 3.2); with a constant map the lever leaves the lookup where one step put it (${constantError.toFixed(4)}, within 0.005) and it is the closed form's ${finding.constantExpected[1].toFixed(4)} off the flat lookup within 0.01`);
+        if (process.env.TRACE) console.log(`    heightSearch raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.heightSelfShadow;
+        const error = Math.abs(finding.edge - finding.expected);
+        const ok = finding.inside <= 0.03 && finding.insideOff >= 0.9 && Math.abs(finding.outside - 1) <= 0.02 && error <= 0.125;
+        failed ||= !ok;
+        console.log(`  ${"heightSelfShadow".padEnd(17)} ${ok ? "pass" : "FAIL"}  a pit 0.4 deep (scale 0.4, height 1) lit from [-12, 12, 0], lever on: the floor half a shadow length (${finding.length.toFixed(3)} world units, depth / tan(elevation)) behind the wall reads ${(finding.inside * 100).toFixed(1)}% of the lit floor (at most 3%) and ${(finding.insideOff * 100).toFixed(1)}% with the lever off (at least 90%); 1.7 lengths away ${(finding.outside * 100).toFixed(1)}% of the lever-off reading (100% within 2%); the edge at ${finding.edge.toFixed(3)} of the length from the foot of the wall (closed form ${finding.expected.toFixed(3)}: the eighth sample sits on the macro surface; within an eighth)`);
+        if (process.env.TRACE) console.log(`    heightSelfShadow raw ${JSON.stringify(finding)}`);
+      }
+      {
         const finding = entry.particleCollide;
         const ok = finding.onAbove > 0.5 && finding.onBelow < 0.05 && finding.offAbove < 0.05;
         failed ||= !ok;
@@ -4711,7 +4876,7 @@ async function pageCost(config) {
     agentfield.seek(tick);
     const engine = agentfield.engine;
     const page = agentfield.renderer;
-    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48 };
+    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off" };
     // both stand-ins get the page's whole tier: until 2026-12-05 the WebGL2 one was
     // given the anisotropy alone, so its volume ran at full resolution with 48
     // steps while the WebGPU one ran at the page's half resolution with 64
@@ -4955,7 +5120,7 @@ async function standinProfile(args) {
   const gpu = await runtime.create_webgpu_renderer(standin);
   if (!gpu) throw new Error("requestAdapter() returned null, so the WebGPU standin cannot be built");
   const page = agentfield.renderer.features;
-  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48 });
+  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off" });
   agentfield.loadScene(args.scene);
   agentfield.pause();
   agentfield.engine.setRenderer(gpu);

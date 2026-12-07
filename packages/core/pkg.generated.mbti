@@ -1424,7 +1424,7 @@ pub struct ShadowBox {
   fitted : Bool
 }
 pub fn ShadowBox::build(@fixed.Vec3) -> Self
-pub fn ShadowBox::fit(Self, World, FixedArray[Float], Frustum, @assets.MeshStore?, ShadowFit) -> Self
+pub fn ShadowBox::fit(Self, World, FixedArray[Float], Frustum, @assets.MeshStore?, ShadowFit, FixedArray[Bool], Int32, Bool) -> Self
 pub fn ShadowBox::holds(Self, Float, Float, Float, Float) -> Bool
 
 pub(all) struct ShadowFit {
@@ -1438,8 +1438,19 @@ pub(all) struct ShadowFit {
   polygons : FixedArray[Float]
   points : FixedArray[Float]
   block : FixedArray[Float]
+  mut places : FixedArray[Float]
+  bounds : FixedArray[Float]
+  frame : FixedArray[Float]
+  frame_now : FixedArray[Float]
+  mut frame_valid : Bool
+  mut epoch : Int32
+  mut epoch_valid : Bool
+  mut box : ShadowBox
+  mut box_valid : Bool
+  mut reused : Int32
 }
 pub fn ShadowFit::new(Int32) -> Self
+pub fn ShadowFit::reused(Self) -> Int32
 
 pub struct SimCache {
   mut author_hash : UInt64
@@ -1656,6 +1667,7 @@ pub fn World::frame_matters_by(Self, FixedArray[Float], View, FixedArray[Float])
 pub fn World::frame_palette_slots(Self, @assets.MeshStore) -> Int32
 pub fn World::frame_places(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> (FixedArray[Float], FixedArray[Bool])
 pub fn World::frame_view(Self, FixedArray[Float], Int32, Int32, @assets.MeshStore?, ShadowFit) -> View
+pub fn World::frame_view_kept(Self, FixedArray[Float], Int32, Int32, @assets.MeshStore?, ShadowFit, FixedArray[Bool], Int32, Bool) -> View
 pub fn World::framed(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::grade_contrast(Self) -> Int32
 pub fn World::grade_gain(Self) -> Int32

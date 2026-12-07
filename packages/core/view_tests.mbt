@@ -679,3 +679,335 @@ test "view: a camera standing inside a box gets the whole of what it can see" {
   assert_true(box.fitted)
   assert_eq(box.half, SHADOW_HALF)
 }
+
+///|
+// a fitted shadow box as the five words that tell one from another
+fn view_box_words(box : ShadowBox) -> Array[Int32] {
+  [
+    box.cx.reinterpret_as_int(),
+    box.cy.reinterpret_as_int(),
+    box.half.reinterpret_as_int(),
+    box.near.reinterpret_as_int(),
+    box.far.reinterpret_as_int(),
+  ]
+}
+
+///|
+// a triangle in the unit square, its third vertex lifted: the mesh a kept fit
+// is asked about when updateMesh moves a mesh's bounds
+fn view_triangle(lift : Float) -> FixedArray[Float] {
+  FixedArray::makei(3 * MESH_VERTEX_FLOATS, fn(index : Int32) {
+    let component = index % MESH_VERTEX_FLOATS
+    let vertex = index / MESH_VERTEX_FLOATS
+    if component == 0 {
+      if vertex == 1 {
+        1.0F
+      } else {
+        0.0F
+      }
+    } else if component == 1 {
+      if vertex == 2 {
+        lift
+      } else {
+        0.0F
+      }
+    } else if component == 5 {
+      1.0F
+    } else {
+      0.0F
+    }
+  })
+}
+
+///|
+test "view: a frame in which nothing moved takes the shadow box the frame before made, and any change fits it again" {
+  let world = World::new()
+  world.reset(5U)
+  assert_eq(world.set_capacity(256), ERR_NONE)
+  // a floor the frame clips, orbs, cubes turned every way, a parent and its child
+  ignore(
+    world.spawn_at(
+      SHAPE_CUBE,
+      spot(0, -ONE, 0),
+      Vec3::{ x: 10 * ONE, y: ONE, z: 10 * ONE, },
+      Vec3::zero(),
+      0x808080,
+    ),
+  )
+  let orbs : Array[Int32] = []
+  for index in 0..<6 {
+    ignore(
+      world.spawn_at(
+        SHAPE_ORB,
+        spot((index - 3) * ONE, 2 * ONE, index % 3 * ONE - ONE),
+        Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2, },
+        Vec3::zero(),
+        0xFF8040,
+      ),
+    )
+    orbs.push(world.last_spawned())
+  }
+  let cubes : Array[Int32] = []
+  for index in 0..<6 {
+    ignore(
+      world.spawn_at(
+        SHAPE_CUBE,
+        spot((index - 2) * 2 * ONE, ONE / 2, -2 * ONE),
+        Vec3::{ x: ONE / 2, y: ONE / 4, z: ONE / 2, },
+        Vec3::{ x: index * ONE / 7, y: (5 - index) * ONE / 9, z: ONE / 5, },
+        0x80A0FF,
+      ),
+    )
+    cubes.push(world.last_spawned())
+  }
+  ignore(
+    world.spawn_at(
+      SHAPE_ORB,
+      spot(3 * ONE, 3 * ONE, 2 * ONE),
+      Vec3::{ x: ONE / 8, y: ONE / 8, z: ONE / 8, },
+      Vec3::zero(),
+      0xFFFFFF,
+    ),
+  )
+  let parent = world.last_spawned()
+  ignore(
+    world.spawn_at(
+      SHAPE_CUBE,
+      spot(3 * ONE, 4 * ONE, 2 * ONE),
+      Vec3::{ x: ONE / 4, y: ONE / 4, z: ONE / 4, },
+      Vec3::zero(),
+      0x80FF80,
+    ),
+  )
+  let child = world.last_spawned()
+  assert_eq(world.set_parent(child, parent), ERR_NONE)
+  assert_eq(
+    world.set_camera(view_place(6.0, 4.0, 8.0), view_place(0.0, 0.5, 0.0)),
+    ERR_NONE,
+  )
+  assert_eq(world.set_light(view_place(-4.0, 8.0, 5.0), 0xFFF1D6), ERR_NONE)
+  let capacity = world.capacity()
+  let mut fit = ShadowFit::new(capacity)
+  // what the host knows: which slots a tick may move, and its count of the
+  // changes that may have reached an entity
+  let animated = FixedArray::make(capacity, false)
+  let mut epoch = 0
+  // the box a kept fit gives against the box a fit that starts again gives,
+  // word for word, and how many entities it left as they stood
+  let check = fn(kept : Int32) -> Unit raise {
+    let origin = world.render_origin()
+    let matrices = FixedArray::makei(capacity, fn(_ : Int32) {
+      Mat4::{ values: FixedArray::make(16, 0.0F), }
+    })
+    let (places, _written) = world.frame_places(origin, matrices)
+    let fresh = ShadowFit::new(capacity)
+    let again = world.frame_view(places, FRAME_WIDTH, FRAME_HEIGHT, None, fresh).shadow
+    let reused = world.frame_view_kept(
+        places,
+        FRAME_WIDTH,
+        FRAME_HEIGHT,
+        None,
+        fit,
+        animated,
+        epoch,
+        true,
+      ).shadow
+    assert_eq(view_box_words(reused), view_box_words(again))
+    assert_eq(reused.fitted, again.fitted)
+    assert_eq(reused.aimed, again.aimed)
+    assert_eq(fit.reused(), if kept < 0 { world.used() } else { kept })
+    // what the fit took of every entity is what the frame reads after it,
+    // taken again or not: as wide as each is, held by the frustum or not
+    for index in 0..<world.used {
+      assert_eq(
+        fit.radii[index].reinterpret_as_int(),
+        fresh.radii[index].reinterpret_as_int(),
+      )
+      assert_eq(fit.held[index], fresh.held[index])
+      assert_eq(fit.live[index], fresh.live[index])
+    }
+  }
+  // the first frame fits; the next has nothing left to fit
+  check(0)
+  check(-1)
+  check(-1)
+  // a camera is not a change to an entity: the frame is another one all the same
+  assert_eq(
+    world.set_camera(view_place(5.0, 3.0, 9.0), view_place(0.0, 1.0, 0.0)),
+    ERR_NONE,
+  )
+  check(0)
+  check(-1)
+  // a cube turned where it stands, as wide as it was: only the count of changes says so
+  assert_eq(
+    world.set_rotation(cubes[2], Vec3::{ x: ONE / 3, y: ONE / 2, z: 0, }),
+    ERR_NONE,
+  )
+  epoch += 1
+  check(0)
+  check(-1)
+  // a track comes to name an orb, and the orb has not moved yet: the frame is
+  // fitted again all the same, since the next tick may move it
+  let moving = world.find_index(orbs[1])
+  animated[moving] = true
+  check(0)
+  check(0)
+  animated[moving] = false
+  check(-1)
+  // an entity moved behind the count's back, as nothing can move one without
+  // a track or a command: where it stands says so
+  world.entities[moving] = {
+    ..world.entities[moving],
+    position: spot(ONE, 2 * ONE, 3 * ONE),
+  }
+  check(0)
+  check(-1)
+  // the light's frame is part of the frame
+  assert_eq(world.set_light(view_place(-2.0, 9.0, 3.0), 0xFFF1D6), ERR_NONE)
+  check(0)
+  check(-1)
+  // an entity gone and another in its slot, behind the same count
+  ignore(world.delete_entity(cubes[5]))
+  ignore(
+    world.spawn_at(
+      SHAPE_ORB,
+      spot(5 * ONE, ONE, 5 * ONE),
+      Vec3::{ x: ONE, y: ONE, z: ONE, },
+      Vec3::zero(),
+      0xFF4040,
+    ),
+  )
+  epoch += 1
+  check(0)
+  check(-1)
+  // the light on the render origin: there is no box to fit, and there still is none
+  assert_eq(world.set_light(view_place(0.0, 0.0, 0.0), 0xFFF1D6), ERR_NONE)
+  check(0)
+  check(-1)
+  let origin = world.render_origin()
+  let matrices = FixedArray::makei(capacity, fn(_ : Int32) {
+    Mat4::{ values: FixedArray::make(16, 0.0F), }
+  })
+  let (places, _written) = world.frame_places(origin, matrices)
+  assert_false(
+    world.frame_view_kept(
+      places,
+      FRAME_WIDTH,
+      FRAME_HEIGHT,
+      None,
+      fit,
+      animated,
+      epoch,
+      true,
+    ).shadow.fitted,
+  )
+  // back where it was: fitted again, then taken again
+  assert_eq(world.set_light(view_place(-2.0, 9.0, 3.0), 0xFFF1D6), ERR_NONE)
+  check(0)
+  check(-1)
+  // a budget is a new fit: nothing is kept into it
+  fit = ShadowFit::new(capacity)
+  check(0)
+  check(-1)
+  // and switched off, the box is fitted again and is the same
+  let off = world.frame_view_kept(
+      places,
+      FRAME_WIDTH,
+      FRAME_HEIGHT,
+      None,
+      fit,
+      animated,
+      epoch,
+      false,
+    ).shadow
+  let again = world.frame_view(
+      places,
+      FRAME_WIDTH,
+      FRAME_HEIGHT,
+      None,
+      ShadowFit::new(capacity),
+    ).shadow
+  assert_eq(view_box_words(off), view_box_words(again))
+  assert_eq(fit.reused(), 0)
+}
+
+///|
+test "view: a mesh whose bounds updateMesh moves is fitted again, as widely as it now is" {
+  let world = World::new()
+  world.reset(6U)
+  let store = MeshStore::new()
+  let small = view_triangle(0.25F)
+  let big = view_triangle(0.75F)
+  let indices = FixedArray::makei(3, fn(index : Int32) -> UInt32 {
+    index.reinterpret_as_uint()
+  })
+  let mesh = store.upload(small, indices)
+  let drawn = world.spawn_mesh(
+    mesh,
+    view_place(2.0, 1.0, 0.0),
+    Vec3::{ x: 2 * ONE, y: 2 * ONE, z: 2 * ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  ignore(
+    world.spawn(
+      SHAPE_CUBE,
+      view_place(-2.0, 1.0, 0.0),
+      Vec3::{ x: ONE / 2, y: ONE / 2, z: ONE / 2, },
+      Vec3::zero(),
+      0x808080,
+    ),
+  )
+  assert_eq(
+    world.set_camera(view_place(6.0, 4.0, 8.0), view_place(0.0, 0.5, 0.0)),
+    ERR_NONE,
+  )
+  assert_eq(world.set_light(view_place(-4.0, 8.0, 5.0), 0xFFF1D6), ERR_NONE)
+  let capacity = world.capacity()
+  let fit = ShadowFit::new(capacity)
+  let animated = FixedArray::make(capacity, false)
+  let view = fn(cached : Bool) -> View {
+    let origin = world.render_origin()
+    let matrices = FixedArray::makei(capacity, fn(_ : Int32) {
+      Mat4::{ values: FixedArray::make(16, 0.0F), }
+    })
+    let (places, _written) = world.frame_places(origin, matrices)
+    if cached {
+      world.frame_view_kept(
+        places,
+        FRAME_WIDTH,
+        FRAME_HEIGHT,
+        Some(store),
+        fit,
+        animated,
+        7,
+        true,
+      )
+    } else {
+      world.frame_view(
+        places,
+        FRAME_WIDTH,
+        FRAME_HEIGHT,
+        Some(store),
+        ShadowFit::new(capacity),
+      )
+    }
+  }
+  // fitted, then taken again: the box is the plain fit's, word for word
+  ignore(view(true))
+  let small_box = view(true).shadow
+  assert_eq(fit.reused(), world.used())
+  assert_eq(view_box_words(small_box), view_box_words(view(false).shadow))
+  let drawn_slot = world.index_of(drawn)
+  let small_radius = fit.radii[drawn_slot]
+  // the mesh grows, and no change to an entity is counted for it: the entity
+  // is fitted again, as wide as its mesh now is, and the box follows
+  assert_eq(store.update(mesh, big), ERR_NONE)
+  let grown = view(true)
+  assert_eq(fit.reused(), 0)
+  assert_true(fit.radii[drawn_slot] > small_radius)
+  assert_eq(view_box_words(grown.shadow), view_box_words(view(false).shadow))
+  assert_not_eq(view_box_words(grown.shadow), view_box_words(small_box))
+  ignore(view(true))
+  assert_eq(fit.reused(), world.used())
+}

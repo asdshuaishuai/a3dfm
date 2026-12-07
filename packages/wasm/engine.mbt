@@ -281,6 +281,7 @@ priv struct Runtime {
   mut track_changes : Int32
   frame_cache : FrameCache
   mut cache_on : Bool
+  mut fit_on : Bool
   mut frame_kept : Int32
   // where the frame lays out the record of every entity it draws, per slot
   plan_offsets : FixedArray[Int32]
@@ -357,6 +358,7 @@ let runtime : Runtime = Runtime::{
     animated: FixedArray::make(@core.MAX_ENTITIES, false),
   },
   cache_on: true,
+  fit_on: true,
   frame_kept: 0,
   plan_offsets: FixedArray::make(@core.MAX_ENTITIES, 0),
   diffusion_network: @core.DiffusionNetwork::new(1U),
@@ -2664,12 +2666,29 @@ pub fn render() -> Int32 {
   // position, a child's takes its chain's matrices. The frame does the full
   // work of a record only for what it draws; the rest it names by four words
   let (places, written) = world.frame_places(origin, matrices)
-  let view = world.frame_view(
+  // which slots a tick may move, read before the view: the shadow box is the
+  // frame before's unless a track can reach an entity, and then it is fitted
+  let frame_cache = runtime.frame_cache
+  if frame_cache.tracks != runtime.track_changes ||
+    frame_cache.used != world.used() {
+    frame_cache.animated = world.frame_animated()
+    frame_cache.tracks = runtime.track_changes
+    if frame_cache.used > world.used() {
+      for index in world.used()..<frame_cache.used {
+        frame_cache.at[index] = -1
+      }
+    }
+    frame_cache.used = world.used()
+  }
+  let view = world.frame_view_kept(
     places,
     runtime.frame_width,
     runtime.frame_height,
     Some(runtime.meshes),
     runtime.shadow_fit,
+    frame_cache.animated,
+    runtime.entity_changes,
+    runtime.cache_on && runtime.fit_on,
   )
   let matters = world.frame_matters_by(places, view, runtime.shadow_fit.radii)
   // the palettes of a frame share one budget of slots; it is counted before a
@@ -2785,16 +2804,6 @@ pub fn render() -> Int32 {
     cache.origin.x == origin.x &&
     cache.origin.y == origin.y &&
     cache.origin.z == origin.z
-  if cache.tracks != runtime.track_changes || cache.used != world.used() {
-    cache.animated = world.frame_animated()
-    cache.tracks = runtime.track_changes
-    if cache.used > world.used() {
-      for index in world.used()..<cache.used {
-        cache.at[index] = -1
-      }
-    }
-    cache.used = world.used()
-  }
   let animated = cache.animated
   // where the record of every drawn entity lands; the rest are named after
   // them. A record the frame does not draw is dead wherever it lay
@@ -3090,6 +3099,23 @@ pub fn frame_cache(on : Int32) -> Int32 {
 #export_name("frame_kept")
 pub fn frame_kept() -> Int32 {
   runtime.frame_kept
+}
+
+///|
+// the shadow box's own reuse, for the tests and the benchmarks: switched
+// off, every entity is fitted again every frame and the plan is the same
+#export_name("fit_cache")
+pub fn fit_cache(on : Int32) -> Int32 {
+  runtime.fit_on = on != 0
+  0
+}
+
+///|
+// how many entities the last frame's fit of the shadow box left as the frame
+// before took them, for the tests and the benchmarks
+#export_name("fit_kept")
+pub fn fit_kept() -> Int32 {
+  runtime.shadow_fit.reused()
 }
 
 ///|

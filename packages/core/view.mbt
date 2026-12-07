@@ -290,6 +290,24 @@ pub(all) struct ShadowFit {
   points : FixedArray[Float]
   // the rotation and scale of the box's entity
   block : FixedArray[Float]
+  // where every entity stood when the fit last ran its whole length: the
+  // frame's own array, kept by reference and compared word for word. And the
+  // bounds of the mesh each one draws, six floats a slot
+  mut places : FixedArray[Float]
+  bounds : FixedArray[Float]
+  // the frustum and the light's frame that fit ran in, and the one met now:
+  // thirty floats each (fit_frame_same lists them)
+  frame : FixedArray[Float]
+  frame_now : FixedArray[Float]
+  mut frame_valid : Bool
+  // the host's count of the changes that may have reached an entity then
+  mut epoch : Int32
+  mut epoch_valid : Bool
+  // the box that fit made, and how many entities the last frame left as they
+  // stood when it took that box again (none when it fitted again)
+  mut box : ShadowBox
+  mut box_valid : Bool
+  mut reused : Int32
 }
 
 ///|
@@ -305,7 +323,24 @@ pub fn ShadowFit::new(capacity : Int32) -> ShadowFit {
     polygons: FixedArray::make(2 * 10 * 6, 0.0F),
     points: FixedArray::make(6 * 10 * 3, 0.0F),
     block: FixedArray::make(16, 0.0F),
+    places: FixedArray::make(0, 0.0F),
+    bounds: FixedArray::make(capacity * 6, 0.0F),
+    frame: FixedArray::make(30, 0.0F),
+    frame_now: FixedArray::make(30, 0.0F),
+    frame_valid: false,
+    epoch: 0,
+    epoch_valid: false,
+    box: ShadowBox::build(Vec3::zero()),
+    box_valid: false,
+    reused: 0,
   }
+}
+
+///|
+// how many entities the last fit left as they stood: all of them, when it
+// took the box the frame before made, and none when it fitted again
+pub fn ShadowFit::reused(self : ShadowFit) -> Int32 {
+  self.reused
 }
 
 ///|
@@ -327,6 +362,155 @@ const FIT_POLYGON : Int32 = 10 * 6
 fn fit_reset(extents : FixedArray[Float], base : Int32) -> Unit {
   for slot in 0..<6 {
     extents[base + slot] = 0.0F
+  }
+}
+
+///|
+// whether this frame's frustum and light's frame are the ones the last fit
+// ran in; either way they are the ones the next frame is asked about
+fn fit_frame_same(fit : ShadowFit, frustum : Frustum, box : ShadowBox) -> Bool {
+  let now = fit.frame_now
+  now[0] = frustum.ex
+  now[1] = frustum.ey
+  now[2] = frustum.ez
+  now[3] = frustum.rx
+  now[4] = frustum.ry
+  now[5] = frustum.rz
+  now[6] = frustum.ux
+  now[7] = frustum.uy
+  now[8] = frustum.uz
+  now[9] = frustum.fx
+  now[10] = frustum.fy
+  now[11] = frustum.fz
+  now[12] = frustum.slope_x
+  now[13] = frustum.slope_y
+  now[14] = frustum.side_x
+  now[15] = frustum.side_y
+  now[16] = if frustum.upright { 1.0F } else { 0.0F }
+  now[17] = box.ex
+  now[18] = box.ey
+  now[19] = box.ez
+  now[20] = box.rx
+  now[21] = box.ry
+  now[22] = box.rz
+  now[23] = box.ux
+  now[24] = box.uy
+  now[25] = box.uz
+  now[26] = box.zx
+  now[27] = box.zy
+  now[28] = box.zz
+  now[29] = if box.aimed { 1.0F } else { 0.0F }
+  let mut same = fit.frame_valid
+  if same {
+    for slot in 0..<30 {
+      if now[slot] != fit.frame[slot] {
+        same = false
+      }
+    }
+  }
+  for slot in 0..<30 {
+    fit.frame[slot] = now[slot]
+  }
+  fit.frame_valid = true
+  same
+}
+
+///|
+// whether the host has counted no change that may have reached an entity
+// since the last fit; the count met now is the one kept
+fn ShadowFit::same_epoch(self : ShadowFit, epoch : Int32) -> Bool {
+  let same = self.epoch_valid && self.epoch == epoch
+  self.epoch = epoch
+  self.epoch_valid = true
+  same
+}
+
+///|
+// whether every entity a tick could move, or stand somewhere else than it
+// did when the fit last ran its whole length, or has drawn another set of
+// mesh bounds since (updateMesh is counted as no change to an entity): how
+// many entities the frame draws when all of them stand as they stood, and
+// none when one does not
+fn fit_unchanged(
+  fit : ShadowFit,
+  world : World,
+  places : FixedArray[Float],
+  animated : FixedArray[Bool],
+  meshes : MeshStore?,
+) -> Int32 {
+  let mut drawn = 0
+  for index in 0..<world.used {
+    let entity = world.entities[index]
+    if entity.alive && entity.opacity_mode() != OPACITY_HIDDEN {
+      if animated[index] {
+        return -1
+      }
+      let stood = index * 3
+      if fit.places[stood] != places[stood] ||
+        fit.places[stood + 1] != places[stood + 1] ||
+        fit.places[stood + 2] != places[stood + 2] {
+        return -1
+      }
+      if entity.shape == SHAPE_MESH &&
+        !fit_bounds_same(fit, index, meshes, entity.mesh_id) {
+        return -1
+      }
+      drawn += 1
+    }
+  }
+  drawn
+}
+
+///|
+fn fit_bounds_same(
+  fit : ShadowFit,
+  index : Int32,
+  meshes : MeshStore?,
+  mesh : Int32,
+) -> Bool {
+  match meshes {
+    Some(store) =>
+      match store.get(mesh) {
+        Some(record) => {
+          let bounds = record.bounds()
+          let kept = index * 6
+          fit.bounds[kept] == bounds.min_x &&
+          fit.bounds[kept + 1] == bounds.max_x &&
+          fit.bounds[kept + 2] == bounds.min_y &&
+          fit.bounds[kept + 3] == bounds.max_y &&
+          fit.bounds[kept + 4] == bounds.min_z &&
+          fit.bounds[kept + 5] == bounds.max_z
+        }
+        None => false
+      }
+    None => false
+  }
+}
+
+///|
+// the bounds of the mesh an entity draws, as they are now
+fn fit_bounds_keep(
+  fit : ShadowFit,
+  index : Int32,
+  meshes : MeshStore?,
+  mesh : Int32,
+) -> Unit {
+  match meshes {
+    Some(store) =>
+      match store.get(mesh) {
+        Some(record) => {
+          let bounds = record.bounds()
+          let kept = index * 6
+          fit.bounds[kept] = bounds.min_x
+          fit.bounds[kept + 1] = bounds.max_x
+          fit.bounds[kept + 2] = bounds.min_y
+          fit.bounds[kept + 3] = bounds.max_y
+          fit.bounds[kept + 4] = bounds.min_z
+          fit.bounds[kept + 5] = bounds.max_z
+        }
+        None => ()
+      }
+    None => ()
   }
 }
 
@@ -761,7 +945,30 @@ pub fn ShadowBox::fit(
   frustum : Frustum,
   meshes : MeshStore?,
   fit : ShadowFit,
+  animated : FixedArray[Bool],
+  epoch : Int32,
+  reuse : Bool,
 ) -> ShadowBox {
+  // a frame in the same frustum and the same light's frame, under the same
+  // count of the changes that may have reached an entity, in which every
+  // entity stands where it stood when the fit last ran its whole length and
+  // no track moves it, has nothing left to fit: the box is the one that fit
+  // made, and what it took of every entity is still what the frame reads.
+  // Anything else is the whole fit again, never a guess. Both questions are
+  // asked whatever `reuse` says: each remembers what it was asked about
+  let frame_same = fit_frame_same(fit, frustum, self)
+  let still = fit.same_epoch(epoch)
+  fit.reused = 0
+  if reuse && frame_same && still && fit.box_valid {
+    let unchanged = fit_unchanged(fit, world, places, animated, meshes)
+    if unchanged >= 0 {
+      fit.reused = unchanged
+      return fit.box
+    }
+  }
+  // this frame's places are what the next one is asked about: the array is
+  // the frame's own and nothing writes to it after this
+  fit.places = places
   let radii = fit.radii
   let held = fit.held
   let live = fit.live
@@ -793,6 +1000,9 @@ pub fn ShadowBox::fit(
       light[index * 3 + 1] = view_dot(lx, ly, lz, self.ux, self.uy, self.uz)
       // the box looks down its own negative z: a point in front has negative vz
       light[index * 3 + 2] = -view_dot(lx, ly, lz, self.zx, self.zy, self.zz)
+      if reuse && entity.shape == SHAPE_MESH {
+        fit_bounds_keep(fit, index, meshes, entity.mesh_id)
+      }
     } else {
       radii[index] = 0.0F
       held[index] = false
@@ -821,6 +1031,8 @@ pub fn ShadowBox::fit(
     fitted: false,
   }
   if !self.aimed {
+    fit.box = unfitted
+    fit.box_valid = true
     return unfitted
   }
   let extents = fit.extents
@@ -936,6 +1148,8 @@ pub fn ShadowBox::fit(
     fit_slab(self, frustum, SHADOW_FOCUS, extents, 6)
   }
   if extents[5] < 0.5F {
+    fit.box = unfitted
+    fit.box_valid = true
     return unfitted
   }
   if extents[11] < 0.5F {
@@ -996,7 +1210,7 @@ pub fn ShadowBox::fit(
   if far < near + texel * 4.0F {
     far = near + texel * 4.0F
   }
-  ShadowBox::{
+  let box = ShadowBox::{
     ex: self.ex,
     ey: self.ey,
     ez: self.ez,
@@ -1017,6 +1231,9 @@ pub fn ShadowBox::fit(
     far,
     fitted: true,
   }
+  fit.box = box
+  fit.box_valid = true
+  box
 }
 
 ///|
@@ -1161,7 +1378,8 @@ pub fn World::entity_matters(
 ///|
 // the view of one frame, read off the world: its camera and key light in the
 // render frame, and the lamps' cones while lamp shadows are on. The places
-// are the frame's, so a lamp sits where its holder stands
+// are the frame's, so a lamp sits where its holder stands. The shadow box is
+// fitted again, whatever the frame before made of it
 pub fn World::frame_view(
   self : World,
   places : FixedArray[Float],
@@ -1169,6 +1387,50 @@ pub fn World::frame_view(
   height : Int32,
   meshes : MeshStore?,
   fit : ShadowFit,
+) -> View {
+  self.frame_view_by(
+    places,
+    width,
+    height,
+    meshes,
+    fit,
+    FixedArray::make(0, false),
+    0,
+    false,
+  )
+}
+
+///|
+// the same view, in a frame that may take the shadow box the frame before
+// made: `animated` names, per slot, the entities a tick may move (the slots
+// the tracks name and what hangs from them), `epoch` is the host's count of
+// the changes that may have reached an entity, and with `reuse` false the box
+// is fitted again and the plan is the same
+pub fn World::frame_view_kept(
+  self : World,
+  places : FixedArray[Float],
+  width : Int32,
+  height : Int32,
+  meshes : MeshStore?,
+  fit : ShadowFit,
+  animated : FixedArray[Bool],
+  epoch : Int32,
+  reuse : Bool,
+) -> View {
+  self.frame_view_by(places, width, height, meshes, fit, animated, epoch, reuse)
+}
+
+///|
+fn World::frame_view_by(
+  self : World,
+  places : FixedArray[Float],
+  width : Int32,
+  height : Int32,
+  meshes : MeshStore?,
+  fit : ShadowFit,
+  animated : FixedArray[Bool],
+  epoch : Int32,
+  reuse : Bool,
 ) -> View {
   let cones = if self.lamp_shadows() > 0 {
     let cones = FixedArray::make(self.lamp_count(), LampCone::{
@@ -1201,7 +1463,7 @@ pub fn World::frame_view(
   View::new(
     frustum,
     ShadowBox::build(self.light_position_framed()).fit(
-      self, places, frustum, meshes, fit,
+      self, places, frustum, meshes, fit, animated, epoch, reuse,
     ),
     cones,
   )

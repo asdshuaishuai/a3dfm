@@ -1132,7 +1132,20 @@ pub fn apply(length : Int32) -> Int32 {
         @core.Command::Reset(_) => {
           runtime.tick = 0
           active_sim_cache().clear()
-          @core.apply(candidate, command)
+          let code = @core.apply(candidate, command)
+          // the world a reset leaves has none of the entities a skin names:
+          // every skin goes with the world it was bound to. Remembered first,
+          // so a revision that is dropped brings them back
+          if code == @core.ERR_NONE {
+            for id in 1..<=runtime.meshes.count() {
+              match runtime.meshes.get(id) {
+                Some(mesh) => if mesh.is_skinned() { stage_mesh(id) }
+                None => ()
+              }
+            }
+            ignore(runtime.meshes.clear_skins())
+          }
+          code
         }
         @core.Command::Anchor(_) => {
           // the cached particle states are written in the anchor's own frame

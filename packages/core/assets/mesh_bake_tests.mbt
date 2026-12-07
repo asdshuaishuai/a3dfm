@@ -353,3 +353,80 @@ test "a rebuilt spec finds the mesh it baked, coloured or skinned" {
   let other = build_ok(store, MESH_BOX, params, no_data())
   assert_true(other.id != box.id)
 }
+
+///|
+test "clearing the skins lets every skin go and leaves the rest of what a mesh wears" {
+  let store = MeshStore::new()
+  let params = [fixed(1.0F), fixed(1.0F), fixed(1.0F), 2, 2, 2]
+  let box = build_ok(store, MESH_BOX, params, no_data())
+  ignore(store.bake(box.id, BAKE_THICKNESS, 8, 1, 2.0F))
+  let colours = FixedArray::makei(box.vertex_count(), fn(_ : Int32) -> Int32 {
+    0xFF0000FF
+  })
+  assert_eq(store.set_colours(box.id, colours), ERR_NONE)
+  let skin = FixedArray::makei(2 * box.vertex_count(), fn(
+    index : Int32,
+  ) -> Int32 {
+    if index % 2 == 0 {
+      0
+    } else {
+      0x01
+    }
+  })
+  assert_eq(store.set_skin(box.id, [7], skin), ERR_NONE)
+  // a second mesh, skinned too, and a third that never was
+  let bar = build_ok(
+    store,
+    MESH_BOX,
+    [fixed(0.5F), fixed(2.0F), fixed(0.5F), 2, 2, 2],
+    no_data(),
+  )
+  assert_eq(
+    store.set_skin(
+      bar.id,
+      [7],
+      FixedArray::makei(2 * bar.vertex_count(), fn(index : Int32) -> Int32 {
+        if index % 2 == 0 {
+          0
+        } else {
+          0x01
+        }
+      }),
+    ),
+    ERR_NONE,
+  )
+  let plain = build_ok(store, MESH_SPHERE, [fixed(1.0F), 24, 12], no_data())
+  // the same box, worn the same way but rigid, in a store of its own
+  let reference = MeshStore::new()
+  let twin = build_ok(reference, MESH_BOX, params, no_data())
+  ignore(reference.bake(twin.id, BAKE_THICKNESS, 8, 1, 2.0F))
+  assert_eq(reference.set_colours(twin.id, colours), ERR_NONE)
+  let changes = store.changes()
+  assert_eq(store.clear_skins(), 2)
+  assert_true(store.changes() > changes)
+  for id in [box.id, bar.id, plain.id] {
+    let mesh = match store.get(id) {
+      Some(mesh) => mesh
+      None => abort("mesh missing")
+    }
+    assert_false(mesh.is_skinned())
+  }
+  let after = match store.get(box.id) {
+    Some(mesh) => mesh
+    None => abort("box missing")
+  }
+  // the bake and the colours are what the mesh wears by content, and stay
+  assert_true(after.bake() is Some(_))
+  assert_eq(after.colours().length(), box.vertex_count())
+  assert_eq(after.parameter_hash(), mesh_hash_of(reference, twin.id))
+  // nothing left to let go
+  assert_eq(store.clear_skins(), 0)
+}
+
+///|
+fn mesh_hash_of(store : MeshStore, id : Int32) -> UInt64 {
+  match store.get(id) {
+    Some(mesh) => mesh.parameter_hash()
+    None => 0UL
+  }
+}

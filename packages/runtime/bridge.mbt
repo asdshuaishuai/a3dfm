@@ -2281,6 +2281,13 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       }
       let observation = execute_command(state, reset_command(value))
       if state.last_code == 0 {
+        // the world a reset leaves has none of the entities a skin names: the
+        // host let every skin go, and the host copies of the meshes follow
+        for index in 0..<state.host.meshes.length() {
+          if !js_is_null(state.host.meshes[index].skin) {
+            mesh_attributes_refresh(state, state.host.meshes[index].id)
+          }
+        }
         active_labels(state, true).clear()
         state.external_feed_hash = 14_695_981_039_346_656_037UL
         state.external_feed_count = 0

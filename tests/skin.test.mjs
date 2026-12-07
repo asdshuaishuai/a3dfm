@@ -192,7 +192,7 @@ test("a renderer on the engine reads the same palette through the cached plan", 
   nearPalette(Array.from(held), [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1], "the held view follows the engine");
 });
 
-test("a rebuilt scene finds the same mesh with its skin and colours and lists it once", () => {
+test("a rebuilt scene finds the same mesh with its colours, rigid again after the reset, and lists it once", () => {
   const engine = create_agent_field(bytes);
   const build = () => engine.buildMesh({ kind: "box", width: 2, height: 0.2, depth: 0.2 });
   const bone = () => engine.spawn({ shape: "orb", position: [0, 1, 0] }).lastSpawned;
@@ -207,18 +207,77 @@ test("a rebuilt scene finds the same mesh with its skin and colours and lists it
   const first = listed();
   assert.equal(first.length, 1, "one entry for the mesh");
   assert.ok(first[0].skin && first[0].colours);
-  // the mesh store is content-addressed on geometry alone, so the same spec is the mesh it dressed
-  // the bones are entities and `reset` drops them: a mesh drawn with its kept skin needs them back
+  const bound = engine.meshHash(mesh.id);
+  // the mesh store is content-addressed on geometry alone, so the same spec is the mesh it dressed.
+  // A skin names entities, and the world a reset leaves has none: the skin goes with the world it
+  // was bound to (as the tracks do), so the mesh can be drawn at once and is bound again
   engine.reset(6);
   mesh = build();
-  assert.equal(mesh.id, first[0].id, "the rebuilt spec finds the skinned mesh");
-  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, -4, "the skin outlived its bones");
-  bone();
-  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, 0);
+  assert.equal(mesh.id, first[0].id, "the rebuilt spec finds the dressed mesh");
+  assert.notEqual(engine.meshHash(mesh.id), bound, "the skin went with the world");
+  // rebuilt the way it was built, the bone comes first and has the id it had: the mesh does not
+  // follow it until it is bound again
+  const target = bone();
+  assert.equal(target, 1);
+  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, 0, "a rigid mesh needs no bones");
+  const after = listed();
+  assert.equal(after.length, 1);
+  assert.equal(after[0].skin, null, "rigid again");
+  assert.equal(after[0].colours.length, 24, "the colours are content and stay");
+  assert.equal(engine.renderPlan().draws.find((draw) => draw.meshId === mesh.id).boneBase, -1);
+  assert.equal(engine.skin(mesh.id, { bones: [target], indices: new Array(mesh.vertexCount * 4).fill(0), weights: Array.from({ length: mesh.vertexCount * 4 }, (_, index) => (index % 4 === 0 ? 1 : 0)) }).lastError, 0);
   const again = listed();
   assert.equal(again.length, 1, "still one entry after the rebuild");
-  assert.equal(again[0].hashHex, first[0].hashHex, "with its skin and colours");
+  assert.equal(again[0].hashHex, first[0].hashHex, "bound again: the mesh it was the first time");
   assert.equal(again[0].skin.length, 48);
   assert.equal(again[0].colours.length, 24);
   assert.equal(engine.renderPlan().draws.find((draw) => draw.meshId === mesh.id).boneBase, 0);
+});
+
+test("a reset that is dropped with its revision gives the skins back", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(5);
+  const mesh = engine.buildMesh({ kind: "box", width: 2, height: 0.2, depth: 0.2 });
+  const bare = engine.meshHash(mesh.id);
+  const bone = engine.spawn({ shape: "orb", position: [0, 1, 0] }).lastSpawned;
+  const skin = () => engine.skin(mesh.id, { bones: [bone], indices: new Array(mesh.vertexCount * 4).fill(0), weights: Array.from({ length: mesh.vertexCount * 4 }, (_, index) => (index % 4 === 0 ? 1 : 0)) });
+  assert.equal(skin().lastError, 0);
+  assert.equal(engine.spawnMesh({ meshId: mesh.id }).lastError, 0);
+  const bound = engine.meshHash(mesh.id);
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(engine.reset(7).lastError, 0);
+  assert.equal(engine.meshHash(mesh.id), bare, "the staged world has no bones for the skin to name");
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.meshHash(mesh.id), bound, "the skin is back with the world it names");
+  assert.equal(engine.installManifest().meshes.find((entry) => entry.id === mesh.id).skin.length, 48);
+  // the published world's draw is skinned again, with its palette
+  assert.equal(engine.renderPlan().draws.find((draw) => draw.meshId === mesh.id).boneBase, 0);
+});
+
+test("a page that kept an uploaded mesh's id draws it again after a reset, and binds it again after", () => {
+  // what the pelican chapter does when it is opened a second time: the bird's mesh is kept by its
+  // id, and the chapter spawns it before it has made the bones to bind it to
+  const engine = create_agent_field(bytes);
+  // the page's own cache: an upload is made once and its id kept
+  let kept = 0;
+  const bird = () => {
+    engine.reset(111);
+    if (!kept) {
+      kept = engine.uploadMesh([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2]).id;
+    }
+    const spawned = engine.spawnMesh({ meshId: kept, position: [0, 1, 0] });
+    assert.equal(spawned.lastError, 0, "the mesh is drawn before there is anything to bind it to");
+    const bone = engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.05, 0.05, 0.05] }).lastSpawned;
+    assert.equal(engine.skin(kept, { bones: [bone], indices: new Array(12).fill(0), weights: Array.from({ length: 12 }, (_, index) => (index % 4 === 0 ? 1 : 0)) }).lastError, 0);
+    return { mesh: kept, bone };
+  };
+  const first = bird();
+  const hash = engine.meshHash(first.mesh);
+  const skinned = (id) => engine.renderPlan().draws.find((draw) => draw.meshId === id).boneBase;
+  assert.equal(skinned(first.mesh), 0, "skinned on the first opening");
+  const second = bird();
+  assert.equal(second.mesh, first.mesh, "an upload the page kept is not made again");
+  assert.equal(engine.meshCount(), 1);
+  assert.equal(engine.meshHash(second.mesh), hash, "bound the second time as it was the first");
+  assert.equal(skinned(second.mesh), 0, "skinned again on the second opening");
 });

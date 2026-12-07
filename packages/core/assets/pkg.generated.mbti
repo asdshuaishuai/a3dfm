@@ -210,6 +210,7 @@ pub struct MeshStore {
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
 pub fn MeshStore::changes(Self) -> Int32
+pub fn MeshStore::clear_skins(Self) -> Int32
 pub fn MeshStore::count(Self) -> Int32
 pub fn MeshStore::forget(Self, Int32) -> Unit
 pub fn MeshStore::get(Self, Int32) -> Mesh?

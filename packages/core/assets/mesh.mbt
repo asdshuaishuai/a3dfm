@@ -525,6 +525,26 @@ pub fn MeshStore::set_skin(
 }
 
 ///|
+// every skin the store holds is let go and the meshes stay: a skin names the
+// entities of a world, and the world a reset leaves has none of them. What is
+// dressed by content alone, a bake or the vertex colours, is not touched. How
+// many skins went
+pub fn MeshStore::clear_skins(self : MeshStore) -> Int32 {
+  let mut cleared = 0
+  for id in 1..<=self.count {
+    match self.meshes[id - 1] {
+      Some(mesh) =>
+        if mesh.is_skinned() {
+          ignore(self.set_skin(id, no_attributes, no_attributes))
+          cleared += 1
+        }
+      None => ()
+    }
+  }
+  cleared
+}
+
+///|
 pub fn Mesh::bake(self : Mesh) -> MeshBake? {
   self.bake
 }

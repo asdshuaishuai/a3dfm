@@ -450,8 +450,8 @@ pub fn World::scatter_hash(self : World) -> UInt64 {
 
 ///|
 fn scatter_diffuse(
-  value : FixedArray[Float],
-  out : FixedArray[Float],
+  value : Array[Float],
+  out : Array[Float],
   n : Int32,
   rate : Float,
 ) -> Unit {
@@ -460,38 +460,38 @@ fn scatter_diffuse(
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = value[cell]
+        let here = value.unsafe_get(cell)
         let mut laplace = 0.0F
         if x > 0 {
-          laplace += value[cell - 1] - here
+          laplace += value.unsafe_get(cell - 1) - here
         }
         if x < n - 1 {
-          laplace += value[cell + 1] - here
+          laplace += value.unsafe_get(cell + 1) - here
         }
         if y > 0 {
-          laplace += value[cell - n] - here
+          laplace += value.unsafe_get(cell - n) - here
         }
         if y < n - 1 {
-          laplace += value[cell + n] - here
+          laplace += value.unsafe_get(cell + n) - here
         }
         if z > 0 {
-          laplace += value[cell - plane] - here
+          laplace += value.unsafe_get(cell - plane) - here
         }
         if z < n - 1 {
-          laplace += value[cell + plane] - here
+          laplace += value.unsafe_get(cell + plane) - here
         }
-        out[cell] = here + rate * laplace
+        out.unsafe_set(cell, here + rate * laplace)
       }
     }
   }
 }
 
 ///|
-fn scatter_peak(value : FixedArray[Float]) -> Float {
+fn scatter_peak(value : Array[Float]) -> Float {
   let mut peak = 0.0F
   for cell in 0..<value.length() {
-    if value[cell] > peak {
-      peak = value[cell]
+    if value.unsafe_get(cell) > peak {
+      peak = value.unsafe_get(cell)
     }
   }
   peak
@@ -499,17 +499,17 @@ fn scatter_peak(value : FixedArray[Float]) -> Float {
 
 ///|
 priv struct ScatterWeights {
-  x : FixedArray[Float]
-  y : FixedArray[Float]
-  z : FixedArray[Float]
+  x : Array[Float]
+  y : Array[Float]
+  z : Array[Float]
 }
 
 ///|
 fn scatter_weights(cells : Int32) -> ScatterWeights {
   ScatterWeights::{
-    x: FixedArray::make(cells, 0.0F),
-    y: FixedArray::make(cells, 0.0F),
-    z: FixedArray::make(cells, 0.0F),
+    x: Array::make(cells, 0.0F),
+    y: Array::make(cells, 0.0F),
+    z: Array::make(cells, 0.0F),
   }
 }
 
@@ -518,7 +518,7 @@ fn scatter_weights(cells : Int32) -> ScatterWeights {
 // It depends on the density difference alone, so one step solves it once and the
 // four channels read the same weights
 fn scatter_edge_weights(
-  density : FixedArray[Float],
+  density : Array[Float],
   weights : ScatterWeights,
   n : Int32,
   rate : Float,
@@ -529,26 +529,35 @@ fn scatter_edge_weights(
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = density[cell]
+        let here = density.unsafe_get(cell)
         if x < n - 1 {
-          weights.x[cell] = scatter_edge_rate(
-            rate,
-            (density[cell + 1] - here).abs(),
-            edge,
+          weights.x.unsafe_set(
+            cell,
+            scatter_edge_rate(
+              rate,
+              (density.unsafe_get(cell + 1) - here).abs(),
+              edge,
+            ),
           )
         }
         if y < n - 1 {
-          weights.y[cell] = scatter_edge_rate(
-            rate,
-            (density[cell + n] - here).abs(),
-            edge,
+          weights.y.unsafe_set(
+            cell,
+            scatter_edge_rate(
+              rate,
+              (density.unsafe_get(cell + n) - here).abs(),
+              edge,
+            ),
           )
         }
         if z < n - 1 {
-          weights.z[cell] = scatter_edge_rate(
-            rate,
-            (density[cell + plane] - here).abs(),
-            edge,
+          weights.z.unsafe_set(
+            cell,
+            scatter_edge_rate(
+              rate,
+              (density.unsafe_get(cell + plane) - here).abs(),
+              edge,
+            ),
           )
         }
       }
@@ -558,8 +567,8 @@ fn scatter_edge_weights(
 
 ///|
 fn scatter_diffuse_weighted(
-  value : FixedArray[Float],
-  out : FixedArray[Float],
+  value : Array[Float],
+  out : Array[Float],
   weights : ScatterWeights,
   n : Int32,
 ) -> Unit {
@@ -568,27 +577,33 @@ fn scatter_diffuse_weighted(
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = value[cell]
+        let here = value.unsafe_get(cell)
         let mut sum = 0.0F
         if x > 0 {
-          sum += (value[cell - 1] - here) * weights.x[cell - 1]
+          sum += (value.unsafe_get(cell - 1) - here) *
+            weights.x.unsafe_get(cell - 1)
         }
         if x < n - 1 {
-          sum += (value[cell + 1] - here) * weights.x[cell]
+          sum += (value.unsafe_get(cell + 1) - here) *
+            weights.x.unsafe_get(cell)
         }
         if y > 0 {
-          sum += (value[cell - n] - here) * weights.y[cell - n]
+          sum += (value.unsafe_get(cell - n) - here) *
+            weights.y.unsafe_get(cell - n)
         }
         if y < n - 1 {
-          sum += (value[cell + n] - here) * weights.y[cell]
+          sum += (value.unsafe_get(cell + n) - here) *
+            weights.y.unsafe_get(cell)
         }
         if z > 0 {
-          sum += (value[cell - plane] - here) * weights.z[cell - plane]
+          sum += (value.unsafe_get(cell - plane) - here) *
+            weights.z.unsafe_get(cell - plane)
         }
         if z < n - 1 {
-          sum += (value[cell + plane] - here) * weights.z[cell]
+          sum += (value.unsafe_get(cell + plane) - here) *
+            weights.z.unsafe_get(cell)
         }
-        out[cell] = here + sum
+        out.unsafe_set(cell, here + sum)
       }
     }
   }
@@ -628,38 +643,38 @@ fn scatter_displacement(
 
 ///|
 priv struct ScatterGrid {
-  density : FixedArray[Float]
-  red : FixedArray[Float]
-  green : FixedArray[Float]
-  blue : FixedArray[Float]
-  vel_x : FixedArray[Float]
-  vel_y : FixedArray[Float]
-  vel_z : FixedArray[Float]
+  density : Array[Float]
+  red : Array[Float]
+  green : Array[Float]
+  blue : Array[Float]
+  vel_x : Array[Float]
+  vel_y : Array[Float]
+  vel_z : Array[Float]
 }
 
 ///|
 fn scatter_grid(cells : Int32) -> ScatterGrid {
   ScatterGrid::{
-    density: FixedArray::make(cells, 0.0F),
-    red: FixedArray::make(cells, 0.0F),
-    green: FixedArray::make(cells, 0.0F),
-    blue: FixedArray::make(cells, 0.0F),
-    vel_x: FixedArray::make(cells, 0.0F),
-    vel_y: FixedArray::make(cells, 0.0F),
-    vel_z: FixedArray::make(cells, 0.0F),
+    density: Array::make(cells, 0.0F),
+    red: Array::make(cells, 0.0F),
+    green: Array::make(cells, 0.0F),
+    blue: Array::make(cells, 0.0F),
+    vel_x: Array::make(cells, 0.0F),
+    vel_y: Array::make(cells, 0.0F),
+    vel_z: Array::make(cells, 0.0F),
   }
 }
 
 ///|
 fn scatter_copy(source : ScatterGrid, target : ScatterGrid) -> Unit {
   for cell in 0..<source.density.length() {
-    target.density[cell] = source.density[cell]
-    target.red[cell] = source.red[cell]
-    target.green[cell] = source.green[cell]
-    target.blue[cell] = source.blue[cell]
-    target.vel_x[cell] = source.vel_x[cell]
-    target.vel_y[cell] = source.vel_y[cell]
-    target.vel_z[cell] = source.vel_z[cell]
+    target.density.unsafe_set(cell, source.density.unsafe_get(cell))
+    target.red.unsafe_set(cell, source.red.unsafe_get(cell))
+    target.green.unsafe_set(cell, source.green.unsafe_get(cell))
+    target.blue.unsafe_set(cell, source.blue.unsafe_get(cell))
+    target.vel_x.unsafe_set(cell, source.vel_x.unsafe_get(cell))
+    target.vel_y.unsafe_set(cell, source.vel_y.unsafe_get(cell))
+    target.vel_z.unsafe_set(cell, source.vel_z.unsafe_get(cell))
   }
 }
 
@@ -673,32 +688,32 @@ fn scatter_advect(
   scale_z : Float,
 ) -> Unit {
   for cell in 0..<source.density.length() {
-    target.density[cell] = 0.0F
-    target.red[cell] = 0.0F
-    target.green[cell] = 0.0F
-    target.blue[cell] = 0.0F
-    target.vel_x[cell] = 0.0F
-    target.vel_y[cell] = 0.0F
-    target.vel_z[cell] = 0.0F
+    target.density.unsafe_set(cell, 0.0F)
+    target.red.unsafe_set(cell, 0.0F)
+    target.green.unsafe_set(cell, 0.0F)
+    target.blue.unsafe_set(cell, 0.0F)
+    target.vel_x.unsafe_set(cell, 0.0F)
+    target.vel_y.unsafe_set(cell, 0.0F)
+    target.vel_z.unsafe_set(cell, 0.0F)
   }
   for z in 0..<n {
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = source.density[cell]
+        let here = source.density.unsafe_get(cell)
         let px = scatter_clamp_cell(
           Float::from_int(x) -
-          scatter_displacement(source.vel_x[cell], here, scale_x),
+          scatter_displacement(source.vel_x.unsafe_get(cell), here, scale_x),
           n,
         )
         let py = scatter_clamp_cell(
           Float::from_int(y) -
-          scatter_displacement(source.vel_y[cell], here, scale_y),
+          scatter_displacement(source.vel_y.unsafe_get(cell), here, scale_y),
           n,
         )
         let pz = scatter_clamp_cell(
           Float::from_int(z) -
-          scatter_displacement(source.vel_z[cell], here, scale_z),
+          scatter_displacement(source.vel_z.unsafe_get(cell), here, scale_z),
           n,
         )
         let ix = px.floor().to_int()
@@ -717,18 +732,41 @@ fn scatter_advect(
               let cx = if ix + dx > n - 1 { n - 1 } else { ix + dx }
               let share = wy * (if dx == 0 { 1.0F - fx } else { fx })
               let from = (cz * n + cy) * n + cx
-              target.density[cell] = target.density[cell] +
-                source.density[from] * share
-              target.red[cell] = target.red[cell] + source.red[from] * share
-              target.green[cell] = target.green[cell] +
-                source.green[from] * share
-              target.blue[cell] = target.blue[cell] + source.blue[from] * share
-              target.vel_x[cell] = target.vel_x[cell] +
-                source.vel_x[from] * share
-              target.vel_y[cell] = target.vel_y[cell] +
-                source.vel_y[from] * share
-              target.vel_z[cell] = target.vel_z[cell] +
-                source.vel_z[from] * share
+              target.density.unsafe_set(
+                cell,
+                target.density.unsafe_get(cell) +
+                source.density.unsafe_get(from) * share,
+              )
+              target.red.unsafe_set(
+                cell,
+                target.red.unsafe_get(cell) +
+                source.red.unsafe_get(from) * share,
+              )
+              target.green.unsafe_set(
+                cell,
+                target.green.unsafe_get(cell) +
+                source.green.unsafe_get(from) * share,
+              )
+              target.blue.unsafe_set(
+                cell,
+                target.blue.unsafe_get(cell) +
+                source.blue.unsafe_get(from) * share,
+              )
+              target.vel_x.unsafe_set(
+                cell,
+                target.vel_x.unsafe_get(cell) +
+                source.vel_x.unsafe_get(from) * share,
+              )
+              target.vel_y.unsafe_set(
+                cell,
+                target.vel_y.unsafe_get(cell) +
+                source.vel_y.unsafe_get(from) * share,
+              )
+              target.vel_z.unsafe_set(
+                cell,
+                target.vel_z.unsafe_get(cell) +
+                source.vel_z.unsafe_get(from) * share,
+              )
             }
           }
         }
@@ -856,28 +894,49 @@ pub fn World::scatter_field(
           }
           let share = (if dx == 0 { 1.0F - fx } else { fx }) * wy
           let cell = (cz * n + cy) * n + cx
-          source.density[cell] = source.density[cell] + share
-          source.red[cell] = source.red[cell] + share * colour_r
-          source.green[cell] = source.green[cell] + share * colour_g
-          source.blue[cell] = source.blue[cell] + share * colour_b
-          source.vel_x[cell] = source.vel_x[cell] + share * speed_x
-          source.vel_y[cell] = source.vel_y[cell] + share * speed_y
-          source.vel_z[cell] = source.vel_z[cell] + share * speed_z
+          source.density.unsafe_set(
+            cell,
+            source.density.unsafe_get(cell) + share,
+          )
+          source.red.unsafe_set(
+            cell,
+            source.red.unsafe_get(cell) + share * colour_r,
+          )
+          source.green.unsafe_set(
+            cell,
+            source.green.unsafe_get(cell) + share * colour_g,
+          )
+          source.blue.unsafe_set(
+            cell,
+            source.blue.unsafe_get(cell) + share * colour_b,
+          )
+          source.vel_x.unsafe_set(
+            cell,
+            source.vel_x.unsafe_get(cell) + share * speed_x,
+          )
+          source.vel_y.unsafe_set(
+            cell,
+            source.vel_y.unsafe_get(cell) + share * speed_y,
+          )
+          source.vel_z.unsafe_set(
+            cell,
+            source.vel_z.unsafe_get(cell) + share * speed_z,
+          )
         }
       }
     }
   }
-  let raw_vel_x = FixedArray::make(cells, 0.0F)
-  let raw_vel_y = FixedArray::make(cells, 0.0F)
-  let raw_vel_z = FixedArray::make(cells, 0.0F)
+  let raw_vel_x = Array::make(cells, 0.0F)
+  let raw_vel_y = Array::make(cells, 0.0F)
+  let raw_vel_z = Array::make(cells, 0.0F)
   if scatter.operator != SCATTER_ADVECT {
     for cell in 0..<cells {
-      let here = source.density[cell]
+      let here = source.density.unsafe_get(cell)
       if here > 0.000001F {
         let inverse = 1.0F / here
-        raw_vel_x[cell] = source.vel_x[cell] * inverse
-        raw_vel_y[cell] = source.vel_y[cell] * inverse
-        raw_vel_z[cell] = source.vel_z[cell] * inverse
+        raw_vel_x.unsafe_set(cell, source.vel_x.unsafe_get(cell) * inverse)
+        raw_vel_y.unsafe_set(cell, source.vel_y.unsafe_get(cell) * inverse)
+        raw_vel_z.unsafe_set(cell, source.vel_z.unsafe_get(cell) * inverse)
       }
     }
   }
@@ -919,22 +978,46 @@ fn scatter_rebuild(
   n : Int32,
   operator : Int32,
   field : FixedArray[Float],
-  raw_vel_x : FixedArray[Float],
-  raw_vel_y : FixedArray[Float],
-  raw_vel_z : FixedArray[Float],
+  raw_vel_x : Array[Float],
+  raw_vel_y : Array[Float],
+  raw_vel_z : Array[Float],
 ) -> Unit {
   let plane = n * n
   for z in 0..<n {
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = source.density[cell]
-        let left = if x > 0 { source.density[cell - 1] } else { here }
-        let right = if x < n - 1 { source.density[cell + 1] } else { here }
-        let below = if y > 0 { source.density[cell - n] } else { here }
-        let above = if y < n - 1 { source.density[cell + n] } else { here }
-        let back = if z > 0 { source.density[cell - plane] } else { here }
-        let front = if z < n - 1 { source.density[cell + plane] } else { here }
+        let here = source.density.unsafe_get(cell)
+        let left = if x > 0 {
+          source.density.unsafe_get(cell - 1)
+        } else {
+          here
+        }
+        let right = if x < n - 1 {
+          source.density.unsafe_get(cell + 1)
+        } else {
+          here
+        }
+        let below = if y > 0 {
+          source.density.unsafe_get(cell - n)
+        } else {
+          here
+        }
+        let above = if y < n - 1 {
+          source.density.unsafe_get(cell + n)
+        } else {
+          here
+        }
+        let back = if z > 0 {
+          source.density.unsafe_get(cell - plane)
+        } else {
+          here
+        }
+        let front = if z < n - 1 {
+          source.density.unsafe_get(cell + plane)
+        } else {
+          here
+        }
         let gradient_x = (right - left) * 0.5F
         let gradient_y = (above - below) * 0.5F
         let gradient_z = (front - back) * 0.5F
@@ -954,17 +1037,21 @@ fn scatter_rebuild(
         }
         if here > 0.000001F {
           let inverse = 1.0F / here
-          field[base + 4] = scatter_clamp(source.red[cell] * inverse)
-          field[base + 5] = scatter_clamp(source.green[cell] * inverse)
-          field[base + 6] = scatter_clamp(source.blue[cell] * inverse)
+          field[base + 4] = scatter_clamp(source.red.unsafe_get(cell) * inverse)
+          field[base + 5] = scatter_clamp(
+            source.green.unsafe_get(cell) * inverse,
+          )
+          field[base + 6] = scatter_clamp(
+            source.blue.unsafe_get(cell) * inverse,
+          )
           if operator == SCATTER_ADVECT {
-            field[base + 7] = source.vel_x[cell] * inverse
-            field[base + 8] = source.vel_y[cell] * inverse
-            field[base + 9] = source.vel_z[cell] * inverse
+            field[base + 7] = source.vel_x.unsafe_get(cell) * inverse
+            field[base + 8] = source.vel_y.unsafe_get(cell) * inverse
+            field[base + 9] = source.vel_z.unsafe_get(cell) * inverse
           } else {
-            field[base + 7] = raw_vel_x[cell]
-            field[base + 8] = raw_vel_y[cell]
-            field[base + 9] = raw_vel_z[cell]
+            field[base + 7] = raw_vel_x.unsafe_get(cell)
+            field[base + 8] = raw_vel_y.unsafe_get(cell)
+            field[base + 9] = raw_vel_z.unsafe_get(cell)
           }
         } else {
           field[base + 4] = 0.0F
@@ -1218,14 +1305,14 @@ pub fn World::scatter_sample(
         let density = noise_density_at(
           scatter, texture, offset_x, offset_y, px, py, pz,
         )
-        source.density[cell] = density
-        source.red[cell] = density * colour_r
-        source.green[cell] = density * colour_g
-        source.blue[cell] = density * colour_b
+        source.density.unsafe_set(cell, density)
+        source.red.unsafe_set(cell, density * colour_r)
+        source.green.unsafe_set(cell, density * colour_g)
+        source.blue.unsafe_set(cell, density * colour_b)
       }
     }
   }
-  let zero = FixedArray::make(cells, 0.0F)
+  let zero = Array::make(cells, 0.0F)
   scatter_rebuild(source, n, scatter.operator, field, zero, zero, zero)
   cells
 }
@@ -1755,13 +1842,13 @@ test "a scatter field follows its emitter through time" {
 }
 
 ///|
-fn scatter_edge_width(density : FixedArray[Float], n : Int32) -> Float {
+fn scatter_edge_width(density : Array[Float], n : Int32) -> Float {
   let row = (n / 2 * n + n / 2) * n
   let mut high = -1.0F
   let mut low = -1.0F
   for x in 0..<(n - 1) {
-    let before = density[row + x]
-    let after = density[row + x + 1]
+    let before = density.unsafe_get(row + x)
+    let after = density.unsafe_get(row + x + 1)
     if before > after {
       if before >= 0.9F && after < 0.9F {
         high = Float::from_int(x) + (before - 0.9F) / (before - after)
@@ -1779,10 +1866,10 @@ fn scatter_edge_width(density : FixedArray[Float], n : Int32) -> Float {
 }
 
 ///|
-fn scatter_density_sum(density : FixedArray[Float]) -> Float {
+fn scatter_density_sum(density : Array[Float]) -> Float {
   let mut total = 0.0F
   for cell in 0..<density.length() {
-    total = total + density[cell]
+    total = total + density.unsafe_get(cell)
   }
   total
 }
@@ -1796,7 +1883,7 @@ test "edge-preserving diffusion keeps a step sharp where heat diffusion blurs it
     for y in 0..<n {
       for x in 0..<n {
         if x < n / 2 {
-          sharp.density[(z * n + y) * n + x] = 1.0F
+          sharp.density.unsafe_set((z * n + y) * n + x, 1.0F)
         }
       }
     }
@@ -1853,17 +1940,17 @@ test "edge-preserving diffusion keeps a step sharp where heat diffusion blurs it
   assert_true((scatter_density_sum(heat.density) - mass).abs() < 0.0001F)
   assert_true((scatter_density_sum(edges.density) - mass).abs() < 0.0001F)
   for cell in 0..<cells {
-    assert_true(edges.density[cell] >= 0.0F)
-    assert_true(edges.density[cell] <= 1.0001F)
+    assert_true(edges.density.unsafe_get(cell) >= 0.0F)
+    assert_true(edges.density.unsafe_get(cell) <= 1.0001F)
   }
 }
 
 ///|
 // the step as it was: every channel solved the six face rates again
 fn scatter_diffuse_edges_again(
-  density : FixedArray[Float],
-  value : FixedArray[Float],
-  out : FixedArray[Float],
+  density : Array[Float],
+  value : Array[Float],
+  out : Array[Float],
   n : Int32,
   rate : Float,
   edge : Float,
@@ -1873,65 +1960,65 @@ fn scatter_diffuse_edges_again(
     for y in 0..<n {
       for x in 0..<n {
         let cell = (z * n + y) * n + x
-        let here = value[cell]
-        let here_density = density[cell]
+        let here = value.unsafe_get(cell)
+        let here_density = density.unsafe_get(cell)
         let mut sum = 0.0F
         if x > 0 {
-          sum += (value[cell - 1] - here) *
+          sum += (value.unsafe_get(cell - 1) - here) *
             scatter_edge_rate(
               rate,
-              (density[cell - 1] - here_density).abs(),
+              (density.unsafe_get(cell - 1) - here_density).abs(),
               edge,
             )
         }
         if x < n - 1 {
-          sum += (value[cell + 1] - here) *
+          sum += (value.unsafe_get(cell + 1) - here) *
             scatter_edge_rate(
               rate,
-              (density[cell + 1] - here_density).abs(),
+              (density.unsafe_get(cell + 1) - here_density).abs(),
               edge,
             )
         }
         if y > 0 {
-          sum += (value[cell - n] - here) *
+          sum += (value.unsafe_get(cell - n) - here) *
             scatter_edge_rate(
               rate,
-              (density[cell - n] - here_density).abs(),
+              (density.unsafe_get(cell - n) - here_density).abs(),
               edge,
             )
         }
         if y < n - 1 {
-          sum += (value[cell + n] - here) *
+          sum += (value.unsafe_get(cell + n) - here) *
             scatter_edge_rate(
               rate,
-              (density[cell + n] - here_density).abs(),
+              (density.unsafe_get(cell + n) - here_density).abs(),
               edge,
             )
         }
         if z > 0 {
-          sum += (value[cell - plane] - here) *
+          sum += (value.unsafe_get(cell - plane) - here) *
             scatter_edge_rate(
               rate,
-              (density[cell - plane] - here_density).abs(),
+              (density.unsafe_get(cell - plane) - here_density).abs(),
               edge,
             )
         }
         if z < n - 1 {
-          sum += (value[cell + plane] - here) *
+          sum += (value.unsafe_get(cell + plane) - here) *
             scatter_edge_rate(
               rate,
-              (density[cell + plane] - here_density).abs(),
+              (density.unsafe_get(cell + plane) - here_density).abs(),
               edge,
             )
         }
-        out[cell] = here + sum
+        out.unsafe_set(cell, here + sum)
       }
     }
   }
 }
 
 ///|
-fn scatter_same_bits(a : FixedArray[Float], b : FixedArray[Float]) -> Bool {
+fn scatter_same_bits(a : Array[Float], b : Array[Float]) -> Bool {
   let mut same = true
   for cell in 0..<a.length() {
     if a[cell].reinterpret_as_int() != b[cell].reinterpret_as_int() {
@@ -1952,10 +2039,10 @@ test "edge-preserving diffusion with shared face rates is the four-fold integrat
       let first = Float::from_int(seed & 0xFFFF) / 65536.0F
       seed = seed * 1664525 + 1013904223
       let second = Float::from_int(seed & 0xFFFF) / 65536.0F
-      source.density[cell] = if first < 0.35F { 0.0F } else { first }
-      source.red[cell] = first * 0.9F
-      source.green[cell] = second * 0.6F
-      source.blue[cell] = (1.0F - first) * 0.3F
+      source.density.unsafe_set(cell, if first < 0.35F { 0.0F } else { first })
+      source.red.unsafe_set(cell, first * 0.9F)
+      source.green.unsafe_set(cell, second * 0.6F)
+      source.blue.unsafe_set(cell, (1.0F - first) * 0.3F)
     }
     let mut mine = scatter_grid(cells)
     scatter_copy(source, mine)

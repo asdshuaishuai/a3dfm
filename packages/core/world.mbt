@@ -1155,7 +1155,7 @@ fn valid_scale(scale : Vec3) -> Bool {
 ///|
 pub fn shape_triangles(shape : Int32) -> Int32 {
   match shape {
-    SHAPE_ORB => 20
+    SHAPE_ORB => 1280
     SHAPE_TORUS => 768
     SHAPE_CYLINDER => 128
     _ => 12

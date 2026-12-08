@@ -1799,6 +1799,7 @@ priv struct GpuRenderer {
   context : GpuContext
   format : String
   gpu_meshes : Array[WebGpuMesh]
+  particle_orb_mesh : WebGpuMesh
   custom_meshes : FixedArray[WebGpuMesh?]
   custom_textures : FixedArray[WebGpuTexture?]
   mut white_texture : WebGpuTexture
@@ -2875,6 +2876,9 @@ fn gpu_renderer_mesh(
 ) -> WebGpuMesh raise {
   let shape : Int32 = from_js(js_get(draw, "shape"))
   if shape != @core.SHAPE_MESH {
+    if shape == @core.SHAPE_ORB && js_int(draw, "particleCount") > 0 {
+      return renderer.particle_orb_mesh
+    }
     return renderer.gpu_meshes[shape]
   }
   let id = js_int(draw, "meshId")
@@ -3312,6 +3316,11 @@ fn create_webgpu_renderer_state(
       create_webgpu_mesh(device, js_array_get(to_js(meshes), index), 6),
     )
   }
+  let particle_orb_mesh = create_webgpu_mesh(
+    device,
+    to_js(particle_orb_mesh()),
+    6,
+  )
   let slots : Array[GpuSlot] = []
   let white_texture = create_gpu_white_texture(device)
   let flat_normal_texture = create_gpu_flat_normal_texture(device)
@@ -3324,6 +3333,7 @@ fn create_webgpu_renderer_state(
     context,
     format,
     gpu_meshes,
+    particle_orb_mesh,
     custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None),
     custom_textures: FixedArray::make(@core.MAX_TEXTURES + 1, None),
     white_texture,

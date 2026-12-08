@@ -231,7 +231,7 @@ fn cube_mesh() -> JsObject {
 }
 
 ///|
-pub fn orb_mesh() -> JsObject {
+fn icosphere_mesh(subdivisions : Int32) -> JsObject {
   let t = (1.0F + 5.0F.sqrt()) / 2.0F
   let raw : Array[Array[Float]] = [
     [-1.0F, t, 0.0F],
@@ -247,37 +247,78 @@ pub fn orb_mesh() -> JsObject {
     [-t, 0.0F, -1.0F],
     [-t, 0.0F, 1.0F],
   ]
-  let faces : Array[Array[Int32]] = [
-    [0, 11, 5],
-    [0, 5, 1],
-    [0, 1, 7],
-    [0, 7, 10],
-    [0, 10, 11],
-    [1, 5, 9],
-    [5, 11, 4],
-    [11, 10, 2],
-    [10, 7, 6],
-    [7, 1, 8],
-    [3, 9, 4],
-    [3, 4, 2],
-    [3, 2, 6],
-    [3, 6, 8],
-    [3, 8, 9],
-    [4, 9, 5],
-    [2, 4, 11],
-    [6, 2, 10],
-    [8, 6, 7],
-    [9, 8, 1],
-  ]
-  let vertices : Array[Float] = []
-  let indices : Array[UInt32] = []
+  let points : Array[(Float, Float, Float)] = []
   for position in raw {
     let length = (position[0] * position[0] +
     position[1] * position[1] +
     position[2] * position[2]).sqrt()
-    let x = position[0] / length
-    let y = position[1] / length
-    let z = position[2] / length
+    points.push(
+      (position[0] / length, position[1] / length, position[2] / length),
+    )
+  }
+  let mut faces : Array[(Int32, Int32, Int32)] = [
+    (0, 11, 5),
+    (0, 5, 1),
+    (0, 1, 7),
+    (0, 7, 10),
+    (0, 10, 11),
+    (1, 5, 9),
+    (5, 11, 4),
+    (11, 10, 2),
+    (10, 7, 6),
+    (7, 1, 8),
+    (3, 9, 4),
+    (3, 4, 2),
+    (3, 2, 6),
+    (3, 6, 8),
+    (3, 8, 9),
+    (4, 9, 5),
+    (2, 4, 11),
+    (6, 2, 10),
+    (8, 6, 7),
+    (9, 8, 1),
+  ]
+  // midpoint subdivisions of the unit icosahedron: 1 -> 42 vertices / 80 triangles,
+  // 3 -> 642 vertices / 1280 triangles, with the six axis poles at exact +-1
+  for _ in 0..<subdivisions {
+    let midpoints : Map[Int32, Int32] = Map([])
+    let midpoint = fn(a : Int32, b : Int32) -> Int32 {
+      let low = if a < b { a } else { b }
+      let high = if a < b { b } else { a }
+      let key = low * 4096 + high
+      match midpoints.get(key) {
+        Some(index) => index
+        None => {
+          let (ax, ay, az) = points[low]
+          let (bx, by, bz) = points[high]
+          let mx = ax + bx
+          let my = ay + by
+          let mz = az + bz
+          let length = (mx * mx + my * my + mz * mz).sqrt()
+          let index = points.length()
+          points.push((mx / length, my / length, mz / length))
+          midpoints.set(key, index)
+          index
+        }
+      }
+    }
+    let next : Array[(Int32, Int32, Int32)] = []
+    for face in faces {
+      let (i0, i1, i2) = face
+      let m01 = midpoint(i0, i1)
+      let m12 = midpoint(i1, i2)
+      let m20 = midpoint(i2, i0)
+      next.push((i0, m01, m20))
+      next.push((i1, m12, m01))
+      next.push((i2, m20, m12))
+      next.push((m01, m12, m20))
+    }
+    faces = next
+  }
+  let vertices : Array[Float] = []
+  let indices : Array[UInt32] = []
+  for point in points {
+    let (x, y, z) = point
     vertices.push(x)
     vertices.push(y)
     vertices.push(z)
@@ -286,11 +327,24 @@ pub fn orb_mesh() -> JsObject {
     vertices.push(z)
   }
   for face in faces {
-    for index in face {
-      indices.push(index.reinterpret_as_uint())
-    }
+    let (i0, i1, i2) = face
+    indices.push(i0.reinterpret_as_uint())
+    indices.push(i1.reinterpret_as_uint())
+    indices.push(i2.reinterpret_as_uint())
   }
   mesh_object(vertices, indices)
+}
+
+///|
+pub fn orb_mesh() -> JsObject {
+  icosphere_mesh(3)
+}
+
+///|
+// a lighter unit sphere (level 1, 80 triangles) for emitter particle instances, which cover
+// only a few pixels each and would multiply vertex work sixty-four fold at level 3
+fn particle_orb_mesh() -> JsObject {
+  icosphere_mesh(1)
 }
 
 ///|

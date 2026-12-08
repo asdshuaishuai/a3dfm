@@ -48,6 +48,12 @@ pub fn build_instance_groups(plan : JsValue) -> JsArray {
 }
 
 ///|
+#export_name("orb_mesh")
+pub fn export_orb_mesh() -> JsObject {
+  @renderer.orb_mesh()
+}
+
+///|
 #export_name("shadow_instance_groups")
 pub fn shadow_instance_groups(plan : JsValue) -> JsArray {
   @renderer.shadow_instance_groups(plan)

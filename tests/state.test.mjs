@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { create_agent_field, orb_mesh } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near, scene } from "./helpers.mjs";
 
@@ -109,9 +109,26 @@ test("linear frame plans are deterministic across replay", () => {
   const secondPlan = second.renderPlan();
   assert.deepEqual(firstPlan, secondPlan);
   assert.equal(firstPlan.draws.length, 16);
-  assert.equal(firstPlan.triangles, 12 * 3 + 20 * 13);
+  assert.equal(firstPlan.triangles, 12 * 3 + 1280 * 13);
   assert.equal(first.observe().planLength, (110 + 16 * 71) * 4);
   assert.equal(firstPlan.hashHex.length, 16);
+});
+
+test("built-in orb mesh is a level-3 icosphere with unit-radius vertices and axis poles", () => {
+  const mesh = orb_mesh();
+  assert.equal(mesh.vertices.length, 642 * 6);
+  assert.equal(mesh.indices.length, 1280 * 3);
+  const reach = [0, 0, 0];
+  for (let i = 0; i < 642; i += 1) {
+    const x = mesh.vertices[i * 6];
+    const y = mesh.vertices[i * 6 + 1];
+    const z = mesh.vertices[i * 6 + 2];
+    assert.ok(near(Math.hypot(x, y, z), 1, 1e-5));
+    reach[0] = Math.max(reach[0], Math.abs(x));
+    reach[1] = Math.max(reach[1], Math.abs(y));
+    reach[2] = Math.max(reach[2], Math.abs(z));
+  }
+  for (const axis of reach) assert.ok(near(axis, 1, 1e-5));
 });
 
 test("install manifest and frame request have separate identities", () => {

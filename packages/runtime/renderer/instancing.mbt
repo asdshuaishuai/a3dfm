@@ -51,13 +51,18 @@ fn group_refractive(group : DrawGroup) -> Bool {
 // shaded, carried in the record. The selected draw is marked, so the selection
 // never lands on its twins
 fn group_key(draw : JsValue, plan : JsValue) -> (Int32, Int32) {
-  let lo = js_int(draw, "groupKeyLo")
-  let hi = js_int(draw, "groupKeyHi")
-  if js_int(draw, "id") == js_int(plan, "selectedId") {
-    (lo ^ 0x05E1ECE0, hi ^ 0x50E1ECE0)
-  } else {
-    (lo, hi)
+  let mut lo = js_int(draw, "groupKeyLo")
+  let mut hi = js_int(draw, "groupKeyHi")
+  if js_int(draw, "shape") == @core.SHAPE_ORB &&
+    js_int(draw, "particleCount") > 0 {
+    lo = lo ^ 0x0FA11C1E
+    hi = hi ^ 0x5FA11C1E
   }
+  if js_int(draw, "id") == js_int(plan, "selectedId") {
+    lo = lo ^ 0x05E1ECE0
+    hi = hi ^ 0x50E1ECE0
+  }
+  (lo, hi)
 }
 
 ///|
@@ -155,14 +160,17 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
   let groups : Array[DrawGroup] = []
   for index in 0..<js_int(plan, "entityCount") {
     let base = REQUEST_HEADER_WORDS + index * PLAN_RECORD_WORDS
-    let (key_lo, key_hi) = (
-      i32_get(typed, base + @core.ENT_KEY_LO),
-      i32_get(typed, base + @core.ENT_KEY_HI),
-    )
-    let (lo, hi) = if i32_get(typed, base + @core.ENT_ID) == selected {
-      (key_lo ^ 0x05E1ECE0, key_hi ^ 0x50E1ECE0)
-    } else {
-      (key_lo, key_hi)
+    let mut lo = i32_get(typed, base + @core.ENT_KEY_LO)
+    let mut hi = i32_get(typed, base + @core.ENT_KEY_HI)
+    if i32_get(typed, base + @core.ENT_SHAPE) == @core.SHAPE_ORB &&
+      !js_is_null(particle_counts) &&
+      i32_get(from_js(particle_counts), index) > 0 {
+      lo = lo ^ 0x0FA11C1E
+      hi = hi ^ 0x5FA11C1E
+    }
+    if i32_get(typed, base + @core.ENT_ID) == selected {
+      lo = lo ^ 0x05E1ECE0
+      hi = hi ^ 0x50E1ECE0
     }
     let mut existing = -1
     for group_index in 0..<groups.length() {

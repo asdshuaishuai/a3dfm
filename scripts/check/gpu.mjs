@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render eighty-two analytic oracles on
+//   node scripts/check/gpu.mjs physics   render eighty-three analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -61,7 +61,9 @@
 //                                        close the texel is less than half),
 //                                        and the declared entity budget (a world
 //                                        raised past sixty-four draws its last
-//                                        entity the same on both backends)
+//                                        entity the same on both backends), and
+//                                        built-in orb silhouette roundness against
+//                                        an exact perspective sphere
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)
@@ -2908,6 +2910,40 @@ async function pageOracles(config) {
         return hit !== null && hit > 1e-6 ? [indirectLevel, 0, 0] : null;
       }),
     };
+    // Built-in orb silhouette roundness: a unit orb at the origin viewed from z = 3 projects
+    // to an exact circle of pixel radius (height / 2) * focal / sqrt(3^2 - 1). A 20-face
+    // icosahedron deviates by >12% across angles; a level-2 subdivided icosphere stays within 2%.
+    engine.reset(91);
+    const roundOrb = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
+    engine.material(roundOrb, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 0, 3], [0, 0, 0]);
+    engine.light([0, 4, 0], 0x000000);
+    engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+    const roundPlan = engine.renderPlan();
+    const roundShot = await capture(engine, backend);
+    const roundExpected = (height / 2) * roundPlan.camera.focal / Math.sqrt(8);
+    const roundRadii = [];
+    for (let step = 0; step < 24; step += 1) {
+      const angle = step * Math.PI / 12;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      let lastLit = 0;
+      for (let r = 10; r <= 180; r += 0.5) {
+        const px = Math.floor(width / 2 + dx * r);
+        const py = Math.floor(height / 2 + dy * r);
+        const lum = roundShot[(py * width + px) * 4];
+        if (lum > 128) lastLit = r;
+        else if (r > lastLit + 4) break;
+      }
+      roundRadii.push(lastLit + 0.25);
+    }
+    const orbRoundness = {
+      expected: roundExpected,
+      min: Math.min(...roundRadii),
+      max: Math.max(...roundRadii),
+      maxRelError: Math.max(...roundRadii.map((r) => Math.abs(r - roundExpected) / roundExpected)),
+      ratio: Math.max(...roundRadii) / Math.min(...roundRadii),
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4445,6 +4481,7 @@ async function pageOracles(config) {
       sceneIndirectRoom,
       sceneIndirectFaces,
       sceneIndirectCentre,
+      orbRoundness,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4874,6 +4911,13 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"sceneIndirectCentre".padEnd(17)} ${ok ? "pass" : "FAIL"}  red cube centred in frame over a dark floor: probe moves to the camera and card reads red ${finding.on[0].toFixed(4)} against closed form ${finding.expected[0].toFixed(4)} (within 0.006; inside the cube reads ~0.325), g/b ${finding.on[1].toFixed(4)}/${finding.on[2].toFixed(4)}, lever off ${Math.max(...finding.off).toFixed(4)}`);
         if (process.env.TRACE) console.log(`    sceneIndirectCentre raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.orbRoundness;
+        const ok = finding.maxRelError <= 0.02 && finding.ratio <= 1.03;
+        failed ||= !ok;
+        console.log(`  ${"orbRoundness".padEnd(17)} ${ok ? "pass" : "FAIL"}  unit built-in orb at z=3 over 24 azimuths: radius ${finding.min.toFixed(2)}..${finding.max.toFixed(2)} px against exact perspective sphere ${finding.expected.toFixed(2)} px (max err ${(finding.maxRelError * 100).toFixed(2)}% <= 2%, max/min ${finding.ratio.toFixed(4)} <= 1.03)`);
+        if (process.env.TRACE) console.log(`    orbRoundness raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.particleCollide;

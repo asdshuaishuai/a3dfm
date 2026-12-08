@@ -3451,6 +3451,7 @@ priv struct GlRenderer {
   palette_texture : GlTexture
   palette_data : JsFloat32Array
   gpu_meshes : Array[GpuMesh]
+  particle_orb_mesh : GpuMesh
   custom_meshes : FixedArray[GpuMesh?]
   custom_textures : FixedArray[GlTexture?]
   custom_texture_digests : FixedArray[String]
@@ -4496,6 +4497,9 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
 fn renderer_mesh(renderer : GlRenderer, draw : JsValue) -> GpuMesh raise {
   let shape : Int32 = from_js(js_get(draw, "shape"))
   if shape != @core.SHAPE_MESH {
+    if shape == @core.SHAPE_ORB && js_int(draw, "particleCount") > 0 {
+      return renderer.particle_orb_mesh
+    }
     return renderer.gpu_meshes[shape]
   }
   let id = js_int(draw, "meshId")
@@ -5022,6 +5026,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   for index in 0..<js_array_length(to_js(meshes)) {
     gpu_meshes.push(create_gpu_mesh(gl, js_array_get(to_js(meshes), index), 6))
   }
+  let particle_orb_mesh = create_gpu_mesh(gl, to_js(particle_orb_mesh()), 6)
   let (shadow_texture, shadow_framebuffer, shadow_size) = create_shadow_resources(
     gl,
   )
@@ -5059,6 +5064,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     palette_texture,
     palette_data,
     gpu_meshes,
+    particle_orb_mesh,
     custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None),
     custom_textures: FixedArray::make(@core.MAX_TEXTURES + 1, None),
     custom_texture_digests: FixedArray::make(@core.MAX_TEXTURES + 1, ""),

@@ -423,19 +423,10 @@ V2.1 的现状（2026-12-05）：1.1、1.2、1.3、1.6、1.7、1.8 已落地，1
   - 5.2（设计与落地记录在下一版设计文档 §17.21–§17.23）：E4 三件里的第一件 **REN-9 已落地**（2026-12-08，协议不变，`physics` 154 项）——高度场是一个体积：视差遮挡的多步搜索与主光自阴影，渲染器的质量杠杆，默认关。E4 的第二件 **REN-10 已落地**（2026-12-08，协议不变，`physics` 158 项）——光穿过一个介质：背面深度、双界面折射与内散射，渲染器的质量杠杆，默认关。E4 的第三件 **REN-6 已落地**（2026-12-08，协议不变，`physics` 164 项）——来自场景的间接光：单点小探针（有时空结构时复用其探针，盒内退回相机）加 17×32 世界方位角积分表，渲染器的质量杠杆（默认关），着色器变体保住默认路径零回归。**5.2 / E4 三件全部落地**（2026-12-09 用户定：REN-10 折射率与内散射值、REN-6 间接光探针的放置与单/多探针先搁置，留待所有任务结束后在 **5.8** 提供方案供用户抉择）。
   - 5.3（设计与记录在下一版设计文档 §17.24）：D2 四件按 5.3a MOD-2 → 5.3b REN-11 → 5.3c REN-5 → 5.3d MOD-1 拆分推进，**四件已全部落地收口**。**5.3a MOD-2 已落地**（2026-12-08，协议不变，`physics` 166 项）——独立 `orb` 实体用 3 级细分 1280 面（`orbRoundness` 偏差 0.70%、峰谷比 1.0088，`structureGeometry` 圆度 1.25 px），粒子发射器的 `orb` 实例组自动分级用 1 级细分 80 面避免微三角形暴涨。**5.3b REN-11 已落地**（2026-12-08，Protocol 59 / Plan 63，`physics` 168 项）——`engine.shell(id, { edge, rim })` 按几何外向法线剔除背半球并用峰值归一化包络 `μ^e (1−μ)^r / h_max` 缩放不透明度或加色辐射度，WebGL2 放 `#ifdef SHELL` 变体保默认路径零回归（两环境 48 摘要逐字节不变）。**5.3c REN-5 已落地**（2026-12-08，Protocol 60 / Plan 64，`physics` 170 项）——`environment({ autoExposure })` 单帧纯函数 GPU 16×16 → 1×1 对数平均亮度归约，零跨帧状态保确定性，`present` / `present_lens` / 静帧全覆盖（两环境 48 摘要逐字节不变，默认路径零回归）。**5.3d MOD-1 已落地**（2026-12-08，Protocol 61 / Plan 65，`physics` 172 项）——`buildMesh({ kind: "polyline" | "lines", points, closed? })` + `engine.lineWidth(id, width)`（0.5–32 px），两后端懒编译专用轻量屏幕空间宽线管线（近平面裁剪、恒定像素宽度、逐顶点色与深度测试），主三角形着色器零改动（两环境 48 摘要逐字节不变，默认路径成对均值 WebGPU +0.06 / WebGL2 +0.02 ms）。
   - 5.4（D3 视觉闭环与 D4 多硬件基准；设计与落地记录在下一版设计文档 §17.25 与附录 A.2）：**已落地**（2026-12-09，协议不变，Node 297/297）——零依赖参考图对比与像素级帧门禁（`scripts/agent/visual.mjs` + `agent.mjs diff`/`visual`/`repair` + MCP `sheet`/`rsi` 扩展，仍 7 工具 804 token）、CI GPU 门禁工作流（`.github/workflows/gpu-gate.yml`）与多硬件基准采集工具（`scripts/check/bench-hw.mjs`，真机 WebGPU 12/12 章 5/5 轮 100% 稳定）。
-  - **5.5 E7 工程收口：大文件按职责拆分与常量统一（中，协议不变）**（2026-12-09 新增；排在 5.6 之前，为后续画质通道清理结构复杂度）：
-    - **按职责拆分超大文件，克制粒度（目标单文件 500–2,000 行，避免过度分散）**：
-      - `packages/runtime/renderer/webgl2.mbt`（~10.8k 行）→ 按职责拆为 5–6 个模块：`webgl2_shaders.mbt`（GLSL 源码常量与变体装配）、`webgl2_resources.mbt`（GPU 网格/纹理/FBO/资源同步与释放）、`webgl2_passes.mbt`（阴影/探针/体积/时空/宽线通道）、`webgl2_post.mbt`（SSAO/SSR/景深/自动曝光/Bloom/呈现与静帧累积）、`webgl2.mbt`（渲染器生命周期、上下文恢复、顶层帧调度与公共 uniform 上传辅助）；
-      - `packages/runtime/renderer/webgpu.mbt`（~5.8k 行）与 `webgpu_post.mbt`（~4.7k 行）→ 拆出 `webgpu_shaders.mbt`（主着色器/体积/时空/宽线 WGSL 与 uniform 偏移表）、`webgpu_resources.mbt`（管线/绑定组布局/缓冲与纹理缓存）、`webgpu_passes.mbt`（主场景/阴影/探针/体积/时空/宽线编码）、保留 `webgpu.mbt`（入口与设备恢复）与 `webgpu_post.mbt`（后处理链）；
-      - `packages/wasm/engine.mbt`（~4.2k 行）→ 拆出 `emit_plan.mbt`（帧计划与旁挂区写入）、`emit_observe.mbt`（观察与安装清单写入）、`engine.mbt`（Wasm 导出入口与缓冲编排）；
-      - `packages/runtime/bridge.mbt`（~3.4k 行）→ 将命令编码/读计划/安装清单同步按职责归并到 `bridge_commands.mbt`、`bridge_plan.mbt` 与 `bridge.mbt`；
-      - `packages/core/world.mbt` / `scatter.mbt`、`packages/runtime/rsi.mbt`、`scripts/check/gpu.mjs`（~5.8k 行）→ 按“数据结构/求值/校验”与“工具基础设施/场景比对/物理判据分类”做克制拆分，保持清晰的包内结构。
-    - **常量统一管理（Single Source of Truth）**：
-      - `packages/core/abi.mbt` 作为协议号、计划号、实体字长、头字长、槽位与内存布局的唯一真源，通过 runtime 导出供测试与脚本直接读取；
-      - 在渲染器内建立集中的 `uniform` 偏移与纹理单元/绑定槽位常量表（`webgl2` 纹理单元与 `webgpu` binding / uniform float offset 一处声明、两端着色器注释对齐）；
-      - 在 `tests/helpers.mjs` 集中承接协议号、计划号、头/实体字长与限额读取，清理分散在 ~8 个 Node 测试文件里的硬编码魔数。
-    - **顺手收口 5.2 两项渲染器卫生**：WebGPU `parallaxOcclusion` 放进管线常量；WebGL2 折射着色器改为按绘制切换（复用拆出来的公共 uniform 上传函数），消除带透射章节上非透射像素的额外着色开销。
-    - **门禁**：纯重构零对外行为变更——`npm test`、`wgsl`、SwiftShader 与真机 `compare` 48 摘要逐字节不变、`physics` 全过、成对帧时间不退化。
+  - **5.5 E7 工程收口：大文件按职责拆分与常量统一（中，协议不变）**：**已落地**（2026-12-09，0 警告，`npm test` 191/297，两环境 `compare` 48 摘要 100% 逐字节不变，`physics` 172/172 全过，真机 5 轮成对 WebGL2 −0.06 ms / WebGPU +0.19 ms）。
+    - **克制按职责拆分**：`webgl2.mbt` → 5 模块（`webgl2_shaders`/`webgl2_resources`/`webgl2_passes`/`webgl2_post`/`webgl2`）；`webgpu.mbt` & `webgpu_post.mbt` → 5 模块（`webgpu_shaders`/`webgpu_resources`/`webgpu`/`webgpu_post_shaders`/`webgpu_post`）；`wasm/engine.mbt` → 3 模块（`emit_observe`/`emit_plan`/`engine`）；`runtime/bridge.mbt` → 3 模块（`bridge_plan`/`bridge_commands`/`bridge`）；`scripts/check/gpu.mjs` → `gpu.mjs`（1,006 行）+ `gpu_oracles.mjs`（4,827 行）。
+    - **常量单一真源**：`abi_constants()` 导出 + `tests/helpers.mjs` 统一承接 `ABI`（清理 7 个测试文件里的硬编码魔数）；`GL_UNIT_*`（18 单元）与 `WGPU_BIND_*`/`WGPU_U_*` 接入真实调用点。
+    - **5.2 两项渲染器卫生已落地**：WebGPU `override parallaxSearch`（`color_variants` 4 → 8 槽懒创建）；WebGL2 抽出 `upload_main_frame_uniforms` 并仅在 `render_overlay` 与透明阶段切入折射程序。
   - **5.6 E6 抗锯齿与空间降噪（大，协议不变 / 质量杠杆，默认逐字节不变）**（2026-12-09 新增重点）：
     - **设计原则**：通用机制（不针对场景适配）、单帧确定性纯函数（无跨帧历史状态，完全兼容时间结构与随机跳拍）、WebGPU / WebGL2 双端齐平、作为渲染器质量杠杆（默认关，页面 `preview` / `final` 按档位启用），先在下一版设计文档写设计小节与闭式判据后再落代码。
     - **四步拆分推进**：

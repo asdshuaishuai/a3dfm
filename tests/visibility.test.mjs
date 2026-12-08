@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field, light_view_projection } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes, scene } from "./helpers.mjs";
+import { ABI, bytes, scene } from "./helpers.mjs";
 
 // The plan is written in two spans: what the frame draws, counted in its header,
 // and what it leaves out after it, in the same words. An entity matters to a
@@ -37,9 +37,9 @@ test("the frame's records are what it draws, and what it leaves out follows, nam
   assert.deepEqual([plan.entityCount, plan.culledCount], [2, 1]);
   // the header, a record of seventy-four words for each draw (the entity's
   // seventy and the four that key it), four words for what is left out
-  assert.equal(engine.exports.plan_length(), (111 + 2 * 74 + 4) * 4);
+  assert.equal(engine.exports.plan_length(), (ABI.requestHeaderWords + 2 * ABI.planRecordWords + ABI.culledWords) * 4);
   // the four words are the id and where it stands, the words its record would carry for them
-  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (111 + 2 * 74) * 4, 4);
+  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (ABI.requestHeaderWords + 2 * ABI.planRecordWords) * 4, ABI.culledWords);
   assert.equal(named[0], out);
   const floats = new Float32Array(named.buffer, named.byteOffset + 4, 3);
   assert.deepEqual([...floats], [12, 0, 9.5]);

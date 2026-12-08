@@ -71,6 +71,27 @@ pub fn record_keys(words : JsValue, base : Int32) -> JsArray {
 }
 
 ///|
+// single source of truth for ABI layout and capacity constants exported to tests and tools
+#export_name("abi_constants")
+pub fn abi_constants() -> JsObject {
+  let info = js_object_new()
+  js_set(info, "protocolVersion", to_js(@core.PROTOCOL_VERSION))
+  js_set(info, "planVersion", to_js(@core.PLAN_VERSION))
+  js_set(info, "requestHeaderWords", to_js(@core.REQUEST_HEADER_WORDS))
+  js_set(info, "installHeaderWords", to_js(@core.INSTALL_HEADER_WORDS))
+  js_set(info, "entityWords", to_js(@core.ENTITY_WORDS))
+  js_set(info, "planRecordWords", to_js(@core.PLAN_RECORD_WORDS))
+  js_set(info, "culledWords", to_js(@core.CULLED_WORDS))
+  js_set(info, "metricSlots", to_js(@core.METRIC_SLOTS))
+  js_set(info, "maxEntities", to_js(@core.MAX_ENTITIES))
+  js_set(info, "maxMeshes", to_js(@core.MAX_MESHES))
+  js_set(info, "maxTextures", to_js(@core.MAX_TEXTURES))
+  js_set(info, "maxTracks", to_js(@core.MAX_TRACKS))
+  js_set(info, "maxLamps", to_js(@core.MAX_LAMPS))
+  info
+}
+
+///|
 #export_name("create_meshes")
 pub fn create_meshes() -> JsArray {
   @renderer.create_meshes()

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field, create_meshes } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFile } from "node:fs/promises";
-import { assertBounds, bytes, meshContentHash, textureContentHash } from "./helpers.mjs";
+import { ABI, assertBounds, bytes, meshContentHash, textureContentHash } from "./helpers.mjs";
 
 test("mesh uploads have stable IDs, bounded validation and deterministic hashes", () => {
   const engine = create_agent_field(bytes);
@@ -337,7 +337,7 @@ test("custom meshes carry resource identity through entities and frame plans", (
   assert.equal(manifest.meshes[0].hashHex, uploaded.hashHex);
   assert.deepEqual(manifest.meshes[0].vertices, vertices);
   assert.deepEqual(manifest.meshes[0].indices, [0, 1, 2]);
-  assert.equal(engine.observe().planLength, (111 + 74) * 4);
+  assert.equal(engine.observe().planLength, (ABI.requestHeaderWords + ABI.planRecordWords) * 4);
   const missing = engine.spawnMesh({ meshId: 99 });
   assert.equal(missing.lastError, -4);
   assert.equal(missing.entityCount, 1);
@@ -769,12 +769,13 @@ test("both renderers bound custom mesh ids and size their tables by the core's c
   // The renderers need a GPU, so this reads their sources. Until 2026-12-04 each still said 64 after the cap in
   // `core` went to 128, and the pelican's bird (mesh 67 once ten chapters are open) threw
   // "Invalid custom mesh identity" on both backends while every headless test stayed green.
-  for (const file of ["webgl2.mbt", "webgpu.mbt"]) {
-    const source = await readFile(new URL(`../packages/runtime/renderer/${file}`, import.meta.url), "utf8");
-    assert.equal(source.split("Invalid custom mesh identity").length - 1, 2, `${file}: two identity checks`);
-    assert.equal(source.split("if id < 1 || id > @core.MAX_MESHES {").length - 1, 2, `${file}: both checks use MAX_MESHES`);
-    assert.equal(source.split("custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None)").length - 1, 1, `${file}: the table follows MAX_MESHES`);
-    assert.doesNotMatch(source, /id > 64 \{|custom_meshes: FixedArray::make\(\d+/, `${file}: no literal mesh bound`);
+  for (const [label, files] of [["webgl2", ["webgl2.mbt", "webgl2_resources.mbt"]], ["webgpu", ["webgpu.mbt", "webgpu_resources.mbt"]]]) {
+    const parts = await Promise.all(files.map((file) => readFile(new URL(`../packages/runtime/renderer/${file}`, import.meta.url), "utf8")));
+    const source = parts.join("\n");
+    assert.equal(source.split("Invalid custom mesh identity").length - 1, 2, `${label}: two identity checks`);
+    assert.equal(source.split("if id < 1 || id > @core.MAX_MESHES {").length - 1, 2, `${label}: both checks use MAX_MESHES`);
+    assert.equal(source.split("custom_meshes: FixedArray::make(@core.MAX_MESHES + 1, None)").length - 1, 1, `${label}: the table follows MAX_MESHES`);
+    assert.doesNotMatch(source, /id > 64 \{|custom_meshes: FixedArray::make\(\d+/, `${label}: no literal mesh bound`);
   }
   // ... and the cap the renderers read is the one the store enforces
   const engine = create_agent_field(bytes);

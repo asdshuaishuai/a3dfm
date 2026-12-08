@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes } from "./helpers.mjs";
+import { ABI, bytes } from "./helpers.mjs";
 
 // The entity table is a budget the author declares, in four tiers. Nothing the
 // engine itself looks at guesses a scene's budget from its shape: a world
@@ -64,7 +64,7 @@ test("a budget takes the smallest tier that holds it, and every table follows", 
   assert.equal(plan.installation.capacity, 0, "no renderer is bound, so no installation is checked");
   assert.equal(engine.installManifest().capacity, 1024);
   // a record of seventy-four words for each draw, four for each entity the frame leaves out
-  assert.equal(engine.exports.plan_length(), (111 + plan.entityCount * 74 + plan.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (ABI.requestHeaderWords + plan.entityCount * ABI.planRecordWords + plan.culledCount * ABI.culledWords) * 4);
   assert.equal(whole(plan).length, 256);
   const last = plan.draws.find((draw) => draw.id === 256) ?? plan.culled.find((draw) => draw.id === 256);
   assert.equal(last.color, "#404103");
@@ -74,7 +74,7 @@ test("a budget takes the smallest tier that holds it, and every table follows", 
   fill(engine, 768);
   const full = engine.renderAt(0);
   assert.equal(whole(full).length, 1024);
-  assert.equal(engine.exports.plan_length(), (111 + full.entityCount * 74 + full.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (ABI.requestHeaderWords + full.entityCount * ABI.planRecordWords + full.culledCount * ABI.culledWords) * 4);
 });
 
 test("one content hashes alike at every tier: no hash names the budget", () => {
@@ -208,7 +208,7 @@ test("the last tier holds four thousand and ninety-six entities, and the frame c
   const observed = engine.observe();
   assert.deepEqual([observed.capacity, observed.entityCount], [4096, 4096]);
   const plan = engine.renderAt(0);
-  assert.equal(engine.exports.plan_length(), (111 + plan.entityCount * 74 + plan.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (ABI.requestHeaderWords + plan.entityCount * ABI.planRecordWords + plan.culledCount * ABI.culledWords) * 4);
   assert.equal(whole(plan).length, 4096);
   assert.equal(plan.draws.length, plan.entityCount);
   assert.equal(plan.culled.length, plan.culledCount);

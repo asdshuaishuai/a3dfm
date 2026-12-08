@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field, build_instance_groups, record_keys } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes } from "./helpers.mjs";
+import { ABI, bytes } from "./helpers.mjs";
 
 // An entity that stands still is not written again frame after frame: the
 // wasm host keeps each still entity's record where the frame before laid it
@@ -12,8 +12,8 @@ import { bytes } from "./helpers.mjs";
 // frame is laid out from the same origin, no track points at it or at anything
 // it hangs from, and it draws the same mesh it drew.
 
-const HEADER = 111;
-const RECORD = 74;
+const HEADER = ABI.requestHeaderWords;
+const RECORD = ABI.planRecordWords;
 const unit = [1, 1, 1];
 
 // the plan the wasm host last wrote, as its bytes and how many records it kept
@@ -276,7 +276,7 @@ test("the keys a plan's record carries are the bridge's own spelling of them, an
     for (let index = 0; index < 4; index += 1) {
       const base = HEADER + index * RECORD;
       const expected = Array.from(record_keys(plan.words, base), Number);
-      assert.deepEqual(Array.from(words.slice(base + 70, base + 74)), expected, `record ${index}`);
+      assert.deepEqual(Array.from(words.slice(base + ABI.entityWords, base + RECORD)), expected, `record ${index}`);
       const draw = plan.draws[index];
       assert.deepEqual([draw.groupKeyLo, draw.groupKeyHi, draw.matrixHashLo, draw.matrixHashHi], expected);
     }

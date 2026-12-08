@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { abi_constants } from "../_build/js/release/build/packages/runtime/runtime.js";
 
 export const bytes = await readFile(new URL("../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url));
+export const ABI = abi_constants();
 
 export function scene(engine) {
   engine.reset(9);

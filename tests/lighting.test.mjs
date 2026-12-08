@@ -59,7 +59,7 @@ test("lamps are entity components whose evaluated position reaches the frame pla
 
 test("both shader sets carry the same soft-shadow disk and fetch each tap by texel index", async () => {
   const sources = {};
-  for (const file of ["webgl2.mbt", "webgpu.mbt"]) {
+  for (const file of ["webgl2_shaders.mbt", "webgpu_shaders.mbt"]) {
     sources[file] = await readFile(new URL(`../packages/runtime/renderer/${file}`, import.meta.url), "utf8");
   }
   // the table holds Vogel's spiral: xy is the tap on it, z its radius, w the radius squared
@@ -67,8 +67,8 @@ test("both shader sets carry the same soft-shadow disk and fetch each tap by tex
     const table = source.slice(source.indexOf("shadowDisk"), source.indexOf(");", source.indexOf("shadowDisk")));
     return [...table.matchAll(/vec4f?\(\s*([-\d.]+)f?,\s*([-\d.]+)f?,\s*([-\d.]+)f?,\s*([-\d.]+)f?\)/g)].map((match) => match.slice(1, 5).map(Number));
   };
-  const points = disk(sources["webgl2.mbt"]);
-  assert.deepEqual(points, disk(sources["webgpu.mbt"]));
+  const points = disk(sources["webgl2_shaders.mbt"]);
+  assert.deepEqual(points, disk(sources["webgpu_shaders.mbt"]));
   assert.equal(points.length, 16);
   points.forEach(([x, y, radius, squared], index) => {
     assert.ok(Math.abs(Math.hypot(x, y) - radius) < 1e-6, `tap ${index} lies off its radius`);

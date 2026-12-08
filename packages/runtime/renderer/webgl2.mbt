@@ -346,6 +346,7 @@ const FRAGMENT_SOURCE : String =
   #|uniform vec2 uViewport;
   #|uniform float uLinear;
   #|uniform sampler2D uSkyTable;
+  #|uniform sampler2D uSceneTable;
   #|uniform float uSkyModel;
   #|uniform float uSkyScale;
   #|uniform highp sampler2DArray uLampShadow;
@@ -775,6 +776,15 @@ const FRAGMENT_TAIL : String =
   #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5);
   #|    diffuseLight = texture(uSkyTable, tableUv).rgb * uSkyScale;
   #|  }
+  #|#ifdef SCENE_INDIRECT
+  #|  // the scene's own light by normal, from the table the probe was integrated into,
+  #|  // indexed by world azimuth and height: it takes the sky term's place by the share
+  #|  // of the directions round this normal that found geometry
+  #|  vec2 indirectLevel = n.xz;
+  #|  float indirectPhi = length(indirectLevel) > 1e-4 ? atan(indirectLevel.y, indirectLevel.x) : 0.0;
+  #|  vec4 indirect = texture(uSceneTable, vec2((16.0 * (indirectPhi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5));
+  #|  diffuseLight = mix(diffuseLight, indirect.rgb, indirect.a);
+  #|#endif
   #|  if (uSsr > 0.0001 && roughness < 0.7) {
   #|    vec4 cone = ssrCone(vWorldPosition, normalize(vNormal), v, roughness);
   #|    // the scene the ray read already carries the exposure, and this colour is
@@ -789,7 +799,12 @@ const FRAGMENT_TAIL : String =
   #|    occlusion = min(screenOcclusion, texture(uAoMap, uv).r);
   #|  }
   #|  diffuseAlbedo *= occlusion;
+  #|#ifdef SCENE_INDIRECT
+  #|  // the diffuse part reads the table, the specular one keeps the analytic sky
+  #|  vec3 ambient = diffuseLight * diffuseAlbedo + specularLight * fenv;
+  #|#else
   #|  vec3 ambient = uSkyModel > 0.5 || uSsr > 0.0001 ? diffuseLight * diffuseAlbedo + specularLight * fenv : environment * (diffuseAlbedo + fenv);
+  #|#endif
   #|  vec2 clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
   #|  ambient += environment * clamp(vec3(0.04) * clearcoatAB.x + clearcoatAB.y, 0.0, 1.0) * clearcoat;
   #|  vec3 emission = mix(base, texture(uEmissiveTexture, uv).rgb, uTextureFlags.w);
@@ -2186,6 +2201,51 @@ const SPACE_TIME_PROBE : String =
   #|
 
 ///|
+// the scene's indirect light as a table, with the convention of the sky's: sixteen
+// azimuths round the light and thirty-two heights, a cell to a direction. A cell takes
+// sixteen cosine-weighted directions round its own normal (a fixed spiral, so there is no
+// noise) and reads the probe at them; the colour is what the probe shows where it shows
+// anything, the exposure it carries divided out, and the alpha the share of the directions
+// that found geometry. A frame shades by this table where it reads the sky's
+const SCENE_TABLE_HEAD : String =
+  #|uniform sampler2D uProbe;
+  #|uniform float uProbeTexel;
+  #|uniform float uExposure;
+  #|in vec2 vUv;
+  #|out vec4 outColor;
+  #|const float PI = 3.14159265359;
+
+///|
+const SCENE_TABLE_MAIN : String =
+  #|vec4 sceneCell(vec2 uv) {
+  #|  float height = uv.y * 2.0 - 1.0;
+  #|  float around = sqrt(max(1.0 - height * height, 0.0));
+  #|  float azimuth = (uv.x * 17.0 - 0.5) * 6.28318530718 / 16.0 - PI;
+  #|  vec3 n = vec3(around * cos(azimuth), height, around * sin(azimuth));
+  #|  vec3 reference = abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  #|  vec3 tangent = normalize(cross(reference, n));
+  #|  vec3 bitangent = cross(n, tangent);
+  #|  vec3 sum = vec3(0.0);
+  #|  float covered = 0.0;
+  #|  for (int i = 0; i < 16; i++) {
+  #|    float fi = float(i);
+  #|    float cosine = sqrt((fi + 0.5) / 16.0);
+  #|    float sine = sqrt(1.0 - cosine * cosine);
+  #|    float angle = fi * 2.39996323;
+  #|    vec3 direction = tangent * (sine * cos(angle)) + bitangent * (sine * sin(angle)) + n * cosine;
+  #|    vec4 scene = probeSample(direction);
+  #|    if (scene.a > 1e-4) {
+  #|      sum += scene.rgb / scene.a * (1.0 / 16.0);
+  #|      covered += 1.0 / 16.0;
+  #|    }
+  #|  }
+  #|  return vec4(sum / max(covered, 1e-4) / max(uExposure, 1e-4), covered);
+  #|}
+  #|void main() {
+  #|  outColor = sceneCell(vUv);
+  #|}
+
+///|
 const SPACE_TIME_MAIN : String =
   #|void main() {
   #|  vec2 ndc = vUv * 2.0 - 1.0;
@@ -3353,6 +3413,7 @@ priv struct GpuMesh {
   index_source : JsValue
   mut digest : String
   mut coloured : Bool
+  half : (Float, Float, Float)
 }
 
 ///|
@@ -3374,17 +3435,19 @@ priv struct GlVolumeVariant {
 priv struct GlRenderer {
   canvas : JsObject
   gl : Gl
-  // the main program of the frame and its uniform locations; the lean pair they come
-  // back to, and the pair with refraction, made by the first frame that shades a
-  // transmissive surface while the lever is on
+  // the main program of the frame and its uniform locations; the four programs by
+  // the two defines, the lean one first
   mut program : GlProgram
-  lean_program : GlProgram
-  mut refractive_program : GlProgram?
+  main_variants : FixedArray[MainVariant?]
   shadow_program : GlProgram
   mut uniforms : JsObject
-  lean_uniforms : JsObject
-  mut refractive_uniforms : JsObject?
   shadow_uniforms : JsObject
+  scene_table_program : GlProgram
+  scene_table_uniforms : JsObject
+  mut scene_table_texture : GlTexture?
+  mut scene_table_framebuffer : GlFramebuffer?
+  // the probe the table on hand was made from
+  mut scene_table_key : String
   palette_texture : GlTexture
   palette_data : JsFloat32Array
   gpu_meshes : Array[GpuMesh]
@@ -3392,6 +3455,8 @@ priv struct GlRenderer {
   custom_textures : FixedArray[GlTexture?]
   custom_texture_digests : FixedArray[String]
   white_texture : GlTexture
+  // a texel of nothing, alpha zero: what the scene table's unit holds while no table is made
+  blank_texture : GlTexture
   flat_normal_texture : GlTexture
   shadow_texture : GlTexture
   shadow_framebuffer : GlFramebuffer
@@ -3405,6 +3470,7 @@ priv struct GlRenderer {
   mut quality_bloom : Float
   mut quality_parallax : Float
   mut quality_refraction : Float
+  mut quality_indirect : Float
   mut volume_resolution : Float
   mut volume_steps : Int32
   volume_upsample_program : GlProgram
@@ -3599,48 +3665,171 @@ fn volume_fragment_source(flags : Int32) -> String {
 }
 
 ///|
-// the main fragment shader with refraction: its two branches come in by a define, which
-// goes after the version line, and the search's functions with them. The lean program
-// has neither
-fn refractive_fragment_source() -> String {
+// the main fragment shader by its two defines: refraction's two branches and the scene's
+// indirect light, each behind its own, which go after the version line; the search's
+// functions come with refraction's. The lean program has neither and is what the frame
+// had before either lever existed
+fn variant_fragment_source(refractive : Bool, indirect : Bool) -> String {
   let version = "#version 300 es\n"
+  let mut defines = ""
+  if refractive {
+    defines = defines + "#define REFRACTION\n"
+  }
+  if indirect {
+    defines = defines + "#define SCENE_INDIRECT\n"
+  }
   // the search's functions come after the ones they read (the projection, the depth, the
   // far depth's) and before the main that reads them
   version +
-  "#define REFRACTION\n" +
+  defines +
   FRAGMENT_HEAD[version.length():].to_owned() +
   HEIGHT_SEARCH_SOURCE +
   FRAGMENT_SOURCE +
-  REFRACTION_SOURCE +
+  (if refractive { REFRACTION_SOURCE } else { "" }) +
   FRAGMENT_TAIL
 }
 
 ///|
-// the main program of the frame: with refraction on and a transmissive surface to shade,
-// the one that carries the two-interface search, made the first time a frame asks for it;
-// every other frame the lean one. Both are asked for their uniforms by the same names,
-// and the frame's per-frame uploads go to whichever is current
-fn select_main_program(renderer : GlRenderer, refractive : Bool) -> Unit raise {
-  if !refractive {
-    renderer.program = renderer.lean_program
-    renderer.uniforms = renderer.lean_uniforms
-    return
-  }
-  if renderer.refractive_program is None {
+
+///|
+priv struct MainVariant {
+  program : GlProgram
+  uniforms : JsObject
+}
+
+///|
+// the main program of the frame: four differ by the two defines, the lean one and the ones
+// with refraction, with the scene's indirect light, or with both; each is made the first
+// time a frame asks for it. All are asked for their uniforms by the same names, and the
+// frame's per-frame uploads go to whichever is current
+fn select_main_program(
+  renderer : GlRenderer,
+  refractive : Bool,
+  indirect : Bool,
+) -> Unit raise {
+  let index = (if indirect { 2 } else { 0 }) + (if refractive { 1 } else { 0 })
+  if renderer.main_variants[index] is None {
     let gl = renderer.gl
     let program = create_program(
       gl,
       vertex_source(),
-      refractive_fragment_source(),
+      variant_fragment_source(refractive, indirect),
     )
     let uniforms = uniform_map(gl, program, colour_uniform_names())
     gl_use_program(gl, program)
     gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), 13)
-    renderer.refractive_program = Some(program)
-    renderer.refractive_uniforms = Some(uniforms)
+    renderer.main_variants[index] = Some(MainVariant::{ program, uniforms, })
   }
-  renderer.program = renderer.refractive_program.unwrap()
-  renderer.uniforms = renderer.refractive_uniforms.unwrap()
+  let variant = renderer.main_variants[index].unwrap()
+  renderer.program = variant.program
+  renderer.uniforms = variant.uniforms
+}
+
+///|
+// the scene's indirect light as a table: every cell one normal, the probe's radiance over
+// the cosine lobe round it, by the table program into a texture of seventeen by thirty-two.
+// The probe it reads is the one the frame's probe pass drew, from the unit the structure
+// pass reads it on; the table goes to the unit the main program reads it from
+fn ensure_scene_table(renderer : GlRenderer) -> Unit raise {
+  if renderer.scene_table_framebuffer is Some(_) {
+    return
+  }
+  let gl = renderer.gl
+  gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+  let texture = gl_create_texture(gl)
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_null(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "RGBA16F"),
+    17,
+    32,
+    0,
+    gl_const(gl, "RGBA"),
+    gl_const(gl, "HALF_FLOAT"),
+  )
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "LINEAR"),
+    )
+  }
+  for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "COLOR_ATTACHMENT0")]))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 scene table framebuffer is incomplete: \{status}",
+    )
+  }
+  renderer.scene_table_texture = Some(texture)
+  renderer.scene_table_framebuffer = Some(framebuffer)
+}
+
+///|
+// the table of the frame's probe, indexed by world azimuth and height: the texel keeps
+// the probe's samples off the seams of its faces
+fn render_gl_scene_table(renderer : GlRenderer, plan : JsValue) -> Unit raise {
+  ensure_scene_table(renderer)
+  let gl = renderer.gl
+  let framebuffer = renderer.scene_table_framebuffer.unwrap()
+  let uniforms = to_js(renderer.scene_table_uniforms)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_viewport(gl, 0, 0, 17, 32)
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_use_program(gl, renderer.scene_table_program)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE15"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.probe_texture.unwrap()),
+  )
+  gl_uniform1i(gl, js_get(uniforms, "uProbe"), 15)
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uProbeTexel"),
+    0.5F / Float::from_int(renderer.probe_face),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uExposure"),
+    js_float(js_get(plan, "environment"), "exposure"),
+  )
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  // the table on the unit the main program reads it from, for as long as it is this table
+  gl_active_texture(gl, gl_const(gl, "TEXTURE17"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.scene_table_texture.unwrap()),
+  )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
 }
 
 ///|
@@ -3709,6 +3898,7 @@ fn colour_uniform_names() -> Array[String] {
     "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
     "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
     "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones", "uBackDepth",
+    "uSceneTable",
   ]
 }
 
@@ -3896,6 +4086,7 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     index_source: js_get(mesh, "indices"),
     digest: "",
     coloured: mesh_coloured(mesh),
+    half: mesh_half(vertices),
   }
 }
 
@@ -3985,6 +4176,18 @@ fn create_white_texture(gl : Gl) -> GlTexture {
   js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_REPEAT))
   js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
   js_set(resource, "pixels", to_js(js_array_from([255, 255, 255, 255])))
+  create_gl_texture(gl, to_js(resource))
+}
+
+///|
+// a texel of nothing, alpha zero
+fn create_blank_texture(gl : Gl) -> GlTexture {
+  let resource = js_object_new()
+  js_set(resource, "width", to_js(1))
+  js_set(resource, "height", to_js(1))
+  js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_REPEAT))
+  js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
+  js_set(resource, "pixels", to_js(js_array_from([0, 0, 0, 0])))
   create_gl_texture(gl, to_js(resource))
 }
 
@@ -4602,7 +4805,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let program = create_program(
     gl,
     vertex_source(),
-    FRAGMENT_HEAD + HEIGHT_SEARCH_SOURCE + FRAGMENT_SOURCE + FRAGMENT_TAIL,
+    variant_fragment_source(false, false),
   )
   let shadow_program = create_program(
     gl,
@@ -4666,6 +4869,14 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     VOLUME_UPSAMPLE_FRAGMENT_SOURCE,
   )
   let uniforms = uniform_map(gl, program, colour_uniform_names())
+  let scene_table_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    FRAGMENT_HEAD + SCENE_TABLE_HEAD + SPACE_TIME_PROBE + SCENE_TABLE_MAIN,
+  )
+  let scene_table_uniforms = uniform_map(gl, scene_table_program, [
+    "uProbe", "uProbeTexel", "uExposure",
+  ])
   let shadow_uniforms = uniform_map(gl, shadow_program, [
     "uLightVP", "uBones", "uBoneBase",
   ])
@@ -4819,6 +5030,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   )
   let info = adapter_info(gl)
   let white_texture = create_white_texture(gl)
+  let blank_texture = create_blank_texture(gl)
   let flat_normal_texture = create_flat_normal_texture(gl)
   let anisotropy_extension = gl_anisotropy_extension(gl)
   let anisotropy_max = gl_anisotropy_max(gl, anisotropy_extension)
@@ -4829,13 +5041,21 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     canvas: from_js(canvas),
     gl,
     program,
-    lean_program: program,
-    refractive_program: None,
+    main_variants: FixedArray::makei(4, fn(index) {
+      if index == 0 {
+        Some(MainVariant::{ program, uniforms, })
+      } else {
+        None
+      }
+    }),
     shadow_program,
     uniforms,
-    lean_uniforms: uniforms,
-    refractive_uniforms: None,
     shadow_uniforms,
+    scene_table_program,
+    scene_table_uniforms,
+    scene_table_texture: None,
+    scene_table_framebuffer: None,
+    scene_table_key: "",
     palette_texture,
     palette_data,
     gpu_meshes,
@@ -4843,6 +5063,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     custom_textures: FixedArray::make(@core.MAX_TEXTURES + 1, None),
     custom_texture_digests: FixedArray::make(@core.MAX_TEXTURES + 1, ""),
     white_texture,
+    blank_texture,
     flat_normal_texture,
     shadow_texture,
     shadow_framebuffer,
@@ -4856,6 +5077,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     quality_bloom: 1.0,
     quality_parallax: 0.0,
     quality_refraction: 0.0,
+    quality_indirect: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     volume_upsample_program,
@@ -5061,6 +5283,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "volumeSteps", to_js(48))
   js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "refraction", to_js("off"))
+  js_set(features, "sceneIndirect", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))
@@ -5222,6 +5445,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_bloom = quality_flag(config, "bloom")
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       renderer.quality_refraction = quality_opt_in(config, "refraction")
+      renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)
@@ -5257,6 +5481,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         to_js(
           if renderer.quality_parallax > 0.5 {
             "texel-march-shadow8"
+          } else {
+            "off"
+          },
+        ),
+      )
+      js_set(
+        renderer.features,
+        "sceneIndirect",
+        to_js(
+          if renderer.quality_indirect > 0.5 {
+            "probe-table"
           } else {
             "off"
           },
@@ -7788,8 +8023,12 @@ fn probe_axis(face : Int32) -> (Float, Float, Float) {
 // 384, in steps of 32. The lens near the shadow shows twice as much direction
 // in a pixel as the frame does, so a texel of the probe may be about twice as
 // wide as a pixel and the image it gives is no coarser than the frame
-fn probe_face_size(height : Int32) -> Int32 {
-  let size = height * 3 / 4 / 32 * 32
+fn probe_face_size(height : Int32, structure~ : Bool = true) -> Int32 {
+  // a structure's lens shows twice as much direction in a pixel as the frame does, so its
+  // probe is three quarters of the frame's height; the indirect light goes through a table
+  // of sixteen by thirty-two directions and needs a quarter
+  let share = if structure { 3 } else { 1 }
+  let size = height * share / 4 / 32 * 32
   if size < 96 {
     96
   } else if size > 384 {
@@ -7883,6 +8122,39 @@ fn ensure_probe_resources(renderer : GlRenderer, face : Int32) -> Unit raise {
 }
 
 ///|
+// where the scene probe stands: at the structure's centre where there is one, else where
+// scene_probe_centre puts it
+fn probe_position(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+) -> Vec3F {
+  let structure = js_get(plan, "spaceTime")
+  if !js_is_null(structure) && !js_is_undefined(structure) {
+    return js_vec3(js_get(structure, "position"))
+  }
+  let shapes = renderer.gpu_meshes
+  let meshes = renderer.custom_meshes
+  scene_probe_centre(plan, groups, opaque_count, fn(
+    shape : Int32,
+    mesh_id : Int32,
+  ) -> (Float, Float, Float) {
+    draw_half_extents(
+      fn(code : Int32) -> (Float, Float, Float) { shapes[code].half },
+      fn(id : Int32) -> (Float, Float, Float) {
+        match meshes[id] {
+          Some(mesh) => mesh.half
+          None => (1.0F, 1.0F, 1.0F)
+        }
+      },
+      shape,
+      mesh_id,
+    )
+  })
+}
+
+///|
 // the scene probe: the opaque scene drawn from the structure's centre into
 // six faces of one atlas, by the main program with the camera put at the
 // centre, turned to a face and given a focal length of one. The lens is taken
@@ -7902,18 +8174,24 @@ fn render_gl_probe(
   height : Int32,
   face : Int32,
   ao_strength : Float,
-) -> Unit raise {
+  linear~ : Bool = true,
+) -> Bool raise {
   let gl = renderer.gl
   let camera = js_get(plan, "camera")
-  let position = js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+  let position = probe_position(renderer, plan, groups, opaque_count)
   let snapshot = js_string(plan, "snapshotHashHex")
   let install = js_string(plan, "installHashHex")
   let key = "\{snapshot}|\{install}|\{position.x},\{position.y},\{position.z}|" +
     "\{face}|\{renderer.anisotropy}"
   if renderer.probe_key == key {
-    return
+    return false
   }
   ensure_probe_resources(renderer, face)
+  // the probe is drawn by the frame's program, which may read the table: until this frame's
+  // table is made the unit holds a transparent texel, so the table covers no direction
+  gl_active_texture(gl, gl_const(gl, "TEXTURE17"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.blank_texture))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   let framebuffer = renderer.probe_framebuffer.unwrap()
   let uniforms = to_js(renderer.uniforms)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
@@ -7939,6 +8217,9 @@ fn render_gl_probe(
   )
   gl_uniform1f(gl, js_get(uniforms, "uAoStrength"), 0.0F)
   gl_uniform2f(gl, js_get(uniforms, "uJitter"), 0.0F, 0.0F)
+  // the probe holds linear radiance with the exposure on it whatever path the frame takes:
+  // the indirect light's table divides the exposure out again
+  gl_uniform1f(gl, js_get(uniforms, "uLinear"), 1.0F)
   // the lens is off but its focus is not zero: the vertex shader divides by it
   gl_uniform4f(gl, js_get(uniforms, "uLens"), 0.0F, 0.0F, 1.0F, 0.0F)
   gl_uniform2f(
@@ -7998,6 +8279,15 @@ fn render_gl_probe(
   )
   gl_uniform1f(gl, js_get(uniforms, "uFocal"), js_float(camera, "focal"))
   gl_uniform1f(gl, js_get(uniforms, "uAoStrength"), ao_strength)
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uLinear"),
+    if linear {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   gl_uniform2f(
     gl,
     js_get(uniforms, "uJitter"),
@@ -8013,6 +8303,7 @@ fn render_gl_probe(
     0.0F,
   )
   renderer.probe_key = key
+  true
 }
 
 ///|
@@ -8779,7 +9070,19 @@ fn rebind_main_pass(renderer : GlRenderer, reflect_overlay : Bool) -> Unit {
     gl_const(gl, "TEXTURE_2D_ARRAY"),
     to_js(renderer.lamp_shadow_texture),
   )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE17"))
+  match renderer.scene_table_texture {
+    Some(texture) =>
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    None =>
+      gl_bind_texture(
+        gl,
+        gl_const(gl, "TEXTURE_2D"),
+        to_js(renderer.blank_texture),
+      )
+  }
   bind_ao_texture(renderer, renderer.ao_bound)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
 }
 
 ///|
@@ -8864,10 +9167,16 @@ fn render_color(
       opaque_count = opaque_count + 1
     }
   }
+  // the scene's indirect light needs a probe, and a probe needs float colour targets; its
+  // table is drawn into the offscreen frame, so a frame that reads it takes that path
+  let indirect = renderer.quality_indirect > 0.5 &&
+    opaque_count > 0 &&
+    renderer.hdr
   // the main program of the frame, chosen before anything names it
   select_main_program(
     renderer,
     has_transmission && renderer.quality_refraction > 0.5,
+    indirect,
   )
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
@@ -8926,7 +9235,8 @@ fn render_color(
     has_volume ||
     has_sky_bg ||
     has_structure ||
-    has_lens
+    has_lens ||
+    indirect
   let linear = offscreen && renderer.hdr
   if renderer.present_only {
     if has_bloom {
@@ -9128,6 +9438,8 @@ fn render_color(
     js_get(to_js(renderer.uniforms), "uParallaxOcclusion"),
     renderer.quality_parallax,
   )
+  // unit 17: the scene's indirect light by normal, read by the programs that carry it
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uSceneTable"), 17)
   // unit 16: the transmissive volumes' far surface, a sampler must always have a complete texture
   gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uBackDepth"), 16)
   bind_back_depth(renderer)
@@ -9209,34 +9521,60 @@ fn render_color(
       )
       // without float colour targets the scene is drawn tone-mapped, which
       // the structure pass would tone-map once more
-      let probed = has_structure && opaque_count > 0 && renderer.hdr
+      let lens_probe = has_structure && opaque_count > 0 && renderer.hdr
+      let probed = lens_probe || indirect
+      let mut probe_drawn = false
+      let mut table_drawn = false
       if probed {
-        render_gl_probe(
+        probe_drawn = render_gl_probe(
           renderer,
           plan,
           groups,
           opaque_count,
           width,
           height,
-          probe_face_size(height),
+          probe_face_size(height, structure=has_structure),
           ao_strength,
+          linear~,
         )
-        profile_mark(renderer, "probe")
-      } else if has_sky_bg {
+        if probe_drawn {
+          profile_mark(renderer, "probe")
+        }
+        if indirect && renderer.scene_table_key != renderer.probe_key {
+          render_gl_scene_table(renderer, plan)
+          renderer.scene_table_key = renderer.probe_key
+          table_drawn = true
+          profile_mark(renderer, "sceneTable")
+        }
+        if probe_drawn || table_drawn {
+          // restore the scene's target and viewport before any pass (such as the sky
+          // background) draws into it
+          gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
+          gl_viewport(gl, 0, 0, width, height)
+        }
+      }
+      if !lens_probe && has_sky_bg {
         render_gl_sky_bg(
           renderer, plan, width, height, sky_bg, star_field, linear,
         )
       }
-      if probed || has_sky_bg {
+      if probe_drawn || table_drawn || has_sky_bg {
         rebind_main_pass(renderer, false)
         gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
         gl_viewport(gl, 0, 0, width, height)
+      } else if indirect {
+        gl_active_texture(gl, gl_const(gl, "TEXTURE17"))
+        match renderer.scene_table_texture {
+          Some(texture) =>
+            gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+          None =>
+            gl_bind_texture(
+              gl,
+              gl_const(gl, "TEXTURE_2D"),
+              to_js(renderer.blank_texture),
+            )
+        }
         gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-        gl_bind_texture(
-          gl,
-          gl_const(gl, "TEXTURE_2D"),
-          to_js(renderer.shadow_texture),
-        )
       }
       for index in 0..<opaque_count {
         draw_color_group(renderer, plan, groups[index], 0.0F)

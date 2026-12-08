@@ -418,6 +418,209 @@ fn group_snapshot_hash(group : DrawGroup) -> String {
 }
 
 ///|
+// the half-extent of a draw's box: its shape's or its mesh's, each recorded with the mesh
+// the renderer holds
+fn draw_half_extents(
+  shape_half : (Int32) -> (Float, Float, Float),
+  mesh_half_of : (Int32) -> (Float, Float, Float),
+  shape : Int32,
+  mesh_id : Int32,
+) -> (Float, Float, Float) {
+  if shape == @core.SHAPE_MESH {
+    mesh_half_of(mesh_id)
+  } else {
+    shape_half(shape)
+  }
+}
+
+///|
+// where a probe stands when no structure places it: the centre of what the frame shows.
+// The opaque draws whose boxes reach the camera's frustum, each by a separating-axis test
+// of the box against the camera's planes (a corner test alone would miss a floor whose
+// corners all lie outside the frame); the centre of their extent, and the camera where that
+// centre lies inside one of the boxes, as it does when the subject stands in the middle of
+// the frame: the engine does not cull, so a probe inside a mesh would look at its inner walls.
+// Particle draws are left out: what they show is not the emitter's own box
+fn scene_probe_centre(
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  count : Int32,
+  half_of : (Int32, Int32) -> (Float, Float, Float),
+) -> Vec3F {
+  let camera = js_get(plan, "camera")
+  let eye_x = js_float(js_get(camera, "position"), "x")
+  let eye_y = js_float(js_get(camera, "position"), "y")
+  let eye_z = js_float(js_get(camera, "position"), "z")
+  let clip : JsFloat32Array = camera_view_projection(plan)
+  let mut low_x = 1.0e9F
+  let mut low_y = 1.0e9F
+  let mut low_z = 1.0e9F
+  let mut high_x = -1.0e9F
+  let mut high_y = -1.0e9F
+  let mut high_z = -1.0e9F
+  let mut seen = false
+  // the boxes that reach the frustum, six floats each: the centre's test
+  let boxes : Array[Float] = []
+  // one instance's box by its model matrix: its eight corners in the world, in view or not
+  let consider = fn(
+    model : Array[Float],
+    half : (Float, Float, Float),
+  ) -> Unit {
+    let (half_x, half_y, half_z) = half
+    let mut box_low_x = 1.0e9F
+    let mut box_low_y = 1.0e9F
+    let mut box_low_z = 1.0e9F
+    let mut box_high_x = -1.0e9F
+    let mut box_high_y = -1.0e9F
+    let mut box_high_z = -1.0e9F
+    let mut corner_inside = false
+    for corner in 0..<8 {
+      let cx = if (corner & 1) == 0 { -half_x } else { half_x }
+      let cy = if (corner & 2) == 0 { -half_y } else { half_y }
+      let cz = if (corner & 4) == 0 { -half_z } else { half_z }
+      let wx = model[0] * cx + model[4] * cy + model[8] * cz + model[12]
+      let wy = model[1] * cx + model[5] * cy + model[9] * cz + model[13]
+      let wz = model[2] * cx + model[6] * cy + model[10] * cz + model[14]
+      if wx < box_low_x {
+        box_low_x = wx
+      }
+      if wx > box_high_x {
+        box_high_x = wx
+      }
+      if wy < box_low_y {
+        box_low_y = wy
+      }
+      if wy > box_high_y {
+        box_high_y = wy
+      }
+      if wz < box_low_z {
+        box_low_z = wz
+      }
+      if wz > box_high_z {
+        box_high_z = wz
+      }
+      let clip_x = float_get(clip, 0) * wx +
+        float_get(clip, 4) * wy +
+        float_get(clip, 8) * wz +
+        float_get(clip, 12)
+      let clip_y = float_get(clip, 1) * wx +
+        float_get(clip, 5) * wy +
+        float_get(clip, 9) * wz +
+        float_get(clip, 13)
+      let clip_w = float_get(clip, 3) * wx +
+        float_get(clip, 7) * wy +
+        float_get(clip, 11) * wz +
+        float_get(clip, 15)
+      if clip_w > 0.0F && clip_x.abs() <= clip_w && clip_y.abs() <= clip_w {
+        corner_inside = true
+      }
+    }
+    let centre_x = (box_low_x + box_high_x) * 0.5F
+    let centre_y = (box_low_y + box_high_y) * 0.5F
+    let centre_z = (box_low_z + box_high_z) * 0.5F
+    let reach_x = (box_high_x - box_low_x) * 0.5F
+    let reach_y = (box_high_y - box_low_y) * 0.5F
+    let reach_z = (box_high_z - box_low_z) * 0.5F
+    // the camera's planes in the clip matrix's rows: left and right (3 +- 0), bottom and
+    // top (3 +- 1), and the plane of the eye itself (3). A box the plane separates from the
+    // frustum is out; one that crosses every plane reaches it, corners or no corners
+    let mut reaches = corner_inside
+    if !reaches {
+      for plane in 0..<5 {
+        let sign = if plane == 1 || plane == 3 { -1.0F } else { 1.0F }
+        let row = if plane < 2 { 0 } else if plane < 4 { 1 } else { -1 }
+        let nx = float_get(clip, 3) +
+          (if row >= 0 { sign * float_get(clip, row) } else { 0.0F })
+        let ny = float_get(clip, 7) +
+          (if row >= 0 { sign * float_get(clip, 4 + row) } else { 0.0F })
+        let nz = float_get(clip, 11) +
+          (if row >= 0 { sign * float_get(clip, 8 + row) } else { 0.0F })
+        let offset = float_get(clip, 15) +
+          (if row >= 0 { sign * float_get(clip, 12 + row) } else { 0.0F })
+        let reach = reach_x * nx.abs() + reach_y * ny.abs() + reach_z * nz.abs()
+        if nx * centre_x + ny * centre_y + nz * centre_z + offset + reach < 0.0F {
+          return
+        }
+      }
+      reaches = true
+    }
+    if reaches {
+      seen = true
+      boxes.push(box_low_x)
+      boxes.push(box_low_y)
+      boxes.push(box_low_z)
+      boxes.push(box_high_x)
+      boxes.push(box_high_y)
+      boxes.push(box_high_z)
+      if box_low_x < low_x {
+        low_x = box_low_x
+      }
+      if box_low_y < low_y {
+        low_y = box_low_y
+      }
+      if box_low_z < low_z {
+        low_z = box_low_z
+      }
+      if box_high_x > high_x {
+        high_x = box_high_x
+      }
+      if box_high_y > high_y {
+        high_y = box_high_y
+      }
+      if box_high_z > high_z {
+        high_z = box_high_z
+      }
+    }
+  }
+  for group_index in 0..<count {
+    let group = groups[group_index]
+    let draw = group.first
+    let half = half_of(js_int(draw, "shape"), js_int(draw, "meshId"))
+    if group_typed(group) {
+      let floats : JsFloat32Array = from_js(group.floats)
+      for index in 0..<group.slots.length() {
+        if group_particles(group, index) > 0 {
+          continue
+        }
+        let base = group_base(group, index) + @core.ENT_MODEL
+        let model : Array[Float] = []
+        for item in 0..<16 {
+          model.push(float_get(floats, base + item))
+        }
+        consider(model, half)
+      }
+    } else {
+      for item in group.objects {
+        if js_int(item, "particleCount") > 0 {
+          continue
+        }
+        consider(js_numbers(js_get(item, "model")), half)
+      }
+    }
+  }
+  if !seen {
+    return Vec3F::{ x: eye_x, y: eye_y, z: eye_z, }
+  }
+  let mut centre_x = (low_x + high_x) * 0.5F
+  let mut centre_y = (low_y + high_y) * 0.5F
+  let mut centre_z = (low_z + high_z) * 0.5F
+  for box in 0..<(boxes.length() / 6) {
+    let at = box * 6
+    if boxes[at] < centre_x &&
+      centre_x < boxes[at + 3] &&
+      boxes[at + 1] < centre_y &&
+      centre_y < boxes[at + 4] &&
+      boxes[at + 2] < centre_z &&
+      centre_z < boxes[at + 5] {
+      centre_x = eye_x
+      centre_y = eye_y
+      centre_z = eye_z
+    }
+  }
+  Vec3F::{ x: centre_x, y: centre_y, z: centre_z, }
+}
+
+///|
 fn group_object(group : DrawGroup) -> JsObject {
   let object = js_object_new()
   js_set(object, "key", to_js(group.key))

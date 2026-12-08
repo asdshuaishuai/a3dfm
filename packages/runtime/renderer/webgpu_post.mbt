@@ -1781,6 +1781,14 @@ priv struct GpuPost {
   mut probe_group : GpuBindGroup
   mut probe : GpuTarget
   mut probe_depth : GpuTarget
+  // the scene's indirect light as a table: its target, the program that fills it from the
+  // probe, the layout and group of the four floats that program reads, and their data
+  scene_table : GpuTarget
+  scene_table_pipeline : GpuRenderPipeline
+  scene_table_layout : GpuBindGroupLayout
+  scene_table_group : GpuBindGroup
+  scene_table_buffer : GpuBuffer
+  scene_table_data : JsFloat32Array
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -2350,6 +2358,43 @@ fn create_gpu_post(
     ),
   )
   let probe_group = gpu_create_bind_group(device, probe_descriptor)
+  // the scene's indirect light as a table: seventeen by thirty-two cells, filled from the
+  // probe (the probe's own group, on the volume module's terms) by a program that reads
+  // four floats of its own: the light's direction from the camera, the probe's texel and
+  // the exposure
+  let scene_table_layout = gpu_create_bind_group_layout(
+    device,
+    uniform_layout_descriptor(),
+  )
+  let table_layouts = js_object_new()
+  js_set(
+    table_layouts,
+    "bindGroupLayouts",
+    to_js(js_array_from([to_js(probe_layout), to_js(scene_table_layout)])),
+  )
+  let scene_table_pipeline_layout = to_js(
+    gpu_create_pipeline_layout(device, table_layouts),
+  )
+  let scene_table_pipeline = create_post_pipeline(
+    device,
+    gpu_create_shader_module(device, SCENE_TABLE_SHADER),
+    "sceneTableMain",
+    "rgba16float",
+    scene_table_pipeline_layout,
+  )
+  let scene_table_buffer = gpu_create_buffer(device, 16, 0x40 | 0x8)
+  let scene_table_descriptor = js_object_new()
+  js_set(scene_table_descriptor, "layout", to_js(scene_table_layout))
+  js_set(
+    scene_table_descriptor,
+    "entries",
+    to_js(
+      js_array_from([
+        bind_group_entry(0, to_js(buffer_resource(scene_table_buffer))),
+      ]),
+    ),
+  )
+  let scene_table_group = gpu_create_bind_group(device, scene_table_descriptor)
   let post_shader = gpu_create_shader_module(device, POST_SHADER)
   let volume_shader = gpu_create_shader_module(device, VOLUME_SHADER)
   let ssr_shader = gpu_create_shader_module(device, SSR_SHADER)
@@ -2486,6 +2531,12 @@ fn create_gpu_post(
     probe_group,
     probe: empty_target(),
     probe_depth: empty_target(),
+    scene_table: create_target(device, 17, 32, "rgba16float"),
+    scene_table_pipeline,
+    scene_table_layout,
+    scene_table_group,
+    scene_table_buffer,
+    scene_table_data: js_f32_array_new(4),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -4362,6 +4413,49 @@ fn render_webgpu_present(
     load_op,
     store_op,
   )
+}
+
+///|
+// the table of the frame's probe, indexed by world azimuth and height: the texel keeps
+// the probe's samples off the seams of its faces. The probe was drawn by encoders of its
+// own, so it is complete before this one runs; the table holds radiance without the
+// exposure the probe carries
+fn render_webgpu_scene_table(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+) -> Unit {
+  let data = renderer.post.scene_table_data
+  float_set(data, 0, 0.5F / Float::from_int(renderer.probe_face))
+  float_set(data, 1, js_float(js_get(plan, "environment"), "exposure"))
+  float_set(data, 2, 0.0F)
+  float_set(data, 3, 0.0F)
+  gpu_queue_write_buffer_float(
+    renderer.device,
+    renderer.post.scene_table_buffer,
+    0,
+    data,
+  )
+  let blank = js_object_new()
+  js_set(blank, "r", to_js(0.0F))
+  js_set(blank, "g", to_js(0.0F))
+  js_set(blank, "b", to_js(0.0F))
+  js_set(blank, "a", to_js(0.0F))
+  let attachment = color_attachment(
+    renderer.post.scene_table.view,
+    js_null(),
+    blank,
+    "clear",
+    "store",
+  )
+  let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
+  let pass = gpu_begin_render_pass(encoder, descriptor)
+  gpu_pass_set_pipeline(pass, renderer.post.scene_table_pipeline)
+  gpu_pass_set_bind_group(pass, 0, renderer.post.probe_group)
+  gpu_pass_set_bind_group(pass, 1, renderer.post.scene_table_group)
+  gpu_pass_draw(pass, 3)
+  gpu_pass_end(pass)
 }
 
 ///|

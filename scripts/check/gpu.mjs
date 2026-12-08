@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render sixty-eight analytic oracles on
+//   node scripts/check/gpu.mjs physics   render eighty-two analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -30,6 +30,9 @@
 //                                        the ray's root in a ridge and a pit's
 //                                        self-shadow, refraction through a slab's
 //                                        two interfaces with what it scatters,
+//                                        scene indirect light (a uniform glowing
+//                                        room, red ceiling over blue floor, and a
+//                                        probe that moves out of a centred cube),
 //                                        additive blending, the
 //                                        material-scatter law, the aerial-perspective
 //                                        law, the baked occlusion map, the lens
@@ -317,6 +320,7 @@ async function pageCompare(config) {
       volumeSteps: agentfield.renderer.features.volumeSteps ?? 48,
       parallaxOcclusion: (agentfield.renderer.features.parallaxOcclusion ?? "off") !== "off",
       refraction: (agentfield.renderer.features.refraction ?? "off") !== "off",
+      sceneIndirect: (agentfield.renderer.features.sceneIndirect ?? "off") !== "off",
     });
   }
   if (config.scene !== "reference") {
@@ -2728,6 +2732,182 @@ async function pageOracles(config) {
       slopeOff: glassLegacyMilk[1] - glassLegacyPlain[1],
       expected: 0.85 * (1 - Math.exp(-0.5 * (1 - glassBase))) * glassBase * glassHemisphere(),
     };
+    // Indirect light from the scene itself, a quality lever that is off by default: a
+    // six-face probe integrated into a 17x32 direction table (16 cosine-weighted taps per
+    // cell, indexed by world azimuth and height) replaces the diffuse ambient where geometry
+    // is seen. The closed form uses the table's own cell frames and an analytic ray test,
+    // knowing nothing of how the probe is drawn.
+    //   sceneIndirectRoom: a closed cube of six equally glowing slabs (level 0.5) with no
+    //   other light and ambient 0. Every direction sees the room, so a white matte card
+    //   (specular 0, roughness 1 -> fenv 0) reads 0.5 * 0.65 = 0.325 (minus the tiny solid
+    //   angle the card itself blacks out, zero here), and 0 with the lever off.
+    //   sceneIndirectFaces: red ceiling, blue floor, dark walls. A card facing up reads
+    //   only the red share from its table cells; facing down, only the blue share.
+    //   sceneIndirectCentre: a red glowing cube centred in the frame over a dark floor,
+    //   with a reader card facing -z. The visible union box's centre lies inside the cube,
+    //   so the probe moves back to the camera and sees only the cube's small solid angle
+    //   from there (~0.0406) rather than its interior walls (~0.325).
+    const indirectLever = (on) => (backend === "webgl2" ? glRenderer : gpu).setQuality({ sceneIndirect: on });
+    const indirectUnit = (vector) => {
+      const length = Math.hypot(vector[0], vector[1], vector[2]);
+      return [vector[0] / length, vector[1] / length, vector[2] / length];
+    };
+    const indirectLookup = (normal) => {
+      const twoPi = 2 * Math.PI;
+      const phi = Math.hypot(normal[0], normal[2]) > 1e-4 ? Math.atan2(normal[2], normal[0]) : 0;
+      const u = (16 * (phi + Math.PI) / twoPi + 0.5) / 17;
+      const v = normal[1] * 0.5 + 0.5;
+      const su = u * 17 - 0.5;
+      const sv = v * 32 - 0.5;
+      const cells = [];
+      for (const [j, wv] of [[Math.floor(sv), 1 - (sv - Math.floor(sv))], [Math.floor(sv) + 1, sv - Math.floor(sv)]]) {
+        for (const [i, wu] of [[Math.floor(su), 1 - (su - Math.floor(su))], [Math.floor(su) + 1, su - Math.floor(su)]]) {
+          if (wv <= 0 || wu <= 0) continue;
+          cells.push({ column: Math.min(Math.max(i, 0), 16), row: Math.min(Math.max(j, 0), 31), weight: wv * wu });
+        }
+      }
+      return cells;
+    };
+    const indirectReading = (normal, seen) => {
+      const twoPi = 2 * Math.PI;
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const sum = [0, 0, 0];
+      for (const cell of indirectLookup(normal)) {
+        const y = 2 * (cell.row + 0.5) / 32 - 1;
+        const around = Math.sqrt(Math.max(1 - y * y, 0));
+        const azimuth = cell.column * twoPi / 16 - Math.PI;
+        const n = [around * Math.cos(azimuth), y, around * Math.sin(azimuth)];
+        const reference = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+        const tangent = indirectUnit(cross(reference, n));
+        const bitangent = cross(n, tangent);
+        const cellSum = [0, 0, 0];
+        for (let tap = 0; tap < 16; tap += 1) {
+          const cosine = Math.sqrt((tap + 0.5) / 16);
+          const sine = Math.sqrt(1 - cosine * cosine);
+          const angle = tap * 2.39996323;
+          const direction = [
+            tangent[0] * sine * Math.cos(angle) + bitangent[0] * sine * Math.sin(angle) + n[0] * cosine,
+            tangent[1] * sine * Math.cos(angle) + bitangent[1] * sine * Math.sin(angle) + n[1] * cosine,
+            tangent[2] * sine * Math.cos(angle) + bitangent[2] * sine * Math.sin(angle) + n[2] * cosine,
+          ];
+          const radiance = seen(direction);
+          if (radiance) for (let channel = 0; channel < 3; channel += 1) cellSum[channel] += radiance[channel];
+        }
+        for (let channel = 0; channel < 3; channel += 1) sum[channel] += cell.weight * cellSum[channel] / 16;
+      }
+      return sum.map((value) => value * 0.65);
+    };
+    const indirectRayBox = (origin, direction, low, high) => {
+      let near = 0;
+      let far = Infinity;
+      for (let axis = 0; axis < 3; axis += 1) {
+        if (Math.abs(direction[axis]) < 1e-9) {
+          if (origin[axis] < low[axis] || origin[axis] > high[axis]) return null;
+          continue;
+        }
+        let a = (low[axis] - origin[axis]) / direction[axis];
+        let b = (high[axis] - origin[axis]) / direction[axis];
+        if (a > b) [a, b] = [b, a];
+        near = Math.max(near, a);
+        far = Math.min(far, b);
+        if (near > far) return null;
+      }
+      return near;
+    };
+    const indirectLevel = 0.5;
+    const indirectPlaneId = engine.buildMesh({ kind: "plane", width: 1, depth: 1 }).id;
+    const indirectReader = (position, rotation, scale) => {
+      const id = engine.spawnMesh({ meshId: indirectPlaneId, position, rotation, scale: [scale, scale, scale], color: 0xffffff }).lastSpawned;
+      engine.material(id, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(id, 0);
+      return id;
+    };
+    const indirectRoomScene = async ({ faces, card, camera, target, on, halfHeight = 1 }) => {
+      engine.reset(90);
+      const slab = (position, scale, face) => {
+        const id = engine.spawn({ shape: "cube", position, scale, color: face.colour }).lastSpawned;
+        engine.material(id, { metallic: 0, roughness: 1, emissive: face.level / 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+        engine.specular(id, 0);
+      };
+      slab([0, halfHeight + 0.025, 0], [1.05, 0.025, 1.05], faces.top);
+      slab([0, -(halfHeight + 0.025), 0], [1.05, 0.025, 1.05], faces.bottom);
+      slab([1.025, 0, 0], [0.025, halfHeight + 0.05, 1.05], faces.side);
+      slab([-1.025, 0, 0], [0.025, halfHeight + 0.05, 1.05], faces.side);
+      slab([0, 0, 1.025], [1.05, halfHeight + 0.05, 0.025], faces.side);
+      slab([0, 0, -1.025], [1.05, halfHeight + 0.05, 0.025], faces.side);
+      indirectReader(card.position, card.rotation, card.scale);
+      engine.camera(camera, target);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      indirectLever(on);
+      const plan = engine.renderPlan();
+      return { plan, shot: await capture(engine, backend) };
+    };
+    const indirectRoomSeen = (radianceOfFace, extra, halfHeight = 1) => (direction) => {
+      if (extra) { const hit = extra(direction); if (hit) return hit; }
+      const ax = Math.abs(direction[0]);
+      const ay = Math.abs(direction[1]) / halfHeight;
+      const az = Math.abs(direction[2]);
+      const axis = ax > ay ? (ax > az ? 0 : 2) : (ay > az ? 1 : 2);
+      return radianceOfFace(axis, direction[axis] > 0 ? 1 : -1);
+    };
+    const roomCard = { position: [0, 0, 0.9], rotation: [Math.PI / 2, 0, 0], scale: 0.12 };
+    const roomCamera = [0, 0, 0.97];
+    const roomLit = { level: indirectLevel, colour: 0xffffff };
+    const roomOff = await indirectRoomScene({ faces: { top: roomLit, bottom: roomLit, side: roomLit }, card: roomCard, camera: roomCamera, target: roomCard.position, on: false });
+    const roomOn = await indirectRoomScene({ faces: { top: roomLit, bottom: roomLit, side: roomLit }, card: roomCard, camera: roomCamera, target: roomCard.position, on: true });
+    const sceneIndirectRoom = {
+      off: glassChannels(roomOff.shot, project(roomOff.plan, roomCard.position)),
+      on: glassChannels(roomOn.shot, project(roomOn.plan, roomCard.position)),
+      expected: indirectReading([0, 0, 1], indirectRoomSeen(() => [indirectLevel, indirectLevel, indirectLevel], (direction) => {
+        if (direction[2] <= 1e-6) return null;
+        const t = 0.9 / direction[2];
+        return Math.abs(t * direction[0]) < 0.12 && Math.abs(t * direction[1]) < 0.12 ? [0, 0, 0] : null;
+      })),
+    };
+    // half-height 1.5 puts the ceiling/wall seam at |y|/max(|x|,|z|) = 1.5, well clear of every
+    // one of the pole cell's sixteen taps (nearest are 1.16 and 1.80, >14 probe texels away)
+    const facesConfig = { top: { level: indirectLevel, colour: 0xff0000 }, bottom: { level: indirectLevel, colour: 0x0000ff }, side: { level: 0, colour: 0xffffff } };
+    const facesRadiance = (axis, sign) => (axis === 1 && sign > 0 ? [indirectLevel, 0, 0] : axis === 1 ? [0, 0, indirectLevel] : [0, 0, 0]);
+    const sceneIndirectFaces = {};
+    for (const [name, rotation, normal, camera] of [
+      ["up", [0, 0, 0], [0, 1, 0], [0, 0.8, 0.92]],
+      ["down", [Math.PI, 0, 0], [0, -1, 0], [0, -0.8, 0.92]],
+    ]) {
+      const card = { position: [0, 0, 0.7], rotation, scale: 0.25 };
+      const frame = await indirectRoomScene({ faces: facesConfig, card, camera, target: card.position, on: true, halfHeight: 1.5 });
+      sceneIndirectFaces[name] = {
+        on: glassChannels(frame.shot, project(frame.plan, card.position)),
+        expected: indirectReading(normal, indirectRoomSeen(facesRadiance, null, 1.5)),
+      };
+    }
+    const centreScene = async (on) => {
+      engine.reset(90);
+      const cube = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [0.5, 0.5, 0.5], color: 0xff0000 }).lastSpawned;
+      engine.material(cube, { metallic: 0, roughness: 1, emissive: indirectLevel / 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(cube, 0);
+      const floor = engine.spawn({ shape: "cube", position: [0, -0.65, 0], scale: [2, 0.05, 2], color: 0xffffff }).lastSpawned;
+      engine.material(floor, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(floor, 0);
+      indirectReader([0.3, 0, 1.0], [-Math.PI / 2, 0, 0], 0.1);
+      engine.camera([0, 0, 2], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      indirectLever(on);
+      const plan = engine.renderPlan();
+      return { plan, shot: await capture(engine, backend) };
+    };
+    const centreOff = await centreScene(false);
+    const centreOn = await centreScene(true);
+    indirectLever(false);
+    const sceneIndirectCentre = {
+      off: glassChannels(centreOff.shot, project(centreOff.plan, [0.3, 0, 1.0])),
+      on: glassChannels(centreOn.shot, project(centreOn.plan, [0.3, 0, 1.0])),
+      expected: indirectReading([0, 0, -1], (direction) => {
+        const hit = indirectRayBox([0, 0, 2], direction, [-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+        return hit !== null && hit > 1e-6 ? [indirectLevel, 0, 0] : null;
+      }),
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4262,6 +4442,9 @@ async function pageOracles(config) {
       heightSelfShadow,
       refractionSlab,
       refractionScatter,
+      sceneIndirectRoom,
+      sceneIndirectFaces,
+      sceneIndirectCentre,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4666,6 +4849,33 @@ async function checkPhysics() {
         if (process.env.TRACE) console.log(`    refractionScatter raw ${JSON.stringify(finding)}`);
       }
       {
+        const finding = entry.sceneIndirectRoom;
+        const ok = finding.on.every((value, channel) => Math.abs(value - finding.expected[channel]) <= 0.012) &&
+          Math.max(...finding.off) <= 0.004 &&
+          Math.abs(finding.on[0] - finding.on[1]) <= 0.004 && Math.abs(finding.on[0] - finding.on[2]) <= 0.004;
+        failed ||= !ok;
+        console.log(`  ${"sceneIndirectRoom".padEnd(17)} ${ok ? "pass" : "FAIL"}  closed room of six glowing slabs (0.5), ambient 0: matte white card reads ${finding.on.map((v) => v.toFixed(4)).join("/")} against closed form ${finding.expected[0].toFixed(4)} (within 0.012); lever off ${Math.max(...finding.off).toFixed(4)} (<=0.004)`);
+        if (process.env.TRACE) console.log(`    sceneIndirectRoom raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.sceneIndirectFaces;
+        const up = finding.up;
+        const down = finding.down;
+        const ok = Math.abs(up.on[0] - up.expected[0]) <= 0.012 && Math.max(up.on[1], up.on[2]) <= 0.004 &&
+          Math.abs(down.on[2] - down.expected[2]) <= 0.012 && Math.max(down.on[0], down.on[1]) <= 0.004;
+        failed ||= !ok;
+        console.log(`  ${"sceneIndirectFaces".padEnd(17)} ${ok ? "pass" : "FAIL"}  red ceiling over blue floor, dark walls: facing up reads red ${up.on[0].toFixed(4)} against ${up.expected[0].toFixed(4)} (g/b ${up.on[1].toFixed(4)}/${up.on[2].toFixed(4)}); facing down reads blue ${down.on[2].toFixed(4)} against ${down.expected[2].toFixed(4)} (r/g ${down.on[0].toFixed(4)}/${down.on[1].toFixed(4)})`);
+        if (process.env.TRACE) console.log(`    sceneIndirectFaces raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.sceneIndirectCentre;
+        const ok = Math.abs(finding.on[0] - finding.expected[0]) <= 0.006 && Math.max(finding.on[1], finding.on[2]) <= 0.004 &&
+          Math.max(...finding.off) <= 0.004;
+        failed ||= !ok;
+        console.log(`  ${"sceneIndirectCentre".padEnd(17)} ${ok ? "pass" : "FAIL"}  red cube centred in frame over a dark floor: probe moves to the camera and card reads red ${finding.on[0].toFixed(4)} against closed form ${finding.expected[0].toFixed(4)} (within 0.006; inside the cube reads ~0.325), g/b ${finding.on[1].toFixed(4)}/${finding.on[2].toFixed(4)}, lever off ${Math.max(...finding.off).toFixed(4)}`);
+        if (process.env.TRACE) console.log(`    sceneIndirectCentre raw ${JSON.stringify(finding)}`);
+      }
+      {
         const finding = entry.particleCollide;
         const ok = finding.onAbove > 0.5 && finding.onBelow < 0.05 && finding.offAbove < 0.05;
         failed ||= !ok;
@@ -4998,7 +5208,7 @@ async function pageCost(config) {
     agentfield.seek(tick);
     const engine = agentfield.engine;
     const page = agentfield.renderer;
-    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off" };
+    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off" };
     // both stand-ins get the page's whole tier: until 2026-12-05 the WebGL2 one was
     // given the anisotropy alone, so its volume ran at full resolution with 48
     // steps while the WebGPU one ran at the page's half resolution with 64
@@ -5242,7 +5452,7 @@ async function standinProfile(args) {
   const gpu = await runtime.create_webgpu_renderer(standin);
   if (!gpu) throw new Error("requestAdapter() returned null, so the WebGPU standin cannot be built");
   const page = agentfield.renderer.features;
-  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off", refraction: (page.refraction ?? "off") !== "off" });
+  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off", refraction: (page.refraction ?? "off") !== "off", sceneIndirect: (page.sceneIndirect ?? "off") !== "off" });
   agentfield.loadScene(args.scene);
   agentfield.pause();
   agentfield.engine.setRenderer(gpu);

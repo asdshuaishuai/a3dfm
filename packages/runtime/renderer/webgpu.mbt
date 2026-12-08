@@ -60,6 +60,8 @@ const SHADER : String =
   #|// compiled into a pipeline only where a draw shades a transmissive surface with refraction
   #|// on: the pipeline's constant says so, and every other pipeline holds none of the search
   #|override refractive: bool = false;
+  #|// the same for the scene's indirect light: read from the probe's table where the sky's is
+  #|override sceneIndirect: bool = false;
   #|
   #|struct Uniforms {
   #|  position: vec4f,
@@ -127,6 +129,7 @@ const SHADER : String =
   #|@group(0) @binding(17) var lampShadow: texture_depth_2d_array;
   #|@group(0) @binding(24) var fieldShadow: texture_2d<f32>;
   #|@group(0) @binding(25) var backDepth: texture_depth_2d;
+  #|@group(0) @binding(26) var sceneTable: texture_2d<f32>;
   #|@group(0) @binding(18) var aoTexture: texture_2d<f32>;
   #|@group(0) @binding(19) var aoMap: texture_2d<f32>;
   #|@group(0) @binding(20) var aoMapSampler: sampler;
@@ -831,6 +834,15 @@ const SHADER : String =
   #|    let tableUv = vec2f((16.0 * (phi + 3.1415927) / 6.2831853 + 0.5) / 17.0, n.y * 0.5 + 0.5);
   #|    diffuseLight = textureSampleLevel(skyTable, sceneSampler, tableUv, 0.0).rgb * uniforms.skyScale;
   #|  }
+  #|  if (sceneIndirect) {
+  #|    // the scene's own light by normal, from the table the probe was integrated into,
+  #|    // indexed by world azimuth and height: it takes the sky term's place by the share
+  #|    // of the directions round this normal that found geometry
+  #|    let indirectLevel = n.xz;
+  #|    let indirectPhi = select(atan2(indirectLevel.y, indirectLevel.x), 0.0, length(indirectLevel) <= 1e-4);
+  #|    let indirect = textureSampleLevel(sceneTable, sceneSampler, vec2f((16.0 * (indirectPhi + 3.1415927) / 6.2831853 + 0.5) / 17.0, n.y * 0.5 + 0.5), 0.0);
+  #|    diffuseLight = mix(diffuseLight, indirect.rgb, indirect.a);
+  #|  }
   #|  let screenOcclusion = mix(1.0, textureSampleLevel(aoTexture, sceneSampler, input.position.xy / uniforms.viewport.xy, 0.0).r, uniforms.aoStrength);
   #|  var occlusion = screenOcclusion;
   #|  if (uniforms.aoMapFlag > 0.5) {
@@ -839,6 +851,10 @@ const SHADER : String =
   #|  let diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3f(1.0) - fenv) * occlusion;
   #|  var ambient = environment * (diffuseAlbedo + fenv);
   #|  if (uniforms.skyModel > 0.5) {
+  #|    ambient = diffuseLight * diffuseAlbedo + environment * fenv;
+  #|  }
+  #|  if (sceneIndirect) {
+  #|    // the diffuse part reads the table, the specular one keeps the analytic sky
   #|    ambient = diffuseLight * diffuseAlbedo + environment * fenv;
   #|  }
   #|  if (uniforms.ssr > 0.0001 && roughness < 0.7) {
@@ -963,6 +979,99 @@ const SHADOW_SHADER : String =
 // where the analytic sky stood. The vertex stage projects the way the depth
 // pre-pass does, without the still path's jitter, so a fragment meets exactly the
 // depth the pre-pass wrote for its texel
+
+///|
+// the scene's indirect light as a table, with the convention of the sky's: sixteen
+// azimuths round the light and thirty-two heights, a cell to a direction. A cell takes
+// sixteen cosine-weighted directions round its own normal (a fixed spiral, so there is no
+// noise) and reads the probe at them; the colour is what the probe shows where it shows
+// anything, the exposure it carries divided out, and the alpha the share of the directions
+// that found geometry. The main shader reads the table where it reads the sky's. The
+// probe's sampling is the volume module's, once more: the wgsl check compiles every
+// constant on its own
+const SCENE_TABLE_SHADER : String =
+  #|struct PostVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|  @location(0) uv: vec2f,
+  #|}
+  #|
+  #|struct Config {
+  #|  probeTexel: f32,
+  #|  exposure: f32,
+  #|  pad0: f32,
+  #|  pad1: f32,
+  #|};
+  #|
+  #|@group(0) @binding(0) var probeTexture: texture_2d<f32>;
+  #|@group(0) @binding(1) var probeSampler: sampler;
+  #|@group(1) @binding(0) var<uniform> config: Config;
+  #|
+  #|@vertex
+  #|fn postVertex(@builtin(vertex_index) index: u32) -> PostVertexOutput {
+  #|  let p = vec2f(f32((index << 1) & 2), f32(index & 2));
+  #|  var output: PostVertexOutput;
+  #|  output.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  #|  output.uv = p;
+  #|  return output;
+  #|}
+  #|
+  #|const PROBE_A = vec3f(0.57735026919, 0.57735026919, 0.57735026919);
+  #|const PROBE_B = vec3f(0.70710678118, -0.70710678118, 0.0);
+  #|const PROBE_C = vec3f(0.40824829046, 0.40824829046, -0.81649658093);
+  #|
+  #|fn probeSample(d: vec3f) -> vec4f {
+  #|  let a = dot(d, PROBE_A);
+  #|  let b = dot(d, PROBE_B);
+  #|  let c = dot(d, PROBE_C);
+  #|  let aa = abs(a);
+  #|  let ab = abs(b);
+  #|  let ac = abs(c);
+  #|  var n = PROBE_A * sign(a);
+  #|  var face = select(1.0, 0.0, a > 0.0);
+  #|  if (ab > aa && ab >= ac) {
+  #|    n = PROBE_B * sign(b);
+  #|    face = select(3.0, 2.0, b > 0.0);
+  #|  } else if (ac > aa) {
+  #|    n = PROBE_C * sign(c);
+  #|    face = select(5.0, 4.0, c > 0.0);
+  #|  }
+  #|  let right = normalize(cross(n, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, n);
+  #|  let slope = vec2f(dot(d, right), dot(d, up)) / max(dot(d, n), 1e-4);
+  #|  let texel = config.probeTexel;
+  #|  let uv = clamp(vec2f(0.5) + 0.5 * slope, vec2f(texel), vec2f(1.0 - texel));
+  #|  let atlas = vec2f((face % 3.0 + uv.x) / 3.0, (floor(face / 3.0) + 1.0 - uv.y) / 2.0);
+  #|  return textureSampleLevel(probeTexture, probeSampler, atlas, 0.0);
+  #|}
+  #|
+  #|@fragment
+  #|fn sceneTableMain(input: PostVertexOutput) -> @location(0) vec4f {
+  #|  // a render target's first row is its top, and the table is read by height from the bottom
+  #|  let height = 1.0 - input.uv.y * 2.0;
+  #|  let around = sqrt(max(1.0 - height * height, 0.0));
+  #|  let azimuth = (input.uv.x * 17.0 - 0.5) * 6.28318530718 / 16.0 - 3.14159265359;
+  #|  let n = vec3f(around * cos(azimuth), height, around * sin(azimuth));
+  #|  let reference = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+  #|  let tangent = normalize(cross(reference, n));
+  #|  let bitangent = cross(n, tangent);
+  #|  var sum = vec3f(0.0);
+  #|  var covered = 0.0;
+  #|  for (var i = 0; i < 16; i++) {
+  #|    let fi = f32(i);
+  #|    let cosine = sqrt((fi + 0.5) / 16.0);
+  #|    let sine = sqrt(1.0 - cosine * cosine);
+  #|    let angle = fi * 2.39996323;
+  #|    let direction = tangent * (sine * cos(angle)) + bitangent * (sine * sin(angle)) + n * cosine;
+  #|    let scene = probeSample(direction);
+  #|    if (scene.a > 1e-4) {
+  #|      sum = sum + scene.rgb / scene.a * (1.0 / 16.0);
+  #|      covered = covered + 1.0 / 16.0;
+  #|    }
+  #|  }
+  #|  return vec4f(sum / max(covered, 1e-4) / max(config.exposure, 1e-4), covered);
+  #|}
+
+///|
 const PARAM_SHADER : String =
   #|struct Uniforms {
   #|  position: vec4f,
@@ -1640,6 +1749,7 @@ priv struct WebGpuMesh {
   index_source : JsValue
   mut digest : String
   mut coloured : Bool
+  half : (Float, Float, Float)
 }
 
 ///|
@@ -1697,13 +1807,18 @@ priv struct GpuRenderer {
   shadow_view : GpuTextureView
   shadow_sampler : GpuSampler
   shadow_pipeline : GpuRenderPipeline
-  // the main shader's module, the layout and the format of its pipelines, and the
-  // pipelines without the two-interface search, which are every draw's but a transmissive
-  // one's while refraction is on; the set with the search is made when that lever turns on
+  // the main shader's module, the layout and the format of its pipelines, and its four
+  // sets of colour pipelines by the two constants; the lean one is made with the renderer,
+  // the others when their lever turns on
   shader_module : GpuShaderModule
   pipeline_layout : JsValue
-  color : ColorPipelines
-  mut refractive_color : ColorPipelines?
+  color_variants : FixedArray[ColorPipelines?]
+  mut quality_indirect : Float
+  // whether the frame's draws read the probe's table: set by the colour pass before any
+  // path returns, since the draws of either path choose their pipelines by it
+  mut frame_indirect : Bool
+  // the probe the table on hand was made from
+  mut scene_table_key : String
   param_pipeline : GpuRenderPipeline
   scene_sampler : GpuSampler
   slots : Array[GpuSlot]
@@ -1754,6 +1869,8 @@ priv struct GpuRenderer {
   // was drawn for
   mut probe_key : String
   mut probe_face : Int32
+  // where the probe on hand stands: the structure's centre, or the scene's own
+  mut probe_centre : Vec3F
   lamp_shadow_view : JsValue
   lamp_layer_views : FixedArray[JsValue]
   lamp_shadow_data : JsFloat32Array
@@ -1964,6 +2081,7 @@ fn bind_group_layout_descriptor() -> JsObject {
   entries.push(layout_entry(23, "buffer", storage_type("read-only-storage")))
   entries.push(layout_entry(24, "texture", sampler_type("float")))
   entries.push(layout_entry(25, "texture", sampler_type("depth")))
+  entries.push(layout_entry(26, "texture", sampler_type("float")))
   let descriptor = js_object_new()
   js_set(descriptor, "entries", to_js(js_array_from(entries)))
   descriptor
@@ -2028,6 +2146,7 @@ fn create_color_pipeline(
   depth_format~ : String = "depth24plus",
   additive~ : Bool = false,
   refractive~ : Bool = false,
+  indirect~ : Bool = false,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
@@ -2078,10 +2197,16 @@ fn create_color_pipeline(
   js_set(fragment, "module", to_js(shader_module))
   js_set(fragment, "entryPoint", to_js("fragmentMain"))
   js_set(fragment, "targets", to_js(js_array_from([target])))
-  if refractive {
-    // the pipeline's constant: this one carries the two-interface search
+  if refractive || indirect {
+    // the pipeline's constants: this one carries the two-interface search, the scene's
+    // indirect light, or both
     let constants = js_object_new()
-    js_set(constants, "refractive", to_js(true))
+    if refractive {
+      js_set(constants, "refractive", to_js(true))
+    }
+    if indirect {
+      js_set(constants, "sceneIndirect", to_js(true))
+    }
     js_set(fragment, "constants", to_js(constants))
   }
   let multisample = js_object_new()
@@ -2113,13 +2238,15 @@ priv struct ColorPipelines {
 }
 
 ///|
-// the nine from one shader module; with `refractive` on they carry the two-interface search
+// the nine from one shader module; with `refractive` on they carry the two-interface
+// search, with `indirect` the scene's indirect light
 fn create_color_pipelines(
   device : GpuDevice,
   shader_module : GpuShaderModule,
   format : String,
   layout : JsValue,
   refractive : Bool,
+  indirect : Bool,
 ) -> ColorPipelines {
   ColorPipelines::{
     plain: create_color_pipeline(
@@ -2132,6 +2259,7 @@ fn create_color_pipelines(
       "less",
       false,
       refractive~,
+      indirect~,
     ),
     blended: create_color_pipeline(
       device,
@@ -2143,6 +2271,7 @@ fn create_color_pipelines(
       "less",
       false,
       refractive~,
+      indirect~,
     ),
     additive: create_color_pipeline(
       device,
@@ -2155,6 +2284,7 @@ fn create_color_pipelines(
       false,
       additive=true,
       refractive~,
+      indirect~,
     ),
     hdr: create_color_pipeline(
       device,
@@ -2166,6 +2296,7 @@ fn create_color_pipelines(
       "less",
       false,
       refractive~,
+      indirect~,
     ),
     hdr_blended: create_color_pipeline(
       device,
@@ -2177,6 +2308,7 @@ fn create_color_pipelines(
       "less",
       false,
       refractive~,
+      indirect~,
     ),
     hdr_additive: create_color_pipeline(
       device,
@@ -2189,6 +2321,7 @@ fn create_color_pipelines(
       false,
       additive=true,
       refractive~,
+      indirect~,
     ),
     single: create_color_pipeline(
       device,
@@ -2201,6 +2334,7 @@ fn create_color_pipelines(
       false,
       depth_format="depth32float",
       refractive~,
+      indirect~,
     ),
     single_blended: create_color_pipeline(
       device,
@@ -2213,6 +2347,7 @@ fn create_color_pipelines(
       false,
       depth_format="depth32float",
       refractive~,
+      indirect~,
     ),
     single_additive: create_color_pipeline(
       device,
@@ -2226,23 +2361,25 @@ fn create_color_pipelines(
       depth_format="depth32float",
       additive=true,
       refractive~,
+      indirect~,
     ),
   }
 }
 
 ///|
-// the colour pipelines a draw shades by: the lean ones, or the ones with the two-interface
-// search where the draw is transmissive and refraction is on; made the first time they are
-// asked for, which is when the lever turns on. The lean ones are what every draw ran before
-// the search existed
+// the colour pipelines a draw shades by, out of four sets that differ by the module's two
+// constants: the lean ones, the ones with the two-interface search (a transmissive draw
+// while refraction is on), the ones with the scene's indirect light (any draw of a frame
+// that reads the table, while that lever is on), and the ones with both. A set is made the
+// first time it is asked for, which is when its lever turns on; the lean one is what every
+// draw ran before either lever existed
 fn color_pipelines_of(
   renderer : GpuRenderer,
   refractive : Bool,
+  indirect : Bool,
 ) -> ColorPipelines {
-  if !refractive {
-    return renderer.color
-  }
-  match renderer.refractive_color {
+  let index = (if indirect { 2 } else { 0 }) + (if refractive { 1 } else { 0 })
+  match renderer.color_variants[index] {
     Some(set) => set
     None => {
       let set = create_color_pipelines(
@@ -2250,9 +2387,10 @@ fn color_pipelines_of(
         renderer.shader_module,
         renderer.format,
         renderer.pipeline_layout,
-        true,
+        refractive,
+        indirect,
       )
-      renderer.refractive_color = Some(set)
+      renderer.color_variants[index] = Some(set)
       set
     }
   }
@@ -2436,6 +2574,7 @@ fn create_webgpu_mesh(
     index_source: js_get(mesh, "indices"),
     digest: "",
     coloured: mesh_coloured(mesh),
+    half: mesh_half(vertices),
   }
 }
 
@@ -2992,7 +3131,12 @@ fn slot_texture_bind_group(
   js_set(
     descriptor,
     "layout",
-    to_js(gpu_pipeline_bind_group_layout(renderer.color.plain, 0)),
+    to_js(
+      gpu_pipeline_bind_group_layout(
+        renderer.color_variants[0].unwrap().plain,
+        0,
+      ),
+    ),
   )
   js_set(
     descriptor,
@@ -3025,6 +3169,7 @@ fn slot_texture_bind_group(
         bind_group_entry(23, to_js(buffer_resource(renderer.palette))),
         bind_group_entry(24, renderer.post.field_shadow.view),
         bind_group_entry(25, renderer.back_depth_view),
+        bind_group_entry(26, renderer.post.scene_table.view),
       ]),
     ),
   )
@@ -3152,7 +3297,7 @@ fn create_webgpu_renderer_state(
     ),
   )
   let color = create_color_pipelines(
-    device, shader_module, format, layout, false,
+    device, shader_module, format, layout, false, false,
   )
   let param_pipeline = create_param_pipeline(
     device,
@@ -3196,8 +3341,16 @@ fn create_webgpu_renderer_state(
     features: js_object_new(),
     shader_module,
     pipeline_layout: layout,
-    color,
-    refractive_color: None,
+    color_variants: FixedArray::makei(4, fn(index) {
+      if index == 0 {
+        Some(color)
+      } else {
+        None
+      }
+    }),
+    quality_indirect: 0.0,
+    frame_indirect: false,
+    scene_table_key: "",
     param_pipeline,
     scene_sampler,
     slots,
@@ -3245,6 +3398,7 @@ fn create_webgpu_renderer_state(
     still_shadows: false,
     probe_key: "",
     probe_face: 0,
+    probe_centre: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
     scene_view: js_null(),
     scene_version: 0,
     scene_depth_texture: js_null(),
@@ -3311,6 +3465,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "volumeSteps", to_js(48))
   js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "refraction", to_js("off"))
+  js_set(features, "sceneIndirect", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -3463,10 +3618,17 @@ fn create_webgpu_renderer_state(
       renderer.quality_bloom = quality_flag(config, "bloom")
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       renderer.quality_refraction = quality_opt_in(config, "refraction")
-      // the pipelines with the two-interface search are made when the lever turns on, not
-      // left to the first draw that would shade with them
-      if renderer.quality_refraction > 0.5 {
-        ignore(color_pipelines_of(renderer, true))
+      renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
+      // the pipelines a lever adds are made when the lever turns on, not left to the first
+      // draw that would shade with them
+      if renderer.quality_refraction > 0.5 || renderer.quality_indirect > 0.5 {
+        ignore(
+          color_pipelines_of(
+            renderer,
+            renderer.quality_refraction > 0.5,
+            renderer.quality_indirect > 0.5,
+          ),
+        )
       }
       let level = quality_anisotropy(config, 16)
       if level != renderer.anisotropy {
@@ -3493,6 +3655,17 @@ fn create_webgpu_renderer_state(
         to_js(
           if renderer.quality_refraction > 0.5 {
             "two-interface-far-depth"
+          } else {
+            "off"
+          },
+        ),
+      )
+      js_set(
+        renderer.features,
+        "sceneIndirect",
+        to_js(
+          if renderer.quality_indirect > 0.5 {
+            "probe-table"
           } else {
             "off"
           },
@@ -3796,11 +3969,11 @@ fn write_uniform(
   let data = slot.data
   let camera = js_get(plan, "camera")
   let light_position = js_get(plan, "light")
-  // a probe face puts the eye at the structure's centre, turned to the face,
+  // a probe face puts the eye at the probe's centre, turned to the face,
   // with a focal length of one and a square frame of the face's size
   let face = probe >= 0
   let centre = if face {
-    js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+    renderer.probe_centre
   } else {
     Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
   }
@@ -4191,7 +4364,8 @@ fn draw_color_range(
     } else {
       // the same three ways the groups are split, additive, blended below full opacity in
       // the automatic mode and opaque; and with the two-interface search where the draw is
-      // transmissive and refraction is on
+      // transmissive and refraction is on, and with the scene's indirect light where the
+      // frame reads its table
       let blended = if js_string(draw, "opacityMode") == "additive" {
         2
       } else if js_float(draw, "opacity") < 0.9999 &&
@@ -4202,10 +4376,12 @@ fn draw_color_range(
       }
       let refractive = renderer.quality_refraction > 0.5 &&
         js_float(draw, "transmission") > 0.0001
+      // a probe face is drawn without the table: the probe it would read is the one being drawn
+      let indirect = renderer.frame_indirect && probe < 0
       gpu_pass_set_pipeline(
         render_pass,
         color_pipeline(
-          color_pipelines_of(renderer, refractive),
+          color_pipelines_of(renderer, refractive, indirect),
           blended,
           hdr,
           single_sample,
@@ -4292,13 +4468,62 @@ fn prepare_gpu_probe(renderer : GpuRenderer, plan : JsValue) -> Unit {
 }
 
 ///|
-// what the probe was drawn for: the scene, its installation, the structure's
-// centre, the size of a face and the sampler's anisotropy
-fn probe_key_of(renderer : GpuRenderer, plan : JsValue) -> String {
-  let centre = js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+
+///|
+// whether the plan carries a space-time structure
+fn plan_has_structure(plan : JsValue) -> Bool {
+  let structure = js_get(plan, "spaceTime")
+  !js_is_null(structure) && !js_is_undefined(structure)
+}
+
+///|
+// where the scene probe stands: at the structure's centre where there is one, else where
+// scene_probe_centre puts it
+fn gpu_probe_position(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+) -> Vec3F {
+  if plan_has_structure(plan) {
+    return js_vec3(js_get(js_get(plan, "spaceTime"), "position"))
+  }
+  let shapes = renderer.gpu_meshes
+  let meshes = renderer.custom_meshes
+  scene_probe_centre(plan, groups, opaque_count, fn(
+    shape : Int32,
+    mesh_id : Int32,
+  ) -> (Float, Float, Float) {
+    draw_half_extents(
+      fn(code : Int32) -> (Float, Float, Float) { shapes[code].half },
+      fn(id : Int32) -> (Float, Float, Float) {
+        match meshes[id] {
+          Some(mesh) => mesh.half
+          None => (1.0F, 1.0F, 1.0F)
+        }
+      },
+      shape,
+      mesh_id,
+    )
+  })
+}
+
+///|
+// what the probe was drawn for: the scene, its installation, the probe's centre,
+// the size of a face and the sampler's anisotropy
+fn probe_key_of(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  opaque_count : Int32,
+) -> String {
+  let centre = gpu_probe_position(renderer, plan, groups, opaque_count)
   let snapshot = js_string(plan, "snapshotHashHex")
   let install = js_string(plan, "installHashHex")
-  let face = probe_face_size(js_int(plan, "height"))
+  let face = probe_face_size(
+    js_int(plan, "height"),
+    structure=plan_has_structure(plan),
+  )
   "\{snapshot}|\{install}|\{centre.x},\{centre.y},\{centre.z}|" +
   "\{face}|\{renderer.anisotropy}"
 }
@@ -4322,14 +4547,18 @@ fn render_webgpu_probe(
   groups : Array[DrawGroup],
   count : Int32,
 ) -> Unit raise {
-  let face = probe_face_size(js_int(plan, "height"))
-  let key = probe_key_of(renderer, plan)
+  let face = probe_face_size(
+    js_int(plan, "height"),
+    structure=plan_has_structure(plan),
+  )
+  let key = probe_key_of(renderer, plan, groups, count)
   if renderer.probe_key == key {
     return
   }
   ensure_probe(renderer, face)
   renderer.probe_face = face
   renderer.probe_key = key
+  renderer.probe_centre = gpu_probe_position(renderer, plan, groups, count)
   prepare_gpu_probe(renderer, plan)
   let blank = js_object_new()
   js_set(blank, "r", to_js(0.0F))
@@ -4422,6 +4651,17 @@ fn render_webgpu_color(
     }
   }
   let opaque_count = opaque_draw_count(groups)
+  // the scene's indirect light: the frame's probe was drawn before this pass, so its table
+  // can be made, once per probe; set before any path returns
+  renderer.frame_indirect = renderer.quality_indirect > 0.5 && opaque_count > 0
+  if renderer.frame_indirect && renderer.scene_table_key != renderer.probe_key {
+    if gpu_profile_step(renderer, "sceneTable") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    render_webgpu_scene_table(renderer, encoder, plan)
+    renderer.scene_table_key = renderer.probe_key
+  }
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
     renderer.quality_ao
@@ -5256,7 +5496,8 @@ fn render_webgpu_plan(
       // before the probe's own encoders, and the frame goes on in a new one.
       // Only when the probe is drawn again: a frame that keeps the probe keeps
       // its one submission too
-      if probe_key_of(renderer, plan) != renderer.probe_key {
+      if probe_key_of(renderer, plan, groups, opaque_draw_count(groups)) !=
+        renderer.probe_key {
         let ordered = ordered_groups(plan, groups)
         let count = opaque_draw_count(ordered)
         if count > 0 {
@@ -5267,6 +5508,24 @@ fn render_webgpu_plan(
         }
       }
     } else {
+      // the probe of the scene's indirect light where no structure asks for one: the
+      // opaque scene from the centre of what the frame shows, in small faces, by encoders
+      // of its own before the frame's colour pass, as the structure's is
+      if renderer.quality_indirect > 0.5 && !plan_has_structure(plan) {
+        let ordered = ordered_groups(plan, groups)
+        let count = opaque_draw_count(ordered)
+        if count > 0 &&
+          probe_key_of(renderer, plan, ordered, count) != renderer.probe_key {
+          if gpu_profile_step(renderer, "probe") {
+            gpu_flush(renderer, encoder)
+            return
+          }
+          gpu_flush(renderer, encoder)
+          render_webgpu_probe(renderer, plan, light, light_vp, ordered, count)
+          encoder = gpu_create_command_encoder(renderer.device)
+          renderer.encoder_flushed = false
+        }
+      }
       render_webgpu_color(
         renderer, encoder, plan, light, light_vp, pass, groups,
       )

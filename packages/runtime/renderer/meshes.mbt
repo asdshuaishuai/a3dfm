@@ -117,6 +117,23 @@ fn mesh_attributes_into(
 }
 
 ///|
+// how far a mesh's vertices reach from its origin on each axis: the half-extent of the box
+// a probe is kept out of
+fn mesh_half(vertices : JsFloat32Array) -> (Float, Float, Float) {
+  let reach = [0.0F, 0.0F, 0.0F]
+  for vertex in 0..<(js_array_length(to_js(vertices)) / VERTEX_FLOATS) {
+    for axis in 0..<3 {
+      let value = float_get(vertices, vertex * VERTEX_FLOATS + axis)
+      let magnitude = if value < 0.0F { -value } else { value }
+      if magnitude > reach[axis] {
+        reach[axis] = magnitude
+      }
+    }
+  }
+  (reach[0], reach[1], reach[2])
+}
+
+///|
 // whether a mesh carries vertex colours
 fn mesh_coloured(mesh : JsValue) -> Bool {
   let colours = js_get(mesh, "colours")

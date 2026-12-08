@@ -20,7 +20,7 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
    counts, and `created:` with the id of everything the ops made. Then `inspect({ topic: "lint" })`.
 5. Fix what the answer names, in one `applyScene` with `mode: "patch"`.
 6. Motion: define tracks in the scene, then `gym` with `action: "step"` and read what moved.
-7. `sheet` only to judge framing and light. It takes seconds per frame.
+7. `sheet` only to judge framing and light (seconds per frame). Pass `ref` (a reference PNG), optional `diffOut`, and `gate` (`{ maxMean, minSsim, minSilhouetteIoU, minEdgeIoU }`) for deterministic pixel-level regression checks.
 
 ## What an op is
 
@@ -60,7 +60,7 @@ has all of it under `rsi`. A candidate is kept only when it scores better than w
 never leaves the scene worse than it found it, and it stops at the goal, the threshold or the budget.
 `history` says what each candidate did and why one was rejected (`score`, `pareto`, `hard: inView`,
 `refused`); `best.planHash` is the plan hash the next `observe` reports. It scores structure (picking,
-lint, physics), never pixels, so it needs no `sheet`.
+lint, physics), never pixels, so it needs no `sheet`. For quick deterministic repair of framing (`AF312`–`AF316`) and physics (`floating`/`overlap`) findings without writing a full spec, pass `{ autoRepair: true }`.
 
 ## Common pitfalls
 

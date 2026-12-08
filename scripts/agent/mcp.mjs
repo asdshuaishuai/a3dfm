@@ -42,6 +42,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CDP_URL, DEMO_URL, TOPICS, answering, indexText, loadEngine, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
+import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -74,8 +75,8 @@ const TOOL_LIST = [
   { name: "inspect", description: "Progressive disclosure. No topic: what there is to ask. One topic: that part of the API (keys, ranges, rules); read it before guessing a parameter. examples: worked scenes and repairs. lint: framing and physics findings of the scene.", inputSchema: { type: "object", properties: { topic: { type: "string" } }, additionalProperties: false } },
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
-  { name: "rsi", description: "One controlled improvement run. spec: the target entity, the metrics, the allowed mutations, the budget and the acceptance, as inspect({ topic: \"authoring\" }) describes under rsi. Each candidate is tried on a staged revision and only a better one is committed. Scores structure (picking, lint, physics), never pixels.", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"], additionalProperties: false } },
-  { name: "sheet", description: "Contact sheet of the session at the given ticks (default: now) on the verification browser, started if needed. Slow: seconds a frame. For checking framing and light. image: true returns the PNG too.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] } }, additionalProperties: false } },
+  { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings automatically on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
+  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU) and gate checks.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, ref: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
 ];
 
 const MUTATING = new Set(["applyScene", "tx", "gym", "rsi"]);
@@ -266,10 +267,20 @@ const TOOLS = {
   // one improvement run. The scene it leaves is the engine's own work, so the
   // run itself is what the session replays, with the spec it was given
   async rsi(session, args) {
-    const spec = args.spec;
-    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new ToolError("spec must be the objective spec, an object: target, metrics and mutations, with hard, budget and acceptance as needed; inspect({ topic: \"authoring\" }) has it under rsi");
     if (session.tx) throw new ToolError("a revision is open: tx commit or tx rollback first, a run owns its revisions");
     const engine = await session.engine;
+    if (args.autoRepair === true) {
+      const maxRounds = args.maxRounds === undefined ? 4 : integer(args.maxRounds, "maxRounds");
+      const result = autoRepairScene(engine, { maxRounds });
+      for (const step of result.applied) {
+        for (const op of step.ops) session.history.push(op);
+      }
+      const lines = [`autoRepair: ${result.rounds} step(s), issues ${result.before.totalIssues} -> ${result.after.totalIssues} (lintErrors ${result.before.lintErrors} -> ${result.after.lintErrors}, physics ${result.before.physicsCount} -> ${result.after.physicsCount})`];
+      for (const step of result.applied) lines.push(`round ${step.round}: ${step.reason}`);
+      return { text: lines.join("\n"), structured: { code: 0, ...result }, failed: false };
+    }
+    const spec = args.spec;
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new ToolError("spec must be the objective spec, an object: target, metrics and mutations, with hard, budget and acceptance as needed; or pass autoRepair: true");
     const result = engine.rsi(spec);
     const structured = { code: result.code, stopped: result.stopped, candidates: result.candidates, accepted: result.accepted, rounds: result.rounds, baseline: result.baseline, best: result.best, history: result.history, diagnostics: result.diagnostics, ms: result.ms };
     if (result.code < 0) return { text: rsiLines(result).join("\n"), structured, failed: true };
@@ -300,10 +311,23 @@ const TOOLS = {
     for (const item of frame.frames) lines.push(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);
     for (const entry of frame.diagnostics) for (const item of entry.diagnostics) lines.push(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
     if (frame.gpuErrors.length) lines.push(`WebGPU errors: ${frame.gpuErrors.join(" | ")}`);
+    let visual = null;
+    let failed = false;
+    if (args.ref !== undefined) {
+      if (typeof args.ref !== "string") throw new ToolError("ref must be a PNG file path");
+      const actualImg = decodePng(png);
+      const refImg = decodePng(await readFile(args.ref));
+      const metrics = compareImages(actualImg, refImg);
+      const gate = args.gate && typeof args.gate === "object" ? gateVisual(metrics, args.gate) : null;
+      if (typeof args.diffOut === "string") await writeFile(args.diffOut, encodePng(renderDiffImage(actualImg, refImg)));
+      lines.push(formatVisualSummary(metrics, gate));
+      visual = { ...metrics, psnr: Number.isFinite(metrics.psnr) ? metrics.psnr : null, gate };
+      if (gate && !gate.pass) failed = true;
+    }
     return {
       text: lines.join("\n"),
-      structured: { code: 0, out, ticks: frame.frames.map((item) => item.tick), lint: frame.frames.map((item) => item.lint), gpuErrors: frame.gpuErrors },
-      failed: false,
+      structured: { code: failed ? -1 : 0, out, ticks: frame.frames.map((item) => item.tick), lint: frame.frames.map((item) => item.lint), gpuErrors: frame.gpuErrors, ...(visual ? { visual } : {}) },
+      failed,
       image: args.image === true ? { type: "image", data: png.toString("base64"), mimeType: "image/png" } : undefined,
     };
   },

@@ -1,0 +1,73 @@
+name: GPU Render Gate (SwiftShader)
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "packages/core/**"
+      - "packages/wasm/**"
+      - "packages/runtime/**"
+      - "scripts/check/gpu.mjs"
+      - ".github/workflows/gpu-gate.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "packages/core/**"
+      - "packages/wasm/**"
+      - "packages/runtime/**"
+      - "scripts/check/gpu.mjs"
+      - ".github/workflows/gpu-gate.yml"
+  workflow_dispatch:
+    inputs:
+      run_compare:
+        description: "Also run full 12-chapter WebGL2 vs WebGPU pixel compare"
+        type: boolean
+        default: false
+
+concurrency:
+  group: "gpu-gate-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  gpu-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install MoonBit CLI
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Install Chrome for Testing (headless SwiftShader)
+        run: |
+          npx --yes @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/cft"
+          CHROME_BIN=$(find "$RUNNER_TEMP/cft" -type f -name chrome | head -n 1)
+          echo "CHROME=$CHROME_BIN" >> "$GITHUB_ENV"
+          "$CHROME_BIN" --version
+
+      - name: Build release artifacts
+        run: npm run build
+
+      - name: Run WGSL validation and full analytic physics oracles (both backends)
+        run: |
+          node scripts/dev/serve.mjs > "$RUNNER_TEMP/serve.log" 2>&1 &
+          SERVE_PID=$!
+          trap 'node scripts/check/browser.mjs software --stop || true; kill $SERVE_PID || true' EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4173/ >/dev/null && break
+            sleep 0.2
+          done
+          node scripts/check/browser.mjs software
+          node scripts/check/gpu.mjs wgsl
+          node scripts/check/gpu.mjs physics
+          if [ "${{ inputs.run_compare }}" = "true" ]; then
+            node scripts/check/gpu.mjs compare
+          fi

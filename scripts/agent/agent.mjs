@@ -12,6 +12,12 @@
 //   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 --out sheet.png
 //                                        [--backend webgl2|webgpu] [--session ep.json]
 //                                        [--width 768] [--height 480] [--columns 3]
+//   node scripts/agent/agent.mjs diff actual.png reference.png [--out diff.png]
+//                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
+//   node scripts/agent/agent.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
+//                                        [--out frame.png] [--diff-out diff.png]
+//                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
+//   node scripts/agent/agent.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
 //
 // A scene file default-exports one function of the engine:
 //
@@ -40,6 +46,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { failures, loadEngine, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText } from "./lib.mjs";
+import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
 
 async function commandSchema(options) {
   const engine = await loadEngine();
@@ -165,11 +172,93 @@ async function commandSheet(options) {
   }
 }
 
-const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet };
+function visualThresholds(options) {
+  const thresholds = {};
+  if (options["max-mean"] !== undefined) thresholds.maxMean = Number(options["max-mean"]);
+  if (options["max-diff"] !== undefined) thresholds.maxDiff = Number(options["max-diff"]);
+  if (options["min-within16"] !== undefined) thresholds.minWithin16 = Number(options["min-within16"]);
+  if (options["min-ssim"] !== undefined) thresholds.minSsim = Number(options["min-ssim"]);
+  if (options["min-iou"] !== undefined) thresholds.minSilhouetteIoU = Number(options["min-iou"]);
+  if (options["min-edge-iou"] !== undefined) thresholds.minEdgeIoU = Number(options["min-edge-iou"]);
+  if (options["min-psnr"] !== undefined) thresholds.minPsnr = Number(options["min-psnr"]);
+  return thresholds;
+}
+
+async function commandDiff(options) {
+  const [actualPath, refPath] = options.positionals;
+  if (!actualPath || !refPath) throw new Error("diff needs two PNG files: actual.png reference.png");
+  const actual = decodePng(await readFile(resolve(actualPath)));
+  const reference = decodePng(await readFile(resolve(refPath)));
+  const metrics = compareImages(actual, reference);
+  const thresholds = visualThresholds(options);
+  const gate = Object.keys(thresholds).length ? gateVisual(metrics, thresholds) : null;
+  if (options.out) await writeFile(resolve(String(options.out)), encodePng(renderDiffImage(actual, reference)));
+  const payload = { ...metrics, psnr: Number.isFinite(metrics.psnr) ? metrics.psnr : null, gate };
+  if (options.json) console.log(JSON.stringify(payload, null, 2));
+  else console.log(formatVisualSummary(metrics, gate));
+  return gate && !gate.pass ? 1 : 0;
+}
+
+async function commandVisual(options) {
+  const [path] = options.positionals;
+  if (!path) throw new Error("visual needs a scene file");
+  if (!options.ref) throw new Error("visual needs --ref <reference.png>");
+  const source = await sceneSource(path);
+  const steps = [];
+  if (options.session) steps.push(...JSON.parse(await readFile(options.session, "utf8")).steps);
+  const tick = Number(options.tick ?? 0);
+  const config = {
+    source,
+    steps,
+    ticks: [tick],
+    backend: options.backend ?? "webgl2",
+    width: Number(options.width ?? 768),
+    height: Number(options.height ?? 480),
+    columns: 1,
+    grid: false,
+    exact: true,
+  };
+  let frame;
+  try {
+    frame = await renderSheet(config);
+  } catch (error) {
+    console.error(`environment: ${error.message}`);
+    return 2;
+  }
+  const pngBytes = Buffer.from(frame.png.split(",")[1], "base64");
+  if (options.out) await writeFile(resolve(String(options.out)), pngBytes);
+  const actual = decodePng(pngBytes);
+  const reference = decodePng(await readFile(resolve(String(options.ref))));
+  const metrics = compareImages(actual, reference);
+  const thresholds = visualThresholds(options);
+  const gate = Object.keys(thresholds).length ? gateVisual(metrics, thresholds) : null;
+  if (options["diff-out"]) await writeFile(resolve(String(options["diff-out"])), encodePng(renderDiffImage(actual, reference)));
+  const payload = { ...metrics, psnr: Number.isFinite(metrics.psnr) ? metrics.psnr : null, gate, lint: frame.frames[0]?.lint ?? null, gpuErrors: frame.gpuErrors };
+  if (options.json) console.log(JSON.stringify(payload, null, 2));
+  else console.log(formatVisualSummary(metrics, gate));
+  return (gate && !gate.pass) || frame.gpuErrors.length ? 1 : 0;
+}
+
+async function commandRepair(options) {
+  const [path] = options.positionals;
+  if (!path) throw new Error("repair needs a scene file");
+  const { engine, log } = await replay({ scene: resolve(path), steps: [{ ticks: Number(options.tick ?? 0), actions: [] }] }, [], { project: false });
+  const maxRounds = options["max-rounds"] !== undefined ? Number(options["max-rounds"]) : 4;
+  const result = autoRepairScene(engine, { maxRounds });
+  if (options.json) console.log(JSON.stringify({ ...result, diagnostics: log }, null, 2));
+  else {
+    console.log(`repair: ${result.rounds} step(s), issues ${result.before.totalIssues} -> ${result.after.totalIssues} (lint errors ${result.before.lintErrors} -> ${result.after.lintErrors}, physics ${result.before.physicsCount} -> ${result.after.physicsCount})`);
+    for (const step of result.applied) console.log(`  round ${step.round}: ${step.reason} -> ${JSON.stringify(step.ops)}`);
+    console.log(`stateHash ${result.before.stateHashHex} -> ${result.after.stateHashHex}`);
+  }
+  return result.after.lintErrors > 0 || result.after.physicsCount > 0 ? 1 : 0;
+}
+
+const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair };
 
 const { command, options } = parse(process.argv.slice(2));
 if (!commands[command]) {
-  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|rsi|sheet> ... (see the header of this file)");
+  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|rsi|sheet|diff|visual|repair> ... (see the header of this file)");
   process.exit(2);
 }
 try {

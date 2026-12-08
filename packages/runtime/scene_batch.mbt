@@ -6,11 +6,11 @@ let batch_methods : Array[String] = [
   "absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial",
   "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime",
   "anchor", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter",
-  "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material",
-  "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint",
-  "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale",
-  "scatter", "shell", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture",
-  "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture",
+  "environment", "heightScale", "heightTexture", "label", "lamp", "light", "lineWidth",
+  "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
+  "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture",
+  "scale", "scatter", "shell", "skin", "spaceTime", "spawn", "spawnMesh", "specular",
+  "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture",
   "uvTransform", "vertexColours", "worldBudget",
 ]
 

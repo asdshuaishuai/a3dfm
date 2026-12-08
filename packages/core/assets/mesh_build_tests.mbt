@@ -940,3 +940,56 @@ test "tube supports long paths, Catmull-Rom subdivision, and mitered 90-degree c
     ERR_INVALID_VALUE,
   )
 }
+
+///|
+test "polyline and lines build native line-topology meshes and reject baking" {
+  let store = MeshStore::new()
+  let open_points = floats([
+    -1.0F,
+    0.0F,
+    0.0F,
+    0.0F,
+    0.5F,
+    0.0F,
+    1.0F,
+    0.0F,
+    0.0F,
+  ])
+  let open_line = build_ok(store, MESH_POLYLINE, [0], open_points)
+  assert_eq(open_line.topology(), MESH_TOPOLOGY_LINE_STRIP)
+  assert_true(open_line.is_lines())
+  assert_eq(open_line.vertex_count(), 3)
+  assert_eq(open_line.index_count(), 3)
+  assert_eq(open_line.vertices[6], 0.0F)
+  assert_true(near(open_line.vertices[2 * 8 + 6], 1.0F, 0.001F))
+  let again = build_ok(store, MESH_POLYLINE, [0], open_points)
+  assert_eq(again.id, open_line.id)
+  let closed = build_ok(store, MESH_POLYLINE, [1], open_points)
+  assert_eq(closed.topology(), MESH_TOPOLOGY_LINE_STRIP)
+  assert_eq(closed.vertex_count(), 3)
+  assert_eq(closed.index_count(), 4)
+  assert_eq(closed.indices[3], 0U)
+  assert_true(closed.parameter_hash() != open_line.parameter_hash())
+  assert_eq(store.bake(open_line.id, 1, 8, 1, 1.0F), ERR_INVALID_VALUE)
+  assert_eq(
+    store.build(
+      MESH_POLYLINE,
+      build_params([1]),
+      floats([0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F]),
+    ),
+    ERR_INVALID_VALUE,
+  )
+  let seg_points = floats([
+    0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.5F, 0.5F, 0.0F, 0.5F, 0.5F, 0.0F, 0.0F,
+    1.0F, 0.0F, 0.0F, 2.0F, 0.0F,
+  ])
+  let segs = build_ok(store, MESH_LINES, [], seg_points)
+  assert_eq(segs.topology(), MESH_TOPOLOGY_LINES)
+  assert_true(segs.is_lines())
+  assert_eq(segs.vertex_count(), 6)
+  assert_eq(segs.index_count(), 4)
+  assert_eq(
+    store.build(MESH_LINES, build_params([]), open_points),
+    ERR_INVALID_VALUE,
+  )
+}

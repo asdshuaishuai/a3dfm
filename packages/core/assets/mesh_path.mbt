@@ -581,6 +581,96 @@ fn build_merge(
 }
 
 ///|
+fn build_polyline(
+  params : FixedArray[Int32],
+  data : FixedArray[Float],
+) -> Result[MeshBuilder, Int32] {
+  let closed = params[0] != 0
+  if data.length() % 3 != 0 {
+    return Err(ERR_INVALID_VALUE)
+  }
+  let count = data.length() / 3
+  let min_points = if closed { 3 } else { 2 }
+  if count < min_points || count > 1024 {
+    return Err(ERR_INVALID_VALUE)
+  }
+  for value in data {
+    if !mesh_finite(value) {
+      return Err(ERR_INVALID_VALUE)
+    }
+  }
+  let lengths : Array[Float] = [0.0F]
+  let mut total = 0.0F
+  for i in 1..<count {
+    let dx = data[i * 3] - data[(i - 1) * 3]
+    let dy = data[i * 3 + 1] - data[(i - 1) * 3 + 1]
+    let dz = data[i * 3 + 2] - data[(i - 1) * 3 + 2]
+    total = total + (dx * dx + dy * dy + dz * dz).sqrt()
+    lengths.push(total)
+  }
+  if total <= COINCIDENT {
+    return Err(ERR_INVALID_VALUE)
+  }
+  let builder = MeshBuilder::new()
+  builder.topology = MESH_TOPOLOGY_LINE_STRIP
+  for i in 0..<count {
+    let u = lengths[i] / total
+    ignore(
+      builder.vertex(
+        data[i * 3],
+        data[i * 3 + 1],
+        data[i * 3 + 2],
+        0.0F,
+        1.0F,
+        0.0F,
+        u,
+        0.0F,
+      ),
+    )
+    builder.indices.push(i.reinterpret_as_uint())
+  }
+  if closed {
+    builder.indices.push(0U)
+  }
+  Ok(builder)
+}
+
+///|
+fn build_lines(data : FixedArray[Float]) -> Result[MeshBuilder, Int32] {
+  if data.length() % 6 != 0 {
+    return Err(ERR_INVALID_VALUE)
+  }
+  let count = data.length() / 3
+  if count < 2 || count > 2048 {
+    return Err(ERR_INVALID_VALUE)
+  }
+  for value in data {
+    if !mesh_finite(value) {
+      return Err(ERR_INVALID_VALUE)
+    }
+  }
+  let builder = MeshBuilder::new()
+  builder.topology = MESH_TOPOLOGY_LINES
+  for i in 0..<count {
+    let u = if (i & 1) == 0 { 0.0F } else { 1.0F }
+    ignore(
+      builder.vertex(
+        data[i * 3],
+        data[i * 3 + 1],
+        data[i * 3 + 2],
+        0.0F,
+        1.0F,
+        0.0F,
+        u,
+        0.0F,
+      ),
+    )
+    builder.indices.push(i.reinterpret_as_uint())
+  }
+  Ok(builder)
+}
+
+///|
 fn build_mesh(
   store : MeshStore,
   kind : Int32,
@@ -602,6 +692,8 @@ fn build_mesh(
     MESH_SDF => build_sdf(params, data)
     MESH_PETAL => build_petal(params, data)
     MESH_RIPPLE => build_ripple(params, data)
+    MESH_POLYLINE => build_polyline(params, data)
+    MESH_LINES => build_lines(data)
     _ => Err(ERR_UNKNOWN_COMMAND)
   }
 }

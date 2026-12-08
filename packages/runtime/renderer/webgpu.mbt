@@ -1760,6 +1760,155 @@ extern "js" fn gpu_frame_done(device : GpuDevice, done : () -> Unit) -> Unit =
   #| (device, done) => device.queue.onSubmittedWorkDone().then(() => done())
 
 ///|
+const LINE_SHADER : String =
+  #|struct Uniforms {
+  #|  position: vec4f,
+  #|  scale: vec4f,
+  #|  rotation: vec4f,
+  #|  color: vec4f,
+  #|  cameraPosition: vec4f,
+  #|  cameraTarget: vec4f,
+  #|  lightPosition: vec4f,
+  #|  lightColor: vec4f,
+  #|  viewport: vec4f,
+  #|  material: vec4f,
+  #|  pattern: vec4f,
+  #|  ambient: vec4f,
+  #|  lightVP: mat4x4f,
+  #|  textureFlags: vec4f,
+  #|  uvTransform: vec4f,
+  #|  metallicFlag: f32,
+  #|  opacity: f32,
+  #|  transmission: f32,
+  #|  model: mat4x4f,
+  #|  normalMatrix: mat3x3f,
+  #|  sky: f32,
+  #|  absorption: f32,
+  #|  shadowSoftness: f32,
+  #|  fill: array<vec4f, 3>,
+  #|  fillColor: array<vec4f, 3>,
+  #|  fillCount: f32,
+  #|  ssr: f32,
+  #|  linear: f32,
+  #|  skyModel: f32,
+  #|  skyScale: f32,
+  #|  lampShadows: f32,
+  #|  aoStrength: f32,
+  #|  lampVP: array<vec4f, 12>,
+  #|  specular: f32,
+  #|  opacityMode: f32,
+  #|  heightScale: f32,
+  #|  aoMapFlag: f32,
+  #|  jitter: vec4f,
+  #|  lens: vec4f,
+  #|  fog: vec4f,
+  #|  scatter: f32,
+  #|  fieldShadowOn: f32,
+  #|  parallaxOcclusion: f32,
+  #|  shell: vec4f,
+  #|};
+  #|
+  #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+  #|
+  #|struct LineVertexInput {
+  #|  @location(0) position: vec3f,
+  #|  @location(1) other: vec3f,
+  #|  @location(2) uv: vec2f,
+  #|  @location(3) model0: vec4f,
+  #|  @location(4) model1: vec4f,
+  #|  @location(5) model2: vec4f,
+  #|  @location(6) model3: vec4f,
+  #|  @location(7) normal0: vec3f,
+  #|  @location(8) normal1: vec3f,
+  #|  @location(9) normal2: vec3f,
+  #|  @location(10) colour: vec4f,
+  #|  @location(11) bones: vec4u,
+  #|  @location(12) weights: vec4f,
+  #|};
+  #|
+  #|struct LineVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|  @location(0) vertexColour: vec4f,
+  #|};
+  #|
+  #|@vertex
+  #|fn vertexMain(input: LineVertexInput) -> LineVertexOutput {
+  #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
+  #|  let worldP = (model * vec4f(input.position, 1.0)).xyz;
+  #|  let worldQ = (model * vec4f(input.other, 1.0)).xyz;
+  #|  let forward = normalize(uniforms.cameraTarget.xyz - uniforms.cameraPosition.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let relP = worldP - uniforms.cameraPosition.xyz;
+  #|  let relQ = worldQ - uniforms.cameraPosition.xyz;
+  #|  var camP = vec3f(dot(relP, right), dot(relP, up), dot(relP, forward));
+  #|  var camQ = vec3f(dot(relQ, right), dot(relQ, up), dot(relQ, forward));
+  #|  let nearPlane = 0.05;
+  #|  let farPlane = 200.0;
+  #|  var output: LineVertexOutput;
+  #|  output.vertexColour = input.colour;
+  #|  if (camP.z < nearPlane && camQ.z < nearPlane) {
+  #|    output.position = vec4f(0.0, 0.0, 2.0, 1.0);
+  #|    return output;
+  #|  }
+  #|  if (camP.z < nearPlane) {
+  #|    let alpha = (nearPlane - camP.z) / max(camQ.z - camP.z, 1e-6);
+  #|    camP = mix(camP, camQ, alpha);
+  #|  } else if (camQ.z < nearPlane) {
+  #|    let alpha = (nearPlane - camQ.z) / max(camP.z - camQ.z, 1e-6);
+  #|    camQ = mix(camQ, camP, alpha);
+  #|  }
+  #|  let aspect = uniforms.viewport.x / uniforms.viewport.y;
+  #|  let focal = uniforms.viewport.z;
+  #|  let depthP = (farPlane / (farPlane - nearPlane)) * camP.z - (farPlane * nearPlane / (farPlane - nearPlane));
+  #|  let depthQ = (farPlane / (farPlane - nearPlane)) * camQ.z - (farPlane * nearPlane / (farPlane - nearPlane));
+  #|  let shiftP = uniforms.jitter.xy * 2.0 / uniforms.viewport.xy * camP.z + uniforms.lens.xy * (camP.z - uniforms.lens.z) * focal / uniforms.lens.z * vec2f(1.0 / aspect, 1.0);
+  #|  let shiftQ = uniforms.jitter.xy * 2.0 / uniforms.viewport.xy * camQ.z + uniforms.lens.xy * (camQ.z - uniforms.lens.z) * focal / uniforms.lens.z * vec2f(1.0 / aspect, 1.0);
+  #|  var clipP = vec4f(camP.x * focal / aspect + shiftP.x, camP.y * focal + shiftP.y, depthP, camP.z);
+  #|  let clipQ = vec4f(camQ.x * focal / aspect + shiftQ.x, camQ.y * focal + shiftQ.y, depthQ, camQ.z);
+  #|  let screenP = (clipP.xy / clipP.w) * (0.5 * uniforms.viewport.xy);
+  #|  let screenQ = (clipQ.xy / clipQ.w) * (0.5 * uniforms.viewport.xy);
+  #|  let diff = screenQ - screenP;
+  #|  let segLen = length(diff);
+  #|  let dir = select(vec2f(1.0, 0.0), diff / segLen, segLen > 1e-4);
+  #|  let perp = vec2f(-dir.y, dir.x);
+  #|  let widthPx = max(uniforms.shell.z, 0.5);
+  #|  clipP = vec4f(clipP.xy + perp * (input.uv.y * widthPx / uniforms.viewport.xy) * clipP.w, clipP.z, clipP.w);
+  #|  output.position = clipP;
+  #|  return output;
+  #|}
+  #|
+  #|fn lineAcesFilm(x: vec3f) -> vec3f {
+  #|  let a = 2.51;
+  #|  let b = 0.03;
+  #|  let c = 2.43;
+  #|  let d = 0.59;
+  #|  let e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), vec3f(0.0), vec3f(1.0));
+  #|}
+  #|
+  #|fn lineToSrgb(value: vec3f) -> vec3f {
+  #|  let low = value * 12.92;
+  #|  let high = 1.055 * pow(max(value, vec3f(0.0)), vec3f(1.0 / 2.4)) - 0.055;
+  #|  return select(high, low, value <= vec3f(0.0031308));
+  #|}
+  #|
+  #|@fragment
+  #|fn fragmentMain(input: LineVertexOutput) -> @location(0) vec4f {
+  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity < 0.5) {
+  #|    discard;
+  #|  }
+  #|  let base = uniforms.color.xyz * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
+  #|  let lit = base * (1.0 + uniforms.material.z) * uniforms.viewport.w;
+  #|  let surface = select(lineToSrgb(lineAcesFilm(lit)), lit, uniforms.linear > 0.5);
+  #|  if (uniforms.opacityMode > 2.5) {
+  #|    return vec4f(surface * uniforms.opacity, 1.0);
+  #|  }
+  #|  let alpha = select(uniforms.opacity, 1.0, uniforms.opacityMode > 0.5 && uniforms.opacityMode < 1.5);
+  #|  return vec4f(surface, alpha);
+  #|}
+
+///|
 priv struct WebGpuMesh {
   vertex_buffer : GpuBuffer
   index_buffer : GpuBuffer
@@ -1768,6 +1917,7 @@ priv struct WebGpuMesh {
   index_source : JsValue
   mut digest : String
   mut coloured : Bool
+  is_lines : Bool
   half : (Float, Float, Float)
 }
 
@@ -1833,6 +1983,7 @@ priv struct GpuRenderer {
   shader_module : GpuShaderModule
   pipeline_layout : JsValue
   color_variants : FixedArray[ColorPipelines?]
+  mut line_pipelines : ColorPipelines?
   mut quality_indirect : Float
   // whether the frame's draws read the probe's table: set by the colour pass before any
   // path returns, since the draws of either path choose their pipelines by it
@@ -2417,6 +2568,26 @@ fn color_pipelines_of(
 }
 
 ///|
+fn line_pipelines_of(renderer : GpuRenderer) -> ColorPipelines {
+  match renderer.line_pipelines {
+    Some(set) => set
+    None => {
+      let line_module = gpu_create_shader_module(renderer.device, LINE_SHADER)
+      let set = create_color_pipelines(
+        renderer.device,
+        line_module,
+        renderer.format,
+        renderer.pipeline_layout,
+        false,
+        false,
+      )
+      renderer.line_pipelines = Some(set)
+      set
+    }
+  }
+}
+
+///|
 // one of a set's nine: additive (2), blended below full opacity in the automatic mode
 // (1), or opaque; for the swapchain's format, the float scene's, or the single-sample
 // float scene's
@@ -2572,28 +2743,47 @@ fn create_webgpu_mesh(
   mesh : JsValue,
   source_stride : Int32,
 ) -> WebGpuMesh {
-  let vertices = mesh_vertices(mesh, source_stride)
-  let indices = mesh_indices(mesh)
+  let is_lines = mesh_is_lines(mesh)
+  let (vertices, indices) = if is_lines {
+    line_ribbon_geometry(mesh)
+  } else {
+    (mesh_vertices(mesh, source_stride), mesh_indices(mesh))
+  }
+  let vlen = js_array_length(to_js(vertices))
+  let ilen = js_array_length(to_js(indices))
   let vertex_buffer = gpu_create_buffer(
     device,
-    js_array_length(to_js(vertices)) * 4,
+    if vlen > 0 {
+      vlen * 4
+    } else {
+      4
+    },
     0x20 | 0x8,
   )
   let index_buffer = gpu_create_buffer(
     device,
-    js_array_length(to_js(indices)) * 4,
+    if ilen > 0 {
+      ilen * 4
+    } else {
+      4
+    },
     0x10 | 0x8,
   )
-  gpu_queue_write_buffer_float(device, vertex_buffer, 0, vertices)
-  gpu_queue_write_buffer_u32(device, index_buffer, 0, indices)
+  if vlen > 0 {
+    gpu_queue_write_buffer_float(device, vertex_buffer, 0, vertices)
+  }
+  if ilen > 0 {
+    gpu_queue_write_buffer_u32(device, index_buffer, 0, indices)
+  }
   WebGpuMesh::{
     vertex_buffer,
     index_buffer,
-    vertex_count: js_array_length(to_js(vertices)),
-    index_count: js_array_length(to_js(indices)),
+    vertex_count: vlen,
+    index_count: ilen,
     index_source: js_get(mesh, "indices"),
     digest: "",
     coloured: mesh_coloured(mesh),
+    is_lines,
     half: mesh_half(vertices),
   }
 }
@@ -2844,20 +3034,27 @@ fn sync_gpu_custom_meshes(
       match renderer.custom_meshes[id] {
         Some(mesh) =>
           if mesh.digest != js_string(resource, "hashHex") {
-            let vertices = mesh_vertices(resource, 8)
-            let indices = mesh_indices(resource)
+            let is_lines = mesh_is_lines(resource)
+            let (vertices, indices) = if is_lines {
+              line_ribbon_geometry(resource)
+            } else {
+              (mesh_vertices(resource, 8), mesh_indices(resource))
+            }
             // updateMesh keeps the index array of a mesh, and that is the one
             // case for writing into the buffers: a record built from another
             // array is another mesh in this id, whatever the counts say
-            if js_same_object(mesh.index_source, js_get(resource, "indices")) &&
+            if mesh.is_lines == is_lines &&
+              js_same_object(mesh.index_source, js_get(resource, "indices")) &&
               mesh.vertex_count == js_array_length(to_js(vertices)) &&
               mesh.index_count == js_array_length(to_js(indices)) {
-              gpu_queue_write_buffer_float(
-                renderer.device,
-                mesh.vertex_buffer,
-                0,
-                vertices,
-              )
+              if mesh.vertex_count > 0 {
+                gpu_queue_write_buffer_float(
+                  renderer.device,
+                  mesh.vertex_buffer,
+                  0,
+                  vertices,
+                )
+              }
             } else {
               gpu_buffer_destroy(mesh.vertex_buffer)
               gpu_buffer_destroy(mesh.index_buffer)
@@ -3377,6 +3574,7 @@ fn create_webgpu_renderer_state(
         None
       }
     }),
+    line_pipelines: None,
     quality_indirect: 0.0,
     frame_indirect: false,
     scene_table_key: "",
@@ -3477,6 +3675,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "shadowFit", to_js("visible-content"))
   js_set(features, "sceneProbe", to_js("atlas-6-face"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
+  js_set(features, "linePrimitives", to_js("screen-space-quad"))
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))
@@ -4192,7 +4391,7 @@ fn write_uniform(
   float_set(data, 206, renderer.quality_parallax)
   float_set(data, 208, js_float(draw, "shellEdge"))
   float_set(data, 209, js_float(draw, "shellRim"))
-  float_set(data, 210, 0.0F)
+  float_set(data, 210, js_float(draw, "lineWidth"))
   float_set(data, 211, 0.0F)
   for index in 0..<48 {
     float_set(data, 140 + index, float_get(renderer.lamp_matrices, index))
@@ -4284,6 +4483,9 @@ fn render_webgpu_lamp_shadow(
       (1 + lamp) * SHADOW_SLOT_BYTES,
     )
     let mesh = gpu_renderer_mesh(renderer, draw)
+    if mesh.is_lines {
+      continue
+    }
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
@@ -4323,6 +4525,9 @@ fn render_webgpu_shadow(
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_shadow_uniform(renderer, slot, light_vp, draw_bone_base(draw), 0)
     let mesh = gpu_renderer_mesh(renderer, draw)
+    if mesh.is_lines {
+      continue
+    }
     gpu_pass_set_bind_group_at(render_pass, 0, slot.shadow_bind_group, 0)
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
@@ -4376,6 +4581,10 @@ fn draw_color_range(
   for index in start..<end {
     let group = groups[index]
     let draw = group.first
+    let mesh = gpu_renderer_mesh(renderer, draw)
+    if mesh.is_lines && (param_pass || probe >= 0 || mesh.index_count == 0) {
+      continue
+    }
     let slot = draw_slot(renderer, index)
     let instance = ensure_gpu_instance(renderer, plan, group)
     write_uniform(
@@ -4408,21 +4617,20 @@ fn draw_color_range(
       } else {
         0
       }
-      let refractive = renderer.quality_refraction > 0.5 &&
-        js_float(draw, "transmission") > 0.0001
-      // a probe face is drawn without the table: the probe it would read is the one being drawn
-      let indirect = renderer.frame_indirect && probe < 0
+      let set = if mesh.is_lines {
+        line_pipelines_of(renderer)
+      } else {
+        let refractive = renderer.quality_refraction > 0.5 &&
+          js_float(draw, "transmission") > 0.0001
+        // a probe face is drawn without the table: the probe it would read is the one being drawn
+        let indirect = renderer.frame_indirect && probe < 0
+        color_pipelines_of(renderer, refractive, indirect)
+      }
       gpu_pass_set_pipeline(
         render_pass,
-        color_pipeline(
-          color_pipelines_of(renderer, refractive, indirect),
-          blended,
-          hdr,
-          single_sample,
-        ),
+        color_pipeline(set, blended, hdr, single_sample),
       )
     }
-    let mesh = gpu_renderer_mesh(renderer, draw)
     let texture = gpu_renderer_texture(renderer, draw)
     let normal = gpu_renderer_normal_texture(renderer, draw)
     let roughness = gpu_renderer_roughness_texture(renderer, draw)

@@ -12,9 +12,9 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 64
+pub const PLAN_VERSION : Int32 = 65
 
-pub const PROTOCOL_VERSION : Int32 = 60
+pub const PROTOCOL_VERSION : Int32 = 61
 
 pub fn ambient_model() -> Int32
 
@@ -131,6 +131,8 @@ pub fn mesh_release(Int32) -> Int32
 pub fn mesh_skin(Int32, Int32, Int32) -> Int32
 
 pub fn mesh_skin_read(Int32) -> Int32
+
+pub fn mesh_topology(Int32) -> Int32
 
 pub fn mesh_update(Int32) -> Int32
 

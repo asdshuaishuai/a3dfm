@@ -222,6 +222,7 @@ fn write_entity_at(
   put_at(record, @core.ENT_BONE_BASE, bone_base)
   put_at(record, @core.ENT_SHELL_EDGE, f32_bits_q(entity.shell_edge()))
   put_at(record, @core.ENT_SHELL_RIM, f32_bits_q(entity.shell_rim()))
+  put_at(record, @core.ENT_LINE_WIDTH, f32_bits_q(entity.line_width()))
 }
 
 ///|
@@ -567,6 +568,7 @@ let key_fields : FixedArray[Int32] = [
   @core.ENT_SCATTER,
   @core.ENT_SHELL_EDGE,
   @core.ENT_SHELL_RIM,
+  @core.ENT_LINE_WIDTH,
 ]
 
 ///|
@@ -2196,7 +2198,7 @@ fn write_particle_oriented(
 fn entity_triangles(entity : @core.Entity) -> Int32 {
   if entity.shape() == @core.SHAPE_MESH {
     match runtime.meshes.get(entity.mesh_id()) {
-      Some(mesh) => mesh.index_count() / 3
+      Some(mesh) => if mesh.is_lines() { 0 } else { mesh.index_count() / 3 }
       None => 0
     }
   } else {
@@ -2455,6 +2457,9 @@ fn emit_install() -> UInt64 {
         hash = hash_i32(hash, entity.shell_edge())
         hash = hash_i32(hash, entity.shell_rim())
       }
+      if entity.line_width() != @core.ONE {
+        hash = hash_i32(hash, entity.line_width())
+      }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())
       hash = hash_i32(hash, entity.clearcoat())
@@ -2495,7 +2500,7 @@ fn emit_install() -> UInt64 {
       hash = hash_float_array(hash, model.normal_matrix())
       triangles += if entity.shape() == @core.SHAPE_MESH {
         match runtime.meshes.get(entity.mesh_id()) {
-          Some(mesh) => mesh.index_count() / 3
+          Some(mesh) => if mesh.is_lines() { 0 } else { mesh.index_count() / 3 }
           None => 0
         }
       } else {
@@ -2647,6 +2652,9 @@ fn drawn_contribution(
   if entity.shell_edge() > 0 || entity.shell_rim() > 0 {
     hash = hash_i32(hash, entity.shell_edge())
     hash = hash_i32(hash, entity.shell_rim())
+  }
+  if entity.line_width() != @core.ONE {
+    hash = hash_i32(hash, entity.line_width())
   }
   hash = hash_i32(hash, entity.pattern())
   hash = hash_i32(hash, entity.pattern_scale())
@@ -3048,7 +3056,12 @@ pub fn render() -> Int32 {
         if !world.emitter(index).alive() {
           triangles += if entity.shape() == @core.SHAPE_MESH {
             match runtime.meshes.get(entity.mesh_id()) {
-              Some(mesh) => mesh.index_count() / 3
+              Some(mesh) =>
+                if mesh.is_lines() {
+                  0
+                } else {
+                  mesh.index_count() / 3
+                }
               None => 0
             }
           } else {
@@ -3399,6 +3412,9 @@ fn digest_resources(sha : @core.Sha256, world : @core.World) -> Unit {
         Some(mesh) => {
           let vertex_count = mesh.vertex_count()
           let index_count = mesh.index_count()
+          if mesh.topology() != @core.MESH_TOPOLOGY_TRIANGLES {
+            sha.update_word(mesh.topology())
+          }
           sha.update_word(vertex_count)
           sha.update_word(index_count)
           for index in 0..<(vertex_count * @core.MESH_VERTEX_FLOATS) {
@@ -3643,33 +3659,37 @@ pub fn mesh_paint(spec_words : Int32) -> Int32 {
   match runtime.meshes.get(mesh_id) {
     None => @core.ERR_NOT_FOUND
     Some(mesh) =>
-      match
-        @core.paint_surface(mesh, mesh.bake(), @core.PaintSpec::{
-          resolution: word(1),
-          iterations: word(2),
-          diffusivity: unit(3),
-          edge: unit(4),
-          channel: word(5),
-          seam_angle: unit(7),
-          seeds,
-        }) {
-        Err(code) => code
-        Ok(pixels) =>
-          if pixels.length() > @core.MAX_TEXTURE_BYTES {
-            @core.ERR_CAPACITY
-          } else {
-            // one pixel is one little-endian word: red in the lowest byte
-            for index in 0..<(pixels.length() / 4) {
-              memory_store_i32(
-                TEXTURE_INPUT_ADDRESS + index * 4,
-                pixels[index * 4].to_int() |
-                (pixels[index * 4 + 1].to_int() << 8) |
-                (pixels[index * 4 + 2].to_int() << 16) |
-                (pixels[index * 4 + 3].to_int() << 24),
-              )
+      if mesh.is_lines() {
+        @core.ERR_INVALID_VALUE
+      } else {
+        match
+          @core.paint_surface(mesh, mesh.bake(), @core.PaintSpec::{
+            resolution: word(1),
+            iterations: word(2),
+            diffusivity: unit(3),
+            edge: unit(4),
+            channel: word(5),
+            seam_angle: unit(7),
+            seeds,
+          }) {
+          Err(code) => code
+          Ok(pixels) =>
+            if pixels.length() > @core.MAX_TEXTURE_BYTES {
+              @core.ERR_CAPACITY
+            } else {
+              // one pixel is one little-endian word: red in the lowest byte
+              for index in 0..<(pixels.length() / 4) {
+                memory_store_i32(
+                  TEXTURE_INPUT_ADDRESS + index * 4,
+                  pixels[index * 4].to_int() |
+                  (pixels[index * 4 + 1].to_int() << 8) |
+                  (pixels[index * 4 + 2].to_int() << 16) |
+                  (pixels[index * 4 + 3].to_int() << 24),
+                )
+              }
+              pixels.length()
             }
-            pixels.length()
-          }
+        }
       }
   }
 }
@@ -3707,6 +3727,15 @@ pub fn mesh_hash_low(id : Int32) -> Int32 {
 pub fn mesh_hash_high(id : Int32) -> Int32 {
   match runtime.meshes.get(id) {
     Some(mesh) => hash_hi(mesh.parameter_hash())
+    None => 0
+  }
+}
+
+///|
+#export_name("mesh_topology")
+pub fn mesh_topology(id : Int32) -> Int32 {
+  match runtime.meshes.get(id) {
+    Some(mesh) => mesh.topology()
     None => 0
   }
 }

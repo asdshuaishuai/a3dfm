@@ -32,6 +32,12 @@ pub const MESH_GRID : Int32 = 10
 pub const MESH_MERGE : Int32 = 11
 
 ///|
+pub const MESH_POLYLINE : Int32 = 15
+
+///|
+pub const MESH_LINES : Int32 = 16
+
+///|
 pub const MAX_MESH_BUILD_DATA : Int32 = 16_384
 
 ///|
@@ -64,6 +70,7 @@ priv struct MeshBuilder {
   normals : Array[Float]
   uvs : Array[Float]
   indices : Array[UInt32]
+  mut topology : Int32
 }
 
 ///|
@@ -153,7 +160,13 @@ fn valid_data(data : FixedArray[Float], item : Int32, minimum : Int32) -> Bool {
 
 ///|
 fn MeshBuilder::new() -> MeshBuilder {
-  MeshBuilder::{ positions: [], normals: [], uvs: [], indices: [], }
+  MeshBuilder::{
+    positions: [],
+    normals: [],
+    uvs: [],
+    indices: [],
+    topology: MESH_TOPOLOGY_TRIANGLES,
+  }
 }
 
 ///|
@@ -269,7 +282,9 @@ fn MeshBuilder::finish(
   if count > MAX_MESH_VERTICES || index_count > MAX_MESH_INDICES {
     return Err(ERR_CAPACITY)
   }
-  if count < 3 || index_count < 3 {
+  let min_verts = if self.topology == MESH_TOPOLOGY_TRIANGLES { 3 } else { 2 }
+  let min_indices = if self.topology == MESH_TOPOLOGY_TRIANGLES { 3 } else { 2 }
+  if count < min_verts || index_count < min_indices {
     return Err(ERR_INVALID_VALUE)
   }
   let vertices = FixedArray::make(count * MESH_VERTEX_FLOATS, 0.0F)
@@ -289,20 +304,36 @@ fn MeshBuilder::finish(
     vertices[target + 7] = self.uvs[index * 2 + 1]
   }
   let indices : Array[UInt32] = []
-  for index in 0..<(index_count / 3) {
-    let a = self.indices[index * 3].reinterpret_as_int()
-    let b = self.indices[index * 3 + 1].reinterpret_as_int()
-    let c = self.indices[index * 3 + 2].reinterpret_as_int()
-    if self.same_position(a, b) ||
-      self.same_position(b, c) ||
-      self.same_position(a, c) {
-      continue
+  if self.topology == MESH_TOPOLOGY_TRIANGLES {
+    for index in 0..<(index_count / 3) {
+      let a = self.indices[index * 3].reinterpret_as_int()
+      let b = self.indices[index * 3 + 1].reinterpret_as_int()
+      let c = self.indices[index * 3 + 2].reinterpret_as_int()
+      if self.same_position(a, b) ||
+        self.same_position(b, c) ||
+        self.same_position(a, c) {
+        continue
+      }
+      indices.push(self.indices[index * 3])
+      indices.push(self.indices[index * 3 + 1])
+      indices.push(self.indices[index * 3 + 2])
     }
-    indices.push(self.indices[index * 3])
-    indices.push(self.indices[index * 3 + 1])
-    indices.push(self.indices[index * 3 + 2])
+  } else if self.topology == MESH_TOPOLOGY_LINES {
+    for index in 0..<(index_count / 2) {
+      let a = self.indices[index * 2].reinterpret_as_int()
+      let b = self.indices[index * 2 + 1].reinterpret_as_int()
+      if self.same_position(a, b) {
+        continue
+      }
+      indices.push(self.indices[index * 2])
+      indices.push(self.indices[index * 2 + 1])
+    }
+  } else {
+    for index in 0..<index_count {
+      indices.push(self.indices[index])
+    }
   }
-  if indices.length() < 3 {
+  if indices.length() < min_indices {
     return Err(ERR_INVALID_VALUE)
   }
   Ok(

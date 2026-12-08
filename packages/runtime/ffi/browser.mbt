@@ -714,6 +714,10 @@ pub extern "js" fn wasm_mesh_hash_high(exports : JsObject, id : Int32) -> Int32 
   #| (exports, id) => exports.mesh_hash_high(id)
 
 ///|
+pub extern "js" fn wasm_mesh_topology(exports : JsObject, id : Int32) -> Int32 =
+  #| (exports, id) => exports.mesh_topology(id)
+
+///|
 pub extern "js" fn wasm_mesh_read(exports : JsObject, id : Int32) -> Int32 =
   #| (exports, id) => exports.mesh_read(id)
 

@@ -40,6 +40,35 @@ fn nested_numbers(value : JsValue, item : Int32) -> Result[Array[Float], Int32] 
 }
 
 ///|
+fn line_points(value : JsValue) -> Result[Array[Float], Int32] {
+  if !js_is_array(value) || js_array_length(value) == 0 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let first = js_array_get(value, 0)
+  if js_is_array(first) {
+    nested_numbers(value, 3)
+  } else {
+    let numbers = js_numbers(value)
+    if numbers.length() < 6 || numbers.length() % 3 != 0 {
+      Err(@core.ERR_INVALID_VALUE)
+    } else {
+      Ok(numbers)
+    }
+  }
+}
+
+///|
+fn mesh_topology_name(code : Int32) -> String {
+  if code == @core.MESH_TOPOLOGY_LINES {
+    "lines"
+  } else if code == @core.MESH_TOPOLOGY_LINE_STRIP {
+    "line-strip"
+  } else {
+    "triangles"
+  }
+}
+
+///|
 fn required(config : JsObject, key : String) -> Result[JsValue, Int32] {
   let value = js_get(to_js(config), key)
   if js_is_undefined(value) || js_is_null(value) {
@@ -327,6 +356,39 @@ fn mesh_build_spec(
       }
       @core.MESH_RIPPLE
     }
+    "polyline" => {
+      params[0] = cfg_flag(config, "closed", 0)
+      let points = match
+        line_points(
+          match required(config, "points") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+        ) {
+        Ok(values) => values
+        Err(code) => return Err(code)
+      }
+      for value in points {
+        data.push(value)
+      }
+      @core.MESH_POLYLINE
+    }
+    "lines" => {
+      let points = match
+        line_points(
+          match required(config, "points") {
+            Ok(value) => value
+            Err(code) => return Err(code)
+          },
+        ) {
+        Ok(values) => values
+        Err(code) => return Err(code)
+      }
+      for value in points {
+        data.push(value)
+      }
+      @core.MESH_LINES
+    }
     _ => return Err(@core.ERR_UNKNOWN_COMMAND)
   }
   for word in params {
@@ -463,6 +525,7 @@ fn mesh_build_failure(code : Int32) -> MeshBuildResult {
     code,
     id: 0,
     hashHex: "0000000000000000",
+    topology: "triangles",
     vertexCount: 0,
     indexCount: 0,
     triangles: 0,
@@ -482,13 +545,19 @@ fn mesh_info_state(state : EngineState, id : Int32) -> MeshBuildResult {
     length,
   )
   let index_count = view_u32(view, 4)
+  let topology_code = wasm_mesh_topology(state.exports, id)
   MeshBuildResult::{
     code: 0,
     id,
     hashHex: mesh_hash_hex(state, id),
+    topology: mesh_topology_name(topology_code),
     vertexCount: view_u32(view, 0),
     indexCount: index_count,
-    triangles: index_count / 3,
+    triangles: if topology_code == @core.MESH_TOPOLOGY_TRIANGLES {
+      index_count / 3
+    } else {
+      0
+    },
     bounds: mesh_bounds_view(view),
   }
 }
@@ -525,6 +594,7 @@ fn cache_built_mesh(state : EngineState, id : Int32) -> Unit {
   let mesh = MeshResource::{
     id,
     hashHex: mesh_hash_hex(state, id),
+    topology: mesh_topology_name(wasm_mesh_topology(state.exports, id)),
     vertices: js_array_from(vertices),
     indices: js_array_from(indices),
     vertexCount: vertex_count,

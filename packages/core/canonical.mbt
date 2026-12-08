@@ -112,6 +112,9 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
         put(entity.shell_edge)
         put(entity.shell_rim)
       }
+      if entity.line_width != ONE {
+        put(entity.line_width)
+      }
       put(entity.absorption)
       put(entity.pattern)
       put(entity.pattern_scale)

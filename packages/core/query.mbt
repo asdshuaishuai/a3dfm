@@ -239,6 +239,9 @@ fn query_mesh(
     Some(mesh) => mesh
     None => return 0
   }
+  if mesh.is_lines() {
+    return 0
+  }
   let mut nearest = FAR
   for triangle in 0..<(mesh.index_count() / 3) {
     let cursor = triangle * 3
@@ -384,6 +387,7 @@ test "rotated box query uses local bounds" {
     scatter: 0,
     shell_edge: 0,
     shell_rim: 0,
+    line_width: ONE,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -519,6 +523,7 @@ test "affine box query accepts off-center rays" {
     scatter: 0,
     shell_edge: 0,
     shell_rim: 0,
+    line_width: ONE,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,

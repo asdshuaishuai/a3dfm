@@ -84,6 +84,8 @@ pub const CMD_LAMP_CLEAR : Int32 = 0x22
 
 pub const CMD_LIGHT : Int32 = 0x08
 
+pub const CMD_LINE_WIDTH : Int32 = 0x30
+
 pub const CMD_MATERIAL : Int32 = 0x0A
 
 pub const CMD_MESH_BUILD : Int32 = 0x18
@@ -170,11 +172,11 @@ pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
 
 pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
 
-pub const ENTITY_WORDS : Int32 = 69
+pub const ENTITY_WORDS : Int32 = 70
 
 pub const ENT_ABSORPTION : Int32 = 59
 
-pub const ENT_BONE_BASE : Int32 = 68
+pub const ENT_BONE_BASE : Int32 = 69
 
 pub const ENT_CLEARCOAT : Int32 = 20
 
@@ -186,13 +188,15 @@ pub const ENT_HEIGHT_SCALE : Int32 = 64
 
 pub const ENT_ID : Int32 = 0
 
-pub const ENT_KEY_HI : Int32 = 70
+pub const ENT_KEY_HI : Int32 = 71
 
-pub const ENT_KEY_LO : Int32 = 69
+pub const ENT_KEY_LO : Int32 = 70
 
-pub const ENT_MATRIX_HI : Int32 = 72
+pub const ENT_LINE_WIDTH : Int32 = 68
 
-pub const ENT_MATRIX_LO : Int32 = 71
+pub const ENT_MATRIX_HI : Int32 = 73
+
+pub const ENT_MATRIX_LO : Int32 = 72
 
 pub const ENT_MESH_ID : Int32 = 21
 
@@ -314,6 +318,8 @@ pub const LAMP_SHADOW_FOCAL : Float = 0.2679492
 
 pub const LAMP_SHADOW_NEAR : Float = 0.25
 
+pub const LINE_WIDTH_BYTES : Int32 = 9
+
 pub const MAX_BAKE_RAYS : Int32 = 64
 
 pub const MAX_CELESTIAL_TEMPERATURE : Int32 = 40_000
@@ -422,17 +428,27 @@ pub const MESH_INPUT_ADDRESS : Int32 = 6_717_440
 
 pub const MESH_LATHE : Int32 = 7
 
+pub const MESH_LINES : Int32 = 16
+
 pub const MESH_MERGE : Int32 = 11
 
 pub const MESH_PETAL : Int32 = 13
 
 pub const MESH_PLANE : Int32 = 1
 
+pub const MESH_POLYLINE : Int32 = 15
+
 pub const MESH_RIPPLE : Int32 = 14
 
 pub const MESH_SDF : Int32 = 12
 
 pub const MESH_SPHERE : Int32 = 3
+
+pub const MESH_TOPOLOGY_LINES : Int32 = 1
+
+pub const MESH_TOPOLOGY_LINE_STRIP : Int32 = 2
+
+pub const MESH_TOPOLOGY_TRIANGLES : Int32 = 0
 
 pub const MESH_TORUS : Int32 = 6
 
@@ -706,11 +722,11 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_RECORD_WORDS : Int32 = 73
+pub const PLAN_RECORD_WORDS : Int32 = 74
 
-pub const PLAN_VERSION : Int32 = 64
+pub const PLAN_VERSION : Int32 = 65
 
-pub const PROTOCOL_VERSION : Int32 = 60
+pub const PROTOCOL_VERSION : Int32 = 61
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -1111,6 +1127,7 @@ pub enum Command {
   HeightTexture(Int32, Int32)
   HeightScale(Int32, Int32)
   Shell(Int32, Int32, Int32)
+  LineWidth(Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -1203,6 +1220,7 @@ pub struct Entity {
   scatter : Int32
   shell_edge : Int32
   shell_rim : Int32
+  line_width : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -1230,6 +1248,7 @@ pub fn Entity::empty() -> Self
 pub fn Entity::height_scale(Self) -> Int32
 pub fn Entity::height_texture_id(Self) -> Int32
 pub fn Entity::id(Self) -> Int32
+pub fn Entity::line_width(Self) -> Int32
 pub fn Entity::mesh_id(Self) -> Int32
 pub fn Entity::metallic(Self) -> Int32
 pub fn Entity::metallic_texture_id(Self) -> Int32
@@ -1763,6 +1782,7 @@ pub fn World::set_height_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_lamp(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_light(Self, @fixed.Vec3, Int32) -> Int32
 pub fn World::set_light_at(Self, @fixed.Vec3L, Int32) -> Int32
+pub fn World::set_line_width(Self, Int32, Int32) -> Int32
 pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, scatter? : Int32) -> Int32
 pub fn World::set_metallic_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_normal_texture(Self, Int32, Int32) -> Int32

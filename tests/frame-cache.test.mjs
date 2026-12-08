@@ -13,7 +13,7 @@ import { bytes } from "./helpers.mjs";
 // it hangs from, and it draws the same mesh it drew.
 
 const HEADER = 111;
-const RECORD = 73;
+const RECORD = 74;
 const unit = [1, 1, 1];
 
 // the plan the wasm host last wrote, as its bytes and how many records it kept
@@ -276,7 +276,7 @@ test("the keys a plan's record carries are the bridge's own spelling of them, an
     for (let index = 0; index < 4; index += 1) {
       const base = HEADER + index * RECORD;
       const expected = Array.from(record_keys(plan.words, base), Number);
-      assert.deepEqual(Array.from(words.slice(base + 69, base + 73)), expected, `record ${index}`);
+      assert.deepEqual(Array.from(words.slice(base + 70, base + 74)), expected, `record ${index}`);
       const draw = plan.draws[index];
       assert.deepEqual([draw.groupKeyLo, draw.groupKeyHi, draw.matrixHashLo, draw.matrixHashHi], expected);
     }

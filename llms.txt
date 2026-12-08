@@ -152,6 +152,12 @@ sets grazing-angle shell attenuation: id, { edge, rim } each in 0..8 (0,0 is the
 Keys: id: integer; edge: number [0, 8]; rim: number [0, 8].
 when either exponent is above zero, back-facing fragments (dot(geometricNormal, view) <= 0) are discarded to avoid double blending on closed shells, and opacity or additive radiance is multiplied by the peak-normalised envelope mu^edge * (1 - mu)^rim / h_max where mu = dot(n, v); edge > 0 feathers the silhouette smoothly to zero, rim > 0 brightens grazing angles, and both together form a limb shell that vanishes at the outer edge and at the centre.
 
+### engine.lineWidth({ ... })
+
+sets the screen-space width of a line-topology mesh in pixels: id, 0.5..32 (1 is the default).
+Keys: id: integer; width: number [0.5, 32].
+used only when the entity draws a mesh built with kind polyline or lines; triangle meshes ignore it.
+
 ### engine.specular({ ... })
 
 sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe).
@@ -295,8 +301,8 @@ meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512;
 ### engine.buildMesh({ ... })
 
 builds a procedural mesh inside the engine.
-Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple.
-kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec.
+Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple | polyline | lines.
+kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; idempotent by spec.
 
 ### engine.uploadMesh({ ... })
 

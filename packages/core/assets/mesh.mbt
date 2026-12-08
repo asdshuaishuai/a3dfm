@@ -11,6 +11,15 @@ pub const MAX_MESH_INDICES : Int32 = 49_152
 pub const MESH_VERTEX_FLOATS : Int32 = 8
 
 ///|
+pub const MESH_TOPOLOGY_TRIANGLES : Int32 = 0
+
+///|
+pub const MESH_TOPOLOGY_LINES : Int32 = 1
+
+///|
+pub const MESH_TOPOLOGY_LINE_STRIP : Int32 = 2
+
+///|
 pub const MAX_SKIN_BONES : Int32 = 64
 
 ///|
@@ -44,6 +53,7 @@ pub(all) struct Mesh {
   colours : FixedArray[Int32]
   bones : FixedArray[Int32]
   skin : FixedArray[Int32]
+  topology : Int32
 }
 
 ///|
@@ -64,6 +74,7 @@ fn mesh_hash_float(hash : UInt64, value : Float) -> UInt64 {
 fn mesh_hash(
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
+  topology~ : Int32 = MESH_TOPOLOGY_TRIANGLES,
 ) -> UInt64 {
   let mut hash = 14_694_088_237_337_031_017UL
   hash = mesh_hash_float(hash, Float::from_int(vertices.length()))
@@ -73,6 +84,9 @@ fn mesh_hash(
   hash = mesh_hash_float(hash, Float::from_int(indices.length()))
   for value in indices {
     hash = mesh_mix_u64(hash, value.to_uint64())
+  }
+  if topology != MESH_TOPOLOGY_TRIANGLES {
+    hash = mesh_mix_u64(hash, topology.reinterpret_as_uint().to_uint64())
   }
   hash
 }
@@ -87,8 +101,9 @@ fn mesh_full_hash(
   colours : FixedArray[Int32],
   bones : FixedArray[Int32],
   skin : FixedArray[Int32],
+  topology~ : Int32 = MESH_TOPOLOGY_TRIANGLES,
 ) -> UInt64 {
-  let mut hash = mesh_hash(vertices, indices)
+  let mut hash = mesh_hash(vertices, indices, topology~)
   match bake {
     None => ()
     Some(baked) => {
@@ -167,11 +182,11 @@ pub fn MeshStore::build(
     Ok(built) => built
     Err(code) => return code
   }
-  let existing = self.find(vertices, indices)
+  let existing = self.find(vertices, indices, topology=builder.topology)
   if existing > 0 {
     return existing
   }
-  self.insert(vertices, indices)
+  self.insert(vertices, indices, topology=builder.topology)
 }
 
 ///|
@@ -179,8 +194,9 @@ fn MeshStore::find(
   self : MeshStore,
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
+  topology~ : Int32 = MESH_TOPOLOGY_TRIANGLES,
 ) -> Int32 {
-  let hash = mesh_hash(vertices, indices)
+  let hash = mesh_hash(vertices, indices, topology~)
   for slot in self.meshes {
     if slot is None {
       continue
@@ -188,7 +204,8 @@ fn MeshStore::find(
     let mesh = slot.unwrap()
     // the geometry alone: a bake, colours or a skin change the record's own
     // hash, and a rebuilt scene must still find the mesh it dressed before
-    if mesh.geometry != hash ||
+    if mesh.topology != topology ||
+      mesh.geometry != hash ||
       mesh.vertices.length() != vertices.length() ||
       mesh.indices.length() != indices.length() {
       continue
@@ -266,13 +283,23 @@ pub fn MeshStore::insert(
   self : MeshStore,
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
+  topology~ : Int32 = MESH_TOPOLOGY_TRIANGLES,
 ) -> Int32 {
   self.changes += 1
-  if vertices.length() < 3 * MESH_VERTEX_FLOATS ||
+  let min_verts = if topology == MESH_TOPOLOGY_TRIANGLES { 3 } else { 2 }
+  let min_indices = if topology == MESH_TOPOLOGY_TRIANGLES { 3 } else { 2 }
+  let bad_stride = if topology == MESH_TOPOLOGY_TRIANGLES {
+    indices.length() % 3 != 0
+  } else if topology == MESH_TOPOLOGY_LINES {
+    indices.length() % 2 != 0
+  } else {
+    false
+  }
+  if vertices.length() < min_verts * MESH_VERTEX_FLOATS ||
     vertices.length() % MESH_VERTEX_FLOATS != 0 ||
     vertices.length() / MESH_VERTEX_FLOATS > MAX_MESH_VERTICES ||
-    indices.length() < 3 ||
-    indices.length() % 3 != 0 ||
+    indices.length() < min_indices ||
+    bad_stride ||
     indices.length() > MAX_MESH_INDICES ||
     !mesh_vertices_finite(vertices) {
     return ERR_INVALID_VALUE
@@ -296,17 +323,19 @@ pub fn MeshStore::insert(
   if id > self.count {
     self.count = id
   }
+  let digest = mesh_hash(vertices, indices, topology~)
   self.meshes[id - 1] = Some(Mesh::{
     id,
     vertices,
     indices,
-    hash: mesh_hash(vertices, indices),
-    geometry: mesh_hash(vertices, indices),
+    hash: digest,
+    geometry: digest,
     bounds: mesh_bounds(vertices),
     bake: None,
     colours: no_attributes,
     bones: no_attributes,
     skin: no_attributes,
+    topology,
   })
   id
 }
@@ -343,6 +372,7 @@ pub fn MeshStore::update(
               colours: no_attributes,
               bones: no_attributes,
               skin: no_attributes,
+              topology: mesh.topology,
             }
             Some(
               bake_mesh(
@@ -366,13 +396,15 @@ pub fn MeshStore::update(
             mesh.colours,
             mesh.bones,
             mesh.skin,
+            topology=mesh.topology,
           ),
-          geometry: mesh_hash(vertices, mesh.indices),
+          geometry: mesh_hash(vertices, mesh.indices, topology=mesh.topology),
           bounds: mesh_bounds(vertices),
           bake,
           colours: mesh.colours,
           bones: mesh.bones,
           skin: mesh.skin,
+          topology: mesh.topology,
         })
         ERR_NONE
       }
@@ -407,6 +439,9 @@ pub fn MeshStore::bake(
   match self.meshes[id - 1] {
     None => ERR_NOT_FOUND
     Some(mesh) => {
+      if mesh.topology != MESH_TOPOLOGY_TRIANGLES {
+        return ERR_INVALID_VALUE
+      }
       let bake = if channels == 0 {
         None
       } else {
@@ -421,6 +456,7 @@ pub fn MeshStore::bake(
           mesh.colours,
           mesh.bones,
           mesh.skin,
+          topology=mesh.topology,
         ),
         bake,
       })
@@ -456,6 +492,7 @@ pub fn MeshStore::set_colours(
             stored,
             mesh.bones,
             mesh.skin,
+            topology=mesh.topology,
           ),
           colours: stored,
         })
@@ -515,6 +552,7 @@ pub fn MeshStore::set_skin(
           mesh.colours,
           stored_bones,
           stored_skin,
+          topology=mesh.topology,
         ),
         bones: stored_bones,
         skin: stored_skin,
@@ -547,6 +585,16 @@ pub fn MeshStore::clear_skins(self : MeshStore) -> Int32 {
 ///|
 pub fn Mesh::bake(self : Mesh) -> MeshBake? {
   self.bake
+}
+
+///|
+pub fn Mesh::topology(self : Mesh) -> Int32 {
+  self.topology
+}
+
+///|
+pub fn Mesh::is_lines(self : Mesh) -> Bool {
+  self.topology != MESH_TOPOLOGY_TRIANGLES
 }
 
 ///|

@@ -1111,6 +1111,7 @@ fn plan_named(
     scatter: 0.0F,
     shellEdge: 0.0F,
     shellRim: 0.0F,
+    lineWidth: 1.0F,
     boneBase: -1,
     parentId: 0,
     model: js_array_new(),
@@ -1597,6 +1598,15 @@ fn shell_command(id : Int32, edge : Float, rim : Float) -> FixedArray[Byte] {
 }
 
 ///|
+fn line_width_command(id : Int32, width : Float) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_LINE_WIDTH)
+  put_i32(command, 1, id)
+  put_i32(command, 5, fixed(width))
+  command
+}
+
+///|
 fn opacity_mode_command(id : Int32, mode : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_OPACITY_MODE)
@@ -1684,6 +1694,7 @@ fn mesh_upload_state(
     host_mesh_store(state, MeshResource::{
       id: result.id,
       hashHex: result.hashHex,
+      topology: "triangles",
       vertices: js_numbers_copy(vertices),
       indices: js_numbers_copy(indices),
       vertexCount: vertex_count,
@@ -1734,6 +1745,7 @@ fn mesh_update_state(
   state.host.meshes[found] = MeshResource::{
     id,
     hashHex: hash_hex(mesh_hash),
+    topology: previous.topology,
     vertices: js_numbers_copy(vertices),
     indices: previous.indices,
     vertexCount: previous.vertexCount,
@@ -2766,6 +2778,17 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       let edge = js_float_or(js_get(to_js(config), "edge"), 0.0F)
       let rim = js_float_or(js_get(to_js(config), "rim"), 0.0F)
       let observation = execute_command(state, shell_command(id, edge, rim))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "lineWidth",
+    to_js(fn(id_raw : JsValue, width : Float) -> Observation {
+      let id = js_whole(id_raw)
+      note_config(state, "lineWidth", js_undefined())
+      let observation = execute_command(state, line_width_command(id, width))
       sync_last_code(api, state)
       observation
     }),

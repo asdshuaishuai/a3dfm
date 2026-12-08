@@ -156,6 +156,7 @@ pub(all) struct Entity {
   scatter : Float
   shellEdge : Float
   shellRim : Float
+  lineWidth : Float
   boneBase : Int32
   parentId : Int32
   model : JsArray
@@ -179,6 +180,7 @@ pub(all) struct Entity {
 pub(all) struct MeshResource {
   id : Int32
   hashHex : String
+  topology : String
   vertices : JsArray
   indices : JsArray
   vertexCount : Int32
@@ -514,6 +516,7 @@ pub(all) struct MeshBuildResult {
   code : Int32
   id : Int32
   hashHex : String
+  topology : String
   vertexCount : Int32
   indexCount : Int32
   triangles : Int32
@@ -1072,6 +1075,9 @@ pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let w = i32_get(words, base + @core.ENT_SHELL_RIM)
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_LINE_WIDTH)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
   let w = fixed_point(i32_get(words, base + @core.ENT_UV_SCALE_X)).reinterpret_as_int()
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
@@ -1180,6 +1186,7 @@ pub fn read_entity(
   let scatter = float_word(view, cursor + @core.ENT_SCATTER)
   let shell_edge = float_word(view, cursor + @core.ENT_SHELL_EDGE)
   let shell_rim = float_word(view, cursor + @core.ENT_SHELL_RIM)
+  let line_width = float_word(view, cursor + @core.ENT_LINE_WIDTH)
   let uv_scale_x = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X))
   let uv_scale_y = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y))
   let uv_offset_x = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X))
@@ -1226,6 +1233,7 @@ pub fn read_entity(
     scatter,
     shellEdge: shell_edge,
     shellRim: shell_rim,
+    lineWidth: line_width,
     boneBase: bone_base,
     groupKeyLo: key_lo,
     groupKeyHi: key_hi,

@@ -173,6 +173,12 @@ pub const CMD_SHELL : Int32 = 0x2F
 pub const SHELL_BYTES : Int32 = 13
 
 ///|
+pub const CMD_LINE_WIDTH : Int32 = 0x30
+
+///|
+pub const LINE_WIDTH_BYTES : Int32 = 9
+
+///|
 pub const MIN_FRAME : Int32 = 64
 
 ///|
@@ -238,6 +244,7 @@ pub enum Command {
   HeightTexture(Int32, Int32)
   HeightScale(Int32, Int32)
   Shell(Int32, Int32, Int32)
+  LineWidth(Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -513,6 +520,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_HEIGHT_TEXTURE => Command::HeightTexture(reader.i32(), reader.i32())
     CMD_HEIGHT_SCALE => Command::HeightScale(reader.i32(), reader.i32())
     CMD_SHELL => Command::Shell(reader.i32(), reader.i32(), reader.i32())
+    CMD_LINE_WIDTH => Command::LineWidth(reader.i32(), reader.i32())
     CMD_ABSORPTION => Command::Absorption(reader.i32(), reader.i32())
     CMD_TRACK => {
       let kind = reader.byte()
@@ -781,6 +789,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
       world.set_height_texture(id, texture_id)
     Command::HeightScale(id, scale) => world.set_height_scale(id, scale)
     Command::Shell(id, edge, rim) => world.set_shell(id, edge, rim)
+    Command::LineWidth(id, width) => world.set_line_width(id, width)
     Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
     Command::Track(spec) =>
@@ -956,6 +965,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::HeightTexture(_, _)
     | Command::HeightScale(_, _)
     | Command::Shell(_, _, _)
+    | Command::LineWidth(_, _)
     | Command::Absorption(_, _)
     | Command::Track(_)
     | Command::TrackClear(_)
@@ -1226,6 +1236,7 @@ fn entity_table_hash(world : World) -> UInt64 {
         entity.scatter,
         entity.shell_edge,
         entity.shell_rim,
+        entity.line_width,
         entity.absorption,
         entity.pattern,
         entity.pattern_scale,
@@ -1320,6 +1331,7 @@ test "the commands that touch no entity change none of them, and the others are 
     Command::OpacityMode(root, OPACITY_OPAQUE),
     Command::HeightScale(root, 0),
     Command::Shell(root, 0, 0),
+    Command::LineWidth(root, ONE),
     Command::TrackClear(1),
     Command::LampClear(root),
     Command::EmitterClear(root),

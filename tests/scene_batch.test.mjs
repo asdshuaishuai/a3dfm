@@ -322,7 +322,7 @@ test("the batch methods are exactly the scene commands", () => {
     "absorption", "anchor", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial",
     "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
     "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
-    "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
+    "label", "lamp", "light", "lineWidth", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
     "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "shell", "skin",
     "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
     "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget",

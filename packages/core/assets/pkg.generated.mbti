@@ -74,17 +74,27 @@ pub const MESH_GRID : Int32 = 10
 
 pub const MESH_LATHE : Int32 = 7
 
+pub const MESH_LINES : Int32 = 16
+
 pub const MESH_MERGE : Int32 = 11
 
 pub const MESH_PETAL : Int32 = 13
 
 pub const MESH_PLANE : Int32 = 1
 
+pub const MESH_POLYLINE : Int32 = 15
+
 pub const MESH_RIPPLE : Int32 = 14
 
 pub const MESH_SDF : Int32 = 12
 
 pub const MESH_SPHERE : Int32 = 3
+
+pub const MESH_TOPOLOGY_LINES : Int32 = 1
+
+pub const MESH_TOPOLOGY_LINE_STRIP : Int32 = 2
+
+pub const MESH_TOPOLOGY_TRIANGLES : Int32 = 0
 
 pub const MESH_TORUS : Int32 = 6
 
@@ -174,15 +184,18 @@ pub(all) struct Mesh {
   colours : FixedArray[Int32]
   bones : FixedArray[Int32]
   skin : FixedArray[Int32]
+  topology : Int32
 }
 pub fn Mesh::bake(Self) -> MeshBake?
 pub fn Mesh::bones(Self) -> FixedArray[Int32]
 pub fn Mesh::bounds(Self) -> MeshBounds
 pub fn Mesh::colours(Self) -> FixedArray[Int32]
 pub fn Mesh::index_count(Self) -> Int32
+pub fn Mesh::is_lines(Self) -> Bool
 pub fn Mesh::is_skinned(Self) -> Bool
 pub fn Mesh::parameter_hash(Self) -> UInt64
 pub fn Mesh::skin(Self) -> FixedArray[Int32]
+pub fn Mesh::topology(Self) -> Int32
 pub fn Mesh::vertex_count(Self) -> Int32
 
 pub(all) struct MeshBake {
@@ -216,7 +229,7 @@ pub fn MeshStore::clear_skins(Self) -> Int32
 pub fn MeshStore::count(Self) -> Int32
 pub fn MeshStore::forget(Self, Int32) -> Unit
 pub fn MeshStore::get(Self, Int32) -> Mesh?
-pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
+pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32], topology? : Int32) -> Int32
 pub fn MeshStore::live(Self) -> Int32
 pub fn MeshStore::new() -> Self
 pub fn MeshStore::release(Self, Int32) -> Int32

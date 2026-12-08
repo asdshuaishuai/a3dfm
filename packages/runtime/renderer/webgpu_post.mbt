@@ -4609,6 +4609,9 @@ fn render_webgpu_back_depth(
         (SHADOW_SLOT_COUNT - 1) * SHADOW_SLOT_BYTES,
       )
       let mesh = gpu_renderer_mesh(renderer, group.first)
+      if mesh.is_lines {
+        continue
+      }
       gpu_pass_set_vertex_buffer(pass, 0, mesh.vertex_buffer)
       gpu_pass_set_vertex_buffer(pass, 1, instance.buffer)
       gpu_pass_set_index_buffer(pass, mesh.index_buffer, "uint32")

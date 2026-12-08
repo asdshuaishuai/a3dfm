@@ -2655,6 +2655,110 @@ const LUMA_AVG_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+const LINE_VERTEX_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|layout(location = 0) in vec3 aPosition;
+  #|layout(location = 1) in vec3 aOther;
+  #|layout(location = 2) in vec2 aUv;
+  #|layout(location = 3) in vec4 aModel0;
+  #|layout(location = 4) in vec4 aModel1;
+  #|layout(location = 5) in vec4 aModel2;
+  #|layout(location = 6) in vec4 aModel3;
+  #|layout(location = 10) in vec4 aColour;
+  #|uniform vec3 uCameraPosition;
+  #|uniform vec3 uCameraTarget;
+  #|uniform vec2 uViewport;
+  #|uniform float uFocal;
+  #|uniform vec2 uJitter;
+  #|uniform vec4 uLens;
+  #|uniform float uLineWidth;
+  #|out vec4 vColour;
+  #|void main() {
+  #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
+  #|  vec3 worldP = (model * vec4(aPosition, 1.0)).xyz;
+  #|  vec3 worldQ = (model * vec4(aOther, 1.0)).xyz;
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 relP = worldP - uCameraPosition;
+  #|  vec3 relQ = worldQ - uCameraPosition;
+  #|  vec3 camP = vec3(dot(relP, right), dot(relP, up), dot(relP, forward));
+  #|  vec3 camQ = vec3(dot(relQ, right), dot(relQ, up), dot(relQ, forward));
+  #|  float nearPlane = 0.05;
+  #|  float farPlane = 200.0;
+  #|  vColour = aColour;
+  #|  if (camP.z < nearPlane && camQ.z < nearPlane) {
+  #|    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  #|    return;
+  #|  }
+  #|  if (camP.z < nearPlane) {
+  #|    float alpha = (nearPlane - camP.z) / max(camQ.z - camP.z, 1e-6);
+  #|    camP = mix(camP, camQ, alpha);
+  #|  } else if (camQ.z < nearPlane) {
+  #|    float alpha = (nearPlane - camQ.z) / max(camP.z - camQ.z, 1e-6);
+  #|    camQ = mix(camQ, camP, alpha);
+  #|  }
+  #|  float aspect = uViewport.x / uViewport.y;
+  #|  float depthP = ((farPlane + nearPlane) / (farPlane - nearPlane)) * camP.z - (2.0 * farPlane * nearPlane / (farPlane - nearPlane));
+  #|  float depthQ = ((farPlane + nearPlane) / (farPlane - nearPlane)) * camQ.z - (2.0 * farPlane * nearPlane / (farPlane - nearPlane));
+  #|  vec4 clipP = vec4(camP.x * uFocal / aspect, camP.y * uFocal, depthP, camP.z);
+  #|  vec4 clipQ = vec4(camQ.x * uFocal / aspect, camQ.y * uFocal, depthQ, camQ.z);
+  #|  clipP.xy += uJitter * 2.0 / uViewport * camP.z + uLens.xy * (camP.z - uLens.z) * uFocal / uLens.z * vec2(1.0 / aspect, 1.0);
+  #|  clipQ.xy += uJitter * 2.0 / uViewport * camQ.z + uLens.xy * (camQ.z - uLens.z) * uFocal / uLens.z * vec2(1.0 / aspect, 1.0);
+  #|  vec2 screenP = (clipP.xy / clipP.w) * (0.5 * uViewport);
+  #|  vec2 screenQ = (clipQ.xy / clipQ.w) * (0.5 * uViewport);
+  #|  vec2 diff = screenQ - screenP;
+  #|  float segLen = length(diff);
+  #|  vec2 dir = segLen > 1e-4 ? diff / segLen : vec2(1.0, 0.0);
+  #|  vec2 perp = vec2(-dir.y, dir.x);
+  #|  float widthPx = max(uLineWidth, 0.5);
+  #|  clipP.xy += perp * (aUv.y * widthPx / uViewport) * clipP.w;
+  #|  gl_Position = clipP;
+  #|}
+
+///|
+const LINE_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec4 vColour;
+  #|uniform vec3 uBaseColor;
+  #|uniform float uEmissive;
+  #|uniform float uExposure;
+  #|uniform float uOpacity;
+  #|uniform int uOpacityMode;
+  #|uniform float uLinear;
+  #|uniform float uColoured;
+  #|out vec4 outColor;
+  #|vec3 acesFilm(vec3 x) {
+  #|  float a = 2.51;
+  #|  float b = 0.03;
+  #|  float c = 2.43;
+  #|  float d = 0.59;
+  #|  float e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
+  #|}
+  #|vec3 toSrgb(vec3 value) {
+  #|  vec3 low = value * 12.92;
+  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
+  #|}
+  #|void main() {
+  #|  if (uOpacityMode == 2 && uOpacity < 0.5) {
+  #|    discard;
+  #|  }
+  #|  vec3 base = uBaseColor * mix(vec3(1.0), vColour.rgb, uColoured);
+  #|  vec3 lit = base * (1.0 + uEmissive) * uExposure;
+  #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
+  #|  if (uOpacityMode == 3) {
+  #|    outColor = vec4(surface * uOpacity, 1.0);
+  #|  } else {
+  #|    float alpha = uOpacityMode == 1 ? 1.0 : uOpacity;
+  #|    outColor = vec4(surface, alpha);
+  #|  }
+  #|}
+
+///|
 const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -3485,6 +3589,7 @@ priv struct GpuMesh {
   index_source : JsValue
   mut digest : String
   mut coloured : Bool
+  is_lines : Bool
   half : (Float, Float, Float)
 }
 
@@ -3511,6 +3616,10 @@ priv struct GlRenderer {
   // the two defines, the lean one first
   mut program : GlProgram
   main_variants : FixedArray[MainVariant?]
+  mut line_program : GlProgram?
+  mut line_uniforms : JsObject?
+  mut frame_linear : Bool
+  mut in_probe : Bool
   shadow_program : GlProgram
   mut uniforms : JsObject
   shadow_uniforms : JsObject
@@ -3817,6 +3926,25 @@ fn select_main_program(
 }
 
 ///|
+fn ensure_line_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise {
+  match (renderer.line_program, renderer.line_uniforms) {
+    (Some(program), Some(uniforms)) => (program, uniforms)
+    _ => {
+      let gl = renderer.gl
+      let program = create_program(gl, LINE_VERTEX_SOURCE, LINE_FRAGMENT_SOURCE)
+      let uniforms = uniform_map(gl, program, [
+        "uCameraPosition", "uCameraTarget", "uViewport", "uFocal", "uJitter", "uLens",
+        "uLineWidth", "uBaseColor", "uEmissive", "uExposure", "uOpacity", "uOpacityMode",
+        "uLinear", "uColoured",
+      ])
+      renderer.line_program = Some(program)
+      renderer.line_uniforms = Some(uniforms)
+      (program, uniforms)
+    }
+  }
+}
+
+///|
 // the scene's indirect light as a table: every cell one normal, the probe's radiance over
 // the cosine lobe round it, by the table program into a texture of seventeen by thirty-two.
 // The probe it reads is the one the frame's probe pass drew, from the unit the structure
@@ -4118,8 +4246,12 @@ fn enable_mesh_attributes(gl : Gl) -> Unit {
 fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
   let vao = gl_create_vao(gl)
   gl_bind_vao(gl, to_js(vao))
-  let vertices = mesh_vertices(mesh, source_stride)
-  let indices = mesh_indices(mesh)
+  let is_lines = mesh_is_lines(mesh)
+  let (vertices, indices) = if is_lines {
+    line_ribbon_geometry(mesh)
+  } else {
+    (mesh_vertices(mesh, source_stride), mesh_indices(mesh))
+  }
   let vertex_buffer = gl_create_buffer(gl)
   gl_bind_buffer(gl, gl_const(gl, "ARRAY_BUFFER"), to_js(vertex_buffer))
   gl_buffer_data_float(
@@ -4177,6 +4309,7 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
     index_source: js_get(mesh, "indices"),
     digest: "",
     coloured: mesh_coloured(mesh),
+    is_lines,
     half: mesh_half(vertices),
   }
 }
@@ -4534,12 +4667,17 @@ fn sync_custom_meshes(renderer : GlRenderer, manifest : JsValue) -> Unit raise {
       match renderer.custom_meshes[id] {
         Some(mesh) =>
           if mesh.digest != js_string(resource, "hashHex") {
-            let vertices = mesh_vertices(resource, 8)
-            let indices = mesh_indices(resource)
+            let is_lines = mesh_is_lines(resource)
+            let (vertices, indices) = if is_lines {
+              line_ribbon_geometry(resource)
+            } else {
+              (mesh_vertices(resource, 8), mesh_indices(resource))
+            }
             // updateMesh keeps the index array of a mesh, and that is the one
             // case for writing into the buffers: a record built from another
             // array is another mesh in this id, whatever the counts say
-            if js_same_object(mesh.index_source, js_get(resource, "indices")) &&
+            if mesh.is_lines == is_lines &&
+              js_same_object(mesh.index_source, js_get(resource, "indices")) &&
               mesh.vertex_count == js_array_length(to_js(vertices)) &&
               mesh.index_count == js_array_length(to_js(indices)) {
               gl_bind_buffer(
@@ -5157,6 +5295,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         None
       }
     }),
+    line_program: None,
+    line_uniforms: None,
+    frame_linear: false,
+    in_probe: false,
     shadow_program,
     uniforms,
     shadow_uniforms,
@@ -5402,6 +5544,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "refraction", to_js("off"))
   js_set(features, "sceneIndirect", to_js("off"))
+  js_set(features, "linePrimitives", to_js("screen-space-quad"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
@@ -5735,8 +5878,11 @@ fn draw_shadow_casters(
   gl_enable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
   gl_polygon_offset(gl, 2.0F, 4.0F)
   for caster in shadow_casters(groups) {
-    let instance = ensure_gl_instance(renderer, plan, caster.1)
     let mesh = renderer_mesh(renderer, caster.1.first)
+    if mesh.is_lines {
+      continue
+    }
+    let instance = ensure_gl_instance(renderer, plan, caster.1)
     gl_uniform1i(
       gl,
       js_get(to_js(renderer.shadow_uniforms), "uBoneBase"),
@@ -6408,6 +6554,102 @@ fn ensure_scene_resources(
 }
 
 ///|
+fn draw_line_group(
+  renderer : GlRenderer,
+  plan : JsValue,
+  group : DrawGroup,
+  mesh : GpuMesh,
+  depth_write : Bool,
+) -> Unit raise {
+  let gl = renderer.gl
+  let draw = group.first
+  let opacity : Float = from_js(js_get(draw, "opacity"))
+  let mode = js_string(draw, "opacityMode")
+  if mode == "additive" {
+    gl_enable(gl, gl_const(gl, "BLEND"))
+    gl_blend_func(gl, gl_const(gl, "ONE"), gl_const(gl, "ONE"))
+    gl_depth_mask(gl, false)
+  } else if opacity < 0.9999 && mode == "auto" {
+    gl_enable(gl, gl_const(gl, "BLEND"))
+    gl_blend_func(
+      gl,
+      gl_const(gl, "SRC_ALPHA"),
+      gl_const(gl, "ONE_MINUS_SRC_ALPHA"),
+    )
+    gl_depth_mask(gl, false)
+  } else {
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_depth_mask(gl, depth_write)
+  }
+  let (program, line_u) = ensure_line_program(renderer)
+  let u = to_js(line_u)
+  gl_use_program(gl, program)
+  let camera = js_get(plan, "camera")
+  let environment = js_get(plan, "environment")
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(u, "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(u, "uViewport"),
+    Float::from_int(js_int(plan, "width")),
+    Float::from_int(js_int(plan, "height")),
+  )
+  gl_uniform1f(gl, js_get(u, "uFocal"), js_float(camera, "focal"))
+  gl_uniform2f(gl, js_get(u, "uJitter"), renderer.jitter_x, renderer.jitter_y)
+  gl_uniform4f(
+    gl,
+    js_get(u, "uLens"),
+    renderer.lens_x,
+    renderer.lens_y,
+    renderer.lens_focus,
+    0.0,
+  )
+  gl_uniform1f(gl, js_get(u, "uLineWidth"), js_float(draw, "lineWidth"))
+  gl_uniform3fv(gl, js_get(u, "uBaseColor"), to_js(draw_base_color(draw, plan)))
+  gl_uniform1f(gl, js_get(u, "uEmissive"), from_js(js_get(draw, "emissive")))
+  gl_uniform1f(gl, js_get(u, "uExposure"), js_float(environment, "exposure"))
+  gl_uniform1f(gl, js_get(u, "uOpacity"), opacity)
+  gl_uniform1i(gl, js_get(u, "uOpacityMode"), opacity_mode_code(mode))
+  gl_uniform1f(
+    gl,
+    js_get(u, "uLinear"),
+    if renderer.frame_linear {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  gl_uniform1f(
+    gl,
+    js_get(u, "uColoured"),
+    if mesh.coloured {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
+  let instance = ensure_gl_instance(renderer, plan, group)
+  gl_bind_vao(gl, to_js(instance.vao))
+  gl_draw_elements_instanced(
+    gl,
+    gl_const(gl, "TRIANGLES"),
+    mesh.index_count,
+    gl_const(gl, "UNSIGNED_INT"),
+    0,
+    instance.count,
+  )
+  gl_use_program(gl, renderer.program)
+}
+
+///|
 fn draw_color_group(
   renderer : GlRenderer,
   plan : JsValue,
@@ -6418,6 +6660,15 @@ fn draw_color_group(
 ) -> Unit raise {
   let gl = renderer.gl
   let draw = group.first
+  let mesh = renderer_mesh(renderer, draw)
+  if mesh.is_lines {
+    if !renderer.in_probe &&
+      mesh.index_count > 0 &&
+      js_same_object(to_js(uniforms), to_js(renderer.uniforms)) {
+      draw_line_group(renderer, plan, group, mesh, depth_write)
+    }
+    return
+  }
   gl_uniform1f(gl, js_get(to_js(uniforms), "uSsr"), ssr)
   let opacity : Float = from_js(js_get(draw, "opacity"))
   let mode = js_string(draw, "opacityMode")
@@ -7211,8 +7462,11 @@ fn render_back_depth(
     )
     for index in from..<groups.length() {
       if js_float(groups[index].first, "transmission") > 0.0001 {
-        let instance = ensure_gl_instance(renderer, plan, groups[index])
         let mesh = renderer_mesh(renderer, groups[index].first)
+        if mesh.is_lines {
+          continue
+        }
+        let instance = ensure_gl_instance(renderer, plan, groups[index])
         gl_bind_vao(gl, to_js(instance.vao))
         gl_draw_elements_instanced(
           gl,
@@ -7276,8 +7530,11 @@ fn render_depth_prepass(
       camera_view_projection(plan),
     )
     for index in 0..<groups.length() {
-      let instance = ensure_gl_instance(renderer, plan, groups[index])
       let mesh = renderer_mesh(renderer, groups[index].first)
+      if mesh.is_lines {
+        continue
+      }
+      let instance = ensure_gl_instance(renderer, plan, groups[index])
       gl_bind_vao(gl, to_js(instance.vao))
       gl_draw_elements_instanced(
         gl,
@@ -8359,6 +8616,7 @@ fn render_gl_probe(
     js_get(uniforms, "uCameraPosition"),
     to_js(js_array_from([position.x, position.y, position.z])),
   )
+  renderer.in_probe = true
   for face_index in 0..<6 {
     let (x, y, z) = probe_axis(face_index)
     gl_uniform3fv(
@@ -8377,6 +8635,7 @@ fn render_gl_probe(
       draw_color_group(renderer, plan, groups[index], 0.0F)
     }
   }
+  renderer.in_probe = false
   // what the frame holds is put back for the passes that follow: the frame's
   // own clear colour and its camera
   gl_clear_color(
@@ -9401,6 +9660,7 @@ fn render_color(
     renderer.lens_focus,
     0.0,
   )
+  renderer.frame_linear = linear
   gl_uniform1f(
     gl,
     js_get(to_js(renderer.uniforms), "uLinear"),

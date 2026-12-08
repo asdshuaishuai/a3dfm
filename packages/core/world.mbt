@@ -105,6 +105,7 @@ pub struct Entity {
   scatter : Int32
   shell_edge : Int32
   shell_rim : Int32
+  line_width : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -145,6 +146,7 @@ pub fn Entity::empty() -> Entity {
     scatter: 0,
     shell_edge: 0,
     shell_rim: 0,
+    line_width: ONE,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1017,6 +1019,11 @@ pub fn Entity::shell_rim(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::line_width(self : Entity) -> Int32 {
+  self.line_width
+}
+
+///|
 pub const OPACITY_AUTO : Int32 = 0
 
 ///|
@@ -1248,6 +1255,7 @@ pub fn World::spawn_at(
     scatter: 0,
     shell_edge: 0,
     shell_rim: 0,
+    line_width: ONE,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1328,6 +1336,7 @@ pub fn World::spawn_mesh_at(
     scatter: 0,
     shell_edge: 0,
     shell_rim: 0,
+    line_width: ONE,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1702,6 +1711,21 @@ pub fn World::set_shell(
   }
   let entity = self.entities[index]
   self.entities[index] = Entity::{ ..entity, shell_edge: edge, shell_rim: rim, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_line_width(self : World, id : Int32, width : Int32) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if width < ONE / 2 || width > 32 * ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, line_width: width, }
   self.succeed()
   ERR_NONE
 }
@@ -2143,6 +2167,12 @@ pub fn World::state_hash(self : World) -> UInt64 {
         hash = hash_u64(
           hash,
           entity.shell_rim.reinterpret_as_uint().to_uint64(),
+        )
+      }
+      if entity.line_width != ONE {
+        hash = hash_u64(
+          hash,
+          entity.line_width.reinterpret_as_uint().to_uint64(),
         )
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())

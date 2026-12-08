@@ -337,7 +337,7 @@ test("custom meshes carry resource identity through entities and frame plans", (
   assert.equal(manifest.meshes[0].hashHex, uploaded.hashHex);
   assert.deepEqual(manifest.meshes[0].vertices, vertices);
   assert.deepEqual(manifest.meshes[0].indices, [0, 1, 2]);
-  assert.equal(engine.observe().planLength, (111 + 73) * 4);
+  assert.equal(engine.observe().planLength, (111 + 74) * 4);
   const missing = engine.spawnMesh({ meshId: 99 });
   assert.equal(missing.lastError, -4);
   assert.equal(missing.entityCount, 1);
@@ -783,4 +783,81 @@ test("both renderers bound custom mesh ids and size their tables by the core's c
   while (engine.uploadMesh(vertices, [0, 1, 2]).code === 0 && uploads < 500) uploads += 1;
   assert.equal(uploads, 128);
   assert.equal(engine.meshCount(), 128);
+});
+
+test("polyline and lines build native line-topology meshes with validated screen-space lineWidth", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(5);
+  const nested = [[-2, 0, 0], [0, 1, 0], [2, 0, 0]];
+  const flat = [-2, 0, 0, 0, 1, 0, 2, 0, 0];
+  const open = engine.buildMesh({ kind: "polyline", points: nested });
+  assert.equal(open.code, 0);
+  assert.equal(open.topology, "line-strip");
+  assert.equal(open.vertexCount, 3);
+  assert.equal(open.indexCount, 3);
+  assert.equal(open.triangles, 0);
+  // flat point arrays build the identical cached resource
+  const same = engine.buildMesh({ kind: "polyline", points: flat });
+  assert.equal(same.id, open.id);
+  assert.equal(same.hashHex, open.hashHex);
+  const closed = engine.buildMesh({ kind: "polyline", points: nested, closed: true });
+  assert.equal(closed.code, 0);
+  assert.equal(closed.topology, "line-strip");
+  assert.equal(closed.indexCount, 4);
+  assert.notEqual(closed.id, open.id);
+  const segs = engine.buildMesh({ kind: "lines", points: [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0]] });
+  assert.equal(segs.code, 0);
+  assert.equal(segs.topology, "lines");
+  assert.equal(segs.vertexCount, 4);
+  assert.equal(segs.indexCount, 4);
+  assert.equal(segs.triangles, 0);
+  // odd point count for lines and closed 2-point polyline are rejected
+  assert.equal(engine.buildMesh({ kind: "lines", points: nested }).code, -5);
+  assert.equal(engine.buildMesh({ kind: "polyline", points: [[0, 0, 0], [1, 0, 0]], closed: true }).code, -5);
+  // surface-only operations reject line-topology meshes
+  assert.equal(engine.bakeMesh(open.id, { ao: true }).lastError, -5);
+  assert.equal(engine.paint({ meshId: open.id, channel: "color", resolution: 16, iterations: 0, diffusivity: 0.5, edge: 0.25, seeds: [{ u: 0.5, v: 0.5, color: 0xff0000, roughness: 0.5, height: 0.5 }] }).code, -5);
+  // vertex colours work on line meshes
+  assert.equal(engine.vertexColours(open.id, [1, 0, 0, 0, 1, 0, 0, 0, 1]).lastError, 0);
+  const a = engine.spawnMesh({ meshId: open.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+  const b = engine.spawnMesh({ meshId: open.id, position: [0, 1, 0], color: 0xffffff }).lastSpawned;
+  assert.equal(engine.observe().entities.find((e) => e.id === a).lineWidth, 1);
+  // lineWidth default leaves hashes unchanged; non-default changes hashes and splits instancing
+  const twin = create_agent_field(bytes);
+  twin.reset(5);
+  const twinOpen = twin.buildMesh({ kind: "polyline", points: nested });
+  twin.buildMesh({ kind: "polyline", points: flat });
+  const twinClosed = twin.buildMesh({ kind: "polyline", points: nested, closed: true });
+  const twinSegs = twin.buildMesh({ kind: "lines", points: [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0]] });
+  assert.equal(twinOpen.id, open.id);
+  assert.equal(twinClosed.id, closed.id);
+  assert.equal(twinSegs.id, segs.id);
+  assert.equal(twin.vertexColours(twinOpen.id, [1, 0, 0, 0, 1, 0, 0, 0, 1]).lastError, 0);
+  twin.spawnMesh({ meshId: twinOpen.id, position: [0, 0, 0], color: 0xffffff });
+  twin.spawnMesh({ meshId: twinOpen.id, position: [0, 1, 0], color: 0xffffff });
+  assert.equal(twin.observe().sequence, engine.observe().sequence);
+  const basePlan = engine.renderPlan();
+  assert.equal(basePlan.triangles, 0);
+  // same sequence count: default lineWidth=1 hashes identically to untouched entity
+  assert.equal(twin.ping().lastError, 0);
+  assert.equal(engine.lineWidth(a, 1).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, twin.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, twin.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, twin.renderPlan().hashHex);
+  const baseHash = engine.observe().stateHashHex;
+  assert.equal(engine.lineWidth(a, 0.25).lastError, -5);
+  assert.equal(engine.lineWidth(a, 33).lastError, -5);
+  assert.equal(engine.lineWidth(a, 6).lastError, 0);
+  assert.notEqual(engine.observe().stateHashHex, baseHash);
+  const widePlan = engine.renderPlan();
+  assert.notEqual(widePlan.hashHex, basePlan.hashHex);
+  const drawA = widePlan.draws.find((d) => d.id === a);
+  const drawB = widePlan.draws.find((d) => d.id === b);
+  assert.equal(drawA.lineWidth, 6);
+  assert.equal(drawB.lineWidth, 1);
+  assert.notEqual(drawA.groupKeyLo, drawB.groupKeyLo);
+  const manifest = engine.installManifest();
+  assert.equal(manifest.meshes.find((m) => m.id === open.id).topology, "line-strip");
+  // ray query skips line meshes cleanly without throwing
+  assert.equal(engine.query(384, 240).id, 0);
 });

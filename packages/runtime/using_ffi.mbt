@@ -237,6 +237,7 @@ pub using @ffi {
   wasm_mesh_count,
   wasm_mesh_hash_high,
   wasm_mesh_hash_low,
+  wasm_mesh_topology,
   wasm_mesh_read,
   wasm_mesh_referrer,
   wasm_mesh_release,

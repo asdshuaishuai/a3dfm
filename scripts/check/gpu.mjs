@@ -3016,6 +3016,78 @@ async function pageOracles(config) {
       halfOn: await aeProbe(1.0, 0.5, 1),
       clampedOn: await aeProbe(2.0, 1, 1),
     };
+    // Screen-space wide-line primitives (MOD-1): constant pixel width independent of
+    // camera distance, vertex colour interpolation, and depth testing against triangles.
+    const lineMeasureSpan = (shot, col) => {
+      const cy = Math.floor(height / 2);
+      const bg = shot[0];
+      let lit = 0;
+      for (let y = Math.max(0, cy - 30); y <= Math.min(height - 1, cy + 30); y += 1) {
+        if (shot[(y * width + col) * 4] > bg + 40) lit += 1;
+      }
+      return lit;
+    };
+    const lineWidthProbe = async (lw, camZ) => {
+      engine.reset(94);
+      const mesh = engine.buildMesh({ kind: "polyline", points: [[-2, 0, 0], [2, 0, 0]] });
+      const id = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+      engine.material(id, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.lineWidth(id, lw);
+      engine.camera([0, 0, camZ], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      return lineMeasureSpan(shot, Math.floor(width / 2));
+    };
+    const lineGradProbe = async () => {
+      engine.reset(94);
+      const mesh = engine.buildMesh({ kind: "polyline", points: [[-1.5, 0, 0], [1.5, 0, 0]] });
+      engine.vertexColours(mesh.id, [1, 0, 0, 0, 0, 1]);
+      const id = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+      engine.material(id, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.lineWidth(id, 10);
+      engine.camera([0, 0, 5], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const cx = Math.floor(width / 2);
+      const cy = Math.floor(height / 2);
+      const readAt = (x) => {
+        const i = (cy * width + x) * 4;
+        return [shot[i] / 255, shot[i + 1] / 255, shot[i + 2] / 255];
+      };
+      return { left: readAt(cx - 80), mid: readAt(cx), right: readAt(cx + 80) };
+    };
+    const lineOccProbe = async () => {
+      engine.reset(94);
+      const seg = engine.buildMesh({ kind: "lines", points: [[-2.5, 0, 0], [2.5, 0, 0]] });
+      const lid = engine.spawnMesh({ meshId: seg.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+      engine.material(lid, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.lineWidth(lid, 10);
+      const wall = engine.buildMesh({ kind: "plane", width: 1.2, depth: 1.2 });
+      const wid = engine.spawnMesh({ meshId: wall.id, position: [0, 0, 1], rotation: [Math.PI / 2, 0, 0], color: 0x00ff00 }).lastSpawned;
+      engine.material(wid, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.camera([0, 0, 5], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const cx = Math.floor(width / 2);
+      const cy = Math.floor(height / 2);
+      const cIdx = (cy * width + cx) * 4;
+      const oIdx = (cy * width + (cx + 100)) * 4;
+      return {
+        occluded: [shot[cIdx] / 255, shot[cIdx + 1] / 255, shot[cIdx + 2] / 255],
+        exposed: [shot[oIdx] / 255, shot[oIdx + 1] / 255, shot[oIdx + 2] / 255],
+      };
+    };
+    const linePrimitive = {
+      w6: await lineWidthProbe(6, 5),
+      w12: await lineWidthProbe(12, 5),
+      w8Near: await lineWidthProbe(8, 5),
+      w8Far: await lineWidthProbe(8, 10),
+      grad: await lineGradProbe(),
+      occ: await lineOccProbe(),
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4556,6 +4628,7 @@ async function pageOracles(config) {
       orbRoundness,
       shellFade,
       autoExposure,
+      linePrimitive,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -5018,6 +5091,19 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"autoExposure".padEnd(17)} ${ok ? "pass" : "FAIL"}  full-frame uniform glow: off dark ${ae.darkOff.toFixed(3)} (0.050) / bright ${ae.brightOff.toFixed(3)} (1.000); on=1 dark ${ae.darkOn.toFixed(3)} / bright ${ae.brightOn.toFixed(3)} (both 0.180); EV=2 ${ae.compOn.toFixed(3)} (0.360); half=0.5 ${ae.halfOn.toFixed(3)} (0.590); clamp(L=2, min 0.125) ${ae.clampedOn.toFixed(3)} (0.250)`);
         if (process.env.TRACE) console.log(`    autoExposure raw ${JSON.stringify(ae)}`);
+      }
+      {
+        const lp = entry.linePrimitive;
+        const ok = Math.abs(lp.w6 - 6) <= 1 && Math.abs(lp.w12 - 12) <= 1 &&
+          Math.abs(lp.w8Near - 8) <= 1 && Math.abs(lp.w8Far - 8) <= 1 &&
+          Math.abs(lp.w8Near - lp.w8Far) <= 1 &&
+          lp.grad.left[0] > lp.grad.left[2] + 0.15 && lp.grad.right[2] > lp.grad.right[0] + 0.15 &&
+          Math.abs(lp.grad.mid[0] - lp.grad.mid[2]) <= 0.06 && lp.grad.mid[1] < 0.05 &&
+          lp.occ.occluded[1] > 0.7 && lp.occ.occluded[0] < 0.1 &&
+          lp.occ.exposed[0] > 0.7 && lp.occ.exposed[1] > 0.7 && lp.occ.exposed[2] > 0.7;
+        failed ||= !ok;
+        console.log(`  ${"linePrimitive".padEnd(17)} ${ok ? "pass" : "FAIL"}  screen-space wide lines: w6=${lp.w6}px (6), w12=${lp.w12}px (12), 2x dist w8=${lp.w8Near}/${lp.w8Far}px; vertex grad L=(${lp.grad.left.map((v) => v.toFixed(2)).join(",")}) M=(${lp.grad.mid.map((v) => v.toFixed(2)).join(",")}) R=(${lp.grad.right.map((v) => v.toFixed(2)).join(",")}); depth occ=(${lp.occ.occluded.map((v) => v.toFixed(2)).join(",")}) exposed=(${lp.occ.exposed.map((v) => v.toFixed(2)).join(",")})`);
+        if (process.env.TRACE) console.log(`    linePrimitive raw ${JSON.stringify(lp)}`);
       }
       {
         const finding = entry.particleCollide;

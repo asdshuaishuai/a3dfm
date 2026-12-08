@@ -430,6 +430,13 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "lineWidth",
+      topic: "material",
+      summary: "sets the screen-space width of a line-topology mesh in pixels: id, 0.5..32 (1 is the default)",
+      rule: "used only when the entity draws a mesh built with kind polyline or lines; triangle meshes ignore it",
+      params: [whole_free("id"), range("width", 0.5F, 32.0F)],
+    },
+    CommandSchema::{
       name: "specular",
       topic: "material",
       summary: "sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe)",
@@ -732,11 +739,11 @@ fn api_schema() -> Array[CommandSchema] {
       name: "buildMesh",
       topic: "mesh",
       summary: "builds a procedural mesh inside the engine",
-      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field); at most 4096 vertices and 12288 indices; idempotent by spec",
+      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; idempotent by spec",
       params: [
         choice("kind", [
           "plane", "box", "sphere", "cylinder", "capsule", "torus", "lathe", "tube",
-          "extrude", "grid", "merge", "sdf", "petal", "ripple",
+          "extrude", "grid", "merge", "sdf", "petal", "ripple", "polyline", "lines",
         ]),
       ],
     },

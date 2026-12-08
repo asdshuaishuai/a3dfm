@@ -19,6 +19,7 @@ fn paint_corner_mesh() -> Mesh {
   }
   Mesh::{
     id: 1,
+    topology: MESH_TOPOLOGY_TRIANGLES,
     vertices,
     indices,
     hash: 0UL,
@@ -116,6 +117,7 @@ fn paint_sheet(u0 : Float, u1 : Float) -> Mesh {
   }
   Mesh::{
     id: 1,
+    topology: MESH_TOPOLOGY_TRIANGLES,
     vertices,
     indices,
     hash: 0UL,
@@ -149,6 +151,7 @@ fn paint_two_sheets(gap : Float) -> Mesh {
   }
   Mesh::{
     id: 2,
+    topology: MESH_TOPOLOGY_TRIANGLES,
     vertices,
     indices,
     hash: 0UL,

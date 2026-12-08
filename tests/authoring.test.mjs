@@ -316,7 +316,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
   const perVertex = (quad) => Array.from({ length: mesh.vertexCount }, () => quad).flat();
   const bindings = ["texture", "normalTexture", "roughnessTexture", "metallicTexture", "emissiveTexture", "aoTexture", "heightTexture"];
   const positional = [
-    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
+    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "lineWidth", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
       const second = {
         parent: (t, u) => [t, u],
         move: (t) => [t, [0, 1, 0]],
@@ -330,6 +330,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
         absorption: (t) => [t, 0],
         heightScale: (t) => [t, 0.1],
         specular: (t) => [t, 1],
+        lineWidth: (t) => [t, 2],
         opacityMode: (t) => [t, "auto"],
         color: (t) => [t, 0x808080],
         bakeMesh: (t) => [t, { curvature: true }],

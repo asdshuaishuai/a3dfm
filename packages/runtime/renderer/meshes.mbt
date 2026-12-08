@@ -134,6 +134,108 @@ fn mesh_half(vertices : JsFloat32Array) -> (Float, Float, Float) {
 }
 
 ///|
+// whether a mesh uses line topology (lines or line-strip)
+fn mesh_is_lines(mesh : JsValue) -> Bool {
+  let value = js_get(mesh, "topology")
+  if js_is_undefined(value) || js_is_null(value) {
+    return false
+  }
+  let name = js_string(mesh, "topology")
+  name == "lines" || name == "line-strip"
+}
+
+///|
+// expands each line segment (A, B) into a four-vertex, two-triangle ribbon using
+// the standard 11-float vertex layout: position = own endpoint, normal = other
+// endpoint, uv = (u, sideSign), colour = own vertex colour. B flips its side sign
+// because normalize(A - B) reverses the perpendicular relative to normalize(B - A)
+fn line_ribbon_geometry(mesh : JsValue) -> (JsFloat32Array, JsUint32Array) {
+  let raw_vertices = js_get(mesh, "vertices")
+  let raw_indices = js_get(mesh, "indices")
+  let index_count = js_array_length(raw_indices)
+  let vertex_count = js_array_length(raw_vertices) / 8
+  let is_strip = js_string(mesh, "topology") == "line-strip"
+  let segments = if is_strip {
+    if index_count > 1 {
+      index_count - 1
+    } else {
+      0
+    }
+  } else {
+    index_count / 2
+  }
+  let output = js_f32_array_new(segments * 4 * VERTEX_FLOATS)
+  let words = f32_words_view(output)
+  let indices = js_u32_array_new(segments * 6)
+  let colours = js_get(mesh, "colours")
+  let has_colours = !js_is_null(colours) &&
+    !js_is_undefined(colours) &&
+    js_array_length(colours) == vertex_count
+  let v_at = fn(index : Int32) -> Float {
+    if js_is_array(raw_vertices) {
+      from_js(js_array_get(raw_vertices, index))
+    } else {
+      float_get(from_js(raw_vertices), index)
+    }
+  }
+  let i_at = fn(index : Int32) -> Int32 {
+    if js_is_array(raw_indices) {
+      let value : Int32 = from_js(js_array_get(raw_indices, index))
+      value
+    } else {
+      js_u32_at(raw_indices, index).reinterpret_as_int()
+    }
+  }
+  let write_corner = fn(
+    slot : Int32,
+    own : Int32,
+    other : Int32,
+    side : Float,
+  ) -> Unit {
+    let base = slot * VERTEX_FLOATS
+    let own_off = own * 8
+    let other_off = other * 8
+    float_set(output, base, v_at(own_off))
+    float_set(output, base + 1, v_at(own_off + 1))
+    float_set(output, base + 2, v_at(own_off + 2))
+    float_set(output, base + 3, v_at(other_off))
+    float_set(output, base + 4, v_at(other_off + 1))
+    float_set(output, base + 5, v_at(other_off + 2))
+    float_set(output, base + 6, v_at(own_off + 6))
+    float_set(output, base + 7, side)
+    u32_set(
+      words,
+      base + 8,
+      if has_colours {
+        js_u32_at(colours, own)
+      } else {
+        0xFFFFFFFFU
+      },
+    )
+    u32_set(words, base + 9, 0U)
+    u32_set(words, base + 10, 0U)
+  }
+  for segment in 0..<segments {
+    let ia = if is_strip { i_at(segment) } else { i_at(segment * 2) }
+    let ib = if is_strip { i_at(segment + 1) } else { i_at(segment * 2 + 1) }
+    let vbase = segment * 4
+    write_corner(vbase, ia, ib, -1.0F)
+    write_corner(vbase + 1, ia, ib, 1.0F)
+    write_corner(vbase + 2, ib, ia, 1.0F)
+    write_corner(vbase + 3, ib, ia, -1.0F)
+    let ibase = segment * 6
+    let vb = vbase.reinterpret_as_uint()
+    u32_set(indices, ibase, vb)
+    u32_set(indices, ibase + 1, vb + 1U)
+    u32_set(indices, ibase + 2, vb + 3U)
+    u32_set(indices, ibase + 3, vb)
+    u32_set(indices, ibase + 4, vb + 3U)
+    u32_set(indices, ibase + 5, vb + 2U)
+  }
+  (output, indices)
+}
+
+///|
 // whether a mesh carries vertex colours
 fn mesh_coloured(mesh : JsValue) -> Bool {
   let colours = js_get(mesh, "colours")

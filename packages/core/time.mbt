@@ -1995,6 +1995,11 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   scalar("aperture", fn(w : World) { w.aperture = ONE / 2 }, fn(w : World) {
     w.aperture = whole.aperture
   })
+  scalar("auto_exposure", fn(w : World) { w.auto_exposure = ONE / 2 }, fn(
+    w : World,
+  ) {
+    w.auto_exposure = whole.auto_exposure
+  })
   // and the rest of them
   scalar("ao strength", fn(w : World) { w.ao_strength = ONE }, fn(w : World) {
     w.ao_strength = whole.ao_strength
@@ -2070,7 +2075,7 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   // last spawned, the last error, the query), the anchor, and the camera's
   // focal length: that one is left out by a recorded decision (the hash
   // spec, §3; the plan hash names it), and this pins it as it is
-  assert_eq(scalars.length(), 28)
+  assert_eq(scalars.length(), 29)
   let authored = world.state_hash()
   world.camera = Camera::{ ..world.camera, focal: 2 * ONE, }
   assert_eq(world.snapshot_hash(5), base)

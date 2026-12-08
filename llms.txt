@@ -184,7 +184,7 @@ Keys: target: integer.
 ### engine.environment({ ... })
 
 replaces the whole environment.
-Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64]; aperture: number [0, 1]; focus: number [0.25, 200]; starField: number [0, 1].
+Keys: exposure: number [0.25, 4]; ambientColor: integer [0, 16777215]; ambientIntensity: number [0, 2]; aoStrength: number [0, 1]; aoRadius: number [0, 4]; bloomStrength: number [0, 1]; bloomThreshold: number [0, 4]; gradeSaturation: number [0, 2]; gradeContrast: number [0, 2]; gradeVignette: number [0, 1]; gradeLift: number [-0.5, 0.5]; gradeGamma: number [0.25, 4]; gradeGain: number [0, 2]; gradeTone: number [0, 1]; skyStrength: number [0, 1]; shadowSoftness: number [0, 1]; ssrStrength: number [0, 1]; ambientModel: hemisphere | sky; lampShadows: number [0, 1]; skyBackground: number [0, 1]; haze: number [0, 1]; hazeDistance: number [0.25, 64]; aperture: number [0, 1]; focus: number [0.25, 200]; autoExposure: number [0, 1]; starField: number [0, 1].
 replaces the whole set: keys you leave out return to their defaults.
 
 ### engine.light(…)

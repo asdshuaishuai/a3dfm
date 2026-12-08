@@ -46,7 +46,7 @@ function apart(name, run, inert = false) {
     assert.match(digest.worldSha256, HEX);
     assert.match(digest.installSha256, HEX);
     assert.match(digest.planSha256, HEX);
-    assert.deepEqual([digest.version, digest.protocol, digest.code, digest.staged], [1, 59, 0, false]);
+    assert.deepEqual([digest.version, digest.protocol, digest.code, digest.staged], [1, 60, 0, false]);
   }
   assert.notEqual(one.worldSha256, two.worldSha256, `${name}: the world digest of two worlds that differ in it`);
   assert.equal(one.stateHash !== two.stateHash, !inert, `${name}: the state hash`);
@@ -72,7 +72,7 @@ test("the canonical digests are a function of the commands, in one engine or ano
   first.spawn({ shape: "orb", position: [1, 1, 0] });
   const digest = first.canonicalDigest();
   for (const key of ["worldSha256", "installSha256", "planSha256"]) assert.match(digest[key], HEX);
-  assert.deepEqual([digest.version, digest.protocol, digest.staged, digest.tick, digest.sequence, digest.code], [1, 59, false, 0, 2, 0]);
+  assert.deepEqual([digest.version, digest.protocol, digest.staged, digest.tick, digest.sequence, digest.code], [1, 60, false, 0, 2, 0]);
   const repeated = first.canonicalDigest();
   assert.deepEqual([repeated.worldSha256, repeated.installSha256, repeated.planSha256], [digest.worldSha256, digest.installSha256, digest.planSha256], "reading it again is the same digest");
   const second = fresh();
@@ -144,6 +144,7 @@ test("two worlds that differ in one command of the world have different world di
     ...["exposure", "ambientColor", "ambientIntensity", "aoStrength", "aoRadius", "bloomStrength", "bloomThreshold", "gradeSaturation", "gradeContrast", "gradeVignette", "gradeLift", "gradeGamma", "gradeGain", "gradeTone", "skyStrength", "shadowSoftness", "ssrStrength", "skyBackground", "haze", "starField"].map((key) => [`environment.${key}`, (engine, ids, variant) => engine.environment({ ...quiet, [key]: variant ? { exposure: 1.5, ambientColor: 0xffe0c0, ambientIntensity: 0.5, aoStrength: 1, aoRadius: 0.25, bloomStrength: 0.5, bloomThreshold: 0.5, gradeSaturation: 1.2, gradeContrast: 1.1, gradeVignette: 0.3, gradeLift: 0.05, gradeGamma: 0.9, gradeGain: 1.1, gradeTone: 0.5, skyStrength: 0.5, shadowSoftness: 0.5, ssrStrength: 0.5, skyBackground: 0.5, haze: 0.3, hazeDistance: 4, starField: 0.5 }[key] : quiet[key] }).lastError]),
     ["environment.ambientModel", (engine, ids, variant) => engine.environment({ ...quiet, ambientModel: variant ? "sky" : "hemisphere" }).lastError],
     ["environment.lampShadows", (engine, ids, variant) => engine.environment({ ...quiet, lampShadows: variant ? 1 : 0 }).lastError],
+    ["environment.autoExposure", (engine, ids, variant) => engine.environment({ ...quiet, autoExposure: variant ? 0.5 : 0 }).lastError],
     ["environment.hazeOn", (engine, ids, variant) => engine.environment({ ...quiet, haze: 0.3, hazeDistance: variant ? 4 : 8 }).lastError],
     // the distance of a haze that is off reaches the world, as authored, and no behaviour
     ["environment.hazeDistance", (engine, ids, variant) => engine.environment({ ...quiet, hazeDistance: variant ? 4 : 10 }).lastError, "inert"],

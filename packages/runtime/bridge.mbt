@@ -425,6 +425,7 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       starField: fixed_point(metrics[@core.METRIC_STAR_FIELD]),
       aperture: fixed_point(metrics[@core.METRIC_APERTURE]),
       focus: fixed_point(metrics[@core.METRIC_FOCUS]),
+      autoExposure: fixed_point(metrics[@core.METRIC_AUTO_EXPOSURE]),
     },
     entities: js_array_from(entities),
     diagnostics: js_array_new(),
@@ -654,6 +655,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       starField: fixed_point(wasm_star_field(state.exports)),
       aperture: fixed_point(wasm_aperture(state.exports)),
       focus: fixed_point(wasm_focus(state.exports)),
+      autoExposure: fixed_point(wasm_auto_exposure(state.exports)),
     },
     hash,
     hashHex: hash_hex(hash),
@@ -840,6 +842,7 @@ fn read_plan(
       starField: fixed_point(word(view, 69)),
       aperture: fixed_point(word(view, @core.REQUEST_APERTURE)),
       focus: fixed_point(word(view, @core.REQUEST_FOCUS)),
+      autoExposure: fixed_point(word(view, @core.REQUEST_AUTO_EXPOSURE)),
     },
     entityCount: count,
     culled: js_array_new(),
@@ -1421,8 +1424,9 @@ fn environment_command(
   star_field : Float,
   aperture : Float,
   focus : Float,
+  auto_exposure : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(100)
+  let command = command_buffer(104)
   put_u8(command, 0, @core.CMD_ENVIRONMENT)
   put_i32(command, 1, fixed(exposure))
   put_color(command, 5, ambient_color)
@@ -1449,6 +1453,7 @@ fn environment_command(
   put_i32(command, 88, fixed(star_field))
   put_i32(command, 92, fixed(aperture))
   put_i32(command, 96, fixed(focus))
+  put_i32(command, 100, fixed(auto_exposure))
   command
 }
 
@@ -3074,6 +3079,10 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       let star_field = js_float_or(js_get(to_js(config), "starField"), 0.0F)
       let aperture = js_float_or(js_get(to_js(config), "aperture"), 0.0F)
       let focus = js_float_or(js_get(to_js(config), "focus"), 1.0F)
+      let auto_exposure = js_float_or(
+        js_get(to_js(config), "autoExposure"),
+        0.0F,
+      )
       let observation = execute_command(
         state,
         environment_command(
@@ -3081,7 +3090,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
           bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
           grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
           ambient_model, lamp_shadows, sky_background, haze, haze_distance, star_field,
-          aperture, focus,
+          aperture, focus, auto_exposure,
         ),
       )
       sync_last_code(api, state)

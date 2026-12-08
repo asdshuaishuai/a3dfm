@@ -6,8 +6,8 @@ import { bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
   const engine = create_agent_field(bytes);
-  assert.equal(engine.exports.protocol_version(), 59);
-  assert.equal(engine.exports.plan_version(), 63);
+  assert.equal(engine.exports.protocol_version(), 60);
+  assert.equal(engine.exports.plan_version(), 64);
   assert.equal(engine.exports.frame_width(), 768);
   assert.equal(engine.exports.frame_height(), 480);
   assert.ok(engine.exports.memory instanceof WebAssembly.Memory);
@@ -110,7 +110,7 @@ test("linear frame plans are deterministic across replay", () => {
   assert.deepEqual(firstPlan, secondPlan);
   assert.equal(firstPlan.draws.length, 16);
   assert.equal(firstPlan.triangles, 12 * 3 + 1280 * 13);
-  assert.equal(first.observe().planLength, (110 + 16 * 73) * 4);
+  assert.equal(first.observe().planLength, (111 + 16 * 73) * 4);
   assert.equal(firstPlan.hashHex.length, 16);
 });
 

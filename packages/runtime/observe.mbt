@@ -45,7 +45,7 @@ const LAMP_WORDS : Int32 = 9
 ///|
 // the world in lines: the camera position and target (six words each), the
 // focal length, the light position (six words) and colour, the environment, three counts
-const WORLD_HEAD_WORDS : Int32 = 48
+const WORLD_HEAD_WORDS : Int32 = 49
 
 ///|
 const WORLD_WORDS : Int32 = WORLD_HEAD_WORDS + @core.MAX_LAMPS * LAMP_WORDS
@@ -295,8 +295,32 @@ priv struct WorldField {
 // where a world line reads its environment: plain words of the plan header.
 // The camera, the light and the counts are read in observed_capture
 let world_plan_slots : Array[Int32] = [
-  24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 42, 43, 63, 64, 65, 66,
-  67, 68, 69, 70, 71,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  42,
+  43,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  @core.REQUEST_AUTO_EXPOSURE,
 ]
 
 ///|
@@ -575,17 +599,17 @@ let world_fields : Array[WorldField] = [
     always: false,
   },
   WorldField::{
-    group: OBS_COUNTS,
-    name: "tracks",
+    group: OBS_ENVIRONMENT,
+    name: "autoExposure",
     index: 45,
     count: 1,
-    kind: OBS_INTEGER,
+    kind: OBS_NUMBER,
     default: 0,
     always: false,
   },
   WorldField::{
     group: OBS_COUNTS,
-    name: "lamps",
+    name: "tracks",
     index: 46,
     count: 1,
     kind: OBS_INTEGER,
@@ -594,8 +618,17 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_COUNTS,
-    name: "scatters",
+    name: "lamps",
     index: 47,
+    count: 1,
+    kind: OBS_INTEGER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_COUNTS,
+    name: "scatters",
+    index: 48,
     count: 1,
     kind: OBS_INTEGER,
     default: 0,
@@ -884,9 +917,9 @@ fn observed_capture(
   for index in 0..<world_plan_slots.length() {
     snapshot[world + 20 + index] = word(view, world_plan_slots[index])
   }
-  snapshot[world + 45] = metrics[@core.METRIC_TRACK_COUNT]
-  snapshot[world + 46] = metrics[@core.METRIC_LAMP_COUNT]
-  snapshot[world + 47] = metrics[@core.METRIC_SCATTER_COUNT]
+  snapshot[world + 46] = metrics[@core.METRIC_TRACK_COUNT]
+  snapshot[world + 47] = metrics[@core.METRIC_LAMP_COUNT]
+  snapshot[world + 48] = metrics[@core.METRIC_SCATTER_COUNT]
   let declared = word(view, 44)
   let lamps = if declared > @core.MAX_LAMPS {
     @core.MAX_LAMPS

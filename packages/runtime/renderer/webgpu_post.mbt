@@ -157,6 +157,9 @@ const POST_SHADER : String =
   #|  let ao = fetchScalar(auxA, uv);
   #|  let bloom = fetchColor(auxB, uv) * 0.5 + fetchColor(auxC, uv) * 0.3 + fetchColor(auxD, uv) * 0.2;
   #|  var graded = color * mix(1.0, ao, post.value2.z) + bloom * post.value2.w;
+  #|  if (post.value0.z > 0.5) {
+  #|    graded = graded * fetchScalar(auxA, vec2f(0.5));
+  #|  }
   #|  if (post.value4.w > 0.5) {
   #|    graded = postSrgb(postAces(graded));
   #|  }
@@ -338,6 +341,9 @@ const POST_SHADER : String =
   #|  let ao = fetchScalar(auxA, uv);
   #|  let bloom = fetchColor(auxB, uv) * 0.5 + fetchColor(auxC, uv) * 0.3 + fetchColor(auxD, uv) * 0.2;
   #|  var graded = color * mix(1.0, ao, post.value2.z) + bloom * post.value2.w;
+  #|  if (post.value0.z > 0.5) {
+  #|    graded = graded * fetchScalar(auxA, vec2f(0.5));
+  #|  }
   #|  if (post.value4.w > 0.5) {
   #|    graded = postSrgb(postAces(graded));
   #|  }
@@ -393,6 +399,36 @@ const POST_SHADER : String =
   #|    }
   #|  }
   #|  return select(fallback, sum / wSum, wSum > 1e-4);
+  #|}
+  #|
+  #|@fragment
+  #|fn lumaDownMain(input: PostVertexOutput) -> @location(0) vec4f {
+  #|  let cell = floor(input.uv * 16.0);
+  #|  var sum = 0.0;
+  #|  for (var oy = 0; oy < 4; oy++) {
+  #|    for (var ox = 0; ox < 4; ox++) {
+  #|      let sampleUv = (cell * 4.0 + vec2f(f32(ox), f32(oy)) + vec2f(0.5)) / 64.0;
+  #|      let rgb = max(fetchColor(source, sampleUv), vec3f(0.0));
+  #|      let luma = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
+  #|      sum = sum + log(max(luma, 1e-4));
+  #|    }
+  #|  }
+  #|  return vec4f(sum / 16.0, 0.0, 0.0, 1.0);
+  #|}
+  #|
+  #|@fragment
+  #|fn lumaAvgMain(input: PostVertexOutput) -> @location(0) vec4f {
+  #|  var sum = 0.0;
+  #|  for (var y = 0; y < 16; y++) {
+  #|    for (var x = 0; x < 16; x++) {
+  #|      sum = sum + textureLoad(source, vec2i(x, y), 0).r;
+  #|    }
+  #|  }
+  #|  let avgLuma = exp(sum / 256.0);
+  #|  let keyValue = 0.18 * post.value0.x;
+  #|  let autoGain = clamp(keyValue / max(avgLuma, 1e-4), 0.125, 8.0);
+  #|  let gain = mix(1.0, autoGain, post.value0.y);
+  #|  return vec4f(gain, avgLuma, 0.0, 1.0);
   #|}
   #|
 
@@ -1695,7 +1731,13 @@ const POST_PASS_VOLUME_SECOND : Int32 = 21
 const POST_PASS_FIELD_SHADOW_SECOND : Int32 = 22
 
 ///|
-const POST_PASS_COUNT : Int32 = 23
+const POST_PASS_LUMA_DOWN : Int32 = 23
+
+///|
+const POST_PASS_LUMA_AVG : Int32 = 24
+
+///|
+const POST_PASS_COUNT : Int32 = 25
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 96
@@ -1789,6 +1831,10 @@ priv struct GpuPost {
   scene_table_group : GpuBindGroup
   scene_table_buffer : GpuBuffer
   scene_table_data : JsFloat32Array
+  luma_down_pipeline : GpuRenderPipeline
+  luma_avg_pipeline : GpuRenderPipeline
+  luma_down : GpuTarget
+  luma_avg : GpuTarget
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -2537,6 +2583,14 @@ fn create_gpu_post(
     scene_table_group,
     scene_table_buffer,
     scene_table_data: js_f32_array_new(4),
+    luma_down_pipeline: create_post_pipeline(
+      device, post_shader, "lumaDownMain", "rgba16float", post_pipeline_layout,
+    ),
+    luma_avg_pipeline: create_post_pipeline(
+      device, post_shader, "lumaAvgMain", "rgba16float", post_pipeline_layout,
+    ),
+    luma_down: create_target(device, 16, 16, "rgba16float"),
+    luma_avg: create_target(device, 1, 1, "rgba16float"),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -4325,6 +4379,53 @@ fn render_webgpu_present(
   let white = white_view(renderer)
   let lit_ao = ao_strength > 0.0001
   let lit_bloom = bloom_strength > 0.0001
+  let auto_exposure : Float = from_js(js_get(environment, "autoExposure"))
+  let has_auto_exposure = auto_exposure > 0.0001
+  if has_auto_exposure {
+    post_write(renderer, POST_PASS_LUMA_DOWN, [])
+    run_post_pass(
+      renderer,
+      encoder,
+      renderer.post.luma_down_pipeline,
+      POST_PASS_LUMA_DOWN,
+      post_textures(
+        renderer,
+        "lumaDown-\{source_key}",
+        source,
+        white,
+        white,
+        white,
+        white,
+        white,
+      ),
+      renderer.post.luma_down.view,
+      "clear",
+      "store",
+    )
+    post_write(renderer, POST_PASS_LUMA_AVG, [
+      js_float(environment, "exposure"),
+      auto_exposure,
+    ])
+    run_post_pass(
+      renderer,
+      encoder,
+      renderer.post.luma_avg_pipeline,
+      POST_PASS_LUMA_AVG,
+      post_textures(
+        renderer,
+        "lumaAvg",
+        renderer.post.luma_down.view,
+        white,
+        white,
+        white,
+        white,
+        white,
+      ),
+      renderer.post.luma_avg.view,
+      "clear",
+      "store",
+    )
+  }
   // with the lens open the frame's size, the aperture, the focus and the focal join
   let frame_width = if lens {
     Float::from_int(renderer.post.width)
@@ -4339,7 +4440,11 @@ fn render_webgpu_present(
   post_write(renderer, POST_PASS_PRESENT, [
     frame_width,
     frame_height,
-    0.0F,
+    if has_auto_exposure {
+      1.0F
+    } else {
+      0.0F
+    },
     0.0F,
     0.0F,
     0.0F,
@@ -4366,6 +4471,7 @@ fn render_webgpu_present(
     0.0F,
     0.0F,
   ])
+  let ae_tag = if has_auto_exposure { "-ae" } else { "" }
   run_post_pass(
     renderer,
     encoder,
@@ -4378,12 +4484,14 @@ fn render_webgpu_present(
     post_textures(
       renderer,
       if lens {
-        "presentLens-\{source_key}"
+        "presentLens-\{source_key}\{ae_tag}"
       } else {
-        "present-\{source_key}"
+        "present-\{source_key}\{ae_tag}"
       },
       source,
-      if lit_ao {
+      if has_auto_exposure {
+        renderer.post.luma_avg.view
+      } else if lit_ao {
         renderer.post.ao_blur.view
       } else {
         white

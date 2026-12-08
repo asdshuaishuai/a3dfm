@@ -668,6 +668,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("hazeDistance", 0.25F, 64.0F),
         range("aperture", 0.0F, 1.0F),
         range("focus", 0.25F, 200.0F),
+        range("autoExposure", 0.0F, 1.0F),
         range("starField", 0.0F, 1.0F),
       ],
     },

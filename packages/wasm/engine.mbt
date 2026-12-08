@@ -1267,6 +1267,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_SKY_BACKGROUND, world.sky_background())
   host_metric(@core.METRIC_APERTURE, world.aperture())
   host_metric(@core.METRIC_FOCUS, world.focus())
+  host_metric(@core.METRIC_AUTO_EXPOSURE, world.auto_exposure())
   host_metric(@core.METRIC_HAZE, world.haze())
   host_metric(@core.METRIC_HAZE_DISTANCE, world.haze_distance())
   host_metric(@core.METRIC_STAR_FIELD, world.star_field())
@@ -1942,6 +1943,15 @@ pub fn focus() -> Int32 {
   match runtime.candidate {
     Some(world) => world.focus()
     None => runtime.world.focus()
+  }
+}
+
+///|
+#export_name("auto_exposure")
+pub fn auto_exposure() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.auto_exposure()
+    None => runtime.world.auto_exposure()
   }
 }
 
@@ -2864,6 +2874,9 @@ pub fn render() -> Int32 {
     hash = hash_i32(hash, world.aperture())
     hash = hash_i32(hash, world.focus())
   }
+  if world.auto_exposure() > 0 {
+    hash = hash_i32(hash, world.auto_exposure())
+  }
   hash = hash_i32(hash, camera.focal())
   // the shadow box is the frame's own: what it drew decided it, and it decides
   // in turn what else the next frame of this state and camera draws
@@ -3152,6 +3165,7 @@ pub fn render() -> Int32 {
   write_word(@core.REQUEST_SHADOW + 2, shadow.half.reinterpret_as_int())
   write_word(@core.REQUEST_SHADOW + 3, shadow.near.reinterpret_as_int())
   write_word(@core.REQUEST_SHADOW + 4, shadow.far.reinterpret_as_int())
+  write_word(@core.REQUEST_AUTO_EXPOSURE, world.auto_exposure())
   // the carriers of a structure are poses before they are draws: a carrier may
   // be hidden or out of the picture, and its evaluated matrix is made all the same
   if world.space_time_index() >= 0 {

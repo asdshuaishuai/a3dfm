@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render eighty-four analytic oracles on
+//   node scripts/check/gpu.mjs physics   render eighty-five analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -65,7 +65,9 @@
 //                                        built-in orb silhouette roundness against
 //                                        an exact perspective sphere, and grazing-
 //                                        angle shell attenuation with back-hemisphere
-//                                        culling (soft edge, Fresnel rim, and limb shell)
+//                                        culling (soft edge, Fresnel rim, and limb shell),
+//                                        and deterministic single-frame auto-exposure
+//                                        (log-average luminance key, EV compensation, blend, clamp)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)
@@ -2988,6 +2990,32 @@ async function pageOracles(config) {
       rim: await shellProbe(0, 2),
       limb: await shellProbe(1, 1),
     };
+    // Single-frame deterministic auto-exposure: a uniform white glowing plane fills the
+    // entire frame at linear radiance L (emissive = L / 2) times exposure. The 16x16 -> 1x1
+    // GPU log-average reduction measures avgLuma = L * exposure and scales the linear frame
+    // by mix(1, clamp(0.18 * exposure / avgLuma, 0.125, 8.0), autoExposure) before ACES.
+    const aePlaneId = engine.buildMesh({ kind: "plane", width: 12, depth: 12 }).id;
+    const aeProbe = async (level, autoExp, exposure = 1) => {
+      engine.reset(93);
+      const id = engine.spawnMesh({ meshId: aePlaneId, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
+      engine.material(id, { metallic: 0, roughness: 1, emissive: level / 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.camera([0, 0, 2], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure, autoExposure: autoExp, ambientColor: 0x000000, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const cx = Math.floor(width / 2);
+      const cy = Math.floor(height / 2);
+      return toRadiance(shot[(cy * width + cx) * 4]);
+    };
+    const autoExposure = {
+      darkOff: await aeProbe(0.05, 0, 1),
+      brightOff: await aeProbe(1.0, 0, 1),
+      darkOn: await aeProbe(0.05, 1, 1),
+      brightOn: await aeProbe(1.0, 1, 1),
+      compOn: await aeProbe(1.0, 1, 2),
+      halfOn: await aeProbe(1.0, 0.5, 1),
+      clampedOn: await aeProbe(2.0, 1, 1),
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4527,6 +4555,7 @@ async function pageOracles(config) {
       sceneIndirectCentre,
       orbRoundness,
       shellFade,
+      autoExposure,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4979,6 +5008,16 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"shellFade".padEnd(17)} ${ok ? "pass" : "FAIL"}  additive unit orb (opacity 0.5, minus bg): plain centre ${f.plain.c100.value.toFixed(3)} (2x=1.000); edge(2,0) centre ${f.edge.c100.value.toFixed(3)} (1x=0.500), mid ${f.edge.c50.value.toFixed(3)} (${e50.toFixed(3)}), limb ${f.edge.c28.value.toFixed(3)} (${e28.toFixed(3)}); rim(0,2) centre ${f.rim.c100.value.toFixed(3)} (0), mid ${f.rim.c50.value.toFixed(3)} (${r50.toFixed(3)}), limb ${f.rim.c28.value.toFixed(3)} (${r28.toFixed(3)}); limb(1,1) centre ${f.limb.c100.value.toFixed(3)} (0), mid ${f.limb.c50.value.toFixed(3)} (${l50.toFixed(3)}), outer ${f.limb.c28.value.toFixed(3)} (${l28.toFixed(3)})`);
         if (process.env.TRACE) console.log(`    shellFade raw ${JSON.stringify(f)}`);
+      }
+      {
+        const ae = entry.autoExposure;
+        const ok = Math.abs(ae.darkOff - 0.05) <= 0.008 && Math.abs(ae.brightOff - 1.0) <= 0.04 &&
+          Math.abs(ae.darkOn - 0.18) <= 0.01 && Math.abs(ae.brightOn - 0.18) <= 0.01 &&
+          Math.abs(ae.compOn - 0.36) <= 0.018 && Math.abs(ae.halfOn - 0.59) <= 0.025 &&
+          Math.abs(ae.clampedOn - 0.25) <= 0.015;
+        failed ||= !ok;
+        console.log(`  ${"autoExposure".padEnd(17)} ${ok ? "pass" : "FAIL"}  full-frame uniform glow: off dark ${ae.darkOff.toFixed(3)} (0.050) / bright ${ae.brightOff.toFixed(3)} (1.000); on=1 dark ${ae.darkOn.toFixed(3)} / bright ${ae.brightOn.toFixed(3)} (both 0.180); EV=2 ${ae.compOn.toFixed(3)} (0.360); half=0.5 ${ae.halfOn.toFixed(3)} (0.590); clamp(L=2, min 0.125) ${ae.clampedOn.toFixed(3)} (0.250)`);
+        if (process.env.TRACE) console.log(`    autoExposure raw ${JSON.stringify(ae)}`);
       }
       {
         const finding = entry.particleCollide;

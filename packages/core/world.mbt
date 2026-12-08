@@ -206,6 +206,7 @@ pub struct World {
   mut star_field : Int32
   mut aperture : Int32
   mut focus : Int32
+  mut auto_exposure : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -297,6 +298,7 @@ pub fn World::new() -> World {
     star_field: 0,
     aperture: 0,
     focus: ONE,
+    auto_exposure: 0,
     last_spawned: 0,
     last_error: ERR_NONE,
     query_id: 0,
@@ -353,6 +355,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.star_field = 0
   self.aperture = 0
   self.focus = ONE
+  self.auto_exposure = 0
   self.last_spawned = 0
   self.last_error = ERR_NONE
   self.query_id = 0
@@ -527,6 +530,7 @@ pub fn World::copy(self : World) -> World {
     star_field: self.star_field,
     aperture: self.aperture,
     focus: self.focus,
+    auto_exposure: self.auto_exposure,
     last_spawned: self.last_spawned,
     last_error: self.last_error,
     query_id: self.query_id,
@@ -884,6 +888,11 @@ pub fn World::aperture(self : World) -> Int32 {
 ///|
 pub fn World::focus(self : World) -> Int32 {
   self.focus
+}
+
+///|
+pub fn World::auto_exposure(self : World) -> Int32 {
+  self.auto_exposure
 }
 
 ///|
@@ -1915,6 +1924,7 @@ pub fn World::set_environment(
   star_field~ : Int32 = 0,
   aperture~ : Int32 = 0,
   focus~ : Int32 = ONE,
+  auto_exposure~ : Int32 = 0,
 ) -> Int32 {
   if ssr_strength < 0 || ssr_strength > ONE {
     return self.fail(ERR_INVALID_VALUE)
@@ -1941,6 +1951,9 @@ pub fn World::set_environment(
     return self.fail(ERR_INVALID_VALUE)
   }
   if focus < ONE / 4 || focus > 200 * ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if auto_exposure < 0 || auto_exposure > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if sky_strength < 0 || sky_strength > ONE {
@@ -2002,6 +2015,7 @@ pub fn World::set_environment(
   self.star_field = star_field
   self.aperture = aperture
   self.focus = focus
+  self.auto_exposure = auto_exposure
   self.succeed()
   ERR_NONE
 }
@@ -2063,6 +2077,9 @@ pub fn World::scalars_hash(self : World) -> UInt64 {
   if self.aperture > 0 {
     hash = hash_u64(hash, self.aperture.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, self.focus.reinterpret_as_uint().to_uint64())
+  }
+  if self.auto_exposure > 0 {
+    hash = hash_u64(hash, self.auto_exposure.reinterpret_as_uint().to_uint64())
   }
   hash
 }

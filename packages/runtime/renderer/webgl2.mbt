@@ -2372,6 +2372,7 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|uniform float uGradeGain;
   #|uniform float uGradeTone;
   #|uniform float uLinear;
+  #|uniform float uAutoExposure;
   #|out vec4 outColor;
   #|vec3 acesFilm(vec3 x) {
   #|  float a = 2.51;
@@ -2394,6 +2395,9 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|    + texture(uBloomTexture1, uv).rgb * 0.3
   #|    + texture(uBloomTexture2, uv).rgb * 0.2;
   #|  vec3 graded = color * mix(1.0, ao, uAoStrength) + bloom * uBloomStrength;
+  #|  if (uAutoExposure > 0.5) {
+  #|    graded *= texture(uAoTexture, vec2(0.5)).r;
+  #|  }
   #|  if (uLinear > 0.5) {
   #|    graded = toSrgb(acesFilm(graded));
   #|  }
@@ -2539,6 +2543,7 @@ const PRESENT_LENS_FRAGMENT_SOURCE : String =
   #|uniform float uGradeGain;
   #|uniform float uGradeTone;
   #|uniform float uLinear;
+  #|uniform float uAutoExposure;
   #|uniform sampler2D uDofTexture;
   #|uniform highp sampler2D uDepth;
   #|uniform vec2 uFull;
@@ -2580,6 +2585,9 @@ const PRESENT_LENS_FRAGMENT_SOURCE : String =
   #|    + texture(uBloomTexture1, uv).rgb * 0.3
   #|    + texture(uBloomTexture2, uv).rgb * 0.2;
   #|  vec3 graded = color * mix(1.0, ao, uAoStrength) + bloom * uBloomStrength;
+  #|  if (uAutoExposure > 0.5) {
+  #|    graded *= texture(uAoTexture, vec2(0.5)).r;
+  #|  }
   #|  if (uLinear > 0.5) {
   #|    graded = toSrgb(acesFilm(graded));
   #|  }
@@ -2601,6 +2609,49 @@ const PRESENT_LENS_FRAGMENT_SOURCE : String =
   #|    graded *= 1.0 - uGradeVignette * smoothstep(0.4, 1.0, d);
   #|  }
   #|  outColor = vec4(graded, 1.0);
+  #|}
+
+///|
+const LUMA_DOWN_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec2 vUv;
+  #|uniform sampler2D uSceneColor;
+  #|out vec4 outColor;
+  #|void main() {
+  #|  vec2 cell = floor(vUv * 16.0);
+  #|  float sum = 0.0;
+  #|  for (int oy = 0; oy < 4; oy++) {
+  #|    for (int ox = 0; ox < 4; ox++) {
+  #|      vec2 sampleUv = (cell * 4.0 + vec2(float(ox), float(oy)) + 0.5) / 64.0;
+  #|      vec3 rgb = max(texture(uSceneColor, sampleUv).rgb, vec3(0.0));
+  #|      float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+  #|      sum += log(max(luma, 1e-4));
+  #|    }
+  #|  }
+  #|  outColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+  #|}
+
+///|
+const LUMA_AVG_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uLumaDown;
+  #|uniform float uExposure;
+  #|uniform float uAutoExposure;
+  #|out vec4 outColor;
+  #|void main() {
+  #|  float sum = 0.0;
+  #|  for (int y = 0; y < 16; y++) {
+  #|    for (int x = 0; x < 16; x++) {
+  #|      sum += texelFetch(uLumaDown, ivec2(x, y), 0).r;
+  #|    }
+  #|  }
+  #|  float avgLuma = exp(sum / 256.0);
+  #|  float target = 0.18 * uExposure;
+  #|  float autoGain = clamp(target / max(avgLuma, 1e-4), 0.125, 8.0);
+  #|  float gain = mix(1.0, autoGain, uAutoExposure);
+  #|  outColor = vec4(gain, avgLuma, 0.0, 1.0);
   #|}
 
 ///|
@@ -3567,6 +3618,14 @@ priv struct GlRenderer {
   bloom_blur_uniforms : JsObject
   bloom_downsample_program : GlProgram
   bloom_downsample_uniforms : JsObject
+  luma_down_program : GlProgram
+  luma_down_uniforms : JsObject
+  luma_avg_program : GlProgram
+  luma_avg_uniforms : JsObject
+  mut luma_down_texture : GlTexture?
+  mut luma_down_framebuffer : GlFramebuffer?
+  mut luma_avg_texture : GlTexture?
+  mut luma_avg_framebuffer : GlFramebuffer?
   present_vao : GlVao
   mut msaa_framebuffer : JsValue
   mut msaa_color_renderbuffer : JsValue
@@ -4857,6 +4916,16 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     PRESENT_LENS_FRAGMENT_SOURCE,
   )
+  let luma_down_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    LUMA_DOWN_FRAGMENT_SOURCE,
+  )
+  let luma_avg_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    LUMA_AVG_FRAGMENT_SOURCE,
+  )
   let dof_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
@@ -4993,13 +5062,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let present_uniforms = uniform_map(gl, present_program, [
     "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
     "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
-    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear",
+    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear", "uAutoExposure",
   ])
   let present_lens_uniforms = uniform_map(gl, present_lens_program, [
     "uSceneColor", "uAoTexture", "uBloomTexture", "uBloomTexture1", "uBloomTexture2",
     "uAoStrength", "uBloomStrength", "uGradeSaturation", "uGradeContrast", "uGradeVignette",
-    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear", "uDofTexture",
-    "uDepth", "uFull", "uLens", "uFocal",
+    "uGradeLift", "uGradeGamma", "uGradeGain", "uGradeTone", "uLinear", "uAutoExposure",
+    "uDofTexture", "uDepth", "uFull", "uLens", "uFocal",
+  ])
+  let luma_down_uniforms = uniform_map(gl, luma_down_program, ["uSceneColor"])
+  let luma_avg_uniforms = uniform_map(gl, luma_avg_program, [
+    "uLumaDown", "uExposure", "uAutoExposure",
   ])
   let dof_uniforms = uniform_map(gl, dof_program, [
     "uSource", "uLensDepth", "uFull", "uHalf", "uLens", "uFocal",
@@ -5187,6 +5260,14 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     bloom_blur_uniforms,
     bloom_downsample_program,
     bloom_downsample_uniforms,
+    luma_down_program,
+    luma_down_uniforms,
+    luma_avg_program,
+    luma_avg_uniforms,
+    luma_down_texture: None,
+    luma_down_framebuffer: None,
+    luma_avg_texture: None,
+    luma_avg_framebuffer: None,
     present_vao: gl_create_vao(gl),
     msaa_framebuffer: js_null(),
     msaa_color_renderbuffer: js_null(),
@@ -5321,6 +5402,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "refraction", to_js("off"))
   js_set(features, "sceneIndirect", to_js("off"))
+  js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))
@@ -9247,6 +9329,7 @@ fn render_color(
     renderer.quality_bloom
   let has_bloom = bloom_strength > 0.0001
   let has_lens = js_float(js_get(plan, "environment"), "aperture") > 0.0001
+  let has_auto_exposure = js_float(environment, "autoExposure") > 0.0001
   let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let mut has_refractive = false
   for index in opaque_count..<groups.length() {
@@ -9285,6 +9368,7 @@ fn render_color(
     has_sky_bg ||
     has_structure ||
     has_lens ||
+    has_auto_exposure ||
     indirect
   let linear = offscreen && renderer.hdr
   if renderer.present_only {
@@ -10138,6 +10222,75 @@ fn run_lens(
 }
 
 ///|
+fn ensure_auto_exposure_targets(renderer : GlRenderer) -> Unit raise {
+  if renderer.luma_avg_framebuffer is Some(_) {
+    return
+  }
+  let gl = renderer.gl
+  let (down_tex, down_fb) = create_color_target(gl, 16, 16, true)
+  let (avg_tex, avg_fb) = create_color_target(gl, 1, 1, true)
+  renderer.luma_down_texture = Some(down_tex)
+  renderer.luma_down_framebuffer = Some(down_fb)
+  renderer.luma_avg_texture = Some(avg_tex)
+  renderer.luma_avg_framebuffer = Some(avg_fb)
+}
+
+///|
+// single-frame pure log-average luminance reduction (16x16 -> 1x1) of the linear HDR scene
+fn run_auto_exposure(
+  renderer : GlRenderer,
+  plan : JsValue,
+  auto_exposure : Float,
+) -> Unit raise {
+  ensure_auto_exposure_targets(renderer)
+  let gl = renderer.gl
+  let environment = js_get(plan, "environment")
+  let exposure : Float = from_js(js_get(environment, "exposure"))
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.luma_down_framebuffer.unwrap()),
+  )
+  gl_viewport(gl, 0, 0, 16, 16)
+  gl_use_program(gl, renderer.luma_down_program)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  if renderer.scene_texture is Some(texture) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  }
+  gl_uniform1i(gl, js_get(to_js(renderer.luma_down_uniforms), "uSceneColor"), 0)
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.luma_avg_framebuffer.unwrap()),
+  )
+  gl_viewport(gl, 0, 0, 1, 1)
+  gl_use_program(gl, renderer.luma_avg_program)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.luma_down_texture.unwrap()),
+  )
+  gl_uniform1i(gl, js_get(to_js(renderer.luma_avg_uniforms), "uLumaDown"), 0)
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.luma_avg_uniforms), "uExposure"),
+    exposure,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(renderer.luma_avg_uniforms), "uAutoExposure"),
+    auto_exposure,
+  )
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+}
+
+///|
 fn present_scene(
   renderer : GlRenderer,
   plan : JsValue,
@@ -10147,7 +10300,7 @@ fn present_scene(
   bloom_strength : Float,
   linear : Bool,
   lens~ : Bool = false,
-) -> Unit {
+) -> Unit raise {
   let gl = renderer.gl
   let environment = js_get(plan, "environment")
   let uniforms = if lens {
@@ -10155,6 +10308,8 @@ fn present_scene(
   } else {
     renderer.present_uniforms
   }
+  let auto_exposure : Float = from_js(js_get(environment, "autoExposure"))
+  let has_auto_exposure = auto_exposure > 0.0001 && linear
   let grade_saturation : Float = from_js(js_get(environment, "gradeSaturation"))
   let grade_contrast : Float = from_js(js_get(environment, "gradeContrast"))
   let grade_vignette : Float = from_js(js_get(environment, "gradeVignette"))
@@ -10162,6 +10317,9 @@ fn present_scene(
   let grade_gamma : Float = from_js(js_get(environment, "gradeGamma"))
   let grade_gain : Float = from_js(js_get(environment, "gradeGain"))
   let grade_tone : Float = from_js(js_get(environment, "gradeTone"))
+  if has_auto_exposure {
+    run_auto_exposure(renderer, plan, auto_exposure)
+  }
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   if has_bloom {
     run_bloom(renderer, plan)
@@ -10187,6 +10345,15 @@ fn present_scene(
       0.0F
     },
   )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(uniforms), "uAutoExposure"),
+    if has_auto_exposure {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   gl_bind_vao(gl, to_js(renderer.present_vao))
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   if renderer.scene_texture is Some(texture) {
@@ -10194,7 +10361,19 @@ fn present_scene(
   }
   gl_uniform1i(gl, js_get(to_js(uniforms), "uSceneColor"), 0)
   gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
-  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(renderer.white_texture))
+  if has_auto_exposure {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.luma_avg_texture.unwrap()),
+    )
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
   gl_uniform1i(gl, js_get(to_js(uniforms), "uAoTexture"), 1)
   // the occlusion was applied to the diffuse albedo while the scene was shaded
   gl_uniform1f(gl, js_get(to_js(uniforms), "uAoStrength"), 0.0F)

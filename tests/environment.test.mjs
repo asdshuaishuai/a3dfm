@@ -278,7 +278,7 @@ test("screen-space reflection strength is gated environment state like the other
   const plan = engine.renderPlan();
   assert.ok(Math.abs(plan.environment.ssrStrength - 0.8) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
-  assert.equal(observation.planLength, (110 + 73) * 4);
+  assert.equal(observation.planLength, (111 + 73) * 4);
   twin.environment({ ssrStrength: 0.8 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
 });
@@ -312,7 +312,7 @@ test("shadow softness is gated environment state that leaves default hashes alon
   assert.ok(Math.abs(plan.environment.shadowSoftness - 0.6) < 0.0001);
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (110 + 73) * 4);
+  assert.equal(observation.planLength, (111 + 73) * 4);
   twin.environment({ shadowSoftness: 0.6 });
   assert.equal(twin.renderPlan().hashHex, plan.hashHex);
   const before = engine.observe().stateHashHex;
@@ -358,7 +358,7 @@ test("the ambient model is gated environment state that leaves default hashes al
   assert.equal(plan.environment.ambientModel, "sky");
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(observation.planLength, (110 + 73) * 4);
+  assert.equal(observation.planLength, (111 + 73) * 4);
   assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", SKY_COLUMNS, SKY_ROWS, 1, "rgba8"]);
   assert.equal(plan.skyTable.pixels.length, SKY_COLUMNS * SKY_ROWS * 4);
   assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
@@ -492,7 +492,7 @@ test("lamp shadows are gated environment state that leaves default hashes alone"
   assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
   assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
-  assert.equal(engine.observe().planLength, (110 + 2 * 73) * 4);
+  assert.equal(engine.observe().planLength, (111 + 2 * 73) * 4);
   assert.equal(engine.environment({ lampShadows: 1.5 }).lastError, -5);
   assert.equal(engine.environment({ lampShadows: -0.1 }).lastError, -5);
   assert.equal(engine.observe().environment.lampShadows, 0);
@@ -541,6 +541,37 @@ test("additive opacityMode, scatter edgeFade, lightColor/ambientColor tracks, an
   assert.notEqual(at0.environment.ambientColor, at60.environment.ambientColor);
   assert.notEqual(at0.snapshotHashHex, at60.snapshotHashHex);
   assert.ok(plainHash !== 0n);
+});
+
+test("autoExposure is gated environment state that leaves default hashes alone", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  for (const target of [plain, engine]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+  }
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(engine.environment({ autoExposure: 0 }).lastError, 0);
+  assert.equal(engine.observe().environment.autoExposure, 0);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  const bad = engine.environment({ autoExposure: 1.5 });
+  assert.equal(bad.lastError, -5);
+  assert.ok(bad.diagnostics.some((entry) => entry.code === "AF202" && entry.param === "autoExposure"));
+  assert.equal(engine.environment({ autoExposure: -0.25 }).lastError, -5);
+  assert.equal(engine.observe().environment.autoExposure, 0);
+  assert.equal(engine.environment({ autoExposure: 0.75 }).lastError, 0);
+  assert.equal(engine.observe().environment.autoExposure, 0.75);
+  assert.equal(engine.installManifest().environment.autoExposure, 0.75);
+  assert.equal(engine.renderPlan().environment.autoExposure, 0.75);
+  assert.notEqual(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  assert.equal(engine.environment({ autoExposure: 0.25 }).lastError, 0);
+  assert.equal(engine.observeActive().environment.autoExposure, 0.25);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHashHex, before);
 });
 
 test("aerial perspective haze is validated, hashed only when on, and reaches observe and the plan", () => {

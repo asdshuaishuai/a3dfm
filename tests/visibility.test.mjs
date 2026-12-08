@@ -37,9 +37,9 @@ test("the frame's records are what it draws, and what it leaves out follows, nam
   assert.deepEqual([plan.entityCount, plan.culledCount], [2, 1]);
   // the header, a record of seventy-three words for each draw (the entity's
   // sixty-nine and the four that key it), four words for what is left out
-  assert.equal(engine.exports.plan_length(), (110 + 2 * 73 + 4) * 4);
+  assert.equal(engine.exports.plan_length(), (111 + 2 * 73 + 4) * 4);
   // the four words are the id and where it stands, the words its record would carry for them
-  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (110 + 2 * 73) * 4, 4);
+  const named = new Int32Array(engine.exports.memory.buffer, engine.exports.plan_address() + (111 + 2 * 73) * 4, 4);
   assert.equal(named[0], out);
   const floats = new Float32Array(named.buffer, named.byteOffset + 4, 3);
   assert.deepEqual([...floats], [12, 0, 9.5]);
@@ -65,7 +65,7 @@ test("an entity the frame left out becomes a draw when it comes into the picture
   assert.equal(engine.light([60, 50, 60], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();
   assert.deepEqual([ids(plan.draws), ids(plan.culled)], [[], [orb, behind, out]]);
-  assert.equal(engine.exports.plan_length(), (110 + 3 * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (111 + 3 * 4) * 4);
   // the key light's shadow box alone keeps an entity that is out of the picture
   assert.equal(engine.light([-4, 8, 5], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();

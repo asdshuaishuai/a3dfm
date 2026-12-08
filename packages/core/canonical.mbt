@@ -78,6 +78,9 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
   put(self.star_field)
   put(self.aperture)
   put(self.focus)
+  if self.auto_exposure > 0 {
+    put(self.auto_exposure)
+  }
   let mut count = 0
   for entity in self.entities {
     if entity.alive {

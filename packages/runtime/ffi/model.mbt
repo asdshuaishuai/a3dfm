@@ -319,6 +319,7 @@ pub(all) struct Environment {
   starField : Float
   aperture : Float
   focus : Float
+  autoExposure : Float
 }
 
 ///|

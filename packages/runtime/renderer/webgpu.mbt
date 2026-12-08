@@ -3476,6 +3476,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
   js_set(features, "shadowFit", to_js("visible-content"))
   js_set(features, "sceneProbe", to_js("atlas-6-face"))
+  js_set(features, "autoExposure", to_js("frame-log-average"))
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))
@@ -4722,6 +4723,7 @@ fn render_webgpu_color(
     renderer.quality_bloom
   let has_bloom = bloom_strength > 0.0001
   let has_lens = js_float(environment, "aperture") > 0.0001
+  let has_auto_exposure = js_float(environment, "autoExposure") > 0.0001
   let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let sky_bg : Float = from_js(js_get(environment, "skyBackground"))
   // aerial perspective state, read by write_uniform for every draw of this frame
@@ -4774,6 +4776,7 @@ fn render_webgpu_color(
     !has_sky_bg &&
     !has_structure &&
     !has_lens &&
+    !has_auto_exposure &&
     !renderer.still {
     if gpu_profile_step(renderer, "color") {
       gpu_flush(renderer, encoder)

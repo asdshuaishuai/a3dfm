@@ -666,6 +666,10 @@ pub extern "js" fn wasm_focus(exports : JsObject) -> Int32 =
   #| (exports) => exports.focus()
 
 ///|
+pub extern "js" fn wasm_auto_exposure(exports : JsObject) -> Int32 =
+  #| (exports) => exports.auto_exposure()
+
+///|
 pub extern "js" fn wasm_sky_table_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.sky_table_address()
 

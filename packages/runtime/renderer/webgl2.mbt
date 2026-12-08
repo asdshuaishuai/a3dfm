@@ -8,7 +8,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let program = create_program(
     gl,
     vertex_source(),
-    variant_fragment_source(false, false, false),
+    variant_fragment_source(false, false, false, false),
   )
   let shadow_program = create_program(
     gl,
@@ -259,7 +259,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     canvas: from_js(canvas),
     gl,
     program,
-    main_variants: FixedArray::makei(8, fn(index) {
+    main_variants: FixedArray::makei(16, fn(index) {
       if index == 0 {
         Some(MainVariant::{ program, uniforms, })
       } else {
@@ -301,6 +301,13 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     quality_parallax: 0.0,
     quality_refraction: 0.0,
     quality_indirect: 0.0,
+    quality_aa: 0.0,
+    post_aa_program: None,
+    post_aa_uniforms: None,
+    aa_texture: None,
+    aa_framebuffer: None,
+    aa_width: 0,
+    aa_height: 0,
     volume_resolution: 1.0,
     volume_steps: 48,
     volume_upsample_program,
@@ -515,6 +522,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "refraction", to_js("off"))
   js_set(features, "sceneIndirect", to_js("off"))
+  js_set(features, "antialias", to_js("off"))
   js_set(features, "linePrimitives", to_js("screen-space-quad"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
@@ -679,6 +687,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       renderer.quality_refraction = quality_opt_in(config, "refraction")
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
+      renderer.quality_aa = quality_opt_in(config, "antialias")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)
@@ -729,6 +738,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
             "off"
           },
         ),
+      )
+      js_set(
+        renderer.features,
+        "antialias",
+        to_js(if renderer.quality_aa > 0.5 { "fxaa-specular" } else { "off" }),
       )
     }),
   )
@@ -1115,8 +1129,9 @@ fn render_color(
   let indirect = renderer.quality_indirect > 0.5 &&
     opaque_count > 0 &&
     renderer.hdr
+  let has_aa = renderer.quality_aa > 0.5
   // opaque draws always use the lean non-refractive program; refractive draws switch lazily in the transparent batch
-  select_main_program(renderer, false, indirect, has_shell)
+  select_main_program(renderer, false, indirect, has_shell, specular_aa=has_aa)
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
     renderer.quality_ao
@@ -1177,6 +1192,7 @@ fn render_color(
     has_structure ||
     has_lens ||
     has_auto_exposure ||
+    has_aa ||
     indirect
   let linear = offscreen && renderer.hdr
   if renderer.present_only {
@@ -1321,7 +1337,13 @@ fn render_color(
           render_depth_prepass(renderer, plan, groups, width, height)
         }
         if has_transmission && renderer.quality_refraction > 0.5 {
-          select_main_program(renderer, true, indirect, has_shell)
+          select_main_program(
+            renderer,
+            true,
+            indirect,
+            has_shell,
+            specular_aa=has_aa,
+          )
           upload_main_frame_uniforms(
             renderer, plan, light_vp, width, height, ao_strength, has_ao, linear,
           )
@@ -1364,7 +1386,13 @@ fn render_color(
         gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
         gl_viewport(gl, 0, 0, width, height)
         if !switched_refraction {
-          select_main_program(renderer, true, indirect, has_shell)
+          select_main_program(
+            renderer,
+            true,
+            indirect,
+            has_shell,
+            specular_aa=has_aa,
+          )
           upload_main_frame_uniforms(
             renderer, plan, light_vp, width, height, ao_strength, has_ao, linear,
           )

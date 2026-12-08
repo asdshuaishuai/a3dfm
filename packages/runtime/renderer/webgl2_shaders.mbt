@@ -648,6 +648,12 @@ const FRAGMENT_TAIL : String =
   #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
   #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
   #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
+  #|#ifdef SPECULAR_AA
+  #|  vec3 dndu = dFdx(n);
+  #|  vec3 dndv = dFdy(n);
+  #|  float specVar = clamp(0.25 * (dot(dndu, dndu) + dot(dndv, dndv)), 0.0, 0.18);
+  #|  roughness = sqrt(clamp(roughness * roughness + specVar, 0.0016, 1.0));
+  #|#endif
   #|  float emissive = uMaterial.z;
   #|  float clearcoat = uMaterial.w;
   #|  float foam = 0.0;
@@ -2744,6 +2750,98 @@ const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|  float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
   #|  float excess = max(luminance - uThreshold, 0.0);
   #|  outColor = vec4(color * (excess / max(luminance, 0.0001)), 1.0);
+  #|}
+
+///|
+const POST_AA_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec2 vUv;
+  #|uniform sampler2D uSource;
+  #|uniform vec2 uTexel;
+  #|out vec4 outColor;
+  #|float aaLuma(vec3 c) {
+  #|  return dot(c, vec3(0.299, 0.587, 0.114));
+  #|}
+  #|float aaStep(int index) {
+  #|  if (index <= 3) return 1.0;
+  #|  if (index == 4) return 1.5;
+  #|  if (index <= 7) return 2.0;
+  #|  if (index == 8) return 4.0;
+  #|  return 8.0;
+  #|}
+  #|void main() {
+  #|  vec2 uv = vUv;
+  #|  vec3 rgbM = textureLod(uSource, uv, 0.0).rgb;
+  #|  float lumaM = aaLuma(rgbM);
+  #|  float lumaN = aaLuma(textureLod(uSource, uv + vec2(0.0, uTexel.y), 0.0).rgb);
+  #|  float lumaS = aaLuma(textureLod(uSource, uv - vec2(0.0, uTexel.y), 0.0).rgb);
+  #|  float lumaE = aaLuma(textureLod(uSource, uv + vec2(uTexel.x, 0.0), 0.0).rgb);
+  #|  float lumaW = aaLuma(textureLod(uSource, uv - vec2(uTexel.x, 0.0), 0.0).rgb);
+  #|  float lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW, lumaE)));
+  #|  float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW, lumaE)));
+  #|  float lumaRange = lumaMax - lumaMin;
+  #|  if (lumaRange < max(0.0312, lumaMax * 0.125)) {
+  #|    outColor = vec4(rgbM, 1.0);
+  #|    return;
+  #|  }
+  #|  float lumaNW = aaLuma(textureLod(uSource, uv + vec2(-uTexel.x, uTexel.y), 0.0).rgb);
+  #|  float lumaNE = aaLuma(textureLod(uSource, uv + vec2(uTexel.x, uTexel.y), 0.0).rgb);
+  #|  float lumaSW = aaLuma(textureLod(uSource, uv + vec2(-uTexel.x, -uTexel.y), 0.0).rgb);
+  #|  float lumaSE = aaLuma(textureLod(uSource, uv + vec2(uTexel.x, -uTexel.y), 0.0).rgb);
+  #|  float edgeHorz = abs(0.25 * lumaNW - 0.5 * lumaW + 0.25 * lumaSW) + abs(0.5 * lumaN - lumaM + 0.5 * lumaS) + abs(0.25 * lumaNE - 0.5 * lumaE + 0.25 * lumaSE);
+  #|  float edgeVert = abs(0.25 * lumaNW - 0.5 * lumaN + 0.25 * lumaNE) + abs(0.5 * lumaW - lumaM + 0.5 * lumaE) + abs(0.25 * lumaSW - 0.5 * lumaS + 0.25 * lumaSE);
+  #|  bool isHorizontal = edgeHorz >= edgeVert;
+  #|  float luma1 = isHorizontal ? lumaS : lumaW;
+  #|  float luma2 = isHorizontal ? lumaN : lumaE;
+  #|  float grad1 = abs(luma1 - lumaM);
+  #|  float grad2 = abs(luma2 - lumaM);
+  #|  float stepLen = isHorizontal ? uTexel.y : uTexel.x;
+  #|  float lumaLocalAvg = 0.0;
+  #|  if (grad1 >= grad2) {
+  #|    stepLen = -stepLen;
+  #|    lumaLocalAvg = 0.5 * (luma1 + lumaM);
+  #|  } else {
+  #|    lumaLocalAvg = 0.5 * (luma2 + lumaM);
+  #|  }
+  #|  float gradScaled = 0.25 * max(grad1, grad2);
+  #|  vec2 currentUv = uv + (isHorizontal ? vec2(0.0, stepLen * 0.5) : vec2(stepLen * 0.5, 0.0));
+  #|  vec2 offset = isHorizontal ? vec2(uTexel.x, 0.0) : vec2(0.0, uTexel.y);
+  #|  vec2 uvNeg = currentUv - offset;
+  #|  vec2 uvPos = currentUv + offset;
+  #|  float lumaEndNeg = aaLuma(textureLod(uSource, uvNeg, 0.0).rgb) - lumaLocalAvg;
+  #|  float lumaEndPos = aaLuma(textureLod(uSource, uvPos, 0.0).rgb) - lumaLocalAvg;
+  #|  bool reachedNeg = abs(lumaEndNeg) >= gradScaled;
+  #|  bool reachedPos = abs(lumaEndPos) >= gradScaled;
+  #|  for (int i = 1; i < 10; i++) {
+  #|    if (reachedNeg && reachedPos) break;
+  #|    float s = aaStep(i);
+  #|    if (!reachedNeg) {
+  #|      uvNeg -= offset * s;
+  #|      lumaEndNeg = aaLuma(textureLod(uSource, uvNeg, 0.0).rgb) - lumaLocalAvg;
+  #|      reachedNeg = abs(lumaEndNeg) >= gradScaled;
+  #|    }
+  #|    if (!reachedPos) {
+  #|      uvPos += offset * s;
+  #|      lumaEndPos = aaLuma(textureLod(uSource, uvPos, 0.0).rgb) - lumaLocalAvg;
+  #|      reachedPos = abs(lumaEndPos) >= gradScaled;
+  #|    }
+  #|  }
+  #|  float distNeg = isHorizontal ? (uv.x - uvNeg.x) : (uv.y - uvNeg.y);
+  #|  float distPos = isHorizontal ? (uvPos.x - uv.x) : (uvPos.y - uv.y);
+  #|  bool isNegCloser = distNeg < distPos;
+  #|  float distMin = min(distNeg, distPos);
+  #|  float span = max(distNeg + distPos, 1e-6);
+  #|  bool lumaCenterSmaller = lumaM < lumaLocalAvg;
+  #|  bool goodSpan = ((isNegCloser ? lumaEndNeg : lumaEndPos) < 0.0) != lumaCenterSmaller;
+  #|  float edgeOffset = goodSpan ? (0.5 - distMin / span) : 0.0;
+  #|  float lumaAvg = (2.0 * (lumaN + lumaS + lumaE + lumaW) + lumaNW + lumaNE + lumaSW + lumaSE) / 12.0;
+  #|  float subpix = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0, 1.0);
+  #|  float subpixBlend = (-2.0 * subpix + 3.0) * subpix * subpix;
+  #|  float subpixOffset = subpixBlend * subpixBlend * 0.75;
+  #|  float finalOffset = max(edgeOffset, subpixOffset);
+  #|  vec2 finalUv = uv + (isHorizontal ? vec2(0.0, finalOffset * stepLen) : vec2(finalOffset * stepLen, 0.0));
+  #|  outColor = vec4(textureLod(uSource, finalUv, 0.0).rgb, 1.0);
   #|}
 
 ///|

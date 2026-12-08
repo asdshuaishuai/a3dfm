@@ -2666,6 +2666,186 @@ async function pageOracles(config) {
       grad: await lineGradProbe(),
       occ: await lineOccProbe(),
     };
+    // Single-frame post-process directional AA + normal-variance specular AA (E6 / 5.6a):
+    // 1) postAA: a cutout quad rolled 0.08 rad in the screen plane gives a shallow edge
+    //    that the 4x MSAA resolve still leaves stepped (about 0.25 px of coverage error per
+    //    column). With antialias on, the post filter cuts that error by at least 40%,
+    //    while flat interior and background pixels stay bit-identical (0 level shift).
+    // 2) specularAA: sinusoidal normal-map ridges on a metal plane give every pixel a large
+    //    screen-space normal derivative; antialias on raises the effective GGX roughness
+    //    there and takes the specular peak and variance down. The same plane with no normal
+    //    map has a zero derivative and stays unchanged (< 1.5% shift).
+    const aaRenderer = backend === "webgl2" ? glRenderer : gpu;
+    const postAA = await (async () => {
+      engine.reset(95);
+      const mask = [];
+      for (let y = 0; y < 64; y += 1) {
+        const a = y >= 32 ? 255 : 0;
+        for (let x = 0; x < 4; x += 1) mask.push(255, 255, 255, a);
+      }
+      const tex = engine.uploadTexture({ width: 4, height: 64, pixels: mask, wrap: 0, filter: 0 });
+      const theta = 0.08;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const rot = (x, y) => [x * cosT - y * sinT, x * sinT + y * cosT, 0];
+      const p0 = rot(-2, -1);
+      const p1 = rot(2, -1);
+      const p2 = rot(2, 1);
+      const p3 = rot(-2, 1);
+      const quad = engine.uploadMesh(
+        new Float32Array([
+          ...p0, 0, 0, 1, 0, 0,
+          ...p1, 0, 0, 1, 1, 0,
+          ...p2, 0, 0, 1, 1, 1,
+          ...p3, 0, 0, 1, 0, 1,
+        ]),
+        new Uint32Array([0, 1, 2, 0, 2, 3]),
+      );
+      const card = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+      engine.material(card, { metallic: 0, roughness: 1, emissive: 0.7, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.texture(card, tex.id);
+      engine.opacityMode(card, "cutout");
+      engine.camera([0, 0, 5], [0, 0, 0]);
+      engine.light([0, 4, 5], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, bloomStrength: 0 });
+      aaRenderer.setQuality({ antialias: false });
+      const offShot = await capture(engine, backend, "post-aa-off");
+      aaRenderer.setQuality({ antialias: true });
+      const featureOn = aaRenderer.features.antialias;
+      const onShot = await capture(engine, backend, "post-aa-on");
+      aaRenderer.setQuality({ antialias: false });
+      const featureOff = aaRenderer.features.antialias;
+      engine.reset(95);
+      engine.releaseMesh(quad.id);
+      engine.releaseTexture(tex.id);
+      const cx = Math.floor(width / 2);
+      const cy = Math.floor(height / 2);
+      const lumaAt = (shot, x, y) => {
+        const i = (y * width + x) * 4;
+        return (0.299 * shot[i] + 0.587 * shot[i + 1] + 0.114 * shot[i + 2]) / 255;
+      };
+      const pxDiff = (a, b, x, y) => {
+        const i = (y * width + x) * 4;
+        return Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+      };
+      const topLuma = lumaAt(offShot, cx, cy - 55);
+      const botLuma = lumaAt(offShot, cx, cy + 55);
+      const fgLuma = Math.max(topLuma, botLuma);
+      const bgLuma = Math.min(topLuma, botLuma);
+      const span = Math.max(fgLuma - bgLuma, 1e-4);
+      const flatDiff = Math.max(pxDiff(onShot, offShot, cx, cy - 55), pxDiff(onShot, offShot, cx, cy + 55));
+      const xs = [];
+      const covOff = [];
+      const covOn = [];
+      for (let x = cx - 80; x <= cx + 80; x += 1) {
+        let sOff = 0;
+        let sOn = 0;
+        for (let y = cy - 28; y <= cy + 28; y += 1) {
+          sOff += Math.min(Math.max((lumaAt(offShot, x, y) - bgLuma) / span, 0), 1);
+          sOn += Math.min(Math.max((lumaAt(onShot, x, y) - bgLuma) / span, 0), 1);
+        }
+        xs.push(x - cx);
+        covOff.push(sOff);
+        covOn.push(sOn);
+      }
+      const n = xs.length;
+      const meanYOff = covOff.reduce((a, b) => a + b, 0) / n;
+      const meanYOn = covOn.reduce((a, b) => a + b, 0) / n;
+      let sxx = 0;
+      let sxy = 0;
+      for (let i = 0; i < n; i += 1) {
+        sxx += xs[i] * xs[i];
+        sxy += xs[i] * (covOff[i] - meanYOff);
+      }
+      const slope = sxy / Math.max(sxx, 1e-6);
+      let errOff = 0;
+      let errOn = 0;
+      for (let i = 0; i < n; i += 1) {
+        errOff += Math.abs(covOff[i] - (meanYOff + slope * xs[i]));
+        errOn += Math.abs(covOn[i] - (meanYOn + slope * xs[i]));
+      }
+      errOff /= n;
+      errOn /= n;
+      return {
+        errOff,
+        errOn,
+        ratio: errOn / Math.max(errOff, 1e-6),
+        slope: Math.abs(slope),
+        flatDiff,
+        contrast: span,
+        featureOn,
+        featureOff,
+      };
+    })();
+    const specularAA = await (async () => {
+      // Smooth sinusoidal normal-map ridges (period 8 texels on 64x64) on a metallic plane at
+      // roughness 0.30 (above distributionGGX's 0.0001 denom clamp so D(n=h,r) = 1/(pi*r^4)):
+      // high dFdx(n) raises effective roughness under Specular AA, cutting specular peak and
+      // variance by > 40%, while the same plane without normal variation (dFdx(n)=dFdy(n)=0)
+      // stays invariant (< 1.5% shift).
+      const nmap = [];
+      for (let y = 0; y < 64; y += 1) {
+        for (let x = 0; x < 64; x += 1) {
+          const phi = (x / 8) * Math.PI * 2;
+          const tx = 0.75 * Math.sin(phi);
+          const tz = Math.sqrt(Math.max(1 - tx * tx, 0.01));
+          nmap.push(Math.round((tx * 0.5 + 0.5) * 255), 128, Math.round((tz * 0.5 + 0.5) * 255), 255);
+        }
+      }
+      const probeCard = async (withNormal, tag) => {
+        engine.reset(96);
+        const ntex = withNormal ? engine.uploadTexture({ width: 64, height: 64, pixels: nmap, wrap: 1, filter: 1 }) : null;
+        const mesh = engine.buildMesh({ kind: "plane", width: 2.0, depth: 2.0 });
+        const card = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], rotation: [Math.PI / 2 - 0.03, 0, 0], color: 0xffffff }).lastSpawned;
+        engine.material(card, { metallic: 1, roughness: 0.30, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+        if (ntex) engine.normalTexture(card, ntex.id);
+        engine.camera([0, 0, 5], [0, 0, 0]);
+        engine.light([0, 0.3, 5], 0x242424);
+        engine.environment({ exposure: 0.25, ambientColor: 0x000000, ambientIntensity: 0, bloomStrength: 0, gradeGain: 1.0001 });
+        aaRenderer.setQuality({ antialias: false });
+        const offShot = await capture(engine, backend, `spec-aa-${tag}-off`);
+        aaRenderer.setQuality({ antialias: true });
+        const onShot = await capture(engine, backend, `spec-aa-${tag}-on`);
+        aaRenderer.setQuality({ antialias: false });
+        engine.reset(96);
+        if (ntex) engine.releaseTexture(ntex.id);
+        const cx = Math.floor(width / 2);
+        const cy = Math.floor(height / 2);
+        const stats = (shot) => {
+          const vals = [];
+          let peak = 0;
+          let sum = 0;
+          for (let dy = -20; dy <= 20; dy += 1) {
+            for (let dx = -40; dx <= 40; dx += 1) {
+              const i = ((cy + dy) * width + (cx + dx)) * 4;
+              const r = (toRadiance(shot[i]) + toRadiance(shot[i + 1]) + toRadiance(shot[i + 2])) / 3;
+              vals.push(r);
+              sum += r;
+              if (r > peak) peak = r;
+            }
+          }
+          const mean = sum / vals.length;
+          let variance = 0;
+          for (const v of vals) variance += (v - mean) * (v - mean);
+          variance /= vals.length;
+          return { peak, variance, mean };
+        };
+        return { off: stats(offShot), on: stats(onShot) };
+      };
+      const bumpy = await probeCard(true, "bumpy");
+      const flat = await probeCard(false, "flat");
+      return {
+        peakOff: bumpy.off.peak,
+        peakOn: bumpy.on.peak,
+        peakRatio: bumpy.on.peak / Math.max(bumpy.off.peak, 1e-6),
+        varOff: bumpy.off.variance,
+        varOn: bumpy.on.variance,
+        varRatio: bumpy.on.variance / Math.max(bumpy.off.variance, 1e-9),
+        flatOff: flat.off.mean,
+        flatOn: flat.on.mean,
+        flatShift: Math.abs(flat.on.mean - flat.off.mean) / Math.max(flat.off.mean, 1e-6),
+      };
+    })();
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4207,6 +4387,8 @@ async function pageOracles(config) {
       shellFade,
       autoExposure,
       linePrimitive,
+      postAA,
+      specularAA,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4647,6 +4829,22 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"linePrimitive".padEnd(17)} ${ok ? "pass" : "FAIL"}  screen-space wide lines: w6=${lp.w6}px (6), w12=${lp.w12}px (12), 2x dist w8=${lp.w8Near}/${lp.w8Far}px; vertex grad L=(${lp.grad.left.map((v) => v.toFixed(2)).join(",")}) M=(${lp.grad.mid.map((v) => v.toFixed(2)).join(",")}) R=(${lp.grad.right.map((v) => v.toFixed(2)).join(",")}); depth occ=(${lp.occ.occluded.map((v) => v.toFixed(2)).join(",")}) exposed=(${lp.occ.exposed.map((v) => v.toFixed(2)).join(",")})`);
         if (process.env.TRACE) console.log(`    linePrimitive raw ${JSON.stringify(lp)}`);
+      }
+      {
+        const pa = entry.postAA;
+        const ok = pa.contrast > 0.4 && pa.errOff > 0.18 && pa.ratio <= 0.60 &&
+          pa.flatDiff === 0 && pa.featureOn === "fxaa-specular" && pa.featureOff === "off";
+        failed ||= !ok;
+        console.log(`  ${"postAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  tilted cutout silhouette (slope ${pa.slope.toFixed(3)}): coverage error off ${pa.errOff.toFixed(3)} px -> on ${pa.errOn.toFixed(3)} px (${(pa.ratio * 100).toFixed(1)}%, <=60%), flat shift ${pa.flatDiff} lv (0), features ${pa.featureOn}/${pa.featureOff}`);
+        if (process.env.TRACE) console.log(`    postAA raw ${JSON.stringify(pa)}`);
+      }
+      {
+        const sa = entry.specularAA;
+        const ok = sa.peakOff > 0.2 && sa.peakRatio <= 0.85 && sa.varRatio <= 0.80 &&
+          sa.flatOff > 0.15 && sa.flatShift <= 0.015;
+        failed ||= !ok;
+        console.log(`  ${"specularAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  sinusoidal normal ridges (r=0.30): peak ${sa.peakOff.toFixed(3)} -> ${sa.peakOn.toFixed(3)} (${(sa.peakRatio * 100).toFixed(1)}%, <=85%), var ratio ${(sa.varRatio * 100).toFixed(1)}% (<=80%); flat plane ${sa.flatOff.toFixed(3)} -> ${sa.flatOn.toFixed(3)} (shift ${(sa.flatShift * 100).toFixed(2)}%, <=1.5%)`);
+        if (process.env.TRACE) console.log(`    specularAA raw ${JSON.stringify(sa)}`);
       }
       {
         const finding = entry.particleCollide;

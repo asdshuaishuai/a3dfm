@@ -2058,6 +2058,31 @@ fn run_auto_exposure(
 }
 
 ///|
+fn ensure_aa_target(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.aa_framebuffer is Some(_) &&
+    renderer.aa_width == width &&
+    renderer.aa_height == height {
+    return
+  }
+  let gl = renderer.gl
+  if renderer.aa_texture is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.aa_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  let (texture, framebuffer) = create_color_target(gl, width, height, false)
+  renderer.aa_texture = Some(texture)
+  renderer.aa_framebuffer = Some(framebuffer)
+  renderer.aa_width = width
+  renderer.aa_height = height
+}
+
+///|
 fn present_scene(
   renderer : GlRenderer,
   plan : JsValue,
@@ -2092,6 +2117,17 @@ fn present_scene(
     run_bloom(renderer, plan)
   }
   profile_mark(renderer, "bloom")
+  let run_aa = renderer.quality_aa > 0.5
+  if run_aa {
+    ensure_aa_target(renderer, width, height)
+    gl_bind_framebuffer(
+      gl,
+      gl_const(gl, "FRAMEBUFFER"),
+      to_js(renderer.aa_framebuffer.unwrap()),
+    )
+  } else {
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  }
   gl_viewport(gl, 0, 0, width, height)
   gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_disable(gl, gl_const(gl, "BLEND"))
@@ -2234,6 +2270,31 @@ fn present_scene(
   }
   gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
   profile_mark(renderer, "present")
+  if run_aa {
+    // the frame is now a finished picture in the aa target; the filter reads it
+    // through explicit lod 0 alone, since it returns early and searches in
+    // divergent loops, where a derivative-fed lookup is undefined
+    let (aa_program, aa_uniforms) = ensure_post_aa_program(renderer)
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+    gl_viewport(gl, 0, 0, width, height)
+    gl_use_program(gl, aa_program)
+    gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.aa_texture.unwrap()),
+    )
+    gl_uniform1i(gl, js_get(to_js(aa_uniforms), "uSource"), 0)
+    gl_uniform2f(
+      gl,
+      js_get(to_js(aa_uniforms), "uTexel"),
+      1.0F / Float::from_int(width),
+      1.0F / Float::from_int(height),
+    )
+    gl_bind_vao(gl, to_js(renderer.present_vao))
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    profile_mark(renderer, "postAA")
+  }
   gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_use_program(gl, renderer.program)
 }

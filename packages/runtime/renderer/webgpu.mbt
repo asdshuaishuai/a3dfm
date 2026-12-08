@@ -109,7 +109,7 @@ fn create_webgpu_renderer_state(
     features: js_object_new(),
     shader_module,
     pipeline_layout: layout,
-    color_variants: FixedArray::makei(8, fn(index) {
+    color_variants: FixedArray::makei(16, fn(index) {
       if index == 0 {
         Some(color)
       } else {
@@ -145,6 +145,7 @@ fn create_webgpu_renderer_state(
     quality_bloom: 1.0,
     quality_parallax: 0.0,
     quality_refraction: 0.0,
+    quality_aa: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     profile_stop: -1,
@@ -237,6 +238,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "parallaxOcclusion", to_js("off"))
   js_set(features, "refraction", to_js("off"))
   js_set(features, "sceneIndirect", to_js("off"))
+  js_set(features, "antialias", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -390,14 +392,18 @@ fn create_webgpu_renderer_state(
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       renderer.quality_refraction = quality_opt_in(config, "refraction")
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
+      renderer.quality_aa = quality_opt_in(config, "antialias")
       // the pipelines a lever adds are made when the lever turns on, not left to the first
       // draw that would shade with them
-      if renderer.quality_refraction > 0.5 || renderer.quality_indirect > 0.5 {
+      if renderer.quality_refraction > 0.5 ||
+        renderer.quality_indirect > 0.5 ||
+        renderer.quality_aa > 0.5 {
         ignore(
           color_pipelines_of(
             renderer,
             renderer.quality_refraction > 0.5,
             renderer.quality_indirect > 0.5,
+            specular_aa=renderer.quality_aa > 0.5,
           ),
         )
       }
@@ -452,6 +458,11 @@ fn create_webgpu_renderer_state(
             "off"
           },
         ),
+      )
+      js_set(
+        renderer.features,
+        "antialias",
+        to_js(if renderer.quality_aa > 0.5 { "fxaa-specular" } else { "off" }),
       )
     }),
   )
@@ -1205,7 +1216,15 @@ fn draw_color_range(
         let parallax = renderer.quality_parallax > 0.5 &&
           js_int(draw, "heightTextureId") > 0 &&
           js_float(draw, "heightScale") > 0.0001
-        color_pipelines_of(renderer, refractive, indirect, parallax~)
+        // a probe face shades by the same variant as the frame does, as on WebGL2
+        let specular_aa = renderer.quality_aa > 0.5
+        color_pipelines_of(
+          renderer,
+          refractive,
+          indirect,
+          parallax~,
+          specular_aa~,
+        )
       }
       gpu_pass_set_pipeline(
         render_pass,
@@ -1513,6 +1532,7 @@ fn render_webgpu_color(
   let has_bloom = bloom_strength > 0.0001
   let has_lens = js_float(environment, "aperture") > 0.0001
   let has_auto_exposure = js_float(environment, "autoExposure") > 0.0001
+  let has_aa = renderer.quality_aa > 0.5
   let has_volume = js_array_length(js_get(plan, "scatters")) > 0
   let sky_bg : Float = from_js(js_get(environment, "skyBackground"))
   // aerial perspective state, read by write_uniform for every draw of this frame
@@ -1566,6 +1586,7 @@ fn render_webgpu_color(
     !has_structure &&
     !has_lens &&
     !has_auto_exposure &&
+    !has_aa &&
     !renderer.still {
     if gpu_profile_step(renderer, "color") {
       gpu_flush(renderer, encoder)

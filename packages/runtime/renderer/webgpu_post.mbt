@@ -76,7 +76,10 @@ const POST_PASS_LUMA_DOWN : Int32 = 23
 const POST_PASS_LUMA_AVG : Int32 = 24
 
 ///|
-const POST_PASS_COUNT : Int32 = 25
+const POST_PASS_AA : Int32 = 25
+
+///|
+const POST_PASS_COUNT : Int32 = 26
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 96
@@ -172,8 +175,10 @@ priv struct GpuPost {
   scene_table_data : JsFloat32Array
   luma_down_pipeline : GpuRenderPipeline
   luma_avg_pipeline : GpuRenderPipeline
+  aa_pipeline : GpuRenderPipeline
   luma_down : GpuTarget
   luma_avg : GpuTarget
+  mut aa_frame : GpuTarget
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -928,8 +933,12 @@ fn create_gpu_post(
     luma_avg_pipeline: create_post_pipeline(
       device, post_shader, "lumaAvgMain", "rgba16float", post_pipeline_layout,
     ),
+    aa_pipeline: create_post_pipeline(
+      device, post_shader, "postAAMain", format, post_pipeline_layout,
+    ),
     luma_down: create_target(device, 16, 16, "rgba16float"),
     luma_avg: create_target(device, 1, 1, "rgba16float"),
+    aa_frame: empty_target(),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -1882,6 +1891,8 @@ fn ensure_post_targets(
   destroy_target(renderer.post.ssr_trace_meta)
   destroy_target(renderer.post.lens)
   destroy_target(renderer.post.lens_depth)
+  destroy_target(renderer.post.aa_frame)
+  renderer.post.aa_frame = empty_target()
   let device = renderer.device
   let ao_width = half_size(width)
   let ao_height = half_size(height)
@@ -2811,6 +2822,24 @@ fn render_webgpu_present(
     0.0F,
   ])
   let ae_tag = if has_auto_exposure { "-ae" } else { "" }
+  let run_aa = renderer.quality_aa > 0.5
+  let present_view = if run_aa {
+    if renderer.post.aa_frame.width != renderer.post.width ||
+      renderer.post.aa_frame.height != renderer.post.height {
+      destroy_target(renderer.post.aa_frame)
+      renderer.post.aa_frame = create_target(
+        renderer.device,
+        renderer.post.width,
+        renderer.post.height,
+        renderer.format,
+      )
+      renderer.post.groups = js_object_new()
+      renderer.post.version = renderer.post.version + 1
+    }
+    renderer.post.aa_frame.view
+  } else {
+    view
+  }
   run_post_pass(
     renderer,
     encoder,
@@ -2856,10 +2885,43 @@ fn render_webgpu_present(
         white
       },
     ),
-    view,
-    load_op,
-    store_op,
+    present_view,
+    if run_aa {
+      "clear"
+    } else {
+      load_op
+    },
+    if run_aa {
+      "store"
+    } else {
+      store_op
+    },
   )
+  if run_aa {
+    post_write(renderer, POST_PASS_AA, [
+      1.0F / Float::from_int(renderer.post.width),
+      1.0F / Float::from_int(renderer.post.height),
+    ])
+    run_post_pass(
+      renderer,
+      encoder,
+      renderer.post.aa_pipeline,
+      POST_PASS_AA,
+      post_textures(
+        renderer,
+        "postAA",
+        renderer.post.aa_frame.view,
+        white,
+        white,
+        white,
+        white,
+        white,
+      ),
+      view,
+      load_op,
+      store_op,
+    )
+  }
 }
 
 ///|

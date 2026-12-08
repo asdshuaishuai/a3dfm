@@ -100,6 +100,8 @@ const SHADER : String =
   #|override sceneIndirect: bool = false;
   #|// compiled into a pipeline only when a draw carries a height map with parallax occlusion on
   #|override parallaxSearch: bool = false;
+  #|// compiled into a pipeline only when antialias is enabled: clamps GGX roughness by screen-space normal variance
+  #|override specularAA: bool = false;
   #|
   #|struct Uniforms {
   #|  position: vec4f,
@@ -767,7 +769,13 @@ const SHADER : String =
   #|  if (uniforms.opacityMode > 1.5 && uniforms.opacity * texel.a < 0.5) { discard; }
   #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
   #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
-  #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
+  #|  var roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
+  #|  if (specularAA) {
+  #|    let dndu = dpdx(n);
+  #|    let dndv = dpdy(n);
+  #|    let specVar = clamp(0.25 * (dot(dndu, dndu) + dot(dndv, dndv)), 0.0, 0.18);
+  #|    roughness = sqrt(clamp(roughness * roughness + specVar, 0.0016, 1.0));
+  #|  }
   #|  let emissive = input.material.z;
   #|  let clearcoat = input.material.w;
   #|  var foam = 0.0;

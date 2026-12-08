@@ -672,6 +672,13 @@ extern "js" fn gl_delete_texture(gl : Gl, texture : GlTexture) -> Unit =
   #| (gl, texture) => gl.deleteTexture(texture)
 
 ///|
+extern "js" fn gl_delete_framebuffer(
+  gl : Gl,
+  framebuffer : GlFramebuffer,
+) -> Unit =
+  #| (gl, framebuffer) => gl.deleteFramebuffer(framebuffer)
+
+///|
 extern "js" fn gl_read_pixel(gl : Gl, out : JsUint8Array) -> Unit =
   #| (gl, out) => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
 
@@ -724,8 +731,8 @@ priv struct GlVolumeVariant {
 priv struct GlRenderer {
   canvas : JsObject
   gl : Gl
-  // the main program of the frame and its uniform locations; the four programs by
-  // the two defines, the lean one first
+  // the main program of the frame and its uniform locations; the sixteen programs by
+  // the four defines, the lean one first
   mut program : GlProgram
   main_variants : FixedArray[MainVariant?]
   mut line_program : GlProgram?
@@ -765,6 +772,13 @@ priv struct GlRenderer {
   mut quality_parallax : Float
   mut quality_refraction : Float
   mut quality_indirect : Float
+  mut quality_aa : Float
+  mut post_aa_program : GlProgram?
+  mut post_aa_uniforms : JsObject?
+  mut aa_texture : GlTexture?
+  mut aa_framebuffer : GlFramebuffer?
+  mut aa_width : Int32
+  mut aa_height : Int32
   mut volume_resolution : Float
   mut volume_steps : Int32
   volume_upsample_program : GlProgram
@@ -967,14 +981,15 @@ fn volume_fragment_source(flags : Int32) -> String {
 }
 
 ///|
-// the main fragment shader by its two defines: refraction's two branches and the scene's
-// indirect light, each behind its own, which go after the version line; the search's
-// functions come with refraction's. The lean program has neither and is what the frame
-// had before either lever existed
+// the main fragment shader by its four defines: refraction's two branches, the scene's
+// indirect light, grazing-angle shell attenuation and specular antialiasing, each behind
+// its own, which go after the version line; the search's functions come with refraction's.
+// The lean program has none and is what the frame had before the levers existed
 fn variant_fragment_source(
   refractive : Bool,
   indirect : Bool,
   shell : Bool,
+  specular_aa : Bool,
 ) -> String {
   let version = "#version 300 es\n"
   let mut defines = ""
@@ -986,6 +1001,9 @@ fn variant_fragment_source(
   }
   if shell {
     defines = defines + "#define SHELL\n"
+  }
+  if specular_aa {
+    defines = defines + "#define SPECULAR_AA\n"
   }
   // the search's functions come after the ones they read (the projection, the depth, the
   // far depth's) and before the main that reads them
@@ -1007,17 +1025,19 @@ priv struct MainVariant {
 }
 
 ///|
-// the main program of the frame: eight differ by the three defines (refraction, scene
-// indirect light, and grazing-angle shell attenuation); each is made the first time a
-// frame asks for it. All are asked for their uniforms by the same names, and the frame's
-// per-frame uploads go to whichever is current
+// the main program of the frame: sixteen differ by the four defines (refraction, scene
+// indirect light, grazing-angle shell attenuation, specular antialiasing); each is made
+// the first time a frame asks for it. All are asked for their uniforms by the same names,
+// and the frame's per-frame uploads go to whichever is current
 fn select_main_program(
   renderer : GlRenderer,
   refractive : Bool,
   indirect : Bool,
   shell : Bool,
+  specular_aa~ : Bool = false,
 ) -> Unit raise {
-  let index = (if shell { 4 } else { 0 }) +
+  let index = (if specular_aa { 8 } else { 0 }) +
+    (if shell { 4 } else { 0 }) +
     (if indirect { 2 } else { 0 }) +
     (if refractive { 1 } else { 0 })
   if renderer.main_variants[index] is None {
@@ -1025,7 +1045,7 @@ fn select_main_program(
     let program = create_program(
       gl,
       vertex_source(),
-      variant_fragment_source(refractive, indirect, shell),
+      variant_fragment_source(refractive, indirect, shell, specular_aa),
     )
     let uniforms = uniform_map(gl, program, colour_uniform_names())
     gl_use_program(gl, program)
@@ -1035,6 +1055,25 @@ fn select_main_program(
   let variant = renderer.main_variants[index].unwrap()
   renderer.program = variant.program
   renderer.uniforms = variant.uniforms
+}
+
+///|
+fn ensure_post_aa_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise {
+  match (renderer.post_aa_program, renderer.post_aa_uniforms) {
+    (Some(program), Some(uniforms)) => (program, uniforms)
+    _ => {
+      let gl = renderer.gl
+      let program = create_program(
+        gl,
+        PRESENT_VERTEX_SOURCE,
+        POST_AA_FRAGMENT_SOURCE,
+      )
+      let uniforms = uniform_map(gl, program, ["uSource", "uTexel"])
+      renderer.post_aa_program = Some(program)
+      renderer.post_aa_uniforms = Some(uniforms)
+      (program, uniforms)
+    }
+  }
 }
 
 ///|

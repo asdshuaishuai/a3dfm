@@ -328,6 +328,7 @@ async function pageCompare(config) {
       parallaxOcclusion: (agentfield.renderer.features.parallaxOcclusion ?? "off") !== "off",
       refraction: (agentfield.renderer.features.refraction ?? "off") !== "off",
       sceneIndirect: (agentfield.renderer.features.sceneIndirect ?? "off") !== "off",
+      antialias: (agentfield.renderer.features.antialias ?? "off") !== "off",
     });
   }
   if (config.scene !== "reference") {
@@ -621,7 +622,7 @@ async function pageCost(config) {
     agentfield.seek(tick);
     const engine = agentfield.engine;
     const page = agentfield.renderer;
-    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off" };
+    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off", antialias: (page.features.antialias ?? "off") !== "off" };
     // both stand-ins get the page's whole tier: until 2026-12-05 the WebGL2 one was
     // given the anisotropy alone, so its volume ran at full resolution with 48
     // steps while the WebGPU one ran at the page's half resolution with 64
@@ -865,7 +866,7 @@ async function standinProfile(args) {
   const gpu = await runtime.create_webgpu_renderer(standin);
   if (!gpu) throw new Error("requestAdapter() returned null, so the WebGPU standin cannot be built");
   const page = agentfield.renderer.features;
-  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off", refraction: (page.refraction ?? "off") !== "off", sceneIndirect: (page.sceneIndirect ?? "off") !== "off" });
+  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off", refraction: (page.refraction ?? "off") !== "off", sceneIndirect: (page.sceneIndirect ?? "off") !== "off", antialias: (page.antialias ?? "off") !== "off" });
   agentfield.loadScene(args.scene);
   agentfield.pause();
   agentfield.engine.setRenderer(gpu);

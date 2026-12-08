@@ -431,6 +431,97 @@ const POST_SHADER : String =
   #|  return vec4f(gain, avgLuma, 0.0, 1.0);
   #|}
   #|
+  #|fn aaSample(uv: vec2f) -> vec3f {
+  #|  return textureSampleLevel(source, postSampler, textureUv(clamp(uv, vec2f(0.0), vec2f(1.0))), 0.0).rgb;
+  #|}
+  #|
+  #|fn aaLuma(c: vec3f) -> f32 {
+  #|  return dot(c, vec3f(0.299, 0.587, 0.114));
+  #|}
+  #|
+  #|fn aaStep(index: i32) -> f32 {
+  #|  if (index <= 3) { return 1.0; }
+  #|  if (index == 4) { return 1.5; }
+  #|  if (index <= 7) { return 2.0; }
+  #|  if (index == 8) { return 4.0; }
+  #|  return 8.0;
+  #|}
+  #|
+  #|@fragment
+  #|fn postAAMain(input: PostVertexOutput) -> @location(0) vec4f {
+  #|  let uv = input.uv;
+  #|  let texel = post.value0.xy;
+  #|  let rgbM = aaSample(uv);
+  #|  let lumaM = aaLuma(rgbM);
+  #|  let lumaN = aaLuma(aaSample(uv + vec2f(0.0, texel.y)));
+  #|  let lumaS = aaLuma(aaSample(uv - vec2f(0.0, texel.y)));
+  #|  let lumaE = aaLuma(aaSample(uv + vec2f(texel.x, 0.0)));
+  #|  let lumaW = aaLuma(aaSample(uv - vec2f(texel.x, 0.0)));
+  #|  let lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW, lumaE)));
+  #|  let lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW, lumaE)));
+  #|  let lumaRange = lumaMax - lumaMin;
+  #|  if (lumaRange < max(0.0312, lumaMax * 0.125)) {
+  #|    return vec4f(rgbM, 1.0);
+  #|  }
+  #|  let lumaNW = aaLuma(aaSample(uv + vec2f(-texel.x, texel.y)));
+  #|  let lumaNE = aaLuma(aaSample(uv + vec2f(texel.x, texel.y)));
+  #|  let lumaSW = aaLuma(aaSample(uv + vec2f(-texel.x, -texel.y)));
+  #|  let lumaSE = aaLuma(aaSample(uv + vec2f(texel.x, -texel.y)));
+  #|  let edgeHorz = abs(0.25 * lumaNW - 0.5 * lumaW + 0.25 * lumaSW) + abs(0.5 * lumaN - lumaM + 0.5 * lumaS) + abs(0.25 * lumaNE - 0.5 * lumaE + 0.25 * lumaSE);
+  #|  let edgeVert = abs(0.25 * lumaNW - 0.5 * lumaN + 0.25 * lumaNE) + abs(0.5 * lumaW - lumaM + 0.5 * lumaE) + abs(0.25 * lumaSW - 0.5 * lumaS + 0.25 * lumaSE);
+  #|  let isHorizontal = edgeHorz >= edgeVert;
+  #|  let luma1 = select(lumaW, lumaS, isHorizontal);
+  #|  let luma2 = select(lumaE, lumaN, isHorizontal);
+  #|  let grad1 = abs(luma1 - lumaM);
+  #|  let grad2 = abs(luma2 - lumaM);
+  #|  var stepLen = select(texel.x, texel.y, isHorizontal);
+  #|  var lumaLocalAvg = 0.0;
+  #|  if (grad1 >= grad2) {
+  #|    stepLen = -stepLen;
+  #|    lumaLocalAvg = 0.5 * (luma1 + lumaM);
+  #|  } else {
+  #|    lumaLocalAvg = 0.5 * (luma2 + lumaM);
+  #|  }
+  #|  let gradScaled = 0.25 * max(grad1, grad2);
+  #|  let currentUv = uv + select(vec2f(stepLen * 0.5, 0.0), vec2f(0.0, stepLen * 0.5), isHorizontal);
+  #|  let offset = select(vec2f(0.0, texel.y), vec2f(texel.x, 0.0), isHorizontal);
+  #|  var uvNeg = currentUv - offset;
+  #|  var uvPos = currentUv + offset;
+  #|  var lumaEndNeg = aaLuma(aaSample(uvNeg)) - lumaLocalAvg;
+  #|  var lumaEndPos = aaLuma(aaSample(uvPos)) - lumaLocalAvg;
+  #|  var reachedNeg = abs(lumaEndNeg) >= gradScaled;
+  #|  var reachedPos = abs(lumaEndPos) >= gradScaled;
+  #|  for (var i: i32 = 1; i < 10; i = i + 1) {
+  #|    if (reachedNeg && reachedPos) { break; }
+  #|    let s = aaStep(i);
+  #|    if (!reachedNeg) {
+  #|      uvNeg = uvNeg - offset * s;
+  #|      lumaEndNeg = aaLuma(aaSample(uvNeg)) - lumaLocalAvg;
+  #|      reachedNeg = abs(lumaEndNeg) >= gradScaled;
+  #|    }
+  #|    if (!reachedPos) {
+  #|      uvPos = uvPos + offset * s;
+  #|      lumaEndPos = aaLuma(aaSample(uvPos)) - lumaLocalAvg;
+  #|      reachedPos = abs(lumaEndPos) >= gradScaled;
+  #|    }
+  #|  }
+  #|  let distNeg = select(uv.y - uvNeg.y, uv.x - uvNeg.x, isHorizontal);
+  #|  let distPos = select(uvPos.y - uv.y, uvPos.x - uv.x, isHorizontal);
+  #|  let isNegCloser = distNeg < distPos;
+  #|  let distMin = min(distNeg, distPos);
+  #|  let span = max(distNeg + distPos, 1e-6);
+  #|  let lumaCenterSmaller = lumaM < lumaLocalAvg;
+  #|  let goodSpan = (select(lumaEndPos, lumaEndNeg, isNegCloser) < 0.0) != lumaCenterSmaller;
+  #|  let edgeOffset = select(0.0, 0.5 - distMin / span, goodSpan);
+  #|  let lumaAvg = (2.0 * (lumaN + lumaS + lumaE + lumaW) + lumaNW + lumaNE + lumaSW + lumaSE) / 12.0;
+  #|  let subpix = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0, 1.0);
+  #|  let subpixBlend = (-2.0 * subpix + 3.0) * subpix * subpix;
+  #|  let subpixOffset = subpixBlend * subpixBlend * 0.75;
+  #|  let finalOffset = max(edgeOffset, subpixOffset);
+  #|  let finalUv = uv + select(vec2f(finalOffset * stepLen, 0.0), vec2f(0.0, finalOffset * stepLen), isHorizontal);
+  #|  return vec4f(aaSample(finalUv), 1.0);
+  #|}
+  #|
 
 ///|
 const VOLUME_SHADER : String =

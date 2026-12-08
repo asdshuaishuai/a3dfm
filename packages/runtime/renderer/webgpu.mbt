@@ -57,6 +57,10 @@ priv type GpuRenderPassEncoder
 ///|
 const SHADER : String =
   #|
+  #|// compiled into a pipeline only where a draw shades a transmissive surface with refraction
+  #|// on: the pipeline's constant says so, and every other pipeline holds none of the search
+  #|override refractive: bool = false;
+  #|
   #|struct Uniforms {
   #|  position: vec4f,
   #|  scale: vec4f,
@@ -122,6 +126,7 @@ const SHADER : String =
   #|@group(0) @binding(16) var skyTable: texture_2d<f32>;
   #|@group(0) @binding(17) var lampShadow: texture_depth_2d_array;
   #|@group(0) @binding(24) var fieldShadow: texture_2d<f32>;
+  #|@group(0) @binding(25) var backDepth: texture_depth_2d;
   #|@group(0) @binding(18) var aoTexture: texture_2d<f32>;
   #|@group(0) @binding(19) var aoMap: texture_2d<f32>;
   #|@group(0) @binding(20) var aoMapSampler: sampler;
@@ -579,6 +584,101 @@ const SHADER : String =
   #|}
   #|
   #|
+  #|// the far surface of the transmissive volumes at a pixel: zero where there is none
+  #|fn farDepth(uv: vec2f) -> f32 {
+  #|  let texel = vec2i(clamp(uv, vec2f(0.0), vec2f(0.999)) * uniforms.viewport.xy);
+  #|  return transmissionDepth(textureLoad(backDepth, texel, 0));
+  #|}
+  #|// from the camera through a pixel, as far as one unit of view depth along its forward axis
+  #|fn viewRay(uv: vec2f) -> vec3f {
+  #|  let forward = normalize(uniforms.cameraTarget.xyz - uniforms.cameraPosition.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - 2.0 * uv.y);
+  #|  return forward + right * (ndc.x * uniforms.viewport.x / uniforms.viewport.y / uniforms.viewport.z) + up * (ndc.y / uniforms.viewport.z);
+  #|}
+  #|// the pixel a ray is seen at where it meets the scene behind it: it marches against
+  #|// the scene's depth until it passes behind it; one that leaves the frame or outruns
+  #|// the scene is read where it leaves
+  #|fn sceneHit(origin: vec3f, dir: vec3f) -> vec2f {
+  #|  var last = ssrUv(origin);
+  #|  var behind = 0.0;
+  #|  var ahead = 0.0;
+  #|  var stride = 0.05;
+  #|  var found = false;
+  #|  for (var k = 0; k < 16; k = k + 1) {
+  #|    ahead = behind + stride;
+  #|    let probe = origin + dir * ahead;
+  #|    let uv = ssrUv(probe);
+  #|    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) { break; }
+  #|    last = uv;
+  #|    if (ssrDepth(probe) >= ssrSceneDepth(uv)) { found = true; break; }
+  #|    behind = ahead;
+  #|    stride = stride * 1.4;
+  #|  }
+  #|  if (found) {
+  #|    for (var r = 0; r < 4; r = r + 1) {
+  #|      let middle = (behind + ahead) * 0.5;
+  #|      let probe = origin + dir * middle;
+  #|      let uv = ssrUv(probe);
+  #|      if (ssrDepth(probe) >= ssrSceneDepth(uv)) { ahead = middle; last = uv; } else { behind = middle; }
+  #|    }
+  #|  }
+  #|  return last;
+  #|}
+  #|// through a closed transmissive volume: the view ray bends into the surface, meets
+  #|// the far surface and bends out again. x and y are where the leaving ray looks on
+  #|// screen, z the path's length inside, w whether the volume closed around the ray;
+  #|// where it did not (an open sheet, or the ray leaves the silhouette) it is one
+  #|// interface: a look along the bent ray, and the scene's own depth says how thick
+  #|fn refractThrough(world: vec3f, n: vec3f, v: vec3f) -> vec4f {
+  #|  let inside = refract(-v, n, 1.0 / 1.5);
+  #|  var behind = 0.0;
+  #|  var ahead = 0.0;
+  #|  var stride = 0.04;
+  #|  var found = false;
+  #|  for (var k = 0; k < 16; k = k + 1) {
+  #|    ahead = behind + stride;
+  #|    let probe = world + inside * ahead;
+  #|    let uv = ssrUv(probe);
+  #|    let far = farDepth(uv);
+  #|    if (far <= 0.0 || uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) { break; }
+  #|    if (ssrDepth(probe) >= far) { found = true; break; }
+  #|    behind = ahead;
+  #|    stride = stride * 1.4;
+  #|  }
+  #|  if (found) {
+  #|    for (var r = 0; r < 5; r = r + 1) {
+  #|      let middle = (behind + ahead) * 0.5;
+  #|      let probe = world + inside * middle;
+  #|      if (ssrDepth(probe) >= farDepth(ssrUv(probe))) { ahead = middle; } else { behind = middle; }
+  #|    }
+  #|    // nearer than this, the far surface is the one the ray started on: an open sheet
+  #|    found = ahead > 0.02;
+  #|  }
+  #|  if (found) {
+  #|    let exitPoint = world + inside * ahead;
+  #|    let uvExit = ssrUv(exitPoint);
+  #|    // the far surface's own normal from its two neighbours, the entry normal's mirror where a neighbour lies outside
+  #|    let texel = 1.0 / uniforms.viewport.xy;
+  #|    let uvX = uvExit + vec2f(texel.x, 0.0);
+  #|    let uvY = uvExit + vec2f(0.0, texel.y);
+  #|    let depthX = farDepth(uvX);
+  #|    let depthY = farDepth(uvY);
+  #|    var outward = -n;
+  #|    if (depthX > 0.0 && depthY > 0.0) {
+  #|      let around = uniforms.cameraPosition.xyz + viewRay(uvExit) * farDepth(uvExit);
+  #|      let sideX = uniforms.cameraPosition.xyz + viewRay(uvX) * depthX;
+  #|      let sideY = uniforms.cameraPosition.xyz + viewRay(uvY) * depthY;
+  #|      let across = normalize(cross(sideX - around, sideY - around));
+  #|      outward = select(-across, across, dot(across, inside) >= 0.0);
+  #|    }
+  #|    var outDir = refract(inside, -outward, 1.5);
+  #|    if (dot(outDir, outDir) < 0.5) { outDir = inside; }
+  #|    return vec4f(sceneHit(exitPoint, outDir), ahead, 1.0);
+  #|  }
+  #|  return vec4f(sceneHit(world, inside), 0.0, 0.0);
+  #|}
   #|@fragment
   #|fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
   #|  var uv = input.uv;
@@ -775,13 +875,23 @@ const SHADER : String =
   #|  var surface = select(toSrgb(acesFilm(color * uniforms.viewport.w)), color * uniforms.viewport.w, uniforms.linear > 0.5);
   #|  if (uniforms.transmission > 0.0001) {
   #|    let offset = vec2f(n.x, -n.y) * uniforms.transmission * 24.0 / uniforms.viewport.xy;
-  #|    let sceneUv = clamp(input.position.xy / uniforms.viewport.xy + offset, vec2f(0.001), vec2f(0.999));
+  #|    var sceneUv = clamp(input.position.xy / uniforms.viewport.xy + offset, vec2f(0.001), vec2f(0.999));
   #|    let fragmentDepth = transmissionDepth(input.position.z);
   #|    let depthTexel = vec2i(sceneUv * uniforms.viewport.xy);
   #|    let behindDepth = transmissionDepth(textureLoad(sceneDepth, depthTexel, 0));
-  #|    let thickness = clamp(behindDepth - fragmentDepth, 0.0, 16.0);
+  #|    var thickness = clamp(behindDepth - fragmentDepth, 0.0, 16.0);
+  #|    if (refractive) {
+  #|      // a closed volume bends the ray in, through its own thickness, and out again
+  #|      let through = refractThrough(input.worldPosition, n, v);
+  #|      sceneUv = clamp(through.xy, vec2f(0.001), vec2f(0.999));
+  #|      if (through.w > 0.5) { thickness = through.z; }
+  #|    }
   #|    let transmittance = exp(-uniforms.absorption * thickness * (vec3f(1.0) - base));
-  #|    let tinted = textureSample(sceneTexture, sceneSampler, sceneUv).rgb * mix(vec3f(1.0), base, 0.35) * transmittance;
+  #|    var tinted = textureSample(sceneTexture, sceneSampler, sceneUv).rgb * mix(vec3f(1.0), base, 0.35) * transmittance;
+  #|    if (refractive) {
+  #|      // what the medium stops and scatters back out, lit as the surface itself is
+  #|      tinted = tinted + (vec3f(1.0) - transmittance) * uniforms.scatter * diffuseLight * base;
+  #|    }
   #|    var weight = uniforms.transmission * 0.85;
   #|    if (foam > 0.0) {
   #|      weight = weight * (1.0 - foam * 0.8);
@@ -1587,16 +1697,14 @@ priv struct GpuRenderer {
   shadow_view : GpuTextureView
   shadow_sampler : GpuSampler
   shadow_pipeline : GpuRenderPipeline
-  pipeline : GpuRenderPipeline
-  alpha_pipeline : GpuRenderPipeline
+  // the main shader's module, the layout and the format of its pipelines, and the
+  // pipelines without the two-interface search, which are every draw's but a transmissive
+  // one's while refraction is on; the set with the search is made when that lever turns on
+  shader_module : GpuShaderModule
+  pipeline_layout : JsValue
+  color : ColorPipelines
+  mut refractive_color : ColorPipelines?
   param_pipeline : GpuRenderPipeline
-  hdr_pipeline : GpuRenderPipeline
-  hdr_alpha_pipeline : GpuRenderPipeline
-  hdr_single_pipeline : GpuRenderPipeline
-  hdr_single_alpha_pipeline : GpuRenderPipeline
-  additive_pipeline : GpuRenderPipeline
-  hdr_additive_pipeline : GpuRenderPipeline
-  hdr_single_additive_pipeline : GpuRenderPipeline
   scene_sampler : GpuSampler
   slots : Array[GpuSlot]
   // what a slot is made from, for the draws past the sixty-four made at start
@@ -1621,6 +1729,7 @@ priv struct GpuRenderer {
   mut quality_ao : Float
   mut quality_bloom : Float
   mut quality_parallax : Float
+  mut quality_refraction : Float
   mut volume_resolution : Float
   mut volume_steps : Int32
   mut profile_stop : Int32
@@ -1656,6 +1765,8 @@ priv struct GpuRenderer {
   mut scene_version : Int32
   mut scene_depth_texture : JsValue
   mut scene_depth_view : JsValue
+  mut back_depth_texture : JsValue
+  mut back_depth_view : JsValue
   mut overlay_depth_texture : JsValue
   mut overlay_depth_view : JsValue
   mut overlay_frame : JsValue
@@ -1852,6 +1963,7 @@ fn bind_group_layout_descriptor() -> JsObject {
   entries.push(layout_entry(18, "texture", sampler_type("float")))
   entries.push(layout_entry(23, "buffer", storage_type("read-only-storage")))
   entries.push(layout_entry(24, "texture", sampler_type("float")))
+  entries.push(layout_entry(25, "texture", sampler_type("depth")))
   let descriptor = js_object_new()
   js_set(descriptor, "entries", to_js(js_array_from(entries)))
   descriptor
@@ -1915,6 +2027,7 @@ fn create_color_pipeline(
   blend_depth_write : Bool,
   depth_format~ : String = "depth24plus",
   additive~ : Bool = false,
+  refractive~ : Bool = false,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
@@ -1965,6 +2078,12 @@ fn create_color_pipeline(
   js_set(fragment, "module", to_js(shader_module))
   js_set(fragment, "entryPoint", to_js("fragmentMain"))
   js_set(fragment, "targets", to_js(js_array_from([target])))
+  if refractive {
+    // the pipeline's constant: this one carries the two-interface search
+    let constants = js_object_new()
+    js_set(constants, "refractive", to_js(true))
+    js_set(fragment, "constants", to_js(constants))
+  }
   let multisample = js_object_new()
   js_set(multisample, "count", to_js(sample_count))
   let descriptor = js_object_new()
@@ -1975,6 +2094,191 @@ fn create_color_pipeline(
   js_set(descriptor, "depthStencil", to_js(depth))
   js_set(descriptor, "multisample", to_js(multisample))
   gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
+// the main shader's colour pipelines: opaque, blended below full opacity in the automatic
+// mode, and additive; for the swapchain's format, the float scene's, and the single-sample
+// float scene's
+priv struct ColorPipelines {
+  plain : GpuRenderPipeline
+  blended : GpuRenderPipeline
+  additive : GpuRenderPipeline
+  hdr : GpuRenderPipeline
+  hdr_blended : GpuRenderPipeline
+  hdr_additive : GpuRenderPipeline
+  single : GpuRenderPipeline
+  single_blended : GpuRenderPipeline
+  single_additive : GpuRenderPipeline
+}
+
+///|
+// the nine from one shader module; with `refractive` on they carry the two-interface search
+fn create_color_pipelines(
+  device : GpuDevice,
+  shader_module : GpuShaderModule,
+  format : String,
+  layout : JsValue,
+  refractive : Bool,
+) -> ColorPipelines {
+  ColorPipelines::{
+    plain: create_color_pipeline(
+      device,
+      shader_module,
+      format,
+      false,
+      4,
+      layout,
+      "less",
+      false,
+      refractive~,
+    ),
+    blended: create_color_pipeline(
+      device,
+      shader_module,
+      format,
+      true,
+      4,
+      layout,
+      "less",
+      false,
+      refractive~,
+    ),
+    additive: create_color_pipeline(
+      device,
+      shader_module,
+      format,
+      true,
+      4,
+      layout,
+      "less",
+      false,
+      additive=true,
+      refractive~,
+    ),
+    hdr: create_color_pipeline(
+      device,
+      shader_module,
+      "rgba16float",
+      false,
+      4,
+      layout,
+      "less",
+      false,
+      refractive~,
+    ),
+    hdr_blended: create_color_pipeline(
+      device,
+      shader_module,
+      "rgba16float",
+      true,
+      4,
+      layout,
+      "less",
+      false,
+      refractive~,
+    ),
+    hdr_additive: create_color_pipeline(
+      device,
+      shader_module,
+      "rgba16float",
+      true,
+      4,
+      layout,
+      "less",
+      false,
+      additive=true,
+      refractive~,
+    ),
+    single: create_color_pipeline(
+      device,
+      shader_module,
+      "rgba16float",
+      false,
+      1,
+      layout,
+      "less",
+      false,
+      depth_format="depth32float",
+      refractive~,
+    ),
+    single_blended: create_color_pipeline(
+      device,
+      shader_module,
+      "rgba16float",
+      true,
+      1,
+      layout,
+      "less",
+      false,
+      depth_format="depth32float",
+      refractive~,
+    ),
+    single_additive: create_color_pipeline(
+      device,
+      shader_module,
+      "rgba16float",
+      true,
+      1,
+      layout,
+      "less",
+      false,
+      depth_format="depth32float",
+      additive=true,
+      refractive~,
+    ),
+  }
+}
+
+///|
+// the colour pipelines a draw shades by: the lean ones, or the ones with the two-interface
+// search where the draw is transmissive and refraction is on; made the first time they are
+// asked for, which is when the lever turns on. The lean ones are what every draw ran before
+// the search existed
+fn color_pipelines_of(
+  renderer : GpuRenderer,
+  refractive : Bool,
+) -> ColorPipelines {
+  if !refractive {
+    return renderer.color
+  }
+  match renderer.refractive_color {
+    Some(set) => set
+    None => {
+      let set = create_color_pipelines(
+        renderer.device,
+        renderer.shader_module,
+        renderer.format,
+        renderer.pipeline_layout,
+        true,
+      )
+      renderer.refractive_color = Some(set)
+      set
+    }
+  }
+}
+
+///|
+// one of a set's nine: additive (2), blended below full opacity in the automatic mode
+// (1), or opaque; for the swapchain's format, the float scene's, or the single-sample
+// float scene's
+fn color_pipeline(
+  set : ColorPipelines,
+  blended : Int32,
+  hdr : Bool,
+  single_sample : Bool,
+) -> GpuRenderPipeline {
+  match (blended, single_sample, hdr) {
+    (2, true, _) => set.single_additive
+    (2, false, true) => set.hdr_additive
+    (2, _, _) => set.additive
+    (1, true, _) => set.single_blended
+    (1, false, true) => set.hdr_blended
+    (1, _, _) => set.blended
+    (_, true, _) => set.single
+    (_, false, true) => set.hdr
+    _ => set.plain
+  }
 }
 
 ///|
@@ -2688,7 +2992,7 @@ fn slot_texture_bind_group(
   js_set(
     descriptor,
     "layout",
-    to_js(gpu_pipeline_bind_group_layout(renderer.pipeline, 0)),
+    to_js(gpu_pipeline_bind_group_layout(renderer.color.plain, 0)),
   )
   js_set(
     descriptor,
@@ -2720,6 +3024,7 @@ fn slot_texture_bind_group(
         bind_group_entry(22, to_js(height_map.sampler)),
         bind_group_entry(23, to_js(buffer_resource(renderer.palette))),
         bind_group_entry(24, renderer.post.field_shadow.view),
+        bind_group_entry(25, renderer.back_depth_view),
       ]),
     ),
   )
@@ -2838,112 +3143,21 @@ fn create_webgpu_renderer_state(
     to_js(gpu_texture_view_layer(lamp_shadow_texture, index))
   })
   let shader_module = gpu_create_shader_module(device, SHADER)
-  let layout = gpu_create_pipeline_layout(
-    device,
-    pipeline_layout_descriptor(
-      gpu_create_bind_group_layout(device, bind_group_layout_descriptor()),
+  let layout = to_js(
+    gpu_create_pipeline_layout(
+      device,
+      pipeline_layout_descriptor(
+        gpu_create_bind_group_layout(device, bind_group_layout_descriptor()),
+      ),
     ),
   )
-  let pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    format,
-    false,
-    4,
-    to_js(layout),
-    "less",
-    false,
-  )
-  let alpha_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    format,
-    true,
-    4,
-    to_js(layout),
-    "less",
-    false,
+  let color = create_color_pipelines(
+    device, shader_module, format, layout, false,
   )
   let param_pipeline = create_param_pipeline(
     device,
     gpu_create_shader_module(device, PARAM_SHADER),
-    to_js(layout),
-  )
-  let hdr_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    "rgba16float",
-    false,
-    4,
-    to_js(layout),
-    "less",
-    false,
-  )
-  let hdr_alpha_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    "rgba16float",
-    true,
-    4,
-    to_js(layout),
-    "less",
-    false,
-  )
-  let hdr_single_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    "rgba16float",
-    false,
-    1,
-    to_js(layout),
-    "less",
-    false,
-    depth_format="depth32float",
-  )
-  let hdr_single_alpha_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    "rgba16float",
-    true,
-    1,
-    to_js(layout),
-    "less",
-    false,
-    depth_format="depth32float",
-  )
-  let additive_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    format,
-    true,
-    4,
-    to_js(layout),
-    "less",
-    false,
-    additive=true,
-  )
-  let hdr_additive_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    "rgba16float",
-    true,
-    4,
-    to_js(layout),
-    "less",
-    false,
-    additive=true,
-  )
-  let hdr_single_additive_pipeline = create_color_pipeline(
-    device,
-    shader_module,
-    "rgba16float",
-    true,
-    1,
-    to_js(layout),
-    "less",
-    false,
-    depth_format="depth32float",
-    additive=true,
+    layout,
   )
   let scene_sampler = gpu_create_sampler_filtered(device, 1, 1)
   let gpu_meshes : Array[WebGpuMesh] = []
@@ -2980,16 +3194,11 @@ fn create_webgpu_renderer_state(
     lamp_shadows: 0.0F,
     lamp_matrices: js_f32_array_new(48),
     features: js_object_new(),
-    pipeline,
-    alpha_pipeline,
+    shader_module,
+    pipeline_layout: layout,
+    color,
+    refractive_color: None,
     param_pipeline,
-    hdr_pipeline,
-    hdr_alpha_pipeline,
-    hdr_single_pipeline,
-    hdr_single_alpha_pipeline,
-    additive_pipeline,
-    hdr_additive_pipeline,
-    hdr_single_additive_pipeline,
     scene_sampler,
     slots,
     shadow_layout: shadow_bind_group_layout,
@@ -3013,6 +3222,7 @@ fn create_webgpu_renderer_state(
     quality_ao: 1.0,
     quality_bloom: 1.0,
     quality_parallax: 0.0,
+    quality_refraction: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     profile_stop: -1,
@@ -3039,6 +3249,8 @@ fn create_webgpu_renderer_state(
     scene_version: 0,
     scene_depth_texture: js_null(),
     scene_depth_view: js_null(),
+    back_depth_texture: js_null(),
+    back_depth_view: js_null(),
     overlay_depth_texture: js_null(),
     overlay_depth_view: js_null(),
     overlay_frame: js_null(),
@@ -3098,6 +3310,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "volumeResolution", to_js(1.0))
   js_set(features, "volumeSteps", to_js(48))
   js_set(features, "parallaxOcclusion", to_js("off"))
+  js_set(features, "refraction", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -3249,6 +3462,12 @@ fn create_webgpu_renderer_state(
       renderer.quality_ao = quality_flag(config, "ao")
       renderer.quality_bloom = quality_flag(config, "bloom")
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
+      renderer.quality_refraction = quality_opt_in(config, "refraction")
+      // the pipelines with the two-interface search are made when the lever turns on, not
+      // left to the first draw that would shade with them
+      if renderer.quality_refraction > 0.5 {
+        ignore(color_pipelines_of(renderer, true))
+      }
       let level = quality_anisotropy(config, 16)
       if level != renderer.anisotropy {
         apply_gpu_anisotropy(renderer, level)
@@ -3268,6 +3487,17 @@ fn create_webgpu_renderer_state(
         to_js(renderer.volume_resolution),
       )
       js_set(renderer.features, "volumeSteps", to_js(renderer.volume_steps))
+      js_set(
+        renderer.features,
+        "refraction",
+        to_js(
+          if renderer.quality_refraction > 0.5 {
+            "two-interface-far-depth"
+          } else {
+            "off"
+          },
+        ),
+      )
       js_set(
         renderer.features,
         "parallaxOcclusion",
@@ -3385,6 +3615,10 @@ fn resize_renderer(
     let texture : GpuTexture = from_js(renderer.scene_depth_texture)
     gpu_texture_destroy(texture)
   }
+  if !js_is_null(renderer.back_depth_texture) {
+    let texture : GpuTexture = from_js(renderer.back_depth_texture)
+    gpu_texture_destroy(texture)
+  }
   for name in [renderer.overlay_depth_texture, renderer.overlay_frame] {
     if !js_is_null(name) {
       let texture : GpuTexture = from_js(name)
@@ -3441,6 +3675,17 @@ fn resize_renderer(
   renderer.scene_view = to_js(gpu_texture_view(scene_texture))
   renderer.scene_depth_texture = to_js(scene_depth_texture)
   renderer.scene_depth_view = to_js(gpu_texture_view(scene_depth_texture))
+  // the far surface of every transmissive volume, drawn by the batch's own pre-pass
+  let back_depth_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "depth32float",
+    1,
+    0x10 | 0x04,
+  )
+  renderer.back_depth_texture = to_js(back_depth_texture)
+  renderer.back_depth_view = to_js(gpu_texture_view(back_depth_texture))
   // the reflection source is single-sample, like the WebGL2 one: a copy of the
   // resolved opaque frame, the opaque depth, then the other groups
   let overlay_depth_texture = gpu_create_texture(
@@ -3776,10 +4021,11 @@ fn depth_attachment(
   view : JsValue,
   store_op : String,
   load_op~ : String = "clear",
+  clear~ : Float = 1.0F,
 ) -> JsObject {
   let attachment = js_object_new()
   js_set(attachment, "view", to_js(view))
-  js_set(attachment, "depthClearValue", to_js(1.0F))
+  js_set(attachment, "depthClearValue", to_js(clear))
   js_set(attachment, "depthLoadOp", to_js(load_op))
   js_set(attachment, "depthStoreOp", to_js(store_op))
   attachment
@@ -3942,39 +4188,28 @@ fn draw_color_range(
     )
     if param_pass {
       gpu_pass_set_pipeline(render_pass, renderer.param_pipeline)
-    } else if js_string(draw, "opacityMode") == "additive" {
-      gpu_pass_set_pipeline(
-        render_pass,
-        if single_sample {
-          renderer.hdr_single_additive_pipeline
-        } else if hdr {
-          renderer.hdr_additive_pipeline
-        } else {
-          renderer.additive_pipeline
-        },
-      )
-    } else if js_float(draw, "opacity") < 0.9999 &&
-      js_string(draw, "opacityMode") == "auto" {
-      gpu_pass_set_pipeline(
-        render_pass,
-        if single_sample {
-          renderer.hdr_single_alpha_pipeline
-        } else if hdr {
-          renderer.hdr_alpha_pipeline
-        } else {
-          renderer.alpha_pipeline
-        },
-      )
     } else {
+      // the same three ways the groups are split, additive, blended below full opacity in
+      // the automatic mode and opaque; and with the two-interface search where the draw is
+      // transmissive and refraction is on
+      let blended = if js_string(draw, "opacityMode") == "additive" {
+        2
+      } else if js_float(draw, "opacity") < 0.9999 &&
+        js_string(draw, "opacityMode") == "auto" {
+        1
+      } else {
+        0
+      }
+      let refractive = renderer.quality_refraction > 0.5 &&
+        js_float(draw, "transmission") > 0.0001
       gpu_pass_set_pipeline(
         render_pass,
-        if single_sample {
-          renderer.hdr_single_pipeline
-        } else if hdr {
-          renderer.hdr_pipeline
-        } else {
-          renderer.pipeline
-        },
+        color_pipeline(
+          color_pipelines_of(renderer, refractive),
+          blended,
+          hdr,
+          single_sample,
+        ),
       )
     }
     let mesh = gpu_renderer_mesh(renderer, draw)
@@ -4547,6 +4782,14 @@ fn render_webgpu_color(
       plan,
       invert4(light_view_projection_words(plan)),
     )
+  }
+  if has_transmission && renderer.quality_refraction > 0.5 {
+    // the far surface of every transmissive volume, before the batch reads it
+    if gpu_profile_step(renderer, "backDepth") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    render_webgpu_back_depth(renderer, encoder, plan, groups, opaque_count)
   }
   if has_transmission || has_overlay || has_volume {
     if gpu_profile_step(renderer, "composite") {

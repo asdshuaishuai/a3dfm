@@ -28,7 +28,9 @@
 //                                        screen occlusion, the parallax lookup shift
 //                                        of a height map and, with the lever on,
 //                                        the ray's root in a ridge and a pit's
-//                                        self-shadow, additive blending, the
+//                                        self-shadow, refraction through a slab's
+//                                        two interfaces with what it scatters,
+//                                        additive blending, the
 //                                        material-scatter law, the aerial-perspective
 //                                        law, the baked occlusion map, the lens
 //                                        in playback (the blur disc of one frame
@@ -314,6 +316,7 @@ async function pageCompare(config) {
       volumeResolution: agentfield.renderer.features.volumeResolution ?? 1,
       volumeSteps: agentfield.renderer.features.volumeSteps ?? 48,
       parallaxOcclusion: (agentfield.renderer.features.parallaxOcclusion ?? "off") !== "off",
+      refraction: (agentfield.renderer.features.refraction ?? "off") !== "off",
     });
   }
   if (config.scene !== "reference") {
@@ -2628,6 +2631,103 @@ async function pageOracles(config) {
       expected: 7 / 8,
       length: parallaxShadowLengthU * 4,
     };
+    // Two-interface refraction with internal scattering, a quality lever that is off by
+    // default (no earlier oracle reads a transmissive surface). Light bends into a closed
+    // transmissive volume at its front surface, meets its far surface (the depth the
+    // transmissive groups leave with the greater compare), bends out again, and is read
+    // where the leaving ray meets the scene, marched against the scene's depth.
+    //   refractionSlab: a slab two units wide and 0.5 thick (a cube scaled to a quarter
+    //   in z; magenta, transmission 1, absorption 1) over a backdrop that codes its own
+    //   x in red and carries a level of one half in green and blue. The slab lets 0.85 of
+    //   the backdrop through and tints green by mix(1, base, 0.35) = 0.65, so green over
+    //   blue is 0.65 * exp(-absorption * path). Straight on the path is the slab's own
+    //   0.5 and nothing moves; one step reads the distance to the backdrop (1.5) there
+    //   instead, the scene behind being what it measures. At 45 degrees the ray bends
+    //   to asin(sin 45 / 1.5) inside, the path is 0.5 / cos of that, and the backdrop is
+    //   seen 0.5 * (tan 45 - tan of that) = 0.2327 units nearer the camera's own side
+    //   of the slab's face (toward -x, where the camera stands). Red is the backdrop's
+    //   own address: the slab-less frame, read at the face
+    //   and half a unit aside, calibrates it to world x.
+    //   refractionScatter: the same slab grey (0xbfbfbf; the shader's base is that to
+    //   the power 2.2), white ambient and the key light off. What the medium stops,
+    //   1 - T, leaves as in-scattered light in proportion to the material's scatter: the
+    //   slope of the radiance against scatter is 0.85 * (1 - T) * base * the hemisphere
+    //   term the shader gives a normal that faces the camera, and zero with the lever off.
+    //   A saturated base absorbs what it would scatter (1 - T is nonzero only where the
+    //   base is small), which is why this one is grey.
+    const glassCode = [];
+    for (let y = 0; y < 4; y += 1) for (let x = 0; x < 256; x += 1) glassCode.push(x, 128, 128, 255);
+    const glassChannels = (pixels, at) => {
+      const sum = [0, 0, 0];
+      let count = 0;
+      for (let y = at[1] - 2; y < at[1] + 2; y += 1) {
+        for (let x = at[0] - 2; x < at[0] + 2; x += 1) {
+          const base = (y * width + x) * 4;
+          for (let channel = 0; channel < 3; channel += 1) sum[channel] += toRadiance(pixels[base + channel]);
+          count += 1;
+        }
+      }
+      return sum.map((value) => value / count);
+    };
+    const glassSmooth = (low, high, value) => { const t = Math.min(Math.max((value - low) / (high - low), 0), 1); return t * t * (3 - 2 * t); };
+    // the hemisphere term the shader gives a normal that faces the camera, white ambient of one
+    const glassHemisphere = () => { const sky = 0.6 + 0.8 * glassSmooth(-0.15, 0.65, 0); return 0.32 + (sky - 0.32) * glassSmooth(-0.35, 0.05, 0); };
+    const glassLever = (on) => (backend === "webgl2" ? glRenderer : gpu).setQuality({ refraction: on });
+    const glassScene = async ({ camera, target, slab, on, ambient = 0, scatter = 0, colour = 0xff00ff }) => {
+      engine.reset(90);
+      const uploaded = engine.uploadTexture({ width: 256, height: 4, pixels: glassCode, wrap: 0, filter: 1 });
+      if (uploaded.code !== 0) throw new Error(`the backdrop was rejected: ${uploaded.code}`);
+      const backdrop = engine.spawnMesh({ meshId: engine.buildMesh({ kind: "plane", width: 6, depth: 6 }).id, position: [0.5, 0, -1.25], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 1], color: 0 }).lastSpawned;
+      engine.material(backdrop, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.emissiveTexture(backdrop, uploaded.id);
+      if (slab) {
+        const glass = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [1, 1, 0.25], color: colour }).lastSpawned;
+        engine.material(glass, { metallic: 0, roughness: 0.2, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0, scatter });
+        engine.transmission(glass, 1);
+        engine.absorption(glass, 1);
+        engine.specular(glass, 0);
+      }
+      engine.camera(camera, target);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: ambient });
+      glassLever(on);
+      const plan = engine.renderPlan();
+      return { plan, shot: await capture(engine, backend) };
+    };
+    const glassFace = [0, 0, 0.25];
+    const glassBend = Math.asin(Math.SQRT1_2 / 1.5);
+    const refractionSlab = {};
+    for (const [name, camera, length, shift] of [
+      ["straight", [0, 0, 4.25], 0.5, 0],
+      ["oblique", [-4 * Math.SQRT1_2, 0, 0.25 + 4 * Math.SQRT1_2], 0.5 / Math.cos(glassBend), -0.5 * (1 - Math.tan(glassBend))],
+    ]) {
+      const bare = await glassScene({ camera, target: glassFace, slab: false, on: false });
+      const here = glassChannels(bare.shot, project(bare.plan, glassFace));
+      const aside = glassChannels(bare.shot, project(bare.plan, [1, 0, -1.25]));
+      const slope = -0.5 / (aside[0] - here[0]);
+      const read = async (on) => {
+        const frame = await glassScene({ camera, target: glassFace, slab: true, on });
+        const rgb = glassChannels(frame.shot, project(frame.plan, glassFace));
+        // the slab lets 0.85 of the backdrop through
+        return { shift: (rgb[0] / 0.85 - here[0]) * slope, green: rgb[1] / Math.max(rgb[2], 1e-6) };
+      };
+      refractionSlab[name] = { off: await read(false), on: await read(true), shiftExpected: shift, greenExpected: 0.65 * Math.exp(-length) };
+    }
+    const glassRead = async (on, scatter) => {
+      const frame = await glassScene({ camera: [0, 0, 4.25], target: glassFace, slab: true, on, ambient: 1, scatter, colour: 0xbfbfbf });
+      return glassChannels(frame.shot, project(frame.plan, glassFace));
+    };
+    const glassPlain = await glassRead(true, 0);
+    const glassMilk = await glassRead(true, 1);
+    const glassLegacyPlain = await glassRead(false, 0);
+    const glassLegacyMilk = await glassRead(false, 1);
+    glassLever(false);
+    const glassBase = (191 / 255) ** 2.2;
+    const refractionScatter = {
+      slopeOn: [glassMilk[0] - glassPlain[0], glassMilk[1] - glassPlain[1], glassMilk[2] - glassPlain[2]],
+      slopeOff: glassLegacyMilk[1] - glassLegacyPlain[1],
+      expected: 0.85 * (1 - Math.exp(-0.5 * (1 - glassBase))) * glassBase * glassHemisphere(),
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4160,6 +4260,8 @@ async function pageOracles(config) {
       heightBump,
       heightSearch,
       heightSelfShadow,
+      refractionSlab,
+      refractionScatter,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4544,6 +4646,26 @@ async function checkPhysics() {
         if (process.env.TRACE) console.log(`    heightSelfShadow raw ${JSON.stringify(finding)}`);
       }
       {
+        const finding = entry.refractionSlab;
+        const straight = finding.straight;
+        const oblique = finding.oblique;
+        const ok = Math.abs(straight.on.green - straight.greenExpected) <= 0.012 && Math.abs(straight.on.shift) <= 0.03 &&
+          Math.abs(oblique.on.green - oblique.greenExpected) <= 0.012 && Math.abs(oblique.on.shift - oblique.shiftExpected) <= 0.03 &&
+          Math.abs(oblique.off.green - straight.off.green) >= 0.04;
+        failed ||= !ok;
+        console.log(`  ${"refractionSlab".padEnd(17)} ${ok ? "pass" : "FAIL"}  a slab 0.5 thick (transmission 1, absorption 1, magenta) over a backdrop that codes its own x: straight on, green over blue ${straight.on.green.toFixed(4)} against the slab's own path ${straight.greenExpected.toFixed(4)} (3%), one step reading the distance to the backdrop instead ${straight.off.green.toFixed(4)} (closed form ${(0.65 * Math.exp(-1.5)).toFixed(4)}), the backdrop not moving ${(straight.on.shift * 1000).toFixed(1)} thousandths of a unit (30); at 45 degrees the path ${oblique.greenExpected.toFixed(4)} reads ${oblique.on.green.toFixed(4)} (3%) and the backdrop is seen ${(oblique.on.shift * 1000).toFixed(1)} thousandths toward the camera's side against the closed form ${(oblique.shiftExpected * 1000).toFixed(1)} (30)`);
+        if (process.env.TRACE) console.log(`    refractionSlab raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.refractionScatter;
+        const slope = (finding.slopeOn[1] + finding.slopeOn[2]) / 2;
+        const error = Math.abs(slope / finding.expected - 1);
+        const ok = error <= 0.08 && Math.abs(finding.slopeOn[0] - slope) <= 0.004 && Math.abs(finding.slopeOff) <= 0.004;
+        failed ||= !ok;
+        console.log(`  ${"refractionScatter".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same slab grey under white ambient, the key light off: the radiance rises ${(slope * 1000).toFixed(1)} thousandths per unit of the material's scatter (red ${(finding.slopeOn[0] * 1000).toFixed(1)}) against the closed form ${(finding.expected * 1000).toFixed(1)}, 0.85 * (1 - T) * base * the hemisphere term (8%); with the lever off it rises ${(finding.slopeOff * 1000).toFixed(1)} (at most 4)`);
+        if (process.env.TRACE) console.log(`    refractionScatter raw ${JSON.stringify(finding)}`);
+      }
+      {
         const finding = entry.particleCollide;
         const ok = finding.onAbove > 0.5 && finding.onBelow < 0.05 && finding.offAbove < 0.05;
         failed ||= !ok;
@@ -4876,7 +4998,7 @@ async function pageCost(config) {
     agentfield.seek(tick);
     const engine = agentfield.engine;
     const page = agentfield.renderer;
-    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off" };
+    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off" };
     // both stand-ins get the page's whole tier: until 2026-12-05 the WebGL2 one was
     // given the anisotropy alone, so its volume ran at full resolution with 48
     // steps while the WebGPU one ran at the page's half resolution with 64
@@ -5120,7 +5242,7 @@ async function standinProfile(args) {
   const gpu = await runtime.create_webgpu_renderer(standin);
   if (!gpu) throw new Error("requestAdapter() returned null, so the WebGPU standin cannot be built");
   const page = agentfield.renderer.features;
-  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off" });
+  gpu.setQuality({ anisotropy: page.anisotropy ?? 1, volumeResolution: page.volumeResolution ?? 1, volumeSteps: page.volumeSteps ?? 48, parallaxOcclusion: (page.parallaxOcclusion ?? "off") !== "off", refraction: (page.refraction ?? "off") !== "off" });
   agentfield.loadScene(args.scene);
   agentfield.pause();
   agentfield.engine.setRenderer(gpu);

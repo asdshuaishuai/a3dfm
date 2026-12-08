@@ -1732,6 +1732,7 @@ priv struct GpuPost {
   lens_depth_pipeline : GpuRenderPipeline
   accumulate_pipeline : GpuRenderPipeline
   depth_pipeline : GpuRenderPipeline
+  far_depth_pipeline : GpuRenderPipeline
   depth_data : JsFloat32Array
   volume_texture_layout : GpuBindGroupLayout
   volume_shader : GpuShaderModule
@@ -2215,6 +2216,38 @@ fn create_depth_pipeline(
 }
 
 ///|
+// the far-surface pass keeps the farthest face: the same draw as the pre-pass with the
+// compare the other way round
+fn create_far_depth_pipeline(
+  device : GpuDevice,
+  shader : GpuShaderModule,
+  pipeline_layout : JsValue,
+) -> GpuRenderPipeline {
+  let vertex = js_object_new()
+  js_set(vertex, "module", to_js(shader))
+  js_set(vertex, "entryPoint", to_js("shadowMain"))
+  js_set(
+    vertex,
+    "buffers",
+    to_js(
+      js_array_from([
+        vertex_buffer_descriptor(false),
+        instance_buffer_descriptor(false),
+      ]),
+    ),
+  )
+  let depth = depth_stencil_descriptor()
+  js_set(depth, "format", to_js("depth32float"))
+  js_set(depth, "depthCompare", to_js("greater"))
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", pipeline_layout)
+  js_set(descriptor, "vertex", to_js(vertex))
+  js_set(descriptor, "primitive", to_js(primitive_descriptor()))
+  js_set(descriptor, "depthStencil", to_js(depth))
+  gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
 fn create_post_pass(
   device : GpuDevice,
   layout : GpuBindGroupLayout,
@@ -2368,6 +2401,11 @@ fn create_gpu_post(
       device, post_shader, "accumulateMain", "rgba16float", post_pipeline_layout,
     ),
     depth_pipeline: create_depth_pipeline(
+      device,
+      gpu_create_shader_module(device, SHADOW_SHADER),
+      shadow_pipeline_layout,
+    ),
+    far_depth_pipeline: create_far_depth_pipeline(
       device,
       gpu_create_shader_module(device, SHADOW_SHADER),
       shadow_pipeline_layout,
@@ -4324,6 +4362,58 @@ fn render_webgpu_present(
     load_op,
     store_op,
   )
+}
+
+///|
+// the far surface of what the transmissive draws enclose: the depth pre-pass's own
+// draw, with the greater compare over a buffer cleared to zero, so a pixel keeps the
+// farthest face whatever the winding of the mesh
+fn render_webgpu_back_depth(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  from : Int32,
+) -> Unit raise {
+  let camera_vp = camera_view_projection(plan)
+  for index in 0..<16 {
+    float_set(renderer.post.depth_data, index, float_get(camera_vp, index))
+  }
+  let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
+  js_set(
+    descriptor,
+    "depthStencilAttachment",
+    to_js(depth_attachment(renderer.back_depth_view, "store", clear=0.0F)),
+  )
+  let pass = gpu_begin_render_pass(encoder, descriptor)
+  gpu_pass_set_pipeline(pass, renderer.post.far_depth_pipeline)
+  for index in from..<groups.length() {
+    let group = groups[index]
+    if js_float(group.first, "transmission") > 0.0001 {
+      let slot = draw_slot(renderer, index)
+      let instance = ensure_gpu_instance(renderer, plan, group)
+      write_shadow_uniform(
+        renderer,
+        slot,
+        renderer.post.depth_data,
+        draw_bone_base(group.first),
+        SHADOW_SLOT_COUNT - 1,
+      )
+      gpu_pass_set_bind_group_at(
+        pass,
+        0,
+        slot.shadow_bind_group,
+        (SHADOW_SLOT_COUNT - 1) * SHADOW_SLOT_BYTES,
+      )
+      let mesh = gpu_renderer_mesh(renderer, group.first)
+      gpu_pass_set_vertex_buffer(pass, 0, mesh.vertex_buffer)
+      gpu_pass_set_vertex_buffer(pass, 1, instance.buffer)
+      gpu_pass_set_index_buffer(pass, mesh.index_buffer, "uint32")
+      gpu_pass_draw_indexed_instanced(pass, mesh.index_count, instance.count)
+    }
+  }
+  gpu_pass_end(pass)
 }
 
 ///|

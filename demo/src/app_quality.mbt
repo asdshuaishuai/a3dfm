@@ -6,6 +6,7 @@ priv struct Quality {
   ao : Bool
   bloom : Bool
   parallax : Bool
+  refraction : Bool
   anisotropy : Int32
   volume_resolution : Float
   volume_steps : Int32
@@ -21,6 +22,7 @@ fn quality_tier(name : String) -> Quality {
       ao: false,
       bloom: false,
       parallax: false,
+      refraction: false,
       anisotropy: 1,
       volume_resolution: 0.25,
       volume_steps: 28,
@@ -33,6 +35,7 @@ fn quality_tier(name : String) -> Quality {
       ao: false,
       bloom: true,
       parallax: true,
+      refraction: true,
       anisotropy: 4,
       volume_resolution: 0.5,
       volume_steps: 40,
@@ -45,6 +48,7 @@ fn quality_tier(name : String) -> Quality {
       ao: true,
       bloom: true,
       parallax: true,
+      refraction: true,
       anisotropy: 16,
       volume_resolution: 0.5,
       volume_steps: 64,
@@ -268,6 +272,7 @@ fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   js_set(config, "ao", to_js(tier.ao))
   js_set(config, "bloom", to_js(tier.bloom))
   js_set(config, "parallaxOcclusion", to_js(tier.parallax))
+  js_set(config, "refraction", to_js(tier.refraction))
   js_set(config, "anisotropy", to_js(tier.anisotropy))
   js_set(config, "volumeResolution", to_js(tier.volume_resolution))
   js_set(config, "volumeSteps", to_js(tier.volume_steps))
@@ -294,6 +299,7 @@ fn publish_quality(state : AppState) -> JsValue {
   js_set(report, "ao", to_js(tier.ao))
   js_set(report, "bloom", to_js(tier.bloom))
   js_set(report, "parallaxOcclusion", to_js(tier.parallax))
+  js_set(report, "refraction", to_js(tier.refraction))
   let features : JsObject = from_js(js_get(state.renderer, "features"))
   js_set(report, "anisotropy", js_get(to_js(features), "anisotropy"))
   js_set(

@@ -197,6 +197,108 @@ const HEIGHT_SEARCH_SOURCE : String =
   #|}
 
 ///|
+// the far surface of the transmissive volumes at a pixel, and the march through a closed
+// volume: the view ray bends into the front surface, meets the far surface and bends out
+// again. Only the program that carries refraction compiles it, so the main shader of every
+// other frame holds none of the search: the functions are a sixth of that shader, and on
+// the machine's real GPU a module that carried them ran every draw a few per cent slower
+const REFRACTION_SOURCE : String =
+  #|uniform sampler2D uBackDepth;
+  #|// the far surface of the transmissive volumes at a pixel: zero where there is none
+  #|float farDepth(vec2 uv) {
+  #|  return transmission_depth(textureLod(uBackDepth, uv, 0.0).r);
+  #|}
+  #|// from the camera through a pixel, as far as one unit of view depth along its forward axis
+  #|vec3 viewRay(vec2 uv) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec2 ndc = uv * 2.0 - 1.0;
+  #|  return forward + right * (ndc.x * uViewport.x / uViewport.y / uFocal) + up * (ndc.y / uFocal);
+  #|}
+  #|// the pixel a ray is seen at where it meets the scene behind it: it marches against
+  #|// the scene's depth until it passes behind it; one that leaves the frame or outruns
+  #|// the scene is read where it leaves
+  #|vec2 sceneHit(vec3 origin, vec3 dir) {
+  #|  vec2 last = ssrProject(origin).xy * 0.5 + 0.5;
+  #|  float behind = 0.0;
+  #|  float ahead = 0.0;
+  #|  float stride = 0.05;
+  #|  bool found = false;
+  #|  for (int k = 0; k < 16; k++) {
+  #|    ahead = behind + stride;
+  #|    vec3 probe = origin + dir * ahead;
+  #|    vec2 uv = ssrProject(probe).xy * 0.5 + 0.5;
+  #|    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) break;
+  #|    last = uv;
+  #|    if (ssrDepth(probe) >= transmission_depth(textureLod(uSceneDepth, uv, 0.0).r)) { found = true; break; }
+  #|    behind = ahead;
+  #|    stride *= 1.4;
+  #|  }
+  #|  if (found) {
+  #|    for (int r = 0; r < 4; r++) {
+  #|      float middle = (behind + ahead) * 0.5;
+  #|      vec3 probe = origin + dir * middle;
+  #|      vec2 uv = ssrProject(probe).xy * 0.5 + 0.5;
+  #|      if (ssrDepth(probe) >= transmission_depth(textureLod(uSceneDepth, uv, 0.0).r)) { ahead = middle; last = uv; } else { behind = middle; }
+  #|    }
+  #|  }
+  #|  return last;
+  #|}
+  #|// through a closed transmissive volume: the view ray bends into the surface, meets
+  #|// the far surface and bends out again. x and y are where the leaving ray looks on
+  #|// screen, z the path's length inside, w whether the volume closed around the ray;
+  #|// where it did not (an open sheet, or the ray leaves the silhouette) it is one
+  #|// interface: a look along the bent ray, and the scene's own depth says how thick
+  #|vec4 refractThrough(vec3 world, vec3 n, vec3 v) {
+  #|  vec3 inside = refract(-v, n, 1.0 / 1.5);
+  #|  float behind = 0.0;
+  #|  float ahead = 0.0;
+  #|  float stride = 0.04;
+  #|  bool found = false;
+  #|  for (int k = 0; k < 16; k++) {
+  #|    ahead = behind + stride;
+  #|    vec3 probe = world + inside * ahead;
+  #|    vec2 uv = ssrProject(probe).xy * 0.5 + 0.5;
+  #|    float far = farDepth(uv);
+  #|    if (far <= 0.0 || uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) break;
+  #|    if (ssrDepth(probe) >= far) { found = true; break; }
+  #|    behind = ahead;
+  #|    stride *= 1.4;
+  #|  }
+  #|  if (found) {
+  #|    for (int r = 0; r < 5; r++) {
+  #|      float middle = (behind + ahead) * 0.5;
+  #|      vec3 probe = world + inside * middle;
+  #|      if (ssrDepth(probe) >= farDepth(ssrProject(probe).xy * 0.5 + 0.5)) ahead = middle;
+  #|      else behind = middle;
+  #|    }
+  #|    // nearer than this, the far surface is the one the ray started on: an open sheet
+  #|    found = ahead > 0.02;
+  #|  }
+  #|  if (found) {
+  #|    vec3 exitPoint = world + inside * ahead;
+  #|    vec2 uvExit = ssrProject(exitPoint).xy * 0.5 + 0.5;
+  #|    // the far surface's own normal from its two neighbours, the entry normal's mirror where a neighbour lies outside
+  #|    vec2 texel = 1.0 / uViewport;
+  #|    float depthX = farDepth(uvExit + vec2(texel.x, 0.0));
+  #|    float depthY = farDepth(uvExit + vec2(0.0, texel.y));
+  #|    vec3 outward = -n;
+  #|    if (depthX > 0.0 && depthY > 0.0) {
+  #|      vec3 around = uCameraPosition + viewRay(uvExit) * farDepth(uvExit);
+  #|      vec3 sideX = uCameraPosition + viewRay(uvExit + vec2(texel.x, 0.0)) * depthX;
+  #|      vec3 sideY = uCameraPosition + viewRay(uvExit + vec2(0.0, texel.y)) * depthY;
+  #|      vec3 across = normalize(cross(sideX - around, sideY - around));
+  #|      outward = dot(across, inside) >= 0.0 ? across : -across;
+  #|    }
+  #|    vec3 outDir = refract(inside, -outward, 1.5);
+  #|    if (dot(outDir, outDir) < 0.5) outDir = inside;
+  #|    return vec4(sceneHit(exitPoint, outDir), ahead, 1.0);
+  #|  }
+  #|  return vec4(sceneHit(world, inside), 0.0, 0.0);
+  #|}
+
+///|
 const FRAGMENT_SOURCE : String =
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
@@ -529,6 +631,9 @@ const FRAGMENT_SOURCE : String =
   #|  return normalize(mat3(tangent, bitangent, normal) * mapped);
   #|}
   #|
+
+///|
+const FRAGMENT_TAIL : String =
   #|void main() {
   #|  vec2 uv = vUv;
   #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
@@ -715,8 +820,18 @@ const FRAGMENT_SOURCE : String =
   #|    float fragmentDepth = transmission_depth(gl_FragCoord.z);
   #|    float behindDepth = transmission_depth(texture(uSceneDepth, sceneUv).r);
   #|    float thickness = clamp(behindDepth - fragmentDepth, 0.0, 16.0);
+  #|#ifdef REFRACTION
+  #|    // a closed volume bends the ray in, through its own thickness, and out again
+  #|    vec4 through = refractThrough(vWorldPosition, n, v);
+  #|    sceneUv = clamp(through.xy, 0.001, 0.999);
+  #|    if (through.w > 0.5) thickness = through.z;
+  #|#endif
   #|    vec3 transmittance = exp(-uAbsorption * thickness * (vec3(1.0) - base));
   #|    vec3 tinted = texture(uSceneColor, sceneUv).rgb * mix(vec3(1.0), base, 0.35) * transmittance;
+  #|#ifdef REFRACTION
+  #|    // what the medium stops and scatters back out, lit as the surface itself is
+  #|    tinted += (vec3(1.0) - transmittance) * uScatter * diffuseLight * base;
+  #|#endif
   #|    float weight = uTransmission * 0.85;
   #|    if (foam > 0.0) {
   #|      weight *= 1.0 - foam * 0.8;
@@ -3081,6 +3196,10 @@ extern "js" fn gl_depth_func(gl : Gl, comparator : Int32) -> Unit =
   #| (gl, comparator) => gl.depthFunc(comparator)
 
 ///|
+extern "js" fn gl_clear_depth(gl : Gl, depth : Float) -> Unit =
+  #| (gl, depth) => gl.clearDepth(depth)
+
+///|
 extern "js" fn gl_clear_color(
   gl : Gl,
   red : Float,
@@ -3255,9 +3374,16 @@ priv struct GlVolumeVariant {
 priv struct GlRenderer {
   canvas : JsObject
   gl : Gl
-  program : GlProgram
+  // the main program of the frame and its uniform locations; the lean pair they come
+  // back to, and the pair with refraction, made by the first frame that shades a
+  // transmissive surface while the lever is on
+  mut program : GlProgram
+  lean_program : GlProgram
+  mut refractive_program : GlProgram?
   shadow_program : GlProgram
-  uniforms : JsObject
+  mut uniforms : JsObject
+  lean_uniforms : JsObject
+  mut refractive_uniforms : JsObject?
   shadow_uniforms : JsObject
   palette_texture : GlTexture
   palette_data : JsFloat32Array
@@ -3278,6 +3404,7 @@ priv struct GlRenderer {
   mut quality_ao : Float
   mut quality_bloom : Float
   mut quality_parallax : Float
+  mut quality_refraction : Float
   mut volume_resolution : Float
   mut volume_steps : Int32
   volume_upsample_program : GlProgram
@@ -3362,6 +3489,10 @@ priv struct GlRenderer {
   mut overlay_depth_texture : GlTexture?
   mut ssr_depth_texture : GlTexture?
   mut ssr_depth_framebuffer : GlFramebuffer?
+  mut back_depth_texture : GlTexture?
+  mut back_depth_framebuffer : GlFramebuffer?
+  mut back_depth_width : Int32
+  mut back_depth_height : Int32
   mut overlay_framebuffer : GlFramebuffer?
   mut overlay_width : Int32
   mut overlay_height : Int32
@@ -3468,6 +3599,51 @@ fn volume_fragment_source(flags : Int32) -> String {
 }
 
 ///|
+// the main fragment shader with refraction: its two branches come in by a define, which
+// goes after the version line, and the search's functions with them. The lean program
+// has neither
+fn refractive_fragment_source() -> String {
+  let version = "#version 300 es\n"
+  // the search's functions come after the ones they read (the projection, the depth, the
+  // far depth's) and before the main that reads them
+  version +
+  "#define REFRACTION\n" +
+  FRAGMENT_HEAD[version.length():].to_owned() +
+  HEIGHT_SEARCH_SOURCE +
+  FRAGMENT_SOURCE +
+  REFRACTION_SOURCE +
+  FRAGMENT_TAIL
+}
+
+///|
+// the main program of the frame: with refraction on and a transmissive surface to shade,
+// the one that carries the two-interface search, made the first time a frame asks for it;
+// every other frame the lean one. Both are asked for their uniforms by the same names,
+// and the frame's per-frame uploads go to whichever is current
+fn select_main_program(renderer : GlRenderer, refractive : Bool) -> Unit raise {
+  if !refractive {
+    renderer.program = renderer.lean_program
+    renderer.uniforms = renderer.lean_uniforms
+    return
+  }
+  if renderer.refractive_program is None {
+    let gl = renderer.gl
+    let program = create_program(
+      gl,
+      vertex_source(),
+      refractive_fragment_source(),
+    )
+    let uniforms = uniform_map(gl, program, colour_uniform_names())
+    gl_use_program(gl, program)
+    gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), 13)
+    renderer.refractive_program = Some(program)
+    renderer.refractive_uniforms = Some(uniforms)
+  }
+  renderer.program = renderer.refractive_program.unwrap()
+  renderer.uniforms = renderer.refractive_uniforms.unwrap()
+}
+
+///|
 fn compile_shader(
   gl : Gl,
   shader_type : Int32,
@@ -3532,7 +3708,7 @@ fn colour_uniform_names() -> Array[String] {
     "uFillCount", "uFillPosition[0]", "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]",
     "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
     "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
-    "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones",
+    "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones", "uBackDepth",
   ]
 }
 
@@ -4426,7 +4602,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let program = create_program(
     gl,
     vertex_source(),
-    FRAGMENT_HEAD + HEIGHT_SEARCH_SOURCE + FRAGMENT_SOURCE,
+    FRAGMENT_HEAD + HEIGHT_SEARCH_SOURCE + FRAGMENT_SOURCE + FRAGMENT_TAIL,
   )
   let shadow_program = create_program(
     gl,
@@ -4653,8 +4829,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     canvas: from_js(canvas),
     gl,
     program,
+    lean_program: program,
+    refractive_program: None,
     shadow_program,
     uniforms,
+    lean_uniforms: uniforms,
+    refractive_uniforms: None,
     shadow_uniforms,
     palette_texture,
     palette_data,
@@ -4675,6 +4855,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     quality_ao: 1.0,
     quality_bloom: 1.0,
     quality_parallax: 0.0,
+    quality_refraction: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     volume_upsample_program,
@@ -4757,6 +4938,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     overlay_depth_texture: None,
     ssr_depth_texture: None,
     ssr_depth_framebuffer: None,
+    back_depth_texture: None,
+    back_depth_framebuffer: None,
+    back_depth_width: 0,
+    back_depth_height: 0,
     overlay_framebuffer: None,
     overlay_width: 0,
     overlay_height: 0,
@@ -4875,6 +5060,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "volumeResolution", to_js(1.0))
   js_set(features, "volumeSteps", to_js(48))
   js_set(features, "parallaxOcclusion", to_js("off"))
+  js_set(features, "refraction", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))
@@ -5035,6 +5221,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_ao = quality_flag(config, "ao")
       renderer.quality_bloom = quality_flag(config, "bloom")
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
+      renderer.quality_refraction = quality_opt_in(config, "refraction")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)
@@ -5053,6 +5240,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         to_js(renderer.volume_resolution),
       )
       js_set(renderer.features, "volumeSteps", to_js(renderer.volume_steps))
+      js_set(
+        renderer.features,
+        "refraction",
+        to_js(
+          if renderer.quality_refraction > 0.5 {
+            "two-interface-far-depth"
+          } else {
+            "off"
+          },
+        ),
+      )
       js_set(
         renderer.features,
         "parallaxOcclusion",
@@ -6555,6 +6753,140 @@ fn ensure_overlay_resources(
   renderer.overlay_framebuffer = Some(framebuffer)
   renderer.overlay_width = width
   renderer.overlay_height = height
+}
+
+///|
+// the far surface of every transmissive volume, frame sized, on its own
+fn ensure_back_depth(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.back_depth_framebuffer is Some(_) &&
+    renderer.back_depth_width == width &&
+    renderer.back_depth_height == height {
+    return
+  }
+  let gl = renderer.gl
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE16"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_depth(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT"),
+    gl_const(gl, "UNSIGNED_INT"),
+  )
+  for filter in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, filter),
+      gl_const(gl, "NEAREST"),
+    )
+  }
+  for axis in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, axis),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "NONE")]))
+  gl_read_buffer(gl, gl_const(gl, "NONE"))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error("WebGL2 far-depth framebuffer is incomplete: \{status}")
+  }
+  renderer.back_depth_texture = Some(texture)
+  renderer.back_depth_framebuffer = Some(framebuffer)
+  renderer.back_depth_width = width
+  renderer.back_depth_height = height
+}
+
+///|
+// the far surface of what the transmissive draws enclose: the depth pre-pass's own
+// draw, with the greater compare over a buffer cleared to zero, so a pixel keeps the
+// farthest face whatever the winding of the mesh
+fn render_back_depth(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  from : Int32,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  ensure_back_depth(renderer, width, height)
+  if renderer.back_depth_framebuffer is Some(framebuffer) {
+    let gl = renderer.gl
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, width, height)
+    gl_depth_mask(gl, true)
+    gl_clear_depth(gl, 0.0F)
+    gl_clear(gl, gl_const(gl, "DEPTH_BUFFER_BIT"))
+    gl_depth_func(gl, gl_const(gl, "GREATER"))
+    gl_use_program(gl, renderer.shadow_program)
+    gl_uniform_matrix4fv(
+      gl,
+      js_get(to_js(renderer.shadow_uniforms), "uLightVP"),
+      false,
+      camera_view_projection(plan),
+    )
+    for index in from..<groups.length() {
+      if js_float(groups[index].first, "transmission") > 0.0001 {
+        let instance = ensure_gl_instance(renderer, plan, groups[index])
+        let mesh = renderer_mesh(renderer, groups[index].first)
+        gl_bind_vao(gl, to_js(instance.vao))
+        gl_draw_elements_instanced(
+          gl,
+          gl_const(gl, "TRIANGLES"),
+          mesh.index_count,
+          gl_const(gl, "UNSIGNED_INT"),
+          0,
+          instance.count,
+        )
+      }
+    }
+    gl_bind_vao(gl, js_null())
+    gl_depth_func(gl, gl_const(gl, "LEQUAL"))
+    gl_clear_depth(gl, 1.0F)
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  }
+}
+
+///|
+// unit 16 carries the transmissive volumes' far surface, the scene's own depth until there is one
+fn bind_back_depth(renderer : GlRenderer) -> Unit {
+  let gl = renderer.gl
+  gl_active_texture(gl, gl_const(gl, "TEXTURE16"))
+  if renderer.back_depth_texture is Some(back) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(back))
+  } else if renderer.depth_texture is Some(depth) {
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
+  } else {
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.white_texture),
+    )
+  }
 }
 
 ///|
@@ -8414,6 +8746,7 @@ fn render_volumes(
 ///|
 fn rebind_main_pass(renderer : GlRenderer, reflect_overlay : Bool) -> Unit {
   let gl = renderer.gl
+  bind_back_depth(renderer)
   gl_use_program(gl, renderer.program)
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
   gl_bind_texture(
@@ -8531,6 +8864,11 @@ fn render_color(
       opaque_count = opaque_count + 1
     }
   }
+  // the main program of the frame, chosen before anything names it
+  select_main_program(
+    renderer,
+    has_transmission && renderer.quality_refraction > 0.5,
+  )
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
     renderer.quality_ao
@@ -8790,6 +9128,9 @@ fn render_color(
     js_get(to_js(renderer.uniforms), "uParallaxOcclusion"),
     renderer.quality_parallax,
   )
+  // unit 16: the transmissive volumes' far surface, a sampler must always have a complete texture
+  gl_uniform1i(gl, js_get(to_js(renderer.uniforms), "uBackDepth"), 16)
+  bind_back_depth(renderer)
   if sky_on {
     let table = frame_texture_gl(renderer, sky_table)
     gl_active_texture(gl, gl_const(gl, "TEXTURE8"))
@@ -8949,6 +9290,14 @@ fn render_color(
         render_volumes(renderer, plan, msaa, width, height)
         rebind_main_pass(renderer, reflect_overlay)
         profile_mark(renderer, "volumes")
+      }
+      if has_transmission && renderer.quality_refraction > 0.5 {
+        // the far surface of every transmissive volume, before the batch reads it
+        render_back_depth(renderer, plan, groups, opaque_count, width, height)
+        profile_mark(renderer, "backDepth")
+        gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
+        gl_viewport(gl, 0, 0, width, height)
+        rebind_main_pass(renderer, reflect_overlay)
       }
       // a refractive surface is not traced here: its reflection comes from the
       // buffer, as an opaque surface's does, once the batch has drawn it

@@ -107,6 +107,7 @@ const SHADER : String =
   #|  scatter: f32,
   #|  fieldShadowOn: f32,
   #|  parallaxOcclusion: f32,
+  #|  shell: vec4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -918,10 +919,28 @@ const SHADER : String =
   #|    }
   #|    surface = mix(surface, tinted, weight);
   #|  }
-  #|  if (uniforms.opacityMode > 2.5) {
-  #|    return vec4f(surface * uniforms.opacity, 1.0);
+  #|  var outOpacity = uniforms.opacity;
+  #|  if (uniforms.shell.x > 0.0001 || uniforms.shell.y > 0.0001) {
+  #|    // front-facing by outward geometric normal: independent of triangle winding, removes
+  #|    // double blending on closed transparent shells and aligns smoothly with mu -> 0 at the limb
+  #|    let mu = dot(normalize(input.normal), v);
+  #|    if (mu <= 0.0) { discard; }
+  #|    let m = clamp(mu, 0.0, 1.0);
+  #|    let e = uniforms.shell.x;
+  #|    let r = uniforms.shell.y;
+  #|    var peak = 1.0;
+  #|    if (e > 0.0001 && r > 0.0001) {
+  #|      let muStar = e / (e + r);
+  #|      peak = pow(muStar, e) * pow(1.0 - muStar, r);
+  #|    }
+  #|    let edgeTerm = select(1.0, select(pow(max(m, 1e-6), e), 0.0, m <= 1e-5), e > 0.0001);
+  #|    let rimTerm = select(1.0, select(pow(max(1.0 - m, 1e-6), r), 0.0, 1.0 - m <= 1e-5), r > 0.0001);
+  #|    outOpacity = outOpacity * clamp(edgeTerm * rimTerm / max(peak, 1e-6), 0.0, 1.0);
   #|  }
-  #|  return vec4f(surface, uniforms.opacity);
+  #|  if (uniforms.opacityMode > 2.5) {
+  #|    return vec4f(surface * outOpacity, 1.0);
+  #|  }
+  #|  return vec4f(surface, outOpacity);
   #|}
   #|
 
@@ -4170,6 +4189,10 @@ fn write_uniform(
   float_set(data, 204, js_float(draw, "scatter"))
   float_set(data, 205, if field_shadow_count(plan) > 0 { 1.0F } else { 0.0F })
   float_set(data, 206, renderer.quality_parallax)
+  float_set(data, 208, js_float(draw, "shellEdge"))
+  float_set(data, 209, js_float(draw, "shellRim"))
+  float_set(data, 210, 0.0F)
+  float_set(data, 211, 0.0F)
   for index in 0..<48 {
     float_set(data, 140 + index, float_get(renderer.lamp_matrices, index))
   }
@@ -4378,7 +4401,7 @@ fn draw_color_range(
       // frame reads its table
       let blended = if js_string(draw, "opacityMode") == "additive" {
         2
-      } else if js_float(draw, "opacity") < 0.9999 &&
+      } else if (js_float(draw, "opacity") < 0.9999 || draw_is_shell(draw)) &&
         js_string(draw, "opacityMode") == "auto" {
         1
       } else {
@@ -4446,7 +4469,7 @@ fn opaque_draw_count(groups : Array[DrawGroup]) -> Int32 {
     let transmission : Float = from_js(js_get(group.first, "transmission"))
     let mode = js_string(group.first, "opacityMode")
     if mode != "additive" &&
-      !(opacity < 0.9999 && mode == "auto") &&
+      !((opacity < 0.9999 || draw_is_shell(group.first)) && mode == "auto") &&
       transmission <= 0.0001 {
       count = count + 1
     }

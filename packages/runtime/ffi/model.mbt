@@ -154,6 +154,8 @@ pub(all) struct Entity {
   heightTextureId : Int32
   heightScale : Float
   scatter : Float
+  shellEdge : Float
+  shellRim : Float
   boneBase : Int32
   parentId : Int32
   model : JsArray
@@ -1063,6 +1065,12 @@ pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let w = i32_get(words, base + @core.ENT_SCATTER)
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_SHELL_EDGE)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_SHELL_RIM)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
   let w = fixed_point(i32_get(words, base + @core.ENT_UV_SCALE_X)).reinterpret_as_int()
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
@@ -1169,6 +1177,8 @@ pub fn read_entity(
   let opacity_mode = word(view, cursor + @core.ENT_OPACITY_MODE)
   let height_scale = float_word(view, cursor + @core.ENT_HEIGHT_SCALE)
   let scatter = float_word(view, cursor + @core.ENT_SCATTER)
+  let shell_edge = float_word(view, cursor + @core.ENT_SHELL_EDGE)
+  let shell_rim = float_word(view, cursor + @core.ENT_SHELL_RIM)
   let uv_scale_x = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X))
   let uv_scale_y = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y))
   let uv_offset_x = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X))
@@ -1213,6 +1223,8 @@ pub fn read_entity(
     heightTextureId: height_texture_id,
     heightScale: height_scale,
     scatter,
+    shellEdge: shell_edge,
+    shellRim: shell_rim,
     boneBase: bone_base,
     groupKeyLo: key_lo,
     groupKeyHi: key_hi,

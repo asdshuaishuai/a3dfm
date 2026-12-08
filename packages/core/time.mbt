@@ -1671,6 +1671,8 @@ pub fn Entity::snapshot_hash(self : Entity) -> UInt64 {
       self.height_texture_id,
       self.height_scale,
       self.scatter,
+      self.shell_edge,
+      self.shell_rim,
       self.absorption,
       self.pattern,
       self.pattern_scale,
@@ -1877,6 +1879,12 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   field("scatter", fn(entity : Entity) {
     Entity::{ ..entity, scatter: ONE / 2, }
   })
+  field("shell_edge", fn(entity : Entity) {
+    Entity::{ ..entity, shell_edge: ONE, }
+  })
+  field("shell_rim", fn(entity : Entity) {
+    Entity::{ ..entity, shell_rim: ONE, }
+  })
   field("absorption", fn(entity : Entity) {
     Entity::{ ..entity, absorption: ONE / 2, }
   })
@@ -1918,7 +1926,7 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   })
   // every field of an entity but `alive`: a field added to the entity is
   // added here and to Entity::snapshot_hash
-  assert_eq(touched.length(), 32)
+  assert_eq(touched.length(), 34)
   // a deleted entity is gone from it
   let whole = world.copy()
   assert_eq(world.delete_entity(first), ERR_NONE)

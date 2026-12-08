@@ -103,6 +103,8 @@ pub struct Entity {
   height_texture_id : Int32
   height_scale : Int32
   scatter : Int32
+  shell_edge : Int32
+  shell_rim : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -141,6 +143,8 @@ pub fn Entity::empty() -> Entity {
     height_texture_id: 0,
     height_scale: 0,
     scatter: 0,
+    shell_edge: 0,
+    shell_rim: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -994,6 +998,16 @@ pub fn Entity::scatter(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::shell_edge(self : Entity) -> Int32 {
+  self.shell_edge
+}
+
+///|
+pub fn Entity::shell_rim(self : Entity) -> Int32 {
+  self.shell_rim
+}
+
+///|
 pub const OPACITY_AUTO : Int32 = 0
 
 ///|
@@ -1223,6 +1237,8 @@ pub fn World::spawn_at(
     height_texture_id: 0,
     height_scale: 0,
     scatter: 0,
+    shell_edge: 0,
+    shell_rim: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1301,6 +1317,8 @@ pub fn World::spawn_mesh_at(
     height_texture_id: 0,
     height_scale: 0,
     scatter: 0,
+    shell_edge: 0,
+    shell_rim: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1655,6 +1673,26 @@ pub fn World::set_height_scale(
   }
   let entity = self.entities[index]
   self.entities[index] = Entity::{ ..entity, height_scale: scale, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_shell(
+  self : World,
+  id : Int32,
+  edge : Int32,
+  rim : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if edge < 0 || edge > 8 * ONE || rim < 0 || rim > 8 * ONE {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, shell_edge: edge, shell_rim: rim, }
   self.succeed()
   ERR_NONE
 }
@@ -2079,6 +2117,16 @@ pub fn World::state_hash(self : World) -> UInt64 {
       }
       if entity.scatter > 0 {
         hash = hash_u64(hash, entity.scatter.reinterpret_as_uint().to_uint64())
+      }
+      if entity.shell_edge > 0 || entity.shell_rim > 0 {
+        hash = hash_u64(
+          hash,
+          entity.shell_edge.reinterpret_as_uint().to_uint64(),
+        )
+        hash = hash_u64(
+          hash,
+          entity.shell_rim.reinterpret_as_uint().to_uint64(),
+        )
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())

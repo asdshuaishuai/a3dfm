@@ -9,9 +9,9 @@ let batch_methods : Array[String] = [
   "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material",
   "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint",
   "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale",
-  "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track",
-  "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform",
-  "vertexColours", "worldBudget",
+  "scatter", "shell", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture",
+  "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture",
+  "uvTransform", "vertexColours", "worldBudget",
 ]
 
 ///|

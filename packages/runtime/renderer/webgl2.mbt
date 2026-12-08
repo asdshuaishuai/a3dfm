@@ -313,6 +313,7 @@ const FRAGMENT_SOURCE : String =
   #|uniform float uAoMapFlag;
   #|uniform vec4 uHaze;
   #|uniform float uScatter;
+  #|uniform vec2 uShell;
   #|uniform float uMetallicFlag;
   #|uniform float uOpacity;
   #|uniform float uTransmission;
@@ -857,10 +858,30 @@ const FRAGMENT_TAIL : String =
   #|    }
   #|    surface = mix(surface, tinted, weight);
   #|  }
+  #|  float outOpacity = uOpacity;
+  #|#ifdef SHELL
+  #|  if (uShell.x > 0.0001 || uShell.y > 0.0001) {
+  #|    // front-facing by outward geometric normal: independent of triangle winding, removes
+  #|    // double blending on closed transparent shells and aligns smoothly with mu -> 0 at the limb
+  #|    float mu = dot(normalize(vNormal), v);
+  #|    if (mu <= 0.0) { discard; }
+  #|    float m = clamp(mu, 0.0, 1.0);
+  #|    float e = uShell.x;
+  #|    float r = uShell.y;
+  #|    float peak = 1.0;
+  #|    if (e > 0.0001 && r > 0.0001) {
+  #|      float muStar = e / (e + r);
+  #|      peak = pow(muStar, e) * pow(1.0 - muStar, r);
+  #|    }
+  #|    float edgeTerm = e > 0.0001 ? (m <= 1e-5 ? 0.0 : pow(max(m, 1e-6), e)) : 1.0;
+  #|    float rimTerm = r > 0.0001 ? (1.0 - m <= 1e-5 ? 0.0 : pow(max(1.0 - m, 1e-6), r)) : 1.0;
+  #|    outOpacity *= clamp(edgeTerm * rimTerm / max(peak, 1e-6), 0.0, 1.0);
+  #|  }
+  #|#endif
   #|  if (uOpacityMode == 3) {
-  #|    outColor = vec4(surface * uOpacity, 1.0);
+  #|    outColor = vec4(surface * outOpacity, 1.0);
   #|  } else {
-  #|    outColor = vec4(surface, uOpacity);
+  #|    outColor = vec4(surface, outOpacity);
   #|  }
   #|}
 
@@ -3670,7 +3691,11 @@ fn volume_fragment_source(flags : Int32) -> String {
 // indirect light, each behind its own, which go after the version line; the search's
 // functions come with refraction's. The lean program has neither and is what the frame
 // had before either lever existed
-fn variant_fragment_source(refractive : Bool, indirect : Bool) -> String {
+fn variant_fragment_source(
+  refractive : Bool,
+  indirect : Bool,
+  shell : Bool,
+) -> String {
   let version = "#version 300 es\n"
   let mut defines = ""
   if refractive {
@@ -3678,6 +3703,9 @@ fn variant_fragment_source(refractive : Bool, indirect : Bool) -> String {
   }
   if indirect {
     defines = defines + "#define SCENE_INDIRECT\n"
+  }
+  if shell {
+    defines = defines + "#define SHELL\n"
   }
   // the search's functions come after the ones they read (the projection, the depth, the
   // far depth's) and before the main that reads them
@@ -3699,22 +3727,25 @@ priv struct MainVariant {
 }
 
 ///|
-// the main program of the frame: four differ by the two defines, the lean one and the ones
-// with refraction, with the scene's indirect light, or with both; each is made the first
-// time a frame asks for it. All are asked for their uniforms by the same names, and the
-// frame's per-frame uploads go to whichever is current
+// the main program of the frame: eight differ by the three defines (refraction, scene
+// indirect light, and grazing-angle shell attenuation); each is made the first time a
+// frame asks for it. All are asked for their uniforms by the same names, and the frame's
+// per-frame uploads go to whichever is current
 fn select_main_program(
   renderer : GlRenderer,
   refractive : Bool,
   indirect : Bool,
+  shell : Bool,
 ) -> Unit raise {
-  let index = (if indirect { 2 } else { 0 }) + (if refractive { 1 } else { 0 })
+  let index = (if shell { 4 } else { 0 }) +
+    (if indirect { 2 } else { 0 }) +
+    (if refractive { 1 } else { 0 })
   if renderer.main_variants[index] is None {
     let gl = renderer.gl
     let program = create_program(
       gl,
       vertex_source(),
-      variant_fragment_source(refractive, indirect),
+      variant_fragment_source(refractive, indirect, shell),
     )
     let uniforms = uniform_map(gl, program, colour_uniform_names())
     gl_use_program(gl, program)
@@ -3898,8 +3929,8 @@ fn colour_uniform_names() -> Array[String] {
     "uFillCount", "uFillPosition[0]", "uFillPosition[1]", "uFillPosition[2]", "uFillColor[0]",
     "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
     "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
-    "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uBones", "uBackDepth",
-    "uSceneTable",
+    "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uShell", "uBones",
+    "uBackDepth", "uSceneTable",
   ]
 }
 
@@ -4809,7 +4840,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let program = create_program(
     gl,
     vertex_source(),
-    variant_fragment_source(false, false),
+    variant_fragment_source(false, false, false),
   )
   let shadow_program = create_program(
     gl,
@@ -5046,7 +5077,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     canvas: from_js(canvas),
     gl,
     program,
-    main_variants: FixedArray::makei(4, fn(index) {
+    main_variants: FixedArray::makei(8, fn(index) {
       if index == 0 {
         Some(MainVariant::{ program, uniforms, })
       } else {
@@ -6312,7 +6343,7 @@ fn draw_color_group(
     gl_enable(gl, gl_const(gl, "BLEND"))
     gl_blend_func(gl, gl_const(gl, "ONE"), gl_const(gl, "ONE"))
     gl_depth_mask(gl, false)
-  } else if opacity < 0.9999 && mode == "auto" {
+  } else if (opacity < 0.9999 || draw_is_shell(draw)) && mode == "auto" {
     gl_enable(gl, gl_const(gl, "BLEND"))
     gl_blend_func(
       gl,
@@ -6479,6 +6510,12 @@ fn draw_color_group(
     gl,
     js_get(to_js(uniforms), "uScatter"),
     js_float(draw, "scatter"),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(to_js(uniforms), "uShell"),
+    js_float(draw, "shellEdge"),
+    js_float(draw, "shellRim"),
   )
   gl_active_texture(gl, gl_const(gl, "TEXTURE11"))
   gl_bind_texture(
@@ -9158,12 +9195,17 @@ fn render_color(
   let mut opaque_count = 0
   let mut has_transmission = false
   let mut has_alpha = false
+  let mut has_shell = false
   for group in groups {
     let opacity : Float = from_js(js_get(group.first, "opacity"))
     let transmission : Float = from_js(js_get(group.first, "transmission"))
     let mode = js_string(group.first, "opacityMode")
+    let shell = draw_is_shell(group.first)
+    if shell {
+      has_shell = true
+    }
     if mode == "additive" ||
-      (opacity < 0.9999 && mode == "auto") ||
+      ((opacity < 0.9999 || shell) && mode == "auto") ||
       transmission > 0.0001 {
       if transmission > 0.0001 {
         has_transmission = true
@@ -9183,6 +9225,7 @@ fn render_color(
     renderer,
     has_transmission && renderer.quality_refraction > 0.5,
     indirect,
+    has_shell,
   )
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *

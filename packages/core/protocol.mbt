@@ -167,6 +167,12 @@ pub const CMD_WORLD_BUDGET : Int32 = 0x2E
 pub const WORLD_BUDGET_BYTES : Int32 = 5
 
 ///|
+pub const CMD_SHELL : Int32 = 0x2F
+
+///|
+pub const SHELL_BYTES : Int32 = 13
+
+///|
 pub const MIN_FRAME : Int32 = 64
 
 ///|
@@ -230,6 +236,7 @@ pub enum Command {
   AoTexture(Int32, Int32)
   HeightTexture(Int32, Int32)
   HeightScale(Int32, Int32)
+  Shell(Int32, Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -503,6 +510,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_AO_TEXTURE => Command::AoTexture(reader.i32(), reader.i32())
     CMD_HEIGHT_TEXTURE => Command::HeightTexture(reader.i32(), reader.i32())
     CMD_HEIGHT_SCALE => Command::HeightScale(reader.i32(), reader.i32())
+    CMD_SHELL => Command::Shell(reader.i32(), reader.i32(), reader.i32())
     CMD_ABSORPTION => Command::Absorption(reader.i32(), reader.i32())
     CMD_TRACK => {
       let kind = reader.byte()
@@ -768,6 +776,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::HeightTexture(id, texture_id) =>
       world.set_height_texture(id, texture_id)
     Command::HeightScale(id, scale) => world.set_height_scale(id, scale)
+    Command::Shell(id, edge, rim) => world.set_shell(id, edge, rim)
     Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
     Command::Track(spec) =>
@@ -941,6 +950,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::AoTexture(_, _)
     | Command::HeightTexture(_, _)
     | Command::HeightScale(_, _)
+    | Command::Shell(_, _, _)
     | Command::Absorption(_, _)
     | Command::Track(_)
     | Command::TrackClear(_)
@@ -1209,6 +1219,8 @@ fn entity_table_hash(world : World) -> UInt64 {
         entity.height_texture_id,
         entity.height_scale,
         entity.scatter,
+        entity.shell_edge,
+        entity.shell_rim,
         entity.absorption,
         entity.pattern,
         entity.pattern_scale,
@@ -1301,6 +1313,7 @@ test "the commands that touch no entity change none of them, and the others are 
     Command::Specular(root, ONE),
     Command::OpacityMode(root, OPACITY_OPAQUE),
     Command::HeightScale(root, 0),
+    Command::Shell(root, 0, 0),
     Command::TrackClear(1),
     Command::LampClear(root),
     Command::EmitterClear(root),
@@ -1315,4 +1328,42 @@ test "the commands that touch no entity change none of them, and the others are 
   for command in reaching {
     assert_true(command.touches_entities())
   }
+}
+
+///|
+test "shell command validates range, hashes only when non-default, and rolls back" {
+  let world = World::new()
+  let unit = Vec3::{ x: ONE, y: ONE, z: ONE, }
+  let id = world.spawn(SHAPE_ORB, Vec3::zero(), unit, Vec3::zero(), 0xFFFFFF)
+  let base_hash = world.state_hash()
+  let base_entities = world.entities_hash()
+  // out of range and unknown id are rejected without changing state or sequence
+  assert_eq(apply(world, Command::Shell(id, -1, 0)), ERR_INVALID_VALUE)
+  assert_eq(apply(world, Command::Shell(id, 8 * ONE + 1, 0)), ERR_INVALID_VALUE)
+  assert_eq(apply(world, Command::Shell(id, 0, 8 * ONE + 1)), ERR_INVALID_VALUE)
+  assert_eq(apply(world, Command::Shell(99, ONE, ONE)), ERR_NOT_FOUND)
+  assert_eq(world.state_hash(), base_hash)
+  // setting (0, 0) keeps the default entity hash and mixes no extra state-hash words
+  let twin = world.copy()
+  assert_eq(apply(world, Command::Shell(id, 0, 0)), ERR_NONE)
+  assert_eq(apply(twin, Command::HeightScale(id, 0)), ERR_NONE)
+  assert_eq(world.entities_hash(), base_entities)
+  assert_eq(world.state_hash(), twin.state_hash())
+  // encode/decode round trip and non-default hash change
+  let raw : FixedArray[Byte] = [
+    b'\x2F', b'\x01', b'\x00', b'\x00', b'\x00', b'\x00', b'\x00', b'\x02', b'\x00',
+    b'\x00', b'\x80', b'\x01', b'\x00',
+  ]
+  match decode(raw) {
+    Ok(Command::Shell(decoded_id, edge, rim)) => {
+      assert_eq(decoded_id, 1)
+      assert_eq(edge, 2 * ONE)
+      assert_eq(rim, ONE + ONE / 2)
+      assert_eq(apply(world, Command::Shell(decoded_id, edge, rim)), ERR_NONE)
+    }
+    _ => assert_true(false)
+  }
+  assert_not_eq(world.entities_hash(), base_entities)
+  assert_eq(apply(world, Command::Shell(id, 0, 0)), ERR_NONE)
+  assert_eq(world.entities_hash(), base_entities)
 }

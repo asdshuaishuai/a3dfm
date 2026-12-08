@@ -193,7 +193,7 @@ test("the whole batch is checked before anything runs", () => {
     ["reset", /reset is what applyScene does first/],
     ["frameSize", /changes runtime state that a rolled-back batch would leave behind/],
     ["updateMesh", /changes runtime state that a rolled-back batch would leave behind/],
-    ["still", /method still is not a scene command$/],
+    ["still", /method still is not a scene command/],
     ["transact", /method transact is not a scene command$/],
     ["observeText", /method observeText is not a scene command$/],
   ]) {
@@ -323,7 +323,7 @@ test("the batch methods are exactly the scene commands", () => {
     "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
     "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
     "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
-    "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "skin",
+    "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "shell", "skin",
     "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
     "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget",
   ]);

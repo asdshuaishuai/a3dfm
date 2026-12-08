@@ -205,6 +205,7 @@ test("the API schema is the single source of truth for what the core accepts", (
       return [[64], 0];
     },
     material: (target) => [[target, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], 1],
+    shell: (target) => [[target, { edge: 0, rim: 0 }], 1],
     lamp: (target) => [[{ target, color: 0xffffff, intensity: 1 }], 0],
     spaceTime: (target) => [[{ target, radius: 0.5 }], 0],
     celestial: (target) => {
@@ -344,6 +345,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
     ["color.color", (t) => [t, 0x808080], 1, 0x808080 + 0.5],
     ["light.color", () => [[-4, 8, 5], 0xfff1d6], 1, 0xfff1d6 + 0.5],
     ["material.pattern", (t) => [t, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], (args) => { args[1].pattern = 0.5; }],
+    ["shell.id", (t) => [t, { edge: 1, rim: 1 }]],
     ["bakeMesh.rays", (t) => [t, { ao: true }], (args) => { args[1].rays = 1.5; }],
     ["bakeMesh.seed", (t) => [t, { ao: true }], (args) => { args[1].seed = 0.5; }],
     ["clearTrack.id", () => [1]],

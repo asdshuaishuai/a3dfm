@@ -220,6 +220,8 @@ fn write_entity_at(
   put_at(record, @core.ENT_HEIGHT_SCALE, f32_bits_q(entity.height_scale()))
   put_at(record, @core.ENT_SCATTER, f32_bits_q(entity.scatter()))
   put_at(record, @core.ENT_BONE_BASE, bone_base)
+  put_at(record, @core.ENT_SHELL_EDGE, f32_bits_q(entity.shell_edge()))
+  put_at(record, @core.ENT_SHELL_RIM, f32_bits_q(entity.shell_rim()))
 }
 
 ///|
@@ -563,6 +565,8 @@ let key_fields : FixedArray[Int32] = [
   @core.ENT_OPACITY_MODE,
   @core.ENT_HEIGHT_SCALE,
   @core.ENT_SCATTER,
+  @core.ENT_SHELL_EDGE,
+  @core.ENT_SHELL_RIM,
 ]
 
 ///|
@@ -2437,6 +2441,10 @@ fn emit_install() -> UInt64 {
       if entity.scatter() > 0 {
         hash = hash_i32(hash, entity.scatter())
       }
+      if entity.shell_edge() > 0 || entity.shell_rim() > 0 {
+        hash = hash_i32(hash, entity.shell_edge())
+        hash = hash_i32(hash, entity.shell_rim())
+      }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())
       hash = hash_i32(hash, entity.clearcoat())
@@ -2625,6 +2633,10 @@ fn drawn_contribution(
   }
   if entity.scatter() > 0 {
     hash = hash_i32(hash, entity.scatter())
+  }
+  if entity.shell_edge() > 0 || entity.shell_rim() > 0 {
+    hash = hash_i32(hash, entity.shell_edge())
+    hash = hash_i32(hash, entity.shell_rim())
   }
   hash = hash_i32(hash, entity.pattern())
   hash = hash_i32(hash, entity.pattern_scale())

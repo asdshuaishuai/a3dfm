@@ -105,6 +105,10 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
       put(entity.height_texture_id)
       put(entity.height_scale)
       put(entity.scatter)
+      if entity.shell_edge > 0 || entity.shell_rim > 0 {
+        put(entity.shell_edge)
+        put(entity.shell_rim)
+      }
       put(entity.absorption)
       put(entity.pattern)
       put(entity.pattern_scale)

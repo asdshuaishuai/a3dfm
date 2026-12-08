@@ -46,7 +46,7 @@ function apart(name, run, inert = false) {
     assert.match(digest.worldSha256, HEX);
     assert.match(digest.installSha256, HEX);
     assert.match(digest.planSha256, HEX);
-    assert.deepEqual([digest.version, digest.protocol, digest.code, digest.staged], [1, 58, 0, false]);
+    assert.deepEqual([digest.version, digest.protocol, digest.code, digest.staged], [1, 59, 0, false]);
   }
   assert.notEqual(one.worldSha256, two.worldSha256, `${name}: the world digest of two worlds that differ in it`);
   assert.equal(one.stateHash !== two.stateHash, !inert, `${name}: the state hash`);
@@ -72,7 +72,7 @@ test("the canonical digests are a function of the commands, in one engine or ano
   first.spawn({ shape: "orb", position: [1, 1, 0] });
   const digest = first.canonicalDigest();
   for (const key of ["worldSha256", "installSha256", "planSha256"]) assert.match(digest[key], HEX);
-  assert.deepEqual([digest.version, digest.protocol, digest.staged, digest.tick, digest.sequence, digest.code], [1, 58, false, 0, 2, 0]);
+  assert.deepEqual([digest.version, digest.protocol, digest.staged, digest.tick, digest.sequence, digest.code], [1, 59, false, 0, 2, 0]);
   const repeated = first.canonicalDigest();
   assert.deepEqual([repeated.worldSha256, repeated.installSha256, repeated.planSha256], [digest.worldSha256, digest.installSha256, digest.planSha256], "reading it again is the same digest");
   const second = fresh();
@@ -123,6 +123,7 @@ test("two worlds that differ in one command of the entity table have different w
     ["aoTexture", slot("aoTexture")],
     ["heightTexture", slot("heightTexture")],
     ["heightScale", (engine, ids, variant) => engine.heightScale(ids.body, variant ? 0.2 : 0).lastError],
+    ["shell", (engine, ids, variant) => engine.shell(ids.orb, variant ? { edge: 1, rim: 2 } : { edge: 0, rim: 0 }).lastError],
   ];
   for (const [name, run] of commands) apart(name, run);
   // a label is display, not state: it reaches neither digest

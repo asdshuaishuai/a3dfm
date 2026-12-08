@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 58
+pub const PROTOCOL_VERSION : Int32 = 59
 
 ///|
-pub const PLAN_VERSION : Int32 = 62
+pub const PLAN_VERSION : Int32 = 63
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -76,60 +76,60 @@ pub const INPUT_ADDRESS : Int32 = 524_288
 pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 ///|
-pub const PARTICLE_ADDRESS : Int32 = 2_228_224
+pub const PARTICLE_ADDRESS : Int32 = 2_359_296
 
 ///|
-pub const ML_INPUT_ADDRESS : Int32 = 2_752_512
+pub const ML_INPUT_ADDRESS : Int32 = 2_883_584
 
 ///|
-pub const ML_OUTPUT_ADDRESS : Int32 = 2_818_048
+pub const ML_OUTPUT_ADDRESS : Int32 = 2_949_120
 
 ///|
-pub const ML_REFERENCE_ADDRESS : Int32 = 2_834_624
+pub const ML_REFERENCE_ADDRESS : Int32 = 2_965_696
 
 ///|
-pub const ML_CHECKPOINT_ADDRESS : Int32 = 2_851_008
+pub const ML_CHECKPOINT_ADDRESS : Int32 = 2_982_080
 
 ///|
-pub const INSTALL_ADDRESS : Int32 = 2_916_352
+pub const INSTALL_ADDRESS : Int32 = 3_047_424
 
 ///|
-pub const OBSERVE_ADDRESS : Int32 = 4_096_000
+pub const OBSERVE_ADDRESS : Int32 = 4_358_144
 
 ///|
 // the bone palettes of a frame: one run of matrices per skinned draw
-pub const BONE_ADDRESS : Int32 = 5_275_648
+pub const BONE_ADDRESS : Int32 = 5_668_864
 
 ///|
-pub const MESH_INPUT_ADDRESS : Int32 = 6_324_224
+pub const MESH_INPUT_ADDRESS : Int32 = 6_717_440
 
 ///|
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_101_024
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_494_240
 
 ///|
-pub const MODEL_INPUT_ADDRESS : Int32 = 10_115_680
+pub const MODEL_INPUT_ADDRESS : Int32 = 10_508_896
 
 ///|
-pub const TIME_ADDRESS : Int32 = 10_639_968
+pub const TIME_ADDRESS : Int32 = 11_033_184
 
 ///|
-pub const SCATTER_ADDRESS : Int32 = 11_266_656
+pub const SCATTER_ADDRESS : Int32 = 11_659_872
 
 ///|
-pub const SKY_TABLE_ADDRESS : Int32 = 11_680_352
+pub const SKY_TABLE_ADDRESS : Int32 = 12_073_568
 
 ///|
-pub const PHYSICS_ADDRESS : Int32 = 11_688_544
+pub const PHYSICS_ADDRESS : Int32 = 12_081_760
 
 ///|
 // the canonical digests of a receipt: eight words, then three SHA-256 of 32 bytes
-pub const CANONICAL_ADDRESS : Int32 = 11_696_224
+pub const CANONICAL_ADDRESS : Int32 = 12_089_440
 
 ///|
 pub const CANONICAL_WORDS : Int32 = 32
 
 ///|
-pub const NOISE_ADDRESS : Int32 = 9_198_176
+pub const NOISE_ADDRESS : Int32 = 9_591_392
 
 ///|
 pub const NOISE_SIDE : Int32 = 48
@@ -235,7 +235,13 @@ pub const REQUEST_SHADOW : Int32 = REQUEST_LIGHT + 6
 pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_SHADOW + 5
 
 ///|
-pub const ENT_BONE_BASE : Int32 = 66
+pub const ENT_SHELL_EDGE : Int32 = 66
+
+///|
+pub const ENT_SHELL_RIM : Int32 = 67
+
+///|
+pub const ENT_BONE_BASE : Int32 = 68
 
 ///|
 pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1

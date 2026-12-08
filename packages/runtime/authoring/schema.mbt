@@ -419,6 +419,17 @@ fn api_schema() -> Array[CommandSchema] {
       params: [whole_free("id"), range("scale", 0.0F, 1.0F)],
     },
     CommandSchema::{
+      name: "shell",
+      topic: "material",
+      summary: "sets grazing-angle shell attenuation: id, { edge, rim } each in 0..8 (0,0 is the default and leaves the frame unchanged)",
+      rule: "when either exponent is above zero, back-facing fragments (dot(geometricNormal, view) <= 0) are discarded to avoid double blending on closed shells, and opacity or additive radiance is multiplied by the peak-normalised envelope mu^edge * (1 - mu)^rim / h_max where mu = dot(n, v); edge > 0 feathers the silhouette smoothly to zero, rim > 0 brightens grazing angles, and both together form a limb shell that vanishes at the outer edge and at the centre",
+      params: [
+        whole_free("id"),
+        range("edge", 0.0F, 8.0F),
+        range("rim", 0.0F, 8.0F),
+      ],
+    },
+    CommandSchema::{
       name: "specular",
       topic: "material",
       summary: "sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe)",

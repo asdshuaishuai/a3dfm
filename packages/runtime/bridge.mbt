@@ -1106,6 +1106,8 @@ fn plan_named(
     heightTextureId: 0,
     heightScale: 0.0F,
     scatter: 0.0F,
+    shellEdge: 0.0F,
+    shellRim: 0.0F,
     boneBase: -1,
     parentId: 0,
     model: js_array_new(),
@@ -1576,6 +1578,16 @@ fn height_scale_command(id : Int32, scale : Float) -> FixedArray[Byte] {
   put_u8(command, 0, @core.CMD_HEIGHT_SCALE)
   put_i32(command, 1, id)
   put_i32(command, 5, fixed(scale))
+  command
+}
+
+///|
+fn shell_command(id : Int32, edge : Float, rim : Float) -> FixedArray[Byte] {
+  let command = command_buffer(13)
+  put_u8(command, 0, @core.CMD_SHELL)
+  put_i32(command, 1, id)
+  put_i32(command, 5, fixed(edge))
+  put_i32(command, 9, fixed(rim))
   command
 }
 
@@ -2735,6 +2747,20 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       let id = js_whole(id_raw)
       note_config(state, "heightScale", js_undefined())
       let observation = execute_command(state, height_scale_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
+    "shell",
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      note_config(state, "shell", value)
+      let config = config_object(value)
+      let edge = js_float_or(js_get(to_js(config), "edge"), 0.0F)
+      let rim = js_float_or(js_get(to_js(config), "rim"), 0.0F)
+      let observation = execute_command(state, shell_command(id, edge, rim))
       sync_last_code(api, state)
       observation
     }),

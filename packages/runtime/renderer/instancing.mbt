@@ -208,12 +208,21 @@ fn shadow_groups(plan : JsValue) -> Array[(Int32, DrawGroup)] {
 }
 
 ///|
+
+///|
+fn draw_is_shell(draw : JsValue) -> Bool {
+  js_float(draw, "shellEdge") > 0.0001 || js_float(draw, "shellRim") > 0.0001
+}
+
+///|
 fn shadow_casters(groups : Array[DrawGroup]) -> Array[(Int32, DrawGroup)] {
   let casters : Array[(Int32, DrawGroup)] = []
   for index in 0..<groups.length() {
     let group = groups[index]
+    let mode = js_string(group.first, "opacityMode")
     if js_float(group.first, "transmission") <= 0.0001 &&
-      js_string(group.first, "opacityMode") != "additive" {
+      mode != "additive" &&
+      !(mode != "opaque" && draw_is_shell(group.first)) {
       casters.push((index, group))
     }
   }
@@ -245,7 +254,8 @@ fn ordered_groups(
         mode == "auto" &&
         (
           js_float(group.first, "opacity") < 0.9999 ||
-          js_float(group.first, "transmission") > 0.0001
+          js_float(group.first, "transmission") > 0.0001 ||
+          draw_is_shell(group.first)
         )
       )
     if blends {

@@ -557,3 +557,38 @@ test("an occlusion map and a height map bind to an entity and scale their comman
   };
   assert.equal(build().observe().stateHashHex, build().observe().stateHashHex);
 });
+
+test("shell exponents flow through observation, plan, instance groups, staging and diagnostics", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(12);
+  const first = engine.spawn({ shape: "orb", position: [-1.5, 0, 0] }).lastSpawned;
+  const second = engine.spawn({ shape: "orb", position: [1.5, 0, 0] }).lastSpawned;
+  const of = (obs, id) => obs.entities.find((entry) => entry.id === id);
+  assert.deepEqual([of(engine.observe(), first).shellEdge, of(engine.observe(), first).shellRim], [0, 0]);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+  // out-of-range values fail atomically with AF202
+  const before = engine.observe().stateHashHex;
+  const bad = engine.shell(first, { edge: 9, rim: 0 });
+  assert.equal(bad.lastError, -5);
+  assert.ok(bad.diagnostics.some((item) => item.code === "AF202" && item.param === "edge"));
+  assert.equal(engine.observe().stateHashHex, before);
+  assert.equal(engine.shell(99, { edge: 1, rim: 1 }).lastError, -4);
+  // setting non-zero splits the instance group and reaches the plan
+  const set = engine.shell(first, { edge: 1.5, rim: 2.0 });
+  assert.equal(set.lastError, 0);
+  assert.deepEqual([of(set, first).shellEdge, of(set, first).shellRim], [1.5, 2.0]);
+  const plan = engine.renderPlan();
+  const draw = plan.draws.find((entry) => entry.id === first);
+  assert.deepEqual([draw.shellEdge, draw.shellRim], [1.5, 2.0]);
+  assert.equal(build_instance_groups(plan).length, 2);
+  // staging and rollback preserve the published values
+  engine.beginRevision();
+  assert.equal(engine.shell(first, { edge: 0, rim: 0 }).lastError, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+  engine.rollbackRevision();
+  assert.deepEqual([of(engine.observe(), first).shellEdge, of(engine.observe(), first).shellRim], [1.5, 2.0]);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 2);
+  // clearing back to (0, 0) merges the group again
+  assert.equal(engine.shell(first, { edge: 0, rim: 0 }).lastError, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+});

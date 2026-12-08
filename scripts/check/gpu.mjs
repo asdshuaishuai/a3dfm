@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render eighty-three analytic oracles on
+//   node scripts/check/gpu.mjs physics   render eighty-four analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -63,7 +63,9 @@
 //                                        raised past sixty-four draws its last
 //                                        entity the same on both backends), and
 //                                        built-in orb silhouette roundness against
-//                                        an exact perspective sphere
+//                                        an exact perspective sphere, and grazing-
+//                                        angle shell attenuation with back-hemisphere
+//                                        culling (soft edge, Fresnel rim, and limb shell)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)
@@ -2944,6 +2946,48 @@ async function pageOracles(config) {
       maxRelError: Math.max(...roundRadii.map((r) => Math.abs(r - roundExpected) / roundExpected)),
       ratio: Math.max(...roundRadii) / Math.min(...roundRadii),
     };
+    // Grazing-angle shell attenuation with outward-normal front-hemisphere culling:
+    // a unit white glowing orb (emissive 0.5 -> radiance 1.0, opacity 0.5, additive) viewed
+    // from z = 3 over the default background (subtracted using a corner pixel). For each
+    // sampled integer pixel centre, exact mu = sqrt(1 - (3 * sin alpha)^2) gives the closed form:
+    //   plain (0,0): no back-hemisphere cull -> front + back layers add to 2 * 0.5 = 1.0 at centre
+    //   edge (2,0): front-hemisphere only -> centre 0.500 (1x), falls as 0.5 * mu^2 toward the limb
+    //   rim (0,2): centre 0.000, rises as 0.5 * (1 - mu)^2 toward the limb
+    //   limb (1,1): peak-normalised 0.5 * 4 * mu * (1 - mu) -> centre 0, peak 0.500 at mu=0.5, falls near limb
+    const shellProbe = async (edge, rim) => {
+      engine.reset(92);
+      const id = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
+      engine.material(id, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.opacity(id, 0.5);
+      engine.opacityMode(id, "additive");
+      engine.shell(id, { edge, rim });
+      engine.camera([0, 0, 3], [0, 0, 0]);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+      const plan = engine.renderPlan();
+      const shot = await capture(engine, backend);
+      const bg = toRadiance(shot[(4 * width + 4) * 4]);
+      const scale = (height / 2) * plan.camera.focal;
+      const sampleAt = (targetMu) => {
+        const b0 = Math.sqrt(Math.max(1 - targetMu * targetMu, 0));
+        const rho0 = scale * b0 / Math.sqrt(9 - b0 * b0);
+        const px = Math.floor(width / 2 + rho0);
+        const py = Math.floor(height / 2);
+        const rho = (px + 0.5) - width / 2;
+        const tanA = rho / scale;
+        const sinA = tanA / Math.sqrt(1 + tanA * tanA);
+        const b = 3 * sinA;
+        const mu = Math.sqrt(Math.max(1 - b * b, 0));
+        return { value: toRadiance(shot[(py * width + px) * 4]) - bg, mu };
+      };
+      return { c100: sampleAt(1.0), c50: sampleAt(0.5), c28: sampleAt(0.28) };
+    };
+    const shellFade = {
+      plain: await shellProbe(0, 0),
+      edge: await shellProbe(2, 0),
+      rim: await shellProbe(0, 2),
+      limb: await shellProbe(1, 1),
+    };
     // Stateful colliding particles: a drop emitter above a static box floor collider
     // settles on the floor at tick 200 when collide is on, and vanishes below floor when off.
     const collideProbe = async (collide) => {
@@ -4482,6 +4526,7 @@ async function pageOracles(config) {
       sceneIndirectFaces,
       sceneIndirectCentre,
       orbRoundness,
+      shellFade,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4918,6 +4963,22 @@ async function checkPhysics() {
         failed ||= !ok;
         console.log(`  ${"orbRoundness".padEnd(17)} ${ok ? "pass" : "FAIL"}  unit built-in orb at z=3 over 24 azimuths: radius ${finding.min.toFixed(2)}..${finding.max.toFixed(2)} px against exact perspective sphere ${finding.expected.toFixed(2)} px (max err ${(finding.maxRelError * 100).toFixed(2)}% <= 2%, max/min ${finding.ratio.toFixed(4)} <= 1.03)`);
         if (process.env.TRACE) console.log(`    orbRoundness raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const f = entry.shellFade;
+        const e50 = 0.5 * f.edge.c50.mu ** 2;
+        const e28 = 0.5 * f.edge.c28.mu ** 2;
+        const r50 = 0.5 * (1 - f.rim.c50.mu) ** 2;
+        const r28 = 0.5 * (1 - f.rim.c28.mu) ** 2;
+        const l50 = 0.5 * 4 * f.limb.c50.mu * (1 - f.limb.c50.mu);
+        const l28 = 0.5 * 4 * f.limb.c28.mu * (1 - f.limb.c28.mu);
+        const ok = Math.abs(f.plain.c100.value - 1.0) <= 0.04 &&
+          Math.abs(f.edge.c100.value - 0.5) <= 0.025 && Math.abs(f.edge.c50.value - e50) <= 0.015 && Math.abs(f.edge.c28.value - e28) <= 0.012 &&
+          Math.abs(f.rim.c100.value) <= 0.008 && Math.abs(f.rim.c50.value - r50) <= 0.015 && Math.abs(f.rim.c28.value - r28) <= 0.025 &&
+          Math.abs(f.limb.c100.value) <= 0.008 && Math.abs(f.limb.c50.value - l50) <= 0.025 && Math.abs(f.limb.c28.value - l28) <= 0.025;
+        failed ||= !ok;
+        console.log(`  ${"shellFade".padEnd(17)} ${ok ? "pass" : "FAIL"}  additive unit orb (opacity 0.5, minus bg): plain centre ${f.plain.c100.value.toFixed(3)} (2x=1.000); edge(2,0) centre ${f.edge.c100.value.toFixed(3)} (1x=0.500), mid ${f.edge.c50.value.toFixed(3)} (${e50.toFixed(3)}), limb ${f.edge.c28.value.toFixed(3)} (${e28.toFixed(3)}); rim(0,2) centre ${f.rim.c100.value.toFixed(3)} (0), mid ${f.rim.c50.value.toFixed(3)} (${r50.toFixed(3)}), limb ${f.rim.c28.value.toFixed(3)} (${r28.toFixed(3)}); limb(1,1) centre ${f.limb.c100.value.toFixed(3)} (0), mid ${f.limb.c50.value.toFixed(3)} (${l50.toFixed(3)}), outer ${f.limb.c28.value.toFixed(3)} (${l28.toFixed(3)})`);
+        if (process.env.TRACE) console.log(`    shellFade raw ${JSON.stringify(f)}`);
       }
       {
         const finding = entry.particleCollide;

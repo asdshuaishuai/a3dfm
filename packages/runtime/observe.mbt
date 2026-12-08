@@ -264,6 +264,20 @@ let observed_fields : Array[ObservedField] = [
     kind: OBS_NUMBER,
     identity: false,
   },
+  ObservedField::{
+    name: "shellEdge",
+    offset: @core.ENT_SHELL_EDGE,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
+  ObservedField::{
+    name: "shellRim",
+    offset: @core.ENT_SHELL_RIM,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
 ]
 
 ///|
@@ -617,7 +631,9 @@ fn observed_is_float(offset : Int32) -> Bool {
   offset == @core.ENT_CLEARCOAT ||
   (offset >= @core.ENT_OPACITY && offset <= @core.ENT_SPECULAR) ||
   offset == @core.ENT_HEIGHT_SCALE ||
-  offset == @core.ENT_SCATTER
+  offset == @core.ENT_SCATTER ||
+  offset == @core.ENT_SHELL_EDGE ||
+  offset == @core.ENT_SHELL_RIM
 }
 
 ///|

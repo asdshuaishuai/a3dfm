@@ -18,7 +18,7 @@ pub const BAKE_CURVATURE : Int32 = 2
 
 pub const BAKE_THICKNESS : Int32 = 4
 
-pub const BONE_ADDRESS : Int32 = 5_275_648
+pub const BONE_ADDRESS : Int32 = 5_668_864
 
 pub const CAMERA_FAR : Float = 200.0
 
@@ -30,7 +30,7 @@ pub const CAMERA_FOCAL_MIN : Int32 = 16384
 
 pub const CAMERA_NEAR : Float = 0.05
 
-pub const CANONICAL_ADDRESS : Int32 = 11_696_224
+pub const CANONICAL_ADDRESS : Int32 = 12_089_440
 
 pub const CANONICAL_MAGIC : Int32 = 0x31465741
 
@@ -114,6 +114,8 @@ pub const CMD_SCATTER : Int32 = 0x23
 
 pub const CMD_SCATTER_CLEAR : Int32 = 0x24
 
+pub const CMD_SHELL : Int32 = 0x2F
+
 pub const CMD_SPACE_TIME : Int32 = 0x1F
 
 pub const CMD_SPACE_TIME_CLEAR : Int32 = 0x20
@@ -168,11 +170,11 @@ pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
 
 pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
 
-pub const ENTITY_WORDS : Int32 = 67
+pub const ENTITY_WORDS : Int32 = 69
 
 pub const ENT_ABSORPTION : Int32 = 59
 
-pub const ENT_BONE_BASE : Int32 = 66
+pub const ENT_BONE_BASE : Int32 = 68
 
 pub const ENT_CLEARCOAT : Int32 = 20
 
@@ -184,13 +186,13 @@ pub const ENT_HEIGHT_SCALE : Int32 = 64
 
 pub const ENT_ID : Int32 = 0
 
-pub const ENT_KEY_HI : Int32 = 68
+pub const ENT_KEY_HI : Int32 = 70
 
-pub const ENT_KEY_LO : Int32 = 67
+pub const ENT_KEY_LO : Int32 = 69
 
-pub const ENT_MATRIX_HI : Int32 = 70
+pub const ENT_MATRIX_HI : Int32 = 72
 
-pub const ENT_MATRIX_LO : Int32 = 69
+pub const ENT_MATRIX_LO : Int32 = 71
 
 pub const ENT_MESH_ID : Int32 = 21
 
@@ -239,6 +241,10 @@ pub const ENT_SCALE_Z : Int32 = 10
 pub const ENT_SCATTER : Int32 = 65
 
 pub const ENT_SHAPE : Int32 = 1
+
+pub const ENT_SHELL_EDGE : Int32 = 66
+
+pub const ENT_SHELL_RIM : Int32 = 67
 
 pub const ENT_SPECULAR : Int32 = 60
 
@@ -290,7 +296,7 @@ pub const FRAME_WIDTH : Int32 = 768
 
 pub const INPUT_ADDRESS : Int32 = 524_288
 
-pub const INSTALL_ADDRESS : Int32 = 2_916_352
+pub const INSTALL_ADDRESS : Int32 = 3_047_424
 
 pub const INSTALL_HEADER_WORDS : Int32 = 65
 
@@ -412,7 +418,7 @@ pub const MESH_GRID : Int32 = 10
 
 pub const MESH_HEADER_BYTES : Int32 = 32
 
-pub const MESH_INPUT_ADDRESS : Int32 = 6_324_224
+pub const MESH_INPUT_ADDRESS : Int32 = 6_717_440
 
 pub const MESH_LATHE : Int32 = 7
 
@@ -600,17 +606,17 @@ pub const MIN_FRAME : Int32 = 64
 
 pub const MIN_STRUCTURE_RADIUS : Int32 = 4096
 
-pub const ML_CHECKPOINT_ADDRESS : Int32 = 2_851_008
+pub const ML_CHECKPOINT_ADDRESS : Int32 = 2_982_080
 
-pub const ML_INPUT_ADDRESS : Int32 = 2_752_512
+pub const ML_INPUT_ADDRESS : Int32 = 2_883_584
 
-pub const ML_OUTPUT_ADDRESS : Int32 = 2_818_048
+pub const ML_OUTPUT_ADDRESS : Int32 = 2_949_120
 
-pub const ML_REFERENCE_ADDRESS : Int32 = 2_834_624
+pub const ML_REFERENCE_ADDRESS : Int32 = 2_965_696
 
-pub const MODEL_INPUT_ADDRESS : Int32 = 10_115_680
+pub const MODEL_INPUT_ADDRESS : Int32 = 10_508_896
 
-pub const NOISE_ADDRESS : Int32 = 9_198_176
+pub const NOISE_ADDRESS : Int32 = 9_591_392
 
 pub const NOISE_CELL_PERIOD : Int32 = 12
 
@@ -630,7 +636,7 @@ pub const NOISE_SLOT_STRIDE : Int32 = 442384
 
 pub const NOISE_VALUE_PERIOD : Int32 = 6
 
-pub const OBSERVE_ADDRESS : Int32 = 4_096_000
+pub const OBSERVE_ADDRESS : Int32 = 4_358_144
 
 pub const ONE : Int32 = 65_536
 
@@ -658,7 +664,7 @@ pub const PAINT_SEAM_ANGLE : Float = 45.0
 
 pub const PAINT_THICKNESS : Int32 = 5
 
-pub const PARTICLE_ADDRESS : Int32 = 2_228_224
+pub const PARTICLE_ADDRESS : Int32 = 2_359_296
 
 pub const PARTICLE_FLOATS : Int32 = 25
 
@@ -672,7 +678,7 @@ pub const PATTERN_SLOPE : Int32 = 3
 
 pub const PATTERN_SOLID : Int32 = 0
 
-pub const PHYSICS_ADDRESS : Int32 = 11_688_544
+pub const PHYSICS_ADDRESS : Int32 = 12_081_760
 
 pub const PHYSICS_MAGIC : Int32 = 0x50485953
 
@@ -698,11 +704,11 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_RECORD_WORDS : Int32 = 71
+pub const PLAN_RECORD_WORDS : Int32 = 73
 
-pub const PLAN_VERSION : Int32 = 62
+pub const PLAN_VERSION : Int32 = 63
 
-pub const PROTOCOL_VERSION : Int32 = 58
+pub const PROTOCOL_VERSION : Int32 = 59
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -724,7 +730,7 @@ pub const REQUEST_VIEW : Int32 = 93
 
 pub const RIPPLE_FIELDS : Int32 = 11
 
-pub const SCATTER_ADDRESS : Int32 = 11_266_656
+pub const SCATTER_ADDRESS : Int32 = 11_659_872
 
 pub const SCATTER_ADVECT : Int32 = 2
 
@@ -766,6 +772,8 @@ pub const SHAPE_ORB : Int32 = 1
 
 pub const SHAPE_TORUS : Int32 = 2
 
+pub const SHELL_BYTES : Int32 = 13
+
 pub const SIM_FLAG_ALIVE : Int32 = 1
 
 pub const SIM_FLAG_COLLIDED : Int32 = 4
@@ -786,7 +794,7 @@ pub const SKY_LOBE_WORDS : Int32 = 257
 
 pub const SKY_ROWS : Int32 = 32
 
-pub const SKY_TABLE_ADDRESS : Int32 = 11_680_352
+pub const SKY_TABLE_ADDRESS : Int32 = 12_073_568
 
 pub const SKY_TABLE_MAGIC : Int32 = 0x534B5954
 
@@ -802,7 +810,7 @@ pub const TEXTURE_FILTER_LINEAR : Int32 = 1
 
 pub const TEXTURE_FILTER_NEAREST : Int32 = 0
 
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_101_024
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_494_240
 
 pub const TEXTURE_SLOT_COUNT : Int32 = 7
 
@@ -826,7 +834,7 @@ pub const TEX_SLOT_ROUGHNESS : Int32 = 2
 
 pub const TICK_RATE : Int32 = 60
 
-pub const TIME_ADDRESS : Int32 = 10_639_968
+pub const TIME_ADDRESS : Int32 = 11_033_184
 
 pub const TIME_MAGIC : Int32 = 0x54494D45
 
@@ -1098,6 +1106,7 @@ pub enum Command {
   AoTexture(Int32, Int32)
   HeightTexture(Int32, Int32)
   HeightScale(Int32, Int32)
+  Shell(Int32, Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -1188,6 +1197,8 @@ pub struct Entity {
   height_texture_id : Int32
   height_scale : Int32
   scatter : Int32
+  shell_edge : Int32
+  shell_rim : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -1231,6 +1242,8 @@ pub fn Entity::roughness_texture_id(Self) -> Int32
 pub fn Entity::scale(Self) -> @fixed.Vec3
 pub fn Entity::scatter(Self) -> Int32
 pub fn Entity::shape(Self) -> Int32
+pub fn Entity::shell_edge(Self) -> Int32
+pub fn Entity::shell_rim(Self) -> Int32
 pub fn Entity::snapshot_hash(Self) -> UInt64
 pub fn Entity::specular(Self) -> Int32
 pub fn Entity::texture_id(Self) -> Int32
@@ -1754,6 +1767,7 @@ pub fn World::set_rotation(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::set_roughness_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_scale(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, @fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32, Int32, Int32, edge_fade? : Int32, source? : Int32, noise_octaves? : Int32, noise_frequency? : Int32, noise_seed? : Int32, coverage? : Int32, detail? : Int32, warp? : Int32, base_feather? : Int32, density? : Int32, scatter_octaves? : Int32, powder? : Int32, ambient_gradient? : Int32, normal_shading? : Int32, rim? : Int32, receive_shadow? : Int32, cast_shadow? : Int32) -> Int32
+pub fn World::set_shell(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_space_time(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_specular(Self, Int32, Int32) -> Int32
 pub fn World::set_texture(Self, Int32, Int32) -> Int32

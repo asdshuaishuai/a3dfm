@@ -63,8 +63,8 @@ test("a budget takes the smallest tier that holds it, and every table follows", 
   const plan = engine.renderAt(0);
   assert.equal(plan.installation.capacity, 0, "no renderer is bound, so no installation is checked");
   assert.equal(engine.installManifest().capacity, 1024);
-  // a record of seventy-one words for each draw, four for each entity the frame leaves out
-  assert.equal(engine.exports.plan_length(), (110 + plan.entityCount * 71 + plan.culledCount * 4) * 4);
+  // a record of seventy-three words for each draw, four for each entity the frame leaves out
+  assert.equal(engine.exports.plan_length(), (110 + plan.entityCount * 73 + plan.culledCount * 4) * 4);
   assert.equal(whole(plan).length, 256);
   const last = plan.draws.find((draw) => draw.id === 256) ?? plan.culled.find((draw) => draw.id === 256);
   assert.equal(last.color, "#404103");
@@ -74,7 +74,7 @@ test("a budget takes the smallest tier that holds it, and every table follows", 
   fill(engine, 768);
   const full = engine.renderAt(0);
   assert.equal(whole(full).length, 1024);
-  assert.equal(engine.exports.plan_length(), (110 + full.entityCount * 71 + full.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + full.entityCount * 73 + full.culledCount * 4) * 4);
 });
 
 test("one content hashes alike at every tier: no hash names the budget", () => {
@@ -208,7 +208,7 @@ test("the last tier holds four thousand and ninety-six entities, and the frame c
   const observed = engine.observe();
   assert.deepEqual([observed.capacity, observed.entityCount], [4096, 4096]);
   const plan = engine.renderAt(0);
-  assert.equal(engine.exports.plan_length(), (110 + plan.entityCount * 71 + plan.culledCount * 4) * 4);
+  assert.equal(engine.exports.plan_length(), (110 + plan.entityCount * 73 + plan.culledCount * 4) * 4);
   assert.equal(whole(plan).length, 4096);
   assert.equal(plan.draws.length, plan.entityCount);
   assert.equal(plan.culled.length, plan.culledCount);

@@ -1890,3 +1890,225 @@ const SSR_DENOISE_SHADER : String =
   #|  return vec4f(mean.rgb / max(mean.a, 0.0001), mean.a);
   #|}
   #|
+
+///|
+// The occlusion without its halo, in its own module so that the default
+// occlusion pass, its plain blur and the main shaders that read the result are
+// not touched. The stages share the occlusion pass's uniforms: value0 the
+// frame's width and height then the half resolution's, value1 the aspect, the
+// focal, the radius; binding 1 is the occlusion an entry reads, binding 6 the
+// scene's depth. The occlusion pass reads the depth of the full resolution
+// pixel (2i + 1, 2j) for its half resolution texel (i, j), rows counted from
+// the top, and so do all three. The default pass rebuilds a texel's normal
+// from the four pixels on its diagonals. Next to a silhouette two of them lie
+// on the other surface, and the normal turns sideways, away from the nearer
+// surface: a texel of the surface behind takes its own surface for an occluder
+// and comes out dark, and a texel of the surface in front misses what really
+// occludes it and comes out bright. The blur and the linear upsampling then
+// spread both onto the other surface. Here a pixel's normal comes from two of
+// its four neighbours, on each axis the one whose depth is closer to its own.
+// aoOcclusionMain is the default pass with that normal.
+// aoJointMain: each half resolution texel takes the raw occlusion of its 3x3
+// neighbourhood, weighted by the kernel the plain blur uses and by the distance
+// of every tap's surface from the texel's own tangent plane, so an occluder's
+// dark edge does not spread onto what stands behind it.
+// aoUpsampleMain writes the frame's pixels: a pixel weighs the four texels
+// round it by their bilinear place and by the depth of their surfaces against
+// its own, and takes the nearest of them when it shares a surface with none
+const AO_BILATERAL_SHADER : String =
+  #|struct PostUniforms {
+  #|  value0: vec4f,
+  #|  value1: vec4f,
+  #|};
+  #|
+  #|@group(0) @binding(0) var<uniform> post: PostUniforms;
+  #|@group(1) @binding(1) var occlusion: texture_2d<f32>;
+  #|@group(1) @binding(6) var sceneDepth: texture_depth_2d;
+  #|
+  #|struct PostVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|};
+  #|
+  #|@vertex
+  #|fn postVertex(@builtin(vertex_index) index: u32) -> PostVertexOutput {
+  #|  let p = vec2f(f32((index << 1) & 2), f32(index & 2));
+  #|  var output: PostVertexOutput;
+  #|  output.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  #|  return output;
+  #|}
+  #|
+  #|fn transmissionDepth(d: f32) -> f32 {
+  #|  let near = 0.05;
+  #|  let far = 200.0;
+  #|  let z = d * 2.0 - 1.0;
+  #|  return (2.0 * near * far) / ((far + near) - z * (far - near));
+  #|}
+  #|
+  #|fn clampPixel(pixel: vec2i) -> vec2i {
+  #|  return clamp(pixel, vec2i(0), vec2i(post.value0.xy) - vec2i(1));
+  #|}
+  #|
+  #|fn rawDepth(pixel: vec2i) -> f32 {
+  #|  return textureLoad(sceneDepth, clampPixel(pixel), 0);
+  #|}
+  #|
+  #|// the full resolution pixel whose depth the occlusion of texel (i, j) is computed
+  #|// from: ssaoMain reads it through fetchDepth, whose row runs the other way
+  #|fn samplePixel(texel: vec2i) -> vec2i {
+  #|  return texel * 2 + vec2i(1, 0);
+  #|}
+  #|
+  #|// the sky counts as the far plane
+  #|fn surfaceDepth(d: f32) -> f32 {
+  #|  return select(transmissionDepth(d), 200.0, d >= 0.9999);
+  #|}
+  #|
+  #|fn viewPoint(pixel: vec2i, depth: f32) -> vec3f {
+  #|  let ndc = (vec2f(pixel) + 0.5) / post.value0.xy * 2.0 - 1.0;
+  #|  return vec3f(ndc.x * post.value1.x * depth / post.value1.y, ndc.y * depth / post.value1.y, depth);
+  #|}
+  #|
+  #|// a neighbour's point: the sky lies in the pixel's own plane and turns nothing
+  #|fn neighbourPoint(pixel: vec2i, depth: f32) -> vec3f {
+  #|  let clamped = clampPixel(pixel);
+  #|  let d = rawDepth(clamped);
+  #|  return viewPoint(clamped, select(depth, transmissionDepth(d), d < 0.9999));
+  #|}
+  #|
+  #|fn planeNormal(pixel: vec2i, depth: f32) -> vec3f {
+  #|  let left = surfaceDepth(rawDepth(pixel + vec2i(-1, 0)));
+  #|  let right = surfaceDepth(rawDepth(pixel + vec2i(1, 0)));
+  #|  let down = surfaceDepth(rawDepth(pixel + vec2i(0, -1)));
+  #|  let up = surfaceDepth(rawDepth(pixel + vec2i(0, 1)));
+  #|  let acrossX = select(-1, 1, abs(right - depth) <= abs(left - depth));
+  #|  let alongY = select(-1, 1, abs(up - depth) <= abs(down - depth));
+  #|  let across = neighbourPoint(pixel + vec2i(acrossX, 0), depth) - viewPoint(pixel, depth);
+  #|  let along = neighbourPoint(pixel + vec2i(0, alongY), depth) - viewPoint(pixel, depth);
+  #|  let raw = cross(across, along);
+  #|  let size = length(raw);
+  #|  if (size < 1.0e-9) {
+  #|    return vec3f(0.0, 0.0, -1.0);
+  #|  }
+  #|  var normal = raw / size;
+  #|  if (normal.z > 0.0) {
+  #|    normal = -normal;
+  #|  }
+  #|  return normal;
+  #|}
+  #|
+  #|fn hashRotation(p: vec2f) -> f32 {
+  #|  return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
+  #|}
+  #|
+  #|fn aoKernel(index: i32) -> f32 {
+  #|  return select(0.5, 1.0, index == 0);
+  #|}
+  #|
+  #|@fragment
+  #|fn aoOcclusionMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let texel = vec2i(position.xy);
+  #|  let pixel = samplePixel(texel);
+  #|  let d = rawDepth(pixel);
+  #|  if (d >= 0.9999) {
+  #|    return vec4f(1.0);
+  #|  }
+  #|  let depth = transmissionDepth(d);
+  #|  let center = viewPoint(pixel, depth);
+  #|  let normal = planeNormal(pixel, depth);
+  #|  let angle = hashRotation(position.xy) * 6.2831853;
+  #|  var occlusion = 0.0;
+  #|  for (var i: i32 = 0; i < 24; i = i + 1) {
+  #|    let fi = f32(i);
+  #|    let a = angle + fi * 2.3999632;
+  #|    let r = sqrt((fi + 0.5) / 24.0) * post.value1.z;
+  #|    let offsetX = cos(a) * r * post.value1.y / (post.value1.x * depth) * 0.5;
+  #|    let offsetY = sin(a) * r * post.value1.y / depth * 0.5;
+  #|    // the frame's rows run down here, so the offset's row is not turned round
+  #|    let probe = pixel + vec2i(i32(round(offsetX * post.value0.x)), i32(round(offsetY * post.value0.y)));
+  #|    let sd = rawDepth(probe);
+  #|    if (sd < 0.9999) {
+  #|      let clamped = clampPixel(probe);
+  #|      let samplePoint = viewPoint(clamped, transmissionDepth(sd));
+  #|      let delta = samplePoint - center;
+  #|      let sampleDistance = length(delta);
+  #|      let bias = 0.03 + depth * 0.003;
+  #|      if (sampleDistance < post.value1.z && dot(delta, normal) > bias) {
+  #|        occlusion = occlusion + 1.0 - sampleDistance / post.value1.z;
+  #|      }
+  #|    }
+  #|  }
+  #|  return vec4f(clamp(1.0 - occlusion / 8.0, 0.0, 1.0));
+  #|}
+  #|
+  #|@fragment
+  #|fn aoJointMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let texel = vec2i(position.xy);
+  #|  let pixel = samplePixel(texel);
+  #|  if (rawDepth(pixel) >= 0.9999) {
+  #|    return vec4f(1.0);
+  #|  }
+  #|  let depth = transmissionDepth(rawDepth(pixel));
+  #|  let center = viewPoint(pixel, depth);
+  #|  let normal = planeNormal(pixel, depth);
+  #|  // a half resolution texel's size on the surface
+  #|  let sigma = max(depth * 2.0 / (post.value1.y * post.value0.y * 0.5), 0.01);
+  #|  let limit = vec2i(post.value0.zw) - vec2i(1);
+  #|  var sum = 0.0;
+  #|  var weights = 0.0;
+  #|  for (var j: i32 = -1; j <= 1; j = j + 1) {
+  #|    for (var i: i32 = -1; i <= 1; i = i + 1) {
+  #|      let at = clamp(texel + vec2i(i, j), vec2i(0), limit);
+  #|      let tapPixel = samplePixel(at);
+  #|      var weight = aoKernel(i) * aoKernel(j);
+  #|      // the sky occludes nothing and takes nothing from what does
+  #|      if (rawDepth(tapPixel) < 0.9999) {
+  #|        let tapPoint = viewPoint(tapPixel, transmissionDepth(rawDepth(tapPixel)));
+  #|        let plane = dot(normal, tapPoint - center);
+  #|        weight = weight * exp(-(plane * plane) / (sigma * sigma));
+  #|      } else {
+  #|        weight = 0.0;
+  #|      }
+  #|      sum = sum + textureLoad(occlusion, at, 0).r * weight;
+  #|      weights = weights + weight;
+  #|    }
+  #|  }
+  #|  return vec4f(select(textureLoad(occlusion, texel, 0).r, sum / weights, weights > 1e-5));
+  #|}
+  #|
+  #|@fragment
+  #|fn aoUpsampleMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let pixel = vec2i(position.xy);
+  #|  if (rawDepth(pixel) >= 0.9999) {
+  #|    return vec4f(1.0);
+  #|  }
+  #|  let depth = transmissionDepth(rawDepth(pixel));
+  #|  // texel (i, j) stands for the depth of pixel (2i + 1, 2j): in x its sample sits a
+  #|  // quarter texel in from the corner, in y on the pixel's own row
+  #|  let centre = vec2f((vec2f(pixel) - vec2f(1.0, 0.0)) * 0.5);
+  #|  let base = vec2i(floor(centre));
+  #|  let fraction = centre - vec2f(base);
+  #|  let sigma = max(0.08 * depth, 0.25);
+  #|  let limit = vec2i(post.value0.zw) - vec2i(1);
+  #|  var sum = 0.0;
+  #|  var weights = 0.0;
+  #|  var nearest = 1.0;
+  #|  var gap = 1.0e9;
+  #|  for (var j: i32 = 0; j < 2; j = j + 1) {
+  #|    for (var i: i32 = 0; i < 2; i = i + 1) {
+  #|      let at = clamp(base + vec2i(i, j), vec2i(0), limit);
+  #|      let value = textureLoad(occlusion, at, 0).r;
+  #|      let tapDepth = surfaceDepth(rawDepth(samplePixel(at)));
+  #|      let wx = select(1.0 - fraction.x, fraction.x, i == 1);
+  #|      let wy = select(1.0 - fraction.y, fraction.y, j == 1);
+  #|      let weight = wx * wy * exp(-abs(depth - tapDepth) / sigma);
+  #|      sum = sum + value * weight;
+  #|      weights = weights + weight;
+  #|      if (abs(depth - tapDepth) < gap) {
+  #|        gap = abs(depth - tapDepth);
+  #|        nearest = value;
+  #|      }
+  #|    }
+  #|  }
+  #|  return vec4f(select(nearest, sum / weights, weights > 1e-4));
+  #|}
+  #|

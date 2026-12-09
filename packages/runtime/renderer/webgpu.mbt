@@ -147,6 +147,7 @@ fn create_webgpu_renderer_state(
     quality_refraction: 0.0,
     quality_aa: 0.0,
     quality_denoise: 0.0,
+    quality_ao_bilateral: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     profile_stop: -1,
@@ -242,6 +243,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "sceneIndirect", to_js("off"))
   js_set(features, "antialias", to_js("off"))
   js_set(features, "ssrDenoise", to_js("off"))
+  js_set(features, "aoFilter", to_js("blur-linear"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -397,6 +399,7 @@ fn create_webgpu_renderer_state(
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       renderer.quality_aa = quality_opt_in(config, "antialias")
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
+      renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
       // the pipelines a lever adds are made when the lever turns on, not left to the first
       // draw that would shade with them
       if renderer.quality_refraction > 0.5 ||
@@ -476,6 +479,17 @@ fn create_webgpu_renderer_state(
             "atrous-joint-bilateral"
           } else {
             "off"
+          },
+        ),
+      )
+      js_set(
+        renderer.features,
+        "aoFilter",
+        to_js(
+          if renderer.quality_ao_bilateral > 0.5 {
+            "silhouette-aware-joint-bilateral"
+          } else {
+            "blur-linear"
           },
         ),
       )
@@ -1644,9 +1658,19 @@ fn render_webgpu_color(
   let height : Int32 = from_js(js_get(plan, "height"))
   ensure_post_targets(renderer, width, height)
   // the occlusion only reaches the diffuse albedo, so it is ready before the scene is shaded
+  // with the joint filter the main pass reads the occlusion at its own resolution;
+  // the key says which texture, and the full resolution one is made again with
+  // every size, so a bind group made for one is not reused for the next
   renderer.ao_view = if has_ao {
-    renderer.post.ao_blur.view
+    if renderer.quality_ao_bilateral > 0.5 {
+      renderer.ao_key = "ao-full-\{width}x\{height}"
+      ensure_ao_full_resolution(renderer, width, height)
+    } else {
+      renderer.ao_key = "ao"
+      renderer.post.ao_blur.view
+    }
   } else {
+    renderer.ao_key = "white"
     to_js(renderer.white_texture.view)
   }
   if has_transmission || has_ao || has_ssr || has_volume || has_lens {

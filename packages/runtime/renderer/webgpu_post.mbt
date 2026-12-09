@@ -150,6 +150,8 @@ priv struct GpuPost {
   passes : Array[GpuPostPass]
   mut ao : GpuTarget
   mut ao_blur : GpuTarget
+  // the occlusion at full resolution while the joint filter runs
+  mut ao_full : GpuTarget
   mut bloom : GpuTarget
   mut bloom_temporary : GpuTarget
   mut level1 : GpuTarget
@@ -190,6 +192,9 @@ priv struct GpuPost {
   luma_down_pipeline : GpuRenderPipeline
   luma_avg_pipeline : GpuRenderPipeline
   aa_pipeline : GpuRenderPipeline
+  ao_occlusion_pipeline : GpuRenderPipeline
+  ao_joint_pipeline : GpuRenderPipeline
+  ao_upsample_pipeline : GpuRenderPipeline
   luma_down : GpuTarget
   luma_avg : GpuTarget
   mut aa_frame : GpuTarget
@@ -802,6 +807,10 @@ fn create_gpu_post(
   let post_shader = gpu_create_shader_module(device, POST_SHADER)
   let volume_shader = gpu_create_shader_module(device, VOLUME_SHADER)
   let ssr_shader = gpu_create_shader_module(device, SSR_SHADER)
+  let ao_bilateral_shader = gpu_create_shader_module(
+    device,
+    AO_BILATERAL_SHADER,
+  )
   let ssr_denoise_shader = gpu_create_shader_module(device, SSR_DENOISE_SHADER)
   let passes : Array[GpuPostPass] = []
   for _ in 0..<POST_PASS_COUNT {
@@ -960,9 +969,19 @@ fn create_gpu_post(
     aa_pipeline: create_post_pipeline(
       device, post_shader, "postAAMain", format, post_pipeline_layout,
     ),
+    ao_occlusion_pipeline: create_post_pipeline(
+      device, ao_bilateral_shader, "aoOcclusionMain", "rgba8unorm", post_pipeline_layout,
+    ),
+    ao_joint_pipeline: create_post_pipeline(
+      device, ao_bilateral_shader, "aoJointMain", "rgba8unorm", post_pipeline_layout,
+    ),
+    ao_upsample_pipeline: create_post_pipeline(
+      device, ao_bilateral_shader, "aoUpsampleMain", "rgba8unorm", post_pipeline_layout,
+    ),
     luma_down: create_target(device, 16, 16, "rgba16float"),
     luma_avg: create_target(device, 1, 1, "rgba16float"),
     aa_frame: empty_target(),
+    ao_full: empty_target(),
     groups: js_object_new(),
     version: 0,
     width: 0,
@@ -1923,6 +1942,8 @@ fn ensure_post_targets(
   destroy_target(renderer.post.lens_depth)
   destroy_target(renderer.post.aa_frame)
   renderer.post.aa_frame = empty_target()
+  destroy_target(renderer.post.ao_full)
+  renderer.post.ao_full = empty_target()
   let device = renderer.device
   let ao_width = half_size(width)
   let ao_height = half_size(height)
@@ -2013,6 +2034,27 @@ fn ensure_post_targets(
   renderer.post.version = renderer.post.version + 1
   renderer.post.width = width
   renderer.post.height = height
+}
+
+///|
+// the occlusion at full resolution, one texel of the frame each, made when the
+// joint filter first needs it and again when the frame changes size
+fn ensure_ao_full_resolution(
+  renderer : GpuRenderer,
+  width : Int32,
+  height : Int32,
+) -> JsValue {
+  if renderer.post.ao_full.width != width ||
+    renderer.post.ao_full.height != height {
+    destroy_target(renderer.post.ao_full)
+    renderer.post.ao_full = create_target(
+      renderer.device,
+      width,
+      height,
+      "rgba8unorm",
+    )
+  }
+  renderer.post.ao_full.view
 }
 
 ///|
@@ -2574,7 +2616,11 @@ fn render_webgpu_ao(
   run_post_pass(
     renderer,
     encoder,
-    renderer.post.ssao_pipeline,
+    if renderer.quality_ao_bilateral > 0.5 {
+      renderer.post.ao_occlusion_pipeline
+    } else {
+      renderer.post.ssao_pipeline
+    },
     POST_PASS_SSAO,
     post_textures(
       renderer,
@@ -2590,6 +2636,50 @@ fn render_webgpu_ao(
     "clear",
     "store",
   )
+  if renderer.quality_ao_bilateral > 0.5 {
+    // the raw occlusion through the joint filter into the blur's target, then up
+    // to full resolution by depth, where the main pass reads it from then on;
+    // the three stages share the occlusion pass's uniforms
+    run_post_pass(
+      renderer,
+      encoder,
+      renderer.post.ao_joint_pipeline,
+      POST_PASS_SSAO,
+      post_textures(
+        renderer,
+        "aoJoint",
+        renderer.post.ao.view,
+        white,
+        white,
+        white,
+        white,
+        white_view(renderer),
+      ),
+      renderer.post.ao_blur.view,
+      "clear",
+      "store",
+    )
+    run_post_pass(
+      renderer,
+      encoder,
+      renderer.post.ao_upsample_pipeline,
+      POST_PASS_SSAO,
+      post_textures(
+        renderer,
+        "aoUpsample",
+        renderer.post.ao_blur.view,
+        white,
+        white,
+        white,
+        white,
+        white_view(renderer),
+      ),
+      ensure_ao_full_resolution(renderer, width, height),
+      "clear",
+      "store",
+    )
+    return
+  }
   post_write(renderer, POST_PASS_AO_BLUR, [
     Float::from_int(ao_width),
     Float::from_int(ao_height),
@@ -3029,7 +3119,8 @@ fn render_webgpu_present(
       if has_auto_exposure {
         renderer.post.luma_avg.view
       } else if lit_ao {
-        renderer.post.ao_blur.view
+        // what the main pass read: the blur's target, or the joint filter's
+        renderer.ao_view
       } else {
         white
       },

@@ -3032,6 +3032,181 @@ const AO_BLUR_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+// The occlusion without its halo: one fragment source in three stages, each
+// made by its define. The occlusion pass reads the depth of the full
+// resolution pixel (2i + 1, 2j + 1) for its half resolution texel (i, j), rows
+// counted from the bottom as the framebuffer counts them, and so do all three.
+// The default pass rebuilds a texel's normal from the four pixels on its
+// diagonals. Next to a silhouette two of them lie on the other surface, and
+// the normal turns sideways, away from the nearer surface: a texel of the
+// surface behind takes its own surface for an occluder and comes out dark, and
+// a texel of the surface in front misses what really occludes it and comes
+// out bright. The blur and the linear upsampling then spread both onto the
+// other surface. Here a pixel's normal comes from two of its four neighbours,
+// on each axis the one whose depth is closer to its own.
+// AO_STAGE_OCCLUSION is the default pass with that normal. AO_STAGE_JOINT:
+// each texel takes the raw occlusion of its 3x3 neighbourhood, weighted by the
+// kernel the plain blur uses and by the distance of every tap's surface from
+// the texel's own tangent plane. AO_STAGE_UPSAMPLE writes the frame's pixels:
+// a pixel weighs the four texels round it by their bilinear place and by the
+// depth of their surfaces against its own, and takes the nearest of them when
+// it shares a surface with none
+const AO_BILATERAL_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uAo;
+  #|uniform sampler2D uDepth;
+  #|uniform vec2 uSize;
+  #|uniform vec2 uHalf;
+  #|uniform float uAspect;
+  #|uniform float uFocal;
+  #|uniform float uRadius;
+  #|out vec4 outColor;
+  #|float linear_depth(float d) {
+  #|  float z = d * 2.0 - 1.0;
+  #|  return (2.0 * 0.05 * 200.0) / ((200.0 + 0.05) - z * (200.0 - 0.05));
+  #|}
+  #|ivec2 clamp_pixel(ivec2 p) {
+  #|  return clamp(p, ivec2(0), ivec2(uSize) - ivec2(1));
+  #|}
+  #|float fetch_depth(ivec2 p) {
+  #|  return texelFetch(uDepth, clamp_pixel(p), 0).r;
+  #|}
+  #|// the sky counts as the far plane
+  #|float surface_depth(float d) {
+  #|  return d >= 0.9999 ? 200.0 : linear_depth(d);
+  #|}
+  #|vec3 view_point(ivec2 pixel, float depth) {
+  #|  vec2 ndc = (vec2(pixel) + 0.5) / uSize * 2.0 - 1.0;
+  #|  return vec3(ndc.x * uAspect * depth / uFocal, ndc.y * depth / uFocal, depth);
+  #|}
+  #|// a neighbour's point: the sky lies in the pixel's own plane and turns nothing
+  #|vec3 neighbour_point(ivec2 pixel, float depth) {
+  #|  ivec2 clamped = clamp_pixel(pixel);
+  #|  float d = fetch_depth(clamped);
+  #|  return view_point(clamped, d >= 0.9999 ? depth : linear_depth(d));
+  #|}
+  #|vec3 plane_normal(ivec2 pixel, float depth) {
+  #|  float left = surface_depth(fetch_depth(pixel - ivec2(1, 0)));
+  #|  float right = surface_depth(fetch_depth(pixel + ivec2(1, 0)));
+  #|  float down = surface_depth(fetch_depth(pixel - ivec2(0, 1)));
+  #|  float up = surface_depth(fetch_depth(pixel + ivec2(0, 1)));
+  #|  int across_x = abs(right - depth) <= abs(left - depth) ? 1 : -1;
+  #|  int along_y = abs(up - depth) <= abs(down - depth) ? 1 : -1;
+  #|  vec3 across = neighbour_point(pixel + ivec2(across_x, 0), depth) - view_point(pixel, depth);
+  #|  vec3 along = neighbour_point(pixel + ivec2(0, along_y), depth) - view_point(pixel, depth);
+  #|  vec3 normal = cross(across, along);
+  #|  float size = length(normal);
+  #|  if (size < 1e-9) {
+  #|    return vec3(0.0, 0.0, -1.0);
+  #|  }
+  #|  normal = normal / size;
+  #|  if (normal.z > 0.0) {
+  #|    normal = -normal;
+  #|  }
+  #|  return normal;
+  #|}
+  #|float hash_rotation(vec2 p) {
+  #|  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  #|}
+  #|float ao_kernel(int index) {
+  #|  return index == 0 ? 1.0 : 0.5;
+  #|}
+  #|void main() {
+  #|  ivec2 texel = ivec2(gl_FragCoord.xy);
+  #|  // the upsample covers the frame itself, the other two its half resolution copy
+  #|  ivec2 pixel = texel * 2 + ivec2(1);
+  #|#ifdef AO_STAGE_UPSAMPLE
+  #|  pixel = texel;
+  #|#endif
+  #|  float d = fetch_depth(pixel);
+  #|  if (d >= 0.9999) {
+  #|    outColor = vec4(1.0);
+  #|    return;
+  #|  }
+  #|  float depth = linear_depth(d);
+  #|#ifdef AO_STAGE_UPSAMPLE
+  #|  // texel (i, j) stands for the depth of pixel (2i + 1, 2j + 1): its sample sits a quarter texel in from the corner
+  #|  vec2 centre = (vec2(pixel) - 1.0) * 0.5;
+  #|  ivec2 base = ivec2(floor(centre));
+  #|  vec2 fraction = centre - vec2(base);
+  #|  float sigma = max(0.08 * depth, 0.25);
+  #|  float sum = 0.0;
+  #|  float weights = 0.0;
+  #|  float nearest = 1.0;
+  #|  float gap = 1.0e9;
+  #|  for (int j = 0; j < 2; j++) {
+  #|    for (int i = 0; i < 2; i++) {
+  #|      ivec2 at = clamp(base + ivec2(i, j), ivec2(0), ivec2(uHalf) - ivec2(1));
+  #|      float value = texelFetch(uAo, at, 0).r;
+  #|      float tap_depth = surface_depth(fetch_depth(at * 2 + ivec2(1)));
+  #|      float wx = i == 1 ? fraction.x : 1.0 - fraction.x;
+  #|      float wy = j == 1 ? fraction.y : 1.0 - fraction.y;
+  #|      float weight = wx * wy * exp(-abs(depth - tap_depth) / sigma);
+  #|      sum += value * weight;
+  #|      weights += weight;
+  #|      if (abs(depth - tap_depth) < gap) {
+  #|        gap = abs(depth - tap_depth);
+  #|        nearest = value;
+  #|      }
+  #|    }
+  #|  }
+  #|  outColor = vec4(vec3(weights > 1e-4 ? sum / weights : nearest), 1.0);
+  #|#else
+  #|  vec3 center = view_point(pixel, depth);
+  #|  vec3 normal = plane_normal(pixel, depth);
+  #|  float occlusion = 0.0;
+  #|  #ifdef AO_STAGE_OCCLUSION
+  #|  float angle = hash_rotation(gl_FragCoord.xy) * 6.2831853;
+  #|  for (int i = 0; i < 24; i++) {
+  #|    float fi = float(i);
+  #|    float a = angle + fi * 2.3999632;
+  #|    float r = sqrt((fi + 0.5) / 24.0) * uRadius;
+  #|    vec2 offset = vec2(
+  #|      cos(a) * r * uFocal / (uAspect * depth) * 0.5,
+  #|      sin(a) * r * uFocal / depth * 0.5
+  #|    );
+  #|    ivec2 sample_px = pixel + ivec2(round(offset * uSize));
+  #|    float sd = fetch_depth(sample_px);
+  #|    if (sd < 0.9999) {
+  #|      vec3 sample_point = view_point(clamp_pixel(sample_px), linear_depth(sd));
+  #|      vec3 delta = sample_point - center;
+  #|      float sample_distance = length(delta);
+  #|      float bias = 0.03 + depth * 0.003;
+  #|      if (sample_distance < uRadius && dot(delta, normal) > bias) {
+  #|        occlusion += 1.0 - sample_distance / uRadius;
+  #|      }
+  #|    }
+  #|  }
+  #|  outColor = vec4(vec3(clamp(1.0 - occlusion / 8.0, 0.0, 1.0)), 1.0);
+  #|  #else
+  #|  float weights = 0.0;
+  #|  // a half resolution texel's size on the surface
+  #|  float sigma = max(depth * 2.0 / (uFocal * uSize.y * 0.5), 0.01);
+  #|  for (int j = -1; j <= 1; j++) {
+  #|    for (int i = -1; i <= 1; i++) {
+  #|      ivec2 at = clamp(texel + ivec2(i, j), ivec2(0), ivec2(uHalf) - ivec2(1));
+  #|      ivec2 tap_pixel = at * 2 + ivec2(1);
+  #|      float weight = ao_kernel(i) * ao_kernel(j);
+  #|      float value = texelFetch(uAo, at, 0).r;
+  #|      // the sky occludes nothing and takes nothing from what does
+  #|      if (fetch_depth(tap_pixel) < 0.9999) {
+  #|        vec3 tap_point = view_point(tap_pixel, linear_depth(fetch_depth(tap_pixel)));
+  #|        float plane = dot(normal, tap_point - center);
+  #|        weight *= exp(-(plane * plane) / (sigma * sigma));
+  #|      } else {
+  #|        weight = 0.0;
+  #|      }
+  #|      occlusion += value * weight;
+  #|      weights += weight;
+  #|    }
+  #|  }
+  #|  outColor = vec4(vec3(weights > 1e-5 ? occlusion / weights : texelFetch(uAo, texel, 0).r), 1.0);
+  #|  #endif
+  #|#endif
+  #|}
+
+///|
 const ACCUM_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;

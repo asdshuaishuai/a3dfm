@@ -780,6 +780,15 @@ priv struct GlRenderer {
   mut aa_framebuffer : GlFramebuffer?
   mut aa_width : Int32
   mut aa_height : Int32
+  // the occlusion without its halo, in place of its own pass, blur and linear
+  // upsampling: three programs made when the lever is first on, and the full
+  // resolution target the main pass reads from then
+  mut quality_ao_bilateral : Float
+  mut ao_bilateral : GlAoBilateral?
+  mut ao_full_texture : GlTexture?
+  mut ao_full_framebuffer : GlFramebuffer?
+  mut ao_full_width : Int32
+  mut ao_full_height : Int32
   mut volume_resolution : Float
   mut volume_steps : Int32
   volume_upsample_program : GlProgram
@@ -1090,6 +1099,103 @@ fn ensure_post_aa_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise 
       (program, uniforms)
     }
   }
+}
+
+///|
+priv struct GlAoBilateral {
+  occlusion : GlProgram
+  occlusion_uniforms : JsObject
+  joint : GlProgram
+  joint_uniforms : JsObject
+  upsample : GlProgram
+  upsample_uniforms : JsObject
+}
+
+///|
+// one stage of the occlusion's three by its define, which goes after the
+// version line, which has to stay first
+fn ao_bilateral_fragment_source(stage : String) -> String {
+  let version = "#version 300 es\n"
+  version +
+  "#define AO_STAGE_" +
+  stage +
+  "\n" +
+  AO_BILATERAL_FRAGMENT_SOURCE[version.length():].to_owned()
+}
+
+///|
+// one stage's program and uniforms: the depth on the unit the occlusion pass
+// reads it from, the occlusion beside it
+fn ao_bilateral_stage(
+  gl : Gl,
+  stage : String,
+  names : Array[String],
+) -> (GlProgram, JsObject) raise {
+  let program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    ao_bilateral_fragment_source(stage),
+  )
+  let uniforms = uniform_map(gl, program, names)
+  gl_use_program(gl, program)
+  for (name, unit) in [("uDepth", 0), ("uAo", 1)] {
+    gl_uniform1i(gl, js_get(to_js(uniforms), name), unit)
+  }
+  (program, uniforms)
+}
+
+///|
+// the occlusion's three stages, made the first time the lever is on
+fn ensure_ao_bilateral_programs(renderer : GlRenderer) -> GlAoBilateral raise {
+  if renderer.ao_bilateral is Some(set) {
+    return set
+  }
+  let gl = renderer.gl
+  let (occlusion, occlusion_uniforms) = ao_bilateral_stage(gl, "OCCLUSION", [
+    "uDepth", "uSize", "uAspect", "uFocal", "uRadius",
+  ])
+  let (joint, joint_uniforms) = ao_bilateral_stage(gl, "JOINT", [
+    "uAo", "uDepth", "uSize", "uHalf", "uAspect", "uFocal",
+  ])
+  let (upsample, upsample_uniforms) = ao_bilateral_stage(gl, "UPSAMPLE", [
+    "uAo", "uDepth", "uSize", "uHalf",
+  ])
+  let set = GlAoBilateral::{
+    occlusion,
+    occlusion_uniforms,
+    joint,
+    joint_uniforms,
+    upsample,
+    upsample_uniforms,
+  }
+  renderer.ao_bilateral = Some(set)
+  set
+}
+
+///|
+// the occlusion at full resolution, one texel of the frame each
+fn ensure_ao_full_target(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.ao_full_framebuffer is Some(_) &&
+    renderer.ao_full_width == width &&
+    renderer.ao_full_height == height {
+    return
+  }
+  let gl = renderer.gl
+  if renderer.ao_full_texture is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.ao_full_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  let (texture, framebuffer) = create_color_target(gl, width, height, false)
+  renderer.ao_full_texture = Some(texture)
+  renderer.ao_full_framebuffer = Some(framebuffer)
+  renderer.ao_full_width = width
+  renderer.ao_full_height = height
 }
 
 ///|

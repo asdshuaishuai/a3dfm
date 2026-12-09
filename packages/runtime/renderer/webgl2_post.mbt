@@ -641,60 +641,156 @@ fn resolve_depth(renderer : GlRenderer, width : Int32, height : Int32) -> Unit {
 }
 
 ///|
-fn run_ssao(renderer : GlRenderer, plan : JsValue, depth : GlTexture) -> Unit {
+fn run_ssao(
+  renderer : GlRenderer,
+  plan : JsValue,
+  depth : GlTexture,
+) -> Unit raise {
   let gl = renderer.gl
   let radius : Float = from_js(js_get(js_get(plan, "environment"), "aoRadius"))
   if renderer.ao_framebuffer is Some(framebuffer) {
+    // with the lever on the occlusion pass is the one that reads a silhouette's
+    // normal off its own surface, and the blur gives way to the joint filter
+    let bilateral = if renderer.quality_ao_bilateral > 0.5 {
+      Some(ensure_ao_bilateral_programs(renderer))
+    } else {
+      None
+    }
+    let program = match bilateral {
+      Some(set) => set.occlusion
+      None => renderer.ao_program
+    }
+    let uniforms = match bilateral {
+      Some(set) => to_js(set.occlusion_uniforms)
+      None => to_js(renderer.ao_uniforms)
+    }
     gl_disable(gl, gl_const(gl, "BLEND"))
     gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
     gl_viewport(gl, 0, 0, renderer.ao_width, renderer.ao_height)
-    gl_use_program(gl, renderer.ao_program)
+    gl_use_program(gl, program)
     gl_bind_vao(gl, to_js(renderer.present_vao))
     gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
     gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
-    gl_uniform1i(gl, js_get(to_js(renderer.ao_uniforms), "uDepth"), 0)
+    gl_uniform1i(gl, js_get(uniforms, "uDepth"), 0)
     gl_uniform2f(
       gl,
-      js_get(to_js(renderer.ao_uniforms), "uSize"),
+      js_get(uniforms, "uSize"),
       Float::from_int(renderer.scene_width),
       Float::from_int(renderer.scene_height),
     )
     gl_uniform1f(
       gl,
-      js_get(to_js(renderer.ao_uniforms), "uAspect"),
+      js_get(uniforms, "uAspect"),
       Float::from_int(renderer.scene_width) /
       Float::from_int(renderer.scene_height),
     )
     gl_uniform1f(
       gl,
-      js_get(to_js(renderer.ao_uniforms), "uFocal"),
+      js_get(uniforms, "uFocal"),
       js_float(js_get(plan, "camera"), "focal"),
     )
-    gl_uniform1f(gl, js_get(to_js(renderer.ao_uniforms), "uRadius"), radius)
+    gl_uniform1f(gl, js_get(uniforms, "uRadius"), radius)
     gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
-    if renderer.ao_blur_framebuffer is Some(blur_framebuffer) {
-      gl_bind_framebuffer(
-        gl,
-        gl_const(gl, "FRAMEBUFFER"),
-        to_js(blur_framebuffer),
-      )
-      gl_use_program(gl, renderer.ao_blur_program)
-      gl_bind_vao(gl, to_js(renderer.present_vao))
-      gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-      if renderer.ao_texture is Some(texture) {
-        gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
-      }
-      gl_uniform1i(gl, js_get(to_js(renderer.ao_blur_uniforms), "uAo"), 0)
-      gl_uniform2f(
-        gl,
-        js_get(to_js(renderer.ao_blur_uniforms), "uTexel"),
-        1.0F / Float::from_int(renderer.ao_width),
-        1.0F / Float::from_int(renderer.ao_height),
-      )
-      gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+    match bilateral {
+      Some(set) => run_ssao_bilateral(renderer, plan, depth, set)
+      None =>
+        if renderer.ao_blur_framebuffer is Some(blur_framebuffer) {
+          gl_bind_framebuffer(
+            gl,
+            gl_const(gl, "FRAMEBUFFER"),
+            to_js(blur_framebuffer),
+          )
+          gl_use_program(gl, renderer.ao_blur_program)
+          gl_bind_vao(gl, to_js(renderer.present_vao))
+          gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+          if renderer.ao_texture is Some(texture) {
+            gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+          }
+          gl_uniform1i(gl, js_get(to_js(renderer.ao_blur_uniforms), "uAo"), 0)
+          gl_uniform2f(
+            gl,
+            js_get(to_js(renderer.ao_blur_uniforms), "uTexel"),
+            1.0F / Float::from_int(renderer.ao_width),
+            1.0F / Float::from_int(renderer.ao_height),
+          )
+          gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+        }
     }
     gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
   }
+}
+
+///|
+// the occlusion filtered where the surface continues: the raw half resolution
+// occlusion through the joint filter into the blur's target, then up to full
+// resolution by depth, where the main pass reads it from then on. The depth is
+// the one the occlusion pass read, on the unit it read it from
+fn run_ssao_bilateral(
+  renderer : GlRenderer,
+  plan : JsValue,
+  depth : GlTexture,
+  set : GlAoBilateral,
+) -> Unit raise {
+  let width = renderer.scene_width
+  let height = renderer.scene_height
+  ensure_ao_full_target(renderer, width, height)
+  let gl = renderer.gl
+  let scene_width = Float::from_int(width)
+  let scene_height = Float::from_int(height)
+  let half_width = Float::from_int(renderer.ao_width)
+  let half_height = Float::from_int(renderer.ao_height)
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  gl_use_program(gl, set.joint)
+  let joint_uniforms = to_js(set.joint_uniforms)
+  gl_uniform2f(gl, js_get(joint_uniforms, "uSize"), scene_width, scene_height)
+  gl_uniform2f(gl, js_get(joint_uniforms, "uHalf"), half_width, half_height)
+  gl_uniform1f(
+    gl,
+    js_get(joint_uniforms, "uAspect"),
+    scene_width / scene_height,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(joint_uniforms, "uFocal"),
+    js_float(js_get(plan, "camera"), "focal"),
+  )
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.ao_blur_framebuffer.unwrap()),
+  )
+  gl_viewport(gl, 0, 0, renderer.ao_width, renderer.ao_height)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(depth))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.ao_texture.unwrap()),
+  )
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  gl_use_program(gl, set.upsample)
+  let upsample_uniforms = to_js(set.upsample_uniforms)
+  gl_uniform2f(
+    gl,
+    js_get(upsample_uniforms, "uSize"),
+    scene_width,
+    scene_height,
+  )
+  gl_uniform2f(gl, js_get(upsample_uniforms, "uHalf"), half_width, half_height)
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.ao_full_framebuffer.unwrap()),
+  )
+  gl_viewport(gl, 0, 0, width, height)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.ao_blur_texture.unwrap()),
+  )
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
 }
 
 ///|

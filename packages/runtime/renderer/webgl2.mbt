@@ -309,6 +309,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     aa_framebuffer: None,
     aa_width: 0,
     aa_height: 0,
+    quality_ao_bilateral: 0.0,
+    ao_bilateral: None,
+    ao_full_texture: None,
+    ao_full_framebuffer: None,
+    ao_full_width: 0,
+    ao_full_height: 0,
     volume_resolution: 1.0,
     volume_steps: 48,
     volume_upsample_program,
@@ -538,6 +544,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "sceneIndirect", to_js("off"))
   js_set(features, "antialias", to_js("off"))
   js_set(features, "ssrDenoise", to_js("off"))
+  js_set(features, "aoFilter", to_js("blur-linear"))
   js_set(features, "linePrimitives", to_js("screen-space-quad"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
@@ -704,6 +711,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       renderer.quality_aa = quality_opt_in(config, "antialias")
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
+      renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)
@@ -771,6 +779,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
           },
         ),
       )
+      js_set(
+        renderer.features,
+        "aoFilter",
+        to_js(
+          if renderer.quality_ao_bilateral > 0.5 {
+            "silhouette-aware-joint-bilateral"
+          } else {
+            "blur-linear"
+          },
+        ),
+      )
     }),
   )
   to_js(api)
@@ -813,7 +832,17 @@ fn bind_ao_texture(renderer : GlRenderer, has_ao : Bool) -> Unit {
   let gl = renderer.gl
   renderer.ao_bound = has_ao
   gl_active_texture(gl, gl_const(gl, "TEXTURE10"))
-  let bound = if has_ao { renderer.ao_blur_texture } else { None }
+  // with the joint filter the main pass reads the occlusion at its own resolution
+  let bound = if has_ao {
+    if renderer.quality_ao_bilateral > 0.5 &&
+      renderer.ao_full_texture is Some(_) {
+      renderer.ao_full_texture
+    } else {
+      renderer.ao_blur_texture
+    }
+  } else {
+    None
+  }
   if bound is Some(texture) {
     gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
   } else {

@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (90 checks x 2 backends = 180),
+// Analytic physics and rendering oracles (91 checks x 2 backends = 182),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -2941,6 +2941,206 @@ async function pageOracles(config) {
         featureOff,
       };
     })();
+    // The occlusion's halo (C2 / 5.6c): a white slab on a grey table in front of
+    // a grey wall, under the ambient alone, which is the light the occlusion
+    // darkens. The default occlusion pass rebuilds a texel's normal from the
+    // pixels on its diagonals; next to the slab's silhouette the normal turns
+    // sideways, away from the slab, and the texel takes its own surface on that
+    // side for an occluder while it misses what really occludes it. What that
+    // does depends on which half resolution texel the slab's edge pixel is the
+    // depth pixel of, so the scene is read twice with the camera a tenth of a
+    // pixel apart.
+    // Even: the slab's edge pixel is the depth pixel of a wall texel, which
+    // comes out dark, and the blur and the linear upsampling spread it: with
+    // aoBilateral on the wall keeps its unoccluded level from its first pixel
+    // beside the slab.
+    // Odd: the edge pixel is the slab's own texel, which in the default pass
+    // misses the table and comes out bright, and the blur and the linear
+    // upsampling carry the two wrong edges across: with the lever on the
+    // slab's last columns read as its interior and the first wall column,
+    // which straddles a texel of each, keeps its level.
+    // Top: the slab's top edge falls in an even row with its centre on the
+    // wall's side, so the slab's first whole row is odd and lies between two
+    // texel rows. The two backends read a texel's depth from different rows
+    // (both read the second column of the texel and its first row, counting
+    // rows from the top): the texel above that first row was worked out for
+    // the wall's depth pixel and holds the wall's occlusion, so a filter that
+    // read the wrong row would take it for the slab's and leave the slab's
+    // first row about a tenth brighter than the rows below it. With the lever
+    // on that row reads like the rows below it on both backends.
+    // Also checked: nothing new darkens the wall over the slab's top, and the
+    // occlusion at the slab's foot and in a concave corner stays. The
+    // unoccluded frame locates the edges and gives the levels; its own edge
+    // pixels differ from the occluded frames' (only the offscreen path
+    // resolves the frame before the tone curve), so no reading touches one.
+    const aoRenderer = backend === "webgl2" ? glRenderer : gpu;
+    const aoBilateral = await (async () => {
+      const pixel = (shot, x, y) => toRadiance(shot[(y * width + x) * 4]);
+      const centre = Math.round(width / 2);
+      // three bands of five rows on the slab's front, the last one above where
+      // the table's far edge hides the wall beside it
+      const rows = [0.5, 0.5167, 0.5333].map((share) => Math.round(height * share));
+      const level = (shot, x0, y0, x1, y1) => {
+        let sum = 0;
+        let count = 0;
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
+            sum += pixel(shot, x, y);
+            count += 1;
+          }
+        }
+        return sum / count;
+      };
+      const probe = async (shift, tag) => {
+        const haloScene = (engine, strength) => {
+          engine.reset(106);
+          const matte = { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+          engine.spawn({ shape: "cube", position: [0, 2, -6], scale: [6, 2, 0.1], color: 0x808080 });
+          engine.material(1, matte);
+          engine.spawn({ shape: "cube", position: [0, 0.6, 4], scale: [0.8, 0.6, 0.8], color: 0x808080 });
+          engine.material(2, matte);
+          // half a unit tall, so the table's top occludes its whole front, with
+          // its top edge a quarter into an even row
+          engine.spawn({ shape: "cube", position: [0, 1.42825, 4], scale: [0.15, 0.22825, 0.15], color: 0xffffff });
+          engine.material(3, matte);
+          engine.camera([shift, 1.9, 8], [shift, 1.6, 4]);
+          engine.light([-3, 6, 9], 0x000000);
+          engine.environment({ aoStrength: strength, aoRadius: 2.0, ambientColor: 0xffffff, ambientIntensity: 2, exposure: 1 });
+        };
+        const shotOf = async (strength, on, name) => {
+          aoRenderer.setQuality({ aoBilateral: on });
+          haloScene(engine, strength);
+          const shot = await capture(engine, backend, `ao-halo-${tag}-${name}`);
+          return { shot, feature: aoRenderer.features.aoFilter };
+        };
+        const bare = await shotOf(0, false, "bare");
+        const plain = await shotOf(1, false, "plain");
+        const joint = await shotOf(1, true, "joint");
+        const slabLevel = pixel(bare.shot, centre - 6, rows[0]);
+        const wallLevel = pixel(bare.shot, centre + 40, rows[0]);
+        // how much of a pixel the slab covers: its level between the wall's and the
+        // slab's, in bytes, which is the share the rasteriser resolved (radiance
+        // would not be: this frame is resolved after the tone curve)
+        const byte = (shot, x, y) => (shot[(y * width + x) * 4] + shot[(y * width + x) * 4 + 1] + shot[(y * width + x) * 4 + 2]) / 3;
+        const share = (x, y) => (byte(bare.shot, x, y) - byte(bare.shot, centre + 40, y)) / (byte(bare.shot, centre - 6, y) - byte(bare.shot, centre + 40, y));
+        // the slab's right edge: the last column from its middle out that the slab
+        // covers by more than half, which is to say whose centre is the slab's
+        let edge = centre;
+        while (edge < width - 1 && share(edge + 1, rows[0]) > 0.5) edge += 1;
+        const edgeShare = share(edge, rows[0]);
+        // a frame against the unoccluded one, pixel by pixel, over the bands
+        const against = (shot, x0, x1) => {
+          let sum = 0;
+          let count = 0;
+          for (const y of rows) {
+            for (let yy = y - 2; yy < y + 3; yy += 1) {
+              for (let x = x0; x < x1; x += 1) {
+                sum += pixel(shot, x, yy) / pixel(bare.shot, x, yy);
+                count += 1;
+              }
+            }
+          }
+          return sum / count;
+        };
+        // the first wall column alone
+        const first = (shot) => against(shot, edge + 1, edge + 2);
+        const band = (shot, x0, x1) => rows.reduce((sum, y) => sum + level(shot, x0, y - 2, x1, y + 3), 0) / rows.length;
+        // the slab's top on its axis: its first whole row, and how much of the
+        // row above, the edge pixel, it covers (the slab's level there is taken
+        // from that first row: it rises towards the top)
+        let top = rows[0];
+        while (top > 1 && (byte(bare.shot, centre, top - 1) - byte(bare.shot, centre + 40, top - 1)) / (byte(bare.shot, centre - 6, rows[0]) - byte(bare.shot, centre + 40, top - 1)) > 0.9) top -= 1;
+        const topShare = (byte(bare.shot, centre, top - 1) - byte(bare.shot, centre + 40, top - 1)) / (byte(bare.shot, centre, top) - byte(bare.shot, centre + 40, top - 1));
+        // twelve columns round the axis: a row of the frame against the unoccluded one
+        const rowAgainst = (shot, y) => {
+          let sum = 0;
+          let count = 0;
+          for (let x = centre - 6; x < centre + 6; x += 1) {
+            sum += pixel(shot, x, y) / pixel(bare.shot, x, y);
+            count += 1;
+          }
+          return sum / count;
+        };
+        const rowsAgainst = (shot, from, to) => {
+          let sum = 0;
+          for (let y = from; y < to; y += 1) sum += rowAgainst(shot, y);
+          return sum / (to - from);
+        };
+        // the slab's foot: the last row of its front, where the table's top takes over below
+        let foot = rows[2];
+        while (foot < height - 1 && pixel(bare.shot, centre, foot + 1) > (pixel(bare.shot, centre, foot) + pixel(bare.shot, centre, foot + 6)) / 2) foot += 1;
+        const atFoot = (shot) => level(shot, centre - 3, foot - 4, centre + 3, foot) / level(bare.shot, centre - 3, foot - 4, centre + 3, foot);
+        return {
+          edge,
+          edgeShare,
+          wallLevel,
+          slabLevel,
+          besidePlain: against(plain.shot, edge + 1, edge + 5),
+          besideJoint: against(joint.shot, edge + 1, edge + 5),
+          firstPlain: first(plain.shot),
+          firstJoint: first(joint.shot),
+          facePlain: band(plain.shot, edge - 3, edge) / band(plain.shot, edge - 12, edge - 4),
+          faceJoint: band(joint.shot, edge - 3, edge) / band(joint.shot, edge - 12, edge - 4),
+          insideJoint: band(joint.shot, edge - 12, edge - 4) / band(bare.shot, edge - 12, edge - 4),
+          top,
+          topShare,
+          abovePlain: rowsAgainst(plain.shot, top - 6, top - 1),
+          aboveJoint: rowsAgainst(joint.shot, top - 6, top - 1),
+          // the slab's first whole row against its fourth to eighth, each against the unoccluded frame
+          topFirstPlain: rowAgainst(plain.shot, top) / rowsAgainst(plain.shot, top + 3, top + 8),
+          topFirstJoint: rowAgainst(joint.shot, top) / rowsAgainst(joint.shot, top + 3, top + 8),
+          footPlain: atFoot(plain.shot),
+          footJoint: atFoot(joint.shot),
+          featureOn: joint.feature,
+        };
+      };
+      // with the camera at these two places the slab's edge covers about seven
+      // tenths of its pixel, in an even column first and in the odd one next to
+      // it, whose depth pixel is the slab's own texel: the first wall column
+      // there straddles one of the slab's texels and one of the wall's
+      const even = await probe(-0.0018, "even");
+      const odd = await probe(0.0096, "odd");
+      aoRenderer.setQuality({ aoBilateral: false });
+      const featureOff = aoRenderer.features.aoFilter;
+      // the concave corner under the ambient, as the occlusion oracle reads it
+      aoRenderer.setQuality({ aoBilateral: true });
+      cornerScene(engine, 1, 0x000000, 1);
+      const cornerShot = await capture(engine, backend, "corner-shadeAo-joint");
+      const cornerPlan = engine.renderPlan();
+      aoRenderer.setQuality({ aoBilateral: false });
+      return {
+        wallLevel: even.wallLevel,
+        slabLevel: even.slabLevel,
+        evenEdge: even.edge,
+        evenShare: even.edgeShare,
+        oddEdge: odd.edge,
+        oddShare: odd.edgeShare,
+        besidePlain: even.besidePlain,
+        besideJoint: even.besideJoint,
+        evenFirstPlain: even.firstPlain,
+        evenFirstJoint: even.firstJoint,
+        evenFacePlain: even.facePlain,
+        evenFaceJoint: even.faceJoint,
+        oddFirstPlain: odd.firstPlain,
+        oddFirstJoint: odd.firstJoint,
+        oddFacePlain: odd.facePlain,
+        oddFaceJoint: odd.faceJoint,
+        oddInsideJoint: odd.insideJoint,
+        top: even.top,
+        topShare: even.topShare,
+        abovePlain: even.abovePlain,
+        aboveJoint: even.aboveJoint,
+        topFirstPlain: even.topFirstPlain,
+        topFirstJoint: even.topFirstJoint,
+        footPlain: even.footPlain,
+        footJoint: even.footJoint,
+        cornerPlainAt: corner.shadeAo.at / corner.shade.at,
+        cornerAt: patchRadiance(cornerShot, project(cornerPlan, cornerPoint)) / corner.shade.at,
+        cornerOpen: patchRadiance(cornerShot, project(cornerPlan, cornerOpen)) / corner.shade.open,
+        featureOn: even.featureOn,
+        featureOff,
+      };
+    })();
     const specularAA = await (async () => {
       // Smooth sinusoidal normal-map ridges (period 8 texels on 64x64) on a metallic plane at
       // roughness 0.30 (above distributionGGX's 0.0001 denom clamp so D(n=h,r) = 1/(pi*r^4)):
@@ -4560,6 +4760,7 @@ async function pageOracles(config) {
       postAA,
       specularAA,
       ssrDenoise,
+      aoBilateral,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -5037,6 +5238,37 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"ssrDenoise".padEnd(17)} ${ok ? "pass" : "FAIL"}  the reflection's grain on a rough metal floor under a bright wall: the variance of horizontal neighbours x${(sd.varianceOn / Math.max(sd.varianceOff, 1e-6)).toFixed(3)} with the filter on (limit 0.40; ${Math.sqrt(sd.varianceOff).toFixed(2)} levels rms off, ${Math.sqrt(sd.varianceOn).toFixed(2)} on), the floor's mean level ${sd.levelOff.toFixed(1)} -> ${sd.levelOn.toFixed(1)}; the glossy box's front face beside the bright floor stays black with the filter on (peak ${sd.facePeak.toFixed(1)} levels, limit 2; mean ${sd.faceBefore.toFixed(1)} before, ${sd.faceMean.toFixed(1)} on; the face is ${sd.faceWidth} px wide), the floor beside it ${sd.besideOff.toFixed(1)} -> ${sd.besideOn.toFixed(1)}`);
         if (process.env.TRACE) console.log(`    ssrDenoise raw ${JSON.stringify(sd)}`);
+      }
+      {
+        const ab = entry.aoBilateral;
+        const kept = (a, b) => Math.abs(a / Math.max(b, 1e-6) - 1);
+        const within = (value, low, high) => value >= low && value <= high;
+        // the scene has to have something to read: a wall at least 0.1 in
+        // radiance and a slab twice as bright; the slab's edge in the second
+        // half of its pixel (it covers 55 to 90%), in an even column
+        // for the first reading and in the next odd one for the second, so that
+        // the first wall column there straddles a texel of each; its top edge
+        // in an even row whose centre is the wall's (it covers a tenth to 45%
+        // of it), so its first whole row is odd; and the slab dark enough for a
+        // leak to show
+        const readable = ab.wallLevel >= 0.1 && ab.slabLevel >= 2 * ab.wallLevel &&
+          within(ab.evenShare, 0.55, 0.9) && within(ab.oddShare, 0.55, 0.9) &&
+          ab.evenEdge % 2 === 0 && ab.oddEdge === ab.evenEdge - 1 &&
+          ab.top % 2 === 1 && within(ab.topShare, 0.1, 0.45) && ab.oddInsideJoint <= 0.85;
+        const ok = readable &&
+          ab.besidePlain <= 0.95 && ab.besideJoint >= 0.98 &&
+          ab.evenFirstPlain <= 0.9 && ab.evenFirstJoint >= 0.98 &&
+          within(ab.evenFaceJoint, 0.96, 1.04) &&
+          ab.oddFacePlain >= 1.05 && within(ab.oddFaceJoint, 0.96, 1.04) &&
+          ab.oddFirstPlain <= 0.975 && ab.oddFirstJoint >= 0.99 &&
+          within(ab.aboveJoint, 0.98, 1.02) && within(ab.topFirstJoint, 0.94, 1.07) &&
+          ab.footPlain <= 0.9 && kept(ab.footJoint, ab.footPlain) <= 0.04 &&
+          ab.cornerAt <= 0.9 && kept(ab.cornerAt, ab.cornerPlainAt) <= 0.06 && kept(ab.cornerOpen, 1) <= 0.06 &&
+          ab.featureOn === "silhouette-aware-joint-bilateral" && ab.featureOff === "blur-linear";
+        failed ||= !ok;
+        const percent = (value) => (value * 100).toFixed(1);
+        console.log(`  ${"aoBilateral".padEnd(17)} ${ok ? "pass" : "FAIL"}  the occlusion's halo at a slab's silhouette: with the slab's edge pixel in an even column (column ${ab.evenEdge}, ${(ab.evenShare * 100).toFixed(0)}% covered) the wall beside it keeps ${percent(ab.besideJoint)}% of its unoccluded level with the lever on and ${percent(ab.evenFirstJoint)}% in the first pixel, against ${percent(ab.besidePlain)}% and ${percent(ab.evenFirstPlain)}% with the blur (on >= 98%, blur <= 95% and <= 90%), and the slab's last columns read ${percent(ab.evenFaceJoint)}% of its interior (96..104%); with the edge in the odd column next to it (${ab.oddEdge}, ${(ab.oddShare * 100).toFixed(0)}% covered; the first wall column straddles a texel of each) the first wall column keeps ${percent(ab.oddFirstJoint)}% against ${percent(ab.oddFirstPlain)}% with the blur (on >= 99%, blur <= 97.5%), and the slab's last columns read ${percent(ab.oddFaceJoint)}% of its interior against ${percent(ab.oddFacePlain)}% (on 96..104%, blur >= 105%; the slab keeps ${percent(ab.oddInsideJoint)}% there); at the top (row ${ab.top}, the edge pixel ${(ab.topShare * 100).toFixed(0)}% covered) the wall over the slab keeps ${percent(ab.aboveJoint)}% (98..102%) and the slab's first whole row reads ${percent(ab.topFirstJoint)}% of its next rows against ${percent(ab.topFirstPlain)}% with the blur (on 94..107%; a filter reading the wrong row leaves it about 110%); the foot keeps ${percent(ab.footJoint)}% of its level against ${percent(ab.footPlain)}%, a concave corner ${percent(ab.cornerAt)}% against ${percent(ab.cornerPlainAt)}%, its open floor ${percent(ab.cornerOpen)}%; features ${ab.featureOn}/${ab.featureOff}`);
+        if (process.env.TRACE) console.log(`    aoBilateral raw ${JSON.stringify(ab)}`);
       }
       {
         const sa = entry.specularAA;

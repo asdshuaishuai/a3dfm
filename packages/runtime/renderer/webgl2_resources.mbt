@@ -773,6 +773,7 @@ priv struct GlRenderer {
   mut quality_refraction : Float
   mut quality_indirect : Float
   mut quality_aa : Float
+  mut quality_denoise : Float
   mut post_aa_program : GlProgram?
   mut post_aa_uniforms : JsObject?
   mut aa_texture : GlTexture?
@@ -812,6 +813,21 @@ priv struct GlRenderer {
   mut ssr_trace_framebuffer : GlFramebuffer?
   mut ssr_width : Int32
   mut ssr_height : Int32
+  // the reflection's spatial filter: its programs, made when the lever is
+  // first on, the roughness of every trace texel, and the two half resolution
+  // targets its iterations alternate between
+  mut ssr_denoise_program : GlProgram?
+  mut ssr_denoise_uniforms : JsObject?
+  mut ssr_denoise_roughness_program : GlProgram?
+  mut ssr_denoise_roughness_uniforms : JsObject?
+  mut ssr_denoise_roughness_texture : GlTexture?
+  mut ssr_denoise_roughness_framebuffer : GlFramebuffer?
+  mut ssr_denoise_texture : GlTexture?
+  mut ssr_denoise_temporary : GlTexture?
+  mut ssr_denoise_framebuffer : GlFramebuffer?
+  mut ssr_denoise_temporary_framebuffer : GlFramebuffer?
+  mut ssr_denoise_width : Int32
+  mut ssr_denoise_height : Int32
   anisotropy_extension : JsValue
   anisotropy_max : Int32
   mut anisotropy : Int32
@@ -1071,6 +1087,63 @@ fn ensure_post_aa_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise 
       let uniforms = uniform_map(gl, program, ["uSource", "uTexel"])
       renderer.post_aa_program = Some(program)
       renderer.post_aa_uniforms = Some(uniforms)
+      (program, uniforms)
+    }
+  }
+}
+
+///|
+fn ensure_ssr_denoise_program(
+  renderer : GlRenderer,
+) -> (GlProgram, JsObject) raise {
+  match (renderer.ssr_denoise_program, renderer.ssr_denoise_uniforms) {
+    (Some(program), Some(uniforms)) => (program, uniforms)
+    _ => {
+      let gl = renderer.gl
+      let program = create_program(
+        gl,
+        PRESENT_VERTEX_SOURCE,
+        SSR_DENOISE_FRAGMENT_SOURCE,
+      )
+      let uniforms = uniform_map(gl, program, [
+        "uTrace", "uMeta", "uRoughness", "uCameraPosition", "uCameraTarget", "uViewport",
+        "uFocal", "uStep", "uLobe", "uRange",
+      ])
+      gl_use_program(gl, program)
+      for (name, unit) in [("uTrace", 1), ("uMeta", 2), ("uRoughness", 3)] {
+        gl_uniform1i(gl, js_get(to_js(uniforms), name), unit)
+      }
+      renderer.ssr_denoise_program = Some(program)
+      renderer.ssr_denoise_uniforms = Some(uniforms)
+      (program, uniforms)
+    }
+  }
+}
+
+///|
+fn ensure_ssr_denoise_roughness_program(
+  renderer : GlRenderer,
+) -> (GlProgram, JsObject) raise {
+  match
+    (
+      renderer.ssr_denoise_roughness_program,
+      renderer.ssr_denoise_roughness_uniforms,
+    ) {
+    (Some(program), Some(uniforms)) => (program, uniforms)
+    _ => {
+      let gl = renderer.gl
+      let program = create_program(
+        gl,
+        PRESENT_VERTEX_SOURCE,
+        SSR_ROUGHNESS_FRAGMENT_SOURCE,
+      )
+      let uniforms = uniform_map(gl, program, ["uMaterial", "uFrame"])
+      gl_use_program(gl, program)
+      for (name, unit) in [("uMaterial", 3), ("uFrame", 4)] {
+        gl_uniform1i(gl, js_get(to_js(uniforms), name), unit)
+      }
+      renderer.ssr_denoise_roughness_program = Some(program)
+      renderer.ssr_denoise_roughness_uniforms = Some(uniforms)
       (program, uniforms)
     }
   }

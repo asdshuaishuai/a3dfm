@@ -146,6 +146,7 @@ fn create_webgpu_renderer_state(
     quality_parallax: 0.0,
     quality_refraction: 0.0,
     quality_aa: 0.0,
+    quality_denoise: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
     profile_stop: -1,
@@ -240,6 +241,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "refraction", to_js("off"))
   js_set(features, "sceneIndirect", to_js("off"))
   js_set(features, "antialias", to_js("off"))
+  js_set(features, "ssrDenoise", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -394,6 +396,7 @@ fn create_webgpu_renderer_state(
       renderer.quality_refraction = quality_opt_in(config, "refraction")
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       renderer.quality_aa = quality_opt_in(config, "antialias")
+      renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
       // the pipelines a lever adds are made when the lever turns on, not left to the first
       // draw that would shade with them
       if renderer.quality_refraction > 0.5 ||
@@ -464,6 +467,17 @@ fn create_webgpu_renderer_state(
         renderer.features,
         "antialias",
         to_js(if renderer.quality_aa > 0.5 { "fxaa-specular" } else { "off" }),
+      )
+      js_set(
+        renderer.features,
+        "ssrDenoise",
+        to_js(
+          if renderer.quality_denoise > 0.5 {
+            "atrous-joint-bilateral"
+          } else {
+            "off"
+          },
+        ),
       )
     }),
   )
@@ -1810,6 +1824,8 @@ fn render_webgpu_color(
     )
     gpu_pass_end(overlay_pass)
   }
+  // the trace the replacement reads: the filtered one where the filter runs
+  let mut filtered : JsValue? = None
   if has_ssr {
     // a glossy opaque surface is not drawn a second time: its parameters are
     // written once at the depth of the pre-pass, its reflection is traced at half
@@ -1839,12 +1855,26 @@ fn render_webgpu_color(
     render_webgpu_ssr_trace(
       renderer, encoder, plan, light, reflect_view, reflect_key, ssr_strength,
     )
+    if renderer.quality_denoise > 0.5 {
+      if gpu_profile_step(renderer, "ssrDenoise") {
+        gpu_flush(renderer, encoder)
+        return
+      }
+      // the trace's grain is smoothed where the reflection's lobe is wide
+      filtered = Some(render_webgpu_ssr_denoise(renderer, encoder, plan))
+    }
     if gpu_profile_step(renderer, "ssrReplace") {
       gpu_flush(renderer, encoder)
       return
     }
     render_webgpu_ssr_replace(
-      renderer, encoder, plan, light, reflect_key, ssr_strength,
+      renderer,
+      encoder,
+      plan,
+      light,
+      reflect_key,
+      ssr_strength,
+      trace_view=filtered,
     )
     if !(has_transmission || has_overlay || has_volume) {
       // nothing else is drawn into the scene: resolve what is there
@@ -1943,6 +1973,7 @@ fn render_webgpu_color(
         reflect_key,
         ssr_strength,
         transmissive=true,
+        trace_view=filtered,
       )
     }
   }

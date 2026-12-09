@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (89 checks x 2 backends = 178),
+// Analytic physics and rendering oracles (90 checks x 2 backends = 180),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -2821,6 +2821,126 @@ async function pageOracles(config) {
         featureOff,
       };
     })();
+    // The reflection's spatial filter (E6 / 5.6b, the grain of REN-7): a rough metal floor
+    // under a bright wall. Each texel of the half resolution trace sends one to eight rays
+    // over a disc turned by a per-texel hash, so the floor is speckle wherever the cone
+    // partly hits the wall. 1) grain: with ssrDenoise on, the variance of the floor (the
+    // squared difference between horizontal neighbours: the true reflection is constant
+    // along a row) falls to at most 40% of what it is off, and the floor keeps its mean
+    // level. 2) edge: a glossy box stands on the floor with its front face turned to the
+    // camera; that face reflects the void behind the camera and is black. With the filter
+    // on, none of the bright floor beside it may cross into the face, and the floor beside
+    // it keeps its mean.
+    const denoiseRenderer = backend === "webgl2" ? glRenderer : gpu;
+    const ssrDenoise = await (async () => {
+      const grainScene = (withBox) => {
+        engine.reset(94);
+        const metal = { metallic: 1, roughness: 0.45, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+        engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [12, 0.05, 12], color: 0xc8c8c8 });
+        engine.material(1, metal);
+        engine.spawn({ shape: "cube", position: [0, 1.2, -2.4], scale: [5, 5, 0.05], color: 0xffffff });
+        engine.material(2, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+        if (withBox) {
+          engine.spawn({ shape: "cube", position: [0, 0.5, 3], scale: [0.6, 0.5, 0.6], color: 0xc8c8c8 });
+          engine.material(3, metal);
+        }
+        engine.camera([0, 0.9, 6], [0, 0.3, 0]);
+        engine.light([-4, 8, 5], 0x000000);
+        engine.environment({ ssrStrength: 1, ambientColor: 0xffffff, ambientIntensity: 0, exposure: 1 });
+      };
+      const level = (shot, x, y) => {
+        const i = (y * width + x) * 4;
+        return 0.299 * shot[i] + 0.587 * shot[i + 1] + 0.114 * shot[i + 2];
+      };
+      // the mean squared difference between a pixel and its right-hand neighbour, and the
+      // mean level, over a window
+      const grain = (shot, x0, y0, x1, y1) => {
+        let squared = 0;
+        let sum = 0;
+        let count = 0;
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1 - 1; x += 1) {
+            const a = level(shot, x, y);
+            squared += (a - level(shot, x + 1, y)) ** 2;
+            sum += a;
+            count += 1;
+          }
+        }
+        return { variance: squared / count, mean: sum / count };
+      };
+      const window = [Math.round(width * 0.2), Math.round(height * 0.52), Math.round(width * 0.8), Math.round(height * 0.9)];
+      const mean = (shot, x0, y0, x1, y1) => {
+        let sum = 0;
+        let peak = 0;
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
+            const a = level(shot, x, y);
+            sum += a;
+            peak = Math.max(peak, a);
+          }
+        }
+        return { mean: sum / Math.max((x1 - x0) * (y1 - y0), 1), peak };
+      };
+      const shotOf = async (withBox, on, tag) => {
+        if (!withBox) grainScene(false);
+        denoiseRenderer.setQuality({ ssrDenoise: on });
+        const shot = await capture(engine, backend, `ssr-denoise-${tag}`);
+        return { shot, feature: denoiseRenderer.features.ssrDenoise };
+      };
+      const grainOff = await shotOf(false, false, "grain-off");
+      const grainOn = await shotOf(false, true, "grain-on");
+      grainScene(true);
+      const edgeOff = await shotOf(true, false, "edge-off");
+      const edgeOn = await shotOf(true, true, "edge-on");
+      denoiseRenderer.setQuality({ ssrDenoise: false });
+      const featureOff = denoiseRenderer.features.ssrDenoise;
+      // The box's front face is the black run around the frame's centre on the row through
+      // its middle: with the filter off it reflects nothing, and the bright floor stands on
+      // both sides of it. Its left and right edge are read off that frame, because a
+      // projected corner lands a pixel or two off the edge the rasteriser drew (the first
+      // version of this reading took one column of floor for the face that way); the rows
+      // come from the projection, clear of the top and bottom edges, which border on the
+      // wall and on floor that reflects nothing: nothing there could leak into the face.
+      // The face is read from two pixels inside its edge, clear of the silhouette's own
+      // MSAA pixel: the filter reaches three half resolution texels in, so a filter without
+      // its edge-stopping weights leaves a bright fringe there.
+      const plan = engine.renderPlan();
+      const [, faceBottom] = project(plan, [-0.6, 0, 3.6]);
+      const [, faceTop] = project(plan, [0.6, 1, 3.6]);
+      const faceRow = Math.round((faceTop + faceBottom) / 2);
+      const centre = Math.round(width / 2);
+      let faceLeft = centre;
+      while (faceLeft > 0 && level(edgeOff.shot, faceLeft - 1, faceRow) < 1) faceLeft -= 1;
+      let faceRight = centre;
+      while (faceRight < width - 1 && level(edgeOff.shot, faceRight + 1, faceRow) < 1) faceRight += 1;
+      const faceWidth = faceRight - faceLeft;
+      const inset = 2;
+      const rows = [faceTop + 8, faceBottom - 8];
+      const face = mean(edgeOn.shot, faceLeft + inset, rows[0], faceRight - inset, rows[1]);
+      const faceBefore = mean(edgeOff.shot, faceLeft + inset, rows[0], faceRight - inset, rows[1]);
+      // the floor left and right of the face, over the face's rows
+      const beside = (shot) => {
+        const left = mean(shot, faceLeft - 110, rows[0], faceLeft - inset, rows[1]).mean;
+        const right = mean(shot, faceRight + inset, rows[0], faceRight + 110, rows[1]).mean;
+        return (left + right) / 2;
+      };
+      const floorOff = grain(grainOff.shot, ...window);
+      const floorOn = grain(grainOn.shot, ...window);
+      return {
+        varianceOff: floorOff.variance,
+        varianceOn: floorOn.variance,
+        levelOff: floorOff.mean,
+        levelOn: floorOn.mean,
+        facePeak: face.peak,
+        faceMean: face.mean,
+        faceBefore: faceBefore.mean,
+        faceWidth,
+        besideOff: beside(edgeOff.shot),
+        besideOn: beside(edgeOn.shot),
+        featureOn: grainOn.feature,
+        featureOff,
+      };
+    })();
     const specularAA = await (async () => {
       // Smooth sinusoidal normal-map ridges (period 8 texels on 64x64) on a metallic plane at
       // roughness 0.30 (above distributionGGX's 0.0001 denom clamp so D(n=h,r) = 1/(pi*r^4)):
@@ -4439,6 +4559,7 @@ async function pageOracles(config) {
       linePrimitive,
       postAA,
       specularAA,
+      ssrDenoise,
       particleCollide,
       additiveBlend,
       skyBackground,
@@ -4902,6 +5023,20 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"postAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  tilted cutout silhouette (slope ${pa.slope.toFixed(3)}): coverage error off ${pa.errOff.toFixed(3)} px -> on ${pa.errOn.toFixed(3)} px (${(pa.ratio * 100).toFixed(1)}%, <=60%), flat shift ${pa.flatDiff} lv (0), features ${pa.featureOn}/${pa.featureOff}`);
         if (process.env.TRACE) console.log(`    postAA raw ${JSON.stringify(pa)}`);
+      }
+      {
+        const sd = entry.ssrDenoise;
+        const kept = (a, b) => Math.abs(a / Math.max(b, 1e-6) - 1);
+        // the scene has to have grain to begin with (an rms of 3 levels) and a bright floor
+        // beside the box (40 levels), or the readings say nothing
+        const ok = sd.varianceOff >= 9 && sd.varianceOn <= 0.4 * sd.varianceOff &&
+          kept(sd.levelOn, sd.levelOff) <= 0.05 && sd.faceWidth >= 60 && sd.besideOff >= 40 &&
+          sd.facePeak <= 2 &&
+          kept(sd.besideOn, sd.besideOff) <= 0.05 &&
+          sd.featureOn === "atrous-joint-bilateral" && sd.featureOff === "off";
+        failed ||= !ok;
+        console.log(`  ${"ssrDenoise".padEnd(17)} ${ok ? "pass" : "FAIL"}  the reflection's grain on a rough metal floor under a bright wall: the variance of horizontal neighbours x${(sd.varianceOn / Math.max(sd.varianceOff, 1e-6)).toFixed(3)} with the filter on (limit 0.40; ${Math.sqrt(sd.varianceOff).toFixed(2)} levels rms off, ${Math.sqrt(sd.varianceOn).toFixed(2)} on), the floor's mean level ${sd.levelOff.toFixed(1)} -> ${sd.levelOn.toFixed(1)}; the glossy box's front face beside the bright floor stays black with the filter on (peak ${sd.facePeak.toFixed(1)} levels, limit 2; mean ${sd.faceBefore.toFixed(1)} before, ${sd.faceMean.toFixed(1)} on; the face is ${sd.faceWidth} px wide), the floor beside it ${sd.besideOff.toFixed(1)} -> ${sd.besideOn.toFixed(1)}`);
+        if (process.env.TRACE) console.log(`    ssrDenoise raw ${JSON.stringify(sd)}`);
       }
       {
         const sa = entry.specularAA;

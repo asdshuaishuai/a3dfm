@@ -1749,3 +1749,144 @@ const SSR_SHADER : String =
   #|  return ssrReplace(position, true);
   #|}
   #|
+
+///|
+// The reflection's spatial filter, over the half resolution trace, in its own
+// module: the trace, the replacement and the parameters they read are not
+// touched. value0 the camera's position, value1 its target, value2 the
+// frame's width, height and focal, value3 the step, half resolution texels
+// per radian, and the lobe widths (in texels, per texel of reach) where the
+// filter starts and where it is whole.
+// ssrRoughnessMain: the roughness of every trace texel's surface, read once:
+// the material of the nearest of the four texels it covers, chosen as the
+// trace chose it, so that a tap of the filter reads one texel for it.
+// ssrDenoiseMain: one iteration, a 3x3 b-spline kernel, [1, 2, 1] squared,
+// whose taps are stopped by the surface that traced them (its plane, its
+// normal, its roughness), and whose reach is value3.x texels. The colour goes
+// in weighted by its coverage and comes out divided by it. A surface whose
+// reflection lobe is narrower than several times the reach is left as it is:
+// the lobe leaves its reflection sharp
+const SSR_DENOISE_SHADER : String =
+  #|struct PostUniforms {
+  #|  value0: vec4f,
+  #|  value1: vec4f,
+  #|  value2: vec4f,
+  #|  value3: vec4f,
+  #|};
+  #|
+  #|@group(0) @binding(0) var<uniform> post: PostUniforms;
+  #|@group(1) @binding(1) var trace: texture_2d<f32>;
+  #|@group(1) @binding(2) var traced: texture_2d<f32>;
+  #|@group(1) @binding(3) var material: texture_2d<f32>;
+  #|@group(1) @binding(4) var frame: texture_2d<f32>;
+  #|@group(1) @binding(5) var roughnessMap: texture_2d<f32>;
+  #|
+  #|struct PostVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|};
+  #|
+  #|@vertex
+  #|fn postVertex(@builtin(vertex_index) index: u32) -> PostVertexOutput {
+  #|  let p = vec2f(f32((index << 1) & 2), f32(index & 2));
+  #|  var output: PostVertexOutput;
+  #|  output.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  #|  return output;
+  #|}
+  #|
+  #|// the world position a trace texel's surface stands at: the centre of the
+  #|// four texels it covers gives the direction, the traced depth the length; a
+  #|// texel counts down from the top of the frame
+  #|fn denoiseWorld(texel: vec2i, depth: f32) -> vec3f {
+  #|  let forward = normalize(post.value1.xyz - post.value0.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let uv = (vec2f(texel) + 0.5) / (post.value2.xy * 0.5);
+  #|  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+  #|  let aspect = post.value2.x / post.value2.y;
+  #|  return post.value0.xyz + normalize(forward + right * (ndc.x * aspect / post.value2.z) + up * (ndc.y / post.value2.z)) * depth;
+  #|}
+  #|
+  #|@fragment
+  #|fn ssrRoughnessMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let texel = vec2i(position.xy);
+  #|  let corner = texel * 2;
+  #|  var found = false;
+  #|  var nearest = 0.0;
+  #|  var chosen = corner;
+  #|  for (var j: i32 = 0; j < 2; j = j + 1) {
+  #|    for (var i: i32 = 0; i < 2; i = i + 1) {
+  #|      let at = corner + vec2i(i, j);
+  #|      let candidate = textureLoad(frame, at, 0);
+  #|      if (dot(candidate.xyz, candidate.xyz) > 0.5 && (!found || candidate.w < nearest)) {
+  #|        found = true;
+  #|        nearest = candidate.w;
+  #|        chosen = at;
+  #|      }
+  #|    }
+  #|  }
+  #|  return vec4f(select(textureLoad(material, chosen, 0).w, 0.0, !found));
+  #|}
+  #|
+  #|fn denoiseKernel(index: i32) -> f32 {
+  #|  return select(select(1.0, 2.0, abs(index) == 1), 4.0, index == 0);
+  #|}
+  #|
+  #|fn denoiseWeighted(tap: vec4f) -> vec4f {
+  #|  return vec4f(tap.rgb * tap.a, tap.a);
+  #|}
+  #|
+  #|@fragment
+  #|fn ssrDenoiseMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let texel = vec2i(position.xy);
+  #|  let centre = textureLoad(trace, texel, 0);
+  #|  let here = textureLoad(traced, texel, 0);
+  #|  // nothing glossy was traced here: it stays nothing
+  #|  if (here.x < 0.0) {
+  #|    return centre;
+  #|  }
+  #|  let depth = here.x;
+  #|  let normal = normalize(here.yzw);
+  #|  let roughness = textureLoad(roughnessMap, texel, 0).r;
+  #|  // the lobe is roughness^2 wide, value3.y turns an angle into half
+  #|  // resolution texels, and it has to be a few times this iteration's reach
+  #|  let strength = smoothstep(post.value3.z * post.value3.x, post.value3.w * post.value3.x, roughness * roughness * post.value3.y);
+  #|  if (strength <= 0.0) {
+  #|    return centre;
+  #|  }
+  #|  let world = denoiseWorld(texel, depth);
+  #|  // a half resolution texel's size on the surface
+  #|  let footprint = depth * 2.0 / (post.value2.z * post.value2.y * 0.5);
+  #|  let limit = vec2i(textureDimensions(trace)) - vec2i(1);
+  #|  var sum = vec4f(0.0);
+  #|  var weights = 0.0;
+  #|  for (var j: i32 = -1; j <= 1; j = j + 1) {
+  #|    for (var i: i32 = -1; i <= 1; i = i + 1) {
+  #|      var weight = denoiseKernel(i) * denoiseKernel(j);
+  #|      if (i == 0 && j == 0) {
+  #|        sum = sum + denoiseWeighted(centre) * weight;
+  #|        weights = weights + weight;
+  #|        continue;
+  #|      }
+  #|      let at = clamp(texel + vec2i(i, j) * i32(post.value3.x), vec2i(0), limit);
+  #|      let tapMeta = textureLoad(traced, at, 0);
+  #|      weight = weight * strength;
+  #|      if (tapMeta.x >= 0.0) {
+  #|        // the tap's surface against the centre's plane, its normal and its roughness
+  #|        let tapWorld = denoiseWorld(at, tapMeta.x);
+  #|        let plane = dot(normal, tapWorld - world);
+  #|        let sigma = 1.5 * footprint;
+  #|        let tapRoughness = textureLoad(roughnessMap, at, 0).r;
+  #|        weight = weight * exp(-(plane * plane) / (sigma * sigma));
+  #|        weight = weight * pow(max(dot(normal, normalize(tapMeta.yzw)), 0.0), 64.0);
+  #|        weight = weight * exp(-abs(roughness - tapRoughness) / 0.08);
+  #|      } else {
+  #|        weight = 0.0;
+  #|      }
+  #|      sum = sum + denoiseWeighted(textureLoad(trace, at, 0)) * weight;
+  #|      weights = weights + weight;
+  #|    }
+  #|  }
+  #|  let mean = sum / weights;
+  #|  return vec4f(mean.rgb / max(mean.a, 0.0001), mean.a);
+  #|}
+  #|

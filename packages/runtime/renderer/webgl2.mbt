@@ -302,6 +302,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     quality_refraction: 0.0,
     quality_indirect: 0.0,
     quality_aa: 0.0,
+    quality_denoise: 0.0,
     post_aa_program: None,
     post_aa_uniforms: None,
     aa_texture: None,
@@ -339,6 +340,18 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     ssr_trace_framebuffer: None,
     ssr_width: 0,
     ssr_height: 0,
+    ssr_denoise_program: None,
+    ssr_denoise_uniforms: None,
+    ssr_denoise_roughness_program: None,
+    ssr_denoise_roughness_uniforms: None,
+    ssr_denoise_roughness_texture: None,
+    ssr_denoise_roughness_framebuffer: None,
+    ssr_denoise_texture: None,
+    ssr_denoise_temporary: None,
+    ssr_denoise_framebuffer: None,
+    ssr_denoise_temporary_framebuffer: None,
+    ssr_denoise_width: 0,
+    ssr_denoise_height: 0,
     anisotropy_extension,
     anisotropy_max,
     anisotropy: 1,
@@ -524,6 +537,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "refraction", to_js("off"))
   js_set(features, "sceneIndirect", to_js("off"))
   js_set(features, "antialias", to_js("off"))
+  js_set(features, "ssrDenoise", to_js("off"))
   js_set(features, "linePrimitives", to_js("screen-space-quad"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
@@ -689,6 +703,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_refraction = quality_opt_in(config, "refraction")
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       renderer.quality_aa = quality_opt_in(config, "antialias")
+      renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)
@@ -744,6 +759,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         renderer.features,
         "antialias",
         to_js(if renderer.quality_aa > 0.5 { "fxaa-specular" } else { "off" }),
+      )
+      js_set(
+        renderer.features,
+        "ssrDenoise",
+        to_js(
+          if renderer.quality_denoise > 0.5 {
+            "atrous-joint-bilateral"
+          } else {
+            "off"
+          },
+        ),
       )
     }),
   )
@@ -1352,6 +1378,8 @@ fn render_color(
         }
         render_overlay(renderer, plan, groups, opaque_count, width, height)
       }
+      // the trace the replacement reads: the filtered one where the filter ran
+      let mut filtered : GlTexture? = None
       if has_ssr && renderer.hdr {
         // a glossy opaque surface is not drawn a second time: its parameters are
         // written once, its reflection is traced at half resolution, and the
@@ -1361,7 +1389,20 @@ fn render_color(
         profile_mark(renderer, "ssrParams")
         render_ssr_trace(renderer, plan, width, height, reflect_overlay)
         profile_mark(renderer, "ssrTrace")
-        render_ssr_replace(renderer, plan, msaa, width, height, ssr_strength)
+        if renderer.quality_denoise > 0.5 {
+          // the trace's grain is smoothed where the reflection's lobe is wide
+          filtered = Some(render_ssr_denoise(renderer, plan, width, height))
+          profile_mark(renderer, "ssrDenoise")
+        }
+        render_ssr_replace(
+          renderer,
+          plan,
+          msaa,
+          width,
+          height,
+          ssr_strength,
+          trace=filtered,
+        )
         profile_mark(renderer, "ssrReplace")
       }
       gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
@@ -1424,6 +1465,7 @@ fn render_color(
           height,
           ssr_strength,
           transmissive=true,
+          trace=filtered,
         )
         profile_mark(renderer, "ssrThrough")
       }

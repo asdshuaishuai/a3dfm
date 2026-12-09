@@ -1782,6 +1782,130 @@ const SSR_REPLACE_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+// The roughness of every trace texel's surface, at half resolution and read
+// once: the material of the nearest of the four texels it covers, chosen as
+// the trace chose it, so that the filter reads one texel per tap for it
+const SSR_ROUGHNESS_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uMaterial;
+  #|uniform sampler2D uFrame;
+  #|layout(location = 0) out float outRoughness;
+  #|void main() {
+  #|  ivec2 texel = ivec2(gl_FragCoord.xy);
+  #|  ivec2 corner = texel * 2;
+  #|  bool found = false;
+  #|  float nearest = 0.0;
+  #|  ivec2 chosen = corner;
+  #|  for (int j = 0; j < 2; j++) {
+  #|    for (int i = 0; i < 2; i++) {
+  #|      ivec2 at = corner + ivec2(i, j);
+  #|      vec4 candidate = texelFetch(uFrame, at, 0);
+  #|      if (dot(candidate.xyz, candidate.xyz) > 0.5 && (!found || candidate.w < nearest)) {
+  #|        found = true;
+  #|        nearest = candidate.w;
+  #|        chosen = at;
+  #|      }
+  #|    }
+  #|  }
+  #|  outRoughness = found ? texelFetch(uMaterial, chosen, 0).w : 0.0;
+  #|}
+
+///|
+// One iteration of the reflection's spatial filter, over the half resolution
+// trace: a 3x3 b-spline kernel, [1, 2, 1] squared, whose taps are stopped by
+// the surface that traced them (its plane, its normal, its roughness), and
+// whose reach is uStep texels. The colour goes in weighted by its coverage
+// and comes out divided by it. A surface whose reflection lobe is narrower
+// than several times the reach is left as it is: the lobe leaves its
+// reflection sharp
+const SSR_DENOISE_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uTrace;
+  #|uniform sampler2D uMeta;
+  #|uniform sampler2D uRoughness;
+  #|uniform vec3 uCameraPosition;
+  #|uniform vec3 uCameraTarget;
+  #|uniform vec2 uViewport;
+  #|uniform float uFocal;
+  #|uniform float uStep;
+  #|uniform float uLobe;
+  #|uniform vec2 uRange;
+  #|out vec4 outColor;
+  #|// the world position a trace texel's surface stands at: the centre of the
+  #|// four texels it covers gives the direction, the traced distance the length
+  #|vec3 denoiseWorld(ivec2 texel, float distance) {
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec2 ndc = (vec2(texel) + 0.5) / (uViewport * 0.5) * 2.0 - 1.0;
+  #|  float aspect = uViewport.x / uViewport.y;
+  #|  return uCameraPosition + normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal)) * distance;
+  #|}
+  #|float denoiseKernel(int index) {
+  #|  return index == 0 ? 4.0 : (abs(index) == 1 ? 2.0 : 1.0);
+  #|}
+  #|vec4 denoiseWeighted(vec4 tap) {
+  #|  return vec4(tap.rgb * tap.a, tap.a);
+  #|}
+  #|void main() {
+  #|  ivec2 texel = ivec2(gl_FragCoord.xy);
+  #|  vec4 centre = texelFetch(uTrace, texel, 0);
+  #|  vec4 meta = texelFetch(uMeta, texel, 0);
+  #|  // nothing glossy was traced here: it stays nothing
+  #|  if (meta.x < 0.0) {
+  #|    outColor = centre;
+  #|    return;
+  #|  }
+  #|  float depth = meta.x;
+  #|  vec3 normal = normalize(meta.yzw);
+  #|  float roughness = texelFetch(uRoughness, texel, 0).r;
+  #|  // the lobe is roughness^2 wide, uLobe turns an angle into half resolution
+  #|  // texels, and it has to be a few times this iteration's reach
+  #|  float strength = smoothstep(uRange.x * uStep, uRange.y * uStep, roughness * roughness * uLobe);
+  #|  if (strength <= 0.0) {
+  #|    outColor = centre;
+  #|    return;
+  #|  }
+  #|  vec3 world = denoiseWorld(texel, depth);
+  #|  // a half resolution texel's size on the surface
+  #|  float footprint = depth * 2.0 / (uFocal * uViewport.y * 0.5);
+  #|  ivec2 size = textureSize(uTrace, 0);
+  #|  vec4 sum = vec4(0.0);
+  #|  float weights = 0.0;
+  #|  for (int j = -1; j <= 1; j++) {
+  #|    for (int i = -1; i <= 1; i++) {
+  #|      float weight = denoiseKernel(i) * denoiseKernel(j);
+  #|      if (i == 0 && j == 0) {
+  #|        sum += denoiseWeighted(centre) * weight;
+  #|        weights += weight;
+  #|        continue;
+  #|      }
+  #|      ivec2 at = clamp(texel + ivec2(i, j) * int(uStep), ivec2(0), size - 1);
+  #|      vec4 tapMeta = texelFetch(uMeta, at, 0);
+  #|      weight *= strength;
+  #|      if (tapMeta.x >= 0.0) {
+  #|        // the tap's surface against the centre's plane, its normal and its roughness
+  #|        vec3 tapWorld = denoiseWorld(at, tapMeta.x);
+  #|        float plane = dot(normal, tapWorld - world);
+  #|        float sigma = 1.5 * footprint;
+  #|        float tapRoughness = texelFetch(uRoughness, at, 0).r;
+  #|        weight *= exp(-(plane * plane) / (sigma * sigma));
+  #|        weight *= pow(max(dot(normal, normalize(tapMeta.yzw)), 0.0), 64.0);
+  #|        weight *= exp(-abs(roughness - tapRoughness) / 0.08);
+  #|      } else {
+  #|        weight = 0.0;
+  #|      }
+  #|      sum += denoiseWeighted(texelFetch(uTrace, at, 0)) * weight;
+  #|      weights += weight;
+  #|    }
+  #|  }
+  #|  vec4 mean = sum / weights;
+  #|  outColor = vec4(mean.rgb / max(mean.a, 0.0001), mean.a);
+  #|}
+
+///|
 const SKY_BG_HEAD : String =
   #|#version 300 es
   #|precision highp float;

@@ -1474,8 +1474,209 @@ fn render_ssr_trace(
 }
 
 ///|
+// the two half resolution targets the reflection's filter alternates between,
+// one draw buffer each
+fn ensure_ssr_denoise_resources(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.ssr_denoise_framebuffer is Some(_) &&
+    renderer.ssr_denoise_temporary_framebuffer is Some(_) &&
+    renderer.ssr_denoise_roughness_framebuffer is Some(_) &&
+    renderer.ssr_denoise_width == width &&
+    renderer.ssr_denoise_height == height {
+    return
+  }
+  let gl = renderer.gl
+  if renderer.ssr_denoise_texture is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.ssr_denoise_temporary is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.ssr_denoise_roughness_texture is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.ssr_denoise_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  if renderer.ssr_denoise_temporary_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  if renderer.ssr_denoise_roughness_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  let half_width = ssr_half(width)
+  let half_height = ssr_half(height)
+  let texture = ssr_colour_texture(gl, half_width, half_height)
+  let temporary = ssr_colour_texture(gl, half_width, half_height)
+  let roughness = ssr_scalar_texture(gl, half_width, half_height)
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  let temporary_framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(temporary_framebuffer),
+  )
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(temporary),
+    0,
+  )
+  let temporary_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
+  let roughness_framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(roughness_framebuffer),
+  )
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(roughness),
+    0,
+  )
+  let roughness_status = gl_check_framebuffer_status(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+  )
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") ||
+    temporary_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") ||
+    roughness_status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 reflection filter framebuffer is incomplete: \{status}, \{temporary_status}, \{roughness_status}",
+    )
+  }
+  renderer.ssr_denoise_texture = Some(texture)
+  renderer.ssr_denoise_temporary = Some(temporary)
+  renderer.ssr_denoise_roughness_texture = Some(roughness)
+  renderer.ssr_denoise_framebuffer = Some(framebuffer)
+  renderer.ssr_denoise_temporary_framebuffer = Some(temporary_framebuffer)
+  renderer.ssr_denoise_roughness_framebuffer = Some(roughness_framebuffer)
+  renderer.ssr_denoise_width = width
+  renderer.ssr_denoise_height = height
+}
+
+///|
+// the reflection's spatial filter: the roughness of every trace texel's
+// surface is read once, then two iterations run over the half resolution
+// trace. The first reads the trace, the second what the first wrote, and each
+// stops its taps at the surfaces that traced them, by the trace's own depth
+// and normal. The target that holds the filtered trace is what the
+// replacement reads from then on
+fn render_ssr_denoise(
+  renderer : GlRenderer,
+  plan : JsValue,
+  width : Int32,
+  height : Int32,
+) -> GlTexture raise {
+  ensure_ssr_denoise_resources(renderer, width, height)
+  let gl = renderer.gl
+  let half_width = ssr_half(width)
+  let half_height = ssr_half(height)
+  let traced = renderer.ssr_trace_texture.unwrap()
+  let first = renderer.ssr_denoise_texture.unwrap()
+  let second = renderer.ssr_denoise_temporary.unwrap()
+  let meta = renderer.ssr_trace_meta_texture.unwrap()
+  let material = renderer.ssr_material_texture.unwrap()
+  let frame = renderer.ssr_frame_texture.unwrap()
+  let roughness = renderer.ssr_denoise_roughness_texture.unwrap()
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  let (roughness_program, _) = ensure_ssr_denoise_roughness_program(renderer)
+  gl_use_program(gl, roughness_program)
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.ssr_denoise_roughness_framebuffer.unwrap()),
+  )
+  gl_viewport(gl, 0, 0, half_width, half_height)
+  for (unit, texture) in [("TEXTURE3", material), ("TEXTURE4", frame)] {
+    gl_active_texture(gl, gl_const(gl, unit))
+    gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  }
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  let (program, uniform_object) = ensure_ssr_denoise_program(renderer)
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_disable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_use_program(gl, program)
+  let uniforms = to_js(uniform_object)
+  let camera = js_get(plan, "camera")
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(uniforms, "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  let focal = js_float(camera, "focal")
+  gl_uniform1f(gl, js_get(uniforms, "uFocal"), focal)
+  // an angle, in half resolution texels of the frame's height
+  gl_uniform1f(
+    gl,
+    js_get(uniforms, "uLobe"),
+    focal * Float::from_int(height) / 4.0F,
+  )
+  // the filter starts where the reflection's lobe is 3.25 texels wide for
+  // every texel of the iteration's reach, and is whole at 7.3
+  gl_uniform2f(gl, js_get(uniforms, "uRange"), 3.25F, 7.3F)
+  for
+    (step, source, framebuffer) in [
+      (1.0F, traced, renderer.ssr_denoise_framebuffer.unwrap()),
+      (2.0F, first, renderer.ssr_denoise_temporary_framebuffer.unwrap()),
+    ] {
+    gl_uniform1f(gl, js_get(uniforms, "uStep"), step)
+    gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+    gl_viewport(gl, 0, 0, half_width, half_height)
+    for
+      (unit, texture) in [
+        ("TEXTURE1", source),
+        ("TEXTURE2", meta),
+        ("TEXTURE3", roughness),
+      ] {
+      gl_active_texture(gl, gl_const(gl, unit))
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+    }
+    gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  }
+  gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  second
+}
+
+///|
 // the reflection's radiance takes the analytic sky's place where something was
-// hit: the difference, times the specular share, is added to the scene
+// hit: the difference, times the specular share, is added to the scene. The
+// trace it reads is the filtered one where the filter ran
 fn render_ssr_replace(
   renderer : GlRenderer,
   plan : JsValue,
@@ -1484,6 +1685,7 @@ fn render_ssr_replace(
   height : Int32,
   ssr : Float,
   transmissive~ : Bool = false,
+  trace~ : GlTexture? = None,
 ) -> Unit {
   let gl = renderer.gl
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), target)
@@ -1573,7 +1775,14 @@ fn render_ssr_replace(
   )
   for
     (unit, texture) in [
-      ("TEXTURE1", renderer.ssr_trace_texture),
+      (
+        "TEXTURE1",
+        if trace is Some(filtered) {
+          Some(filtered)
+        } else {
+          renderer.ssr_trace_texture
+        },
+      ),
       ("TEXTURE2", renderer.ssr_trace_meta_texture),
       ("TEXTURE3", renderer.ssr_material_texture),
       ("TEXTURE4", renderer.ssr_frame_texture),

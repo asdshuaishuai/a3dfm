@@ -79,7 +79,15 @@ const POST_PASS_LUMA_AVG : Int32 = 24
 const POST_PASS_AA : Int32 = 25
 
 ///|
-const POST_PASS_COUNT : Int32 = 26
+// the reflection's filter: the two iterations draw from one encoder, and each
+// reads its own step, so they cannot share a slot
+const POST_PASS_SSR_DENOISE : Int32 = 26
+
+///|
+const POST_PASS_SSR_DENOISE_SECOND : Int32 = 27
+
+///|
+const POST_PASS_COUNT : Int32 = 28
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 96
@@ -132,6 +140,8 @@ priv struct GpuPost {
   ssr_trace_pipeline : GpuRenderPipeline
   ssr_replace_pipeline : GpuRenderPipeline
   ssr_replace_single_pipeline : GpuRenderPipeline
+  ssr_denoise_pipeline : GpuRenderPipeline
+  ssr_denoise_roughness_pipeline : GpuRenderPipeline
   volume_groups : JsObject
   frame_keys : Array[String]
   frame_textures : Array[GpuTexture]
@@ -157,6 +167,10 @@ priv struct GpuPost {
   mut ssr_extra : GpuTarget
   mut ssr_trace : GpuTarget
   mut ssr_trace_meta : GpuTarget
+  // the reflection's filter alternates between these two
+  mut ssr_denoise_roughness : GpuTarget
+  mut ssr_denoise : GpuTarget
+  mut ssr_denoise_temporary : GpuTarget
   mut lens : GpuTarget
   mut lens_depth : GpuTarget
   // the scene probe the structure pass reads: its atlas and depth, their
@@ -788,6 +802,7 @@ fn create_gpu_post(
   let post_shader = gpu_create_shader_module(device, POST_SHADER)
   let volume_shader = gpu_create_shader_module(device, VOLUME_SHADER)
   let ssr_shader = gpu_create_shader_module(device, SSR_SHADER)
+  let ssr_denoise_shader = gpu_create_shader_module(device, SSR_DENOISE_SHADER)
   let passes : Array[GpuPostPass] = []
   for _ in 0..<POST_PASS_COUNT {
     passes.push(create_post_pass(device, uniform_layout))
@@ -885,6 +900,12 @@ fn create_gpu_post(
     ssr_replace_single_pipeline: create_ssr_replace_pipeline(
       device, ssr_shader, post_pipeline_layout, "ssrReplaceTransmissiveMain", 1,
     ),
+    ssr_denoise_pipeline: create_post_pipeline(
+      device, ssr_denoise_shader, "ssrDenoiseMain", "rgba16float", post_pipeline_layout,
+    ),
+    ssr_denoise_roughness_pipeline: create_post_pipeline(
+      device, ssr_denoise_shader, "ssrRoughnessMain", "r16float", post_pipeline_layout,
+    ),
     volume_groups: js_object_new(),
     frame_keys: [],
     frame_textures: [],
@@ -915,6 +936,9 @@ fn create_gpu_post(
     ssr_extra: empty_target(),
     ssr_trace: empty_target(),
     ssr_trace_meta: empty_target(),
+    ssr_denoise_roughness: empty_target(),
+    ssr_denoise: empty_target(),
+    ssr_denoise_temporary: empty_target(),
     lens: empty_target(),
     lens_depth: empty_target(),
     probe_layout,
@@ -1889,6 +1913,12 @@ fn ensure_post_targets(
   destroy_target(renderer.post.ssr_extra)
   destroy_target(renderer.post.ssr_trace)
   destroy_target(renderer.post.ssr_trace_meta)
+  destroy_target(renderer.post.ssr_denoise)
+  destroy_target(renderer.post.ssr_denoise_temporary)
+  destroy_target(renderer.post.ssr_denoise_roughness)
+  renderer.post.ssr_denoise = empty_target()
+  renderer.post.ssr_denoise_temporary = empty_target()
+  renderer.post.ssr_denoise_roughness = empty_target()
   destroy_target(renderer.post.lens)
   destroy_target(renderer.post.lens_depth)
   destroy_target(renderer.post.aa_frame)
@@ -1945,6 +1975,26 @@ fn ensure_post_targets(
     "rgba16float",
   )
   renderer.post.ssr_trace_meta = create_target(
+    device,
+    half_size(width),
+    half_size(height),
+    "rgba16float",
+  )
+  // the reflection's filter: the roughness of every trace texel, and the two targets of
+  // the trace's size its iterations alternate between
+  renderer.post.ssr_denoise_roughness = create_target(
+    device,
+    half_size(width),
+    half_size(height),
+    "r16float",
+  )
+  renderer.post.ssr_denoise = create_target(
+    device,
+    half_size(width),
+    half_size(height),
+    "rgba16float",
+  )
+  renderer.post.ssr_denoise_temporary = create_target(
     device,
     half_size(width),
     half_size(height),
@@ -2315,8 +2365,117 @@ fn render_webgpu_ssr_trace(
 }
 
 ///|
+// the reflection's spatial filter: the roughness of every trace texel's surface
+// is read once, then two iterations run over the half resolution trace. The
+// first reads the trace, the second what the first wrote, and each stops its
+// taps at the surfaces that traced them, by the trace's own depth and normal.
+// The view that holds the filtered trace is what the replacement reads from
+// then on
+fn render_webgpu_ssr_denoise(
+  renderer : GpuRenderer,
+  encoder : GpuCommandEncoder,
+  plan : JsValue,
+) -> JsValue {
+  let camera = js_get(plan, "camera")
+  let position = js_vec3(js_get(camera, "position"))
+  let target = js_vec3(js_get(camera, "target"))
+  let width : Float = from_js(js_get(plan, "width"))
+  let height : Float = from_js(js_get(plan, "height"))
+  let focal = js_float(camera, "focal")
+  let traced = renderer.post.ssr_trace.view
+  let first = renderer.post.ssr_denoise.view
+  let second = renderer.post.ssr_denoise_temporary.view
+  let white = white_view(renderer)
+  // the roughness of every trace texel's surface, read once for both iterations
+  run_post_pass(
+    renderer,
+    encoder,
+    renderer.post.ssr_denoise_roughness_pipeline,
+    POST_PASS_SSR_DENOISE,
+    post_textures(
+      renderer,
+      "ssr-denoise-roughness",
+      white,
+      white,
+      renderer.post.ssr_material.view,
+      renderer.post.ssr_frame.view,
+      white,
+      white,
+    ),
+    renderer.post.ssr_denoise_roughness.view,
+    "clear",
+    "store",
+  )
+  // the filter starts where the reflection's lobe is 3.25 texels wide for
+  // every texel of the iteration's reach, and is whole at 7.3
+  let write = fn(index : Int32, step : Float) -> Unit {
+    post_write(renderer, index, [
+      position.x,
+      position.y,
+      position.z,
+      1.0F,
+      target.x,
+      target.y,
+      target.z,
+      1.0F,
+      width,
+      height,
+      focal,
+      0.0F,
+      // the step, an angle in half resolution texels of the frame's height, the range
+      step,
+      focal * height / 4.0F,
+      3.25F,
+      7.3F,
+    ])
+  }
+  write(POST_PASS_SSR_DENOISE, 1.0F)
+  run_post_pass(
+    renderer,
+    encoder,
+    renderer.post.ssr_denoise_pipeline,
+    POST_PASS_SSR_DENOISE,
+    post_textures(
+      renderer,
+      "ssr-denoise-first",
+      traced,
+      renderer.post.ssr_trace_meta.view,
+      white,
+      white,
+      renderer.post.ssr_denoise_roughness.view,
+      white,
+    ),
+    first,
+    "clear",
+    "store",
+  )
+  write(POST_PASS_SSR_DENOISE_SECOND, 2.0F)
+  run_post_pass(
+    renderer,
+    encoder,
+    renderer.post.ssr_denoise_pipeline,
+    POST_PASS_SSR_DENOISE_SECOND,
+    post_textures(
+      renderer,
+      "ssr-denoise-second",
+      first,
+      renderer.post.ssr_trace_meta.view,
+      white,
+      white,
+      renderer.post.ssr_denoise_roughness.view,
+      white,
+    ),
+    second,
+    "clear",
+    "store",
+  )
+  second
+}
+
+///|
 // the reflection's radiance takes the analytic sky's place where something was
-// hit: the difference, times the specular share, is added to the scene
+// hit: the difference, times the specular share, is added to the scene. The
+// trace it reads is the filtered one where a view of it is given
 fn render_webgpu_ssr_replace(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
@@ -2325,6 +2484,7 @@ fn render_webgpu_ssr_replace(
   source_key : String,
   ssr : Float,
   transmissive~ : Bool = false,
+  trace_view~ : JsValue? = None,
 ) -> Unit {
   post_write(
     renderer,
@@ -2365,8 +2525,16 @@ fn render_webgpu_ssr_replace(
     1,
     post_textures(
       renderer,
-      "ssr-replace-\{source_key}",
-      renderer.post.ssr_trace.view,
+      if trace_view is Some(_) {
+        "ssr-replace-filtered-\{source_key}"
+      } else {
+        "ssr-replace-\{source_key}"
+      },
+      if trace_view is Some(view) {
+        view
+      } else {
+        renderer.post.ssr_trace.view
+      },
       renderer.post.ssr_trace_meta.view,
       renderer.post.ssr_material.view,
       renderer.post.ssr_frame.view,

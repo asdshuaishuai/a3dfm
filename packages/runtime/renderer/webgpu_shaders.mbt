@@ -269,7 +269,7 @@ const SHADER : String =
   #|  let a2 = a * a;
   #|  let nDotH = max(dot(n, h), 0.0);
   #|  let denom = nDotH * nDotH * (a2 - 1.0) + 1.0;
-  #|  return a2 / max(3.14159265359 * denom * denom, 0.0001);
+  #|  return a2 / max(3.14159265359 * denom * denom, 1e-12);
   #|}
   #|
   #|fn geometrySchlickGGX(nDotV: f32, roughness: f32) -> f32 {
@@ -937,7 +937,8 @@ const SHADER : String =
   #|    let fog = smoothstep(24.0, 90.0, length(uniforms.cameraPosition.xyz - input.worldPosition));
   #|    color = mix(color, uniforms.ambient.xyz * 0.06, fog);
   #|  }
-  #|  var surface = select(toSrgb(acesFilm(color * uniforms.viewport.w)), color * uniforms.viewport.w, uniforms.linear > 0.5);
+  #|  let exposed = min(color * uniforms.viewport.w, vec3f(60000.0));
+  #|  var surface = select(toSrgb(acesFilm(exposed)), exposed, uniforms.linear > 0.5);
   #|  if (uniforms.transmission > 0.0001) {
   #|    let offset = vec2f(n.x, -n.y) * uniforms.transmission * 24.0 / uniforms.viewport.xy;
   #|    var sceneUv = clamp(input.position.xy / uniforms.viewport.xy + offset, vec2f(0.001), vec2f(0.999));

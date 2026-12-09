@@ -386,7 +386,7 @@ const FRAGMENT_SOURCE : String =
   #|  float a2 = a * a;
   #|  float nDotH = max(dot(n, h), 0.0);
   #|  float denom = nDotH * nDotH * (a2 - 1.0) + 1.0;
-  #|  return a2 / max(PI * denom * denom, 0.0001);
+  #|  return a2 / max(PI * denom * denom, 1e-12);
   #|}
   #|float geometrySchlickGGX(float nDotV, float roughness) {
   #|  float r = roughness + 1.0;
@@ -807,7 +807,8 @@ const FRAGMENT_TAIL : String =
   #|    color = mix(color, uAmbientColor * 0.06, fog);
   #|  }
   #|  vec3 lit = color * uExposure;
-  #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
+  #|  vec3 exposed = min(lit, vec3(60000.0));
+  #|  vec3 surface = uLinear > 0.5 ? exposed : toSrgb(acesFilm(exposed));
   #|  if (uTransmission > 0.0001) {
   #|    vec2 offset = n.xy * uTransmission * 24.0 / uViewport;
   #|    vec2 sceneUv = clamp(gl_FragCoord.xy / uViewport + offset, 0.001, 0.999);

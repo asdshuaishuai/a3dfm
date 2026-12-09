@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (86 checks x 2 backends = 172),
+// Analytic physics and rendering oracles (89 checks x 2 backends = 178),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -159,6 +159,17 @@ async function pageOracles(config) {
       }
     }
     return unaces(sum / count);
+  };
+  // the brightest pixel within the card the highlight scene puts at the centre of the frame,
+  // as radiance (the frame's corner is the renderer's own background)
+  const peakRadiance = (pixels) => {
+    let best = 0;
+    for (let y = height / 2 - 56; y < height / 2 + 56; y += 1) {
+      for (let x = width / 2 - 56; x < width / 2 + 56; x += 1) {
+        best = Math.max(best, pixels[(y * width + x) * 4]);
+      }
+    }
+    return toRadiance(best);
   };
   const planeScene = (engine, lightDistance, tilt) => {
     engine.reset(77);
@@ -398,6 +409,19 @@ async function pageOracles(config) {
     engine.camera([0, 0, 4], [0, 0, 0]);
     engine.light([0, 0, 8], 0xfff1d6);
     engine.environment({ ambientIntensity: 0 });
+  };
+  // The key light's highlight on a metal plane follows the GGX peak 1 / (pi r^4): from one
+  // roughness to a smoother one the peak rises by (r / r')^4. A grey light of `level` (its
+  // colour is linearised as (level / 255)^2.2, so it dims much faster than the level) keeps
+  // each peak on the readable part of the tone curve.
+  const highlightScene = (engine, roughness, level) => {
+    engine.reset(92);
+    const mesh = engine.buildMesh({ kind: "plane", width: 2.0, depth: 2.0 });
+    const card = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], rotation: [Math.PI / 2 - 0.03, 0, 0], color: 0xffffff }).lastSpawned;
+    engine.material(card, { metallic: 1, roughness, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 0, 5], [0, 0, 0]);
+    engine.light([0, 0.3, 5], (level << 16) | (level << 8) | level);
+    engine.environment({ exposure: 0.25, ambientColor: 0x000000, ambientIntensity: 0, bloomStrength: 0 });
   };
   // The opacity mode: a card with opacity 0.4 in front of an emissive wall. Cutout discards it
   // (the wall is untouched), cutout at 0.6 keeps it whole (depth written, nothing of the wall),
@@ -1328,6 +1352,26 @@ async function pageOracles(config) {
       glossScene(engine, level);
       gloss[level] = centreRadiance(await capture(engine, backend));
     }
+    // Each pair is read under one light: the peak of the smoother plane over the peak of
+    // the rougher one has to be (r / r')^4. The light is dimmed from pair to pair so that
+    // every peak stays between a sixth and a third of the tone curve's range.
+    const highlightPair = async (level, from, to) => {
+      highlightScene(engine, from, level);
+      const rougher = peakRadiance(await capture(engine, backend));
+      highlightScene(engine, to, level);
+      const smoother = peakRadiance(await capture(engine, backend));
+      return { level, from, to, rougher, smoother, ratio: smoother / Math.max(rougher, 1e-9), expected: (from / to) ** 4 };
+    };
+    const ggxHighlight = [
+      await highlightPair(16, 0.4, 0.3),
+      await highlightPair(8, 0.3, 0.2),
+      await highlightPair(4, 0.2, 0.15),
+      await highlightPair(3, 0.15, 0.12),
+    ];
+    // a white light on a mirror: the radiance would run past what a half-float target holds,
+    // so the shader clamps it and the peak has to come out white, not undefined
+    highlightScene(engine, 0.05, 255);
+    const mirrorPeak = peakRadiance(await capture(engine, backend));
     const card = {};
     for (const [label, mode, opacity] of [["bare", null, 0], ["below", "cutout", 0.4], ["above", "cutout", 0.6], ["blended", "auto", 0.4]]) {
       cardScene(engine, mode, opacity);
@@ -4408,6 +4452,8 @@ async function pageOracles(config) {
       volumeHalfRes,
       anisotropy: { far: sharpnessRatio(anisotropy[16].far, anisotropy[1].far), near: sharpnessRatio(anisotropy[16].near, anisotropy[1].near), applied: anisotropy.maximum, raw: anisotropy },
       specularLevel: { levels: [gloss[0], gloss[0.5], gloss[1]] },
+      ggxHighlight,
+      mirrorPeak,
       cutoutBelow: { measured: card.below / card.bare, expected: 1 },
       cutoutBlend: { measured: card.blended / card.bare, expected: 0.6 },
       cutoutAbove: { measured: card.above / card.bare, limit: 0.05 },
@@ -4610,6 +4656,19 @@ export async function runPhysics(connect, DEMO_URL) {
         const ok = finding.busyWhileDrawn === -7 && finding.meshReleased === 0 && finding.sameMeshId && white(finding.leftFirst) && dark(finding.rightFirst) && dark(finding.leftSecond) && white(finding.rightSecond) && finding.busyWhileUsed === -7 && finding.textureReleased === 0 && finding.sameTextureId && finding.red[0] >= 180 && finding.red[1] <= 8 && finding.blue[2] >= 180 && finding.blue[0] <= 8;
         failed ||= !ok;
         console.log(`  ${"releaseReuse".padEnd(17)} ${ok ? "pass" : "FAIL"}  a sheet released and another uploaded into its id, equal vertex and index counts and another index list: the old sheet's half reads [${finding.leftSecond.map((v) => v.toFixed(0)).join(", ")}] and the wedge only the new index list covers [${finding.rightSecond.map((v) => v.toFixed(0)).join(", ")}] against [${finding.rightFirst.map((v) => v.toFixed(0)).join(", ")}] before (dark, white, dark); a red emissive map released and a blue one in its id reads [${finding.blue.map((v) => v.toFixed(0)).join(", ")}] against [${finding.red.map((v) => v.toFixed(0)).join(", ")}] before; a drawn mesh and a used texture are refused with -7 (${finding.busyWhileDrawn}, ${finding.busyWhileUsed})`);
+      }
+      {
+        const pairs = entry.ggxHighlight;
+        // each pair is one light: the peak of the smoother plane over the peak of the rougher
+        // one, against (r / r')^4. Both main shaders floored the distribution's denominator at
+        // 0.0001 until 2026-12-09, which capped the peak at r^4 x 10^4: below roughness 0.274 a
+        // smoother material was dimmer (against the unfixed build this reads 0.393 for 0.3 -> 0.2
+        // and 0.000 for 0.2 -> 0.15, and the white light on roughness 0.05 reads 0.176).
+        const errors = pairs.map((pair) => Math.abs(pair.ratio / pair.expected - 1));
+        const mirror = entry.mirrorPeak;
+        const ok = errors.every((error) => error <= 0.1) && mirror >= 0.9;
+        failed ||= !ok;
+        console.log(`  ${"ggxHighlight".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light's highlight on a metal plane against the GGX peak 1 / (pi r^4), one light per pair: ${pairs.map((pair) => `${pair.from} -> ${pair.to} reads ${pair.ratio.toFixed(3)}x (closed form ${pair.expected.toFixed(3)}x)`).join("; ")}; a white light on roughness 0.05 stays white at the peak (${mirror.toFixed(3)}, the half-float clamp)`);
       }
       {
         const levels = entry.specularLevel.levels;

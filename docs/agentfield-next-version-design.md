@@ -2031,6 +2031,28 @@ studio 11.9 → 11.9、lens 18.6 → 18.8、forge 10.4 → 10.4、gallery 20.5 �
 3. **5.6c 半分辨率体积去格纹 + SSAO 深度感知联合双边上采样**：噪声体半分辨率目标经保边空间平滑后再双边上采样，SSAO 改用深度感知联合双边滤波与上采样消除暗晕溢漏（收口 REN-8 / VOL-2），配解析判据 `aoBilateral` / `volumeDenoise`。
 4. **5.6d 质量档位集成**：将 E6 杠杆接入页面 `interactive`/`preview`/`final` 质量档位策略，双环境重录摘要并做真机性能与分通道计时对照。
 
+### 17.27 WebGPU 帧间状态的两处修复与 `compare` 的帧独立性门禁（2026-12-09，协议不变）
+
+做 REN-17（两个后端的视觉一致）时查到：WebGPU 渲染器有两处**让一帧依赖它的渲染器之前画过什么**的缺陷。它们不改协议、命令、哈希与 `engine.wasm`，稳态像素也不变；变的是章节的首帧，以及页面自带 WebGPU 上切换章节之后某些章节的整段画面。WebGL2 两处都不受影响。
+
+1. **辉光提取读的不是本帧的源**。`render_webgpu_bloom` 的提取绑定组以常量键 `"extract"` 进 `post_textures`（缓存键是 `"{key}-{post.version}"`），而它的源视图随帧变：没有合成通道的帧给场景纹理，有的给最终纹理，静帧路径给累积目标。绑定组第一次创建时绑到哪个源，之后就一直读它，直到版本号变化。
+   - 页面自带的 WebGPU（真机）：带散射体积的章节第一次出现时体积半分辨率目标被创建、版本号加一，提取组在那一帧重建并绑到最终纹理；此后不再写最终纹理的章节就一直从**上一章残留的最终纹理**里提取辉光。pelican → forge 的 forge 是 `dfdb34aac75a4a42`、atrium → forge 是 `1656daf5b54c0c11`，60 帧不恢复，规范值是 `458571ee9a3110ba`：画面上叠着上一章的亮部（atrium 的两根柱子与顶部光带），花瓶与铜架自己的辉光反而没有。
+   - 反方向：提取组若绑在场景纹理上，带合成通道的章节（透明、透射、体积）的辉光就一直取自别的章（那是上一帧的场景纹理）。离屏替身按固定顺序画十二章，修复前后逐像素比较：gallery 17.3% 的像素变了（最大 46 级），lens 2.5%（27 级），orrery 5.5%（17 级），physics 0.5%（2 级），其余八章相同；每一章 WebGPU 都因此更接近 WebGL2（gallery 两端均值差 3.062 → 2.639，lens 0.207 → 0.167，orrery 0.257 → 0.204）。WebGL2 的辉光一直取自解析后的完整画面，是对的那一边。
+   - 修法：键带上源，`extract-scene` / `extract-final` / `extract-still`。
+2. **背面深度通道排在第一个读取它的通道之后**。`render_webgpu_back_depth`（每个透射体的远界面深度，双界面折射搜索读它）原先排在 SSR 之后、合成通道之前；但 SSR 的 overlay 通道（把非不透明组单样本画进反射源）更早就画透射组并读它，于是读到的是**上一帧**的远界面深度，章节首帧读到的则是从未写过的内容。
+   - 后果：带透射结构的三章（lens、gallery、atrium）首帧与其后帧不同。真机 lens 首帧 `1e1b0df30fb82457` 对稳态 `a655b9da8e6bcd6e`，3514 个像素、最大 9 级，集中在透镜环上；SwiftShader 是 `93b8f20659035d2c` 对 `04c318b36ab7d027`。运动场景里，反射源中的折射面滞后一帧。页面自带的渲染器在 `loadScene` 里已经画过一帧，所以页面显示的是稳态；而 `compare` 每章新建替身、只取一帧，它记录的这三章 WebGPU 摘要一直是首帧值，不是页面显示的画面。
+   - 修法：通道前移到不透明通道之后、overlay 之前。它只依赖自己的深度附件（每帧清空）与实例缓冲；它与相机深度预通道写同一个 uniform 槽，但写的是同一份相机视投影与骨骼基址，先后无关。稳态像素不变：三章的稳态摘要修复前后相同。
+3. **`compare` 的两条新断言**。从前的替身每章新建一个，跨章状态天然看不到，两处缺陷都从它底下走过。现在替身整轮存活（挂在 `window.__compareKit`，与页面的渲染器一样跨章），每章两个后端各画两帧，**比较第二帧**，并断言：
+   - 首帧等于第二帧（一帧不依赖同一章的上一帧）；
+   - 十二章按相反顺序再画一遍，每章的稳态等于正序时的稳态（一帧不依赖别的章画过什么）。
+   
+   末行打印 `repeat and order: N of 48`（十二章 × 两个后端 × 正逆两遍）。拿它去跑修复前的构建（`0a0d778` 的产物），真机报 7 章 MISMATCH、全部落在 WebGPU：lens / gallery / atrium 首帧不等于第二帧（正序与逆序各报一次），studio / lens / forge / gallery / orrery / physics / atrium 逆序后画面不同（辉光残留），汇总 36 / 48。修复后两个环境都是 48 / 48。
+4. **定位它们的教训**（都写进了 `AGENTS.md`）：
+   - 探针的多个用例共用一个替身渲染器时，只有第一个用例真的在测「首帧」，之后的用例读到的稳定是因为那一章已经画过。我先把这种假象读成了「让一步或等一会儿就稳定」，绕了一大圈。
+   - 两帧的通道序列、管线、绑定与写入字节逐项相同而输出不同，分叉点只能靠逐通道读回找：`tmp/gates-bloom/passdump.mjs` 给每个纹理补上 `COPY_SRC` 用途，在每个通道 `end()` 之后把附件拷进暂存缓冲。不补用途时整帧提交因校验失败被丢弃，表现为所有读回为零。
+   - `GPUTexture.prototype.createView` 在原型上替换不生效（调用不经过原型上的属性），要给每个纹理实例定义自有属性。
+5. **证据**（产物 md5：`engine.wasm` `04a70775…`，不变；`runtime.js` `dfa7bfc1…`；`demo.js` `ead4c06d…`）：`moon fmt --check`、`npm run check` 0 警告 0 错误；`npm test` 全绿（MoonBit 191/191，Node 297/297）；两个环境 `wgsl` 8 个模块全有效；`compare` 十二章 match 且 `repeat and order` 48 / 48；`physics` 88 × 2 = 176 项两个环境全过。**摘要：WebGL2 24 个全部不变；WebGPU 只有 lens、gallery、atrium 三章变了**，都是首帧瞬态换成稳态——真机 `1e1b0df30fb82457 → a655b9da8e6bcd6e`、`79bb4e9f5579ab49 → 01913cbfcb7adb5b`、`d5305cb6e4c38400 → dc68ddc472b4b364`，SwiftShader `93b8f20659035d2c → 04c318b36ab7d027`、`aa92862311ae957b → cbf8eb26c4a726c0`、`78fbfed69f886eb2 → 5e0b4dfccaefe010`；两个环境共 48 个摘要里只有这 6 个变了，其余 42 个逐字节不变。页面自带 WebGPU 的切章（真机）：pelican / atrium → forge 从第一帧起就是 `458571ee9a3110ba`。首帧矩阵（真机，十二章，每章各在一个新建替身与其余十一章之后各画三帧）：修复后 12 / 12 首帧即稳态、稳态只有一幅；SwiftShader 复核了三章。成对帧时（`gpu.mjs paired`，页面 WebGPU，真机，十二章三轮）：均值 +0.09 ms，6 / 12 为正，−0.36 到 +1.13 ms，读作漂移——通道只是换了次序。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定
@@ -2287,6 +2309,7 @@ studio 11.9 → 11.9、lens 18.6 → 18.8、forge 10.4 → 10.4、gallery 20.5 �
 | 大文件按职责拆分、常量统一与 5.2 渲染器卫生（V2 工作包 5.5 / E7，2026-12-09，Protocol 61 / Plan 65） | `npm run check`（0 警告）；`npm test` 191 / 297（30 文件）；两环境 `wgsl`、`compare` 十二章与 `physics` 172 项；真机 5 轮成对帧时对照 | 全部 5 个超大 MoonBit 单体文件拆为 16 个中等模块 + `gpu_oracles.mjs`，`abi_constants()` / `GL_UNIT_*` / `WGPU_BIND_*` / `WGPU_U_*` 接入真实调用点，WebGPU `override parallaxSearch` 与 WebGL2 不透明阶段跳过折射变体落地；**SwiftShader 与真机 Intel UHD 730 全部 48 个像素摘要 100% 逐字节一致**，`physics` 172/172 全过；真机 5 轮成对 WebGL2 均值 −0.06 ms（4/12 为正）、WebGPU +0.19 ms。 |
 
 | 播放路径抗锯齿：Post-AA 与 Specular AA（V2 工作包 5.6a / E6 第一件，REN-16 的第一项，2026-12-09，Protocol 61 / Plan 65 不变） | `npm run check`（0 警告）；`npm test` 191 / 297（30 文件）；两环境 `wgsl`、`compare` 十二章与 `physics` 176 项；真机 12 章五轮成对帧时（页面 WebGPU、离屏 WebGPU 替身、页面 WebGL2 各一遍，另加 `d0cb1c0` 的页面对它自己的 WebGL2 对照）；SwiftShader 四章三轮成对；`tmp/gates-e6a/aa-cost.mjs`（真机五章五轮交替，SwiftShader 两章两轮）；`tmp/gates-e6a/aa-look.mjs` + `aa-metrics.mjs`（真机五章两端关与开的帧与逐像素指标） | `engine.wasm` 与 5.5 逐字节相同；**两个环境全部 48 个像素摘要 100% 逐字节不变**；`physics` 176/176：`postAA` 斜边覆盖误差 0.247 px → 真机 0.055 / 0.054 px、SwiftShader 0.060 / 0.057 px（WebGL2 / WebGPU，留在 22%–24%），平坦像素 0 级；`specularAA` 峰值真机 1.375 / 1.435 → 0.378、SwiftShader 1.347 / 1.404 → 0.378 / 0.373，方差留 18.0%–19.5%，平坦面 0.616 → 0.616。默认路径成对：页面 WebGPU −0.07 ms（4/12 为正）、替身 −0.04 ms（5/12）、页面 WebGL2 +0.28 ms（6/12；同一页面对自己 +0.18 ms，7/12）；SwiftShader −0.87 / −0.93 ms。开着杠杆的代价（真机）：WebGPU +0.06 到 +0.60 ms（落在最后一个 `present` 前缀里），WebGL2 +0.1 到 +0.7 ms。目视：四章总亮度变化不超过 0.12%，`solar` 的星点亮像素 −5.3%。判据拦下与顺手改掉的见 §17.26；顺带查到 REN-17、REN-18。 |
+| WebGPU 帧间状态的两处修复与 `compare` 的帧独立性门禁（2026-12-09，协议不变；§17.27） | `npm run check`（0 警告）；`npm test` 191 / 297（30 文件）；两环境 `wgsl`、`compare` 十二章（替身跨章存活，每章两帧，另加逆序一遍）与 `physics` 176 项；加固后的 `compare` 对 `0a0d778` 的产物跑一遍（真机）；首帧矩阵（真机十二章，SwiftShader 三章）；`gpu.mjs paired` 真机十二章三轮 | 辉光提取的缓存键带上源，背面深度通道前移到 overlay 之前。`compare` 两个环境都是十二章 match、`repeat and order` 48 / 48，`physics` 176/176；对旧构建报 7 章 MISMATCH、汇总 36 / 48，全部在 WebGPU（三章首帧不等于第二帧，七章逆序后画面不同）。**WebGL2 的 24 个摘要不变，WebGPU 只有 lens / gallery / atrium 变了**（首帧瞬态换成稳态：真机 `a655b9da8e6bcd6e` / `01913cbfcb7adb5b` / `dc68ddc472b4b364`，SwiftShader `04c318b36ab7d027` / `cbf8eb26c4a726c0` / `5e0b4dfccaefe010`），其余逐字节不变；`engine.wasm` 与 5.6a 逐字节相同。页面自带 WebGPU 的 forge 在 pelican / atrium 之后从第一帧起是 `458571ee9a3110ba`（修复前是 `dfdb34aac75a4a42` / `1656daf5b54c0c11`，60 帧不恢复）。成对帧时页面 WebGPU 均值 +0.09 ms（6/12 为正，−0.36 到 +1.13），读作漂移。 |
 
 ### 附录 A.2：多硬件基准矩阵（Protocol 61 / Plan 65，提交 `dd235f8`，由 `scripts/check/bench-hw.mjs` 采集）
 

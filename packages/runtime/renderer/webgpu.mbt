@@ -1722,6 +1722,14 @@ fn render_webgpu_color(
     )
   }
   gpu_pass_end(opaque_pass)
+  if has_transmission && renderer.quality_refraction > 0.5 {
+    // the far surface of every transmissive volume, before the batch reads it
+    if gpu_profile_step(renderer, "backDepth") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    render_webgpu_back_depth(renderer, encoder, plan, groups, opaque_count)
+  }
   let mut final_view = renderer.scene_view
   let mut final_key = "scene"
   let scene_key = "scene-\{renderer.scene_version}"
@@ -1869,14 +1877,6 @@ fn render_webgpu_color(
       invert4(light_view_projection_words(plan)),
     )
   }
-  if has_transmission && renderer.quality_refraction > 0.5 {
-    // the far surface of every transmissive volume, before the batch reads it
-    if gpu_profile_step(renderer, "backDepth") {
-      gpu_flush(renderer, encoder)
-      return
-    }
-    render_webgpu_back_depth(renderer, encoder, plan, groups, opaque_count)
-  }
   if has_transmission || has_overlay || has_volume {
     if gpu_profile_step(renderer, "composite") {
       gpu_flush(renderer, encoder)
@@ -1995,6 +1995,7 @@ fn render_webgpu_color(
       renderer,
       encoder,
       final_view,
+      final_key,
       from_js(js_get(environment, "bloomThreshold")),
     )
   }
@@ -2241,6 +2242,7 @@ fn render_still(
       renderer,
       encoder,
       renderer.post.accumulate.view,
+      "still",
       js_float(environment, "bloomThreshold"),
     )
   }

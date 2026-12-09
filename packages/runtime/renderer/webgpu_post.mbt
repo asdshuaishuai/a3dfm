@@ -2543,6 +2543,7 @@ fn render_webgpu_bloom(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
   source : JsValue,
+  source_key : String,
   threshold : Float,
 ) -> Unit {
   let white = white_view(renderer)
@@ -2566,7 +2567,7 @@ fn render_webgpu_bloom(
     POST_PASS_BLOOM_EXTRACT,
     post_textures(
       renderer,
-      "extract",
+      "extract-\{source_key}",
       source,
       white,
       white,

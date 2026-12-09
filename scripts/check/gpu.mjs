@@ -73,6 +73,12 @@
 //                                        through blackhole, each at its compareTick)
 //                                        with WebGL2 and WebGPU, compare pixels and
 //                                        print a digest per frame
+//                                        (the second of two per backend: the
+//                                        WebGPU stand-in lives for the whole run,
+//                                        and the run fails when a chapter's first
+//                                        frame differs from its second, or when
+//                                        the chapters drawn again in the opposite
+//                                        order differ: "repeat and order")
 //   node scripts/check/gpu.mjs cost      what one frame of the reference scene
 //                                        costs at each shadow softness (--soft
 //                                        0,0.8), on both backends, measured after
@@ -259,53 +265,64 @@ async function pageCompare(config) {
     engine.camera([8, 6, 10], [0, 0.5, 0]);
     engine.light([-4, 8, 5], 0xfff1d6);
   };
-  const gpuErrors = [];
-  const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
-  let configuration = null;
-  let current = null;
-  const context = {
-    configure(descriptor) { configuration = descriptor; },
-    getCurrentTexture() {
-      if (!current) {
-        current = configuration.device.createTexture({
-          size: [standin.width, standin.height],
-          format: configuration.format,
-          usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
-        });
+  // One stand-in lives for the whole run, as the page's own renderer lives for
+  // the whole session: a frame may depend on what its renderer drew before it,
+  // and a stand-in made anew for every chapter cannot show that.
+  const makeStandin = async (runtime) => {
+    const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+    let configuration = null;
+    let current = null;
+    const context = {
+      configure(descriptor) { configuration = descriptor; },
+      getCurrentTexture() {
+        if (!current) {
+          current = configuration.device.createTexture({
+            size: [standin.width, standin.height],
+            format: configuration.format,
+            usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
+          });
+        }
+        return current;
+      },
+      getCanvas() { return standin; },
+    };
+    standin.getContext = (kind) => (kind === "webgpu" ? context : null);
+    const gpu = await runtime.create_webgpu_renderer(standin);
+    if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
+    const errors = [];
+    gpu.device.addEventListener("uncapturederror", (event) => errors.push(String(event.error?.message ?? event.error)));
+    let deviceState = "alive";
+    gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
+    const readGpu = async () => {
+      await gpu.device.queue.onSubmittedWorkDone();
+      const width = standin.width;
+      const height = standin.height;
+      const rowBytes = 256 * Math.ceil((width * 4) / 256);
+      const buffer = gpu.device.createBuffer({ size: rowBytes * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const encoder = gpu.device.createCommandEncoder();
+      encoder.copyTextureToBuffer({ texture: current }, { buffer, bytesPerRow: rowBytes }, [width, height]);
+      gpu.device.queue.submit([encoder.finish()]);
+      await gpu.device.queue.onSubmittedWorkDone();
+      await buffer.mapAsync(GPUMapMode.READ);
+      const raw = new Uint8Array(buffer.getMappedRange());
+      const swapRedBlue = String(configuration.format).startsWith("bgra");
+      const pixels = new Uint8Array(width * height * 4);
+      for (let pixel = 0; pixel < width * height; pixel += 1) {
+        const source = Math.floor(pixel / width) * rowBytes + (pixel % width) * 4;
+        pixels[pixel * 4] = raw[source + (swapRedBlue ? 2 : 0)];
+        pixels[pixel * 4 + 1] = raw[source + 1];
+        pixels[pixel * 4 + 2] = raw[source + (swapRedBlue ? 0 : 2)];
+        pixels[pixel * 4 + 3] = 255;
       }
-      return current;
-    },
-    getCanvas() { return standin; },
+      return pixels;
+    };
+    return { gpu, readGpu, errors, begin() { current = null; }, state() { return deviceState; } };
   };
-  standin.getContext = (kind) => (kind === "webgpu" ? context : null);
-  const gpu = await runtime.create_webgpu_renderer(standin);
-  if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
-  gpu.device.addEventListener("uncapturederror", (event) => gpuErrors.push(String(event.error?.message ?? event.error)));
-  let deviceState = "alive";
-  gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
-  const readGpu = async () => {
-    await gpu.device.queue.onSubmittedWorkDone();
-    const width = standin.width;
-    const height = standin.height;
-    const rowBytes = 256 * Math.ceil(width * 4 / 256);
-    const buffer = gpu.device.createBuffer({ size: rowBytes * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    const encoder = gpu.device.createCommandEncoder();
-    encoder.copyTextureToBuffer({ texture: current }, { buffer, bytesPerRow: rowBytes }, [width, height]);
-    gpu.device.queue.submit([encoder.finish()]);
-    await gpu.device.queue.onSubmittedWorkDone();
-    await buffer.mapAsync(GPUMapMode.READ);
-    const raw = new Uint8Array(buffer.getMappedRange());
-    const swapRedBlue = String(configuration.format).startsWith("bgra");
-    const pixels = new Uint8Array(width * height * 4);
-    for (let pixel = 0; pixel < width * height; pixel += 1) {
-      const source = Math.floor(pixel / width) * rowBytes + (pixel % width) * 4;
-      pixels[pixel * 4] = raw[source + (swapRedBlue ? 2 : 0)];
-      pixels[pixel * 4 + 1] = raw[source + 1];
-      pixels[pixel * 4 + 2] = raw[source + (swapRedBlue ? 0 : 2)];
-      pixels[pixel * 4 + 3] = 255;
-    }
-    return pixels;
-  };
+  const kit = window.__compareKit ?? await makeStandin(runtime);
+  if (kit.fatal) return { fatal: kit.fatal };
+  window.__compareKit = kit;
+  const { gpu, readGpu, begin } = kit;
+  const gpuErrors = kit.errors;
   // A frame's identity, for before/after evidence: two FNV-1a lanes over the
   // bytes, so a digest printed by an earlier run can be compared by eye.
   const digestPixels = (pixels) => {
@@ -317,7 +334,6 @@ async function pageCompare(config) {
     }
     return first.toString(16).padStart(8, "0") + second.toString(16).padStart(8, "0");
   };
-  current = null;
   // the page applies its final tier at start-up (16x anisotropy) to its own WebGL2 renderer, which is the
   // one captured below; the WebGPU standin follows it so both sides filter alike
   if (typeof agentfield !== "undefined" && agentfield.renderer) {
@@ -359,15 +375,28 @@ async function pageCompare(config) {
     const gl = agentfield.renderer.gl;
     const width = gl.drawingBufferWidth;
     const height = gl.drawingBufferHeight;
-    agentfield.draw(false);
-    const raw = new Uint8Array(width * height * 4);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-    const webgl2 = new Uint8Array(width * height * 4);
-    for (let row = 0; row < height; row += 1) webgl2.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+    const readPage = () => {
+      agentfield.draw(false);
+      const raw = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+      const pixels = new Uint8Array(width * height * 4);
+      for (let row = 0; row < height; row += 1) pixels.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
+      return pixels;
+    };
+    // each renderer draws the chapter twice: a frame that differs from its own
+    // repeat depends on what was drawn before it. The second frame is the one
+    // compared, the one a page shows
+    const webgl2First = readPage();
     const glError = agentfield.renderer.getError();
+    const webgl2 = readPage();
     agentfield.engine.setRenderer(gpu);
     const plan = agentfield.engine.renderPlan();
-    gpu.render(plan, runtime.build_render_graph(plan));
+    const graph = runtime.build_render_graph(plan);
+    begin();
+    gpu.render(plan, graph);
+    const webgpuFirst = await readGpu();
+    begin();
+    gpu.render(plan, graph);
     const webgpu = await readGpu();
     agentfield.engine.setRenderer(agentfield.renderer);
     const textured = plan.draws.some((draw) => [draw.textureId, draw.normalTextureId, draw.roughnessTextureId, draw.emissiveTextureId, draw.metallicTextureId].some((id) => id > 0));
@@ -381,10 +410,11 @@ async function pageCompare(config) {
       webgpu,
       glError,
       gpuErrors,
-      deviceState,
+      deviceState: kit.state(),
       draws: [plan.draws.length, plan.draws.length],
       triangles: [plan.triangles, plan.triangles],
       digests: [digestPixels(webgl2), digestPixels(webgpu)],
+      firstDigests: [digestPixels(webgl2First), digestPixels(webgpuFirst)],
     };
   }
   const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
@@ -404,6 +434,7 @@ async function pageCompare(config) {
   scene(gpuEngine);
   gpuEngine.setRenderer(gpu);
   const gpuPlan = gpuEngine.renderPlan();
+  begin();
   gpu.render(gpuPlan, runtime.build_render_graph(gpuPlan));
   const webgpu = await readGpu();
   return {
@@ -414,7 +445,7 @@ async function pageCompare(config) {
     webgpu,
     glError: glRenderer.getError(),
     gpuErrors,
-    deviceState,
+    deviceState: kit.state(),
     draws: [glPlan.draws.length, gpuPlan.draws.length],
     triangles: [glPlan.triangles, gpuPlan.triangles],
     hashes: [glEngine.observe().stateHashHex, gpuEngine.observe().stateHashHex],
@@ -450,6 +481,7 @@ function pageSummarize(frame) {
     triangles: frame.triangles,
     hashes: frame.hashes,
     digests: frame.digests,
+    firstDigests: frame.firstDigests ?? frame.digests,
     neutralized: frame.neutralized ?? [],
     textured: frame.textured ?? false,
     glError: frame.glError,
@@ -469,6 +501,7 @@ async function checkPhysics() {
 async function checkCompare() {
   const browser = await connect();
   const results = [];
+  const again = [];
   try {
     await browser.send("Page.enable");
     await browser.send("Network.enable");
@@ -490,29 +523,53 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    for (const scene of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"]) {
-      const outcome = await browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
-        const frame = await (0, eval)(`(${compareSource})`)({ scene });
-        return (0, eval)(`(${summarizeSource})`)(frame);
-      }, { scene, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
-      results.push(outcome);
-    }
+    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"];
+    const render = (scene) => browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
+      const frame = await (0, eval)(`(${compareSource})`)({ scene });
+      return (0, eval)(`(${summarizeSource})`)(frame);
+    }, { scene, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
+    for (const scene of scenes) results.push(await render(scene));
+    // The same chapters once more, in the opposite order, on the renderers that
+    // have just drawn all of them: a chapter that then shows another picture
+    // depends on what was drawn before it.
+    for (const scene of [...scenes].reverse()) again.push(await render(scene));
   } finally {
     await browser.close();
   }
   let failed = false;
-  for (const outcome of results) {
+  for (const outcome of [...results, ...again]) {
     if (outcome.fatal) {
       console.error(`environment: ${outcome.fatal}`);
       return 2;
     }
+  }
+  const backends = ["webgl2", "webgpu"];
+  let carriedCount = 0;
+  let unrepeatCount = 0;
+  // the backends whose first frame of a chapter differs from the second
+  const unrepeated = (outcome) => backends.filter((_, index) => outcome.firstDigests[index] !== outcome.digests[index]);
+  for (const outcome of again) {
+    const repeat = unrepeated(outcome);
+    unrepeatCount += repeat.length;
+    failed ||= repeat.length > 0;
+    if (repeat.length > 0) console.log(`${outcome.name} drawn in the opposite order: its first frame differs from the second on ${repeat.join(", ")}`);
+  }
+  const afterAll = new Map(again.map((outcome) => [outcome.name, outcome]));
+  for (const outcome of results) {
     // Untextured scenes must agree closely. Sampled textures narrow the
     // agreement: the two backends round mip levels differently when a texture
     // is minified, so textured scenes get their own, stated tolerance.
     const [meanLimit, withinLimit] = outcome.textured ? [8, 88] : [0.5, 99];
     const same = outcome.glError === 0 && outcome.gpuErrors.length === 0 && outcome.deviceState === "alive" && outcome.litPixels > 1000 && outcome.meanAbsDiff <= meanLimit && outcome.pctWithin16 >= withinLimit;
-    failed ||= !same;
-    console.log(`${outcome.name}: ${same ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinLimit}% within 16)`);
+    const repeat = unrepeated(outcome);
+    unrepeatCount += repeat.length;
+    const other = afterAll.get(outcome.name);
+    const carried = backends.filter((_, index) => other.digests[index] !== outcome.digests[index]);
+    carriedCount += carried.length;
+    failed ||= !same || repeat.length > 0 || carried.length > 0;
+    console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinLimit}% within 16)`);
+    if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")} (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})`);
+    if (carried.length > 0) console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")} (then webgl2/webgpu ${other.digests.join(" / ")})`);
     console.log(`  ${outcome.size}, draws webgl2/webgpu ${outcome.draws.join("/")}, triangles ${outcome.triangles.join("/")}, state hash ${outcome.hashes ? outcome.hashes.join(" / ") : "n/a"}`);
     console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
     console.log(`  pixel digest webgl2/webgpu ${outcome.digests.join(" / ")}`);
@@ -520,6 +577,7 @@ async function checkCompare() {
     if (outcome.neutralized.length > 0) console.log(`  declared on one backend only, switched off for both: ${outcome.neutralized.join(", ")}`);
     for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
   }
+  console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (twelve chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
   return failed ? 1 : 0;
 }
 

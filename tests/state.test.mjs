@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field, orb_mesh } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
+import { quality_tier_config, simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
 import { ABI, bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
@@ -398,6 +398,28 @@ test("a plan is evaluated once per tick and revision", () => {
   const staged = engine.renderPlan();
   assert.ok(staged.scatters[0].data !== picked.scatters[0].data);
   engine.rollbackRevision();
+});
+
+test("the page's tiers name every lever: final is everything, preview the reflection's filter, interactive the edge filter and the volume's", () => {
+  const levers = ["antialias", "ssrDenoise", "aoBilateral", "volumeDenoise", "parallaxOcclusion", "refraction", "sceneIndirect"];
+  const on = (tier) => levers.filter((key) => quality_tier_config(tier)[key] === true);
+  assert.deepEqual(on("final"), levers);
+  assert.deepEqual(on("preview"), ["antialias", "ssrDenoise", "volumeDenoise", "parallaxOcclusion", "refraction", "sceneIndirect"]);
+  assert.deepEqual(on("interactive"), ["antialias", "volumeDenoise"]);
+  // every opt-in lever is named, on or off, so the whole statement never falls back by accident
+  for (const tier of ["interactive", "preview", "final"]) {
+    const config = quality_tier_config(tier);
+    for (const key of [...levers, "ssr", "ao", "bloom"]) assert.equal(typeof config[key], "boolean", `${tier}: ${key}`);
+    assert.equal(config.antialias, true);
+    // a filter never runs without the effect it filters
+    if (config.aoBilateral) assert.equal(config.ao, true);
+    if (config.ssrDenoise) assert.equal(config.ssr, true);
+    assert.ok(config.anisotropy >= 1 && config.volumeResolution > 0 && config.volumeResolution <= 1 && config.volumeSteps >= 1);
+  }
+  // the resolutions and anisotropy climb with the tier, and an unknown name is the final tier
+  assert.ok(quality_tier_config("interactive").volumeResolution < quality_tier_config("preview").volumeResolution);
+  assert.ok(quality_tier_config("preview").anisotropy < quality_tier_config("final").anisotropy);
+  assert.deepEqual(quality_tier_config("no-such-tier"), quality_tier_config("final"));
 });
 
 test("auto quality judges each window by its mean, walks the internal resolution down under load and up on fast windows, and leaves a tier only on a second slow window", () => {

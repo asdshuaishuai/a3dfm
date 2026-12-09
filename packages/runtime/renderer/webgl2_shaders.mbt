@@ -3014,6 +3014,19 @@ const POST_AA_FRAGMENT_SOURCE : String =
   #|  float subpix = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0, 1.0);
   #|  float subpixBlend = (-2.0 * subpix + 3.0) * subpix * subpix;
   #|  float subpixOffset = subpixBlend * subpixBlend * 0.75;
+  #|  // the sub-pixel trim. A sample of an edge lies between its two neighbours along the
+  #|  // edge's normal and on an edge that runs on. A peak, or a pixel on an edge only a few
+  #|  // pixels long, belongs to something a pixel or three wide (a star point's blob), and
+  #|  // blending it with its neighbours would only dim it
+  #|  float lumaA = isHorizontal ? lumaN : lumaW;
+  #|  float lumaB = isHorizontal ? lumaS : lumaE;
+  #|  float peak = max(max(lumaM - max(lumaA, lumaB), min(lumaA, lumaB) - lumaM), 0.0);
+  #|  float band = max(0.25 * lumaRange, 1e-4);
+  #|  float spanPx = span / max(isHorizontal ? uTexel.x : uTexel.y, 1e-6);
+  #|  float edgeLength = clamp((spanPx - 5.0) / 4.0, 0.0, 1.0);
+  #|  float trim = (1.0 - clamp(peak / band, 0.0, 1.0)) * edgeLength;
+  #|  subpixOffset *= trim;
+  #|  edgeOffset *= edgeLength;
   #|  float finalOffset = max(edgeOffset, subpixOffset);
   #|  vec2 finalUv = uv + (isHorizontal ? vec2(0.0, finalOffset * stepLen) : vec2(finalOffset * stepLen, 0.0));
   #|  outColor = vec4(textureLod(uSource, finalUv, 0.0).rgb, 1.0);

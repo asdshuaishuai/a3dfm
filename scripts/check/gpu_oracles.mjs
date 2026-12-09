@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (92 checks x 2 backends = 184),
+// Analytic physics and rendering oracles (93 checks x 2 backends = 186),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -2360,6 +2360,146 @@ async function pageOracles(config) {
       slopeOff: glassLegacyMilk[1] - glassLegacyPlain[1],
       expected: 0.85 * (1 - Math.exp(-0.5 * (1 - glassBase))) * glassBase * glassHemisphere(),
     };
+    // A frame may take nothing from the frame before it, and a renderer's first frame of a
+    // scene is where everything that is made once shows: the scene probe, the far depth of
+    // a transmissive body, the reflection's targets and their filters. Until 5.6d WebGL2
+    // drew the far depth after the reflection passes while the overlay's copy of a
+    // refractive draw read it before that, so it had the scene's depth on a renderer's
+    // first frame and the frame before's far surface afterwards: lens, gallery and atrium
+    // opened on a picture that differed from every later one.
+    //   firstFrame: three scenes, each built afresh and drawn twice on a renderer that
+    //   never drew before (a second device on WebGPU). The straight-on slab of
+    //   refractionSlab without reflections reads the slab's own path on its first frame
+    //   as the closed form has it (refractionSlab reads the steady frame of a renderer
+    //   with a past; this reads a renderer's first). Then the slab stands on a mirror
+    //   floor, seen from above so that the floor shows it: the floor's reflection is
+    //   traced in the overlay, which holds the overlay's own copy of the slab, so a copy
+    //   refracted against the wrong far surface shows in the floor and that frame differs
+    //   from the next (a slab nothing reflects hides it: this oracle passed on a build
+    //   with the far depth drawn last until the floor was added). The floor scene has no
+    //   closed form, so its two frames only have to be one picture; and the same with the
+    //   scene probe on, which is drawn on a scene's first frame only.
+    const firstFrame = {};
+    for (const side of ["webgl2", "webgpu"]) {
+      const field = runtime.create_agent_field(engineBytes);
+      let fresh;
+      let target = null;
+      let read;
+      if (side === "webgl2") {
+        fresh = runtime.create_webgl2_renderer(document.createElement("canvas"));
+        field.setRenderer(fresh);
+        const context = fresh.gl;
+        read = async () => {
+          const freshWidth = context.drawingBufferWidth;
+          const freshHeight = context.drawingBufferHeight;
+          const raw = new Uint8Array(freshWidth * freshHeight * 4);
+          context.readPixels(0, 0, freshWidth, freshHeight, context.RGBA, context.UNSIGNED_BYTE, raw);
+          const pixels = new Uint8Array(freshWidth * freshHeight * 4);
+          for (let row = 0; row < freshHeight; row += 1) pixels.set(raw.subarray((freshHeight - 1 - row) * freshWidth * 4, (freshHeight - row) * freshWidth * 4), row * freshWidth * 4);
+          return pixels;
+        };
+      } else {
+        const canvas = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+        let configuration = null;
+        const context = {
+          configure(descriptor) { configuration = descriptor; },
+          getCurrentTexture() {
+            if (!target) {
+              target = configuration.device.createTexture({
+                size: [canvas.width, canvas.height],
+                format: configuration.format,
+                usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
+              });
+            }
+            return target;
+          },
+          getCanvas() { return canvas; },
+        };
+        canvas.getContext = (kind) => (kind === "webgpu" ? context : null);
+        fresh = await runtime.create_webgpu_renderer(canvas);
+        if (!fresh) throw new Error("requestAdapter() returned null for the first frame's own device");
+        field.setRenderer(fresh);
+        read = async () => {
+          await fresh.device.queue.onSubmittedWorkDone();
+          const freshWidth = canvas.width;
+          const freshHeight = canvas.height;
+          const rowBytes = 256 * Math.ceil(freshWidth * 4 / 256);
+          const buffer = fresh.device.createBuffer({ size: rowBytes * freshHeight, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+          const encoder = fresh.device.createCommandEncoder();
+          encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: rowBytes }, [freshWidth, freshHeight]);
+          fresh.device.queue.submit([encoder.finish()]);
+          await fresh.device.queue.onSubmittedWorkDone();
+          await buffer.mapAsync(GPUMapMode.READ);
+          const raw = new Uint8Array(buffer.getMappedRange());
+          const swapRedBlue = String(configuration.format).startsWith("bgra");
+          const pixels = new Uint8Array(freshWidth * freshHeight * 4);
+          for (let pixel = 0; pixel * 4 < pixels.length; pixel += 1) {
+            const source = Math.floor(pixel / freshWidth) * rowBytes + (pixel % freshWidth) * 4;
+            pixels[pixel * 4] = raw[source + (swapRedBlue ? 2 : 0)];
+            pixels[pixel * 4 + 1] = raw[source + 1];
+            pixels[pixel * 4 + 2] = raw[source + (swapRedBlue ? 0 : 2)];
+            pixels[pixel * 4 + 3] = 255;
+          }
+          return pixels;
+        };
+      }
+      const drawPair = async ({ floor, indirect }) => {
+        field.reset(90);
+        const uploaded = field.uploadTexture({ width: 256, height: 4, pixels: glassCode, wrap: 0, filter: 1 });
+        if (uploaded.code !== 0) throw new Error(`the backdrop was rejected: ${uploaded.code}`);
+        const backdrop = field.spawnMesh({ meshId: field.buildMesh({ kind: "plane", width: 6, depth: 6 }).id, position: [0.5, 0, -1.25], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 1], color: 0 }).lastSpawned;
+        field.material(backdrop, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
+        field.emissiveTexture(backdrop, uploaded.id);
+        const slab = field.spawn({ shape: "cube", position: [0, 0, 0], scale: [1, 1, 0.25], color: 0xff00ff }).lastSpawned;
+        field.material(slab, { metallic: 0, roughness: 0.2, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+        field.transmission(slab, 1);
+        field.absorption(slab, 1);
+        field.specular(slab, 0);
+        let camera;
+        let aim;
+        let environment;
+        if (floor) {
+          // a mirror under the slab (its bottom face is at y = -1), lit and seen from above
+          const mirror = field.spawnMesh({ meshId: field.buildMesh({ kind: "plane", width: 6, depth: 6 }).id, position: [0, -1, 1], rotation: [0, 0, 0], scale: [1, 1, 1], color: 0x808080 }).lastSpawned;
+          field.material(mirror, { metallic: 0.3, roughness: 0.05, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+          camera = [0.9, 1.4, 4.25];
+          aim = [0, -0.35, 0];
+          field.light([2, 6, 4], 0xffffff);
+          environment = { exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.6, ssrStrength: 1 };
+        } else {
+          camera = [0, 0, 4.25];
+          aim = glassFace;
+          field.light([0, 4, 0], 0x000000);
+          environment = { exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0, ssrStrength: 0 };
+        }
+        field.camera(camera, aim);
+        field.environment(environment);
+        fresh.setQuality({ refraction: true, ssr: floor, sceneIndirect: indirect, parallaxOcclusion: true, antialias: true, ssrDenoise: true, aoBilateral: true });
+        const frames = [];
+        let plan = null;
+        for (let index = 0; index < 2; index += 1) {
+          plan = field.renderPlan();
+          target = null;
+          fresh.render(plan, runtime.build_render_graph(plan));
+          frames.push(await read());
+        }
+        let apart = 0;
+        let level = 0;
+        for (let pixel = 0; pixel * 4 < frames[0].length; pixel += 1) {
+          let worst = 0;
+          for (let channel = 0; channel < 3; channel += 1) worst = Math.max(worst, Math.abs(frames[0][pixel * 4 + channel] - frames[1][pixel * 4 + channel]));
+          if (worst > 0) apart += 1;
+          level = Math.max(level, worst);
+        }
+        const rgb = glassChannels(frames[0], project(plan, aim));
+        return { apart, level, green: rgb[1] / Math.max(rgb[2], 1e-6) };
+      };
+      const plain = await drawPair({ floor: false, indirect: false });
+      const reflected = await drawPair({ floor: true, indirect: false });
+      const probed = await drawPair({ floor: true, indirect: true });
+      firstFrame[side] = { green: plain.green, apart: plain.apart, reflectedApart: reflected.apart, probedApart: probed.apart, level: Math.max(plain.level, reflected.level, probed.level) };
+      if (side === "webgpu") fresh.device.destroy();
+    }
     // Indirect light from the scene itself, a quality lever that is off by default: a
     // six-face probe integrated into a 17x32 direction table (16 cosine-weighted taps per
     // cell, indexed by world azimuth and height) replaces the diffuse ambient where geometry
@@ -2810,9 +2950,108 @@ async function pageOracles(config) {
       }
       errOff /= n;
       errOn /= n;
+      // 3) the sub-pixel trim (5.6d): small emissive blobs one to three pixels wide, each on
+      //    its own, on a dark sky. A post filter that blends a peak, or a pixel of an edge a
+      //    few pixels long, with its neighbours only dims it (solar's star points lost 5% of
+      //    their lit pixels), so with antialias on the blobs keep their count and their light.
+      //    The lever-off frame on the offscreen path stands for the unfiltered blobs: an
+      //    occlusion of 0.001 switches that path on without a visible change (emission does not
+      //    read it), while the lever-off frame itself is the direct path, which resolves after
+      //    the tone curve.
+      const stars = await (async () => {
+        engine.reset(95);
+        engine.camera([0, 0, 5], [0, 0, 0]);
+        engine.light([0, 4, 5], 0x000000);
+        engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, bloomStrength: 0, aoStrength: 0.001 });
+        const plan = engine.renderPlan();
+        const units = (height / 2) * plan.camera.focal / 5;
+        const hash = (n) => {
+          let x = (n * 2654435761) >>> 0;
+          x = ((x ^ (x >>> 15)) * 2246822519) >>> 0;
+          return ((x ^ (x >>> 13)) >>> 0) / 4294967296;
+        };
+        const vertices = [];
+        const indices = [];
+        let seed = 0;
+        let placed = 0;
+        // a blob in 45 of every 100 cells of an 8 pixel grid, at most 1 px off the cell's
+        // centre and at most 2.8 px wide: more than 3 px between blobs, so none has a lit
+        // neighbour outside its own 3 by 3, and the mesh stays under the vertex limit
+        for (let gy = 0; gy < Math.floor((height - 96) / 8); gy += 1) {
+          for (let gx = 0; gx < Math.floor((width - 96) / 8); gx += 1) {
+            seed += 1;
+            if (hash(seed) < 0.55) continue;
+            const size = [1.0, 1.4, 2.0, 2.8][Math.floor(hash(seed * 7 + 1) * 4)];
+            const cx = 48 + gx * 8 + 4 + (hash(seed * 13 + 2) - 0.5) * 2;
+            const cy = 48 + gy * 8 + 4 + (hash(seed * 17 + 3) - 0.5) * 2;
+            const half = 0.5 * size / units;
+            const x = (cx - width / 2) / units;
+            const y = -(cy - height / 2) / units;
+            const base = vertices.length / 8;
+            vertices.push(
+              x - half, y - half, 0, 0, 0, 1, 0, 0,
+              x + half, y - half, 0, 0, 0, 1, 1, 0,
+              x + half, y + half, 0, 0, 0, 1, 1, 1,
+              x - half, y + half, 0, 0, 0, 1, 0, 1,
+            );
+            indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+            placed += 1;
+          }
+        }
+        const mesh = engine.uploadMesh(new Float32Array(vertices), new Uint32Array(indices));
+        if (mesh.code !== 0) throw new Error(`the star blobs' mesh was refused: ${mesh.code} (${placed} blobs, ${vertices.length / 8} vertices)`);
+        const sky = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+        engine.material(sky, { metallic: 0, roughness: 1, emissive: 0.8, pattern: 0, patternScale: 1, clearcoat: 0 });
+        aaRenderer.setQuality({ antialias: false });
+        const reference = await capture(engine, backend, "post-aa-stars-offscreen");
+        aaRenderer.setQuality({ antialias: true });
+        const filtered = await capture(engine, backend, "post-aa-stars-on");
+        aaRenderer.setQuality({ antialias: false });
+        engine.reset(95);
+        engine.releaseMesh(mesh.id);
+        const luma = (shot, x, y) => {
+          const i = (y * width + x) * 4;
+          return 0.299 * shot[i] + 0.587 * shot[i + 1] + 0.114 * shot[i + 2];
+        };
+        let brightest = 0;
+        for (let i = 0; i < reference.length; i += 4) {
+          brightest = Math.max(brightest, 0.299 * reference[i] + 0.587 * reference[i + 1] + 0.114 * reference[i + 2]);
+        }
+        const litAt = 0.375 * brightest;
+        const read = (shot) => {
+          let count = 0;
+          let light = 0;
+          let peaks = 0;
+          let paired = 0;
+          for (let y = 1; y < height - 1; y += 1) {
+            for (let x = 1; x < width - 1; x += 1) {
+              const value = luma(shot, x, y);
+              if (value <= litAt) continue;
+              count += 1;
+              light += value;
+              const around = [luma(shot, x - 1, y), luma(shot, x + 1, y), luma(shot, x, y - 1), luma(shot, x, y + 1)];
+              // a peak: above all four of its neighbours
+              if (around.every((other) => value > other)) peaks += 1;
+              if (around.some((other) => other > litAt)) paired += 1;
+            }
+          }
+          return { count, light, peaks, paired };
+        };
+        const before = read(reference);
+        const after = read(filtered);
+        return {
+          placed,
+          brightest,
+          before,
+          after,
+          countRatio: after.count / Math.max(before.count, 1),
+          lightRatio: after.light / Math.max(before.light, 1),
+        };
+      })();
       return {
         errOff,
         errOn,
+        stars,
         ratio: errOn / Math.max(errOff, 1e-6),
         slope: Math.abs(slope),
         flatDiff,
@@ -4068,6 +4307,14 @@ async function pageOracles(config) {
     const stillPlain = await capture(engine, backend, "still-plain");
     const stillPlan = engine.renderPlan();
     const stillAa = await capture(engine, backend, "still-aa", [16, 0, 1]);
+    // with the antialias lever on, the still's last present skips the edge filter: the
+    // accumulated samples already carry the coverage, and a directional blur over them
+    // would only move it (5.6d)
+    const stillRenderer = backend === "webgl2" ? glRenderer : gpu;
+    stillRenderer.setQuality({ antialias: true });
+    const stillFiltered = await capture(engine, backend, "still-aa-lever", [16, 0, 1]);
+    stillRenderer.setQuality({ antialias: false });
+    const filteredEdge = edgeError(stillFiltered, stillPlan, Math.PI * 50 / 180);
     const stillAgain = await capture(engine, backend, null, [16, 0, 1]);
     const stillRestored = await capture(engine, backend, null);
     const plainEdge = edgeError(stillPlain, stillPlan, Math.PI * 50 / 180);
@@ -4869,7 +5116,7 @@ async function pageOracles(config) {
       culling,
       shadowFit,
       manyDraws,
-      stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain) },
+      stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain), filtered: filteredEdge.absolute, filteredShift: maxDiff(stillFiltered, stillAa) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
       lensDoF: { measured: lensDisc(lensNear), expected: lensClosedForm(lensAperture), near: lensNear, wide: lensWide, focus: lensFocus, sharp: lensSharp },
@@ -4882,6 +5129,7 @@ async function pageOracles(config) {
       heightSelfShadow,
       refractionSlab,
       refractionScatter,
+      firstFrame,
       sceneIndirectRoom,
       sceneIndirectFaces,
       sceneIndirectCentre,
@@ -5144,9 +5392,12 @@ export async function runPhysics(connect, DEMO_URL) {
       }
       {
         const finding = entry.stillAA;
-        const ok = finding.plain >= 0.05 && finding.ratio <= 0.4 && finding.drift <= 0.08;
+        // the still with the antialias lever on: its present skips the edge filter, so it reads
+        // like the one with the lever off (the coverage error within 10% and 0.002 px, the frames within a level)
+        const unfiltered = finding.filtered <= finding.still * 1.1 + 0.002 && finding.filteredShift <= 1;
+        const ok = finding.plain >= 0.05 && finding.ratio <= 0.4 && finding.drift <= 0.08 && unfiltered;
         failed ||= !ok;
-        console.log(`  ${"stillAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  slanted silhouette edge over ${finding.columns} columns, mean coverage error per column ${finding.plain.toFixed(3)} px in the plain frame against ${finding.still.toFixed(3)} px over 16 accumulated samples, ratio ${finding.ratio.toFixed(2)} (plain above 0.05, ratio below 0.4), signed drift ${finding.drift.toFixed(3)} px (below 0.08)`);
+        console.log(`  ${"stillAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  slanted silhouette edge over ${finding.columns} columns, mean coverage error per column ${finding.plain.toFixed(3)} px in the plain frame against ${finding.still.toFixed(3)} px over 16 accumulated samples, ratio ${finding.ratio.toFixed(2)} (plain above 0.05, ratio below 0.4), signed drift ${finding.drift.toFixed(3)} px (below 0.08); with the antialias lever on the still reads ${finding.filtered.toFixed(3)} px, its largest shift from the lever-off still ${finding.filteredShift} levels (within 10% and a level)`);
         if (process.env.TRACE) console.log(`  still raw ${JSON.stringify({ from: finding.from, to: finding.to, plainDrift: finding.plainDrift })}`);
       }
       {
@@ -5278,6 +5529,17 @@ export async function runPhysics(connect, DEMO_URL) {
         if (process.env.TRACE) console.log(`    refractionScatter raw ${JSON.stringify(finding)}`);
       }
       {
+        const finding = entry.firstFrame;
+        const expected = 0.65 * Math.exp(-0.5);
+        const sides = ["webgl2", "webgpu"];
+        const ok = sides.every((side) => finding[side].apart <= 8 && finding[side].reflectedApart <= 8 && finding[side].probedApart <= 8 && Math.abs(finding[side].green - expected) <= 0.012);
+        failed ||= !ok;
+        const column = (key) => sides.map((side) => finding[side][key]).join(" / ");
+        const ratio = () => sides.map((side) => finding[side].green.toFixed(4)).join(" / ");
+        console.log(`  ${"firstFrame".padEnd(17)} ${ok ? "pass" : "FAIL"}  drawn twice on a renderer that never drew before: the straight-on glass slab's first and second frame ${column("apart")} pixels apart, the slab on a mirror floor seen from above with reflections and the three filters ${column("reflectedApart")}, and the same with the scene probe on ${column("probedApart")} (limit 8; WebGL2 / WebGPU); the first frame reads green over blue ${ratio()} against the slab's own path ${expected.toFixed(4)} (3%)`);
+        if (process.env.TRACE) console.log(`    firstFrame raw ${JSON.stringify(finding)}`);
+      }
+      {
         const finding = entry.sceneIndirectRoom;
         const ok = finding.on.every((value, channel) => Math.abs(value - finding.expected[channel]) <= 0.012) &&
           Math.max(...finding.off) <= 0.004 &&
@@ -5352,10 +5614,15 @@ export async function runPhysics(connect, DEMO_URL) {
       }
       {
         const pa = entry.postAA;
+        const st = pa.stars;
+        // the scene has to hold both kinds of small feature, or the trim is not being read
+        const starsReadable = st.placed >= 100 && st.before.count >= 150 &&
+          st.before.peaks >= 100 && st.before.paired >= 0.15 * st.before.count;
+        const starsOk = starsReadable && st.countRatio >= 0.97 && st.lightRatio >= 0.97;
         const ok = pa.contrast > 0.4 && pa.errOff > 0.18 && pa.ratio <= 0.60 &&
-          pa.flatDiff === 0 && pa.featureOn === "fxaa-specular" && pa.featureOff === "off";
+          pa.flatDiff === 0 && pa.featureOn === "fxaa-specular" && pa.featureOff === "off" && starsOk;
         failed ||= !ok;
-        console.log(`  ${"postAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  tilted cutout silhouette (slope ${pa.slope.toFixed(3)}): coverage error off ${pa.errOff.toFixed(3)} px -> on ${pa.errOn.toFixed(3)} px (${(pa.ratio * 100).toFixed(1)}%, <=60%), flat shift ${pa.flatDiff} lv (0), features ${pa.featureOn}/${pa.featureOff}`);
+        console.log(`  ${"postAA".padEnd(17)} ${ok ? "pass" : "FAIL"}  tilted cutout silhouette (slope ${pa.slope.toFixed(3)}): coverage error off ${pa.errOff.toFixed(3)} px -> on ${pa.errOn.toFixed(3)} px (${(pa.ratio * 100).toFixed(1)}%, <=60%), flat shift ${pa.flatDiff} lv (0), features ${pa.featureOn}/${pa.featureOff}; the sub-pixel trim on ${st.placed} emissive blobs 1 to 3 px wide (${st.before.peaks} of the lit pixels are peaks, ${st.before.paired} sit in small blobs; ${starsReadable ? "readable" : "NOT READABLE"}): lit pixels ${st.before.count} -> ${st.after.count} (x${st.countRatio.toFixed(3)}, >= 0.97), their light x${st.lightRatio.toFixed(3)} (>= 0.97)`);
         if (process.env.TRACE) console.log(`    postAA raw ${JSON.stringify(pa)}`);
       }
       {

@@ -79,7 +79,15 @@
 //                                        frame differs from its second by more
 //                                        than eight pixels, or when the chapters
 //                                        drawn again in the opposite order do:
-//                                        "repeat and order")
+//                                        "repeat and order"); --levers-off
+//                                        first takes the four E6 levers out of
+//                                        the page's tier and reads both sides off
+//                                        renderers that never drew with them (the
+//                                        tier the page had before 5.6d), so the
+//                                        digests are the record those levers kept
+//                                        byte-identical, whatever the page starts
+//                                        on, and the WebGL2 side's first frame of
+//                                        a chapter is seen, as the stand-in's is
 //   node scripts/check/gpu.mjs cost      what one frame of the reference scene
 //                                        costs at each shadow softness (--soft
 //                                        0,0.8), on both backends, measured after
@@ -349,9 +357,30 @@ async function pageCompare(config) {
     }
     return first.toString(16).padStart(8, "0") + second.toString(16).padStart(8, "0");
   };
-  // the page applies its final tier at start-up (16x anisotropy) to its own WebGL2 renderer, which is the
-  // one captured below; the WebGPU standin follows it so both sides filter alike
-  if (typeof agentfield !== "undefined" && agentfield.renderer) {
+  // the page applies its final tier at start-up (16x anisotropy and, since 5.6d, its filters) to
+  // its own WebGL2 renderer, which is the one captured below; the WebGPU standin follows it so
+  // both sides filter alike.
+  // --levers-off takes the four E6 levers out of that tier on both renderers instead: the
+  // statement is the page's tier as it stood before 5.6d, whose 48 digests are the record every
+  // one of those levers kept byte-identical. Both sides then render on renderers that never
+  // drew with the levers (the WebGL2 side on a fresh one, made below)
+  let leversOff = null;
+  if (config.leversOff) {
+    const tier = agentfield.renderer.features;
+    leversOff = {
+      anisotropy: tier.anisotropy ?? 1,
+      volumeResolution: tier.volumeResolution ?? 1,
+      volumeSteps: tier.volumeSteps ?? 48,
+      parallaxOcclusion: (tier.parallaxOcclusion ?? "off") !== "off",
+      refraction: (tier.refraction ?? "off") !== "off",
+      sceneIndirect: (tier.sceneIndirect ?? "off") !== "off",
+      antialias: false,
+      ssrDenoise: false,
+      aoBilateral: false,
+      volumeDenoise: false,
+    };
+    gpu.setQuality(leversOff);
+  } else if (typeof agentfield !== "undefined" && agentfield.renderer) {
     gpu.setQuality({
       anisotropy: agentfield.renderer.features.anisotropy ?? 1,
       volumeResolution: agentfield.renderer.features.volumeResolution ?? 1,
@@ -401,23 +430,44 @@ async function pageCompare(config) {
       agentfield.engine.environment({ gradeSaturation: 1, gradeContrast: 1, gradeVignette: 0, gradeLift: 0, gradeGamma: 1, gradeGain: 1, gradeTone: 0 });
       switched.push("grading");
     }
-    const gl = agentfield.renderer.gl;
-    const width = gl.drawingBufferWidth;
-    const height = gl.drawingBufferHeight;
+    // --levers-off reads the WebGL2 side off a fresh renderer that never drew with the levers,
+    // as the stand-in never did. The page's own renderer starts with its tier, levers on, and on
+    // the real GPU it then reads a few hundred pixels one level away from a renderer that did
+    // not (studio 138, assembly 741, pelican 2901; the same pixels whether the levers were on
+    // for a frame or only named), which a digest cannot absorb. Switching the levers off after
+    // they were on does restore the levers-off picture exactly (0 pixels apart)
+    const glSide = leversOff
+      ? (window.__compareKit.glOff ??= runtime.create_webgl2_renderer(document.createElement("canvas")))
+      : agentfield.renderer;
+    if (leversOff) glSide.setQuality(leversOff);
+    const gl = glSide.gl;
     const readPage = () => {
-      agentfield.draw(false);
+      if (leversOff) {
+        agentfield.engine.setRenderer(glSide);
+        const pagePlan = agentfield.engine.renderPlan();
+        glSide.render(pagePlan, runtime.build_render_graph(pagePlan));
+      } else {
+        agentfield.draw(false);
+      }
+      // the size is taken after the draw: a fresh canvas only takes the plan's frame size on
+      // its first render
+      const width = gl.drawingBufferWidth;
+      const height = gl.drawingBufferHeight;
       const raw = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
       const pixels = new Uint8Array(width * height * 4);
       for (let row = 0; row < height; row += 1) pixels.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
-      return pixels;
+      return { pixels, width, height };
     };
     // each renderer draws the chapter twice: a frame that differs from its own
     // repeat depends on what was drawn before it. The second frame is the one
     // compared, the one a page shows
-    const webgl2First = readPage();
-    const glError = agentfield.renderer.getError();
-    const webgl2 = readPage();
+    const webgl2First = readPage().pixels;
+    const glError = glSide.getError();
+    const second = readPage();
+    const webgl2 = second.pixels;
+    const width = second.width;
+    const height = second.height;
     agentfield.engine.setRenderer(gpu);
     const plan = agentfield.engine.renderPlan();
     const graph = runtime.build_render_graph(plan);
@@ -577,10 +627,12 @@ async function checkCompare() {
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
     const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"];
-    const render = (scene) => browser.evaluate(async ({ scene, compareSource, summarizeSource }) => {
-      const frame = await (0, eval)(`(${compareSource})`)({ scene });
+    const leversOff = process.argv.includes("--levers-off");
+    if (leversOff) console.log("levers off: both sides are read off renderers that never drew with the levers, at the page's tier without its four E6 levers (the tier the page had before 5.6d)");
+    const render = (scene) => browser.evaluate(async ({ scene, leversOff, compareSource, summarizeSource }) => {
+      const frame = await (0, eval)(`(${compareSource})`)({ scene, leversOff });
       return (0, eval)(`(${summarizeSource})`)(frame);
-    }, { scene, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
+    }, { scene, leversOff, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
     for (const scene of scenes) results.push(await render(scene));
     // The same chapters once more, in the opposite order, on the renderers that
     // have just drawn all of them: a chapter that then shows another picture

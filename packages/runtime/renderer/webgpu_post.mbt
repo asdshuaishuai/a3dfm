@@ -3071,6 +3071,7 @@ fn render_webgpu_present(
   bloom_strength : Float,
   source_key : String,
   lens~ : Bool = false,
+  filtered~ : Bool = true,
 ) -> Unit {
   let environment = js_get(plan, "environment")
   let white = white_view(renderer)
@@ -3169,7 +3170,9 @@ fn render_webgpu_present(
     0.0F,
   ])
   let ae_tag = if has_auto_exposure { "-ae" } else { "" }
-  let run_aa = renderer.quality_aa > 0.5
+  // a still is accumulated from jittered samples and needs no edge filter: presenting
+  // it through one would only blur the coverage the samples already got right
+  let run_aa = renderer.quality_aa > 0.5 && filtered
   let present_view = if run_aa {
     if renderer.post.aa_frame.width != renderer.post.width ||
       renderer.post.aa_frame.height != renderer.post.height {

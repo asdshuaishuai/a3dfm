@@ -2397,6 +2397,7 @@ fn present_scene(
   bloom_strength : Float,
   linear : Bool,
   lens~ : Bool = false,
+  filtered~ : Bool = true,
 ) -> Unit raise {
   let gl = renderer.gl
   let environment = js_get(plan, "environment")
@@ -2422,7 +2423,9 @@ fn present_scene(
     run_bloom(renderer, plan)
   }
   profile_mark(renderer, "bloom")
-  let run_aa = renderer.quality_aa > 0.5
+  // a still is accumulated from jittered samples and needs no edge filter: presenting
+  // it through one would only blur the coverage the samples already got right
+  let run_aa = renderer.quality_aa > 0.5 && filtered
   if run_aa {
     ensure_aa_target(renderer, width, height)
     gl_bind_framebuffer(

@@ -1282,7 +1282,14 @@ fn render_color(
       run_bloom(renderer, plan)
     }
     present_scene(
-      renderer, plan, width, height, has_bloom, bloom_strength, true,
+      renderer,
+      plan,
+      width,
+      height,
+      has_bloom,
+      bloom_strength,
+      true,
+      filtered=false,
     )
     return
   }
@@ -1414,6 +1421,14 @@ fn render_color(
       }
       let reflect_overlay = has_ssr && opaque_count < groups.length()
       let mut switched_refraction = false
+      // the far surface of every transmissive volume comes before the first draw that
+      // refracts, the overlay's as well as the batch's: drawn later, the overlay read the
+      // one the frame before left behind, or on a renderer's first frame the scene's own
+      // depth, so that frame differed from every one after it
+      if has_transmission && renderer.quality_refraction > 0.5 {
+        render_back_depth(renderer, plan, groups, opaque_count, width, height)
+        profile_mark(renderer, "backDepth")
+      }
       if reflect_overlay {
         if !has_ao {
           render_depth_prepass(renderer, plan, groups, width, height)
@@ -1477,9 +1492,6 @@ fn render_color(
         profile_mark(renderer, "volumes")
       }
       if has_transmission && renderer.quality_refraction > 0.5 {
-        // the far surface of every transmissive volume, before the batch reads it
-        render_back_depth(renderer, plan, groups, opaque_count, width, height)
-        profile_mark(renderer, "backDepth")
         gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), msaa)
         gl_viewport(gl, 0, 0, width, height)
         if !switched_refraction {

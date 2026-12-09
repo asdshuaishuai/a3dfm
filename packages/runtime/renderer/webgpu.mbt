@@ -2327,6 +2327,7 @@ fn render_still(
     0.0F,
     bloom,
     "still",
+    filtered=false,
   )
   gpu_queue_submit(
     renderer.device,

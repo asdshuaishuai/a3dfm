@@ -8,6 +8,10 @@ priv struct Quality {
   parallax : Bool
   refraction : Bool
   indirect : Bool
+  antialias : Bool
+  denoise : Bool
+  bilateral : Bool
+  volume_denoise : Bool
   anisotropy : Int32
   volume_resolution : Float
   volume_steps : Int32
@@ -25,6 +29,10 @@ fn quality_tier(name : String) -> Quality {
       parallax: false,
       refraction: false,
       indirect: false,
+      antialias: true,
+      denoise: false,
+      bilateral: false,
+      volume_denoise: true,
       anisotropy: 1,
       volume_resolution: 0.25,
       volume_steps: 28,
@@ -39,6 +47,10 @@ fn quality_tier(name : String) -> Quality {
       parallax: true,
       refraction: true,
       indirect: true,
+      antialias: true,
+      denoise: true,
+      bilateral: false,
+      volume_denoise: true,
       anisotropy: 4,
       volume_resolution: 0.5,
       volume_steps: 40,
@@ -53,6 +65,10 @@ fn quality_tier(name : String) -> Quality {
       parallax: true,
       refraction: true,
       indirect: true,
+      antialias: true,
+      denoise: true,
+      bilateral: true,
+      volume_denoise: true,
       anisotropy: 16,
       volume_resolution: 0.5,
       volume_steps: 64,
@@ -271,6 +287,20 @@ fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
     .to_int() *
     4
   ignore(call_engine(state, "frameSize", [to_js(width), to_js(height)]))
+  renderer_do(state, "setQuality", [to_js(quality_config(tier))])
+  ignore(publish_quality(state))
+  if refresh && !state.playing {
+    render_frame(state, call_engine(state, "renderPlan", []))
+  }
+}
+
+///|
+// the whole statement a tier sends to the renderer: the effect switches, every opt-in
+// lever, and the filtering and volume settings. The edge filter and the volume's filter
+// are in every tier (a lower resolution needs the first more, and the second costs
+// little there), the reflection's filter comes with the reflection, and the occlusion's
+// with the occlusion, which the final tier alone draws
+fn quality_config(tier : Quality) -> JsObject {
   let config = js_object_new()
   js_set(config, "ssr", to_js(tier.ssr))
   js_set(config, "ao", to_js(tier.ao))
@@ -278,14 +308,14 @@ fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   js_set(config, "parallaxOcclusion", to_js(tier.parallax))
   js_set(config, "refraction", to_js(tier.refraction))
   js_set(config, "sceneIndirect", to_js(tier.indirect))
+  js_set(config, "antialias", to_js(tier.antialias))
+  js_set(config, "ssrDenoise", to_js(tier.denoise))
+  js_set(config, "aoBilateral", to_js(tier.bilateral))
+  js_set(config, "volumeDenoise", to_js(tier.volume_denoise))
   js_set(config, "anisotropy", to_js(tier.anisotropy))
   js_set(config, "volumeResolution", to_js(tier.volume_resolution))
   js_set(config, "volumeSteps", to_js(tier.volume_steps))
-  renderer_do(state, "setQuality", [to_js(config)])
-  ignore(publish_quality(state))
-  if refresh && !state.playing {
-    render_frame(state, call_engine(state, "renderPlan", []))
-  }
+  config
 }
 
 ///|
@@ -306,6 +336,10 @@ fn publish_quality(state : AppState) -> JsValue {
   js_set(report, "parallaxOcclusion", to_js(tier.parallax))
   js_set(report, "refraction", to_js(tier.refraction))
   js_set(report, "sceneIndirect", to_js(tier.indirect))
+  js_set(report, "antialias", to_js(tier.antialias))
+  js_set(report, "ssrDenoise", to_js(tier.denoise))
+  js_set(report, "aoBilateral", to_js(tier.bilateral))
+  js_set(report, "volumeDenoise", to_js(tier.volume_denoise))
   let features : JsObject = from_js(js_get(state.renderer, "features"))
   js_set(report, "anisotropy", js_get(to_js(features), "anisotropy"))
   js_set(
@@ -416,6 +450,13 @@ pub fn simulate_quality_auto(
     ignore(quality_step(state, value))
   }
   quality_report(state)
+}
+
+///|
+// what a tier sends to the renderer, for a test to read: an unknown name is the final tier
+#export_name("quality_tier_config")
+pub fn quality_tier_config(name : String) -> JsObject {
+  quality_config(quality_tier(name))
 }
 
 ///|

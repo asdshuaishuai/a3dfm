@@ -512,11 +512,24 @@ const POST_SHADER : String =
   #|  let span = max(distNeg + distPos, 1e-6);
   #|  let lumaCenterSmaller = lumaM < lumaLocalAvg;
   #|  let goodSpan = (select(lumaEndPos, lumaEndNeg, isNegCloser) < 0.0) != lumaCenterSmaller;
-  #|  let edgeOffset = select(0.0, 0.5 - distMin / span, goodSpan);
+  #|  var edgeOffset = select(0.0, 0.5 - distMin / span, goodSpan);
   #|  let lumaAvg = (2.0 * (lumaN + lumaS + lumaE + lumaW) + lumaNW + lumaNE + lumaSW + lumaSE) / 12.0;
   #|  let subpix = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0, 1.0);
   #|  let subpixBlend = (-2.0 * subpix + 3.0) * subpix * subpix;
-  #|  let subpixOffset = subpixBlend * subpixBlend * 0.75;
+  #|  var subpixOffset = subpixBlend * subpixBlend * 0.75;
+  #|  // the sub-pixel trim. A sample of an edge lies between its two neighbours along the
+  #|  // edge's normal and on an edge that runs on. A peak, or a pixel on an edge only a few
+  #|  // pixels long, belongs to something a pixel or three wide (a star point's blob), and
+  #|  // blending it with its neighbours would only dim it
+  #|  let lumaA = select(lumaW, lumaN, isHorizontal);
+  #|  let lumaB = select(lumaE, lumaS, isHorizontal);
+  #|  let peak = max(max(lumaM - max(lumaA, lumaB), min(lumaA, lumaB) - lumaM), 0.0);
+  #|  let band = max(0.25 * lumaRange, 1e-4);
+  #|  let spanPx = span / max(select(texel.x, texel.y, isHorizontal), 1e-6);
+  #|  let edgeLength = clamp((spanPx - 5.0) / 4.0, 0.0, 1.0);
+  #|  let trim = (1.0 - clamp(peak / band, 0.0, 1.0)) * edgeLength;
+  #|  subpixOffset = subpixOffset * trim;
+  #|  edgeOffset = edgeOffset * edgeLength;
   #|  let finalOffset = max(edgeOffset, subpixOffset);
   #|  let finalUv = uv + select(vec2f(finalOffset * stepLen, 0.0), vec2f(0.0, finalOffset * stepLen), isHorizontal);
   #|  return vec4f(aaSample(finalUv), 1.0);

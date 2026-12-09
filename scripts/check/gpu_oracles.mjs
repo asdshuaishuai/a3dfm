@@ -2875,17 +2875,20 @@ async function pageOracles(config) {
     // Additive blending adds light: with the HDR path both backends sum linear
     // radiance and tone-map once, so one additive quad at opacity 0.5 adds half the
     // radiance of the same quad drawn opaque, and two stacked add the whole of it.
+    // A third quad at opacity 0.25 adds a quarter: below one half an additive
+    // surface is not a cutout one, and nothing may be discarded there (the WebGPU
+    // shaders dropped every additive fragment under one half until 2026-12-09).
     // The plane is built horizontal, so the quads are turned to face the camera
     // (edge-on they only ever showed the background at the centre pixel), and the
     // emission is large enough that 8-bit rounding stays small. The background is
     // read where no quad covers it and taken off the additive pixels.
-    const additiveProbe = async (count, additive) => {
+    const additiveProbe = async (count, additive, opacity = 0.5) => {
       engine.reset(94);
       const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
       for (let i = 0; i < count; i += 1) {
         const s = engine.spawnMesh({ meshId: quad.id, position: [0, 0, -i * 0.05], rotation: [Math.PI / 2, 0, 0], color: 0xffffff }).lastSpawned;
         engine.material(s, { metallic: 0, roughness: 1, emissive: 0.5, pattern: 0, patternScale: 1, clearcoat: 0 });
-        if (additive) { engine.opacity(s, 0.5); engine.opacityMode(s, "additive"); }
+        if (additive) { engine.opacity(s, opacity); engine.opacityMode(s, "additive"); }
       }
       engine.camera([0, 0, 4], [0, 0, 0]);
       engine.light([0, 6, 4], 0x000000);
@@ -2901,15 +2904,18 @@ async function pageOracles(config) {
     const addOpaque = await additiveProbe(1, false);
     const addOne = await additiveProbe(1, true);
     const addTwo = await additiveProbe(2, true);
+    const addQuarter = await additiveProbe(1, true, 0.25);
     const additiveBlend = {
       reference: addOpaque.centre,
       background: addOne.background,
       corner: addOne.corner,
       one: addOne.centre - addOne.background,
       two: addTwo.centre - addTwo.background,
+      quarter: addQuarter.centre - addQuarter.background,
     };
     additiveBlend.ratioOne = additiveBlend.one / Math.max(additiveBlend.reference, 1e-9);
     additiveBlend.ratioTwo = additiveBlend.two / Math.max(additiveBlend.reference, 1e-9);
+    additiveBlend.ratioQuarter = additiveBlend.quarter / Math.max(additiveBlend.reference, 1e-9);
     // Physical sky background: with skyBackground=1, looking toward the sun is
     // strictly brighter than looking away, and skyBackground=0 leaves clear dark.
     const skyProbe = async (strength, target) => {
@@ -4860,9 +4866,10 @@ export async function runPhysics(connect, DEMO_URL) {
         // independent of the second layer's opacity: see design doc §20.2)
         const errorOne = Math.abs(finding.ratioOne - 0.5);
         const errorTwo = Math.abs(finding.ratioTwo - 1);
-        const ok = finding.reference > 0.5 && errorOne <= 0.06 && errorTwo <= 0.06;
+        const errorQuarter = Math.abs(finding.ratioQuarter - 0.25);
+        const ok = finding.reference > 0.5 && errorOne <= 0.06 && errorTwo <= 0.06 && errorQuarter <= 0.04;
         failed ||= !ok;
-        console.log(`  ${"additiveBlend".padEnd(17)} ${ok ? "pass" : "FAIL"}  additive light against an opaque quad of the same emission (radiance ${finding.reference.toFixed(3)}, background ${finding.background.toFixed(3)}): one layer at opacity 0.5 adds ${finding.ratioOne.toFixed(3)}x (within 6% of 0.500), two stacked layers add ${finding.ratioTwo.toFixed(3)}x (within 6% of 1.000); a corner pixel ${finding.corner.slice(0, 3).join("/")} stays the background`);
+        console.log(`  ${"additiveBlend".padEnd(17)} ${ok ? "pass" : "FAIL"}  additive light against an opaque quad of the same emission (radiance ${finding.reference.toFixed(3)}, background ${finding.background.toFixed(3)}): one layer at opacity 0.5 adds ${finding.ratioOne.toFixed(3)}x (within 6% of 0.500), two stacked layers add ${finding.ratioTwo.toFixed(3)}x (within 6% of 1.000), one layer at opacity 0.25 adds ${finding.ratioQuarter.toFixed(3)}x (within 4% of 0.250); a corner pixel ${finding.corner.slice(0, 3).join("/")} stays the background`);
       }
       {
         const finding = entry.skyBackground;

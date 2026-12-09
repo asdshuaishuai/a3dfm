@@ -766,7 +766,9 @@ const SHADER : String =
   #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
   #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
   #|  let texel = textureSample(baseTexture, baseSampler, uv);
-  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacity * texel.a < 0.5) { discard; }
+  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity * texel.a < 0.5) {
+  #|    discard;
+  #|  }
   #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
   #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
   #|  var roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
@@ -1410,7 +1412,9 @@ const PARAM_SHADER : String =
   #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
   #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
   #|  let texel = textureSample(baseTexture, baseSampler, uv);
-  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacity * texel.a < 0.5) { discard; }
+  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity * texel.a < 0.5) {
+  #|    discard;
+  #|  }
   #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
   #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
   #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);

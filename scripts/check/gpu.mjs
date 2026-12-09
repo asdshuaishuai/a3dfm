@@ -76,9 +76,10 @@
 //                                        (the second of two per backend: the
 //                                        WebGPU stand-in lives for the whole run,
 //                                        and the run fails when a chapter's first
-//                                        frame differs from its second, or when
-//                                        the chapters drawn again in the opposite
-//                                        order differ: "repeat and order")
+//                                        frame differs from its second by more
+//                                        than eight pixels, or when the chapters
+//                                        drawn again in the opposite order do:
+//                                        "repeat and order")
 //   node scripts/check/gpu.mjs cost      what one frame of the reference scene
 //                                        costs at each shadow softness (--soft
 //                                        0,0.8), on both backends, measured after
@@ -107,7 +108,14 @@
 //
 // Parity is judged on what both backends declare: features one backend lacks
 // are switched off before comparing, and textured scenes get a wider tolerance
-// because the backends round mip levels differently when minifying.
+// because the backends round mip levels differently when minifying. Whichever
+// the tolerance, few pixels may be far apart between the two frames (more than
+// 48 levels): that is a class of geometry one backend leaves out or draws
+// another way, which a mean over the whole frame hides as long as the class is
+// thin. The share a chapter may have is a ratchet (`farCeilings` by checkCompare):
+// a chapter not listed gets 0.5%, and a listed ceiling is only ever lowered,
+// when what causes that chapter's share is fixed (the open causes are listed as
+// REN-19 in the next-version design doc).
 //
 // Environment:
 //   Start the browser with scripts/check/browser.mjs first: `software` is the
@@ -325,6 +333,13 @@ async function pageCompare(config) {
   const gpuErrors = kit.errors;
   // A frame's identity, for before/after evidence: two FNV-1a lanes over the
   // bytes, so a digest printed by an earlier run can be compared by eye.
+  const pixelsApart = (left, right) => {
+    let count = 0;
+    for (let index = 0; index < left.length; index += 4) {
+      if (left[index] !== right[index] || left[index + 1] !== right[index + 1] || left[index + 2] !== right[index + 2]) count += 1;
+    }
+    return count;
+  };
   const digestPixels = (pixels) => {
     let first = 0x811c9dc5;
     let second = 0x01000193;
@@ -357,20 +372,31 @@ async function pageCompare(config) {
     // rest off before comparing, and say so in the report.
     const declared = agentfield.renderer.features;
     const neutralized = Object.keys(declared).filter((key) => gpu.features[key] !== declared[key]);
+    // the features this comparison really takes out of the scene; the rest of the
+    // differing ones are only reported, since nothing here can switch them
+    const switched = [];
     if (neutralized.includes("absorption")) {
+      let absorbed = false;
       for (const entity of agentfield.engine.observe().entities) {
-        if (entity.absorption > 0) agentfield.engine.absorption(entity.id, 0);
+        if (entity.absorption > 0) {
+          agentfield.engine.absorption(entity.id, 0);
+          absorbed = true;
+        }
       }
+      if (absorbed) switched.push("absorption");
     }
     const environment = agentfield.engine.renderPlan().environment;
     if (neutralized.includes("ssao") && environment.aoStrength > 0) {
       agentfield.engine.environment({ aoStrength: 0 });
+      switched.push("ssao");
     }
     if (neutralized.includes("bloom") && environment.bloomStrength > 0) {
       agentfield.engine.environment({ bloomStrength: 0 });
+      switched.push("bloom");
     }
     if (neutralized.includes("grading") && (environment.gradeSaturation !== 1 || environment.gradeContrast !== 1 || environment.gradeVignette !== 0 || environment.gradeLift !== 0 || environment.gradeGamma !== 1 || environment.gradeGain !== 1 || environment.gradeTone !== 0)) {
       agentfield.engine.environment({ gradeSaturation: 1, gradeContrast: 1, gradeVignette: 0, gradeLift: 0, gradeGamma: 1, gradeGain: 1, gradeTone: 0 });
+      switched.push("grading");
     }
     const gl = agentfield.renderer.gl;
     const width = gl.drawingBufferWidth;
@@ -399,10 +425,15 @@ async function pageCompare(config) {
     gpu.render(plan, graph);
     const webgpu = await readGpu();
     agentfield.engine.setRenderer(agentfield.renderer);
+    // the chapter's second frames stay in the page for the pass that draws the
+    // chapters in the opposite order
+    const earlier = window.__compareFrames?.[config.scene] ?? null;
+    window.__compareFrames = { ...(window.__compareFrames ?? {}), [config.scene]: { webgl2, webgpu } };
     const textured = plan.draws.some((draw) => [draw.textureId, draw.normalTextureId, draw.roughnessTextureId, draw.emissiveTextureId, draw.metallicTextureId].some((id) => id > 0));
     return {
       name: `${config.scene} scene`,
       neutralized,
+      switched,
       textured,
       width,
       height,
@@ -415,6 +446,8 @@ async function pageCompare(config) {
       triangles: [plan.triangles, plan.triangles],
       digests: [digestPixels(webgl2), digestPixels(webgpu)],
       firstDigests: [digestPixels(webgl2First), digestPixels(webgpuFirst)],
+      repeatPixels: [pixelsApart(webgl2First, webgl2), pixelsApart(webgpuFirst, webgpu)],
+      orderPixels: earlier ? [pixelsApart(earlier.webgl2, webgl2), pixelsApart(earlier.webgpu, webgpu)] : null,
     };
   }
   const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
@@ -464,6 +497,11 @@ function pageSummarize(frame) {
   let max = 0;
   let within = 0;
   let lit = 0;
+  // A pixel the two backends see more than this many levels apart. Filtering and
+  // rounding disagree by a few levels; a whole class of geometry that one backend
+  // does not draw disagrees by its own brightness, on every pixel of it.
+  const farLevel = 48;
+  let far = 0;
   for (let pixel = 0; pixel < total; pixel += 1) {
     let difference = 0;
     for (let channel = 0; channel < 3; channel += 1) {
@@ -472,6 +510,7 @@ function pageSummarize(frame) {
     sum += difference;
     if (difference > max) max = difference;
     if (difference <= 16) within += 1;
+    if (difference > farLevel) far += 1;
     if (frame.webgl2[pixel * 4] + frame.webgl2[pixel * 4 + 1] + frame.webgl2[pixel * 4 + 2] > 60) lit += 1;
   }
   return {
@@ -482,7 +521,10 @@ function pageSummarize(frame) {
     hashes: frame.hashes,
     digests: frame.digests,
     firstDigests: frame.firstDigests ?? frame.digests,
+    repeatPixels: frame.repeatPixels ?? null,
+    orderPixels: frame.orderPixels ?? null,
     neutralized: frame.neutralized ?? [],
+    switched: frame.switched ?? [],
     textured: frame.textured ?? false,
     glError: frame.glError,
     gpuErrors: frame.gpuErrors,
@@ -490,6 +532,7 @@ function pageSummarize(frame) {
     meanAbsDiff: sum / total,
     maxDiff: max,
     pctWithin16: (100 * within) / total,
+    pctFar: (100 * far) / total,
     litPixels: lit,
   };
 }
@@ -497,6 +540,13 @@ function pageSummarize(frame) {
 async function checkPhysics() {
   return runPhysics(connect, DEMO_URL);
 }
+
+// The share of pixels more than 48 levels apart that each chapter still shows
+// between the backends, in percent, recorded 2026-12-09 after the additive
+// discard was fixed (SwiftShader / real GPU): forge 0.81 / 0.77, gallery 0.57 /
+// 0.57, atrium 3.38 / 3.39, pelican 2.01 / 2.07; every other chapter is under
+// 0.15. Lower one when its cause is fixed.
+const farCeilings = { forge: 0.9, gallery: 0.6, atrium: 3.6, pelican: 2.2 };
 
 async function checkCompare() {
   const browser = await connect();
@@ -546,35 +596,52 @@ async function checkCompare() {
   const backends = ["webgl2", "webgpu"];
   let carriedCount = 0;
   let unrepeatCount = 0;
-  // the backends whose first frame of a chapter differs from the second
-  const unrepeated = (outcome) => backends.filter((_, index) => outcome.firstDigests[index] !== outcome.digests[index]);
+  // Two draws of one plan may part on a few pixels where a sub-pixel edge falls
+  // on a sample point: the real GPU settles those by rounding from one frame to
+  // the next (the solar chapter's innermost guide does it on one pixel). Anything
+  // larger is state carried from one frame into the next.
+  const tieAllowance = 8;
+  const repeatOf = (outcome) => outcome.repeatPixels ?? backends.map((_, index) => (outcome.firstDigests[index] !== outcome.digests[index] ? Infinity : 0));
+  // what a backend's first and second frame, or its two passes, differ by, in pixels
+  const apart = (counts) => backends.map((backend, index) => ` ${backend} ${counts[index]}`).join(",");
+  const unrepeated = (outcome) => backends.filter((_, index) => repeatOf(outcome)[index] > tieAllowance);
   for (const outcome of again) {
     const repeat = unrepeated(outcome);
     unrepeatCount += repeat.length;
     failed ||= repeat.length > 0;
-    if (repeat.length > 0) console.log(`${outcome.name} drawn in the opposite order: its first frame differs from the second on ${repeat.join(", ")}`);
+    if (repeat.length > 0) console.log(`${outcome.name} drawn in the opposite order: its first frame differs from the second on ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels`);
+    else if (repeatOf(outcome).some((count) => count > 0)) console.log(`${outcome.name} drawn in the opposite order, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
   }
   const afterAll = new Map(again.map((outcome) => [outcome.name, outcome]));
   for (const outcome of results) {
     // Untextured scenes must agree closely. Sampled textures narrow the
     // agreement: the two backends round mip levels differently when a texture
-    // is minified, so textured scenes get their own, stated tolerance.
+    // is minified, so textured scenes get their own, stated tolerance. Either
+    // way almost no pixel may be far apart: that is a class of geometry one of
+    // them leaves out, which the mean hides when the class is thin (the solar
+    // chapter's orbit guides sat inside the textured tolerance until 2026-12-09).
     const [meanLimit, withinLimit] = outcome.textured ? [8, 88] : [0.5, 99];
-    const same = outcome.glError === 0 && outcome.gpuErrors.length === 0 && outcome.deviceState === "alive" && outcome.litPixels > 1000 && outcome.meanAbsDiff <= meanLimit && outcome.pctWithin16 >= withinLimit;
+    const farLimit = farCeilings[outcome.name.split(" ")[0]] ?? 0.5;
+    const same = outcome.glError === 0 && outcome.gpuErrors.length === 0 && outcome.deviceState === "alive" && outcome.litPixels > 1000 && outcome.meanAbsDiff <= meanLimit && outcome.pctWithin16 >= withinLimit && outcome.pctFar <= farLimit;
     const repeat = unrepeated(outcome);
     unrepeatCount += repeat.length;
     const other = afterAll.get(outcome.name);
-    const carried = backends.filter((_, index) => other.digests[index] !== outcome.digests[index]);
+    const order = other.orderPixels ?? backends.map((_, index) => (other.digests[index] !== outcome.digests[index] ? Infinity : 0));
+    const carried = backends.filter((_, index) => order[index] > tieAllowance);
     carriedCount += carried.length;
     failed ||= !same || repeat.length > 0 || carried.length > 0;
-    console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinLimit}% within 16)`);
-    if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")} (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})`);
-    if (carried.length > 0) console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")} (then webgl2/webgpu ${other.digests.join(" / ")})`);
+    console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinLimit}% within 16; at most ${farLimit}% of the pixels over 48 levels apart)`);
+    if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})`);
+    else if (repeatOf(outcome).some((count) => count > 0)) console.log(`  drawn again, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+    if (carried.length > 0) console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")}${apart(order)} pixels (then webgl2/webgpu ${other.digests.join(" / ")})`);
+    else if (order.some((count) => count > 0)) console.log(`  after the other chapters,${apart(order)} pixels apart (within ${tieAllowance}: a rasterization tie)`);
     console.log(`  ${outcome.size}, draws webgl2/webgpu ${outcome.draws.join("/")}, triangles ${outcome.triangles.join("/")}, state hash ${outcome.hashes ? outcome.hashes.join(" / ") : "n/a"}`);
-    console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
+    console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, ${outcome.pctFar.toFixed(2)}% over 48 levels apart, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
     console.log(`  pixel digest webgl2/webgpu ${outcome.digests.join(" / ")}`);
     console.log(`  GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
-    if (outcome.neutralized.length > 0) console.log(`  declared on one backend only, switched off for both: ${outcome.neutralized.join(", ")}`);
+    if (outcome.switched.length > 0) console.log(`  declared on one backend only, switched off for both: ${outcome.switched.join(", ")}`);
+    const merelyDifferent = outcome.neutralized.filter((key) => !outcome.switched.includes(key));
+    if (merelyDifferent.length > 0) console.log(`  features whose values differ between the backends (reported, not switched): ${merelyDifferent.join(", ")}`);
     for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
   }
   console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (twelve chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);

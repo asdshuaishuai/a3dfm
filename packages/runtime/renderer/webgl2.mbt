@@ -503,6 +503,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "sceneProbe",
     to_js(if renderer.hdr { "atlas-6-face" } else { "none" }),
   )
+  js_set(features, "transparentSamples", to_js("msaa"))
   let quality = js_object_new()
   js_set(quality, "tier", to_js("final"))
   js_set(quality, "auto", to_js(false))

@@ -217,6 +217,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
   js_set(features, "shadowFit", to_js("visible-content"))
   js_set(features, "sceneProbe", to_js("atlas-6-face"))
+  js_set(features, "transparentSamples", to_js("single"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "linePrimitives", to_js("screen-space-quad"))
   let quality = js_object_new()

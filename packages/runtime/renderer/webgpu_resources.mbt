@@ -164,6 +164,7 @@ priv struct GpuRenderer {
   mut quality_refraction : Float
   mut quality_aa : Float
   mut quality_denoise : Float
+  mut quality_volume_denoise : Float
   mut quality_ao_bilateral : Float
   mut volume_resolution : Float
   mut volume_steps : Int32

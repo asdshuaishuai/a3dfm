@@ -87,7 +87,10 @@ const POST_PASS_SSR_DENOISE : Int32 = 26
 const POST_PASS_SSR_DENOISE_SECOND : Int32 = 27
 
 ///|
-const POST_PASS_COUNT : Int32 = 28
+const POST_PASS_VOLUME_DENOISE : Int32 = 28
+
+///|
+const POST_PASS_COUNT : Int32 = 29
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 96
@@ -135,6 +138,8 @@ priv struct GpuPost {
   volume_variant_pipelines : Array[GpuRenderPipeline?]
   volume_variant_half_pipelines : Array[GpuRenderPipeline?]
   volume_upsample_pipeline : GpuRenderPipeline
+  volume_denoise_pipeline : GpuRenderPipeline
+  mut volume_filter : GpuTarget
   sky_bg_pipeline : GpuRenderPipeline
   space_time_pipeline : GpuRenderPipeline
   ssr_trace_pipeline : GpuRenderPipeline
@@ -812,6 +817,10 @@ fn create_gpu_post(
     AO_BILATERAL_SHADER,
   )
   let ssr_denoise_shader = gpu_create_shader_module(device, SSR_DENOISE_SHADER)
+  let volume_denoise_shader = gpu_create_shader_module(
+    device,
+    VOLUME_DENOISE_SHADER,
+  )
   let passes : Array[GpuPostPass] = []
   for _ in 0..<POST_PASS_COUNT {
     passes.push(create_post_pass(device, uniform_layout))
@@ -887,6 +896,10 @@ fn create_gpu_post(
     volume_upsample_pipeline: create_volume_upsample_pipeline(
       device, post_shader, "rgba16float", post_pipeline_layout,
     ),
+    volume_denoise_pipeline: create_post_pipeline(
+      device, volume_denoise_shader, "volumeDenoiseMain", "rgba16float", post_pipeline_layout,
+    ),
+    volume_filter: empty_target(),
     sky_bg_pipeline: create_sky_bg_pipeline(
       device, post_shader, volume_shader, "rgba16float", depth_pipeline_layout, "skyBgMain",
     ),
@@ -1423,6 +1436,29 @@ fn ensure_volume_half_target(
 }
 
 ///|
+// the second target of the half resolution volume's filter, made again with
+// every size
+fn ensure_volume_filter_target(
+  renderer : GpuRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit {
+  if renderer.post.volume_filter.width == width &&
+    renderer.post.volume_filter.height == height {
+    return
+  }
+  destroy_target(renderer.post.volume_filter)
+  renderer.post.volume_filter = create_target(
+    renderer.device,
+    width,
+    height,
+    "rgba16float",
+  )
+  renderer.post.version = renderer.post.version + 1
+  renderer.post.groups = js_object_new()
+}
+
+///|
 // a specialised volume pipeline (1 the normal shading, 2 the geometry shadow
 // a field receives), built the first time a field with those switches is drawn
 fn ensure_volume_variant_pipeline(
@@ -1758,6 +1794,56 @@ fn render_webgpu_volumes(
       gpu_pass_set_bind_group(half_pass, 1, group)
       gpu_pass_draw(half_pass, 3)
       gpu_pass_end(half_pass)
+      if renderer.quality_volume_denoise > 0.5 {
+        // the half resolution volume through the filter twice, into the second
+        // target and back into its own, from where the upsampling reads it
+        ensure_volume_filter_target(renderer, draw_width, draw_height)
+        let white = white_view(renderer)
+        post_write(renderer, POST_PASS_VOLUME_DENOISE, [
+          Float::from_int(draw_width),
+          Float::from_int(draw_height),
+          0.0F,
+          0.0F,
+        ])
+        run_post_pass(
+          renderer,
+          encoder,
+          renderer.post.volume_denoise_pipeline,
+          POST_PASS_VOLUME_DENOISE,
+          post_textures(
+            renderer,
+            "vol-denoise-\{draw_width}x\{draw_height}",
+            renderer.post.volume_half.view,
+            white,
+            white,
+            white,
+            white,
+            white_view(renderer),
+          ),
+          renderer.post.volume_filter.view,
+          "clear",
+          "store",
+        )
+        run_post_pass(
+          renderer,
+          encoder,
+          renderer.post.volume_denoise_pipeline,
+          POST_PASS_VOLUME_DENOISE,
+          post_textures(
+            renderer,
+            "vol-denoise-back-\{draw_width}x\{draw_height}",
+            renderer.post.volume_filter.view,
+            white,
+            white,
+            white,
+            white,
+            white_view(renderer),
+          ),
+          renderer.post.volume_half.view,
+          "clear",
+          "store",
+        )
+      }
       post_write(renderer, POST_PASS_VOLUME_UPSAMPLE, [
         Float::from_int(full_width),
         Float::from_int(full_height),
@@ -1926,6 +2012,8 @@ fn ensure_post_targets(
   destroy_target(renderer.post.accumulate)
   destroy_target(renderer.post.volume_half)
   renderer.post.volume_half = empty_target()
+  destroy_target(renderer.post.volume_filter)
+  renderer.post.volume_filter = empty_target()
   destroy_target(renderer.post.ssr_material)
   destroy_target(renderer.post.ssr_frame)
   destroy_target(renderer.post.ssr_shading)

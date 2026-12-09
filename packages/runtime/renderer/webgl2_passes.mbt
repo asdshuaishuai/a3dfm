@@ -1459,6 +1459,115 @@ fn render_gl_space_time(
 }
 
 ///|
+
+///|
+// the second target of the half resolution volume's filter, made again with every size
+fn ensure_volume_filter_resources(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.volume_filter_framebuffer is Some(_) &&
+    renderer.volume_half_width == width &&
+    renderer.volume_half_height == height {
+    return
+  }
+  let gl = renderer.gl
+  if renderer.volume_filter_texture is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.volume_filter_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_null(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "RGBA16F"),
+    width,
+    height,
+    0,
+    gl_const(gl, "RGBA"),
+    gl_const(gl, "HALF_FLOAT"),
+  )
+  for name in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, name),
+      gl_const(gl, "NEAREST"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "COLOR_ATTACHMENT0"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "COLOR_ATTACHMENT0")]))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 half-res volume filter framebuffer is incomplete: \{status}",
+    )
+  }
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), js_null())
+  renderer.volume_filter_texture = Some(texture)
+  renderer.volume_filter_framebuffer = Some(framebuffer)
+}
+
+///|
+// the half resolution volume through the filter twice: into the second target,
+// then back into its own, from where the upsampling reads it
+fn run_volume_denoise(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+  half : GlTexture,
+) -> Unit raise {
+  ensure_volume_filter_resources(renderer, width, height)
+  let gl = renderer.gl
+  gl_use_program(gl, renderer.volume_denoise_program)
+  gl_bind_vao(gl, to_js(renderer.present_vao))
+  let uniforms = to_js(renderer.volume_denoise_uniforms)
+  gl_uniform1i(gl, js_get(uniforms, "uSource"), 0)
+  gl_uniform2f(
+    gl,
+    js_get(uniforms, "uHalf"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_disable(gl, gl_const(gl, "BLEND"))
+  gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(half))
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.volume_filter_framebuffer.unwrap()),
+  )
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer.volume_filter_texture.unwrap()),
+  )
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.volume_half_framebuffer.unwrap()),
+  )
+  gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+}
+
+///|
 fn ensure_volume_half_resources(
   renderer : GlRenderer,
   width : Int32,
@@ -1981,6 +2090,9 @@ fn render_volumes(
           1.0F,
         )
         gl_draw_arrays(gl, gl_const(gl, "TRIANGLES"), 0, 3)
+        if renderer.quality_volume_denoise > 0.5 {
+          run_volume_denoise(renderer, vw, vh, half_tex)
+        }
         gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), target_fbo)
         gl_viewport(gl, 0, 0, width, height)
         gl_enable(gl, gl_const(gl, "BLEND"))

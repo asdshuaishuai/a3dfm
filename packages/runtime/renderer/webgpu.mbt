@@ -147,6 +147,7 @@ fn create_webgpu_renderer_state(
     quality_refraction: 0.0,
     quality_aa: 0.0,
     quality_denoise: 0.0,
+    quality_volume_denoise: 0.0,
     quality_ao_bilateral: 0.0,
     volume_resolution: 1.0,
     volume_steps: 48,
@@ -244,6 +245,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "antialias", to_js("off"))
   js_set(features, "ssrDenoise", to_js("off"))
   js_set(features, "aoFilter", to_js("blur-linear"))
+  js_set(features, "volumeDenoise", to_js("off"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -399,6 +401,7 @@ fn create_webgpu_renderer_state(
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       renderer.quality_aa = quality_opt_in(config, "antialias")
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
+      renderer.quality_volume_denoise = quality_opt_in(config, "volumeDenoise")
       renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
       // the pipelines a lever adds are made when the lever turns on, not left to the first
       // draw that would shade with them
@@ -433,6 +436,17 @@ fn create_webgpu_renderer_state(
         to_js(renderer.volume_resolution),
       )
       js_set(renderer.features, "volumeSteps", to_js(renderer.volume_steps))
+      js_set(
+        renderer.features,
+        "volumeDenoise",
+        to_js(
+          if renderer.quality_volume_denoise > 0.5 {
+            "joint-bilateral"
+          } else {
+            "off"
+          },
+        ),
+      )
       js_set(
         renderer.features,
         "refraction",

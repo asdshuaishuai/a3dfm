@@ -2112,3 +2112,75 @@ const AO_BILATERAL_SHADER : String =
   #|  return vec4f(select(nearest, sum / weights, weights > 1e-4));
   #|}
   #|
+
+///|
+// The half resolution noise volume, filtered where the volume continues, in its
+// own module so that the volume's and its upsampling's shaders are not touched.
+// value0 the half resolution's width and height;
+// binding 1 is the volume, premultiplied. volumeDenoiseMain: each texel takes
+// the colour of its 3x3 neighbourhood, weighted by the same kernel the
+// reflection's filter uses and by how far the tap's light is from the texel's
+// own, in proportion to the larger of the two, so the pattern the stepping's
+// jitter leaves is smoothed while a thin wisp or a surface's silhouette stays.
+// A texel outside the volume, or hidden behind geometry, is zero and takes no
+// part. Two passes, both among the nearest texels: the first alone leaves half
+// the pattern, and a second pass reaching twice as far takes more of the
+// volume's own detail than of the pattern
+const VOLUME_DENOISE_SHADER : String =
+  #|struct PostUniforms {
+  #|  value0: vec4f,
+  #|  value1: vec4f,
+  #|};
+  #|
+  #|@group(0) @binding(0) var<uniform> post: PostUniforms;
+  #|@group(1) @binding(1) var source: texture_2d<f32>;
+  #|
+  #|struct PostVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|};
+  #|
+  #|@vertex
+  #|fn postVertex(@builtin(vertex_index) index: u32) -> PostVertexOutput {
+  #|  let p = vec2f(f32((index << 1) & 2), f32(index & 2));
+  #|  var output: PostVertexOutput;
+  #|  output.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  #|  return output;
+  #|}
+  #|
+  #|fn kernel(index: i32) -> f32 {
+  #|  return select(0.5, 1.0, index == 0);
+  #|}
+  #|
+  #|fn light(value: vec4f) -> f32 {
+  #|  return dot(value.rgb, vec3f(0.2126, 0.7152, 0.0722));
+  #|}
+  #|
+  #|@fragment
+  #|fn volumeDenoiseMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  let texel = vec2i(position.xy);
+  #|  let centre = textureLoad(source, texel, 0);
+  #|  if (centre.a < 1e-4) {
+  #|    return centre;
+  #|  }
+  #|  let centreLight = light(centre);
+  #|  let limit = vec2i(post.value0.xy) - vec2i(1);
+  #|  var sum = vec4f(0.0);
+  #|  var weights = 0.0;
+  #|  for (var j: i32 = -1; j <= 1; j = j + 1) {
+  #|    for (var i: i32 = -1; i <= 1; i = i + 1) {
+  #|      let at = clamp(texel + vec2i(i, j), vec2i(0), limit);
+  #|      let tap = textureLoad(source, at, 0);
+  #|      // nothing stands in the tap: outside the volume, or behind geometry
+  #|      if (tap.a < 1e-4) {
+  #|        continue;
+  #|      }
+  #|      var weight = kernel(i) * kernel(j);
+  #|      // the light of the tap against the texel's own, the larger of the two taken for the whole
+  #|      weight = weight * exp(-abs(light(tap) - centreLight) / (0.35 * max(light(tap), centreLight) + 0.01));
+  #|      sum = sum + tap * weight;
+  #|      weights = weights + weight;
+  #|    }
+  #|  }
+  #|  return select(centre, sum / weights, weights > 1e-5);
+  #|}
+  #|

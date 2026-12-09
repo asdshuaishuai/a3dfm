@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (91 checks x 2 backends = 182),
+// Analytic physics and rendering oracles (92 checks x 2 backends = 184),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -3873,6 +3873,138 @@ async function pageOracles(config) {
       edgeBleed: edgeDiffSum / Math.max(edgeCount, 1),
       applied: halfResApplied,
     };
+    // The grain of a half resolution noise volume (C2 / VOL-2, V2 work package
+    // 5.6c): the stepping's jitter leaves a woven pattern in the half resolution
+    // target that the upsampling carries into the frame. With volumeDenoise on
+    // the target goes through a joint bilateral filter first. The full
+    // resolution frame under a gaussian of two pixels stands in for the volume
+    // without its noise (its own grain, about 3 levels a pixel, falls under half
+    // a level, and a 9x9 mean would have blurred what the filter is accused of
+    // blurring). 1) grain: the laplacian's rms in the cloud's body falls to
+    // half. 2) truth: the body's error against that reference falls to 35% of
+    // the unfiltered frame's. 3) structure: what the frame still changes over
+    // six pixels keeps 96% of the reference's own, so it was not real detail
+    // that was filtered. The last two are what tells the joint filter from the
+    // kernel alone (38% and 95%): at the box's own hard edge the two differ by a
+    // few levels on one texel either way, and the half resolution grid limits
+    // both. 4) place: the body's level, the cloud's top edge and the occluder
+    // stay.
+    const volumeDenoise = await (async () => {
+      halfResScene();
+      const shotAt = async (quality, tag) => {
+        activeRenderer.setQuality(quality);
+        const shot = await capture(engine, backend, `vol-denoise-${tag}`);
+        return { shot, feature: activeRenderer.features.volumeDenoise };
+      };
+      const full = await shotAt({ volumeResolution: 1.0, volumeSteps: 64 }, "full");
+      const plain = await shotAt({ volumeResolution: 0.5, volumeSteps: 64 }, "plain");
+      const lever = await shotAt({ volumeResolution: 0.5, volumeSteps: 64, volumeDenoise: true }, "lever");
+      activeRenderer.setQuality({ volumeResolution: 1.0, volumeSteps: 48 });
+      const luma = (shot, x, y) => {
+        const at = (y * width + x) * 4;
+        return 0.299 * shot[at] + 0.587 * shot[at + 1] + 0.114 * shot[at + 2];
+      };
+      const smooth = new Float32Array(width * height);
+      let weights = 0;
+      for (let dy = -4; dy <= 4; dy += 1) {
+        for (let dx = -4; dx <= 4; dx += 1) weights += Math.exp(-(dx * dx + dy * dy) / 8);
+      }
+      for (let y = 4; y < height - 4; y += 1) {
+        for (let x = 4; x < width - 4; x += 1) {
+          let sum = 0;
+          for (let dy = -4; dy <= 4; dy += 1) {
+            for (let dx = -4; dx <= 4; dx += 1) {
+              sum += Math.exp(-(dx * dx + dy * dy) / 8) * luma(full.shot, x + dx, y + dy);
+            }
+          }
+          smooth[y * width + x] = sum / weights;
+        }
+      }
+      const read = (frame, x, y) => (frame === null ? smooth[y * width + x] : luma(frame, x, y));
+      // the cloud's body right of the occluder
+      const body = [350, 285, 580, 320];
+      const reading = (frame) => {
+        let sum = 0;
+        let count = 0;
+        let laplace = 0;
+        let error = 0;
+        let contrast = 0;
+        let contrasts = 0;
+        for (let y = body[1]; y < body[3]; y += 1) {
+          for (let x = body[0]; x < body[2]; x += 1) {
+            const a = read(frame, x, y);
+            sum += a;
+            count += 1;
+            laplace += (read(frame, x - 1, y) + read(frame, x + 1, y) - 2 * a) ** 2 +
+              (read(frame, x, y - 1) + read(frame, x, y + 1) - 2 * a) ** 2;
+            const difference = a - smooth[y * width + x];
+            error += difference * difference;
+            if (x + 6 < body[2] && y + 6 < body[3]) {
+              contrast += Math.abs(a - read(frame, x + 6, y)) + Math.abs(a - read(frame, x, y + 6));
+              contrasts += 2;
+            }
+          }
+        }
+        // the top edge: per column, the first row from above where the frame passes half the body's level
+        const half = sum / count / 2;
+        let place = 0;
+        let rough = 0;
+        let previous = null;
+        for (let x = 350; x < 600; x += 1) {
+          let y = 200;
+          while (y < 300 && read(frame, x, y) < half) y += 1;
+          place += y;
+          if (previous !== null) rough += (y - previous) ** 2;
+          previous = y;
+        }
+        return { mean: sum / count, laplace: Math.sqrt(laplace / (2 * count)), error: Math.sqrt(error / count), contrast: contrast / contrasts, edge: place / 250, roughness: Math.sqrt(rough / 249) };
+      };
+      const fullReading = reading(full.shot);
+      const plainReading = reading(plain.shot);
+      const leverReading = reading(lever.shot);
+      const reference = reading(null);
+      // the cloud in the three half resolution texels right of the occluder's edge
+      const beside = (shot) => {
+        let sum = 0;
+        let count = 0;
+        for (let y = 276; y < 312; y += 1) {
+          for (let x = 336; x < 342; x += 1) {
+            sum += luma(shot, x, y);
+            count += 1;
+          }
+        }
+        return sum / count;
+      };
+      // the occluder's face, where no volume is drawn
+      let boxShift = 0;
+      for (let y = 276; y < 312; y += 1) {
+        for (let x = 224; x < 324; x += 1) boxShift += Math.abs(luma(lever.shot, x, y) - luma(plain.shot, x, y));
+      }
+      return {
+        fullLaplace: fullReading.laplace,
+        plainLaplace: plainReading.laplace,
+        leverLaplace: leverReading.laplace,
+        referenceLaplace: reference.laplace,
+        plainError: plainReading.error,
+        leverError: leverReading.error,
+        fullError: fullReading.error,
+        plainContrast: plainReading.contrast,
+        leverContrast: leverReading.contrast,
+        referenceContrast: reference.contrast,
+        plainMean: plainReading.mean,
+        leverMean: leverReading.mean,
+        plainEdge: plainReading.edge,
+        leverEdge: leverReading.edge,
+        plainRoughness: plainReading.roughness,
+        leverRoughness: leverReading.roughness,
+        referenceRoughness: reference.roughness,
+        besidePlain: beside(plain.shot),
+        besideLever: beside(lever.shot),
+        boxShift: boxShift / (36 * 100),
+        featureOn: lever.feature,
+        featureOff: plain.feature,
+      };
+    })();
     // A baked occlusion map reaches the surface: the floor of a corner mesh
     // (a wall in the z = 0 plane, a floor from z = 0.1 to 2.1, split uv
     // layout) carries the map painted from its own bake. Under ambient light
@@ -4772,6 +4904,7 @@ async function pageOracles(config) {
       fieldNormals,
       fieldHaze,
       volumeHalfRes,
+      volumeDenoise,
       anisotropy: { far: sharpnessRatio(anisotropy[16].far, anisotropy[1].far), near: sharpnessRatio(anisotropy[16].near, anisotropy[1].near), applied: anisotropy.maximum, raw: anisotropy },
       specularLevel: { levels: [gloss[0], gloss[0.5], gloss[1]] },
       ggxHighlight,
@@ -5443,6 +5576,27 @@ export async function runPhysics(connect, DEMO_URL) {
         const ok = finding.applied[0] === 0.5 && finding.applied[1] === 64 && finding.meanDiff <= 3.0 && finding.edgeBleed <= 2.0;
         failed ||= !ok;
         console.log(`  ${"volumeHalfRes".padEnd(17)} ${ok ? "pass" : "FAIL"}  half-res (0.5x, 64 steps) vs full-res: mean diff ${finding.meanDiff.toFixed(2)} levels (limit 3.0), foreground occluder edge bleed ${finding.edgeBleed.toFixed(2)} levels (limit 2.0)`);
+      }
+      {
+        const vd = entry.volumeDenoise;
+        const kept = (a, b) => Math.abs(a / Math.max(b, 1e-6) - 1);
+        // the scene has to have grain to remove, in both frames: the half resolution
+        // frame's laplacian over 1.2 levels and the full resolution frame's over it
+        const readable = vd.plainLaplace >= 1.2 && vd.fullLaplace > vd.plainLaplace;
+        // the cloud beside the occluder against the body: the same change in both
+        const beside = (vd.besideLever / vd.besidePlain) / (vd.leverMean / vd.plainMean);
+        const ok = readable &&
+          vd.leverLaplace <= 0.5 * vd.plainLaplace &&
+          vd.leverError <= 0.35 * vd.plainError &&
+          vd.leverContrast >= 0.96 * vd.referenceContrast &&
+          kept(vd.leverMean, vd.plainMean) <= 0.01 &&
+          Math.abs(vd.leverEdge - vd.plainEdge) <= 1 && vd.leverRoughness <= vd.plainRoughness &&
+          kept(vd.besideLever, vd.besidePlain) <= 0.02 && beside >= 0.98 && beside <= 1.02 &&
+          vd.boxShift <= 0.2 &&
+          vd.featureOn === "joint-bilateral" && vd.featureOff === "off";
+        failed ||= !ok;
+        console.log(`  ${"volumeDenoise".padEnd(17)} ${ok ? "pass" : "FAIL"}  the grain of a half resolution noise volume: the laplacian's rms in the cloud's body x${(vd.leverLaplace / Math.max(vd.plainLaplace, 1e-6)).toFixed(2)} with the filter on (${vd.plainLaplace.toFixed(2)} -> ${vd.leverLaplace.toFixed(2)} levels, limit 0.50; the full resolution frame's own ${vd.fullLaplace.toFixed(2)}, the reference's ${vd.referenceLaplace.toFixed(2)}); the body's error against the full resolution frame under a two pixel gaussian x${(vd.leverError / Math.max(vd.plainError, 1e-6)).toFixed(2)} (${vd.plainError.toFixed(2)} -> ${vd.leverError.toFixed(2)} levels, limit 0.35); what it still changes over six pixels ${vd.leverContrast.toFixed(2)} against the reference's ${vd.referenceContrast.toFixed(2)} (>= 96%; unfiltered ${vd.plainContrast.toFixed(2)}); the body's level ${vd.plainMean.toFixed(2)} -> ${vd.leverMean.toFixed(2)}, the cloud's top edge row ${vd.plainEdge.toFixed(2)} -> ${vd.leverEdge.toFixed(2)} with roughness ${vd.plainRoughness.toFixed(2)} -> ${vd.leverRoughness.toFixed(2)}, the cloud beside the occluder x${(vd.besideLever / Math.max(vd.besidePlain, 1e-6)).toFixed(3)} against the body's x${(vd.leverMean / vd.plainMean).toFixed(3)}, the occluder's face moved ${vd.boxShift.toFixed(3)} levels; features ${vd.featureOn}/${vd.featureOff}`);
+        if (process.env.TRACE) console.log(`    volumeDenoise raw ${JSON.stringify(vd)}`);
       }
       const occlusion = entry.volumeOcclusion;
       const occlusionOk = occlusion.measured <= occlusion.limit;

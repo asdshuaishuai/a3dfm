@@ -1352,6 +1352,56 @@ const VOLUME_UPSAMPLE_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+// The half resolution noise volume, filtered where the volume continues: each
+// texel takes the premultiplied colour of its 3x3 neighbourhood, weighted by the
+// same kernel the reflection's filter uses and by how far the tap's light is
+// from the texel's own, in proportion to the larger of the two, so the pattern
+// the stepping's jitter leaves is smoothed while a thin wisp or a surface's
+// silhouette stays. A texel outside the volume, or hidden behind geometry, is
+// zero and takes no part. Two passes, both among the nearest texels: the first
+// alone leaves half the pattern, and a second pass reaching twice as far takes
+// more of the volume's own detail than of the pattern
+const VOLUME_DENOISE_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform sampler2D uSource;
+  #|uniform vec2 uHalf;
+  #|out vec4 outColor;
+  #|float kernel(int index) {
+  #|  return index == 0 ? 1.0 : 0.5;
+  #|}
+  #|float light(vec4 value) {
+  #|  return dot(value.rgb, vec3(0.2126, 0.7152, 0.0722));
+  #|}
+  #|void main() {
+  #|  ivec2 texel = ivec2(gl_FragCoord.xy);
+  #|  vec4 centre = texelFetch(uSource, texel, 0);
+  #|  if (centre.a < 1e-4) {
+  #|    outColor = centre;
+  #|    return;
+  #|  }
+  #|  float centre_light = light(centre);
+  #|  vec4 sum = vec4(0.0);
+  #|  float weights = 0.0;
+  #|  for (int j = -1; j <= 1; j++) {
+  #|    for (int i = -1; i <= 1; i++) {
+  #|      ivec2 at = clamp(texel + ivec2(i, j), ivec2(0), ivec2(uHalf) - ivec2(1));
+  #|      vec4 tap = texelFetch(uSource, at, 0);
+  #|      // nothing stands in the tap: outside the volume, or behind geometry
+  #|      if (tap.a < 1e-4) {
+  #|        continue;
+  #|      }
+  #|      float weight = kernel(i) * kernel(j);
+  #|      // the light of the tap against the texel's own, the larger of the two taken for the whole
+  #|      weight *= exp(-abs(light(tap) - centre_light) / (0.35 * max(light(tap), centre_light) + 0.01));
+  #|      sum += tap * weight;
+  #|      weights += weight;
+  #|    }
+  #|  }
+  #|  outColor = weights > 1e-5 ? sum / weights : centre;
+  #|}
+
+///|
 // The reflection parameters of a glossy opaque surface, the surface read the way
 // FRAGMENT_SOURCE reads it down to f0 and roughness, into three targets: what the
 // reflection trace needs to send a ray, and what the pass after it needs to put

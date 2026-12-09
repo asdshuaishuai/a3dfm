@@ -81,6 +81,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     VOLUME_UPSAMPLE_FRAGMENT_SOURCE,
   )
+  let volume_denoise_program = create_program(
+    gl,
+    PRESENT_VERTEX_SOURCE,
+    VOLUME_DENOISE_FRAGMENT_SOURCE,
+  )
   let uniforms = uniform_map(gl, program, colour_uniform_names())
   let scene_table_program = create_program(
     gl,
@@ -205,6 +210,9 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let volume_upsample_uniforms = uniform_map(gl, volume_upsample_program, [
     "uVolumeHalf", "uSceneDepth", "uFullViewport", "uHalfViewport",
   ])
+  let volume_denoise_uniforms = uniform_map(gl, volume_denoise_program, [
+    "uSource", "uHalf", "uStep",
+  ])
   let sky_bg_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
@@ -319,6 +327,11 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     volume_steps: 48,
     volume_upsample_program,
     volume_upsample_uniforms,
+    quality_volume_denoise: 0.0,
+    volume_denoise_program,
+    volume_denoise_uniforms,
+    volume_filter_texture: None,
+    volume_filter_framebuffer: None,
     volume_half_texture: None,
     volume_half_framebuffer: None,
     volume_half_width: 0,
@@ -545,6 +558,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "antialias", to_js("off"))
   js_set(features, "ssrDenoise", to_js("off"))
   js_set(features, "aoFilter", to_js("blur-linear"))
+  js_set(features, "volumeDenoise", to_js("off"))
   js_set(features, "linePrimitives", to_js("screen-space-quad"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
@@ -711,6 +725,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
       renderer.quality_aa = quality_opt_in(config, "antialias")
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
+      renderer.quality_volume_denoise = quality_opt_in(config, "volumeDenoise")
       renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
@@ -730,6 +745,17 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         to_js(renderer.volume_resolution),
       )
       js_set(renderer.features, "volumeSteps", to_js(renderer.volume_steps))
+      js_set(
+        renderer.features,
+        "volumeDenoise",
+        to_js(
+          if renderer.quality_volume_denoise > 0.5 {
+            "joint-bilateral"
+          } else {
+            "off"
+          },
+        ),
+      )
       js_set(
         renderer.features,
         "refraction",

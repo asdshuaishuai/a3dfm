@@ -797,6 +797,13 @@ priv struct GlRenderer {
   mut volume_half_framebuffer : GlFramebuffer?
   mut volume_half_width : Int32
   mut volume_half_height : Int32
+  // the half resolution volume filtered before it is composited: the program,
+  // made with the renderer, and a second target its two passes alternate with
+  mut quality_volume_denoise : Float
+  volume_denoise_program : GlProgram
+  volume_denoise_uniforms : JsObject
+  mut volume_filter_texture : GlTexture?
+  mut volume_filter_framebuffer : GlFramebuffer?
   mut field_shadow_texture : GlTexture?
   mut field_shadow_framebuffer : GlFramebuffer?
   // the scene probe: the opaque scene from the structure's centre in six

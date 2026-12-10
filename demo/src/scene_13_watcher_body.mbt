@@ -1234,6 +1234,251 @@ fn watcher_leg_parts() -> Array[WPatch] {
 }
 
 ///|
+// a line through points with its corners cut: every corner inside the line
+// becomes two points, `cut` of the way along the segments either side of it,
+// so a tube round the line bends at a joint instead of kinking there
+fn watcher_round_line(points : Array[Vec3F], cut : Float) -> Array[Vec3F] {
+  let line : Array[Vec3F] = [points[0]]
+  let last = points.length() - 1
+  for index in 1..<last {
+    let before = points[index - 1]
+    let corner = points[index]
+    let after = points[index + 1]
+    line.push(vector_add(corner, vector_scale(vector_sub(before, corner), cut)))
+    line.push(vector_add(corner, vector_scale(vector_sub(after, corner), cut)))
+  }
+  line.push(points[points.length() - 1])
+  line
+}
+
+///|
+// the point `share` of the way along a line, by distance
+fn watcher_on_line(line : Array[Vec3F], share : Float) -> Vec3F {
+  let lengths : Array[Float] = [0.0F]
+  let mut total = 0.0F
+  for index in 1..<line.length() {
+    total += rig_length(vector_sub(line[index], line[index - 1]))
+    lengths.push(total)
+  }
+  let want = share.clamp(min=0.0F, max=1.0F) * total
+  let mut index = 1
+  while index < line.length() - 1 && lengths[index] < want {
+    index += 1
+  }
+  let span = lengths[index] - lengths[index - 1]
+  let part = if span > 0.0F { (want - lengths[index - 1]) / span } else { 0.0F }
+  vector_add(
+    vector_scale(line[index - 1], 1.0F - part),
+    vector_scale(line[index], part),
+  )
+}
+
+///|
+// a finger's or a thumb's radius along its length: a little thinner toward the
+// tip, swollen at its two joints (at `first` and `second` of its length) and
+// rounded over its last tenth. It never quite closes, so the ring at the tip
+// still has a normal
+fn watcher_finger_shape(
+  thick : Float,
+  first : Float,
+  second : Float,
+) -> (Float) -> Float {
+  let shape = fn(t : Float) -> Float {
+    let taper = thick * (1.0F - 0.2F * t)
+    let near = s_clamp01(1.0F - s_abs(t - first) / 0.12F)
+    let far = s_clamp01(1.0F - s_abs(t - second) / 0.1F)
+    let swell = 1.0F +
+      0.08F * s_sin(1.5707963F * near) +
+      0.06F * s_sin(1.5707963F * far)
+    let turn = ((t - 0.9F) / 0.1F).clamp(min=0.0F, max=1.0F)
+    let round = (1.0F - turn * turn).clamp(min=0.0F, max=1.0F).sqrt()
+    taper * swell * (0.08F + 0.92F * round)
+  }
+  shape
+}
+
+///|
+// a digit: a tube of round cross-section round a line, `shape` giving its
+// radius along its length. `across` is a direction the line never runs along,
+// which keeps its ring from turning round it
+fn watcher_digit(
+  line : Array[Vec3F],
+  shape : (Float) -> Float,
+  across : Vec3F,
+  rect : WRect,
+  tag : Int32,
+) -> WPatch {
+  let spine = fn(b : Float) -> Vec3F {
+    watcher_on_line(line, sculpt_rows(b.clamp(min=0.0F, max=1.0F)))
+  }
+  let step = 0.004F
+  WPatch::{
+    rows: 12,
+    cols: 10,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let here = spine(b)
+      let along = vector_normalize(vector_sub(spine(b + step), spine(b - step)))
+      let side = vector_normalize(
+        vector_sub(across, vector_scale(along, s_dot(along, across))),
+      )
+      let up = vector_normalize(vector_cross(along, side))
+      let radius = shape(b.clamp(min=0.0F, max=1.0F))
+      let phi = 6.2831853F * a
+      let thin = s_cos(phi) * radius
+      let thick = s_sin(phi) * radius
+      Vec3F::{
+        x: here.x + side.x * thin + up.x * thick,
+        y: here.y + side.y * thin + up.y * thick,
+        z: here.z + side.z * thin + up.z * thick,
+      }
+    },
+    away: fn(_a : Float, b : Float) -> Vec3F { spine(b) },
+    uv: fn(a : Float, b : Float) -> (Float, Float) { watcher_uv(rect, a, b) },
+    tag,
+  }
+}
+
+///|
+// The hands, a mesh of their own: each a flat palm with four fingers and a
+// thumb. In the rest pose the palm faces the thigh and the fingers hang,
+// curled a little toward it, the thumb toward the front. The left hand points:
+// its index finger lies straight along the forearm and the other three are
+// closed, so that the raised hand names a star. The right hand hangs with a
+// little more of a curl, as one holding the lantern's ring would
+fn watcher_hand_parts() -> Array[WPatch] {
+  let parts : Array[WPatch] = []
+  let skin = w_rect_skin()
+  let across = Vec3F::{ x: 0.0F, y: 0.0F, z: 1.0F, }
+  for side in [1.0F, -1.0F] {
+    let tag = if side > 0.0F { W_TAG_HAND_L } else { W_TAG_HAND_R }
+    let wrist = Vec3F::{ x: side * 0.23F, y: 0.845F, z: 0.046F, }
+    let middle = wrist.x - side * 0.002F
+    // the palm: flat, wider than the wrist, rounded along the line of the
+    // knuckles
+    let palm : Array[WRing] = []
+    for
+      row in [
+        (0.845F, 0.0125F, 0.019F),
+        (0.835F, 0.0135F, 0.0235F),
+        (0.818F, 0.014F, 0.027F),
+        (0.8F, 0.0135F, 0.028F),
+        (0.79F, 0.0125F, 0.0275F),
+        (0.783F, 0.0105F, 0.026F),
+        (0.778F, 0.007F, 0.021F),
+        (0.774F, 0.0035F, 0.013F),
+        (0.772F, 0.0012F, 0.005F),
+      ] {
+      palm.push(WRing::{
+        y: row.0,
+        x: middle,
+        z: wrist.z,
+        rx: row.1,
+        rz: row.2,
+        fold: 0.0F,
+      })
+    }
+    let flat = watcher_stack(palm, 0.0F, 1.0F, 0, 0.0F, 20, skin, tag)
+    parts.push(WPatch::{
+      rows: flat.rows,
+      cols: flat.cols,
+      point: fn(a : Float, b : Float) -> Vec3F {
+        let mut point = (flat.point)(a, b)
+        // the pad of the thumb, on its side of the palm and toward the front,
+        // and the knuckles on the back of the hand
+        point = sculpt_move(
+          point,
+          Vec3F::{ x: middle - side * 0.009F, y: 0.822F, z: wrist.z + 0.017F, },
+          0.022F,
+          Vec3F::{ x: -side * 0.0045F, y: 0.0F, z: 0.0035F, },
+        )
+        for knuckle in 0..<4 {
+          point = sculpt_move(
+            point,
+            Vec3F::{
+              x: middle + side * 0.012F,
+              y: 0.79F,
+              z: wrist.z + (Float::from_int(knuckle) - 1.5F) * 0.0135F,
+            },
+            0.012F,
+            Vec3F::{ x: side * 0.0022F, y: 0.0F, z: 0.0F, },
+          )
+        }
+        point
+      },
+      away: flat.away,
+      uv: flat.uv,
+      tag,
+    })
+    // four fingers from the line of the knuckles, each of three lengths
+    // (46, 31 and 23 hundredths of it) bent toward the palm by its own three
+    // angles, in radians
+    for finger in 0..<4 {
+      let reach = [0.06F, 0.066F, 0.061F, 0.049F][finger]
+      let thick = [0.0066F, 0.0068F, 0.0064F, 0.0055F][finger]
+      let angles = if side > 0.0F && finger == 0 {
+        (0.02F, 0.03F, 0.03F)
+      } else if side > 0.0F {
+        (0.7F, 1.05F, 0.9F)
+      } else {
+        (0.24F, 0.45F, 0.52F)
+      }
+      let (first, second, third) = angles
+      let root = Vec3F::{
+        x: middle,
+        y: 0.794F,
+        z: wrist.z + (Float::from_int(finger) - 1.5F) * 0.0135F,
+      }
+      // a bend turns the finger toward the palm, which faces the thigh
+      let turn = fn(theta : Float) -> Vec3F {
+        Vec3F::{ x: -side * s_sin(theta), y: -s_cos(theta), z: 0.0F, }
+      }
+      let joints : Array[Vec3F] = [root]
+      let mut theta = 0.0F
+      for piece in [(0.46F, first), (0.31F, second), (0.23F, third)] {
+        theta += piece.1
+        let from = joints[joints.length() - 1]
+        joints.push(
+          vector_add(from, vector_scale(turn(theta), reach * piece.0)),
+        )
+      }
+      // the root lies 4 mm inside the palm
+      let whole = 0.004F + reach
+      parts.push(
+        watcher_digit(
+          watcher_round_line(joints, 0.2F),
+          watcher_finger_shape(
+            thick,
+            (0.004F + reach * 0.46F) / whole,
+            (0.004F + reach * 0.77F) / whole,
+          ),
+          across,
+          skin,
+          tag,
+        ),
+      )
+    }
+    // the thumb: out of the pad of the palm toward the front, then down and a
+    // little toward the palm
+    let thumb : Array[Vec3F] = [
+      Vec3F::{ x: middle - side * 0.004F, y: 0.824F, z: wrist.z + 0.018F, },
+      Vec3F::{ x: middle - side * 0.007F, y: 0.812F, z: wrist.z + 0.04F, },
+      Vec3F::{ x: middle - side * 0.013F, y: 0.798F, z: wrist.z + 0.052F, },
+      Vec3F::{ x: middle - side * 0.02F, y: 0.786F, z: wrist.z + 0.054F, },
+    ]
+    parts.push(
+      watcher_digit(
+        watcher_round_line(thumb, 0.22F),
+        watcher_finger_shape(0.0082F, 0.42F, 0.72F),
+        across,
+        skin,
+        tag,
+      ),
+    )
+  }
+  parts
+}
+
+///|
 // a five-pointed star lying on a surface: `centre` on the surface, `out` the
 // surface's own direction, `reach` the length of a point
 fn watcher_star(
@@ -1319,11 +1564,11 @@ fn watcher_rest() -> Array[Vec3F] {
     rest(0.0F, 1.3F, 0.0F),
     rest(0.0F, 1.385F, 0.0F),
     rest(0.15F, 1.265F, 0.0F),
-    rest(0.185F, 1.035F, 0.0F),
-    rest(0.205F, 0.845F, 0.01F),
+    rest(0.194F, 1.035F, 0.025F),
+    rest(0.23F, 0.845F, 0.046F),
     rest(-0.15F, 1.265F, 0.0F),
-    rest(-0.185F, 1.035F, 0.0F),
-    rest(-0.205F, 0.845F, 0.01F),
+    rest(-0.194F, 1.035F, 0.025F),
+    rest(-0.23F, 0.845F, 0.046F),
     rest(0.073F, 0.86F, 0.0F),
     rest(0.074F, 0.46F, 0.0F),
     rest(0.076F, 0.075F, -0.005F),
@@ -1716,12 +1961,11 @@ fn watcher_body_parts() -> Array[WPatch] {
   // an arm a side: the shoulder, the arm itself, the wide sleeve and the hand
   for side in [1.0F, -1.0F] {
     let tag = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
-    let hand_tag = if side > 0.0F { W_TAG_HAND_L } else { W_TAG_HAND_R }
     let at = fn(y : Float, half : Float, depth : Float) -> WRing {
       WRing::{
         y,
-        x: side * (0.15F + (1.265F - y) * 0.175F),
-        z: (1.265F - y) * 0.05F,
+        x: side * (0.15F + (1.265F - y) * 0.19F),
+        z: (1.265F - y) * 0.11F,
         rx: half,
         rz: depth,
         fold: 0.0F,
@@ -1777,7 +2021,7 @@ fn watcher_body_parts() -> Array[WPatch] {
     // the bell's mouth has a rolled white edge
     parts.push(
       watcher_torus(
-        Vec3F::{ x: side * 0.2177F, y: 0.879F, z: 0.0193F, },
+        Vec3F::{ x: side * 0.2233F, y: 0.879F, z: 0.0425F, },
         Vec3F::{ x: 0.0905F, y: 0.0F, z: 0.0865F, },
         0.005F,
         0.0F,
@@ -1789,101 +2033,7 @@ fn watcher_body_parts() -> Array[WPatch] {
         tag,
       ),
     )
-    // the palm and five fingers, the fingers curled a little toward the palm
-    let wrist = Vec3F::{ x: side * 0.205F, y: 0.845F, z: 0.01F, }
-    let palm = Vec3F::{
-      x: wrist.x + side * 0.004F,
-      y: wrist.y - 0.034F,
-      z: wrist.z + 0.002F,
-    }
-    parts.push(
-      watcher_ball(
-        palm,
-        Vec3F::{ x: 0.018F, y: 0.041F, z: 0.029F, },
-        10,
-        18,
-        skin,
-        hand_tag,
-      ),
-    )
-    for finger in 0..<5 {
-      let spread = Float::from_int(finger - 2) * 0.0115F
-      let thumb = finger == 4
-      let base = if thumb {
-        Vec3F::{
-          x: palm.x - side * 0.006F,
-          y: palm.y + 0.012F,
-          z: palm.z + 0.03F,
-        }
-      } else {
-        Vec3F::{ x: palm.x, y: palm.y - 0.03F, z: palm.z + spread, }
-      }
-      let tip = if thumb {
-        Vec3F::{
-          x: base.x - side * 0.008F,
-          y: base.y - 0.03F,
-          z: base.z + 0.022F,
-        }
-      } else if side > 0.0F && finger == 3 {
-        // the left hand points: its index finger is straight and long, so that
-        // the raised hand names a star
-        Vec3F::{ x: base.x, y: base.y - 0.06F, z: base.z + 0.004F, }
-      } else {
-        Vec3F::{
-          x: base.x - side * 0.007F,
-          y: base.y - 0.045F + s_abs(spread) * 0.5F,
-          z: base.z + spread * 0.15F,
-        }
-      }
-      let mid = Vec3F::{
-        x: (base.x + tip.x) * 0.5F - side * 0.002F,
-        y: (base.y + tip.y) * 0.5F,
-        z: (base.z + tip.z) * 0.5F + 0.003F,
-      }
-      let digits : Array[WRing] = [
-        WRing::{
-          y: base.y,
-          x: base.x,
-          z: base.z,
-          rx: if thumb {
-            0.0085F
-          } else {
-            0.0082F
-          },
-          rz: if thumb {
-            0.0085F
-          } else {
-            0.0082F
-          },
-          fold: 0.0F,
-        },
-        WRing::{
-          y: mid.y,
-          x: mid.x,
-          z: mid.z,
-          rx: 0.0075F,
-          rz: 0.0075F,
-          fold: 0.0F,
-        },
-        WRing::{
-          y: tip.y + 0.006F,
-          x: tip.x,
-          z: tip.z,
-          rx: 0.0066F,
-          rz: 0.0066F,
-          fold: 0.0F,
-        },
-        WRing::{
-          y: tip.y,
-          x: tip.x,
-          z: tip.z,
-          rx: 0.0015F,
-          rz: 0.0015F,
-          fold: 0.0F,
-        },
-      ]
-      parts.push(watcher_stack(digits, 0.0F, 1.0F, 0, 0.0F, 8, skin, hand_tag))
-    }
+    // the hand itself is the hands mesh's
     // the leg itself is the legs mesh's; here only its boot
     let foot_tag = if side > 0.0F { W_TAG_FOOT_L } else { W_TAG_FOOT_R }
     let shaft : Array[WRing] = []
@@ -2317,7 +2467,7 @@ fn watcher_gold_parts() -> Array[WPatch] {
     let arm = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
     parts.push(
       watcher_torus(
-        Vec3F::{ x: side * 0.2146F, y: 0.896F, z: 0.0185F, },
+        Vec3F::{ x: side * 0.2201F, y: 0.896F, z: 0.0406F, },
         Vec3F::{ x: 0.0915F, y: 0.0F, z: 0.0875F, },
         0.0046F,
         0.0F,
@@ -2400,9 +2550,9 @@ fn watcher_gold_parts() -> Array[WPatch] {
       let theta = 6.2831853F * watcher_hash(index, 5, 15)
       let out = Vec3F::{ x: s_cos(theta), y: 0.0F, z: s_sin(theta), }
       let middle = Vec3F::{
-        x: side * (0.15F + (1.265F - height) * 0.175F),
+        x: side * (0.15F + (1.265F - height) * 0.19F),
         y: height,
-        z: (1.265F - height) * 0.05F,
+        z: (1.265F - height) * 0.11F,
       }
       let reach = watcher_sleeve_at(height)
       let seat = Vec3F::{
@@ -2615,6 +2765,7 @@ priv struct WMeshes {
   hair : Int32
   head : Int32
   legs : Int32
+  hands : Int32
   gold : Int32
   gem : Int32
   lantern : Int32
@@ -2623,6 +2774,7 @@ priv struct WMeshes {
   hair_skin : RigSkin
   head_skin : RigSkin
   legs_skin : RigSkin
+  hands_skin : RigSkin
   gold_skin : RigSkin
   gem_skin : RigSkin
 }
@@ -2634,6 +2786,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
   let hair_skin = fresh()
   let head_skin = fresh()
   let legs_skin = fresh()
+  let hands_skin = fresh()
   let gold_skin = fresh()
   let gem_skin = fresh()
   let spare = fresh()
@@ -2641,6 +2794,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
   let hair = watcher_mesh(state, watcher_hair_parts(), hair_skin)
   let head = watcher_mesh(state, watcher_head_parts(), head_skin)
   let legs = watcher_mesh(state, watcher_leg_parts(), legs_skin)
+  let hands = watcher_mesh(state, watcher_hand_parts(), hands_skin)
   let gold = watcher_mesh(state, watcher_gold_parts(), gold_skin)
   let gem = watcher_mesh(state, watcher_gem_part(), gem_skin)
   let lantern = watcher_mesh(state, watcher_lantern_parts(), spare)
@@ -2650,6 +2804,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
     hair,
     head,
     legs,
+    hands,
     gold,
     gem,
     lantern,
@@ -2658,6 +2813,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
     hair_skin,
     head_skin,
     legs_skin,
+    hands_skin,
     gold_skin,
     gem_skin,
   }

@@ -7,6 +7,13 @@ demo/web/engine.wasm
 demo/web/runtime.js
 demo/web/demo.js
 demo/web/.nojekyll
+# ... with the licenses it is published under (scripts/dev/licenses.mjs)
+demo/web/LICENSE
+demo/web/NOTICE
+demo/web/licenses/
+demo/web/source.html
+demo/web/license.html
+demo/web/notice.html
 
 # Scratch space for agent sessions (reference clones, logs, probes); never committed
 /tmp/

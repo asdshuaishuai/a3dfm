@@ -127,4 +127,17 @@ npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构
 
 ## License
 
-本项目采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 强传染性开源协议：任何分发、修改或通过网络/Web 服务向用户提供本引擎衍生作品的商业或非商业项目，均须在同等 AGPL-3.0 协议下完整公开其源代码。
+本项目采用 **[GNU Affero General Public License v3.0（AGPL-3.0-only）](LICENSE)** 强传染性开源协议：任何分发、修改或通过网络/Web 服务向用户提供本引擎衍生作品的商业或非商业项目，均须在同等 AGPL-3.0 协议下完整公开其源代码。页面页脚的「源代码」指向构建该页面的那个提交。
+
+### 第三方软件与声明
+
+发布的 `demo/web`（`engine.wasm`、`runtime.js`、`demo.js`）里有两样不属于本项目的东西。本项目的 AGPL 不能代替它们的许可义务，所以随发布物一同给出声明：
+
+- **MoonBit 标准库**（[moonbitlang/core](https://github.com/moonbitlang/core)）：Apache License 2.0，每个源文件带 International Digital Economy Academy 的版权头，它自己的 `NOTICE` 里是改编自 fdlibm、V8、Go、musl、FreeBSD 的那些部分的归属。按 Apache-2.0 第 4(a)、4(c)、4(d) 条，发布物附上许可证副本（`licenses/Apache-2.0.txt`）与上游 NOTICE（见 [NOTICE](NOTICE)）。
+- **MoonBit 编译器的运行时**：编译器在它生成的代码里嵌入的那部分。编译器按 MoonBit Public Source License 授权，其「编译器例外」允许嵌入部分按 MIT 传达；`NOTICE` 里引用了这条例外并附 MIT 全文。
+
+声明随发布物放在三个地方：
+
+- **站点根的原文**：`LICENSE`（项目的 AGPL）、`NOTICE`（上游 NOTICE 原文、编译器例外与 MIT 全文）、`licenses/Apache-2.0.txt`。页面页脚的「许可全文」「第三方软件声明」打开的是显示同一份文字的页面（`license.html`、`notice.html`），页面上可以下载原文；「源代码」指向构建该页面的那个提交。
+- **每个发布物自身**：两个 JS 文件开头是一段许可注释，`engine.wasm` 末尾是一个名为 `license` 的自定义节（引擎忽略自定义节，去掉它之后与构建输出逐字节相同，`tests/license.test.mjs` 守着这一点）。
+- **仓库里的参考副本**：[NOTICE](NOTICE) 与 [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)。站点上发布的那份由 `npm run build` 从**构建它的那套工具链**现场生成（`scripts/dev/licenses.mjs`），因为 `moon` 总是安装最新的标准库，不同版本的 NOTICE 不一样；`npm run licenses` 检查仓库里的副本覆盖了已安装工具链的全部声明，`node scripts/dev/licenses.mjs --write` 重新生成。

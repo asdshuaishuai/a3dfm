@@ -1,0 +1,254 @@
+a3dfm (Agent Operate 3D with Moon)
+
+License: GNU Affero General Public License, version 3 only (AGPL-3.0-only).
+The license is in the file LICENSE next to this notice.
+
+This is the repository's reference copy of the third-party notices. The one published
+with a build is generated from the core library of the toolchain that built it
+(scripts/dev/copy-wasm.mjs and this script), because the core library is not pinned
+and its NOTICE changes between versions. Without --write this script checks that the
+copies carry all of the installed one's notices.
+
+========================================================================
+ Third-party software
+========================================================================
+
+The files engine.wasm, runtime.js and demo.js contain, besides this project's own
+code, the following third-party software. Each remains under its own license; this
+notice carries what those licenses ask to be carried along with a distribution.
+
+1. MoonBit core library (moonbitlang/core)
+   https://github.com/moonbitlang/core
+   1.0.0-rc2+ca74ebe6d; 1561 source files, each headed
+     Copyright 2026 International Digital Economy Academy
+   Licensed under the Apache License, Version 2.0 (the "License"). A copy of the
+   License is in licenses/Apache-2.0.txt. Its NOTICE file follows without
+   modification; after it, the copyright notices that stand inside its sources for code it
+   was adapted from.
+
+   ----- BEGIN NOTICE of moonbitlang/core -----
+    This product includes software developed at
+    International Digital Economy Academy (https://www.idea.edu.cn/).
+    
+    File double/exp.mbt, double/pow_nonjs.mbt is adapted from v8 (https://v8.dev), which is adapted from fdlibm (http://www.netlib.org/fdlibm).
+    
+    File `math/hypot.mbt` is adapted from fdlibm `e_hypot.c`.
+    
+    License from fdlibm:
+    Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+    Developed at SunSoft, a Sun Microsystems, Inc. business.
+    Permission to use, copy, modify, and distribute this
+    software is freely granted, provided that this notice
+    is preserved.
+    
+    License from v8:
+    The original source code covered by the above license above has been
+    modified significantly by Google Inc.
+    Copyright 2016, the V8 project authors. All rights reserved.
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+    
+        * Redistributions of source code must retain the above copyright
+          notice, this list of conditions and the following disclaimer.
+        * Redistributions in binary form must reproduce the above
+          copyright notice, this list of conditions and the following
+          disclaimer in the documentation and/or other materials provided
+          with the distribution.
+        * Neither the name of Google Inc. nor the names of its
+          contributors may be used to endorse or promote products derived
+          from this software without specific prior written permission.
+    
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+    
+    File random/random.mbt is adapted from Golang's [`math/rand/v2`](https://pkg.go.dev/math/rand/v2) package.
+    
+    Files `internal/strconv/strconv_eisel_lemire.mbt` and
+    `internal/strconv/strconv_eisel_lemire_table.mbt` are adapted from Go 1.26.2's
+    `internal/strconv/atofeisel.go` and generated `internal/strconv/pow10tab.go`.
+    
+    Files `bigint/arith_wide.mbt` and `bigint/bigint_wide.mbt` are adapted from
+    Go's `math/big` package, specifically `src/math/big/arith.go`,
+    `src/math/big/nat.go`, `src/math/big/natmul.go`, and
+    `src/math/big/natdiv.go`.
+    
+    License from Golang:
+    Copyright 2009 The Go Authors.
+    
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+    
+       * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+       * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+       * Neither the name of Google LLC nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+    
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+    
+    File `float/exp.mbt`, `float/log.mbt`, `double/mod_nonjs.mbt` and `double/scalbn.mbt` is adapted from
+    [musl](https://www.musl-libc.org/). Specifically:
+    
+    - `float/log.mbt` is adapted from `src/math/logf.c`, `src/math/logf_data.h`,
+      and `src/math/logf_data.c`.
+    - `float/exp.mbt` is adapted from `src/math/expf.c`, `src/math/exp2f_data.h`,
+      and `src/math/exp2f_data.c`.
+    - `double/mod_nonjs.mbt` is adapted from `src/math/fmod.c`.
+    - `double/scalbn.mbt` is adapted from `src/math/scalbn.c`.
+    - `math/hyperbolic.mbt` is adapted from `src/math/sinh.c`, `src/math/cosh.c`,
+    `src/math/tanh.c`, `src/math/asinh.c`, `src/math/acosh.c`, and `src/math/atanh.c`.
+    - The scaling in `math/hypot.mbt` is adapted from `src/math/hypot.c`.
+    
+    `float/log.mbt` and `float/exp.mbt` files are Copyright (c) 2017-2018 Arm Limited and licensed under the MIT
+    license.
+    
+    `math/hypot.mbt` includes code Copyright (c) 2005-2020 Rich Felker, et al.,
+    licensed under the MIT license.
+    
+    Here is a copy of MIT license:
+    
+    Copyright (c) 2017-2018 Arm Limited.
+    Copyright (c) 2005-2020 Rich Felker, et al.
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the “Software”), to deal in
+    the Software without restriction, including without limitation the rights to
+    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software is furnished to do so,
+    subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+    
+    `double/mod_nonjs.mbt`, `double/scalbn.mbt`, `math/algebraic.mbt`,
+    `math/log.mbt` and `math/pow.mbt` are licensed under the following license:
+    
+    Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+    
+    Developed at SunPro, a Sun Microsystems, Inc. business.
+    Permission to use, copy, modify, and distribute this
+    software is freely granted, provided that this notice
+    is preserved.
+    
+    Copyright (c) 1992-2026 The FreeBSD Project.
+    
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+    
+    THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+    ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+    OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+    LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+    OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+    SUCH DAMAGE.
+    
+    The Shift-DFA in `async/websocket/utf8_dfa.mbt` is adapted from Orson Peters's
+    “A Better UTF-8 Automaton” (https://orlp.net/blog/utf8-dfa/). The MoonBit
+    adaptation integrates the DFA with the WebSocket streaming validator.
+    
+    Zlib license (https://orlp.net/):
+    Copyright (c) 2024 Orson Peters
+    
+    This software is provided 'as-is', without any express or implied warranty. In
+    no event will the authors be held liable for any damages arising from the use of
+    this software.
+    
+    Permission is granted to anyone to use this software for any purpose, including
+    commercial applications, and to alter it and redistribute it freely, subject to
+    the following restrictions:
+    
+     1. The origin of this software must not be misrepresented; you must not claim
+        that you wrote the original software. If you use this software in a product,
+        an acknowledgment in the product documentation would be appreciated but is
+        not required.
+    
+     2. Altered source versions must be plainly marked as such, and must not be
+        misrepresented as being the original software.
+    
+     3. This notice may not be removed or altered from any source distribution.
+   ----- END NOTICE of moonbitlang/core -----
+
+   Copyright notices inside its sources, besides the one on every file:
+     Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+     Copyright (c) 1992-2026 The FreeBSD Project.
+     Portions Copyright 2018 Ulf Adams, licensed under Apache-2.0.
+
+2. Parts of the MoonBit compiler's runtime
+   The MoonBit compiler (moonc) embeds parts of its runtime in the code it
+   generates; those parts are in engine.wasm, runtime.js and demo.js because
+   this project's source code was compiled with it.
+     Copyright (C) 2024 International Digital Economy Academy.
+   The compiler is licensed under the MoonBit Public Source License, Version 1
+   (https://github.com/moonbitlang/moonbit-compiler/blob/main/LICENSE.TXT), which ends with:
+
+     ---- MoonBit Compiler Exceptions to the MoonBit Public Source License ----
+
+     As an exception, if, as a result of your compiling your source code, portions of this Program are embedded into the output source code or object code, you may convey such embedded portions under the MIT License.
+
+   Those embedded parts are conveyed under the MIT License:
+
+    Copyright (C) 2024 International Digital Economy Academy.
+    
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+    
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+------------------------------------------------------------------------
+Reference copy read from moonbitlang/core 1.0.0-rc2+ca74ebe6d (1561 source files).

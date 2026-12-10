@@ -11,6 +11,13 @@ const types = {
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
   ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+// A file without an extension (LICENSE, NOTICE) is text, so that it can be read here.
+const typeOf = (file) => {
+  const extension = extname(file);
+  return types[extension] ?? (extension ? "application/octet-stream" : "text/plain; charset=utf-8");
 };
 
 createServer(async (request, response) => {
@@ -22,7 +29,7 @@ createServer(async (request, response) => {
       return;
     }
     const body = await readFile(file);
-    response.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
+    response.writeHead(200, { "content-type": typeOf(file) });
     response.end(body);
   } catch {
     response.writeHead(404).end("Not found");

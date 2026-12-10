@@ -35,7 +35,7 @@ jobs:
 
       - name: Verify toolchain
         run: |
-          moon version
+          moon --version
           node -v
 
       - name: Check formatting, types, tests, and build
@@ -47,7 +47,15 @@ jobs:
       - name: Prepare static site for GitHub Pages
         run: |
           touch demo/web/.nojekyll
-          ls -lh demo/web/
+          # The site is not published without its licenses. The build wrote them from the
+          # toolchain that built the artifacts (scripts/dev/copy-wasm.mjs): the license and
+          # the notices as files, the two pages the footer opens, and the way back to the
+          # source. The log above names the bytes.
+          for file in LICENSE NOTICE licenses/Apache-2.0.txt license.html notice.html source.html engine.wasm runtime.js demo.js; do
+            test -s "demo/web/$file" || { echo "demo/web/$file is missing or empty"; exit 1; }
+          done
+          head -n 3 demo/web/NOTICE
+          ls -lh demo/web/ demo/web/licenses
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'

@@ -10,6 +10,7 @@
     "test": "moon fmt --check && moon test --target wasm && moon build packages/wasm --target wasm --release && moon build packages/runtime --target js --release && moon build demo/src --target js --release && node --test tests/*.test.mjs && node scripts/dev/copy-wasm.mjs",
     "dev": "node scripts/dev/serve.mjs",
     "llms": "node scripts/agent/agent.mjs schema > llms.txt",
+    "licenses": "node scripts/dev/licenses.mjs",
     "agent": "node scripts/agent/agent.mjs",
     "mcp": "node scripts/agent/mcp.mjs",
     "bench": "node scripts/agent/bench.mjs"

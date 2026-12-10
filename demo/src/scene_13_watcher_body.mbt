@@ -454,55 +454,138 @@ fn watcher_turned(patch : WPatch) -> WPatch {
 }
 
 ///|
-// the head's cross-section at a height: how wide, how deep and where its
-// centre sits front to back. Wide over the eyes, tapering to a small chin
-fn watcher_head_shape(y : Float) -> (Float, Float, Float) {
-  let shape = fn(index : Int32) -> (Float, Float, Float, Float) {
-    match index {
-      0 => (1.346F, 0.004F, 0.005F, 0.034F)
-      1 => (1.352F, 0.02F, 0.024F, 0.03F)
-      2 => (1.368F, 0.05F, 0.056F, 0.022F)
-      3 => (1.392F, 0.076F, 0.08F, 0.012F)
-      4 => (1.425F, 0.094F, 0.097F, 0.004F)
-      5 => (1.462F, 0.103F, 0.105F, -0.002F)
-      6 => (1.5F, 0.105F, 0.108F, -0.006F)
-      7 => (1.54F, 0.097F, 0.103F, -0.006F)
-      8 => (1.57F, 0.078F, 0.086F, -0.005F)
-      9 => (1.588F, 0.046F, 0.05F, -0.004F)
-      _ => (1.6F, 0.006F, 0.006F, -0.004F)
-    }
-  }
-  let mut index = 0
-  while index < 9 && y > shape(index + 1).0 {
-    index += 1
-  }
-  let low = shape(index)
-  let high = shape(index + 1)
-  let span = high.0 - low.0
-  let share = s_clamp01((y - low.0) / span)
-  (
-    low.1 + (high.1 - low.1) * share,
-    low.2 + (high.2 - low.2) * share,
-    low.3 + (high.3 - low.3) * share,
-  )
+// The head's silhouettes, read off the style's reference: at a height, how
+// far the head reaches to the side, how far forward and how far back. The
+// widest is the skull above the eyes, the cheeks stay full down to the mouth
+// and the jaw rounds in to a small chin
+fn watcher_head_table() -> Array[(Float, Float, Float, Float)] {
+  [
+    (1.342F, 0.0F, 0.0F, 0.0F),
+    (1.347F, 0.026F, 0.04F, 0.034F),
+    (1.357F, 0.048F, 0.06F, 0.058F),
+    (1.372F, 0.067F, 0.072F, 0.076F),
+    (1.392F, 0.081F, 0.081F, 0.092F),
+    (1.415F, 0.091F, 0.088F, 0.104F),
+    (1.44F, 0.097F, 0.095F, 0.112F),
+    (1.465F, 0.1F, 0.1F, 0.116F),
+    (1.49F, 0.101F, 0.108F, 0.119F),
+    (1.515F, 0.1F, 0.11F, 0.118F),
+    (1.538F, 0.092F, 0.1F, 0.108F),
+    (1.558F, 0.082F, 0.088F, 0.096F),
+    (1.574F, 0.068F, 0.074F, 0.082F),
+    (1.586F, 0.052F, 0.056F, 0.064F),
+    (1.594F, 0.034F, 0.036F, 0.042F),
+    (1.6F, 0.0F, 0.0F, 0.0F),
+  ]
 }
 
 ///|
-// a point of the head's surface at a bearing and a height, its face flattened
+// A point of the head at a bearing and a height: the ring the silhouettes
+// give at that height, the front of it pressed a little flat, then the
+// features raised and sunk into it stroke by stroke. The heights are the
+// face's own in the figure's frame: the eyes at 1.478, the tip of the nose
+// at 1.438, the line of the lips at 1.394, the chin at 1.348
 fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
-  let (wide, deep, back) = watcher_head_shape(y)
-  let front = s_sin(theta)
-  let flat = if front > 0.0F { 1.0F - 0.12F * front * front } else { 1.0F }
-  // the nose: a small bump on the middle line a little below the eyes
-  let across = theta - 1.5707963F
-  let low = y - 1.437F
-  let nose = (1.0F - across * across / 0.0256F).clamp(min=0.0F, max=1.0F) *
-    (1.0F - low * low / 0.000256F).clamp(min=0.0F, max=1.0F)
-  Vec3F::{
-    x: wide * s_cos(theta),
-    y,
-    z: back + deep * front * flat + 0.0075F * nose,
+  let rows = watcher_head_table()
+  let side : Array[(Float, Float)] = []
+  let front : Array[(Float, Float)] = []
+  let back : Array[(Float, Float)] = []
+  for row in rows {
+    side.push((row.0, row.1))
+    front.push((row.0, row.2))
+    back.push((row.0, row.3))
   }
+  let reach = sculpt_curve(side, y)
+  let ahead = sculpt_curve(front, y)
+  let behind = sculpt_curve(back, y)
+  let sine = s_sin(theta)
+  // a ring that reaches `ahead` forward and `behind` back, in one curve
+  let middle = (ahead + behind) * 0.5F
+  let lean = (ahead - behind) * 0.5F
+  let flat = if sine > 0.0F { 1.0F - 0.07F * sine * sine } else { 1.0F }
+  let mut point = Vec3F::{
+    x: reach * s_cos(theta),
+    y,
+    z: (middle * sine + lean * sine * sine) * flat,
+  }
+  // the cheeks, full under the eyes
+  for sign in [1.0F, -1.0F] {
+    point = sculpt_move(
+      point,
+      Vec3F::{ x: sign * 0.062F, y: 1.428F, z: 0.05F, },
+      0.045F,
+      Vec3F::{ x: sign * 0.004F, y: 0.0F, z: 0.004F, },
+    )
+  }
+  // the brow
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: 0.0F, y: 1.512F, z: 0.088F, },
+    0.045F,
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0035F, },
+  )
+  // the sockets of the eyes, the least bit in
+  for sign in [1.0F, -1.0F] {
+    point = sculpt_move(
+      point,
+      Vec3F::{ x: sign * 0.038F, y: 1.478F, z: 0.09F, },
+      0.027F,
+      Vec3F::{ x: 0.0F, y: 0.0F, z: -0.003F, },
+    )
+  }
+  // the nose: its bridge, its tip and the underside that turns back in under it
+  point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.46F, z: 0.09F, }, 0.02F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: 0.005F,
+  })
+  point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.44F, z: 0.092F, }, 0.014F, Vec3F::{
+    x: 0.0F,
+    y: -0.001F,
+    z: 0.011F,
+  })
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: 0.0F, y: 1.429F, z: 0.086F, },
+    0.009F,
+    Vec3F::{ x: 0.0F, y: -0.002F, z: -0.0025F, },
+  )
+  // the lips: a mound, each lip, the line between them and the crease below
+  point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.396F, z: 0.079F, }, 0.03F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: 0.0045F,
+  })
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: 0.0F, y: 1.401F, z: 0.085F, },
+    0.016F,
+    Vec3F::{ x: 0.0F, y: 0.001F, z: 0.0025F, },
+  )
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: 0.0F, y: 1.388F, z: 0.085F, },
+    0.015F,
+    Vec3F::{ x: 0.0F, y: -0.001F, z: 0.003F, },
+  )
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: 0.0F, y: 1.3945F, z: 0.09F, },
+    0.008F,
+    Vec3F::{ x: 0.0F, y: 0.0F, z: -0.0014F, },
+  )
+  point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.379F, z: 0.08F, }, 0.013F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: -0.0015F,
+  })
+  // the chin: forward a little
+  point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.354F, z: 0.05F, }, 0.028F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: 0.008F,
+  })
+  point
 }
 
 ///|
@@ -1468,33 +1551,101 @@ fn watcher_head_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let face = w_rect_face_open()
   parts.push(WPatch::{
-    rows: 28,
-    cols: 64,
+    rows: 36,
+    cols: 96,
     point: fn(a : Float, b : Float) -> Vec3F {
-      watcher_head_point(6.2831853F * (0.1F + 0.3F * a), 1.6F - 0.254F * b)
+      watcher_head_point(
+        6.2831853F * (0.1F + 0.3F * a),
+        1.6F - 0.254F * sculpt_rows(b),
+      )
     },
     away: fn(_a : Float, _b : Float) -> Vec3F {
       Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
     },
     uv: fn(a : Float, b : Float) -> (Float, Float) {
-      watcher_face_uv(face, a, b)
+      watcher_face_uv(face, a, sculpt_rows(b))
     },
     tag: W_TAG_HEAD,
   })
-  for span in [(0.4F, 0.675F), (0.675F, 0.95F)] {
+  for span in [(0.4F, 0.675F), (0.675F, 1.1F)] {
     let (from, to) = span
     parts.push(WPatch::{
-      rows: 14,
-      cols: 20,
+      rows: 26,
+      cols: 40,
       point: fn(a : Float, b : Float) -> Vec3F {
         watcher_head_point(
           6.2831853F * (from + (to - from) * a),
-          1.6F - 0.254F * b,
+          1.6F - 0.254F * sculpt_rows(b),
         )
       },
       away: fn(_a : Float, _b : Float) -> Vec3F {
         Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
       },
+      uv: fn(a : Float, b : Float) -> (Float, Float) {
+        watcher_uv(w_rect_skin(), a, sculpt_rows(b))
+      },
+      tag: W_TAG_HEAD,
+    })
+  }
+  // an ear a side: an ellipsoid sculpted flat, with a smaller lobe, a bowl in
+  // its outer face and a rim behind and above the bowl
+  for side in [1.0F, -1.0F] {
+    let middle = Vec3F::{ x: side * 0.099F, y: 1.463F, z: -0.004F, }
+    parts.push(WPatch::{
+      rows: 16,
+      cols: 20,
+      point: fn(a : Float, b : Float) -> Vec3F {
+        let phi = -1.5507963F + 3.1015927F * b
+        let theta = 6.2831853F * a
+        let reach = s_cos(phi)
+        let mut point = Vec3F::{
+          x: middle.x + 0.009F * reach * s_cos(theta),
+          y: middle.y + 0.027F * s_sin(phi),
+          z: middle.z + 0.015F * reach * s_sin(theta),
+        }
+        point = sculpt_taper(
+          point,
+          middle.x,
+          middle.z,
+          Vec3F::{ x: 1.0F, y: 1.0F, z: 0.6F, },
+          1.44F,
+          1.475F,
+        )
+        point = sculpt_flatten(
+          point,
+          middle,
+          0.06F,
+          Vec3F::{ x: side * 0.1035F, y: middle.y, z: middle.z, },
+          Vec3F::{ x: side, y: 0.0F, z: 0.0F, },
+          0.55F,
+        )
+        point = sculpt_move(
+          point,
+          Vec3F::{ x: side * 0.104F, y: 1.464F, z: -0.002F, },
+          0.011F,
+          Vec3F::{ x: -side * 0.0045F, y: 0.0F, z: 0.0F, },
+        )
+        point = sculpt_move(
+          point,
+          Vec3F::{ x: side * 0.103F, y: 1.481F, z: -0.004F, },
+          0.009F,
+          Vec3F::{ x: side * 0.0025F, y: 0.002F, z: 0.0F, },
+        )
+        point = sculpt_move(
+          point,
+          Vec3F::{ x: side * 0.103F, y: 1.463F, z: -0.014F, },
+          0.009F,
+          Vec3F::{ x: side * 0.0025F, y: 0.0F, z: -0.002F, },
+        )
+        point = sculpt_gather(
+          point,
+          Vec3F::{ x: side * 0.102F, y: 1.44F, z: 0.0F, },
+          0.014F,
+          Vec3F::{ x: 1.15F, y: 1.1F, z: 1.1F, },
+        )
+        point
+      },
+      away: fn(_a : Float, _b : Float) -> Vec3F { middle },
       uv: fn(a : Float, b : Float) -> (Float, Float) {
         watcher_uv(w_rect_skin(), a, b)
       },

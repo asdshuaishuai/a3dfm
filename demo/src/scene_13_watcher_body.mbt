@@ -323,6 +323,30 @@ fn watcher_ring_at(rings : Array[WRing], b : Float) -> WRing {
 }
 
 ///|
+// a stack's ring at a height. The rings are read by height, not by row: they
+// are not evenly spaced in it, and reading them by row put the stars of the
+// coat centimetres inside its cloth, the ends of its lapels off it and the
+// ends of the sash inside the skirt. The stack's rings run from the top down
+fn watcher_ring_at_height(rings : Array[WRing], y : Float) -> WRing {
+  let last = rings.length() - 1
+  let mut index = 0
+  while index < last - 1 && y < rings[index + 1].y {
+    index += 1
+  }
+  let low = rings[index]
+  let high = rings[index + 1]
+  let share = ((low.y - y) / (low.y - high.y)).clamp(min=0.0F, max=1.0F)
+  WRing::{
+    y,
+    x: low.x + (high.x - low.x) * share,
+    z: low.z + (high.z - low.z) * share,
+    rx: low.rx + (high.rx - low.rx) * share,
+    rz: low.rz + (high.rz - low.rz) * share,
+    fold: low.fold + (high.fold - low.fold) * share,
+  }
+}
+
+///|
 // a stack of rings between two bearings, `from` and `to` in turns (equal for a
 // closed one), with `folds` pleats that take `pleat` of the width where the
 // rings say so. `a` runs along a ring and `b` up the stack
@@ -769,18 +793,30 @@ const W_COAT_FROM : Float = 0.417F
 const W_COAT_TO : Float = 1.083F
 
 ///|
+// the coat's folds: nine soft ones, deepening from the waist to the hem, that
+// take this share of the ring's width at their fullest. The cloth, the lining
+// and the stars that lie on it all take them from here
+const W_COAT_FOLDS : Int32 = 9
+
+///|
+const W_COAT_PLEAT : Float = 0.055F
+
+///|
 // the coat's rings, from the shoulder tops to the hem
 fn watcher_coat_rings() -> Array[WRing] {
   [
     watcher_ring(1.284F, 0.104F, 0.07F),
-    watcher_ring(1.268F, 0.158F, 0.102F),
-    watcher_ring(1.23F, 0.162F, 0.108F),
+    // the shoulder slopes away from the neck and the sleeve's cap covers its
+    // end: a shelf here stood over the sleeve
+    watcher_ring(1.262F, 0.13F, 0.09F),
+    watcher_ring(1.222F, 0.16F, 0.106F),
     watcher_ring(1.14F, 0.152F, 0.113F),
     watcher_ring(1.04F, 0.14F, 0.104F),
     watcher_ring(0.98F, 0.134F, 0.1F),
-    // wide enough over the hip that the skirt's pleats stay inside the coat
-    WRing::{ y: 0.9F, x: 0.0F, z: 0.0F, rx: 0.164F, rz: 0.128F, fold: 0.15F, },
-    WRing::{ y: 0.78F, x: 0.0F, z: 0.0F, rx: 0.206F, rz: 0.167F, fold: 0.4F, },
+    // wide enough over the hip that the skirt's pleats stay inside the coat,
+    // in the troughs of the folds too
+    WRing::{ y: 0.9F, x: 0.0F, z: 0.0F, rx: 0.17F, rz: 0.132F, fold: 0.15F, },
+    WRing::{ y: 0.78F, x: 0.0F, z: 0.0F, rx: 0.216F, rz: 0.175F, fold: 0.4F, },
     WRing::{ y: 0.62F, x: 0.0F, z: 0.0F, rx: 0.288F, rz: 0.24F, fold: 0.7F, },
     WRing::{ y: 0.48F, x: 0.0F, z: 0.0F, rx: 0.314F, rz: 0.258F, fold: 0.9F, },
     WRing::{ y: 0.4F, x: 0.0F, z: 0.0F, rx: 0.328F, rz: 0.268F, fold: 1.0F, },
@@ -790,10 +826,7 @@ fn watcher_coat_rings() -> Array[WRing] {
 ///|
 // the coat's ring at a height
 fn watcher_coat_at(y : Float) -> WRing {
-  watcher_ring_at(
-    watcher_coat_rings(),
-    (1.0F + (1.268F - y) / 0.868F * 9.0F) / 10.0F,
-  )
+  watcher_ring_at_height(watcher_coat_rings(), y)
 }
 
 ///|
@@ -828,18 +861,10 @@ fn watcher_skirt_rings() -> Array[WRing] {
 // on the skirt has to sit outside this, or its pleats come through it. The
 // rings are read by height, not by row: they are not evenly spaced
 fn watcher_skirt_front(y : Float, x : Float, half : Float) -> Float {
-  let rings = watcher_skirt_rings()
-  let last = rings.length() - 1
-  let mut index = 0
-  while index < last - 1 && y < rings[index + 1].y {
-    index += 1
-  }
-  let low = rings[index]
-  let high = rings[index + 1]
-  let share = ((low.y - y) / (low.y - high.y)).clamp(min=0.0F, max=1.0F)
-  let reach = low.rx + (high.rx - low.rx) * share
-  let depth = low.rz + (high.rz - low.rz) * share
-  let fold = low.fold + (high.fold - low.fold) * share
+  let ring = watcher_ring_at_height(watcher_skirt_rings(), y)
+  let reach = ring.rx
+  let depth = ring.rz
+  let fold = ring.fold
   let at = fn(place : Float) -> Float {
     let wide = (place / reach).clamp(min=0.0F, max=0.9F)
     let wave = 1.0F + 0.075F * fold * s_cos(12.0F * (1.5707963F - wide))
@@ -854,6 +879,62 @@ fn watcher_skirt_front(y : Float, x : Float, half : Float) -> Float {
     }
   }
   front
+}
+
+///|
+// a point of the coat's cloth, outside, at a bearing in radians and a height:
+// the ring read by height and the folds over it. What is to lie on the coat is
+// placed from here, never from radii of its own
+fn watcher_coat_cloth(theta : Float, height : Float) -> Vec3F {
+  let ring = watcher_coat_at(height)
+  let wave = 1.0F +
+    W_COAT_PLEAT * ring.fold * s_cos(Float::from_int(W_COAT_FOLDS) * theta)
+  Vec3F::{
+    x: ring.x + ring.rx * wave * s_cos(theta),
+    y: height,
+    z: ring.z + ring.rz * wave * s_sin(theta),
+  }
+}
+
+///|
+// a star embroidered on the coat, a point up and its middle raised 4 mm like
+// `watcher_star`. Each of its points is read back onto the cloth, folds and
+// all: a flat star laid across a fold stands off one side of it and sinks
+// into the other
+fn watcher_coat_star(theta : Float, height : Float, reach : Float) -> WPatch {
+  let turns = 6.2831853F
+  let step = 0.004F
+  let along = fn(bearing : Float, at : Float) -> Vec3F {
+    vector_sub(
+      watcher_coat_cloth(bearing + step, at),
+      watcher_coat_cloth(bearing - step, at),
+    )
+  }
+  // how far a small turn of the bearing moves along the cloth, in metres a
+  // radian, taken at the star's middle
+  let scale = rig_length(along(theta, height)) / (2.0F * step)
+  WPatch::{
+    rows: 3,
+    cols: 20,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let phi = turns * a
+      let spike = reach * (0.64F + 0.36F * s_cos(5.0F * phi)) * b
+      let bearing = theta + s_cos(phi) * spike / scale
+      let at = height + s_sin(phi) * spike
+      let here = watcher_coat_cloth(bearing, at)
+      let slope = along(bearing, at)
+      let out = vector_normalize(Vec3F::{ x: slope.z, y: 0.0F, z: -slope.x, })
+      let lift = 0.0015F + 0.004F * (1.0F - b)
+      Vec3F::{ x: here.x + out.x * lift, y: here.y, z: here.z + out.z * lift, }
+    },
+    away: fn(_a : Float, _b : Float) -> Vec3F {
+      vector_scale(watcher_coat_cloth(theta, height), 0.8F)
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) {
+      watcher_uv(w_rect_skin(), a, b)
+    },
+    tag: W_TAG_BODY,
+  }
 }
 
 ///|
@@ -1196,9 +1277,9 @@ fn watcher_star(
 // the sleeve's radius at a height
 fn watcher_sleeve_at(y : Float) -> Float {
   let steps : Array[(Float, Float)] = [
-    (1.238F, 0.065F),
-    (1.215F, 0.07F),
-    (1.16F, 0.062F),
+    (1.208F, 0.065F),
+    (1.19F, 0.07F),
+    (1.145F, 0.062F),
     (1.08F, 0.056F),
     (1.035F, 0.055F),
     (0.985F, 0.058F),
@@ -1346,8 +1427,8 @@ fn watcher_bind(skin : RigSkin, tag : Int32, point : Vec3F) -> Unit {
     let shoulder = if tag == W_TAG_ARM_L { W_SHOULDER_L } else { W_SHOULDER_R }
     let (a, sa, b, sb) = watcher_chain(
       point.y,
-      [(0.845F, hand), (1.035F, elbow), (1.265F, shoulder)],
-      0.04F,
+      [(0.845F, hand), (1.035F, elbow), (1.238F, shoulder)],
+      0.045F,
     )
     first = a
     second = b
@@ -1561,8 +1642,8 @@ fn watcher_body_parts() -> Array[WPatch] {
     watcher_coat_rings(),
     W_COAT_FROM,
     W_COAT_TO,
-    11,
-    0.03F,
+    W_COAT_FOLDS,
+    W_COAT_PLEAT,
     96,
     coat,
     W_TAG_BODY,
@@ -1587,8 +1668,8 @@ fn watcher_body_parts() -> Array[WPatch] {
         lining,
         W_COAT_FROM,
         W_COAT_TO,
-        11,
-        0.03F,
+        W_COAT_FOLDS,
+        W_COAT_PLEAT,
         96,
         dark,
         W_TAG_BODY,
@@ -1649,8 +1730,8 @@ fn watcher_body_parts() -> Array[WPatch] {
     let arm : Array[WRing] = []
     for
       row in [
-        (1.25F, 0.044F, 0.044F),
-        (1.2F, 0.042F, 0.042F),
+        (1.236F, 0.034F, 0.034F),
+        (1.2F, 0.04F, 0.04F),
         (1.1F, 0.038F, 0.038F),
         (1.035F, 0.035F, 0.035F),
         (0.95F, 0.032F, 0.03F),
@@ -1663,12 +1744,12 @@ fn watcher_body_parts() -> Array[WPatch] {
     let sleeve : Array[WRing] = []
     for
       row in [
-        (1.29F, 0.012F, 0.012F),
-        (1.278F, 0.04F, 0.04F),
-        (1.26F, 0.058F, 0.058F),
-        (1.238F, 0.065F, 0.064F),
-        (1.215F, 0.07F, 0.068F),
-        (1.16F, 0.062F, 0.06F),
+        (1.248F, 0.012F, 0.012F),
+        (1.238F, 0.04F, 0.04F),
+        (1.224F, 0.058F, 0.058F),
+        (1.208F, 0.065F, 0.064F),
+        (1.19F, 0.07F, 0.068F),
+        (1.145F, 0.062F, 0.06F),
         (1.08F, 0.056F, 0.055F),
         (1.035F, 0.055F, 0.054F),
         (0.985F, 0.058F, 0.057F),
@@ -2304,22 +2385,11 @@ fn watcher_gold_parts() -> Array[WPatch] {
       0.05F +
       (W_COAT_TO - W_COAT_FROM - 0.1F) * watcher_hash(index, 1, 11)
     let height = 0.5F + 0.68F * watcher_hash(index, 2, 12)
-    let ring = watcher_coat_at(height)
-    let theta = 6.2831853F * bearing
-    let out = Vec3F::{ x: s_cos(theta), y: 0.0F, z: s_sin(theta), }
-    let wave = 1.0F + 0.03F * ring.fold * s_cos(11.0F * theta)
-    let seat = Vec3F::{
-      x: ring.x + ring.rx * wave * out.x,
-      y: height,
-      z: ring.z + ring.rz * wave * out.z,
-    }
     parts.push(
-      watcher_star(
-        vector_add(seat, vector_scale(out, 0.0015F)),
-        out,
+      watcher_coat_star(
+        6.2831853F * bearing,
+        height,
         0.019F + 0.007F * watcher_hash(index, 3, 13),
-        blank,
-        W_TAG_BODY,
       ),
     )
   }
@@ -2349,17 +2419,21 @@ fn watcher_gold_parts() -> Array[WPatch] {
     watcher_star(seat, vector_sub(seat, head_middle), 0.024F, blank, W_TAG_HEAD),
   )
   for edge in [W_COAT_FROM, W_COAT_TO] {
+    // the cloth lies from the edge toward the back: on one front edge that is
+    // a turn one way and on the other the other way
+    let inward = if edge == W_COAT_FROM { -0.0127F } else { 0.0127F }
     for height in [1.1F, 0.99F, 0.87F] {
-      let share = (1.04F - height) / 0.54F
-      let width = 0.14F + share * 0.12F
-      let depth = 0.104F + share * 0.106F
+      let theta = (edge + inward) * 6.2831853F
+      let seat = watcher_coat_cloth(theta, height)
+      let ring = watcher_coat_at(height)
+      let out = vector_normalize(Vec3F::{
+        x: s_cos(theta) / ring.rx,
+        y: 0.0F,
+        z: s_sin(theta) / ring.rz,
+      })
       parts.push(
         watcher_ball(
-          Vec3F::{
-            x: width * s_cos(edge * 6.2831853F),
-            y: height,
-            z: depth * s_sin(edge * 6.2831853F),
-          },
+          vector_add(seat, vector_scale(out, 0.004F)),
           Vec3F::{ x: 0.011F, y: 0.011F, z: 0.011F, },
           6,
           12,

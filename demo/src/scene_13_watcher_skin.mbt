@@ -46,13 +46,13 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   let dx = Float::from_int(px) + 0.5F - 192.0F
   let dy = Float::from_int(py) + 0.5F - 91.5F
   let level = s_clamp01(Float::from_int(py) / 192.0F)
-  let mut colour = s_mix_colour(0xF1CFC0, 0xE4B5A6, level * level * 0.35F)
+  let mut colour = s_mix_colour(0xEEC4B2, 0xDEA28E, level * level * 0.4F)
   // the blush under the eyes
   colour = watcher_over(
     colour,
     0xF28E8C,
     s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 30.0F, (dy - 30.0F) / 10.0F)) *
-    0.2F,
+    0.3F,
   )
   // the nose's shadow and the mouth on the middle line
   colour = watcher_over(
@@ -183,9 +183,11 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
 fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
   let across = (Float::from_int(x) + 0.5F) / 128.0F
   let along = (Float::from_int(y) + 0.5F) / 128.0F
-  let shade = 1.0F -
-    0.16F * s_cos(6.2831853F * across) * s_cos(6.2831853F * across)
-  let base = s_mix_colour(0x5A63A6, 0xB2BCEE, s_smooth(along))
+  // each face of a lock is lit along its middle and dark in the groove
+  // where it meets its neighbours
+  let edge = s_cos(6.2831853F * across)
+  let shade = 1.0F - 0.45F * edge * edge * edge * edge
+  let base = s_mix_colour(0x656FBA, 0xBEC8F5, s_smooth(along))
   let ring = s_abs(along - 0.36F)
   let lit = s_clamp01((0.055F - ring) / 0.055F) * 0.55F
   let red = Float::from_int((base >> 16) & 0xFF) * shade
@@ -220,7 +222,7 @@ fn watcher_skirt_texel(x : Int32, y : Int32) -> Int32 {
   let across = (Float::from_int(x) + 0.5F) / 128.0F
   let along = (Float::from_int(y) + 0.5F) / 128.0F
   let fold = 0.5F + 0.5F * s_cos(6.2831853F * 12.0F * across)
-  let shade = (0.955F - 0.045F * fold) * (1.0F - 0.05F * along * along)
+  let shade = (0.875F - 0.075F * fold) * (1.0F - 0.06F * along * along)
   watcher_rgb(shade, shade * 0.985F, shade)
 }
 
@@ -231,24 +233,26 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
     if x < 384 {
       watcher_face(x, y, false)
     } else {
-      0xF1CFC0
+      0xEEC4B2
     }
   } else if y < 384 {
     if x < 384 {
       watcher_face(x, y - 192, true)
     } else {
-      0xF1CFC0
+      0xEEC4B2
     }
-  } else if x < 128 {
+  } else if x < 112 {
     watcher_hair_texel(x, y - 384)
+  } else if x < 128 {
+    0x5D66C7
   } else if x < 256 {
     watcher_coat_texel(x - 128, y - 384)
   } else if x < 384 {
     watcher_skirt_texel(x - 256, y - 384)
   } else if x < 448 {
-    0xF6F2F6
+    0xDDDAE2
   } else {
-    0xF2F0EE
+    0xE4E2E8
   }
 }
 

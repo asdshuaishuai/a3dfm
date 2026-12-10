@@ -338,7 +338,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       s_v(3.0F, 2.3F, 3.3F),
       0.02F,
       0xCFDCFF,
-      0.8F,
+      0.65F,
       "cool-fill",
     ),
   )
@@ -356,9 +356,9 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xE4EAFF)])
   s_env(
     state,
-    exposure=1.1F,
+    exposure=0.85F,
     ambient_color=0x6E7A9C,
-    ambient_intensity=0.85F,
+    ambient_intensity=0.75F,
     ambient_model="sky",
     sky_strength=0.25F,
     sky_background=0.7F,
@@ -367,7 +367,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     ao_strength=0.5F,
     ao_radius=0.4F,
     bloom_strength=0.3F,
-    bloom_threshold=1.0F,
+    bloom_threshold=1.4F,
     lamp_shadows=0.6F,
     haze=0.25F,
     haze_distance=12.0F,

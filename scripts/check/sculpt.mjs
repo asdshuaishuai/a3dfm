@@ -1,5 +1,7 @@
 // The bare model, the way a modeller looks at one. Every entity of a chapter is
-// hidden but the part named, one even white light stands in for the scene's,
+// hidden but the part named, one even white light stands in for the scene's at
+// an exposure that keeps a white part from clipping (a bare part is often the
+// lightest thing in its chapter, and clipped to white its form goes with it),
 // and sky, stars, bloom, occlusion and reflections are off; the part is then
 // read at the frame's full size from four bearings (front, three quarters,
 // side, from below). Each bearing is written as a PNG and the four together as
@@ -74,7 +76,10 @@ try {
     if (found === 0) return { missing: true, seen: engine.observe().entities.map((entity) => entity.label).filter(Boolean) };
     for (const lamp of engine.observe().lamps ?? []) engine.clearLamp(lamp.id);
     engine.light([1.4, 2.4, 2.4], 0x9aa2b2);
-    engine.environment({ exposure: 1.0, ambientColor: 0xc4c8d0, ambientIntensity: 0.42, ambientModel: "hemisphere", skyStrength: 0, skyBackground: 0.35, starField: 0, shadowSoftness: 0.2, ssrStrength: 0, aoStrength: 0, bloomStrength: 0, haze: 0, lampShadows: 0 });
+    // exposure 0.6: a bare part is often the lightest thing in its chapter (skin,
+    // white cloth), and at the exposure that suits the chapter the light clips it to
+    // white and the form goes with it; at 0.6 it reads like clay
+    engine.environment({ exposure: 0.6, ambientColor: 0xc4c8d0, ambientIntensity: 0.42, ambientModel: "hemisphere", skyStrength: 0, skyBackground: 0.35, starField: 0, shadowSoftness: 0.2, ssrStrength: 0, aoStrength: 0, bloomStrength: 0, haze: 0, lampShadows: 0 });
     engine.frameSize(1920, 1080);
     const length = (agentfield.scenes.find((item) => item.id === config.scene) ?? {}).play_length ?? 1;
     const away = [config.eye[0] - config.aim[0], config.eye[1] - config.aim[1], config.eye[2] - config.aim[2]];

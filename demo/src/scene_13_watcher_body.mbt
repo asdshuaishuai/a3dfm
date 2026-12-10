@@ -940,6 +940,219 @@ fn watcher_bow(centre : Vec3F) -> Array[WPatch] {
 }
 
 ///|
+// a leg's silhouettes, read off the style's reference: at a height, how far it
+// reaches to the side and how far front and back, and where its axis stands.
+// The thigh is fullest high up, the knee is the narrowest between thigh and
+// calf, the calf swells a third of the way down the shin and the ankle is
+// narrow. The axis runs a little forward at the knee and back under the calf.
+// The heights are the leg's own in the figure's frame: the knee at 0.455, the
+// calf at 0.35, the ankle at 0.085
+fn watcher_leg_tables() -> (
+  Array[(Float, Float)],
+  Array[(Float, Float)],
+  Array[(Float, Float)],
+) {
+  (
+    [
+      (0.9F, 0.074F),
+      (0.8F, 0.07F),
+      (0.7F, 0.064F),
+      (0.62F, 0.058F),
+      (0.54F, 0.053F),
+      (0.48F, 0.049F),
+      (0.455F, 0.046F),
+      (0.42F, 0.045F),
+      (0.38F, 0.045F),
+      (0.33F, 0.042F),
+      (0.28F, 0.037F),
+      (0.22F, 0.032F),
+      (0.16F, 0.028F),
+      (0.1F, 0.0255F),
+      (0.04F, 0.024F),
+      (0.0F, 0.0235F),
+    ],
+    [
+      (0.9F, 0.076F),
+      (0.8F, 0.074F),
+      (0.7F, 0.07F),
+      (0.62F, 0.064F),
+      (0.54F, 0.058F),
+      (0.48F, 0.052F),
+      (0.455F, 0.049F),
+      (0.42F, 0.049F),
+      (0.38F, 0.052F),
+      (0.33F, 0.05F),
+      (0.28F, 0.043F),
+      (0.22F, 0.036F),
+      (0.16F, 0.03F),
+      (0.1F, 0.027F),
+      (0.04F, 0.026F),
+      (0.0F, 0.0255F),
+    ],
+    [
+      (0.9F, 0.0F),
+      (0.62F, 0.0F),
+      (0.48F, 0.004F),
+      (0.42F, 0.0F),
+      (0.36F, -0.008F),
+      (0.28F, -0.008F),
+      (0.16F, -0.004F),
+      (0.04F, -0.004F),
+    ],
+  )
+}
+
+///|
+// a point of a leg at a bearing and a height: the ring the silhouettes give,
+// then the knee, the calf and the ankle raised and sunk into it stroke by
+// stroke. `side` is +1 for the left leg and -1 for the right. `offset`
+// thickens the ring all round: a stocking over the leg is the same surface a
+// little outside it
+fn watcher_leg_point(
+  side : Float,
+  theta : Float,
+  y : Float,
+  offset : Float,
+) -> Vec3F {
+  let (wide, deep, axis) = watcher_leg_tables()
+  let reach = sculpt_curve(wide, y) + offset
+  let depth = sculpt_curve(deep, y) + offset
+  let foot = side * 0.075F
+  let mut point = Vec3F::{
+    x: foot + reach * s_cos(theta),
+    y,
+    z: sculpt_curve(axis, y) + depth * s_sin(theta),
+  }
+  // the knee cap, forward and a little up, and the two condyles either side
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot, y: 0.452F, z: 0.046F, },
+    0.034F,
+    Vec3F::{ x: 0.0F, y: 0.006F, z: 0.007F, },
+  )
+  for way in [1.0F, -1.0F] {
+    point = sculpt_move(
+      point,
+      Vec3F::{ x: foot + way * 0.044F, y: 0.468F, z: 0.0F, },
+      0.022F,
+      Vec3F::{ x: way * 0.004F, y: 0.0F, z: 0.0F, },
+    )
+  }
+  // the hollow behind the knee, the calf swelling back and inward, the ridge
+  // of the shin and the two ankle bones
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot, y: 0.445F, z: -0.044F, },
+    0.03F,
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.005F, },
+  )
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot - side * 0.006F, y: 0.345F, z: -0.05F, },
+    0.05F,
+    Vec3F::{ x: -side * 0.003F, y: 0.003F, z: -0.01F, },
+  )
+  point = sculpt_move(point, Vec3F::{ x: foot, y: 0.26F, z: 0.03F, }, 0.03F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: 0.003F,
+  })
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot - side * 0.021F, y: 0.085F, z: -0.004F, },
+    0.013F,
+    Vec3F::{ x: -side * 0.0045F, y: 0.0F, z: 0.0F, },
+  )
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot + side * 0.021F, y: 0.075F, z: -0.004F, },
+    0.013F,
+    Vec3F::{ x: side * 0.003F, y: 0.0F, z: 0.0F, },
+  )
+  // the thigh is full toward the other leg
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot - side * 0.02F, y: 0.64F, z: 0.0F, },
+    0.06F,
+    Vec3F::{ x: -side * 0.003F, y: 0.0F, z: 0.003F, },
+  )
+  point
+}
+
+///|
+// a leg's surface between the first and the last of `heights`: `b` runs down
+// them, so the rows crowd where the heights do, round the knee
+fn watcher_leg_patch(
+  side : Float,
+  heights : Array[Float],
+  offset : Float,
+  cols : Int32,
+  rect : WRect,
+  tag : Int32,
+) -> WPatch {
+  let last = heights.length() - 1
+  let height = fn(b : Float) -> Float {
+    let scaled = b.clamp(min=0.0F, max=1.0F) * Float::from_int(last)
+    let index = scaled.to_int().clamp(min=0, max=last - 1)
+    let share = scaled - Float::from_int(index)
+    heights[index] + (heights[index + 1] - heights[index]) * share
+  }
+  WPatch::{
+    rows: last,
+    cols,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      watcher_leg_point(side, 6.2831853F * a, height(b), offset)
+    },
+    away: fn(_a : Float, b : Float) -> Vec3F {
+      Vec3F::{ x: side * 0.075F, y: height(b), z: 0.0F, }
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) { watcher_uv(rect, a, b) },
+    tag,
+  }
+}
+
+///|
+// the legs and their stockings: the skin from the hip to the ankle, a white
+// stocking from above the knee down into the boot, and a lavender band where
+// the stocking ends. They are a mesh of their own, bound like the body
+fn watcher_leg_parts() -> Array[WPatch] {
+  let parts : Array[WPatch] = []
+  let skin = [
+    0.9F, 0.82F, 0.74F, 0.66F, 0.59F, 0.535F, 0.5F, 0.472F, 0.448F, 0.424F, 0.4F,
+    0.375F, 0.35F, 0.325F, 0.3F, 0.265F, 0.23F, 0.19F, 0.15F, 0.11F, 0.07F, 0.03F,
+  ]
+  let worn = [
+    0.505F, 0.47F, 0.44F, 0.41F, 0.38F, 0.35F, 0.32F, 0.29F, 0.26F, 0.225F, 0.19F,
+    0.165F,
+  ]
+  let (wide, deep, axis) = watcher_leg_tables()
+  for side in [1.0F, -1.0F] {
+    let tag = if side > 0.0F { W_TAG_LEG_L } else { W_TAG_LEG_R }
+    parts.push(watcher_leg_patch(side, skin, 0.0F, 20, w_rect_skin(), tag))
+    parts.push(watcher_leg_patch(side, worn, 0.0015F, 20, w_rect_boot(), tag))
+    let band : Array[WRing] = []
+    for
+      row in [
+        (0.518F, 0.002F),
+        (0.51F, 0.0038F),
+        (0.498F, 0.0038F),
+        (0.49F, 0.0022F),
+      ] {
+      band.push(WRing::{
+        y: row.0,
+        x: side * 0.075F,
+        z: sculpt_curve(axis, row.0),
+        rx: sculpt_curve(wide, row.0) + row.1,
+        rz: sculpt_curve(deep, row.0) + row.1,
+        fold: 0.0F,
+      })
+    }
+    parts.push(watcher_stack(band, 0.0F, 1.0F, 0, 0.0F, 20, w_rect_sash(), tag))
+  }
+  parts
+}
+
+///|
 // a five-pointed star lying on a surface: `centre` on the surface, `out` the
 // surface's own direction, `reach` the length of a point
 fn watcher_star(
@@ -1590,31 +1803,8 @@ fn watcher_body_parts() -> Array[WPatch] {
       ]
       parts.push(watcher_stack(digits, 0.0F, 1.0F, 0, 0.0F, 8, skin, hand_tag))
     }
-    // a leg and its boot
-    let leg_tag = if side > 0.0F { W_TAG_LEG_L } else { W_TAG_LEG_R }
+    // the leg itself is the legs mesh's; here only its boot
     let foot_tag = if side > 0.0F { W_TAG_FOOT_L } else { W_TAG_FOOT_R }
-    let leg : Array[WRing] = []
-    for
-      row in [
-        (0.88F, 0.072F, 0.07F, 0.0F),
-        (0.74F, 0.066F, 0.066F, 0.0F),
-        (0.6F, 0.056F, 0.057F, 0.0F),
-        (0.46F, 0.047F, 0.048F, 0.0F),
-        (0.38F, 0.047F, 0.05F, -0.008F),
-        (0.28F, 0.038F, 0.041F, -0.008F),
-        (0.16F, 0.027F, 0.029F, -0.004F),
-        (0.08F, 0.024F, 0.025F, -0.004F),
-      ] {
-      leg.push(WRing::{
-        y: row.0,
-        x: side * 0.075F,
-        z: row.3,
-        rx: row.1,
-        rz: row.2,
-        fold: 0.0F,
-      })
-    }
-    parts.push(watcher_stack(leg, 0.0F, 1.0F, 0, 0.0F, 24, skin, leg_tag))
     let shaft : Array[WRing] = []
     for
       row in [
@@ -1644,23 +1834,6 @@ fn watcher_body_parts() -> Array[WPatch] {
         foot_tag,
       ),
     )
-    // a strap round the right thigh, above the knee
-    if side < 0.0F {
-      parts.push(
-        watcher_torus(
-          Vec3F::{ x: side * 0.075F, y: 0.66F, z: -0.001F, },
-          Vec3F::{ x: 0.0615F, y: 0.0F, z: 0.0625F, },
-          0.0045F,
-          0.0F,
-          1.0F,
-          false,
-          5,
-          26,
-          top,
-          leg_tag,
-        ),
-      )
-    }
     parts.push(
       watcher_ball(
         Vec3F::{ x: side * 0.076F, y: 0.012F, z: 0.03F, },
@@ -2367,6 +2540,7 @@ priv struct WMeshes {
   body : Int32
   hair : Int32
   head : Int32
+  legs : Int32
   gold : Int32
   gem : Int32
   lantern : Int32
@@ -2374,6 +2548,7 @@ priv struct WMeshes {
   body_skin : RigSkin
   hair_skin : RigSkin
   head_skin : RigSkin
+  legs_skin : RigSkin
   gold_skin : RigSkin
   gem_skin : RigSkin
 }
@@ -2384,12 +2559,14 @@ fn watcher_meshes(state : AppState) -> WMeshes {
   let body_skin = fresh()
   let hair_skin = fresh()
   let head_skin = fresh()
+  let legs_skin = fresh()
   let gold_skin = fresh()
   let gem_skin = fresh()
   let spare = fresh()
   let body = watcher_mesh(state, watcher_body_parts(), body_skin)
   let hair = watcher_mesh(state, watcher_hair_parts(), hair_skin)
   let head = watcher_mesh(state, watcher_head_parts(), head_skin)
+  let legs = watcher_mesh(state, watcher_leg_parts(), legs_skin)
   let gold = watcher_mesh(state, watcher_gold_parts(), gold_skin)
   let gem = watcher_mesh(state, watcher_gem_part(), gem_skin)
   let lantern = watcher_mesh(state, watcher_lantern_parts(), spare)
@@ -2398,6 +2575,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
     body,
     hair,
     head,
+    legs,
     gold,
     gem,
     lantern,
@@ -2405,6 +2583,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
     body_skin,
     hair_skin,
     head_skin,
+    legs_skin,
     gold_skin,
     gem_skin,
   }

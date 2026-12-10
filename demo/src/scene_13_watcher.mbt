@@ -171,26 +171,31 @@ fn watcher_floor_tiles() -> JsUint8Array {
 }
 
 ///|
-// The camera sweeps across the front of the figure and back, once a loop: near
-// at the ends of the sweep, farther out at its middle, where the hand is up
+// The camera sweeps across the front of the figure and back, once a loop. It is
+// nearest at the middle of each sweep, where the left hand is up or just down,
+// and a little lower there, so the figure stands against the stars; farther
+// out at the ends of the sweep, where the hand is down and the figure turns
 fn watcher_camera(phase : Float) -> Vec3F {
   let turn = 6.2831853F * phase
   let bearing = 0.95F * s_sin(turn + 0.5F)
-  let reach = 2.6F + 0.5F * (0.5F - 0.5F * s_cos(2.0F * turn))
+  let near = 0.5F + 0.5F * s_cos(2.0F * turn)
+  let reach = 2.6F + 0.5F * (1.0F - near)
   Vec3F::{
     x: reach * s_sin(bearing),
-    y: 1.12F - 0.1F * s_sin(turn + 0.5F),
+    y: 1.12F - 0.14F * near,
     z: reach * s_cos(bearing),
   }
 }
 
 ///|
 // Chapter 13: a modelled figure with a skeleton of its own. Everything it
-// draws is written by the page as parametric patches and merged into five
+// draws is written by the page as parametric patches and merged into six
 // meshes on one skeleton of 24 bones; its skin is one sheet with the face
-// drawn texel by texel. The pose is closed form: the feet are planted, the
-// hands reach, the knees and the elbows are solved between, and the skirt
-// and the hair follow a beat late
+// drawn texel by texel. The head and the legs are sculpted: a loft through
+// their front and side silhouettes, then the features stroke by stroke. The
+// pose is closed form: the feet are planted, the hands reach, the knees and
+// the elbows are solved between, and the skirt and the hair follow a beat
+// late
 fn build_scene_13_watcher(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(13)])
   let still = Vec3F::zero()
@@ -225,6 +230,15 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     0xFFFFFF,
     label="守望者的头",
   )
+  let legs = s_spawn_mesh(
+    state,
+    meshes.legs,
+    still,
+    one,
+    still,
+    0xFFFFFF,
+    label="守望者的腿",
+  )
   let gold = s_spawn_mesh(
     state,
     meshes.gold,
@@ -243,13 +257,14 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     0x9FE8FF,
     label="守望者的宝石",
   )
-  for drawn in [body, hair, head] {
+  for drawn in [body, hair, head, legs] {
     watcher_skin_bind(state, drawn)
   }
   s_mat(state, body, 0.0F, 1.0F, clearcoat=0.05F, scatter=0.06F)
   s_mat(state, hair, 0.0F, 1.0F)
   engine_do(state, "specular", [to_js(hair), to_js(0.22F)])
   s_mat(state, head, 0.0F, 1.0F, scatter=0.14F)
+  s_mat(state, legs, 0.0F, 1.0F, clearcoat=0.05F, scatter=0.06F)
   s_mat(state, gold, 0.6F, 0.32F)
   s_mat(state, gem, 0.0F, 0.2F, emissive=1.6F)
   // the skeleton: the body's binding spawns the bones and their tracks, the
@@ -271,6 +286,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     shared in [
       (meshes.hair, hair, meshes.hair_skin),
       (meshes.head, head, meshes.head_skin),
+      (meshes.legs, legs, meshes.legs_skin),
       (meshes.gold, gold, meshes.gold_skin),
       (meshes.gem, gem, meshes.gem_skin),
     ] {

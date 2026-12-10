@@ -64,9 +64,9 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xB25A60,
-    s_clamp01((1.8F - s_abs(smile)) * 1.1F) *
-    s_clamp01((10.0F - s_abs(dx)) / 3.0F) *
-    0.85F,
+    s_clamp01((2.0F - s_abs(smile)) * 1.1F) *
+    s_clamp01((12.0F - s_abs(dx)) / 3.0F) *
+    0.9F,
   )
   colour = watcher_over(
     colour,

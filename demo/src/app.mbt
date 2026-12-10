@@ -260,6 +260,7 @@ fn build_showcase_scene(state : AppState, id : String) -> Unit {
     "assembly" => build_scene_10_assembly(state)
     "pelican" => build_scene_11_pelican(state)
     "blackhole" => build_scene_12_blackhole(state)
+    "watcher" => build_scene_13_watcher(state)
     _ => build_scene_01_studio(state)
   }
 }

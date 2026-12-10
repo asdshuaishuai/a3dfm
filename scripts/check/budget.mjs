@@ -11,7 +11,7 @@ import { create_agent_field } from "../../_build/js/release/build/packages/runti
 import { headless_build_scene } from "../../_build/js/release/build/demo/src/src.js";
 
 const bytes = new Uint8Array(await readFile(new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url)));
-const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"];
+const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "watcher"];
 const pad = (text, width) => String(text).padStart(width);
 
 function caps() {
@@ -51,7 +51,7 @@ for (const id of chapters) {
   const textures = engine.textureCount();
   console.log(`${id.padEnd(11)}${pad(observation.entityCount, 9)}${pad(observation.trackCount, 7)}${pad(observation.lampCount, 6)}${pad(observation.scatterCount, 7)}${pad(`+${meshes - meshesBefore} -> ${meshes}`, 14)}${pad(`+${textures - texturesBefore} -> ${textures}`, 14)}${pad(engine.textureTotalBytes(), 15)}`);
 }
-console.log(`after twelve chapters: ${engine.meshCount()} of ${limits.meshes} meshes, ${engine.textureCount()} of ${limits.textures} textures, ${engine.textureTotalBytes()} of ${limits.textureBytes} bytes`);
+console.log(`after thirteen chapters: ${engine.meshCount()} of ${limits.meshes} meshes, ${engine.textureCount()} of ${limits.textures} textures, ${engine.textureTotalBytes()} of ${limits.textureBytes} bytes`);
 if (process.argv.includes("--all")) {
   const meshes = [...resources.values()].filter((item) => item.vertexCount !== undefined);
   const textures = [...resources.values()].filter((item) => item.width !== undefined);

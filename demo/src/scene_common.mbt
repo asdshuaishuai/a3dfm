@@ -225,6 +225,24 @@ fn showcase_scenes() -> Array[SceneMeta] {
       frame_scale: 1.25F,
       auto_quality: true,
     },
+    SceneMeta::{
+      index: 12,
+      id: "watcher",
+      code: "13",
+      title: "守望者 · 程序化角色",
+      tags: "参数面片建模 · 类人骨架与逆运动学 · 逐纹素的脸 · 眨眼 · 成缕的头发",
+      summary: "星夜露台上的守望者：一个完全由页面层的参数面片写成的类人角色——开襟长外套、百褶裙、成缕的长发和一张逐纹素画出来的脸，绑在 24 根骨骼上。姿态是闭式的：双脚钉在地上，膝盖与手肘由两段逆运动学解出；她随呼吸起伏，抬头沿星空扫视，把重心从一条腿移到另一条，左手在循环的前半段抬起来指向一颗星，裙摆和头发慢一拍跟着摆；右手提灯的光轻轻闪，眼睛隔一会儿眨一次。",
+      animated: true,
+      play_length: 960,
+      // the hand is up toward the star here, and the camera out far enough to hold it
+      default_tick: 240,
+      compare_tick: 240,
+      still_samples: 16,
+      still_aperture: 0.03F,
+      still_focus: 3.0F,
+      frame_scale: 1.0F,
+      auto_quality: true,
+    },
   ]
 }
 

@@ -73,8 +73,8 @@
 //                                        the centre ray against the marcher over each tick's own texture,
 //                                        and the mass the plan carries falling by the share)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
-//   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
-//                                        through blackhole, each at its compareTick)
+//   node scripts/check/gpu.mjs compare   render the thirteen showcase scenes (studio
+//                                        through watcher, each at its compareTick)
 //                                        with WebGL2 and WebGPU, compare pixels and
 //                                        print a digest per frame
 //                                        (the second of two per backend: the
@@ -630,7 +630,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"];
+    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "watcher"];
     const leversOff = process.argv.includes("--levers-off");
     if (leversOff) console.log("levers off: both sides are read off renderers that never drew with the levers, at the page's tier without its four E6 levers (the tier the page had before 5.6d)");
     const render = (scene) => browser.evaluate(async ({ scene, leversOff, compareSource, summarizeSource }) => {
@@ -703,7 +703,7 @@ async function checkCompare() {
     if (merelyDifferent.length > 0) console.log(`  features whose values differ between the backends (reported, not switched): ${merelyDifferent.join(", ")}`);
     for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
   }
-  console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (twelve chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
+  console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (thirteen chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
   return failed ? 1 : 0;
 }
 

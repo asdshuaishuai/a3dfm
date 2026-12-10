@@ -659,7 +659,7 @@ const pelican = () => {
   return { engine, built, draw, at, mesh, skin };
 };
 
-test("the pelican rides a closed loop: wheels matched to the road, cranks matched to the pedals, feet on the pedals, and twelve scenes fit the stores", () => {
+test("the pelican rides a closed loop: wheels matched to the road, cranks matched to the pedals, feet on the pedals, and thirteen scenes fit the stores", () => {
   const { engine, built, draw, at, mesh, skin } = pelican();
   const bird0 = draw(0, "pelican");
   // The bird rides twenty-one bones, and a bone is an entity: 42 of the chapter's own and these
@@ -805,15 +805,15 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   const all = create_agent_field(bytes);
   const meshes = new Set();
   const textures = new Set();
-  for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"]) {
+  for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "watcher"]) {
     assert.doesNotThrow(() => all.transact(() => headless_build_scene(all, id)), id);
     const manifest = all.installManifest();
     assert.equal(manifest.entities.length, all.observe().entityCount, `${id} manifest`);
     for (const mesh of manifest.meshes) meshes.add(mesh.id);
     for (const texture of manifest.textures ?? []) textures.add(texture.id);
   }
-  assert.ok(meshes.size <= 128, `${meshes.size} meshes after twelve chapters`);
-  assert.ok(textures.size <= 64, `${textures.size} textures after twelve chapters`);
+  assert.ok(meshes.size <= 128, `${meshes.size} meshes after thirteen chapters`);
+  assert.ok(textures.size <= 64, `${textures.size} textures after thirteen chapters`);
 });
 
 test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {

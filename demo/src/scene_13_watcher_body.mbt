@@ -677,11 +677,19 @@ fn watcher_strand(
       let out = vector_normalize(vector_cross(across, along))
       let phi = turn * a
       let t = b.clamp(min=0.0F, max=1.0F)
-      let reach = radius *
-        (1.0F - t * t * t).sqrt() *
-        (0.8F + 2.0F * t * (1.0F - t))
-      let thin = s_cos(phi) * reach * flat
-      let thick = s_sin(phi) * reach
+      // a clump: round and thick where it leaves the scalp, widest a little
+      // past its middle, drawn to a point
+      let along = t.clamp(min=0.0F, max=1.0F)
+      let square = along * along
+      let wide = radius *
+        flat *
+        (0.7F + 0.55F * s_sin(3.1415927F * along)) *
+        (1.0F - square * square).clamp(min=0.0F, max=1.0F).sqrt()
+      let deep = radius *
+        (0.75F + 0.45F * (1.0F - along) * (1.0F - along)) *
+        (1.0F - along * square).sqrt()
+      let thin = s_cos(phi) * wide
+      let thick = s_sin(phi) * deep
       Vec3F::{
         x: here.x + across.x * thin + out.x * thick,
         y: here.y + across.y * thin + out.y * thick,

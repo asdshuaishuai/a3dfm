@@ -1129,6 +1129,30 @@ fn watcher_body_parts() -> Array[WPatch] {
     w_rect_hair(),
     W_TAG_BODY,
   )
+  // two ends of the sash hang from the belt down over the front of the skirt
+  for sign in [1.0F, -1.0F] {
+    let ends : Array[WRing] = []
+    for
+      row in [
+        (0.985F, 0.082F, 0.013F),
+        (0.93F, 0.101F, 0.014F),
+        (0.85F, 0.122F, 0.015F),
+        (0.78F, 0.139F, 0.015F),
+        (0.74F, 0.149F, 0.009F),
+      ] {
+      ends.push(WRing::{
+        y: row.0,
+        x: sign * 0.03F,
+        z: row.1,
+        rx: row.2,
+        rz: 0.0035F,
+        fold: 0.0F,
+      })
+    }
+    parts.push(
+      watcher_stack(ends, 0.0F, 1.0F, 0, 0.0F, 12, w_rect_hair(), W_TAG_SKIRT),
+    )
+  }
   // the pleated skirt, from the waist to below the knee
   let skirt : Array[WRing] = []
   let flare = [
@@ -1175,6 +1199,21 @@ fn watcher_body_parts() -> Array[WPatch] {
   // a lapel down each front edge, dark like the lining
   parts.push(watcher_lapel(0.168F, 1.0F, dark))
   parts.push(watcher_lapel(0.832F, -1.0F, dark))
+  // a white binding where the dress meets the neck
+  parts.push(
+    watcher_torus(
+      Vec3F::{ x: 0.0F, y: 1.289F, z: 0.0F, },
+      Vec3F::{ x: 0.044F, y: 0.0F, z: 0.042F, },
+      0.0075F,
+      0.0F,
+      1.0F,
+      false,
+      5,
+      24,
+      top,
+      W_TAG_BODY,
+    ),
+  )
   // the collar, rolled round the back of the neck
   parts.push(
     watcher_torus(
@@ -1251,6 +1290,21 @@ fn watcher_body_parts() -> Array[WPatch] {
         watcher_stack(lining, 0.0F, 1.0F, 0, 0.0F, 28, w_rect_hair(), tag),
       ),
     )
+    // the bell's mouth has a rolled white edge
+    parts.push(
+      watcher_torus(
+        Vec3F::{ x: side * 0.2177F, y: 0.879F, z: 0.0193F, },
+        Vec3F::{ x: 0.0905F, y: 0.0F, z: 0.0865F, },
+        0.005F,
+        0.0F,
+        1.0F,
+        false,
+        5,
+        28,
+        w_rect_top(),
+        tag,
+      ),
+    )
     // the palm and five fingers, the fingers curled a little toward the palm
     let wrist = Vec3F::{ x: side * 0.205F, y: 0.845F, z: 0.01F, }
     let palm = Vec3F::{
@@ -1261,7 +1315,7 @@ fn watcher_body_parts() -> Array[WPatch] {
     parts.push(
       watcher_ball(
         palm,
-        Vec3F::{ x: 0.0155F, y: 0.036F, z: 0.025F, },
+        Vec3F::{ x: 0.018F, y: 0.041F, z: 0.029F, },
         10,
         18,
         skin,
@@ -1289,11 +1343,11 @@ fn watcher_body_parts() -> Array[WPatch] {
       } else if side > 0.0F && finger == 3 {
         // the left hand points: its index finger is straight and long, so that
         // the raised hand names a star
-        Vec3F::{ x: base.x, y: base.y - 0.054F, z: base.z + 0.004F, }
+        Vec3F::{ x: base.x, y: base.y - 0.06F, z: base.z + 0.004F, }
       } else {
         Vec3F::{
           x: base.x - side * 0.007F,
-          y: base.y - 0.04F + s_abs(spread) * 0.5F,
+          y: base.y - 0.045F + s_abs(spread) * 0.5F,
           z: base.z + spread * 0.15F,
         }
       }
@@ -1310,12 +1364,12 @@ fn watcher_body_parts() -> Array[WPatch] {
           rx: if thumb {
             0.0085F
           } else {
-            0.0072F
+            0.0082F
           },
           rz: if thumb {
             0.0085F
           } else {
-            0.0072F
+            0.0082F
           },
           fold: 0.0F,
         },
@@ -1323,16 +1377,16 @@ fn watcher_body_parts() -> Array[WPatch] {
           y: mid.y,
           x: mid.x,
           z: mid.z,
-          rx: 0.0066F,
-          rz: 0.0066F,
+          rx: 0.0075F,
+          rz: 0.0075F,
           fold: 0.0F,
         },
         WRing::{
           y: tip.y + 0.006F,
           x: tip.x,
           z: tip.z,
-          rx: 0.0058F,
-          rz: 0.0058F,
+          rx: 0.0066F,
+          rz: 0.0066F,
           fold: 0.0F,
         },
         WRing::{
@@ -1400,6 +1454,23 @@ fn watcher_body_parts() -> Array[WPatch] {
         foot_tag,
       ),
     )
+    // a strap round the right thigh, above the knee
+    if side < 0.0F {
+      parts.push(
+        watcher_torus(
+          Vec3F::{ x: side * 0.075F, y: 0.66F, z: -0.001F, },
+          Vec3F::{ x: 0.0615F, y: 0.0F, z: 0.0625F, },
+          0.0045F,
+          0.0F,
+          1.0F,
+          false,
+          5,
+          26,
+          top,
+          leg_tag,
+        ),
+      )
+    }
     parts.push(
       watcher_ball(
         Vec3F::{ x: side * 0.076F, y: 0.012F, z: 0.03F, },
@@ -1493,6 +1564,24 @@ fn watcher_hair_parts() -> Array[WPatch] {
       0.8F,
     )
   }
+  // the crown: short clumps that leave the top of the head together and lie
+  // back over it, so that the scalp is hair and not a cap
+  for strand in 0..<16 {
+    let share = Float::from_int(strand) / 16.0F
+    watcher_hair_add(
+      parts,
+      turns * share,
+      1.597F,
+      1.553F + 0.008F * watcher_hash(strand, 1, 41),
+      0.03F * (if strand % 2 == 0 { 1.0F } else { -1.0F }),
+      0.0F,
+      0.0115F,
+      2.2F,
+      0.012F,
+      Vec3F::zero(),
+      0.5F,
+    )
+  }
   // the fringe, its tips uneven over the eyes
   for strand in 0..<11 {
     let share = Float::from_int(strand) / 10.0F
@@ -1547,7 +1636,7 @@ fn watcher_hair_add(
 ) -> Unit {
   parts.push(
     watcher_strand(
-      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 10, 8, vspan,
+      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 8, 8, vspan,
     ),
   )
 }

@@ -76,9 +76,9 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
     0.3F,
   )
   // the nearer eye: `out` runs from its centre toward the temple
-  let out = s_abs(dx) - 58.5F
-  let wide = 33.5F
-  let half = if dy < 0.0F { 24.0F } else { 20.0F }
+  let out = s_abs(dx) - 60.5F
+  let wide = 36.0F
+  let half = if dy < 0.0F { 26.0F } else { 22.0F }
   let opening = s_clamp01(watcher_inside(out / wide, (dy + 2.0F) / half))
   if shut {
     // a lash line that curves down, and its flick at the outer end
@@ -100,8 +100,8 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   } else {
     colour = watcher_over(colour, 0xFBF6F4, opening)
     // the iris, cut by the lids, its amber dark at the top and lit below
-    let iris = out / 22.5F * (out / 22.5F) +
-      (dy - 2.0F) / 23.0F * ((dy - 2.0F) / 23.0F)
+    let iris = out / 24.5F * (out / 24.5F) +
+      (dy - 2.0F) / 25.0F * ((dy - 2.0F) / 25.0F)
     let amber = s_mix_colour(
       0x7A400E,
       0xF4BE66,

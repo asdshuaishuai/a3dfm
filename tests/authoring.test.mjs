@@ -251,8 +251,11 @@ test("the API schema is the single source of truth for what the core accepts", (
       if (param.low === undefined || relational.has(`${entry.name}.${param.name}`)) continue;
       const step = param.whole ? 1 : Math.max(0.001, (param.high - param.low) / 2000);
       const at = (value) => (param.vector ? [value, param.openLow ? 1 : 0, param.openLow ? 1 : 0] : value);
-      assert.equal(run(entry.name, param, at(param.high)), 0, `${entry.name}.${param.name} rejected its maximum ${param.high}`);
-      assert.ok(run(entry.name, param, at(param.high + step)) < 0, `${entry.name}.${param.name} accepted ${param.high + step} above its maximum`);
+      // a range may be open at its top: then the value just below the top is the most that goes in
+      const upper = param.openHigh ? param.high - step : param.high;
+      assert.equal(run(entry.name, param, at(upper)), 0, `${entry.name}.${param.name} rejected ${upper}, the most its range holds`);
+      const past = param.openHigh ? param.high : param.high + step;
+      assert.ok(run(entry.name, param, at(past)) < 0, `${entry.name}.${param.name} accepted ${past}, past its range`);
       if (param.openLow) {
         assert.ok(run(entry.name, param, at(param.low)) < 0, `${entry.name}.${param.name} accepted ${param.low} at its open lower bound`);
         assert.equal(run(entry.name, param, at(param.low + step)), 0, `${entry.name}.${param.name} rejected ${param.low + step} just above its lower bound`);
@@ -466,8 +469,9 @@ test("the ML diffusion interfaces accept exactly the ranges the schema table dec
       const index = entry.params.indexOf(param);
       const step = param.whole ? 1 : Math.max(0.001, (param.high - param.low) / 2000);
       const call = (value) => { const args = build(); args[index] = value; const result = engine[entry.name](...args); return Array.isArray(result) ? engine.lastCode : (result.lastError ?? result.code); };
-      assert.equal(call(param.high), 0, `${entry.name}.${param.name} rejected its maximum ${param.high}`);
-      assert.ok(call(param.high + step) < 0, `${entry.name}.${param.name} accepted ${param.high + step} above its maximum`);
+      const upper = param.openHigh ? param.high - step : param.high;
+      assert.equal(call(upper), 0, `${entry.name}.${param.name} rejected ${upper}, the most its range holds`);
+      assert.ok(call(param.openHigh ? param.high : param.high + step) < 0, `${entry.name}.${param.name} accepted a value past its range`);
       if (param.openLow) {
         assert.ok(call(param.low) < 0, `${entry.name}.${param.name} accepted ${param.low} at its open lower bound`);
         assert.equal(call(param.low + step), 0, `${entry.name}.${param.name} rejected ${param.low + step} just above its lower bound`);
@@ -529,6 +533,32 @@ test("the agent tools lint, step and document the engine from the release build"
   assert.equal(mismatch.status, 1);
   const mismatchReport = JSON.parse(mismatch.stdout);
   assert.ok(mismatchReport.diagnostics.some((entry) => entry.diagnostics.some((item) => item.code === "AF205")));
+});
+
+test("a scene with a field that carries lints clean, and the gym steps it past what one call's budget affords", () => {
+  const spawn = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
+  const run = (...args) => {
+    const result = spawn(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const clean = JSON.parse(run("lint", "scripts/agent/scenes/lingering.mjs", "--tick", "40", "--json"));
+  assert.deepEqual(clean.failures, []);
+  assert.equal(clean.lint.inView, 3);
+  // the scene is state time, and 200 ticks of it weigh more than one call's
+  // step budget: the tool warms them in slices and replays to the same bits
+  const session = mkdtempSync(join(tmpdir(), "agentfield-gym-")) + "/ep.json";
+  run("gym", "reset", "scripts/agent/scenes/lingering.mjs", "--session", session);
+  const stepped = JSON.parse(run("gym", "step", "--session", session, "--ticks", "200"));
+  assert.equal(stepped.tick, 200);
+  assert.equal(stepped.replayEnvelope.timeMode, "stateful");
+  assert.match(stepped.replayEnvelope.simDigestHex, /^[0-9a-f]{16}$/);
+  const again = JSON.parse(run("gym", "step", "--session", session, "--ticks", "0"));
+  assert.deepEqual(again.hashes, stepped.hashes);
+  assert.equal(again.replayEnvelope.simDigestHex, stepped.replayEnvelope.simDigestHex);
+  const back = JSON.parse(run("gym", "step", "--session", session, "--ticks", "-63"));
+  assert.equal(back.tick, 137);
+  assert.notEqual(back.hashes.plan, stepped.hashes.plan);
 });
 
 test("entity labels flow through observation, manifest and plan without affecting state hashes", () => {

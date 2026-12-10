@@ -4,6 +4,7 @@ priv struct Param {
   low : Float
   high : Float
   open_low : Bool
+  open_high : Bool
   whole : Bool
   vector : Bool
   needed : Bool
@@ -27,6 +28,7 @@ fn range(name : String, low : Float, high : Float) -> Param {
     low,
     high,
     open_low: false,
+    open_high: false,
     whole: false,
     vector: false,
     needed: false,
@@ -46,6 +48,12 @@ fn above(name : String, low : Float, high : Float) -> Param {
 }
 
 ///|
+// a range closed at its lower end and open at its upper one
+fn below(name : String, low : Float, high : Float) -> Param {
+  Param::{ ..range(name, low, high), open_high: true, }
+}
+
+///|
 fn vector(name : String, low : Float, high : Float) -> Param {
   Param::{ ..range(name, low, high), vector: true, }
 }
@@ -57,6 +65,7 @@ fn choice(name : String, choices : Array[String]) -> Param {
     low: 0.0F,
     high: 0.0F,
     open_low: false,
+    open_high: false,
     whole: false,
     vector: false,
     needed: false,
@@ -72,6 +81,7 @@ fn free(name : String) -> Param {
     low: 1.0F,
     high: 0.0F,
     open_low: false,
+    open_high: false,
     whole: false,
     vector: false,
     needed: false,
@@ -525,7 +535,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "scatter",
       topic: "volume",
       summary: "gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters",
-      rule: "source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick; anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; normalShading darkens the side of a dense part that faces away from the key light by the gradient of its density (with lightSteps on, only where the march finds the field between them opaque, so thin cloud stays lit) and rim brightens the thin edges of a volume lit from behind; receiveShadow lets the key light's shadow map keep geometry's shadow off the field (a sample behind a wall is not lit) and castShadow throws the field's own shadow onto the geometry under it (the ground under a cloud darkens); all of these default to off and only shape the volume",
+      rule: "source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick unless carry is set: carry (from 0 and below 1) is the share of an emitter's field that stays for the next tick, the tick's new samples making up the rest, so each tick runs the operator's steps on the two together, the field remembers about 1 / (1 - carry) ticks back, its amount at a steady emitter does not depend on carry, and the scene becomes state time (stepped like colliding particles, with checkpoints, a step budget that counts a carried field's operator steps and warmSimulation; a noise field takes no carry); anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; normalShading darkens the side of a dense part that faces away from the key light by the gradient of its density (with lightSteps on, only where the march finds the field between them opaque, so thin cloud stays lit) and rim brightens the thin edges of a volume lit from behind; receiveShadow lets the key light's shadow map keep geometry's shadow off the field (a sample behind a wall is not lit) and castShadow throws the field's own shadow onto the geometry under it (the ground under a cloud darkens); all of these default to off and only shape the volume",
       params: [
         whole_free("target"),
         choice("source", ["emitter", "noise"]),
@@ -555,6 +565,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("rim", 0.0F, 1.0F),
         range("receiveShadow", 0.0F, 1.0F),
         range("castShadow", 0.0F, 1.0F),
+        below("carry", 0.0F, 1.0F),
       ],
     },
     CommandSchema::{
@@ -901,6 +912,7 @@ fn schema_object(entry : CommandSchema) -> JsObject {
       js_set(item, "low", to_js(param.low))
       js_set(item, "high", to_js(param.high))
       js_set(item, "openLow", to_js(param.open_low))
+      js_set(item, "openHigh", to_js(param.open_high))
       js_set(item, "whole", to_js(param.whole))
       js_set(item, "vector", to_js(param.vector))
     } else if param.whole {
@@ -943,8 +955,12 @@ fn param_rule(param : Param) -> String {
   } else {
     let low = show_number(param.low)
     let high = show_number(param.high)
-    if param.open_low {
+    if param.open_low && param.open_high {
+      "above \{low} and below \{high}"
+    } else if param.open_low {
       "above \{low} and at most \{high}"
+    } else if param.open_high {
+      "from \{low} and below \{high}"
     } else {
       "from \{low} to \{high}"
     }

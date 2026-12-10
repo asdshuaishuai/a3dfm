@@ -62,6 +62,7 @@ fn scatter_command(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   put_i32(command, 117, cfg_fixed(config, "rim", 0.0F))
   put_i32(command, 121, cfg_fixed(config, "receiveShadow", 0.0F))
   put_i32(command, 125, cfg_fixed(config, "castShadow", 0.0F))
+  put_i32(command, 129, cfg_fixed(config, "carry", 0.0F))
   Ok(command)
 }
 
@@ -243,6 +244,11 @@ fn scatter_fields(
       "castShadow",
       to_js(Float::from_int(word(view, cursor + 40)) / 65536.0F),
     )
+    js_set(
+      field,
+      "carry",
+      to_js(Float::from_int(word(view, cursor + 41)) / 65536.0F),
+    )
     let offset = js_array_new()
     js_array_push(
       offset,
@@ -359,7 +365,7 @@ fn read_scatter(state : EngineState) -> (JsArray, JsArray) raise {
     wasm_scatter_address(state.exports),
     length,
   )
-  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 6 {
+  if word(view, 0) != SCATTER_MAGIC || word(view, 1) != 7 {
     raise bridge_error("Invalid scatter buffer")
   }
   let emitted : Array[String] = []
@@ -449,6 +455,16 @@ fn scatter_state(state : EngineState, tick : JsValue) -> JsValue {
   }
   let moment = js_whole(tick)
   let length = wasm_scatter_evaluate(state.exports, moment)
+  // a field that carries is state time: a tick one call's budget does not reach
+  // is refused like renderAt refuses it, and is warmed for the same way
+  if length == @core.ERR_SIM_BUDGET {
+    js_throw(
+      js_error(
+        "AF206: simulation jump to tick \{moment} exceeds the single-call step budget (\{@core.MAX_SIM_STEPS_PER_CALL}); call warmSimulation first",
+      ),
+    )
+    return js_undefined()
+  }
   if length < 0 {
     js_throw(js_error("Invalid tick: \{moment}"))
     return js_undefined()

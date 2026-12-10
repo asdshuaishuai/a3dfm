@@ -101,6 +101,11 @@ lint, physics), never pixels, so it needs no `sheet`. For quick deterministic re
   space-time structure, 128 tracks, 512 ops per batch.
 - **`plane` lies in XZ.** A flat quad facing the camera needs a rotation or a mesh.
 - **Nothing animates by moving entities per tick.** A moving entity is a track; `gym` moves time.
+- **A field that carries is state time.** `scatter({ carry })` (from 0 and below 1) keeps a share of the
+  field from tick to tick: `observe().timeMode` reads `"stateful"`, and a tick weighs more than one
+  simulation step, so `renderAt`, `sampleScatter` and `still` throw `AF206` on a tick one call does
+  not reach. Call `warmSimulation(tick)` until `done`, or let `gym`, `lint` and `sheet` do it;
+  `scripts/agent/scenes/lingering.mjs` is the example.
 - **A run owns its revisions.** `rsi` is refused while `tx` has a revision open: commit or roll back first.
 - **A hard constraint needs a mutation that can repair it.** Each candidate is one mutation, so a
   constraint no single mutation can satisfy (the subject on the centre probe while two mutations are

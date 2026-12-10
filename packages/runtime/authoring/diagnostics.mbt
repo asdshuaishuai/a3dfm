@@ -111,7 +111,8 @@ fn outside(param : Param, number : Float) -> Bool {
   number != number ||
   number < param.low ||
   (param.open_low && number == param.low) ||
-  number > param.high
+  number > param.high ||
+  (param.open_high && number == param.high)
 }
 
 ///|

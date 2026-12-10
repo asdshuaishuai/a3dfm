@@ -128,7 +128,7 @@ test "stateful simulation is cross-engine deterministic and checkpoint seek matc
     Ok(s) => s
     Err(_) => abort("rewind 240 failed")
   }
-  assert_eq(rewound.digest, direct.digest)
+  assert_eq(rewound.digest(), direct.digest())
   let idx = direct.slot_offset[slot]
   assert_eq(rewound.px[idx], direct.px[idx])
   assert_eq(rewound.py[idx], direct.py[idx])
@@ -163,7 +163,7 @@ test "physics author hash isolates rendering edits and budget protects long jump
     Err(_) => abort("again failed")
   }
   assert_eq(cache.last_steps(), 0)
-  assert_eq(again.digest, at60.digest)
+  assert_eq(again.digest(), at60.digest())
   let blocked = match cache.evaluate(world, 5000, 100) {
     Err(code) => code
     Ok(_) => abort("budget should reject 4940 steps")
@@ -185,7 +185,7 @@ test "physics author hash isolates rendering edits and budget protects long jump
     Ok(s) => s
     Err(_) => abort("warmed failed")
   }
-  assert_eq(warmed.digest, ref180.digest)
+  assert_eq(warmed.digest(), ref180.digest())
   assert_eq(cache.last_steps(), 0)
 }
 

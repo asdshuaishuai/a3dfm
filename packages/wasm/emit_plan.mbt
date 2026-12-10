@@ -497,7 +497,7 @@ fn emit_scatter(world : @core.World, moment : Int32, sampling : Bool) -> UInt64 
   // the field boxes are written in the render frame; the origin they are
   // relative to rides in the header, so a reader finds the world place again
   let origin = world.render_origin()
-  memory_store_i32(SCATTER_ADDRESS + 4, 6)
+  memory_store_i32(SCATTER_ADDRESS + 4, 7)
   memory_store_i32(SCATTER_ADDRESS + 8, moment)
   memory_store_i32(SCATTER_ADDRESS + 12, slots.length())
   memory_store_i32(SCATTER_ADDRESS + 16, place_low(origin.x))
@@ -595,6 +595,7 @@ fn emit_scatter(world : @core.World, moment : Int32, sampling : Bool) -> UInt64 
       scatter.rim(),
       scatter.receive_shadow(),
       scatter.cast_shadow(),
+      scatter.carry(),
     ]
     for index in 0..<@core.SCATTER_HEADER_WORDS {
       memory_store_i32(cursor + index * 4, header[index])

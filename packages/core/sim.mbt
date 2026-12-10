@@ -8,6 +8,32 @@ pub const MAX_CHECKPOINTS : Int32 = 32
 pub const MAX_SIM_STEPS_PER_CALL : Int32 = 3_600
 
 ///|
+// what a tick with a field that carries costs on top of the particles, in the
+// particle steps the budget counts (one is about 2.4 us in Node on the machine
+// these were taken on): a floor for the tick whatever the field's size, and,
+// per 16^3 cells, what its splat, its kept part and its readout pass over the
+// grid and each of its operator steps at the weight of its operator. Measured
+// (tmp/gates-57/carry-cost.mjs): 0.06 ms a tick at 8^3 and 0.10 ms at 16^3
+// with no operator step; a step 0.06 / 0.13 / 0.39 ms at 16^3 and an eighth of
+// that at 8^3 for the three operators, with a lone colliding particle at
+// 0.0024 ms a step (0.0026 on a second reading). The weights are those
+// readings in particle steps, rounded: isotropic and advect up, anisotropic
+// to the first reading
+pub const SIM_CARRY_FLOOR : Int32 = 24
+
+///|
+pub const SIM_CARRY_CELLS : Int32 = 19
+
+///|
+pub const SIM_STEP_ISOTROPIC : Int32 = 28
+
+///|
+pub const SIM_STEP_ANISOTROPIC : Int32 = 55
+
+///|
+pub const SIM_STEP_ADVECT : Int32 = 165
+
+///|
 pub const SIM_FLAG_ALIVE : Int32 = 1
 
 ///|
@@ -20,7 +46,11 @@ pub const SIM_FLAG_COLLIDED : Int32 = 4
 pub struct ParticleSimState {
   mut tick : Int32
   mut count : Int32
-  mut digest : UInt64
+  // the digest of the state, and whether a step has moved it since it was
+  // last taken: a field's bits are the dear part of it, so it is taken where
+  // it is read (a checkpoint, the end of a run of steps), not after every step
+  mut digest_bits : UInt64
+  mut digest_stale : Bool
   mut author_hash : UInt64
   slot_offset : FixedArray[Int32]
   px : FixedArray[Int32]
@@ -34,6 +64,10 @@ pub struct ParticleSimState {
   flags : FixedArray[Int32]
   emitter_slot : FixedArray[Int32]
   item_index : FixedArray[Int32]
+  // the fields that carry their content across ticks, in the order of their
+  // slots: derived like the particles, copied into a checkpoint and hashed
+  // into the digest with them
+  fields : Array[ScatterState]
 }
 
 ///|
@@ -54,6 +88,8 @@ pub struct SimCache {
   // the tick a step steps from and the tick it steps to (World::restore_into)
   mut before : World?
   mut after : World?
+  // the arrays the fields that carry work in, kept from one call to the next
+  mut works : Array[ScatterWork]
 }
 
 ///|
@@ -61,7 +97,8 @@ pub fn ParticleSimState::empty(capacity : Int32) -> ParticleSimState {
   ParticleSimState::{
     tick: 0,
     count: 0,
-    digest: 0UL,
+    digest_bits: 0UL,
+    digest_stale: false,
     author_hash: 0UL,
     slot_offset: FixedArray::make(capacity, -1),
     px: FixedArray::make(MAX_PARTICLE_TOTAL, 0),
@@ -75,7 +112,19 @@ pub fn ParticleSimState::empty(capacity : Int32) -> ParticleSimState {
     flags: FixedArray::make(MAX_PARTICLE_TOTAL, 0),
     emitter_slot: FixedArray::make(MAX_PARTICLE_TOTAL, -1),
     item_index: FixedArray::make(MAX_PARTICLE_TOTAL, 0),
+    fields: [],
   }
+}
+
+///|
+
+///|
+pub fn ParticleSimState::digest(self : ParticleSimState) -> UInt64 {
+  if self.digest_stale {
+    self.digest_bits = self.compute_digest()
+    self.digest_stale = false
+  }
+  self.digest_bits
 }
 
 ///|
@@ -85,6 +134,10 @@ pub fn ParticleSimState::copy(self : ParticleSimState) -> ParticleSimState {
   ) -> Int32 {
     self.slot_offset[i]
   })
+  let fields : Array[ScatterState] = []
+  for state in self.fields {
+    fields.push(state.copy())
+  }
   let count = self.count
   let px = FixedArray::make(MAX_PARTICLE_TOTAL, 0)
   let py = FixedArray::make(MAX_PARTICLE_TOTAL, 0)
@@ -113,7 +166,9 @@ pub fn ParticleSimState::copy(self : ParticleSimState) -> ParticleSimState {
   ParticleSimState::{
     tick: self.tick,
     count,
-    digest: self.digest,
+    // the digest travels as it stands: taken if it was taken, due again if not
+    digest_bits: self.digest_bits,
+    digest_stale: self.digest_stale,
     author_hash: self.author_hash,
     slot_offset,
     px,
@@ -127,6 +182,7 @@ pub fn ParticleSimState::copy(self : ParticleSimState) -> ParticleSimState {
     flags,
     emitter_slot,
     item_index,
+    fields,
   }
 }
 
@@ -153,6 +209,10 @@ pub fn ParticleSimState::compute_digest(self : ParticleSimState) -> UInt64 {
       hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
     }
   }
+  // a field's bits are the state as much as a particle's words are
+  for state in self.fields {
+    hash = state.digest(hash)
+  }
   hash
 }
 
@@ -166,6 +226,7 @@ pub fn SimCache::new() -> SimCache {
     last_steps: 0,
     before: None,
     after: None,
+    works: [],
   }
 }
 
@@ -199,7 +260,7 @@ pub fn SimCache::current_tick(self : SimCache) -> Int32 {
 ///|
 pub fn SimCache::current_digest(self : SimCache) -> UInt64 {
   if self.has_current {
-    self.current.digest
+    self.current.digest()
   } else {
     0UL
   }
@@ -244,7 +305,7 @@ pub fn World::attach_sim(self : World, state : ParticleSimState?) -> Unit {
 ///|
 pub fn World::sim_digest(self : World) -> UInt64 {
   match self.sim_state {
-    Some(sim) => sim.digest
+    Some(sim) => sim.digest()
     None => 0UL
   }
 }
@@ -345,7 +406,124 @@ pub fn World::sim_author_hash(self : World) -> UInt64 {
       hash = hash_axis(hash, track.keys[k])
     }
   }
+  if self.continuing_fields() > 0 {
+    hash = self.field_author_hash(hash)
+  }
   hash
+}
+
+///|
+// what the ticks of a field that carries depend on beyond the colliders and
+// their tracks: every emitter, with the place, the pose and the colour its
+// samples take; every carried field's own configuration; and every track,
+// since one may drive an emitter's pose, its colour, a field's steps or its
+// diffusivity. A place is hashed where it is in the world, not in the frame of
+// the anchor, so moving the anchor leaves it alone. The camera, the light and
+// what the other entities look like leave the cache alone
+fn World::field_author_hash(self : World, hash : UInt64) -> UInt64 {
+  let mut mixed = hash
+  for slot in 0..<self.used {
+    let entity = self.entities[slot]
+    let emitter = self.emitters[slot]
+    let scatter = self.scatters[slot]
+    if !entity.alive {
+      continue
+    }
+    if emitter.alive {
+      mixed = hash_u64(mixed, entity.id.reinterpret_as_uint().to_uint64())
+      mixed = hash_u64(
+        mixed,
+        entity.parent_id.reinterpret_as_uint().to_uint64(),
+      )
+      mixed = hash_vec_l(mixed, entity.position())
+      mixed = hash_vec(mixed, entity.scale)
+      mixed = hash_vec(mixed, entity.rotation)
+      mixed = hash_u64(mixed, entity.color().reinterpret_as_uint().to_uint64())
+    }
+    if scatter.continues() {
+      for
+        word in [
+          entity.id(),
+          scatter.resolution(),
+          scatter.iterations(),
+          scatter.diffusivity(),
+          scatter.centre.x,
+          scatter.centre.y,
+          scatter.centre.z,
+          scatter.half_extent.x,
+          scatter.half_extent.y,
+          scatter.half_extent.z,
+          scatter.operator(),
+          scatter.carry(),
+        ] {
+        mixed = hash_u64(mixed, word.reinterpret_as_uint().to_uint64())
+      }
+    }
+  }
+  mixed = hash_u64(mixed, self.emitter_hash())
+  for track in self.tracks {
+    if !track.alive {
+      continue
+    }
+    for
+      word in [
+        track.id,
+        track.target,
+        track.property,
+        track.kind,
+        track.mode,
+        track.interp,
+        track.start,
+        track.length,
+        track.offset,
+        if track.relative {
+          1
+        } else {
+          0
+        },
+        track.key_count,
+      ] {
+      mixed = hash_u64(mixed, word.reinterpret_as_uint().to_uint64())
+    }
+    if track.angles || track_wraps(track.wrap) {
+      mixed = hash_u64(
+        mixed,
+        (if track.angles { 1 } else { 0 }).reinterpret_as_uint().to_uint64(),
+      )
+      mixed = hash_vec(mixed, track.wrap)
+    }
+    for k in 0..<(track.key_count * 4) {
+      mixed = hash_axis(mixed, track.keys[k])
+    }
+  }
+  mixed
+}
+
+///|
+// what one tick of a run of steps costs, in the particle steps the budget is
+// counted in: one for the particles, and for every field that carries its
+// floor and its operator steps, those scaled by the number of its cells
+pub fn World::sim_step_weight(self : World) -> Int32 {
+  let mut weight = 1
+  for slot in 0..<self.used {
+    let scatter = self.scatters[slot]
+    if scatter.continues() {
+      let cells = scatter.resolution() *
+        scatter.resolution() *
+        scatter.resolution()
+      let per_step = if scatter.operator() == SCATTER_ADVECT {
+        SIM_STEP_ADVECT
+      } else if scatter.operator() == SCATTER_ANISOTROPIC {
+        SIM_STEP_ANISOTROPIC
+      } else {
+        SIM_STEP_ISOTROPIC
+      }
+      let per_cell = SIM_CARRY_CELLS + scatter.iterations() * per_step
+      let scaled = per_cell * cells / 4096
+      weight += SIM_CARRY_FLOOR + (if scaled < 1 { 1 } else { scaled })
+    }
+  }
+  weight
 }
 
 ///|
@@ -433,7 +611,21 @@ fn sim_init(authored : World, author_hash : UInt64) -> ParticleSimState {
     }
   }
   state.count = cursor
-  state.digest = state.compute_digest()
+  // a field that carries starts from nothing and takes the first tick's samples
+  for slot in 0..<authored.used {
+    let scatter = authored.scatters[slot]
+    if scatter.continues() {
+      let cells = scatter.resolution * scatter.resolution * scatter.resolution
+      let field = ScatterState::empty(authored.entities[slot].id(), slot, cells)
+      let work = scatter_work(cells)
+      // the particles of this tick are the ones just spawned, for a colliding emitter
+      evaluated.attach_sim(Some(state))
+      evaluated.scatter_carry(slot, 0, None, field, work)
+      state.fields.push(field)
+    }
+  }
+  // the fields' bits are in it now
+  state.digest_bits = state.compute_digest()
   state
 }
 
@@ -655,6 +847,7 @@ fn sim_step(
   previous : World,
   current : World,
   next_tick : Int32,
+  works : Array[ScatterWork],
 ) -> Unit {
   let collider_slots : Array[Int32] = []
   let collider_vels : Array[Vec3] = []
@@ -766,8 +959,49 @@ fn sim_step(
       state.age[cursor] = -1
     }
   }
+  // the fields that carry take the tick's samples after the particles of the
+  // tick are where they are: a colliding emitter's field reads its simulation
+  if state.fields.length() > 0 {
+    current.attach_sim(Some(state))
+    for index in 0..<state.fields.length() {
+      let field = state.fields[index]
+      current.scatter_carry(
+        field.slot,
+        next_tick,
+        Some(field),
+        field,
+        works[index],
+      )
+    }
+  }
   state.tick = next_tick
-  state.digest = state.compute_digest()
+  state.digest_stale = true
+}
+
+///|
+// the arrays a run of steps works in for the fields that carry, one per field
+fn sim_works(cache : SimCache, state : ParticleSimState) -> Array[ScatterWork] {
+  // the grids are kept from one call to the next: a tick writes every cell of
+  // them before it reads one, wherever it steps from. They are made again when
+  // the fields are not the same ones (another count, another resolution)
+  let held = cache.works
+  let mut fits = held.length() == state.fields.length()
+  if fits {
+    for index in 0..<held.length() {
+      if held[index].source.density.length() != state.fields[index].cells {
+        fits = false
+      }
+    }
+  }
+  if fits {
+    return held
+  }
+  let works : Array[ScatterWork] = []
+  for field in state.fields {
+    works.push(scatter_work(field.cells))
+  }
+  cache.works = works
+  works
 }
 
 ///|
@@ -821,7 +1055,7 @@ fn sim_maybe_checkpoint(cache : SimCache, state : ParticleSimState) -> Unit {
   let snap = state.copy()
   let checkpoint = SimCheckpoint::{
     tick: snap.tick,
-    digest: snap.digest,
+    digest: snap.digest(),
     state: snap,
   }
   let mut insert_at = cache.checkpoints.length()
@@ -842,7 +1076,9 @@ fn sim_find_start(
   target_tick : Int32,
 ) -> ParticleSimState {
   if cache.has_current && cache.current.tick <= target_tick {
-    return cache.current.copy()
+    // the head itself: the run steps on it in place, and the cache takes a copy
+    // of where it ends. A refused run returns before it steps
+    return cache.current
   }
   let mut best_index = -1
   let mut best_tick = -1
@@ -897,6 +1133,9 @@ fn SimCache::sim_worlds(
   }
   let after = self.after.unwrap()
   let whole = authored.restore_into(after, whole)
+  // the state a step attaches to this world is the one of that step: the next
+  // step attaches its own before its fields read the particles
+  after.attach_sim(None)
   after.evaluate_kept(tick + 1, whole)
 }
 
@@ -923,10 +1162,13 @@ pub fn SimCache::evaluate(
   }
   let state = sim_find_start(self, authored, author_hash, target_tick)
   let needed = target_tick - state.tick
-  if needed > budget {
+  // a tick costs what the fields that carry make it cost, in particle steps
+  if needed.to_int64() * authored.sim_step_weight().to_int64() >
+    budget.to_int64() {
     self.last_steps = 0
     return Err(ERR_SIM_BUDGET)
   }
+  let works = sim_works(self, state)
   // the worlds a step evaluates on are kept from step to step (sim_worlds):
   // each step needs the colliders evaluated at the tick it steps from and at
   // the one it steps to, and a step makes no copy of the world
@@ -936,7 +1178,7 @@ pub fn SimCache::evaluate(
     ignore(self.sim_worlds(authored, start + stepped, stepped == 0))
     let previous = self.before.unwrap()
     let current = self.after.unwrap()
-    sim_step(state, authored, previous, current, start + stepped + 1)
+    sim_step(state, authored, previous, current, start + stepped + 1, works)
     sim_maybe_checkpoint(self, state)
     stepped += 1
   }
@@ -974,14 +1216,26 @@ pub fn SimCache::warm(
     self.last_steps = 0
     return (state.tick, 0, true)
   }
-  let steps = if remaining > limit { limit } else { remaining }
+  // the budget is in particle steps, and a tick with a field that carries costs more than one
+  let weight = authored.sim_step_weight().to_int64()
+  let steps = if remaining.to_int64() * weight > limit.to_int64() {
+    let afforded = limit.to_int64() / weight
+    if afforded < 1 {
+      1
+    } else {
+      afforded.to_int()
+    }
+  } else {
+    remaining
+  }
+  let works = sim_works(self, state)
   let start = state.tick
   let mut stepped = 0
   for _ in 0..<steps {
     ignore(self.sim_worlds(authored, start + stepped, stepped == 0))
     let previous = self.before.unwrap()
     let current = self.after.unwrap()
-    sim_step(state, authored, previous, current, start + stepped + 1)
+    sim_step(state, authored, previous, current, start + stepped + 1, works)
     sim_maybe_checkpoint(self, state)
     stepped += 1
   }

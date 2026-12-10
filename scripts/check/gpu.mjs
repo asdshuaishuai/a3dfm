@@ -2,7 +2,7 @@
 // protocol. Neither belongs in `npm test`: both need a browser that exposes
 // WebGPU and a demo server that browser can reach.
 //
-//   node scripts/check/gpu.mjs physics   render eighty-five analytic oracles on
+//   node scripts/check/gpu.mjs physics   render ninety-four analytic oracles on
 //                                        both backends: light falloff, Lambert's
 //                                        cosine law, tone-curve level,
 //                                        perspective size, penumbra growth, a hard
@@ -67,7 +67,11 @@
 //                                        angle shell attenuation with back-hemisphere
 //                                        culling (soft edge, Fresnel rim, and limb shell),
 //                                        and deterministic single-frame auto-exposure
-//                                        (log-average luminance key, EV compensation, blend, clamp)
+//                                        (log-average luminance key, EV compensation, blend, clamp),
+//                                        and a scatter field that carries a share of itself from tick to tick
+//                                        (carryDecay: four ticks after a burst is gone, the opacity along
+//                                        the centre ray against the marcher over each tick's own texture,
+//                                        and the mass the plan carries falling by the share)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the twelve showcase scenes (studio
 //                                        through blackhole, each at its compareTick)

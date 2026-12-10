@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes } from "./helpers.mjs";
+import { ABI, bytes, near } from "./helpers.mjs";
 
 const CHANNELS = 10;
 const still = (engine) => {
@@ -575,4 +575,289 @@ test("a noise-source field needs no emitter, validates its parameters and matche
   // clearing the field restores the plain hashes
   engine.clearScatter(holder);
   assert.equal(engine.sampleScatter(0).length, 0);
+});
+
+// A field that carries a share of itself from one tick to the next is state
+// time: its state lives in the simulation, so the engine reaches a tick by
+// stepping to it, and a jump one call's budget does not afford is warmed first.
+const carried = (engine, carry, extra = {}) => {
+  const id = still(engine);
+  const result = engine.scatter({ target: id, resolution: 8, iterations: 0, diffusivity: 0.5, operator: "isotropic", ...(carry === undefined ? {} : { carry }), ...box, ...extra });
+  assert.equal(result.lastError, 0, JSON.stringify(result.diagnostics));
+  return id;
+};
+const weightOf = (cells, iterations, perStep) => 1 + ABI.simCarryFloor + Math.max(1, Math.floor((ABI.simCarryCells + iterations * perStep) * cells / 4096));
+// to a tick in as many slices as the budget takes
+const reach = (engine, tick) => {
+  let slices = 0;
+  let warmed;
+  do {
+    warmed = engine.warmSimulation(tick);
+    assert.equal(warmed.code, 0);
+    slices += 1;
+    assert.ok(slices < 100000, `warming to ${tick} does not finish`);
+  } while (!warmed.done);
+  return slices;
+};
+
+test("a field that carries is the tick's samples and the part of the tick before it that it keeps, against the closed form", () => {
+  const plain = create_agent_field(bytes);
+  const half = create_agent_field(bytes);
+  const most = create_agent_field(bytes);
+  for (const engine of [plain, half, most]) engine.reset(31);
+  carried(plain, undefined);
+  carried(half, 0.5);
+  carried(most, 0.75, { iterations: 4 });
+  const expected = [new Float64Array(512), new Float64Array(512)];
+  let expectedMass = [0, 0];
+  // the samples of one period, and over the period after that what each field
+  // holds against what the samples hold
+  const period = [];
+  const settled = [0, 0];
+  let settledSamples = 0;
+  for (let tick = 0; tick < 120; tick += 1) {
+    const [bare] = plain.sampleScatter(tick);
+    const [kept] = half.sampleScatter(tick);
+    const [spread] = most.sampleScatter(tick);
+    assert.equal(bare.carry, 0);
+    assert.equal(kept.carry, 0.5);
+    assert.equal(spread.carry, 0.75);
+    const samples = density(bare);
+    const sampleMass = mass(samples);
+    if (tick < 60) {
+      period.push(sampleMass);
+    } else {
+      // the closed form is periodic
+      assert.ok(near(sampleMass, period[tick - 60], 1e-9));
+      settledSamples += sampleMass;
+    }
+    // a tick's field is what the last one kept plus the samples it did not keep;
+    // cell by cell where the operator does not run, in its mass where it does
+    const fields = [kept, spread];
+    for (const [index, field] of fields.entries()) {
+      const cells = density(field);
+      const total = mass(cells);
+      if (index === 0) {
+        for (let cell = 0; cell < 512; cell += 1) {
+          expected[0][cell] = 0.5 * samples[cell] + 0.5 * expected[0][cell];
+          assert.ok(near(cells[cell], expected[0][cell], 1e-5 * (1 + Math.abs(expected[0][cell]))), `tick ${tick} cell ${cell}: ${cells[cell]} against ${expected[0][cell]}`);
+        }
+      }
+      expectedMass[index] = (1 - field.carry) * sampleMass + field.carry * expectedMass[index];
+      assert.ok(near(total, expectedMass[index], 1e-3 * (1 + expectedMass[index])), `tick ${tick}: ${total} against ${expectedMass[index]}`);
+      if (tick >= 60) settled[index] += total;
+    }
+  }
+  // the share decides how long a field remembers and nothing else: over a
+  // period of the steady state both hold what the samples hold
+  for (const [index, total] of settled.entries()) {
+    assert.ok(near(total / 60, settledSamples / 60, 2e-3 * settledSamples / 60), `share ${[0.5, 0.75][index]}: ${total / 60} against ${settledSamples / 60}`);
+  }
+  assert.ok(settledSamples > 0);
+  // and once the samples stop, a tick holds exactly the share of the tick
+  // before: a burst whose particles are all gone leaves a field that falls by
+  // the share each tick, where the closed form is empty from the first tick
+  // without a sample
+  const burst = (carry) => {
+    const engine = create_agent_field(bytes);
+    engine.reset(31);
+    const id = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625], color: 0xff4000 }).lastSpawned;
+    assert.equal(engine.emitter({ target: id, count: 32, speed: 0, spread: 0, tilt: 0, gravity: 0, life: 20, period: 600, seed: 5, floor: -16, trail: 0, burst: 1, stretch: 0, phase: 0 }).lastError, 0);
+    assert.equal(engine.scatter({ target: id, resolution: 8, iterations: 0, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [4, 4, 4], ...(carry === undefined ? {} : { carry }) }).lastError, 0);
+    return engine;
+  };
+  const gone = burst(undefined);
+  const lingering = burst(0.75);
+  let last = 0;
+  let shape = null;
+  for (let tick = 18; tick <= 40; tick += 1) {
+    const [bare] = gone.sampleScatter(tick);
+    const cells = density(lingering.sampleScatter(tick)[0]);
+    const total = mass(cells);
+    if (bare.maxDensity === 0) {
+      assert.ok(Math.abs(total - 0.75 * last) <= 1e-6 * (1 + last), `tick ${tick}: ${total} against ${0.75 * last}`);
+      // every cell falls by the same share: what is left keeps its shape
+      for (let cell = 0; cell < 512; cell += 1) {
+        assert.ok(near(cells[cell], 0.75 * shape[cell], 1e-5 * (1 + shape[cell])), `tick ${tick} cell ${cell}: ${cells[cell]} against ${0.75 * shape[cell]}`);
+      }
+    } else {
+      assert.ok(total > 0);
+    }
+    last = total;
+    shape = cells;
+  }
+});
+
+test("a field that carries is state time: the plan says so, a jump beyond one call's budget is warmed in slices, and a seek lands on the same bits", () => {
+  const a = create_agent_field(bytes);
+  const b = create_agent_field(bytes);
+  const far = create_agent_field(bytes);
+  for (const engine of [a, b, far]) engine.reset(31);
+  carried(a, 0.75, { iterations: 2 });
+  carried(b, 0.75, { iterations: 2 });
+  carried(far, 0.75, { iterations: 2 });
+  // played tick by tick
+  let last;
+  for (let tick = 0; tick <= 137; tick += 1) last = a.sampleScatter(tick)[0];
+  const plan = a.renderAt(137);
+  assert.equal(plan.timeMode, "stateful");
+  assert.equal(plan.scatters.length, 1);
+  assert.equal(plan.scatters[0].carry, 0.75);
+  assert.equal(plan.tick, 137);
+  const observation = a.observe();
+  assert.equal(observation.timeMode, "stateful");
+  assert.equal(observation.simActive, true);
+  assert.equal(observation.simTick, 137);
+  assert.ok(observation.simCheckpoints > 0);
+  assert.notEqual(observation.simDigestHex, "0000000000000000");
+  assert.equal(observation.simDigestHex, plan.simDigestHex);
+  // the weight of a tick, in particle steps, is the field's own: 8^3 cells and two isotropic steps
+  const weight = weightOf(512, 2, ABI.simStepIsotropic);
+  assert.equal(weight, 34);
+  const afforded = Math.floor(ABI.maxSimStepsPerCall / weight);
+  assert.equal(afforded, 105);
+  // one call does not reach 200 ticks, and it leaves the clock where it was
+  assert.throws(() => b.renderAt(200), /AF206/);
+  // a sample of a tick that far says the same, and is warmed for the same way
+  assert.throws(() => b.sampleScatter(200), /AF206.*warmSimulation first/);
+  assert.equal(b.observe().simTick, 0);
+  assert.equal(b.observe().simTick, 0);
+  const first = b.warmSimulation(200);
+  assert.deepEqual([first.code, first.reachedTick, first.targetTick, first.steps, first.done], [0, afforded, 200, afforded, false]);
+  const second = b.warmSimulation(200);
+  assert.deepEqual([second.reachedTick, second.steps, second.done], [200, 200 - afforded, true]);
+  assert.equal(b.renderAt(200).simDigestHex, second.digestHex);
+  // back from the checkpoint nearest below: the same bits the played run holds
+  // (the steps the seek took, read before a sample of the same tick reports its own)
+  const sought = b.renderAt(137);
+  assert.equal(b.observe().simStepsLast, 7);
+  assert.equal(sought.simDigestHex, plan.simDigestHex);
+  assert.equal(b.sampleScatter(137)[0].hashHex, last.hashHex);
+  // a fresh engine that seeks straight there through slices holds them too
+  assert.equal(reach(far, 137), 2);
+  assert.equal(far.sampleScatter(137)[0].hashHex, last.hashHex);
+  assert.equal(far.renderAt(137).snapshotHashHex, plan.snapshotHashHex);
+  // a heavy field costs a tick more than one call affords several of: 16^3,
+  // sixteen advect steps, and warming takes one tick a call
+  const heavy = create_agent_field(bytes);
+  heavy.reset(31);
+  carried(heavy, 0.9, { resolution: 16, iterations: 16, operator: "advect", halfExtent: [2, 2, 2] });
+  const heavyWeight = weightOf(4096, 16, ABI.simStepAdvect);
+  assert.equal(heavyWeight, 1 + ABI.simCarryFloor + ABI.simCarryCells + 16 * ABI.simStepAdvect);
+  const slice = heavy.warmSimulation(3);
+  assert.deepEqual([slice.code, slice.reachedTick, slice.steps, slice.done], [0, 1, 1, false]);
+  // a smaller budget buys less, never nothing
+  const small = heavy.warmSimulation(3, 1);
+  assert.deepEqual([small.reachedTick, small.steps, small.done], [2, 1, false]);
+  // a still of a tick one call does not reach is refused the same way, and
+  // answers once warmed
+  const stills = [];
+  b.setRenderer({
+    ensureInstallation: (manifest) => ({ id: `carry-${manifest.revision}`, revision: manifest.revision, hash: manifest.hashHex, capacity: 0 }),
+    renderStill: (plan) => stills.push(plan.tick),
+  });
+  assert.throws(() => b.still({ tick: 300 }), /AF206/);
+  assert.deepEqual(stills, []);
+  reach(b, 300);
+  assert.equal(b.still({ tick: 300 }).lastError, 0);
+  assert.deepEqual(stills, [300]);
+});
+
+test("carry is validated where it is read: its range, its source, the hashes it joins and a rollback", () => {
+  const engine = create_agent_field(bytes);
+  const implicit = create_agent_field(bytes);
+  const explicit = create_agent_field(bytes);
+  for (const field of [engine, implicit, explicit]) field.reset(31);
+  const id = carried(engine, 0.5);
+  const set = (target, carry) => engine.scatter({ target, resolution: 8, iterations: 0, diffusivity: 0.5, carry, ...box });
+  for (const carry of [1, 1.5, -0.25]) {
+    const result = set(id, carry);
+    assert.equal(result.lastError, -5);
+    assert.ok(result.diagnostics.some((entry) => entry.code === "AF202" && entry.param === "carry"), JSON.stringify(result.diagnostics));
+  }
+  // a refused share leaves the field as it was
+  assert.equal(engine.sampleScatter(0)[0].carry, 0.5);
+  // a recipe has nothing to carry
+  const recipe = engine.scatter({ target: id, source: "noise", resolution: 8, carry: 0.5, ...box });
+  assert.equal(recipe.lastError, -5);
+  assert.equal(engine.sampleScatter(0)[0].carry, 0.5);
+  carried(implicit, undefined);
+  carried(explicit, 0);
+  // an explicit zero is the default: the same hashes, and time is still analytic
+  assert.equal(implicit.observe().stateHashHex, explicit.observe().stateHashHex);
+  assert.equal(explicit.observe().timeMode, "analytic");
+  assert.equal(explicit.sampleScatter(0)[0].carry, 0);
+  // the share joins the state hash only where there is one
+  assert.notEqual(engine.observe().stateHashHex, implicit.observe().stateHashHex);
+  const carriedHash = engine.observe().stateHashHex;
+  // a failed transaction rolls it back with everything else
+  assert.throws(() => engine.transact(() => {
+    set(id, 0.9);
+    engine.delete(999);
+  }));
+  assert.equal(engine.observe().stateHashHex, carriedHash);
+  assert.equal(engine.sampleScatter(0)[0].carry, 0.5);
+  // a staged revision carries its own share, and a rollback takes it back
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(set(id, 0.25).lastError, 0);
+  assert.equal(engine.sampleScatter(0)[0].carry, 0.25);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.sampleScatter(0)[0].carry, 0.5);
+  assert.equal(engine.observe().stateHashHex, carriedHash);
+});
+
+test("a field that carries follows colliding particles onto a floor, and what a frame draws moves with them", () => {
+  const build = () => {
+    const engine = create_agent_field(bytes);
+    engine.reset(1);
+    const floor = engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [4, 0.5, 4], color: 0x808080 }).lastSpawned;
+    assert.equal(engine.collider({ target: floor, kind: "box", isStatic: true }).lastError, 0);
+    const drop = engine.spawn({ shape: "orb", position: [0, 2, 0], scale: [0.0625, 0.0625, 0.0625], color: 0xffffff }).lastSpawned;
+    const emitter = engine.emitter({ target: drop, count: 8, speed: 0, spread: 0, tilt: 0, gravity: 10, life: 600, period: 600, seed: 7, floor: -16, trail: 0, burst: 1, stretch: 0, phase: 0, collide: true });
+    assert.equal(emitter.lastError, 0);
+    const field = engine.scatter({ target: drop, resolution: 8, iterations: 0, diffusivity: 0.5, centre: [0, 1, 0], halfExtent: [3, 3, 3], carry: 0.75 });
+    assert.equal(field.lastError, 0);
+    return engine;
+  };
+  // the field's centre of mass in y: the box runs from -2 to 4, eight cells tall
+  const centroid = (field) => {
+    let weight = 0;
+    let moment = 0;
+    for (let cell = 0; cell < field.cells; cell += 1) {
+      const value = field.data[cell * CHANNELS];
+      moment += value * (-2 + (Math.floor(cell / 8) % 8 + 0.5) * 0.75);
+      weight += value;
+    }
+    return moment / weight;
+  };
+  const engine = build();
+  const twin = build();
+  const high = centroid(engine.sampleScatter(10)[0]);
+  reach(engine, 300);
+  const late = engine.sampleScatter(300)[0];
+  const low = centroid(late);
+  // the particles fell about two units and came to rest, and the field went with them
+  assert.ok(low < high - 1.5, `${low} against ${high}`);
+  assert.ok(low > -0.2 && low < 0.6, String(low));
+  // the same place by another road: a seek back and forward again
+  reach(twin, 300);
+  assert.equal(twin.sampleScatter(300)[0].hashHex, late.hashHex);
+  engine.sampleScatter(60);
+  reach(engine, 300);
+  assert.equal(engine.sampleScatter(300)[0].hashHex, late.hashHex);
+  // the plan at two ticks is two plans: particles and field are in the snapshot hash
+  const early = twin.renderAt(60);
+  reach(twin, 300);
+  const settled = twin.renderAt(300);
+  assert.equal(early.timeMode, "stateful");
+  assert.notEqual(early.snapshotHashHex, settled.snapshotHashHex);
+  assert.notEqual(early.simDigestHex, settled.simDigestHex);
+  assert.equal(twin.renderAt(300).snapshotHashHex, settled.snapshotHashHex);
+  // and a pushed mesh on top of it is mixed time
+  const plane = twin.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 1, segmentsZ: 1 });
+  twin.spawnMesh({ meshId: plane.id, position: [0, 0.25, 0] });
+  const vertices = twin.installManifest().meshes.find((mesh) => mesh.id === plane.id).vertices.slice();
+  vertices[1] += 0.25;
+  assert.equal(twin.updateMesh(plane.id, vertices), 0);
+  assert.equal(twin.renderPlan().timeMode, "mixed");
 });

@@ -317,6 +317,55 @@ test("a refused batch inside an open revision rolls the whole revision back and 
   }
 });
 
+test("gym steps state time that one call's budget does not reach, and a step back lands on the plan a played run holds", async () => {
+  mkdirSync("tmp", { recursive: true });
+  const dir = mkdtempSync(join("tmp", "a3dfm-mcp-"));
+  const log = join(dir, "carry.jsonl");
+  const client = start("--log", log);
+  try {
+    // a field that carries three quarters of itself is state time, and a tick of
+    // it weighs more than a particle step: 200 of them do not fit one call
+    const mist = [
+      { method: "spawn", args: [{ shape: "orb", scale: [0.0625, 0.0625, 0.0625], color: 0xff4000 }] },
+      { method: "emitter", args: [{ target: 1, count: 32, speed: 0, gravity: 0, life: 60, period: 60 }] },
+      { method: "scatter", args: [{ target: 1, resolution: 8, iterations: 2, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [4, 4, 4], carry: 0.75 }] },
+      { method: "camera", args: [[0, 3.5, 6], [0, 0, 0]] },
+    ];
+    const applied = await call(client, "applyScene", { ops: mist });
+    assert.equal(applied.isError, false, applied.content[0].text);
+    const stepped = await call(client, "gym", { action: "step", ticks: 200 });
+    assert.equal(stepped.isError, false, stepped.content[0].text);
+    assert.equal(stepped.structuredContent.tick, 200);
+    // the same scene through the API: played to 137, then warmed the rest of the way
+    const played = create_agent_field(bytes);
+    assert.equal(played.applyScene({ ops: mist }).code, 0);
+    for (let tick = 0; tick <= 137; tick += 1) played.renderAt(tick);
+    const playedHash = played.renderAt(137).hashHex;
+    const jumper = create_agent_field(bytes);
+    assert.equal(jumper.applyScene({ ops: mist }).code, 0);
+    assert.throws(() => jumper.renderAt(200), /AF206/);
+    for (;;) {
+      const warmed = played.warmSimulation(200);
+      assert.equal(warmed.code, 0);
+      if (warmed.done) break;
+    }
+    assert.equal(played.renderAt(200).hashHex, stepped.structuredContent.planHash);
+    assert.notEqual(stepped.structuredContent.planHash, playedHash);
+    // a step back seeks from the checkpoint, and the session keeps the road
+    const back = await call(client, "gym", { action: "step", ticks: -63 });
+    assert.equal(back.isError, false, back.content[0].text);
+    assert.equal(back.structuredContent.tick, 137);
+    assert.equal(back.structuredContent.planHash, playedHash);
+  } finally {
+    await client.close();
+  }
+  // and a fresh server replays the logged session to the same answers
+  const replayed = spawnSync(process.execPath, ["scripts/agent/mcp.mjs", "--replay", log], { encoding: "utf8" });
+  assert.equal(replayed.status, 0, replayed.stderr);
+  assert.match(replayed.stdout, /3 calls replayed into a fresh engine, every code and hash identical/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("gym moves time and inspect discloses the reference one topic at a time", async () => {
   const client = start();
   try {

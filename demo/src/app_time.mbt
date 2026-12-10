@@ -24,11 +24,30 @@ fn show_tick(state : AppState, tick : Int32) -> JsValue {
   if state.pool is Some(pool) {
     pool_update(state, pool, tick)
   }
+  warm_to(state, tick)
   let plan = call_engine(state, "renderAt", [to_js(tick)])
   render_frame(state, plan)
   state.shown_tick = tick
   sync_timeline_ui(state, tick)
   plan
+}
+
+///|
+// a jump in state time (colliding particles, a field that carries) that one call
+// may not afford is warmed in slices first: each steps what the budget allows,
+// until the tick is reached or about 400 ms have gone into it, and then renderAt
+// says so as it would have. A scene that is not state time is back at once
+fn warm_to(state : AppState, tick : Int32) -> Unit {
+  let started = performance_now()
+  for _ in 0..<4096 {
+    let warmed = call_engine(state, "warmSimulation", [to_js(tick)])
+    if js_bool(warmed, "done") || js_int(warmed, "code") != 0 {
+      return
+    }
+    if performance_now() - started > 400.0F {
+      return
+    }
+  }
 }
 
 ///|

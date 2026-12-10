@@ -724,9 +724,9 @@ pub const PLAN_MAGIC : Int32 = 0x31524641
 
 pub const PLAN_RECORD_WORDS : Int32 = 74
 
-pub const PLAN_VERSION : Int32 = 65
+pub const PLAN_VERSION : Int32 = 66
 
-pub const PROTOCOL_VERSION : Int32 = 61
+pub const PROTOCOL_VERSION : Int32 = 62
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -756,11 +756,11 @@ pub const SCATTER_ADVECT : Int32 = 2
 
 pub const SCATTER_ANISOTROPIC : Int32 = 1
 
-pub const SCATTER_BYTES : Int32 = 129
+pub const SCATTER_BYTES : Int32 = 133
 
 pub const SCATTER_CHANNELS : Int32 = 10
 
-pub const SCATTER_HEADER_WORDS : Int32 = 41
+pub const SCATTER_HEADER_WORDS : Int32 = 42
 
 pub const SCATTER_ISOTROPIC : Int32 = 0
 
@@ -769,6 +769,8 @@ pub const SCATTER_MAGIC : Int32 = 0x53435446
 pub const SCATTER_SOURCE_EMITTER : Int32 = 0
 
 pub const SCATTER_SOURCE_NOISE : Int32 = 1
+
+pub const SCATTER_STATE_CHANNELS : Int32 = 10
 
 pub const SHADOW_FAR : Float = 40.0
 
@@ -794,11 +796,21 @@ pub const SHAPE_TORUS : Int32 = 2
 
 pub const SHELL_BYTES : Int32 = 13
 
+pub const SIM_CARRY_CELLS : Int32 = 19
+
+pub const SIM_CARRY_FLOOR : Int32 = 24
+
 pub const SIM_FLAG_ALIVE : Int32 = 1
 
 pub const SIM_FLAG_COLLIDED : Int32 = 4
 
 pub const SIM_FLAG_SLEEPING : Int32 = 2
+
+pub const SIM_STEP_ADVECT : Int32 = 165
+
+pub const SIM_STEP_ANISOTROPIC : Int32 = 55
+
+pub const SIM_STEP_ISOTROPIC : Int32 = 28
 
 pub const SIM_VERSION : Int32 = 1
 
@@ -1329,7 +1341,8 @@ pub struct ParticleFlight {
 pub struct ParticleSimState {
   mut tick : Int32
   mut count : Int32
-  mut digest : UInt64
+  mut digest_bits : UInt64
+  mut digest_stale : Bool
   mut author_hash : UInt64
   slot_offset : FixedArray[Int32]
   px : FixedArray[Int32]
@@ -1343,9 +1356,11 @@ pub struct ParticleSimState {
   flags : FixedArray[Int32]
   emitter_slot : FixedArray[Int32]
   item_index : FixedArray[Int32]
+  fields : Array[ScatterState]
 }
 pub fn ParticleSimState::compute_digest(Self) -> UInt64
 pub fn ParticleSimState::copy(Self) -> Self
+pub fn ParticleSimState::digest(Self) -> UInt64
 pub fn ParticleSimState::empty(Int32) -> Self
 
 pub struct Scatter {
@@ -1377,13 +1392,16 @@ pub struct Scatter {
   rim : Int32
   receive_shadow : Int32
   cast_shadow : Int32
+  carry : Int32
 }
 pub fn Scatter::alive(Self) -> Bool
 pub fn Scatter::ambient_gradient(Self) -> Int32
 pub fn Scatter::anisotropy(Self) -> Int32
 pub fn Scatter::base_feather(Self) -> Int32
+pub fn Scatter::carry(Self) -> Int32
 pub fn Scatter::cast_shadow(Self) -> Int32
 pub fn Scatter::centre(Self) -> @fixed.Vec3
+pub fn Scatter::continues(Self) -> Bool
 pub fn Scatter::coverage(Self) -> Int32
 pub fn Scatter::density(Self) -> Int32
 pub fn Scatter::detail(Self) -> Int32
@@ -1407,6 +1425,16 @@ pub fn Scatter::rim(Self) -> Int32
 pub fn Scatter::scatter_octaves(Self) -> Int32
 pub fn Scatter::source(Self) -> Int32
 pub fn Scatter::warp(Self) -> Int32
+
+pub struct ScatterGrid {
+  density : Array[Float]
+  red : Array[Float]
+  green : Array[Float]
+  blue : Array[Float]
+  vel_x : Array[Float]
+  vel_y : Array[Float]
+  vel_z : Array[Float]
+}
 
 pub struct ScatterSpec {
   id : Int32
@@ -1437,6 +1465,29 @@ pub struct ScatterSpec {
   rim : Int32
   receive_shadow : Int32
   cast_shadow : Int32
+  carry : Int32
+}
+
+pub struct ScatterState {
+  entity_id : Int32
+  slot : Int32
+  cells : Int32
+  channels : Array[Array[Float]]
+}
+pub fn ScatterState::copy(Self) -> Self
+pub fn ScatterState::digest(Self, UInt64) -> UInt64
+pub fn ScatterState::empty(Int32, Int32, Int32) -> Self
+
+pub struct ScatterWeights {
+  x : Array[Float]
+  y : Array[Float]
+  z : Array[Float]
+}
+
+pub struct ScatterWork {
+  mut source : ScatterGrid
+  mut target : ScatterGrid
+  weights : ScatterWeights
 }
 
 pub struct ShadowBox {
@@ -1497,6 +1548,7 @@ pub struct SimCache {
   mut last_steps : Int32
   mut before : World?
   mut after : World?
+  mut works : Array[ScatterWork]
 }
 pub fn SimCache::adopt(Self, Self) -> Unit
 pub fn SimCache::author(Self) -> UInt64
@@ -1684,6 +1736,7 @@ pub fn World::clear_space_time(Self, Int32) -> Int32
 pub fn World::clear_track(Self, Int32) -> Int32
 pub fn World::collider_count(Self) -> Int32
 pub fn World::collider_hash(Self) -> UInt64
+pub fn World::continuing_fields(Self) -> Int32
 pub fn World::copy(Self) -> Self
 pub fn World::delete_entity(Self, Int32) -> Int32
 pub fn World::emitter(Self, Int32) -> Emitter
@@ -1792,7 +1845,7 @@ pub fn World::set_parent(Self, Int32, Int32) -> Int32
 pub fn World::set_rotation(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::set_roughness_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_scale(Self, Int32, @fixed.Vec3) -> Int32
-pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, @fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32, Int32, Int32, edge_fade? : Int32, source? : Int32, noise_octaves? : Int32, noise_frequency? : Int32, noise_seed? : Int32, coverage? : Int32, detail? : Int32, warp? : Int32, base_feather? : Int32, density? : Int32, scatter_octaves? : Int32, powder? : Int32, ambient_gradient? : Int32, normal_shading? : Int32, rim? : Int32, receive_shadow? : Int32, cast_shadow? : Int32) -> Int32
+pub fn World::set_scatter(Self, Int32, Int32, Int32, Int32, @fixed.Vec3, @fixed.Vec3, Int32, Int32, Int32, Int32, Int32, edge_fade? : Int32, source? : Int32, noise_octaves? : Int32, noise_frequency? : Int32, noise_seed? : Int32, coverage? : Int32, detail? : Int32, warp? : Int32, base_feather? : Int32, density? : Int32, scatter_octaves? : Int32, powder? : Int32, ambient_gradient? : Int32, normal_shading? : Int32, rim? : Int32, receive_shadow? : Int32, cast_shadow? : Int32, carry? : Int32) -> Int32
 pub fn World::set_shell(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_space_time(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::set_specular(Self, Int32, Int32) -> Int32
@@ -1806,6 +1859,8 @@ pub fn World::set_uv_transform(Self, Int32, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::shadow_softness(Self) -> Int32
 pub fn World::sim_author_hash(Self) -> UInt64
 pub fn World::sim_digest(Self) -> UInt64
+pub fn World::sim_needed(Self) -> Bool
+pub fn World::sim_step_weight(Self) -> Int32
 pub fn World::sky_background(Self) -> Int32
 pub fn World::sky_strength(Self) -> Int32
 pub fn World::snapshot_hash(Self, Int32) -> UInt64

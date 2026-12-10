@@ -186,7 +186,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   } else {
     runtime.sim_cache
   }
-  let sim_active = world.has_colliding_emitters()
+  let sim_active = world.sim_needed()
   let sim_digest = if sim_active { sim_cache.current_digest() } else { 0UL }
   host_metric(@core.METRIC_SIM_ACTIVE, if sim_active { 1 } else { 0 })
   host_metric(

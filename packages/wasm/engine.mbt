@@ -828,7 +828,7 @@ fn frame_world() -> (@core.World, Bool) {
 fn read_evaluated(tick : Int32) -> Result[@core.World, Int32] {
   let world = active_copy()
   let mut stepped : @core.ParticleSimState? = None
-  if world.has_colliding_emitters() {
+  if world.sim_needed() {
     match
       active_sim_cache().evaluate(world, tick, @core.MAX_SIM_STEPS_PER_CALL) {
       Ok(sim) => stepped = Some(sim)
@@ -848,7 +848,7 @@ fn frame_evaluated(tick : Int32) -> Result[@core.World, Int32] {
   // must read the authored poses
   let (world, fresh) = frame_world()
   let mut stepped : @core.ParticleSimState? = None
-  if world.has_colliding_emitters() {
+  if world.sim_needed() {
     match
       active_sim_cache().evaluate(world, tick, @core.MAX_SIM_STEPS_PER_CALL) {
       Ok(sim) => stepped = Some(sim)
@@ -867,7 +867,7 @@ pub fn warm_simulation(target_tick : Int32, budget : Int32) -> Int32 {
     return @core.ERR_INVALID_VALUE
   }
   let authored = active_world()
-  if !authored.has_colliding_emitters() {
+  if !authored.sim_needed() {
     return target_tick
   }
   let (reached, _, _) = active_sim_cache().warm(authored, target_tick, budget)
@@ -877,7 +877,7 @@ pub fn warm_simulation(target_tick : Int32, budget : Int32) -> Int32 {
 ///|
 #export_name("sim_active")
 pub fn sim_active() -> Int32 {
-  if active_world().has_colliding_emitters() {
+  if active_world().sim_needed() {
     1
   } else {
     0

@@ -88,6 +88,12 @@ pub fn abi_constants() -> JsObject {
   js_set(info, "maxTextures", to_js(@core.MAX_TEXTURES))
   js_set(info, "maxTracks", to_js(@core.MAX_TRACKS))
   js_set(info, "maxLamps", to_js(@core.MAX_LAMPS))
+  js_set(info, "maxSimStepsPerCall", to_js(@core.MAX_SIM_STEPS_PER_CALL))
+  js_set(info, "simCarryFloor", to_js(@core.SIM_CARRY_FLOOR))
+  js_set(info, "simCarryCells", to_js(@core.SIM_CARRY_CELLS))
+  js_set(info, "simStepIsotropic", to_js(@core.SIM_STEP_ISOTROPIC))
+  js_set(info, "simStepAnisotropic", to_js(@core.SIM_STEP_ANISOTROPIC))
+  js_set(info, "simStepAdvect", to_js(@core.SIM_STEP_ADVECT))
   info
 }
 

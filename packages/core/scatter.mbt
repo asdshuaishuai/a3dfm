@@ -11,7 +11,7 @@ pub const MAX_SCATTER_ITERATIONS : Int32 = 64
 pub const SCATTER_CHANNELS : Int32 = 10
 
 ///|
-pub const SCATTER_HEADER_WORDS : Int32 = 41
+pub const SCATTER_HEADER_WORDS : Int32 = 42
 
 ///|
 pub const MAX_SCATTER_OCTAVES : Int32 = 6
@@ -67,6 +67,7 @@ pub struct Scatter {
   rim : Int32
   receive_shadow : Int32
   cast_shadow : Int32
+  carry : Int32
 }
 
 ///|
@@ -100,6 +101,7 @@ pub fn Scatter::empty() -> Scatter {
     rim: 0,
     receive_shadow: 0,
     cast_shadow: 0,
+    carry: 0,
   }
 }
 
@@ -244,6 +246,18 @@ pub fn Scatter::operator(self : Scatter) -> Int32 {
 }
 
 ///|
+pub fn Scatter::carry(self : Scatter) -> Int32 {
+  self.carry
+}
+
+///|
+// a field that carries its content from one tick to the next is state time: it
+// is evaluated by stepping, never from the tick alone
+pub fn Scatter::continues(self : Scatter) -> Bool {
+  self.alive && self.carry != 0
+}
+
+///|
 pub fn World::scatter(self : World, index : Int32) -> Scatter {
   self.scatters[index]
 }
@@ -290,10 +304,18 @@ pub fn World::set_scatter(
   rim~ : Int32 = 0,
   receive_shadow~ : Int32 = 0,
   cast_shadow~ : Int32 = 0,
+  carry~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
+  }
+  // a field keeps at most all but none of itself for the next tick, and only an
+  // emitter's field has anything to carry: a noise field is a recipe, not a state
+  if carry < 0 ||
+    carry >= ONE ||
+    (carry != 0 && source != SCATTER_SOURCE_EMITTER) {
+    return self.fail(ERR_INVALID_VALUE)
   }
   if operator < SCATTER_ISOTROPIC || operator > SCATTER_ADVECT {
     return self.fail(ERR_INVALID_VALUE)
@@ -401,6 +423,7 @@ pub fn World::set_scatter(
     rim,
     receive_shadow,
     cast_shadow,
+    carry,
   }
   self.succeed()
   ERR_NONE
@@ -508,6 +531,10 @@ pub fn World::scatter_hash(self : World) -> UInt64 {
           scatter.cast_shadow.reinterpret_as_uint().to_uint64(),
         )
       }
+      // and so is the share of the field that stays for the next tick
+      if scatter.carry != 0 {
+        hash = hash_u64(hash, scatter.carry.reinterpret_as_uint().to_uint64())
+      }
     }
   }
   hash
@@ -563,7 +590,7 @@ fn scatter_peak(value : Array[Float]) -> Float {
 }
 
 ///|
-priv struct ScatterWeights {
+pub struct ScatterWeights {
   x : Array[Float]
   y : Array[Float]
   z : Array[Float]
@@ -707,7 +734,7 @@ fn scatter_displacement(
 }
 
 ///|
-priv struct ScatterGrid {
+pub struct ScatterGrid {
   density : Array[Float]
   red : Array[Float]
   green : Array[Float]
@@ -895,21 +922,14 @@ pub fn World::scatter_field(
   if !scatter.alive {
     return 0
   }
+  if scatter.continues() {
+    return self.scatter_carried(index, tick, field)
+  }
   let n = scatter.resolution
   let cells = n * n * n
   let mut source = scatter_grid(cells)
   let mut target = scatter_grid(cells)
   let weights = scatter_weights(cells)
-  let colour = self.entities[index].color()
-  let colour_r = Float::from_int((colour >> 16) & 0xFF) / 255.0F
-  let colour_g = Float::from_int((colour >> 8) & 0xFF) / 255.0F
-  let colour_b = Float::from_int(colour & 0xFF) / 255.0F
-  let origin_x = Float::from_int(scatter.centre.x - scatter.half_extent.x) /
-    65536.0F
-  let origin_y = Float::from_int(scatter.centre.y - scatter.half_extent.y) /
-    65536.0F
-  let origin_z = Float::from_int(scatter.centre.z - scatter.half_extent.z) /
-    65536.0F
   let step_x = Float::from_int(2 * scatter.half_extent.x) /
     65536.0F /
     Float::from_int(n)
@@ -919,78 +939,7 @@ pub fn World::scatter_field(
   let step_z = Float::from_int(2 * scatter.half_extent.z) /
     65536.0F /
     Float::from_int(n)
-  let emitter = self.emitters[index]
-  for item in 0..<emitter.count {
-    let (x, y, z, weight, vel_x, vel_y, vel_z) = self.particle_state(
-      index, item, tick,
-    )
-    if weight <= 0 {
-      continue
-    }
-    let px = (Float::from_int(x) / 65536.0F - origin_x) / step_x - 0.5F
-    let py = (Float::from_int(y) / 65536.0F - origin_y) / step_y - 0.5F
-    let pz = (Float::from_int(z) / 65536.0F - origin_z) / step_z - 0.5F
-    let ix = px.floor().to_int()
-    let iy = py.floor().to_int()
-    let iz = pz.floor().to_int()
-    let fx = px - Float::from_int(ix)
-    let fy = py - Float::from_int(iy)
-    let fz = pz - Float::from_int(iz)
-    let mass = Float::from_int(weight) / 65536.0F
-    let speed_x = Float::from_int(vel_x) / 65536.0F
-    let speed_y = Float::from_int(vel_y) / 65536.0F
-    let speed_z = Float::from_int(vel_z) / 65536.0F
-    for dz in 0..<=1 {
-      let cz = iz + dz
-      if cz < 0 || cz >= n {
-        continue
-      }
-      let wz = (if dz == 0 { 1.0F - fz } else { fz }) * mass
-      for dy in 0..<=1 {
-        let cy = iy + dy
-        if cy < 0 || cy >= n {
-          continue
-        }
-        let wy = (if dy == 0 { 1.0F - fy } else { fy }) * wz
-        for dx in 0..<=1 {
-          let cx = ix + dx
-          if cx < 0 || cx >= n {
-            continue
-          }
-          let share = (if dx == 0 { 1.0F - fx } else { fx }) * wy
-          let cell = (cz * n + cy) * n + cx
-          source.density.unsafe_set(
-            cell,
-            source.density.unsafe_get(cell) + share,
-          )
-          source.red.unsafe_set(
-            cell,
-            source.red.unsafe_get(cell) + share * colour_r,
-          )
-          source.green.unsafe_set(
-            cell,
-            source.green.unsafe_get(cell) + share * colour_g,
-          )
-          source.blue.unsafe_set(
-            cell,
-            source.blue.unsafe_get(cell) + share * colour_b,
-          )
-          source.vel_x.unsafe_set(
-            cell,
-            source.vel_x.unsafe_get(cell) + share * speed_x,
-          )
-          source.vel_y.unsafe_set(
-            cell,
-            source.vel_y.unsafe_get(cell) + share * speed_y,
-          )
-          source.vel_z.unsafe_set(
-            cell,
-            source.vel_z.unsafe_get(cell) + share * speed_z,
-          )
-        }
-      }
-    }
-  }
+  scatter_splat(self, index, tick, source, 1.0F)
   let raw_vel_x = Array::make(cells, 0.0F)
   let raw_vel_y = Array::make(cells, 0.0F)
   let raw_vel_z = Array::make(cells, 0.0F)
@@ -1035,6 +984,405 @@ pub fn World::scatter_field(
     raw_vel_z,
   )
   cells
+}
+
+///|
+// the alive particles of an emitter's field at a tick, splatted cell-centred
+// into a grid: the density, the colour and the velocity, each but the density
+// premultiplied by the share of a particle that falls in a cell. `scale` is the
+// share of the splat that goes in: one for a field that is a function of the
+// tick alone, and for a field that carries the part the tick before did not keep
+fn scatter_splat(
+  world : World,
+  index : Int32,
+  tick : Int32,
+  source : ScatterGrid,
+  scale : Float,
+) -> Unit {
+  let scatter = world.scatters[index]
+  let n = scatter.resolution
+  let colour = world.entities[index].color()
+  let colour_r = Float::from_int((colour >> 16) & 0xFF) / 255.0F
+  let colour_g = Float::from_int((colour >> 8) & 0xFF) / 255.0F
+  let colour_b = Float::from_int(colour & 0xFF) / 255.0F
+  let origin_x = Float::from_int(scatter.centre.x - scatter.half_extent.x) /
+    65536.0F
+  let origin_y = Float::from_int(scatter.centre.y - scatter.half_extent.y) /
+    65536.0F
+  let origin_z = Float::from_int(scatter.centre.z - scatter.half_extent.z) /
+    65536.0F
+  let step_x = Float::from_int(2 * scatter.half_extent.x) /
+    65536.0F /
+    Float::from_int(n)
+  let step_y = Float::from_int(2 * scatter.half_extent.y) /
+    65536.0F /
+    Float::from_int(n)
+  let step_z = Float::from_int(2 * scatter.half_extent.z) /
+    65536.0F /
+    Float::from_int(n)
+  let emitter = world.emitters[index]
+  for item in 0..<emitter.count {
+    let (x, y, z, weight, vel_x, vel_y, vel_z) = world.particle_state(
+      index, item, tick,
+    )
+    if weight <= 0 {
+      continue
+    }
+    let px = (Float::from_int(x) / 65536.0F - origin_x) / step_x - 0.5F
+    let py = (Float::from_int(y) / 65536.0F - origin_y) / step_y - 0.5F
+    let pz = (Float::from_int(z) / 65536.0F - origin_z) / step_z - 0.5F
+    let ix = px.floor().to_int()
+    let iy = py.floor().to_int()
+    let iz = pz.floor().to_int()
+    let fx = px - Float::from_int(ix)
+    let fy = py - Float::from_int(iy)
+    let fz = pz - Float::from_int(iz)
+    let mass = Float::from_int(weight) / 65536.0F
+    let speed_x = Float::from_int(vel_x) / 65536.0F
+    let speed_y = Float::from_int(vel_y) / 65536.0F
+    let speed_z = Float::from_int(vel_z) / 65536.0F
+    for dz in 0..<=1 {
+      let cz = iz + dz
+      if cz < 0 || cz >= n {
+        continue
+      }
+      let wz = (if dz == 0 { 1.0F - fz } else { fz }) * mass
+      for dy in 0..<=1 {
+        let cy = iy + dy
+        if cy < 0 || cy >= n {
+          continue
+        }
+        let wy = (if dy == 0 { 1.0F - fy } else { fy }) * wz
+        for dx in 0..<=1 {
+          let cx = ix + dx
+          if cx < 0 || cx >= n {
+            continue
+          }
+          let share = (if dx == 0 { 1.0F - fx } else { fx }) * wy
+          let part = if scale == 1.0F { share } else { share * scale }
+          let cell = (cz * n + cy) * n + cx
+          source.density.unsafe_set(
+            cell,
+            source.density.unsafe_get(cell) + part,
+          )
+          source.red.unsafe_set(
+            cell,
+            source.red.unsafe_get(cell) + part * colour_r,
+          )
+          source.green.unsafe_set(
+            cell,
+            source.green.unsafe_get(cell) + part * colour_g,
+          )
+          source.blue.unsafe_set(
+            cell,
+            source.blue.unsafe_get(cell) + part * colour_b,
+          )
+          source.vel_x.unsafe_set(
+            cell,
+            source.vel_x.unsafe_get(cell) + part * speed_x,
+          )
+          source.vel_y.unsafe_set(
+            cell,
+            source.vel_y.unsafe_get(cell) + part * speed_y,
+          )
+          source.vel_z.unsafe_set(
+            cell,
+            source.vel_z.unsafe_get(cell) + part * speed_z,
+          )
+        }
+      }
+    }
+  }
+}
+
+///|
+pub const SCATTER_STATE_CHANNELS : Int32 = 10
+
+///|
+// the state of a field that carries its content from one tick to the next: ten
+// arrays of `cells` floats, the first seven what one operator step reads and
+// writes (the density, then the colour and the velocity, each premultiplied by
+// the density), the last three the velocity the samples of a tick brought,
+// which the rebuild reports wherever the operator does not carry it along.
+// It lives in the simulation state: a checkpoint is a copy of it, and its bits
+// are in the simulation digest
+pub struct ScatterState {
+  entity_id : Int32
+  slot : Int32
+  cells : Int32
+  channels : Array[Array[Float]]
+}
+
+///|
+pub fn ScatterState::empty(
+  entity_id : Int32,
+  slot : Int32,
+  cells : Int32,
+) -> ScatterState {
+  let channels : Array[Array[Float]] = []
+  for _ in 0..<SCATTER_STATE_CHANNELS {
+    channels.push(Array::make(cells, 0.0F))
+  }
+  ScatterState::{ entity_id, slot, cells, channels, }
+}
+
+///|
+pub fn ScatterState::copy(self : ScatterState) -> ScatterState {
+  let channels : Array[Array[Float]] = []
+  for channel in 0..<SCATTER_STATE_CHANNELS {
+    let source = self.channels[channel]
+    let target = Array::make(self.cells, 0.0F)
+    for cell in 0..<self.cells {
+      target.unsafe_set(cell, source.unsafe_get(cell))
+    }
+    channels.push(target)
+  }
+  ScatterState::{
+    entity_id: self.entity_id,
+    slot: self.slot,
+    cells: self.cells,
+    channels,
+  }
+}
+
+///|
+pub fn ScatterState::digest(self : ScatterState, hash : UInt64) -> UInt64 {
+  let mut mixed = hash
+  mixed = hash_u64(mixed, self.entity_id.reinterpret_as_uint().to_uint64())
+  mixed = hash_u64(mixed, self.cells.reinterpret_as_uint().to_uint64())
+  for channel in 0..<SCATTER_STATE_CHANNELS {
+    let values = self.channels[channel]
+    for cell in 0..<self.cells {
+      mixed = hash_u64(
+        mixed,
+        values
+        .unsafe_get(cell)
+        .reinterpret_as_int()
+        .reinterpret_as_uint()
+        .to_uint64(),
+      )
+    }
+  }
+  mixed
+}
+
+///|
+// the arrays the steps of one carried field work in, kept in the simulation
+// cache from one call to the next
+pub struct ScatterWork {
+  mut source : ScatterGrid
+  mut target : ScatterGrid
+  weights : ScatterWeights
+}
+
+///|
+fn scatter_work(cells : Int32) -> ScatterWork {
+  ScatterWork::{
+    source: scatter_grid(cells),
+    target: scatter_grid(cells),
+    weights: scatter_weights(cells),
+  }
+}
+
+///|
+// one tick of a field that carries its content across ticks, written into
+// `state`: the part of the tick before's field that is kept and the new samples
+// making up the rest, then the operator's steps. `previous` is None on the
+// first tick, where there is nothing to keep. When the operator is done the
+// grids trade places with the state's arrays: nothing of the field is copied
+fn World::scatter_carry(
+  self : World,
+  index : Int32,
+  tick : Int32,
+  previous : ScatterState?,
+  state : ScatterState,
+  work : ScatterWork,
+) -> Unit {
+  let scatter = self.scatters[index]
+  let n = scatter.resolution
+  let cells = state.cells
+  let keep = Float::from_int(scatter.carry) / 65536.0F
+  let source = work.source
+  let target = work.target
+  // the grid starts as the kept part of the tick before, or as nothing on
+  // the first tick, and the tick's samples make up the rest of it
+  match previous {
+    Some(before) =>
+      for
+        (kept, into) in [
+          (before.channels[0], source.density),
+          (before.channels[1], source.red),
+          (before.channels[2], source.green),
+          (before.channels[3], source.blue),
+          (before.channels[4], source.vel_x),
+          (before.channels[5], source.vel_y),
+          (before.channels[6], source.vel_z),
+        ] {
+        for cell in 0..<cells {
+          into.unsafe_set(cell, keep * kept.unsafe_get(cell))
+        }
+      }
+    None =>
+      for cell in 0..<cells {
+        source.density.unsafe_set(cell, 0.0F)
+        source.red.unsafe_set(cell, 0.0F)
+        source.green.unsafe_set(cell, 0.0F)
+        source.blue.unsafe_set(cell, 0.0F)
+        source.vel_x.unsafe_set(cell, 0.0F)
+        source.vel_y.unsafe_set(cell, 0.0F)
+        source.vel_z.unsafe_set(cell, 0.0F)
+      }
+  }
+  scatter_splat(self, index, tick, source, 1.0F - keep)
+  // the velocity the samples brought, where the operator leaves it where it is
+  for channel in 7..<SCATTER_STATE_CHANNELS {
+    let raw = state.channels[channel]
+    for cell in 0..<cells {
+      raw.unsafe_set(cell, 0.0F)
+    }
+  }
+  if scatter.operator != SCATTER_ADVECT {
+    for cell in 0..<cells {
+      let here = source.density.unsafe_get(cell)
+      if here > 0.000001F {
+        let inverse = 1.0F / here
+        state.channels[7].unsafe_set(
+          cell,
+          source.vel_x.unsafe_get(cell) * inverse,
+        )
+        state.channels[8].unsafe_set(
+          cell,
+          source.vel_y.unsafe_get(cell) * inverse,
+        )
+        state.channels[9].unsafe_set(
+          cell,
+          source.vel_z.unsafe_get(cell) * inverse,
+        )
+      }
+    }
+  }
+  let rate = Float::from_int(scatter.diffusivity) / 65536.0F / 6.0F
+  let seconds = Float::from_int(scatter.diffusivity) /
+    65536.0F /
+    Float::from_int(TICK_RATE)
+  let span_x = Float::from_int(2 * scatter.half_extent.x) /
+    65536.0F /
+    Float::from_int(n)
+  let span_y = Float::from_int(2 * scatter.half_extent.y) /
+    65536.0F /
+    Float::from_int(n)
+  let span_z = Float::from_int(2 * scatter.half_extent.z) /
+    65536.0F /
+    Float::from_int(n)
+  let mut from = source
+  let mut to = target
+  for _ in 0..<scatter.iterations {
+    scatter_step(
+      from,
+      to,
+      work.weights,
+      n,
+      scatter.operator,
+      rate,
+      seconds / span_x,
+      seconds / span_y,
+      seconds / span_z,
+    )
+    let swap = from
+    from = to
+    to = swap
+  }
+  // the operator's result is the state the next tick keeps. By the parity of
+  // the step count it is one grid or the other, and the grids trade places
+  // with the state: the arrays the state held and those of the grid the last
+  // step read are free for the next tick, so nothing is copied
+  let (result, spare) = if scatter.iterations % 2 == 0 {
+    (work.source, work.target)
+  } else {
+    (work.target, work.source)
+  }
+  let freed = ScatterGrid::{
+    density: state.channels[0],
+    red: state.channels[1],
+    green: state.channels[2],
+    blue: state.channels[3],
+    vel_x: state.channels[4],
+    vel_y: state.channels[5],
+    vel_z: state.channels[6],
+  }
+  state.channels[0] = result.density
+  state.channels[1] = result.red
+  state.channels[2] = result.green
+  state.channels[3] = result.blue
+  state.channels[4] = result.vel_x
+  state.channels[5] = result.vel_y
+  state.channels[6] = result.vel_z
+  work.source = freed
+  work.target = spare
+}
+
+///|
+// the field of a tick for a field that carries: the state the simulation holds
+// at this tick, rebuilt into density, normal, colour and velocity. Without a
+// state at this tick there is no field
+fn World::scatter_carried(
+  self : World,
+  index : Int32,
+  tick : Int32,
+  field : FixedArray[Float],
+) -> Int32 {
+  let scatter = self.scatters[index]
+  match self.sim_state {
+    Some(sim) => {
+      if sim.tick != tick {
+        return 0
+      }
+      let id = self.entities[index].id()
+      for state in sim.fields {
+        if state.entity_id == id {
+          let grid = ScatterGrid::{
+            density: state.channels[0],
+            red: state.channels[1],
+            green: state.channels[2],
+            blue: state.channels[3],
+            vel_x: state.channels[4],
+            vel_y: state.channels[5],
+            vel_z: state.channels[6],
+          }
+          scatter_rebuild(
+            grid,
+            scatter.resolution,
+            scatter.operator,
+            field,
+            state.channels[7],
+            state.channels[8],
+            state.channels[9],
+          )
+          return state.cells
+        }
+      }
+      0
+    }
+    None => 0
+  }
+}
+
+///|
+pub fn World::continuing_fields(self : World) -> Int32 {
+  let mut count = 0
+  for slot in 0..<self.used {
+    if self.scatters[slot].continues() {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+// what the simulation cache has to hold a state for: particles that collide,
+// or a field that carries its content across ticks
+pub fn World::sim_needed(self : World) -> Bool {
+  self.has_colliding_emitters() || self.continuing_fields() > 0
 }
 
 ///|

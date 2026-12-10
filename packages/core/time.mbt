@@ -1798,7 +1798,7 @@ fn World::snapshot_finish(
     hash = hash_u64(hash, self.particle_hash(tick))
   }
   match self.sim_state {
-    Some(sim) => hash = hash_u64(hash, sim.digest)
+    Some(sim) => hash = hash_u64(hash, sim.digest())
     None => ()
   }
   hash

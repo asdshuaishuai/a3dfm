@@ -90,8 +90,25 @@ export function observed(engine) {
   return { proxy, log };
 }
 
+// the plan of a tick, reached in slices when one call's budget does not afford
+// the jump: state time (colliding particles, a field that carries) steps what the
+// budget allows per call, renderAt says AF206 when a jump needs more, and warming
+// takes the rest tick by tick. A scene that is not state time never warms
+export function renderAt(engine, tick) {
+  try {
+    return engine.renderAt(tick);
+  } catch (error) {
+    if (!/AF206/.test(String(error))) throw error;
+    for (;;) {
+      const warmed = engine.warmSimulation(tick);
+      if (warmed.code !== 0 || warmed.done) break;
+    }
+    return engine.renderAt(tick);
+  }
+}
+
 export function observe(engine, tick, watch) {
-  const plan = engine.renderAt(tick);
+  const plan = renderAt(engine, tick);
   const state = engine.observe();
   // the plan says the same of every entity whether the frame draws it or leaves it out of the picture
   const posed = (drawn) => (draw) => ({
@@ -140,7 +157,7 @@ export async function replay(session, watch, { compact = false, project = true }
       proxy[action.method](...(action.args ?? []));
     }
     tick += step.ticks ?? 0;
-    const plan = engine.renderAt(tick);
+    const plan = renderAt(engine, tick);
     if (step.expectedFeedDigest !== undefined && plan.externalFeedDigest !== step.expectedFeedDigest) {
       log.push({
         method: "replay",
@@ -206,7 +223,7 @@ function entryLines(entry) {
   const args = entry.params.map((param) => {
     if (param.choices) return `${param.name}: ${param.choices.join(" | ")}`;
     if (param.low === undefined) return param.whole ? `${param.name}: integer` : param.name;
-    const span = param.openLow ? `(${param.low}, ${param.high}]` : `[${param.low}, ${param.high}]`;
+    const span = `${param.openLow ? "(" : "["}${param.low}, ${param.high}${param.openHigh ? ")" : "]"}`;
     return `${param.name}${param.vector ? ": [x, y, z]" : ""}${param.whole ? ": integer" : ": number"} ${span}`;
   });
   if (args.length) lines.push("Keys: " + args.join("; ") + ".");
@@ -496,7 +513,18 @@ export async function pageSheet(config) {
     // the renderer is bound before the plan is evaluated: that is when the
     // installation reaches it, and a custom mesh is uploaded
     engine.setRenderer(config.backend === "webgl2" ? glRenderer : gpu);
-    const plan = engine.renderAt(at);
+    let plan;
+    try {
+      plan = engine.renderAt(at);
+    } catch (error) {
+      // state time that one call's budget does not reach is warmed in slices
+      if (!/AF206/.test(String(error))) throw error;
+      for (;;) {
+        const warmed = engine.warmSimulation(at);
+        if (warmed.code !== 0 || warmed.done) break;
+      }
+      plan = engine.renderAt(at);
+    }
     const lint = engine.lint();
     if (config.backend === "webgl2") {
       const gl = glRenderer.gl;

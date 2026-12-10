@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (93 checks x 2 backends = 186),
+// Analytic physics and rendering oracles (94 checks x 2 backends = 188),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -1557,6 +1557,94 @@ async function pageOracles(config) {
     }
     const volumeBox = await volumeShot(false, true, true);
     const bareBox = await volumeShot(false, true, false);
+    // A field that carries a share of itself from one tick to the next is state
+    // time: the plan of a tick holds the field the simulation stepped to, and a
+    // renderer has to draw that one, not the texture it was handed the tick
+    // before. The scene is a burst whose particles are all gone by tick 22: on
+    // the closed form the field is empty from then, and carrying 0.75 of itself
+    // a tick holds 0.75 of the tick before, run through its two isotropic steps
+    // (which keep the mass), so the mass the plan carries falls by exactly the
+    // share each tick. Ticks 22 to 25 are drawn in a row on the backend's
+    // renderer without the wall, then in a row over it (which seeks back
+    // first), and each tick's opacity along the centre ray is read against the
+    // reference marcher over the texture that tick's plan carried. The field is
+    // diffused because a splat with no operator steps is spiky at the texel
+    // scale, where the marcher and a multisampled pixel part ways (a tenth).
+    //   carryDecay: the first tick's opacity at least 0.2, every tick within a
+    //   tenth of its marcher, and the plan's mass within 1% of the share^k.
+    const carryDecay = {};
+    {
+      const keep = 0.75;
+      const ticks = [22, 23, 24, 25];
+      const carryScene = (withField, withWall) => {
+        engine.reset(87);
+        const nozzle = engine.spawn({ shape: "orb", position: [0, 1.2, 0], scale: [0.04, 0.04, 0.04], color: 0xffa040 }).lastSpawned;
+        engine.emitter({ target: nozzle, count: 128, speed: 1, spread: 1, tilt: 0, gravity: 0, life: 20, period: 600, seed: 5, floor: -16, trail: 0, burst: 1, stretch: 0, phase: 0 });
+        // the particles themselves sit on the centre ray: hide the geometry so
+        // the oracle sees the volume alone
+        engine.opacity(nozzle, 0);
+        if (withField) {
+          engine.scatter({ target: nozzle, resolution: 16, iterations: 2, diffusivity: 0.5, carry: keep, centre: [0, 1.2, 0], halfExtent: [1.5, 1.5, 1.5], extinction: 8, emission: 1 });
+        }
+        if (withWall) {
+          // a wall that reads in the middle of the tone curve: up in the shoulder
+          // a level of display is a few percent of radiance, too coarse to read
+          const wall = engine.spawn({ shape: "cube", position: [0, 1.2, -2.4], scale: [5, 5, 0.05], color: 0x404040 }).lastSpawned;
+          engine.material(wall, { metallic: 0, roughness: 1, emissive: 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+        }
+        engine.camera([0, 1.2, 6], [0, 1.2, 0]);
+        engine.light([-3, 6, 4], 0xfff1d6);
+      };
+      const carryShot = async (label) => {
+        const currentPlan = engine.renderPlan();
+        const frame = await capture(engine, backend, label);
+        const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+        const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+        return { plan: currentPlan, centre: centrePixel(frame, frameWidth, frameHeight), frameWidth, frameHeight };
+      };
+      const rows = {};
+      for (const [name, withWall] of [["dark", false], ["wall", true]]) {
+        carryScene(true, withWall);
+        rows[name] = [];
+        for (const tick of ticks) {
+          // one call's budget affords 36 ticks of this field, so 25 fit without warming
+          engine.renderAt(tick);
+          rows[name].push(await carryShot(`carry-${name}-${tick}`));
+        }
+      }
+      carryScene(false, false);
+      const bareDark = await carryShot("carry-bare-dark");
+      carryScene(false, true);
+      const bareWall = await carryShot("carry-bare-wall");
+      const opacityAt = (index) => {
+        let sum = 0;
+        let count = 0;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const base = toRadiance(bareWall.centre[channel]) - toRadiance(bareDark.centre[channel]);
+          if (base > 0.05) {
+            sum += 1 - (toRadiance(rows.wall[index].centre[channel]) - toRadiance(rows.dark[index].centre[channel])) / base;
+            count += 1;
+          }
+        }
+        return sum / Math.max(count, 1);
+      };
+      carryDecay[backend] = ticks.map((tick, index) => {
+        const shot = rows.dark[index];
+        const field = shot.plan.scatters[0];
+        const texture = shot.plan.frameTextures.find((entry) => entry.key.endsWith("-density"));
+        let sum = 0;
+        for (const value of texture.pixels) sum += value;
+        return {
+          tick,
+          measured: opacityAt(index),
+          reference: volumeAlpha(shot.plan, Math.floor(shot.frameWidth / 2), Math.floor(shot.frameHeight / 2), shot.frameWidth, shot.frameHeight),
+          // what the renderer was handed: the density texture's sum times the peak it is normalised by
+          mass: (sum / 255) * field.maxDensity,
+          peak: field.maxDensity,
+          timeMode: shot.plan.timeMode,
+        };
+      });
+    }
     // Volume shading. The volume's own radiance at the centre pixel is what the
     // dark render holds over the bare dark render: V = dark - (1 - alpha) * bare.
     const volumeLight = async (shading) => {
@@ -5130,6 +5218,7 @@ async function pageOracles(config) {
       refractionSlab,
       refractionScatter,
       firstFrame,
+      carryDecay: carryDecay[backend],
       sceneIndirectRoom,
       sceneIndirectFaces,
       sceneIndirectCentre,
@@ -5538,6 +5627,17 @@ export async function runPhysics(connect, DEMO_URL) {
         const ratio = () => sides.map((side) => finding[side].green.toFixed(4)).join(" / ");
         console.log(`  ${"firstFrame".padEnd(17)} ${ok ? "pass" : "FAIL"}  drawn twice on a renderer that never drew before: the straight-on glass slab's first and second frame ${column("apart")} pixels apart, the slab on a mirror floor seen from above with reflections and the three filters ${column("reflectedApart")}, and the same with the scene probe on ${column("probedApart")} (limit 8; WebGL2 / WebGPU); the first frame reads green over blue ${ratio()} against the slab's own path ${expected.toFixed(4)} (3%)`);
         if (process.env.TRACE) console.log(`    firstFrame raw ${JSON.stringify(finding)}`);
+      }
+      {
+        // a row per backend, read on that backend's own entry
+        const rows = ["webgl2", "webgpu"].map((side) => outcome.results[side].carryDecay);
+        const finding = { webgl2: rows[0], webgpu: rows[1] };
+        const share = 0.75;
+        const ok = rows.every((row) => row[0].measured >= 0.2 && row.every((reading, k) => Math.abs(reading.measured / reading.reference - 1) <= 0.1 && Math.abs(reading.mass / row[0].mass - share ** k) <= 0.01 && reading.timeMode === "stateful"));
+        failed ||= !ok;
+        const column = (read) => rows.map((row) => row.map((reading, k) => read(reading, k, row).toFixed(3)).join(", ")).join(" / ");
+        console.log(`  ${"carryDecay".padEnd(17)} ${ok ? "pass" : "FAIL"}  a burst gone by tick 22, its field carrying 0.75 of itself from tick to tick: the opacity along the centre ray at ticks 22, 23, 24, 25 reads ${column((reading) => reading.measured)} (WebGL2 / WebGPU) against the reference marcher over each tick's own texture ${column((reading) => reading.reference)} (10%), and the mass each plan carries, as a share of the first tick's, ${rows.map((row) => row[0].mass > 0 ? row.map((reading) => (reading.mass / row[0].mass).toFixed(3)).join(", ") : "nothing").join(" / ")} against 0.75^k (1%)`);
+        if (process.env.TRACE) console.log(`    carryDecay raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.sceneIndirectRoom;

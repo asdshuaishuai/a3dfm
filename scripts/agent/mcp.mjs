@@ -257,7 +257,25 @@ const TOOLS = {
     try {
       engine.renderAt(target);
     } catch (error) {
-      return { text: `error gym step to tick ${target}: ${error.message}`, structured: { code: -8 }, failed: true };
+      // state time (colliding particles, a field that carries) is stepped by what
+      // the budget affords a call: the rest of the jump is warmed in slices, and
+      // the session keeps them, so a sheet replays the same road
+      if (!/AF206/.test(String(error.message))) {
+        return { text: `error gym step to tick ${target}: ${error.message}`, structured: { code: -8 }, failed: true };
+      }
+      let reached = false;
+      for (;;) {
+        const warmed = engine.warmSimulation(target);
+        session.history.push({ method: "warmSimulation", args: [target] });
+        if (warmed.code !== 0) break;
+        if (warmed.done) { reached = true; break; }
+      }
+      if (!reached) return { text: `error gym step to tick ${target}: ${error.message}`, structured: { code: -8 }, failed: true };
+      try {
+        engine.renderAt(target);
+      } catch (again) {
+        return { text: `error gym step to tick ${target}: ${again.message}`, structured: { code: -8 }, failed: true };
+      }
     }
     session.history.push({ method: "renderAt", args: [target] });
     const result = delta(engine);

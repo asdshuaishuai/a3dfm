@@ -506,9 +506,12 @@ fn watcher_on_head(theta : Float, y : Float, lift : Float) -> Vec3F {
 }
 
 ///|
-// a strand of hair: it lies on the head for as long as it is above the nape
-// and then hangs, swelling a little and narrowing to a point. `a` runs round
-// the strand and `b` along it. The strand is flat: wider across than out
+// a ribbon of hair. It lies on the scalp for as long as it is above the nape
+// and then hangs, swelling a little and narrowing to a point. It is flat: a
+// lens `radius` thick and `flat` times as wide. `layer` lifts it off the
+// surface down its length, so that a second row can lie over a first. `a`
+// runs round the ribbon and `b` along it, over the first `vspan` of its place
+// in the atlas (a short ribbon takes the root of the gradient, not its light)
 fn watcher_strand(
   theta0 : Float,
   y0 : Float,
@@ -516,9 +519,11 @@ fn watcher_strand(
   flick : Float,
   radius : Float,
   flat : Float,
+  layer : Float,
   drift : Vec3F,
   rows : Int32,
   cols : Int32,
+  vspan : Float,
 ) -> WPatch {
   let nape = 1.435F
   let leave = (y0 - nape) / (y0 - ytip)
@@ -527,11 +532,22 @@ fn watcher_strand(
     let y = y0 - (y0 - ytip) * b
     if y >= nape {
       let t = b.clamp(min=0.0F, max=1.0F)
-      watcher_on_head(theta, y, radius * 0.7F * (1.0F - t * t).sqrt() + 0.0035F)
+      watcher_on_head(
+        theta,
+        y,
+        radius * 0.5F * (1.0F - t * t).sqrt() + 0.0035F + layer * t,
+      )
     } else {
-      let foot = watcher_on_head(theta0 + flick * leave * leave, nape, 0.0125F)
+      // the ribbon leaves the scalp where it lay on it, without a step
+      let lift = radius *
+        0.5F *
+        (1.0F - leave * leave).clamp(min=0.0F, max=1.0F).sqrt() +
+        0.0035F +
+        layer * leave
+      let foot = watcher_on_head(theta0 + flick * leave * leave, nape, lift)
       let hang = (nape - y) / (nape - ytip)
-      let swell = 0.02F * s_sin(3.1415927F * hang) * (1.0F - hang)
+      let swell = 0.016F * s_sin(3.1415927F * hang) * (1.0F - hang) +
+        layer * hang
       let sideways = vector_normalize(Vec3F::{
         x: foot.x,
         y: 0.0F,
@@ -561,7 +577,9 @@ fn watcher_strand(
       let out = vector_normalize(vector_cross(across, along))
       let phi = turn * a
       let t = b.clamp(min=0.0F, max=1.0F)
-      let reach = radius * (1.0F - t * t * t.sqrt()).sqrt()
+      let reach = radius *
+        (1.0F - t * t * t).sqrt() *
+        (0.8F + 2.0F * t * (1.0F - t))
       let thin = s_cos(phi) * reach * flat
       let thick = s_sin(phi) * reach
       Vec3F::{
@@ -572,10 +590,140 @@ fn watcher_strand(
     },
     away: fn(_a : Float, b : Float) -> Vec3F { spine(b) },
     uv: fn(a : Float, b : Float) -> (Float, Float) {
-      watcher_uv(w_rect_hair(), a, b)
+      watcher_uv(w_rect_hair(), a, b * vspan)
     },
     tag: W_TAG_HAIR,
   }
+}
+
+///|
+// the coat's rings, from the shoulder tops to the hem
+fn watcher_coat_rings() -> Array[WRing] {
+  [
+    watcher_ring(1.284F, 0.104F, 0.07F),
+    watcher_ring(1.268F, 0.158F, 0.102F),
+    watcher_ring(1.23F, 0.162F, 0.108F),
+    watcher_ring(1.14F, 0.152F, 0.113F),
+    watcher_ring(1.04F, 0.14F, 0.104F),
+    watcher_ring(0.98F, 0.134F, 0.1F),
+    watcher_ring(0.9F, 0.15F, 0.11F),
+    watcher_ring(0.78F, 0.206F, 0.167F),
+    watcher_ring(0.62F, 0.288F, 0.24F),
+    watcher_ring(0.48F, 0.314F, 0.258F),
+    watcher_ring(0.4F, 0.328F, 0.268F),
+  ]
+}
+
+///|
+// the coat's ring at a height
+fn watcher_coat_at(y : Float) -> WRing {
+  watcher_ring_at(
+    watcher_coat_rings(),
+    (1.0F + (1.268F - y) / 0.868F * 9.0F) / 10.0F,
+  )
+}
+
+///|
+// the lapel down one front edge of the coat: a panel lying on the coat that is
+// widest where it leaves the collar and runs out toward the chest. `edge` is
+// the bearing of that front edge in turns and `sign` says which way the coat
+// lies from it
+fn watcher_lapel(edge : Float, sign : Float, rect : WRect) -> WPatch {
+  let turns = 6.2831853F
+  WPatch::{
+    rows: 6,
+    cols: 5,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let y = 1.266F - 0.185F * b
+      let span = 0.06F * (1.0F - b) * (1.0F - b)
+      let theta = turns * (edge + sign * span * a)
+      let ring = watcher_coat_at(y)
+      Vec3F::{
+        x: ring.x + (ring.rx + 0.006F) * s_cos(theta),
+        y,
+        z: ring.z + (ring.rz + 0.006F) * s_sin(theta),
+      }
+    },
+    away: fn(_a : Float, b : Float) -> Vec3F {
+      let ring = watcher_coat_at(1.266F - 0.185F * b)
+      Vec3F::{ x: ring.x, y: ring.y, z: ring.z, }
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) { watcher_uv(rect, a, b) },
+    tag: W_TAG_BODY,
+  }
+}
+
+///|
+// a five-pointed star lying on a surface: `centre` on the surface, `out` the
+// surface's own direction, `reach` the length of a point
+fn watcher_star(
+  centre : Vec3F,
+  out : Vec3F,
+  reach : Float,
+  rect : WRect,
+  tag : Int32,
+) -> WPatch {
+  let normal = vector_normalize(out)
+  let across = vector_normalize(vector_cross(s_v(0.0F, 1.0F, 0.0F), normal))
+  let along = vector_normalize(vector_cross(normal, across))
+  WPatch::{
+    rows: 3,
+    cols: 20,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let phi = 6.2831853F * a
+      let spike = reach * (0.64F + 0.36F * s_cos(5.0F * phi)) * b
+      let lift = 0.004F * (1.0F - b)
+      Vec3F::{
+        x: centre.x +
+        (across.x * s_cos(phi) + along.x * s_sin(phi)) * spike +
+        normal.x * lift,
+        y: centre.y +
+        (across.y * s_cos(phi) + along.y * s_sin(phi)) * spike +
+        normal.y * lift,
+        z: centre.z +
+        (across.z * s_cos(phi) + along.z * s_sin(phi)) * spike +
+        normal.z * lift,
+      }
+    },
+    away: fn(_a : Float, _b : Float) -> Vec3F {
+      vector_add(centre, vector_scale(normal, -0.01F))
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) { watcher_uv(rect, a, b) },
+    tag,
+  }
+}
+
+///|
+// the sleeve's radius at a height
+fn watcher_sleeve_at(y : Float) -> Float {
+  let steps : Array[(Float, Float)] = [
+    (1.238F, 0.065F),
+    (1.215F, 0.07F),
+    (1.16F, 0.062F),
+    (1.08F, 0.056F),
+    (1.035F, 0.055F),
+    (0.985F, 0.058F),
+    (0.94F, 0.07F),
+    (0.9F, 0.084F),
+    (0.878F, 0.089F),
+  ]
+  let mut radius = steps[0].1
+  for index in 1..<steps.length() {
+    let (high, above) = steps[index - 1]
+    let (low, below) = steps[index]
+    if y <= high && y >= low {
+      radius = above + (below - above) * (high - y) / (high - low)
+      break
+    }
+    radius = below
+  }
+  radius
+}
+
+///|
+// where the star pin sits on the hair over the left temple
+fn watcher_star_seat() -> Vec3F {
+  watcher_on_head(6.2831853F * 0.31F, 1.548F, 0.03F)
 }
 
 ///|
@@ -895,28 +1043,29 @@ fn watcher_body_parts() -> Array[WPatch] {
   stack(skirt, 0.0F, 1.0F, 12, 0.075F, 96, w_rect_skirt(), W_TAG_SKIRT)
   // the long coat, open down the front: it starts over the shoulders' tops
   // and closes in over the dress there
-  stack(
-    [
-      watcher_ring(1.284F, 0.104F, 0.07F),
-      watcher_ring(1.268F, 0.158F, 0.102F),
-      watcher_ring(1.23F, 0.162F, 0.108F),
-      watcher_ring(1.14F, 0.152F, 0.113F),
-      watcher_ring(1.04F, 0.14F, 0.104F),
-      watcher_ring(0.98F, 0.134F, 0.1F),
-      watcher_ring(0.9F, 0.15F, 0.11F),
-      watcher_ring(0.78F, 0.182F, 0.136F),
-      watcher_ring(0.62F, 0.226F, 0.176F),
-      watcher_ring(0.48F, 0.262F, 0.206F),
-      watcher_ring(0.4F, 0.28F, 0.218F),
-    ],
-    0.152F,
-    0.848F,
-    0,
-    0.0F,
-    72,
-    coat,
-    W_TAG_BODY,
+  stack(watcher_coat_rings(), 0.168F, 0.832F, 0, 0.0F, 72, coat, W_TAG_BODY)
+  // the lining, seen through the open front and when the coat swings: the
+  // same rings a little inside, facing in, in the dark of the hair's root
+  let lining : Array[WRing] = []
+  for ring in watcher_coat_rings() {
+    lining.push(WRing::{
+      y: ring.y - 0.004F,
+      x: 0.0F,
+      z: 0.0F,
+      rx: ring.rx - 0.005F,
+      rz: ring.rz - 0.005F,
+      fold: 0.0F,
+    })
+  }
+  let dark = watcher_rect(0, 390, 128, 8)
+  parts.push(
+    watcher_turned(
+      watcher_stack(lining, 0.168F, 0.832F, 0, 0.0F, 72, dark, W_TAG_BODY),
+    ),
   )
+  // a lapel down each front edge, dark like the lining
+  parts.push(watcher_lapel(0.168F, 1.0F, dark))
+  parts.push(watcher_lapel(0.832F, -1.0F, dark))
   // the collar, rolled round the back of the neck
   parts.push(
     watcher_torus(
@@ -1028,6 +1177,10 @@ fn watcher_body_parts() -> Array[WPatch] {
           y: base.y - 0.03F,
           z: base.z + 0.022F,
         }
+      } else if side > 0.0F && finger == 3 {
+        // the left hand points: its index finger is straight and long, so that
+        // the raised hand names a star
+        Vec3F::{ x: base.x, y: base.y - 0.054F, z: base.z + 0.004F, }
       } else {
         Vec3F::{
           x: base.x - side * 0.007F,
@@ -1153,8 +1306,9 @@ fn watcher_body_parts() -> Array[WPatch] {
 }
 
 ///|
-// the hair: a cap over the scalp, long strands down the back, a fringe over
-// the forehead and a lock either side of the face
+// the hair: a cap over the scalp, two rows of long ribbons down the back (a
+// short inner one and a longer outer one lying over it), a fringe over the
+// forehead and a lock either side of the face
 fn watcher_hair_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let turns = 6.2831853F
@@ -1166,15 +1320,15 @@ fn watcher_hair_parts() -> Array[WPatch] {
       let front = s_smooth(
         s_clamp01((s_cos(theta - 1.5707963F) - 0.25F) / 0.55F),
       )
-      let edge = 1.492F + (1.583F - 1.492F) * front
+      let edge = 1.508F + (1.583F - 1.508F) * front
       let y = 1.6015F - (1.6015F - edge) * b
       watcher_on_head(theta, y, 0.0105F)
     },
     away: fn(_a : Float, _b : Float) -> Vec3F {
       Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
     },
-    uv: fn(a : Float, b : Float) -> (Float, Float) {
-      watcher_uv(w_rect_hair(), a * 2.0F, b)
+    uv: fn(_a : Float, b : Float) -> (Float, Float) {
+      watcher_uv(w_rect_hair(), 0.25F, b * 0.5F)
     },
     tag: W_TAG_HAIR,
   })
@@ -1188,37 +1342,45 @@ fn watcher_hair_parts() -> Array[WPatch] {
       W_TAG_HEAD,
     ),
   )
-  // the long hair: longest at the middle of the back, shorter toward the face
-  for strand in 0..<18 {
-    let share = Float::from_int(strand) / 17.0F
-    let theta = turns * (0.3667F + 0.7667F * share)
-    let off = (theta - 1.5F * turns) / turns
-    let round_back = s_abs(off)
-    watcher_hair_add(
-      parts,
-      theta,
-      1.548F,
-      1.065F + 0.095F * round_back * round_back,
-      0.05F * off,
-      0.023F,
-      1.35F,
-      Vec3F::zero(),
-    )
+  // the long hair, longest at the middle of the back and shorter toward the
+  // face: an inner row to the shoulder blades, an outer one over it, staggered
+  for row in [(0.0F, 1.2F, 0.016F, 0.0F), (0.026F, 1.055F, 0.0185F, 0.021F)] {
+    let (shift, reach, thick, layer) = row
+    for strand in 0..<20 {
+      let share = (Float::from_int(strand) + 0.5F) / 20.0F
+      let theta = turns * (0.345F + 0.81F * share) + shift
+      let off = (theta - 1.5F * turns) / turns
+      let round_back = off * off
+      watcher_hair_add(
+        parts,
+        theta,
+        1.55F,
+        reach + (0.025F + layer * 3.0F) * round_back,
+        0.04F * off,
+        thick,
+        1.75F,
+        layer,
+        Vec3F::zero(),
+        1.0F,
+      )
+    }
   }
-  // the fringe, its tips a little uneven over the eyes
-  for strand in 0..<17 {
-    let share = Float::from_int(strand) / 16.0F
-    let theta = turns * (0.1528F + 0.1944F * share)
+  // the fringe, its tips uneven over the eyes
+  for strand in 0..<11 {
+    let share = Float::from_int(strand) / 10.0F
+    let theta = turns * (0.16F + 0.18F * share)
     let side = share - 0.5F
     watcher_hair_add(
       parts,
       theta,
       1.592F,
-      1.513F + 0.013F * s_cos(Float::from_int(strand * 3) * 0.7F),
+      1.516F - 0.012F * (Float::from_int(strand % 2) - 0.5F),
       0.045F * side,
-      0.0122F,
-      1.6F,
+      0.0105F,
+      2.1F,
+      0.0F,
       Vec3F::zero(),
+      0.42F,
     )
   }
   // a lock either side of the face, down to the chest
@@ -1229,9 +1391,11 @@ fn watcher_hair_parts() -> Array[WPatch] {
       1.552F,
       1.1F,
       -side * 0.02F,
-      0.018F,
-      1.7F,
+      0.015F,
+      1.9F,
+      0.0F,
       Vec3F::{ x: side * 0.004F, y: 0.0F, z: 0.012F, },
+      0.9F,
     )
   }
   parts
@@ -1246,9 +1410,15 @@ fn watcher_hair_add(
   flick : Float,
   radius : Float,
   flat : Float,
+  layer : Float,
   drift : Vec3F,
+  vspan : Float,
 ) -> Unit {
-  parts.push(watcher_strand(theta, y0, ytip, flick, radius, flat, drift, 10, 8))
+  parts.push(
+    watcher_strand(
+      theta, y0, ytip, flick, radius, flat, layer, drift, 10, 8, vspan,
+    ),
+  )
 }
 
 ///|
@@ -1330,6 +1500,119 @@ fn watcher_gold_parts() -> Array[WPatch] {
       W_TAG_BODY,
     ),
   )
+  for side in [1.0F, -1.0F] {
+    let arm = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
+    parts.push(
+      watcher_torus(
+        Vec3F::{ x: side * 0.2146F, y: 0.896F, z: 0.0185F, },
+        Vec3F::{ x: 0.0915F, y: 0.0F, z: 0.0875F, },
+        0.0046F,
+        0.0F,
+        1.0F,
+        false,
+        5,
+        24,
+        blank,
+        arm,
+      ),
+    )
+    // a drop at the ear, under the hair
+    let bearing = if side > 0.0F { 0.0F } else { 0.5F }
+    let ear = watcher_on_head(6.2831853F * bearing, 1.452F, 0.006F)
+    parts.push(
+      watcher_stack(
+        [
+          WRing::{
+            y: ear.y + 0.004F,
+            x: ear.x,
+            z: ear.z,
+            rx: 0.0022F,
+            rz: 0.0022F,
+            fold: 0.0F,
+          },
+          WRing::{
+            y: ear.y - 0.008F,
+            x: ear.x,
+            z: ear.z,
+            rx: 0.0042F,
+            rz: 0.0042F,
+            fold: 0.0F,
+          },
+          WRing::{
+            y: ear.y - 0.019F,
+            x: ear.x,
+            z: ear.z,
+            rx: 0.003F,
+            rz: 0.003F,
+            fold: 0.0F,
+          },
+          WRing::{
+            y: ear.y - 0.026F,
+            x: ear.x,
+            z: ear.z,
+            rx: 0.0012F,
+            rz: 0.0012F,
+            fold: 0.0F,
+          },
+        ],
+        0.0F,
+        1.0F,
+        0,
+        0.0F,
+        8,
+        blank,
+        W_TAG_HEAD,
+      ),
+    )
+  }
+  // stars embroidered over the coat and down the sleeves, each a small star
+  // lying on the cloth where a fixed pattern puts it
+  for index in 0..<26 {
+    let bearing = 0.215F + 0.57F * watcher_hash(index, 1, 11)
+    let height = 0.5F + 0.68F * watcher_hash(index, 2, 12)
+    let ring = watcher_coat_at(height)
+    let theta = 6.2831853F * bearing
+    let out = Vec3F::{ x: s_cos(theta), y: 0.0F, z: s_sin(theta), }
+    let seat = Vec3F::{
+      x: ring.x + ring.rx * out.x,
+      y: height,
+      z: ring.z + ring.rz * out.z,
+    }
+    parts.push(
+      watcher_star(
+        vector_add(seat, vector_scale(out, 0.0015F)),
+        out,
+        0.019F + 0.007F * watcher_hash(index, 3, 13),
+        blank,
+        W_TAG_BODY,
+      ),
+    )
+  }
+  for side in [1.0F, -1.0F] {
+    let arm = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
+    for index in 0..<5 {
+      let height = 0.95F + 0.2F * watcher_hash(index, 4, 14)
+      let theta = 6.2831853F * watcher_hash(index, 5, 15)
+      let out = Vec3F::{ x: s_cos(theta), y: 0.0F, z: s_sin(theta), }
+      let middle = Vec3F::{
+        x: side * (0.15F + (1.265F - height) * 0.175F),
+        y: height,
+        z: (1.265F - height) * 0.05F,
+      }
+      let reach = watcher_sleeve_at(height)
+      let seat = Vec3F::{
+        x: middle.x + (reach + 0.0015F) * out.x,
+        y: height,
+        z: middle.z + (reach + 0.0015F) * out.z,
+      }
+      parts.push(watcher_star(seat, out, 0.016F, blank, arm))
+    }
+  }
+  let seat = watcher_star_seat()
+  let head_middle = Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
+  parts.push(
+    watcher_star(seat, vector_sub(seat, head_middle), 0.024F, blank, W_TAG_HEAD),
+  )
   for height in [1.1F, 0.99F, 0.87F] {
     let share = (1.04F - height) / 0.54F
     let width = 0.14F + share * 0.12F
@@ -1337,11 +1620,11 @@ fn watcher_gold_parts() -> Array[WPatch] {
     parts.push(
       watcher_ball(
         Vec3F::{
-          x: width * s_cos(0.152F * 6.2831853F),
+          x: width * s_cos(0.168F * 6.2831853F),
           y: height,
-          z: depth * s_sin(0.152F * 6.2831853F),
+          z: depth * s_sin(0.168F * 6.2831853F),
         },
-        Vec3F::{ x: 0.011F, y: 0.011F, z: 0.011F, },
+        Vec3F::{ x: 0.013F, y: 0.013F, z: 0.013F, },
         6,
         12,
         blank,
@@ -1354,15 +1637,32 @@ fn watcher_gold_parts() -> Array[WPatch] {
 
 ///|
 // the gem in the buckle: its own mesh, for its own light
+
+///|
+// the gem in the buckle and the light at the middle of the star pin: their own
+// mesh, for their own light
 fn watcher_gem_part() -> Array[WPatch] {
+  let blank = w_rect_skin()
+  let seat = watcher_star_seat()
+  let head_middle = Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
+  let out = vector_normalize(vector_sub(seat, head_middle))
+  let light = vector_add(seat, vector_scale(out, 0.006F))
   [
     watcher_ball(
       Vec3F::{ x: 0.0F, y: 0.995F, z: 0.093F, },
       Vec3F::{ x: 0.0085F, y: 0.0085F, z: 0.0055F, },
       8,
       14,
-      w_rect_skin(),
+      blank,
       W_TAG_BODY,
+    ),
+    watcher_ball(
+      light,
+      Vec3F::{ x: 0.005F, y: 0.005F, z: 0.005F, },
+      6,
+      10,
+      blank,
+      W_TAG_HEAD,
     ),
   ]
 }

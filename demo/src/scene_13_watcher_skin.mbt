@@ -46,7 +46,7 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   let dx = Float::from_int(px) + 0.5F - 192.0F
   let dy = Float::from_int(py) + 0.5F - 91.5F
   let level = s_clamp01(Float::from_int(py) / 192.0F)
-  let mut colour = s_mix_colour(0xF8E1D0, 0xEFC6B3, level * level * 0.35F)
+  let mut colour = s_mix_colour(0xF1CFC0, 0xE4B5A6, level * level * 0.35F)
   // the blush under the eyes
   colour = watcher_over(
     colour,
@@ -183,8 +183,9 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
 fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
   let across = (Float::from_int(x) + 0.5F) / 128.0F
   let along = (Float::from_int(y) + 0.5F) / 128.0F
-  let shade = 0.93F + 0.07F * s_cos(6.2831853F * (across - 0.25F))
-  let base = s_mix_colour(0x4D5390, 0xA6B0E4, s_smooth(along))
+  let shade = 1.0F -
+    0.16F * s_cos(6.2831853F * across) * s_cos(6.2831853F * across)
+  let base = s_mix_colour(0x4A529E, 0x9FAEEE, s_smooth(along))
   let ring = s_abs(along - 0.36F)
   let lit = s_clamp01((0.055F - ring) / 0.055F) * 0.55F
   let red = Float::from_int((base >> 16) & 0xFF) * shade
@@ -198,32 +199,15 @@ fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
 }
 
 ///|
-// the coat: teal, darker toward the hem, a gold stripe down each front edge,
-// and stars embroidered over it
+// the coat: teal, darker toward the hem, with a gold stripe down each front
+// edge. The stars over it are geometry, in the gold mesh
 fn watcher_coat_texel(x : Int32, y : Int32) -> Int32 {
   let across = (Float::from_int(x) + 0.5F) / 128.0F
   let along = (Float::from_int(y) + 0.5F) / 128.0F
   let weave = 1.0F +
     0.025F * s_sin(Float::from_int(x) * 0.9F) * s_sin(Float::from_int(y) * 0.9F)
   let shade = (1.0F - 0.2F * along) * weave
-  let mut colour = watcher_rgb(0.17F * shade, 0.54F * shade, 0.59F * shade)
-  // the stars: one a square of sixteen texels, where the pattern puts it
-  let column = x / 16
-  let row = y / 16
-  if row > 1 && column > 0 && column < 7 && watcher_hash(column, row, 3) > 0.4F {
-    let cx = Float::from_int(column * 16) +
-      4.0F +
-      8.0F * watcher_hash(column, row, 1)
-    let cy = Float::from_int(row * 16) +
-      4.0F +
-      8.0F * watcher_hash(column, row, 2)
-    let dx = Float::from_int(x) + 0.5F - cx
-    let dy = Float::from_int(y) + 0.5F - cy
-    let arm = s_abs(dx) * 3.0F + s_abs(dy)
-    let arm_up = s_abs(dy) * 3.0F + s_abs(dx)
-    let star = if arm < arm_up { 6.5F - arm } else { 6.5F - arm_up }
-    colour = watcher_over(colour, 0xF0D890, s_clamp01(star * 0.9F) * 0.9F)
-  }
+  let mut colour = watcher_rgb(0.13F * shade, 0.46F * shade, 0.52F * shade)
   // the gold piping down the two front edges
   let rim = if across < 0.5F { across } else { 1.0F - across }
   colour = watcher_over(colour, 0xDCB85C, 1.0F - s_clamp01(rim / 0.045F))
@@ -247,13 +231,13 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
     if x < 384 {
       watcher_face(x, y, false)
     } else {
-      0xF8E1D0
+      0xF1CFC0
     }
   } else if y < 384 {
     if x < 384 {
       watcher_face(x, y - 192, true)
     } else {
-      0xF8E1D0
+      0xF1CFC0
     }
   } else if x < 128 {
     watcher_hair_texel(x, y - 384)

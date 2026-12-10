@@ -9,10 +9,20 @@ fn watcher_terrace(state : AppState) -> Unit {
     s_v(0.0F, -0.06F, 0.0F),
     s_v(9.0F, 0.06F, 9.0F),
     still,
-    0x2A3040,
+    0xFFFFFF,
     label="露台的地面",
   )
   s_mat(state, floor, 0.0F, 0.26F)
+  let tiles = s_upload_bytes_cached(
+    state,
+    "watcher-tiles",
+    128,
+    128,
+    @core.TEXTURE_WRAP_REPEAT,
+    watcher_floor_tiles,
+  )
+  engine_do(state, "texture", [to_js(floor), to_js(tiles)])
+  s_uv(state, floor, 9.0F, 9.0F, 0.0F, 0.0F)
   let wall = s_spawn(
     state,
     "cube",
@@ -44,18 +54,120 @@ fn watcher_terrace(state : AppState) -> Unit {
     )
     s_mat(state, post, 0.0F, 0.55F)
   }
+  // the columns that hold the roof this terrace sits under: a lathe with a
+  // base and a capital
+  let profile : Array[JsValue] = []
+  for
+    point in [
+      (0.0F, 0.0F),
+      (0.27F, 0.0F),
+      (0.27F, 0.07F),
+      (0.225F, 0.11F),
+      (0.2F, 0.16F),
+      (0.185F, 2.5F),
+      (0.2F, 2.56F),
+      (0.235F, 2.62F),
+      (0.265F, 2.7F),
+      (0.27F, 2.84F),
+      (0.2F, 2.88F),
+      (0.0F, 2.9F),
+    ] {
+    profile.push(s_pt2(point.0, point.1))
+  }
+  let column_spec = js_object_new()
+  js_set(column_spec, "kind", to_js("lathe"))
+  js_set(column_spec, "segments", to_js(24))
+  js_set(column_spec, "profile", to_js(js_array_from(profile)))
+  let column = js_int(
+    call_engine(state, "buildMesh", [to_js(column_spec)]),
+    "id",
+  )
   for side in [1.0F, -1.0F] {
-    let pillar = s_spawn(
+    let pillar = s_spawn_mesh(
       state,
-      "cube",
-      s_v(side * 4.4F, 1.45F, -3.4F),
-      s_v(0.26F, 1.45F, 0.26F),
+      column,
+      s_v(side * 4.4F, 0.0F, -3.4F),
+      Vec3F::one(),
       still,
       0x3A4154,
       label="立柱",
     )
     s_mat(state, pillar, 0.0F, 0.5F)
   }
+}
+
+///|
+// the telescope on its tripod, trained on the sky: three legs from the ground
+// to a pivot and a brass tube through it
+fn watcher_telescope(state : AppState) -> Unit {
+  let spec = fn(radius : Float, length : Float) -> JsObject {
+    let tube = js_object_new()
+    js_set(tube, "kind", to_js("tube"))
+    js_set(
+      tube,
+      "path",
+      to_js(js_array_from([s_pt3(0.0F, 0.0F, 0.0F), s_pt3(0.0F, length, 0.0F)])),
+    )
+    js_set(tube, "radius", to_js(radius))
+    js_set(tube, "segments", to_js(12))
+    js_set(tube, "caps", to_js(true))
+    tube
+  }
+  let scope = js_int(
+    call_engine(state, "buildMesh", [to_js(spec(0.05F, 1.05F))]),
+    "id",
+  )
+  let leg = js_int(
+    call_engine(state, "buildMesh", [to_js(spec(0.014F, 1.0F))]),
+    "id",
+  )
+  let tube = s_spawn_mesh(
+    state,
+    scope,
+    s_v(-1.555F, 0.68F, -0.814F),
+    Vec3F::one(),
+    s_v(0.61F, 0.45F, 0.0F),
+    0xC9A24E,
+    label="望远镜",
+  )
+  s_mat(state, tube, 0.8F, 0.35F)
+  // a leg runs from its foot, 0.36 out from the middle, up to the pivot
+  let reach = (0.36F * 0.36F + 0.86F * 0.86F).sqrt()
+  let tilt = s_atan2(0.36F, 0.86F)
+  for index in 0..<3 {
+    let turn = 6.2831853F * Float::from_int(index) / 3.0F + 0.5F
+    let foot = s_spawn_mesh(
+      state,
+      leg,
+      s_v(-1.5F + 0.36F * s_cos(turn), 0.0F, -0.7F + 0.36F * s_sin(turn)),
+      s_v(1.0F, reach, 1.0F),
+      s_v(0.0F, -turn, tilt),
+      0x6A5535,
+    )
+    s_mat(state, foot, 0.6F, 0.45F)
+  }
+}
+
+///|
+// the terrace's paving: four slabs to the texture, each a little lighter or
+// darker than its neighbours, with a dark joint between them and a fine grain
+fn watcher_floor_tiles() -> JsUint8Array {
+  let data = js_u8_array_new(128 * 128 * 4)
+  let mut at = 0
+  for y in 0..<128 {
+    for x in 0..<128 {
+      let shade = 0.92F + 0.16F * watcher_hash(x / 64, y / 64, 21)
+      let joint = if x % 64 < 3 || y % 64 < 3 { 0.55F } else { 1.0F }
+      let grain = 1.0F + 0.05F * (watcher_hash(x / 4, y / 4, 22) - 0.5F)
+      let tone = shade * joint * grain
+      u8_set(data, at, (0.2F * tone * 255.0F + 0.5F).to_int())
+      u8_set(data, at + 1, (0.225F * tone * 255.0F + 0.5F).to_int())
+      u8_set(data, at + 2, (0.28F * tone * 255.0F + 0.5F).to_int())
+      u8_set(data, at + 3, 255)
+      at += 4
+    }
+  }
+  data
 }
 
 ///|
@@ -84,6 +196,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   let still = Vec3F::zero()
   let one = Vec3F::one()
   watcher_terrace(state)
+  watcher_telescope(state)
   let meshes = watcher_meshes(state)
   let body = s_spawn_mesh(
     state,
@@ -135,7 +248,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   }
   s_mat(state, body, 0.0F, 1.0F, clearcoat=0.05F, scatter=0.06F)
   s_mat(state, hair, 0.0F, 1.0F)
-  engine_do(state, "specular", [to_js(hair), to_js(0.3F)])
+  engine_do(state, "specular", [to_js(hair), to_js(0.22F)])
   s_mat(state, head, 0.0F, 1.0F, scatter=0.14F)
   s_mat(state, gold, 0.6F, 0.32F)
   s_mat(state, gem, 0.0F, 0.2F, emissive=1.6F)
@@ -225,9 +338,14 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       s_v(2.4F, 1.7F, 2.6F),
       0.02F,
       0xCFDCFF,
-      0.16F,
+      0.14F,
       "cool-fill",
     ),
+  )
+  // a rim from behind and above, off the figure's left shoulder: it draws the
+  // line of the hair and the coat off the dark sky
+  ignore(
+    s_place_lamp(state, s_v(-1.7F, 2.1F, -2.0F), 0.02F, 0xA9C0FF, 0.42F, "rim"),
   )
   let start = watcher_camera(0.0F)
   engine_do(state, "cameraFocal", [
@@ -235,12 +353,12 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     to_js(s_pt3(0.0F, 1.03F, 0.0F)),
     to_js(2.3F),
   ])
-  engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xC4D0FF)])
+  engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xA8B6E6)])
   s_env(
     state,
-    exposure=1.0F,
+    exposure=0.9F,
     ambient_color=0x3E4A70,
-    ambient_intensity=0.56F,
+    ambient_intensity=0.5F,
     ambient_model="sky",
     sky_strength=0.25F,
     sky_background=0.5F,

@@ -335,10 +335,10 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   ignore(
     s_place_lamp(
       state,
-      s_v(2.4F, 1.7F, 2.6F),
+      s_v(3.0F, 2.3F, 3.3F),
       0.02F,
       0xCFDCFF,
-      0.14F,
+      0.5F,
       "cool-fill",
     ),
   )
@@ -356,9 +356,9 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xA8B6E6)])
   s_env(
     state,
-    exposure=0.9F,
+    exposure=0.95F,
     ambient_color=0x3E4A70,
-    ambient_intensity=0.5F,
+    ambient_intensity=0.58F,
     ambient_model="sky",
     sky_strength=0.25F,
     sky_background=0.5F,

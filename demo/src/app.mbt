@@ -267,7 +267,15 @@ fn build_showcase_scene(state : AppState, id : String) -> Unit {
 
 ///|
 fn sync_scene_chrome(state : AppState, meta : SceneMeta) -> Unit {
-  dom_set_text(state.scene_code, "\{meta.code} / \{showcase_scenes().length()}")
+  let total = shown_scenes().length()
+  dom_set_text(
+    state.scene_code,
+    if meta.hidden {
+      "\{meta.code} / \{total} · 未公开"
+    } else {
+      "\{meta.code} / \{total}"
+    },
+  )
   dom_set_text(state.scene_title, meta.title)
   dom_set_text(state.scene_summary, meta.summary)
   dom_set_value(state.still_samples, meta.still_samples.to_string())
@@ -343,11 +351,9 @@ fn load_scene(state : AppState, id : String) -> JsValue {
 
 ///|
 fn step_scene(state : AppState, delta : Int32) -> Unit {
-  let list = showcase_scenes()
   let current = find_scene(state.current_scene)
-  let count = list.length()
-  let next_idx = ((current.index + delta) % count + count) % count
-  ignore(load_scene(state, list[next_idx].id))
+  let list = showcase_scenes()
+  ignore(load_scene(state, list[scene_step_index(current.index, delta)].id))
 }
 
 ///|
@@ -1535,6 +1541,22 @@ pub fn headless_build_scene(engine : JsValue, id : String) -> JsValue {
   state.engine = engine
   build_showcase_scene(state, id)
   call_engine(state, "observe", [])
+}
+
+///|
+#export_name("headless_scene_list")
+pub fn headless_scene_list() -> JsArray {
+  let list : Array[JsObject] = []
+  for item in showcase_scenes() {
+    list.push(scene_meta_js(item))
+  }
+  js_array_from(list)
+}
+
+///|
+#export_name("headless_scene_step")
+pub fn headless_scene_step(current : Int32, delta : Int32) -> Int32 {
+  scene_step_index(current, delta)
 }
 
 ///|

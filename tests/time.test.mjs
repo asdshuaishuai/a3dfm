@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { headless_build_scene, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { readFileSync } from "node:fs";
+import { headless_build_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -814,6 +815,29 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   }
   assert.ok(meshes.size <= 128, `${meshes.size} meshes after thirteen chapters`);
   assert.ok(textures.size <= 64, `${textures.size} textures after thirteen chapters`);
+});
+
+test("the page lists twelve chapters and opens the thirteenth only by its address", () => {
+  const scenes = headless_scene_list();
+  assert.equal(scenes.length, 13);
+  // A hidden chapter is built and gated like the others (the test above builds it); it is left out of
+  // the list only, because its model is not yet at the precision the reference asks for
+  assert.deepEqual(scenes.filter((item) => item.hidden).map((item) => item.id), ["watcher"]);
+  // the page's cards are the listed chapters, in order
+  const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
+  const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(cards, scenes.filter((item) => !item.hidden).map((item) => item.id));
+  // a step of the page lands on a listed chapter from wherever it starts: a hidden chapter is stepped
+  // over on the way past it and left by a step from inside it
+  for (const scene of scenes) {
+    for (const delta of [-1, 1]) {
+      const next = scenes[headless_scene_step(scene.index, delta)];
+      assert.equal(next.hidden, false, `${scene.id}: a step of ${delta} lands on ${next.id}`);
+    }
+  }
+  assert.equal(scenes[headless_scene_step(11, 1)].id, "studio");
+  assert.equal(scenes[headless_scene_step(12, -1)].id, "blackhole");
+  assert.equal(scenes[headless_scene_step(12, 1)].id, "studio");
 });
 
 test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {

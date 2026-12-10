@@ -15,6 +15,7 @@ priv struct SceneMeta {
   still_focus : Float
   frame_scale : Float
   auto_quality : Bool
+  hidden : Bool
 }
 
 ///|
@@ -36,6 +37,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 5.5F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 1,
@@ -53,6 +55,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 4.8F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 2,
@@ -70,6 +73,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 5.2F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 3,
@@ -87,6 +91,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.0F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 4,
@@ -104,6 +109,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.4F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 5,
@@ -121,6 +127,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.5F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 6,
@@ -138,6 +145,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 8.0F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 7,
@@ -155,6 +163,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.2F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 8,
@@ -172,6 +181,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 14.2F,
       frame_scale: 1.0F,
       auto_quality: false,
+      hidden: false,
     },
     SceneMeta::{
       index: 9,
@@ -189,6 +199,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.5F,
       frame_scale: 2.0F,
       auto_quality: true,
+      hidden: false,
     },
     SceneMeta::{
       index: 10,
@@ -206,6 +217,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 5.0F,
       frame_scale: 1.0F,
       auto_quality: true,
+      hidden: false,
     },
     SceneMeta::{
       index: 11,
@@ -224,6 +236,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 8.0F,
       frame_scale: 1.25F,
       auto_quality: true,
+      hidden: false,
     },
     SceneMeta::{
       index: 12,
@@ -242,6 +255,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 3.0F,
       frame_scale: 1.0F,
       auto_quality: true,
+      hidden: true,
     },
   ]
 }
@@ -255,6 +269,33 @@ fn find_scene(id : String) -> SceneMeta {
     }
   }
   list[0]
+}
+
+///|
+// the chapters the page lists: a hidden one opens only by its address
+fn shown_scenes() -> Array[SceneMeta] {
+  let shown : Array[SceneMeta] = []
+  for item in showcase_scenes() {
+    if !item.hidden {
+      shown.push(item)
+    }
+  }
+  shown
+}
+
+///|
+// the chapter a step of the page lands on: the next or the previous one that
+// is listed, so a hidden chapter is stepped over and stepped out of
+fn scene_step_index(current : Int32, delta : Int32) -> Int32 {
+  let list = showcase_scenes()
+  let count = list.length()
+  let mut next_idx = ((current + delta) % count + count) % count
+  let mut steps = 0
+  while list[next_idx].hidden && steps < count {
+    next_idx = ((next_idx + delta) % count + count) % count
+    steps += 1
+  }
+  next_idx
 }
 
 ///|
@@ -275,6 +316,7 @@ fn scene_meta_js(meta : SceneMeta) -> JsObject {
   js_set(obj, "stillFocus", to_js(meta.still_focus))
   js_set(obj, "frameScale", to_js(meta.frame_scale))
   js_set(obj, "autoQuality", to_js(meta.auto_quality))
+  js_set(obj, "hidden", to_js(meta.hidden))
   obj
 }
 

@@ -1273,6 +1273,8 @@ AgentField 的“相反方向”是：
 
 - **2.1 B2 第五刀：多骨链 IK 求值（2026-12-12；runtime-only；默认路径不变）。** `engine.solveIK({ bones, target, iterations? })`：`bones` 是 2–32 个实体 id（根→梢），读取当前作者姿态位置得到段长；目标在总长内时 FABRIK 反复“梢到目标、反向保段长、根回原位、正向保段长”，默认 16 次（1–64）、残差 < 0.0005 提前停；目标在总长外时链沿根→目标伸直，`reachable:false`、`residual` 是缺的距离。它不移动世界、不写轨道，只返回每根骨的世界位置、`reachable`、`residual` 与迭代数；把结果写成轨道/姿态属于页面层。规格表与 `llms.txt` 同步，无新字段或协议值（仍 66）。**证据**：3 根 0/1/2 共线的骨，目标 (1,1,0)——可达、梢 (1,1,0)、段长 1；第二个引擎逐位一致；目标 (4,0,0)——不可达、residual 2、梢 (2,0,0)；调用前后 `stateHash` 不变；1 骨 -5、未知骨 -4、两骨重合 -5。13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `c224ce7` 逐字节相同；MoonBit 203/203，Node 335/335。**仍待做**：接触窗口烘焙、极向量/多解选择、隐藏骨骼/网格真实包围盒、页面把 IK 结果写成轨道。
 
+- **2.1 B2 第六刀：接触窗口烘焙（2026-12-12；runtime-only；默认路径不变）。** `engine.bakeIK({ bones, windows, step?, iterations? })`：`windows` 是 1–64 个不重叠的 `{ start, length, target }`；在窗口内每 `step` tick（1–60，默认 1）对固定目标跑与 `solveIK` 相同的 FABRIK，末端不足一个 step 时补最后一帧。返回 `samples`（每个 tick 的逐骨位置、`reachable`、`residual`）、`residualMax`，以及每根骨的 `tracks` 规格（property position、kind keys、interp linear、mode clamp、length 与 keys），页面可以直接把它们交给 `engine.track`。它不移动世界、不写轨道，所以接触窗口是纯计算和可回放的数据。**证据**：3 根共线骨、窗口 0–60、目标 (1,1,0)、step 30——3 个样本都可达、梢在 (1,1,0)，3 条轨道各 3 键；目标 (4,0,0) 的所有样本 `reachable:false`、`residualMax = 2`；调用前后 `stateHash` 不变；重叠窗口与 step 0 返回 -5。13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `d69fc8c` 逐字节相同；MoonBit 203/203，Node 336/336。**仍待做**：极向量/多解选择、隐藏骨骼/网格真实包围盒、页面真正应用 `tracks`。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

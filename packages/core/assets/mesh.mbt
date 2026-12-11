@@ -473,6 +473,84 @@ pub fn MeshStore::bake(
 }
 
 ///|
+// copies a source mesh's baked fields onto a target whose vertices were split:
+// map[v] is the source vertex the target vertex v was copied from. The fields,
+// their channels and their parameters stay exactly what the source baked, so a
+// seam split does not rerun the rays.
+pub fn MeshStore::copy_bake(
+  self : MeshStore,
+  source_id : Int32,
+  target_id : Int32,
+  map : FixedArray[Int32],
+) -> Int32 {
+  self.changes += 1
+  if source_id < 1 ||
+    source_id > MAX_MESHES ||
+    target_id < 1 ||
+    target_id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  let source = match self.meshes[source_id - 1] {
+    Some(mesh) => mesh
+    None => return ERR_NOT_FOUND
+  }
+  let target = match self.meshes[target_id - 1] {
+    Some(mesh) => mesh
+    None => return ERR_NOT_FOUND
+  }
+  let baked = match source.bake {
+    Some(value) => value
+    None => return ERR_NOT_FOUND
+  }
+  let target_count = target.vertex_count()
+  if map.length() != target_count {
+    return ERR_INVALID_VALUE
+  }
+  let source_count = source.vertex_count()
+  let ao = FixedArray::make(target_count, 0.0F)
+  let curvature = FixedArray::make(target_count, 0.0F)
+  let thickness = FixedArray::make(target_count, 0.0F)
+  for vertex in 0..<target_count {
+    let from = map[vertex]
+    if from < 0 || from >= source_count {
+      return ERR_INVALID_VALUE
+    }
+    if baked.ao.length() == source_count {
+      ao[vertex] = baked.ao[from]
+    }
+    if baked.curvature.length() == source_count {
+      curvature[vertex] = baked.curvature[from]
+    }
+    if baked.thickness.length() == source_count {
+      thickness[vertex] = baked.thickness[from]
+    }
+  }
+  let copy = MeshBake::{
+    channels: baked.channels,
+    rays: baked.rays,
+    seed: baked.seed,
+    max_thickness: baked.max_thickness,
+    ao,
+    curvature,
+    thickness,
+  }
+  self.meshes[target_id - 1] = Some(Mesh::{
+    ..target,
+    hash: mesh_full_hash(
+      target.vertices,
+      target.indices,
+      Some(copy),
+      target.colours,
+      target.bones,
+      target.skin,
+      topology=target.topology,
+    ),
+    bake: Some(copy),
+  })
+  ERR_NONE
+}
+
+///|
 // per-vertex colour as packed RGBA8 words, one per vertex; none clears them
 pub fn MeshStore::set_colours(
   self : MeshStore,
@@ -506,6 +584,62 @@ pub fn MeshStore::set_colours(
         ERR_NONE
       }
   }
+}
+
+///|
+// copies per-vertex packed colours onto a split target: map[v] is the source
+// vertex the target vertex v was copied from.
+pub fn MeshStore::copy_colours(
+  self : MeshStore,
+  source_id : Int32,
+  target_id : Int32,
+  map : FixedArray[Int32],
+) -> Int32 {
+  self.changes += 1
+  if source_id < 1 ||
+    source_id > MAX_MESHES ||
+    target_id < 1 ||
+    target_id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  let source = match self.meshes[source_id - 1] {
+    Some(mesh) => mesh
+    None => return ERR_NOT_FOUND
+  }
+  let target = match self.meshes[target_id - 1] {
+    Some(mesh) => mesh
+    None => return ERR_NOT_FOUND
+  }
+  if source.colours.length() == 0 {
+    return ERR_NONE
+  }
+  let source_count = source.vertex_count()
+  if source.colours.length() != source_count ||
+    map.length() != target.vertex_count() {
+    return ERR_INVALID_VALUE
+  }
+  let colours = FixedArray::make(target.vertex_count(), 0)
+  for vertex in 0..<target.vertex_count() {
+    let from = map[vertex]
+    if from < 0 || from >= source_count {
+      return ERR_INVALID_VALUE
+    }
+    colours[vertex] = source.colours[from]
+  }
+  self.meshes[target_id - 1] = Some(Mesh::{
+    ..target,
+    hash: mesh_full_hash(
+      target.vertices,
+      target.indices,
+      target.bake,
+      colours,
+      target.bones,
+      target.skin,
+      topology=target.topology,
+    ),
+    colours,
+  })
+  ERR_NONE
 }
 
 ///|

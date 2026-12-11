@@ -108,7 +108,11 @@ pub fn mesh_address() -> Int32
 
 pub fn mesh_bake(Int32, Int32, Int32, Int32, Int32) -> Int32
 
+pub fn mesh_bake_copy(Int32, Int32, Int32) -> Int32
+
 pub fn mesh_colours(Int32, Int32) -> Int32
+
+pub fn mesh_colours_copy(Int32, Int32, Int32) -> Int32
 
 pub fn mesh_colours_length(Int32) -> Int32
 

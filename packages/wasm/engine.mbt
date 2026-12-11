@@ -1224,6 +1224,25 @@ pub fn mesh_bake(
 }
 
 ///|
+// the map of a split mesh's vertices to its source's, in MESH_INPUT
+#export_name("mesh_bake_copy")
+pub fn mesh_bake_copy(
+  source_id : Int32,
+  target_id : Int32,
+  vertex_count : Int32,
+) -> Int32 {
+  if vertex_count < 0 || vertex_count > @core.MAX_MESH_VERTICES {
+    return @core.ERR_INVALID_VALUE
+  }
+  stage_mesh(target_id)
+  let map = FixedArray::make(vertex_count, 0)
+  for index in 0..<vertex_count {
+    map[index] = memory_load_u32(MESH_INPUT_ADDRESS + index * 4).reinterpret_as_int()
+  }
+  runtime.meshes.copy_bake(source_id, target_id, map)
+}
+
+///|
 #export_name("mesh_hash_low")
 pub fn mesh_hash_low(id : Int32) -> Int32 {
   match runtime.meshes.get(id) {
@@ -1297,6 +1316,25 @@ pub fn mesh_colours_read(id : Int32) -> Int32 {
     }
     None => 0
   }
+}
+
+///|
+// copies the packed colours of a source mesh onto a split target; the vertex
+// map sits in MESH_INPUT, one source index per target vertex
+#export_name("mesh_colours_copy")
+pub fn mesh_colours_copy(
+  source_id : Int32,
+  target_id : Int32,
+  vertex_count : Int32,
+) -> Int32 {
+  if vertex_count < 0 || vertex_count > @core.MAX_MESH_VERTICES {
+    return @core.ERR_INVALID_VALUE
+  }
+  let map = FixedArray::makei(vertex_count, fn(index : Int32) -> Int32 {
+    memory_load_u32(MESH_INPUT_ADDRESS + index * 4).reinterpret_as_int()
+  })
+  stage_mesh(target_id)
+  runtime.meshes.copy_colours(source_id, target_id, map)
 }
 
 ///|

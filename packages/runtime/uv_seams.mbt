@@ -77,7 +77,7 @@ fn uv_build_seam_charts(
   triangle_count : Int32,
   angle : Float,
   symmetry : Int32,
-) -> (Array[Float], Array[Int32], Array[UvChart]) {
+) -> (Array[Float], Array[Int32], Array[UvChart], Array[Int32]) {
   let normals = Array::make(triangle_count * 3, 0.0F)
   for triangle in 0..<triangle_count {
     let (nx, ny, nz) = uv_seam_normal(vertices, indices, triangle)
@@ -165,6 +165,7 @@ fn uv_build_seam_charts(
   }
   let new_vertices : Array[Float] = []
   let new_indices : Array[Int32] = []
+  let source_map : Array[Int32] = []
   let charts : Array[UvChart] = []
   for chart in 0..<chart_faces.length() {
     let seen : Map[Int32, Int32] = Map([])
@@ -186,6 +187,7 @@ fn uv_build_seam_charts(
             for word in 0..<8 {
               new_vertices.push(vertices[source * 8 + word])
             }
+            source_map.push(source)
             value
           }
         }
@@ -209,7 +211,7 @@ fn uv_build_seam_charts(
       place_y: 0.0F,
     })
   }
-  (new_vertices, new_indices, charts)
+  (new_vertices, new_indices, charts, source_map)
 }
 
 ///|
@@ -346,6 +348,128 @@ fn uv_pack_charts(
 }
 
 ///|
+fn uv_seam_copy_bake(
+  state : EngineState,
+  source_id : Int32,
+  target_id : Int32,
+  source_map : Array[Int32],
+  target_vertex_count : Int32,
+  target_index_count : Int32,
+) -> Int32 {
+  let map_view = memory_u32(
+    state.memory,
+    wasm_mesh_address(state.exports),
+    target_vertex_count,
+  )
+  for index in 0..<target_vertex_count {
+    u32_set(map_view, index, source_map[index].reinterpret_as_uint())
+  }
+  let code = wasm_mesh_bake_copy(
+    state.exports,
+    source_id,
+    target_id,
+    target_vertex_count,
+  )
+  if code < 0 {
+    return code
+  }
+  let target = host_mesh_index(state, target_id)
+  if target >= 0 {
+    let previous = state.host.meshes[target]
+    let bake = mesh_bake_view(
+      state, target_id, target_vertex_count, target_index_count,
+    )
+    state.host.meshes[target] = MeshResource::{
+      ..previous,
+      hashHex: mesh_hash_hex(state, target_id),
+      bake,
+    }
+    state.manifest_revision = -1
+    state.plan_valid = false
+  }
+  0
+}
+
+///|
+fn uv_seam_copy_attributes(
+  state : EngineState,
+  source_found : Int32,
+  target_id : Int32,
+  source_map : Array[Int32],
+  target_vertex_count : Int32,
+) -> Int32 {
+  let source = state.host.meshes[source_found]
+  let bake = source.bake
+  if !js_is_null(bake) && !js_is_undefined(bake) {
+    let code = uv_seam_copy_bake(
+      state,
+      source.id,
+      target_id,
+      source_map,
+      target_vertex_count,
+      js_array_length(to_js(state.host.meshes[source_found].indices)),
+    )
+    if code < 0 {
+      return code
+    }
+  }
+  let colours = source.colours
+  if !js_is_null(colours) && !js_is_undefined(colours) {
+    let map_view = memory_u32(
+      state.memory,
+      wasm_mesh_address(state.exports),
+      target_vertex_count,
+    )
+    for index in 0..<target_vertex_count {
+      u32_set(map_view, index, source_map[index].reinterpret_as_uint())
+    }
+    let code = wasm_mesh_colours_copy(
+      state.exports,
+      source.id,
+      target_id,
+      target_vertex_count,
+    )
+    if code < 0 {
+      return code
+    }
+    mesh_attributes_refresh(state, target_id)
+  }
+  let bones = source.bones
+  let skin = source.skin
+  if !js_is_null(bones) &&
+    !js_is_undefined(bones) &&
+    !js_is_null(skin) &&
+    !js_is_undefined(skin) {
+    let skin_list = to_js(skin)
+    let source_vertices = state.host.meshes[source_found].vertexCount
+    if js_array_length(skin_list) == source_vertices * 2 {
+      let indices : Array[Int32] = []
+      let weights : Array[Float] = []
+      for vertex in 0..<target_vertex_count {
+        let from = source_map[vertex]
+        let index_word = js_whole(js_array_get(skin_list, from * 2))
+        let weight_word = js_whole(js_array_get(skin_list, from * 2 + 1))
+        for slot in 0..<4 {
+          indices.push((index_word >> (slot * 8)) & 255)
+          weights.push(
+            Float::from_int((weight_word >> (slot * 8)) & 255) / 255.0F,
+          )
+        }
+      }
+      let config = js_object_new()
+      js_set(config, "bones", bones)
+      js_set(config, "indices", part_ints(indices))
+      js_set(config, "weights", sculpt_numbers(weights))
+      ignore(mesh_skin_state(state, target_id, config))
+      if state.last_code < 0 {
+        return state.last_code
+      }
+    }
+  }
+  0
+}
+
+///|
 fn unwrap_seams_state(
   state : EngineState,
   value : JsValue,
@@ -388,7 +512,7 @@ fn unwrap_seams_state(
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
-  let (new_vertices, new_indices, charts) = uv_build_seam_charts(
+  let (new_vertices, new_indices, charts, source_map) = uv_build_seam_charts(
     vertices, indices, vertex_count, triangle_count, angle, symmetry_axis,
   )
   if new_vertices.length() / 8 > asset_mesh_vertices(state) ||
@@ -408,11 +532,21 @@ fn unwrap_seams_state(
   if upload.code < 0 {
     return unwrap_failure(state, upload.code)
   }
+  let copy_code = uv_seam_copy_attributes(
+    state,
+    found,
+    upload.id,
+    source_map,
+    new_vertices.length() / 8,
+  )
+  if copy_code < 0 {
+    return unwrap_failure(state, copy_code)
+  }
   let result = js_object_new()
   js_set(result, "code", to_js(0))
   js_set(result, "meshId", to_js(upload.id))
   js_set(result, "sourceMeshId", to_js(mesh_id))
-  js_set(result, "hashHex", to_js(upload.hashHex))
+  js_set(result, "hashHex", to_js(mesh_hash_hex(state, upload.id)))
   js_set(result, "charts", to_js(charts.length()))
   js_set(result, "roughCharts", to_js(rough))
   js_set(result, "faces", to_js(new_indices.length() / 3))

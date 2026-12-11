@@ -737,12 +737,30 @@ pub extern "js" fn wasm_mesh_bake(
   #| (exports, id, channels, rays, seed, maxThickness) => exports.mesh_bake(id, channels, rays, seed, maxThickness)
 
 ///|
+pub extern "js" fn wasm_mesh_bake_copy(
+  exports : JsObject,
+  source_id : Int32,
+  target_id : Int32,
+  vertex_count : Int32,
+) -> Int32 =
+  #| (exports, sourceId, targetId, vertexCount) => exports.mesh_bake_copy(sourceId, targetId, vertexCount)
+
+///|
 pub extern "js" fn wasm_mesh_colours(
   exports : JsObject,
   id : Int32,
   count : Int32,
 ) -> Int32 =
   #| (exports, id, count) => exports.mesh_colours(id, count)
+
+///|
+pub extern "js" fn wasm_mesh_colours_copy(
+  exports : JsObject,
+  source_id : Int32,
+  target_id : Int32,
+  vertex_count : Int32,
+) -> Int32 =
+  #| (exports, sourceId, targetId, vertexCount) => exports.mesh_colours_copy(sourceId, targetId, vertexCount)
 
 ///|
 pub extern "js" fn wasm_mesh_colours_length(

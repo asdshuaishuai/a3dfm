@@ -1026,3 +1026,89 @@ test("UV seams split a fold and a symmetry plane into charts and report the tabl
   assert.equal(engine.unwrap({ meshId: grid.id, symmetry: "w" }).code, -5);
   assert.equal(engine.unwrap({ meshId: grid.id, angle: 181 }).code, -5);
 });
+
+test("a seam-split mesh carries its bake, vertex colours and skin", () => {
+  const engine = create_agent_field(bytes);
+  const vertex = (position) => [...position, 0, 0, 0, 0, 0];
+  const fold = engine.uploadMesh([
+    ...vertex([0, 0, 0]),
+    ...vertex([1, 0, 0]),
+    ...vertex([1, 1, 0]),
+    ...vertex([0, 1, 0]),
+    ...vertex([1, 1, 1]),
+    ...vertex([1, 0, 1]),
+  ], [0, 1, 2, 0, 2, 3, 1, 5, 4, 1, 4, 2]);
+  engine.spawnMesh({ meshId: fold.id });
+  assert.equal(engine.bakeMesh(fold.id, { curvature: true, ao: true, rays: 8 }).lastError, 0);
+  const foldVertexCount = 6;
+  const sourceRgb = [];
+  for (let index = 0; index < foldVertexCount; index += 1) sourceRgb.push(index / foldVertexCount, 0.25, 1 - index / foldVertexCount);
+  assert.equal(engine.vertexColours(fold.id, sourceRgb).lastError, 0);
+  const sourceColours = Array.from(engine.installManifest().meshes.find((mesh) => mesh.id === fold.id).colours);
+  const boneA = engine.spawn({ shape: "orb", position: [-1, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  const boneB = engine.spawn({ shape: "orb", position: [2, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  const skinIndices = [];
+  const skinWeights = [];
+  for (let index = 0; index < foldVertexCount; index += 1) {
+    skinIndices.push(index % 2, 0, 0, 0);
+    skinWeights.push(1, 0, 0, 0);
+  }
+  assert.equal(engine.skin(fold.id, { bones: [boneA, boneB], indices: skinIndices, weights: skinWeights }).lastError, 0);
+  const sourceBake = engine.meshBake(fold.id);
+  const sourceSkin = Array.from(engine.installManifest().meshes.find((mesh) => mesh.id === fold.id).skin);
+  const split = engine.unwrap({ meshId: fold.id, angle: 45 });
+  assert.equal(split.code, 0);
+  assert.equal(split.vertices, 8);
+  engine.spawnMesh({ meshId: split.meshId });
+  const target = engine.installManifest().meshes.find((mesh) => mesh.id === split.meshId);
+  assert.notEqual(target.bake, null);
+  assert.equal(target.bake.channels, sourceBake.channels);
+  assert.deepEqual([target.bake.rays, target.bake.seed, target.bake.maxThickness], [sourceBake.rays, sourceBake.seed, sourceBake.maxThickness]);
+  const duplicated = [1, 2];
+  const expectedCurvature = [...sourceBake.curvature, ...duplicated.map((index) => sourceBake.curvature[index])].sort((a, b) => a - b);
+  assert.deepEqual(Array.from(target.bake.curvature).sort((a, b) => a - b), expectedCurvature);
+  const expectedAo = [...sourceBake.ao, ...duplicated.map((index) => sourceBake.ao[index])].sort((a, b) => a - b);
+  assert.deepEqual(Array.from(target.bake.ao).sort((a, b) => a - b), expectedAo);
+  assert.equal(target.colours.length, 8);
+  const expectedColours = [...sourceColours.slice(0, 6), sourceColours[1], sourceColours[2]].sort((a, b) => a - b);
+  assert.deepEqual(Array.from(target.colours).sort((a, b) => a - b), expectedColours);
+  assert.deepEqual(Array.from(target.bones), [boneA, boneB]);
+  assert.equal(target.skin.length, 16);
+  const word = (packed) => [packed & 255, (packed >> 8) & 255, (packed >> 16) & 255, (packed >> 24) & 255];
+  const expectedSkin = [];
+  for (let vertex = 0; vertex < 6; vertex += 1) {
+    expectedSkin.push(sourceSkin[vertex * 2], sourceSkin[vertex * 2 + 1]);
+  }
+  for (const vertex of duplicated) {
+    expectedSkin.push(sourceSkin[vertex * 2], sourceSkin[vertex * 2 + 1]);
+  }
+  assert.deepEqual(Array.from(target.skin).sort((a, b) => a - b), expectedSkin.sort((a, b) => a - b));
+  // the packed words carried are exactly the source words, not a re-quantisation
+  assert.ok(Array.from(target.skin).every((packed) => word(packed).length === 4));
+});
+
+test("a painted height field binds as the height map that perturbs the normal", () => {
+  const engine = create_agent_field(bytes);
+  const mesh = engine.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 4, segmentsZ: 4 });
+  const body = engine.spawnMesh({ meshId: mesh.id }).lastSpawned;
+  const painted = engine.paint({
+    meshId: mesh.id,
+    channel: "height",
+    resolution: 32,
+    iterations: 8,
+    diffusivity: 1,
+    edge: 0.0625,
+    seeds: [
+      { u: 0.25, v: 0.5, height: 0.2 },
+      { u: 0.75, v: 0.5, height: 0.9 },
+    ],
+  });
+  assert.equal(painted.code, 0);
+  assert.equal(engine.heightTexture(body, painted.id).lastError, 0);
+  assert.equal(engine.heightScale(body, 0.1).lastError, 0);
+  const draw = engine.renderPlan().draws.find((item) => item.id === body);
+  assert.equal(draw.heightTextureId, painted.id);
+  assert.ok(Math.abs(draw.heightScale - 0.1) < 1e-3);
+  const listed = engine.installManifest().textures.find((texture) => texture.id === painted.id);
+  assert.equal(listed.width, 32);
+});

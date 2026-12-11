@@ -23,7 +23,7 @@ test("rejected commands explain themselves with a code, a parameter and a range"
   const kind = engine.track({ id: 1, target: orb, property: "position", kind: "nois", length: 60 });
   assert.equal(kind.lastError, -2);
   assert.equal(kind.diagnostics[0].code, "AF101");
-  assert.match(kind.diagnostics[0].message, /kind must be one of keys, orbit, spring, noise, oscillate, rate; got nois; did you mean noise\?/);
+  assert.match(kind.diagnostics[0].message, /kind must be one of keys, orbit, spring, noise, oscillate, rate, pattern; got nois; did you mean noise\?/);
   // an unknown key is a warning, and the command still runs with the default
   const warned = engine.track({ id: 1, target: orb, property: "position", kind: "noise", length: 60, base: [0, 0, 0], amplitude: [1, 0, 0], frecuency: 2, octaves: 1, seed: 1 });
   assert.equal(warned.lastError, -5);

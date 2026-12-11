@@ -37,6 +37,9 @@ pub const TRACK_OSCILLATE : Int32 = 4
 pub const TRACK_RATE : Int32 = 5
 
 ///|
+pub const TRACK_PATTERN : Int32 = 6
+
+///|
 pub const TRACK_POSITION : Int32 = 0
 
 ///|
@@ -475,6 +478,14 @@ fn track_near_anchor(
         2L * keys[5] - keys[2],
       )
     )
+  } else if track.kind == TRACK_PATTERN {
+    for key in 0..<track.key_count {
+      let base = key * 4
+      if !holds(keys[base + 1], keys[base + 2], keys[base + 3]) {
+        return false
+      }
+    }
+    true
   } else if track.kind == TRACK_RATE {
     let mut reach = 0L
     for key in 1..<track.key_count {
@@ -722,7 +733,8 @@ pub fn World::set_track_periodic_at(
       kind != TRACK_SPRING &&
       kind != TRACK_NOISE &&
       kind != TRACK_OSCILLATE &&
-      kind != TRACK_RATE
+      kind != TRACK_RATE &&
+      kind != TRACK_PATTERN
     ) ||
     (mode != TRACK_CLAMP && mode != TRACK_LOOP && mode != TRACK_PINGPONG) ||
     (
@@ -815,6 +827,17 @@ pub fn World::set_track_periodic_at(
   }
   if kind == TRACK_RATE &&
     !track_rate_valid(keys, key_count, length, property, relative, angles, wrap) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if kind == TRACK_PATTERN &&
+    (
+      key_count < 1 ||
+      mode != TRACK_LOOP ||
+      (interp != TRACK_LINEAR && interp != TRACK_SMOOTH && interp != TRACK_EASE) ||
+      !track_pattern_valid(
+        keys, key_count, length, angles, wrap, relative, property,
+      )
+    ) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if target != WORLD_TARGET && self.find_index(target) < 0 {
@@ -1007,6 +1030,97 @@ fn track_orbit(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
 }
 
 ///|
+fn track_pattern(track : Track, moment : Int32) -> Vec3L {
+  let count = track.key_count
+  let last = (count - 1) * 4
+  if count == 1 || moment >= track.keys[last].to_int() {
+    let start = track.keys[last].to_int()
+    let span = track.length - start
+    let raw = if span > 0 {
+      (((moment - start).to_int64() << 16) + (span.to_int64() >> 1)) /
+      span.to_int64()
+    } else {
+      ONE.to_int64()
+    }
+    let mut fraction = raw.to_int()
+    if fraction > ONE {
+      fraction = ONE
+    }
+    if track.interp == TRACK_SMOOTH {
+      fraction = track_smooth(fraction)
+    } else if track.interp == TRACK_EASE {
+      fraction = track_ease(fraction)
+    }
+    return Vec3L::{
+      x: track_blend(track.keys[last + 1], track.keys[1], fraction),
+      y: track_blend(track.keys[last + 2], track.keys[2], fraction),
+      z: track_blend(track.keys[last + 3], track.keys[3], fraction),
+    }
+  }
+  let mut low = 0
+  let mut high = count - 1
+  while high - low > 1 {
+    let middle = (low + high) / 2
+    if track.keys[middle * 4].to_int() <= moment {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+  let base = low * 4
+  let span = track.keys[base + 4].to_int() - track.keys[base].to_int()
+  let mut fraction = ((
+    ((moment - track.keys[base].to_int()).to_int64() << 16) +
+    (span.to_int64() >> 1)
+  ) /
+  span.to_int64()).to_int()
+  if track.interp == TRACK_SMOOTH {
+    fraction = track_smooth(fraction)
+  } else if track.interp == TRACK_EASE {
+    fraction = track_ease(fraction)
+  }
+  Vec3L::{
+    x: track_blend(track.keys[base + 1], track.keys[base + 5], fraction),
+    y: track_blend(track.keys[base + 2], track.keys[base + 6], fraction),
+    z: track_blend(track.keys[base + 3], track.keys[base + 7], fraction),
+  }
+}
+
+///|
+fn track_pattern_valid(
+  keys : FixedArray[Int64],
+  key_count : Int32,
+  length : Int32,
+  angles : Bool,
+  wrap : Vec3,
+  relative : Bool,
+  property : Int32,
+) -> Bool {
+  if key_count < 1 ||
+    keys.length() < key_count * 4 ||
+    keys[0] != 0L ||
+    keys[(key_count - 1) * 4].to_int() >= length {
+    return false
+  }
+  for key in 0..<key_count {
+    let base = key * 4
+    if (key > 0 && keys[base].to_int() <= keys[base - 4].to_int()) ||
+      !track_bound_valid(
+        angles,
+        wrap,
+        relative,
+        property,
+        keys[base + 1],
+        keys[base + 2],
+        keys[base + 3],
+      ) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn track_rate(track : Track, moment : Int32) -> Vec3L {
   let base = Vec3L::{ x: track.keys[1], y: track.keys[2], z: track.keys[3], }
   if track.key_count <= 1 || moment <= track.keys[4].to_int() {
@@ -1161,6 +1275,9 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
   }
   if track.kind == TRACK_RATE {
     return track_rate(track, moment)
+  }
+  if track.kind == TRACK_PATTERN {
+    return track_pattern(track, moment)
   }
   let count = track.key_count
   let last = (count - 1) * 4

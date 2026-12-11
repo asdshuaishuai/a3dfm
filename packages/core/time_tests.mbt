@@ -2162,3 +2162,91 @@ test "a rate track integrates per-second velocity over ticks and restarts at a l
     ERR_INVALID_VALUE,
   )
 }
+
+///|
+test "a pattern track wraps its last key back to the first across the loop seam" {
+  let world = World::new()
+  world.reset(5U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 30, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_PATTERN,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 0).x, 0)
+  assert_true(near_int(position_at(world, 15).x, ONE / 2, 2))
+  assert_eq(position_at(world, 30).x, ONE)
+  assert_true(near_int(position_at(world, 45).x, ONE / 2, 2))
+  assert_eq(position_at(world, 60).x, 0)
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_PATTERN,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_PATTERN,
+      TRACK_LOOP,
+      TRACK_HOLD,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  let ends = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_PATTERN,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      ends,
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+}

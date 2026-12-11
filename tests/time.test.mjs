@@ -1315,3 +1315,55 @@ test("a rate track integrates per-second velocity and repeats at the loop seam",
     keys: [[60, 1, 0, 0], [30, 1, 0, 0]],
   }).lastError, -5);
 });
+
+test("a pattern track joins its last key back to the first at the loop seam", () => {
+  const setup = () => {
+    const engine = create_agent_field(bytes);
+    engine.reset(11);
+    const orb = engine.spawn({ shape: "orb", position: [0, 0.5, 0] });
+    assert.equal(engine.track({
+      id: 1,
+      target: orb.lastSpawned,
+      property: "position",
+      kind: "pattern",
+      length: 60,
+      keys: [[0, 0, 0.5, 0], [30, 1, 0.5, 0]],
+    }).lastError, 0);
+    return engine;
+  };
+  const at = (engine, tick) => engine.renderAt(tick).draws[0].position;
+  const engine = setup();
+  near(at(engine, 0).x, 0);
+  near(at(engine, 15).x, 0.5);
+  near(at(engine, 30).x, 1);
+  near(at(engine, 45).x, 0.5);
+  near(at(engine, 60).x, 0);
+  const twin = setup();
+  assert.deepEqual(at(twin, 45), at(engine, 45));
+  assert.equal(engine.track({
+    id: 2,
+    target: 1,
+    property: "position",
+    kind: "pattern",
+    mode: "clamp",
+    length: 60,
+    keys: [[0, 0, 0, 0], [30, 1, 0, 0]],
+  }).lastError, -5);
+  assert.equal(engine.track({
+    id: 3,
+    target: 1,
+    property: "position",
+    kind: "pattern",
+    interp: "hold",
+    length: 60,
+    keys: [[0, 0, 0, 0], [30, 1, 0, 0]],
+  }).lastError, -5);
+  assert.equal(engine.track({
+    id: 4,
+    target: 1,
+    property: "position",
+    kind: "pattern",
+    length: 60,
+    keys: [[0, 0, 0, 0], [60, 1, 0, 0]],
+  }).lastError, -5);
+});

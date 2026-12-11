@@ -345,9 +345,18 @@ fn track_command_for(
     "noise" => @core.TRACK_NOISE
     "oscillate" => @core.TRACK_OSCILLATE
     "rate" => @core.TRACK_RATE
+    "pattern" => @core.TRACK_PATTERN
     _ => return Err(@core.ERR_UNKNOWN_COMMAND)
   }
-  let mode = match js_string_or(js_get(to_js(config), "mode"), "clamp") {
+  let mode = match
+    js_string_or(
+      js_get(to_js(config), "mode"),
+      if kind == @core.TRACK_PATTERN {
+        "loop"
+      } else {
+        "clamp"
+      },
+    ) {
     "clamp" => @core.TRACK_CLAMP
     "loop" => @core.TRACK_LOOP
     "pingpong" => @core.TRACK_PINGPONG
@@ -373,6 +382,8 @@ fn track_command_for(
     track_oscillate_keys(config, relative)
   } else if kind == @core.TRACK_RATE {
     track_rate_keys(config, relative)
+  } else if kind == @core.TRACK_PATTERN {
+    track_keys(config, property, relative)
   } else {
     track_keys(config, property, relative)
   }

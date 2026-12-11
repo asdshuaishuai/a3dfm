@@ -172,4 +172,202 @@ fn register_ik(api : JsObject, state : EngineState) -> Unit {
       result
     }),
   )
+  js_set(
+    api,
+    "bakeIK",
+    to_js(fn(value : JsValue) -> JsValue {
+      note_config(state, "bakeIK", value)
+      let result = bake_ik_state(state, value)
+      sync_last_code(api, state)
+      result
+    }),
+  )
+}
+
+///|
+fn bake_ik_state(state : EngineState, value : JsValue) -> JsValue {
+  let config = config_object(value)
+  let bones = js_get(to_js(config), "bones")
+  if !js_is_array(bones) ||
+    js_array_length(bones) < 2 ||
+    js_array_length(bones) > 32 {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return ik_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  let windows = js_get(to_js(config), "windows")
+  if !js_is_array(windows) ||
+    js_array_length(windows) < 1 ||
+    js_array_length(windows) > 64 {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return ik_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  let step = cfg_int(config, "step", 1)
+  let iterations = cfg_int(config, "iterations", 16)
+  if step < 1 || step > 60 || iterations < 1 || iterations > 64 {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return ik_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  let bone_count = js_array_length(bones)
+  let starts : Array[Int32] = []
+  let lengths : Array[Int32] = []
+  let targets : Array[Vec3F] = []
+  for index in 0..<js_array_length(windows) {
+    let window = js_array_get(windows, index)
+    let start = js_int(window, "start")
+    let length = js_int(window, "length")
+    if start == outside_every_range ||
+      length == outside_every_range ||
+      start < 0 ||
+      length < 1 ||
+      start > @core.MAX_TICK - length {
+      state.last_code = @core.ERR_INVALID_VALUE
+      return ik_failure(state, @core.ERR_INVALID_VALUE)
+    }
+    let target = js_vec3(js_get(window, "target"))
+    for other in 0..<starts.length() {
+      if start <= starts[other] + lengths[other] &&
+        starts[other] <= start + length {
+        state.last_code = @core.ERR_INVALID_VALUE
+        return ik_failure(state, @core.ERR_INVALID_VALUE)
+      }
+    }
+    starts.push(start)
+    lengths.push(length)
+    let checked = if target.x.is_finite() &&
+      target.y.is_finite() &&
+      target.z.is_finite() {
+      target
+    } else {
+      Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
+    }
+    targets.push(checked)
+  }
+  let samples : Array[JsValue] = []
+  let key_values : Array[Array[Float]] = []
+  for _ in 0..<bone_count {
+    key_values.push([])
+  }
+  let mut max_tick = 0
+  let mut residual_max = 0.0F
+  for window in 0..<starts.length() {
+    let count = lengths[window]
+    let mut offset = 0
+    while offset <= count {
+      let tick = starts[window] + offset
+      let sample_config = js_object_new()
+      js_set(sample_config, "bones", bones)
+      js_set(
+        sample_config,
+        "target",
+        to_js(
+          js_array_from([
+            to_js(targets[window].x),
+            to_js(targets[window].y),
+            to_js(targets[window].z),
+          ]),
+        ),
+      )
+      js_set(sample_config, "iterations", to_js(iterations))
+      let solved = ik_state(state, to_js(sample_config))
+      if js_int(solved, "code") < 0 {
+        return solved
+      }
+      let positions = js_get(solved, "positions")
+      let item = js_object_new()
+      js_set(item, "tick", to_js(tick))
+      js_set(item, "positions", positions)
+      js_set(item, "reachable", to_js(js_bool(solved, "reachable")))
+      let residual = js_float(solved, "residual")
+      js_set(item, "residual", to_js(residual))
+      if residual > residual_max {
+        residual_max = residual
+      }
+      samples.push(to_js(item))
+      for bone in 0..<bone_count {
+        let point = js_array_get(positions, bone)
+        key_values[bone].push(Float::from_int(tick))
+        key_values[bone].push(js_float_or(js_array_get(point, 0), 0.0F))
+        key_values[bone].push(js_float_or(js_array_get(point, 1), 0.0F))
+        key_values[bone].push(js_float_or(js_array_get(point, 2), 0.0F))
+      }
+      if tick > max_tick {
+        max_tick = tick
+      }
+      offset += step
+    }
+    // a window whose length is not a multiple of step still ends on its last tick
+    if count % step != 0 {
+      let tick = starts[window] + count
+      let sample_config = js_object_new()
+      js_set(sample_config, "bones", bones)
+      js_set(
+        sample_config,
+        "target",
+        to_js(
+          js_array_from([
+            to_js(targets[window].x),
+            to_js(targets[window].y),
+            to_js(targets[window].z),
+          ]),
+        ),
+      )
+      js_set(sample_config, "iterations", to_js(iterations))
+      let solved = ik_state(state, to_js(sample_config))
+      let positions = js_get(solved, "positions")
+      let item = js_object_new()
+      js_set(item, "tick", to_js(tick))
+      js_set(item, "positions", positions)
+      js_set(item, "reachable", to_js(js_bool(solved, "reachable")))
+      let residual = js_float(solved, "residual")
+      js_set(item, "residual", to_js(residual))
+      if residual > residual_max {
+        residual_max = residual
+      }
+      samples.push(to_js(item))
+      for bone in 0..<bone_count {
+        let point = js_array_get(positions, bone)
+        key_values[bone].push(Float::from_int(tick))
+        key_values[bone].push(js_float_or(js_array_get(point, 0), 0.0F))
+        key_values[bone].push(js_float_or(js_array_get(point, 1), 0.0F))
+        key_values[bone].push(js_float_or(js_array_get(point, 2), 0.0F))
+      }
+      if tick > max_tick {
+        max_tick = tick
+      }
+    }
+  }
+  let track_length = if max_tick > 0 { max_tick } else { 1 }
+  let tracks = js_array_new()
+  for bone in 0..<bone_count {
+    let track = js_object_new()
+    js_set(track, "target", js_array_get(bones, bone))
+    js_set(track, "property", to_js("position"))
+    js_set(track, "kind", to_js("keys"))
+    js_set(track, "interp", to_js("linear"))
+    js_set(track, "mode", to_js("clamp"))
+    js_set(track, "length", to_js(track_length))
+    let keys = js_array_new()
+    let values = key_values[bone]
+    for key in 0..<(values.length() / 4) {
+      js_array_push(
+        keys,
+        to_js(
+          js_array_from([
+            to_js(values[key * 4].to_int()),
+            to_js(values[key * 4 + 1]),
+            to_js(values[key * 4 + 2]),
+            to_js(values[key * 4 + 3]),
+          ]),
+        ),
+      )
+    }
+    js_set(track, "keys", to_js(keys))
+    js_array_push(tracks, to_js(track))
+  }
+  let result = js_object_new()
+  js_set(result, "code", to_js(0))
+  js_set(result, "samples", to_js(js_array_from(samples)))
+  js_set(result, "tracks", to_js(tracks))
+  js_set(result, "residualMax", to_js(residual_max))
+  to_js(result)
 }

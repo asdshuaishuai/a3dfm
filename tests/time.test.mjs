@@ -1400,3 +1400,32 @@ test("solveIK solves a chain without moving the world", () => {
   const same = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1] }).lastSpawned;
   assert.equal(engine.solveIK({ bones: [bones[0], same], target: [1, 0, 0] }).code, -5);
 });
+
+test("bakeIK holds a contact window and returns tracks without moving the world", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(13);
+  const bones = [[0, 0, 0], [1, 0, 0], [2, 0, 0]].map((position) => engine.spawn({ shape: "orb", position, scale: [0.1, 0.1, 0.1] }).lastSpawned);
+  const before = engine.observe().stateHashHex;
+  const baked = engine.bakeIK({ bones, windows: [{ start: 0, length: 60, target: [1, 1, 0] }], step: 30 });
+  assert.equal(baked.code, 0);
+  assert.equal(baked.samples.length, 3);
+  assert.ok(baked.samples.every((sample) => sample.reachable && sample.residual < 1e-4));
+  near(baked.samples[0].positions[2][1], 1);
+  near(baked.samples[2].positions[2][1], 1);
+  assert.equal(baked.tracks.length, 3);
+  assert.equal(baked.tracks[2].target, bones[2]);
+  assert.equal(baked.tracks[2].keys.length, 3);
+  near(baked.tracks[2].keys[2][1], 1);
+  near(baked.tracks[2].keys[2][2], 1);
+  assert.ok(baked.residualMax < 1e-4);
+  const out = engine.bakeIK({ bones, windows: [{ start: 0, length: 10, target: [4, 0, 0] }], step: 5 });
+  assert.equal(out.code, 0);
+  assert.ok(out.samples.every((sample) => !sample.reachable));
+  near(out.residualMax, 2);
+  assert.equal(engine.observe().stateHashHex, before);
+  assert.equal(engine.bakeIK({ bones, windows: [
+    { start: 0, length: 10, target: [1, 0, 0] },
+    { start: 5, length: 10, target: [1, 0, 0] },
+  ] }).code, -5);
+  assert.equal(engine.bakeIK({ bones, windows: [{ start: 0, length: 10, target: [1, 0, 0] }], step: 0 }).code, -5);
+});

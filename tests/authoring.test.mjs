@@ -381,6 +381,10 @@ test("a fraction where the schema table says integer is refused and named: nothi
       const second = engine.spawn({ shape: "orb", position: [1, 0, 0] }).lastSpawned;
       return { bones: [target, second], target: [1, 0, 0], iterations: 8 };
     },
+    bakeIK: (target) => {
+      const second = engine.spawn({ shape: "orb", position: [1, 0, 0] }).lastSpawned;
+      return { bones: [target, second], windows: [{ start: 0, length: 10, target: [1, 0, 0] }], step: 1, iterations: 8 };
+    },
     rsi: (target) => ({ target, metrics: [{ kind: "coverage", min: 0.02 }], mutations: [{ op: "move", rate: 0.5 }], budget: { candidates: 2 } }),
   };
   // and those that take an integer positionally: [the parameter, the

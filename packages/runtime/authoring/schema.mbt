@@ -653,6 +653,18 @@ fn api_schema() -> Array[CommandSchema] {
       params: [],
     },
     CommandSchema::{
+      name: "bakeIK",
+      topic: "time",
+      summary: "bakes contact windows into IK poses and position track specs: each window holds its target for start..start+length, sampled every step ticks; returns { code, samples, tracks, residualMax }",
+      rule: "bones is 2..32 entity ids in root-to-tip order; windows is 1..64 [{ start, length, target }] with integer start/length 1..5184000 and world targets; windows may not overlap; step is 1..60 (default 1) and iterations 1..64 (default 16); each sample runs the same FABRIK as solveIK from the current authored chain; tracks are [{ target, property: position, kind: keys, interp: linear, mode: clamp, length, keys }] ready for engine.track; nothing is written to the world and the state hash does not change",
+      params: [
+        needed(free("bones")),
+        needed(free("windows")),
+        count("step", 1.0F, 60.0F),
+        count("iterations", 1.0F, 64.0F),
+      ],
+    },
+    CommandSchema::{
       name: "solveIK",
       topic: "time",
       summary: "solves a multi-bone chain with FABRIK: bones is the chain from root to tip, target the world place the tip should reach; returns { code, reachable, residual, iterations, positions }",

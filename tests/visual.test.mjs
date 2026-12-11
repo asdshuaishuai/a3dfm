@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { autoRepairScene, compareImages, decodePng, encodePng, gateVisual, renderDiffImage } from "../scripts/agent/visual.mjs";
+import { autoRepairScene, compareImages, composeSideBySide, cropImage, decodePng, edgeDensityOf, encodePng, gateVisual, renderDiffImage, resizeImage, toneDistribution } from "../scripts/agent/visual.mjs";
 import { bytes } from "./helpers.mjs";
 
 function rectImage(width, height, bg, box, fg) {
@@ -73,6 +73,38 @@ test("compareImages produces exact identity metrics, monotonic IoU/SSIM, and pix
   // pixel at (20, 20) differs -> highlighted red channel above grey background
   const off = (20 * 64 + 20) * 4;
   assert.ok(diffImg.data[off] > diffImg.data[off + 2] + 80);
+
+  // The reference ruler's three numbers on the same known pair: a rectangle
+  // against itself has the same outline and tone; a blank field has no edges;
+  // black against white is the far end of the tone histogram; crop and resize
+  // put a reference crop and a render on one grid.
+  const refImage = rectImage(64, 64, [12, 16, 24], [16, 16, 48, 48], [230, 190, 90]);
+  const self = compareImages(refImage, refImage);
+  assert.equal(self.silhouetteIoU, 1);
+  assert.equal(self.edgeDensityActual, self.edgeDensityRef);
+  assert.equal(self.edgeDensityRatio, 1);
+  assert.equal(self.toneDistance, 0);
+  assert.equal(self.toneBinsActual, 2);
+  assert.equal(self.toneBinsRef, 2);
+  assert.ok(self.toneFlatnessActual > 0.7);
+  const blank = rectImage(32, 32, [12, 16, 24], null, [230, 190, 90]);
+  assert.equal(edgeDensityOf(blank), 0);
+  assert.ok(edgeDensityOf(refImage) > 0);
+  const split = toneDistribution(rectImage(16, 16, [0, 0, 0], null, [0, 0, 0]), rectImage(16, 16, [255, 255, 255], null, [255, 255, 255]));
+  assert.equal(split.distance, 1);
+  assert.equal(split.binsActual, 1);
+  assert.equal(split.binsRef, 1);
+  assert.equal(split.flatnessActual, 1);
+  const cropped = cropImage(refImage, [0.25, 0.25, 0.5, 0.5]);
+  assert.equal(cropped.width, 32);
+  assert.equal(cropped.height, 32);
+  const resized = resizeImage(cropped, 16, 12);
+  assert.equal(resized.width, 16);
+  assert.equal(resized.height, 12);
+  const pair = composeSideBySide(cropped, resized);
+  assert.equal(pair.width, 32 + 4 + 16);
+  assert.equal(pair.height, 32);
+  assert.equal(pair.data[(0 * pair.width + 32 + 2) * 4 + 3], 255);
 });
 
 test("autoRepairScene fixes framing and physics findings deterministically on staged revisions", () => {

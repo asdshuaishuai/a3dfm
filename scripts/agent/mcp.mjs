@@ -42,7 +42,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CDP_URL, DEMO_URL, TOPICS, answering, indexText, loadEngine, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
-import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
+import { autoRepairScene, compareImages, composeSideBySide, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage, resizeImage } from "./visual.mjs";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -76,7 +76,7 @@ const TOOL_LIST = [
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
   { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings automatically on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
-  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU) and gate checks.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, ref: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
+  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
 ];
 
 const MUTATING = new Set(["applyScene", "tx", "gym", "rsi"]);
@@ -335,9 +335,12 @@ const TOOLS = {
       if (typeof args.ref !== "string") throw new ToolError("ref must be a PNG file path");
       const actualImg = decodePng(png);
       const refImg = decodePng(await readFile(args.ref));
-      const metrics = compareImages(actualImg, refImg);
+      if (args.sideBySide !== undefined && typeof args.sideBySide !== "string") throw new ToolError("sideBySide must be a PNG file path");
+      const refForCompare = typeof args.sideBySide === "string" ? resizeImage(refImg, actualImg.width, actualImg.height) : refImg;
+      if (typeof args.sideBySide === "string") await writeFile(args.sideBySide, encodePng(composeSideBySide(actualImg, refForCompare)));
+      const metrics = compareImages(actualImg, refForCompare);
       const gate = args.gate && typeof args.gate === "object" ? gateVisual(metrics, args.gate) : null;
-      if (typeof args.diffOut === "string") await writeFile(args.diffOut, encodePng(renderDiffImage(actualImg, refImg)));
+      if (typeof args.diffOut === "string") await writeFile(args.diffOut, encodePng(renderDiffImage(actualImg, refForCompare)));
       lines.push(formatVisualSummary(metrics, gate));
       visual = { ...metrics, psnr: Number.isFinite(metrics.psnr) ? metrics.psnr : null, gate };
       if (gate && !gate.pass) failed = true;

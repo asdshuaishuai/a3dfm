@@ -7,7 +7,10 @@ on:
       - "packages/core/**"
       - "packages/wasm/**"
       - "packages/runtime/**"
+      - "demo/**"
       - "scripts/check/gpu.mjs"
+      - "scripts/check/gpu_oracles.mjs"
+      - "scripts/check/browser.mjs"
       - ".github/workflows/gpu-gate.yml"
   pull_request:
     branches: ["main"]
@@ -15,12 +18,15 @@ on:
       - "packages/core/**"
       - "packages/wasm/**"
       - "packages/runtime/**"
+      - "demo/**"
       - "scripts/check/gpu.mjs"
+      - "scripts/check/gpu_oracles.mjs"
+      - "scripts/check/browser.mjs"
       - ".github/workflows/gpu-gate.yml"
   workflow_dispatch:
     inputs:
       run_compare:
-        description: "Also run full 12-chapter WebGL2 vs WebGPU pixel compare"
+        description: "Also run the full 13-chapter WebGL2 vs WebGPU pixel compare"
         type: boolean
         default: false
 

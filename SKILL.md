@@ -20,7 +20,7 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
    counts, and `created:` with the id of everything the ops made. Then `inspect({ topic: "lint" })`.
 5. Fix what the answer names, in one `applyScene` with `mode: "patch"`.
 6. Motion: define tracks in the scene, then `gym` with `action: "step"` and read what moved.
-7. `sheet` only to judge framing and light (seconds per frame). Pass `ref` (a reference PNG), optional `diffOut`, and `gate` (`{ maxMean, minSsim, minSilhouetteIoU, minEdgeIoU }`) for deterministic pixel-level regression checks.
+7. `sheet` only to judge framing and light (seconds per frame). Pass `ref` (a reference PNG), optional `sideBySide` (a render|reference PNG), `diffOut`, and `gate` (`{ maxMean, minSsim, minSilhouetteIoU, minEdgeIoU }`) for deterministic pixel-level regression checks; the answer also reports edge density and tone distribution.
 
 ## What an op is
 

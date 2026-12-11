@@ -230,7 +230,7 @@ function blockSsim(lumaA, lumaB, width, height) {
   return blocks ? sum / blocks : 1;
 }
 
-function edgeMask(luma, width, height, threshold) {
+function edgeMask(luma, width, height, threshold, dilate = true) {
   const raw = new Uint8Array(width * height);
   for (let y = 1; y < height - 1; y += 1) {
     for (let x = 1; x < width - 1; x += 1) {
@@ -240,6 +240,7 @@ function edgeMask(luma, width, height, threshold) {
       if (Math.hypot(gx, gy) > threshold) raw[i] = 1;
     }
   }
+  if (!dilate) return raw;
   // 1-pixel dilation absorbs sub-pixel rasterisation differences across backends
   const dilated = new Uint8Array(width * height);
   for (let y = 1; y < height - 1; y += 1) {
@@ -256,6 +257,126 @@ function edgeMask(luma, width, height, threshold) {
     }
   }
   return dilated;
+}
+
+// The share of pixels the raw Sobel mask marks as edges. Unlike edgeIoU this is
+// not dilated and not compared with a second image: it is the "how much detail
+// is drawn" number a reference comparison reports.
+export function edgeDensityOf(image, threshold = 32) {
+  const luma = lumaBuffer(image);
+  const mask = edgeMask(luma, image.width, image.height, threshold, false);
+  let count = 0;
+  for (let i = 0; i < mask.length; i += 1) count += mask[i];
+  return count / mask.length;
+}
+
+// Luma histogram and the three tone numbers a reference comparison reports:
+// the total-variation distance between the two normalised histograms (0..1),
+// the number of occupied bins (a share of at least 0.5%), and the share of the
+// dominant bin (how flat or posterised the image is).
+export function toneDistribution(actual, reference, bins = 16) {
+  const histogram = (image) => {
+    const luma = lumaBuffer(image);
+    const out = new Float64Array(bins);
+    for (let i = 0; i < luma.length; i += 1) {
+      const bin = Math.min(bins - 1, Math.max(0, Math.floor((luma[i] / 256) * bins)));
+      out[bin] += 1;
+    }
+    for (let i = 0; i < bins; i += 1) out[i] /= luma.length;
+    return out;
+  };
+  const histogramActual = histogram(actual);
+  const histogramRef = histogram(reference);
+  let distance = 0;
+  for (let i = 0; i < bins; i += 1) distance += Math.abs(histogramActual[i] - histogramRef[i]);
+  const occupied = (values) => values.reduce((count, value) => count + (value >= 0.005 ? 1 : 0), 0);
+  const flatness = (values) => values.reduce((peak, value) => Math.max(peak, value), 0);
+  return {
+    bins,
+    distance: distance / 2,
+    binsActual: occupied(histogramActual),
+    binsRef: occupied(histogramRef),
+    flatnessActual: flatness(histogramActual),
+    flatnessRef: flatness(histogramRef),
+    histogramActual: Array.from(histogramActual),
+    histogramRef: Array.from(histogramRef),
+  };
+}
+
+// Crop a normalised rectangle [x, y, width, height] (each 0..1) out of an RGBA image.
+export function cropImage(image, rect) {
+  const { width, height, data } = image;
+  const x0 = Math.max(0, Math.min(width - 1, Math.floor(rect[0] * width)));
+  const y0 = Math.max(0, Math.min(height - 1, Math.floor(rect[1] * height)));
+  const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil((rect[0] + rect[2]) * width)));
+  const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil((rect[1] + rect[3]) * height)));
+  const outWidth = x1 - x0;
+  const outHeight = y1 - y0;
+  const out = new Uint8Array(outWidth * outHeight * 4);
+  for (let y = 0; y < outHeight; y += 1) {
+    const from = ((y0 + y) * width + x0) * 4;
+    out.set(data.subarray(from, from + outWidth * 4), y * outWidth * 4);
+  }
+  return { width: outWidth, height: outHeight, data: out };
+}
+
+// Bilinear resize of an RGBA image; used to put a reference crop and a render
+// on the same grid before the pixel metrics compare them.
+export function resizeImage(image, width, height) {
+  if (image.width === width && image.height === height) return image;
+  const out = new Uint8Array(width * height * 4);
+  const sx = image.width / width;
+  const sy = image.height / height;
+  for (let y = 0; y < height; y += 1) {
+    const fy = Math.max(0, Math.min(image.height - 1, (y + 0.5) * sy - 0.5));
+    const y0 = Math.floor(fy);
+    const y1 = Math.min(image.height - 1, y0 + 1);
+    const wy = fy - y0;
+    for (let x = 0; x < width; x += 1) {
+      const fx = Math.max(0, Math.min(image.width - 1, (x + 0.5) * sx - 0.5));
+      const x0 = Math.floor(fx);
+      const x1 = Math.min(image.width - 1, x0 + 1);
+      const wx = fx - x0;
+      const at = (ix, iy) => (iy * image.width + ix) * 4;
+      const p00 = at(x0, y0);
+      const p10 = at(x1, y0);
+      const p01 = at(x0, y1);
+      const p11 = at(x1, y1);
+      const o = (y * width + x) * 4;
+      for (let c = 0; c < 4; c += 1) {
+        const top = image.data[p00 + c] * (1 - wx) + image.data[p10 + c] * wx;
+        const bottom = image.data[p01 + c] * (1 - wx) + image.data[p11 + c] * wx;
+        out[o + c] = Math.round(top * (1 - wy) + bottom * wy);
+      }
+    }
+  }
+  return { width, height, data: out };
+}
+
+// Two images side by side with a dark gutter, which is what the reference sheet
+// puts under every framing: the render on the left, the reference crop on the right.
+export function composeSideBySide(left, right, gap = 4) {
+  const height = Math.max(left.height, right.height);
+  const width = left.width + gap + right.width;
+  const out = new Uint8Array(width * height * 4);
+  out.fill(24);
+  for (let i = 3; i < out.length; i += 4) out[i] = 255;
+  for (let y = 0; y < left.height; y += 1) {
+    out.set(left.data.subarray(y * left.width * 4, (y + 1) * left.width * 4), y * width * 4);
+  }
+  for (let y = 0; y < right.height; y += 1) {
+    out.set(right.data.subarray(y * right.width * 4, (y + 1) * right.width * 4), (y * width + left.width + gap) * 4);
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = left.width; x < left.width + gap; x += 1) {
+      const o = (y * width + x) * 4;
+      out[o] = 24;
+      out[o + 1] = 24;
+      out[o + 2] = 24;
+      out[o + 3] = 255;
+    }
+  }
+  return { width, height, data: out };
 }
 
 export function compareImages(actual, reference, options = {}) {
@@ -310,6 +431,9 @@ export function compareImages(actual, reference, options = {}) {
     if (edgesA[i] && edgesB[i]) edgeInter += 1;
     if (edgesA[i] || edgesB[i]) edgeUnion += 1;
   }
+  const edgeDensityActual = edgeDensityOf(actual, edgeThreshold);
+  const edgeDensityRef = edgeDensityOf(reference, edgeThreshold);
+  const tone = toneDistribution(actual, reference);
   return {
     width,
     height,
@@ -321,6 +445,16 @@ export function compareImages(actual, reference, options = {}) {
     ssim,
     silhouetteIoU: fgUnion === 0 ? 1 : fgInter / fgUnion,
     edgeIoU: edgeUnion === 0 ? 1 : edgeInter / edgeUnion,
+    edgeDensityActual,
+    edgeDensityRef,
+    edgeDensityRatio: edgeDensityRef === 0 ? (edgeDensityActual === 0 ? 1 : null) : edgeDensityActual / edgeDensityRef,
+    toneDistance: tone.distance,
+    toneBinsActual: tone.binsActual,
+    toneBinsRef: tone.binsRef,
+    toneFlatnessActual: tone.flatnessActual,
+    toneFlatnessRef: tone.flatnessRef,
+    toneHistogramActual: tone.histogramActual,
+    toneHistogramRef: tone.histogramRef,
     foregroundActual: fgActual / pixels,
     foregroundRef: fgRef / pixels,
     digestActual: fnv64Hex(a),
@@ -384,7 +518,7 @@ export function renderDiffImage(actual, reference) {
 
 export function formatVisualSummary(metrics, gate) {
   const psnr = Number.isFinite(metrics.psnr) ? `${metrics.psnr.toFixed(2)} dB` : "inf dB";
-  const base = `visual ${metrics.width}x${metrics.height}: mean=${metrics.meanAbsDiff.toFixed(3)}, psnr=${psnr}, ssim=${metrics.ssim.toFixed(4)}, silhouetteIoU=${metrics.silhouetteIoU.toFixed(4)}, edgeIoU=${metrics.edgeIoU.toFixed(4)}, within16=${(100 * metrics.within16).toFixed(2)}%, maxDiff=${metrics.maxDiff}`;
+  const base = `visual ${metrics.width}x${metrics.height}: mean=${metrics.meanAbsDiff.toFixed(3)}, psnr=${psnr}, ssim=${metrics.ssim.toFixed(4)}, silhouetteIoU=${metrics.silhouetteIoU.toFixed(4)}, edgeIoU=${metrics.edgeIoU.toFixed(4)}, edgeDensity=${metrics.edgeDensityActual.toFixed(4)} (ref ${metrics.edgeDensityRef.toFixed(4)}), toneDistance=${metrics.toneDistance.toFixed(4)} (bins ${metrics.toneBinsActual}/${metrics.toneBinsRef}), within16=${(100 * metrics.within16).toFixed(2)}%, maxDiff=${metrics.maxDiff}`;
   if (!gate) return base;
   return `${base} [${gate.pass ? "PASS" : `FAIL: ${gate.failures.join("; ")}`}]`;
 }

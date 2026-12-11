@@ -13,7 +13,7 @@
 | 4 | [`deterministic-hash-spec.md`](deterministic-hash-spec.md) | **确定性内容哈希规范**：定义内核 64 位非密码学摘要算法、各层哈希覆盖范围、默认向后兼容混入规则，以及与 PNG 交付回执 `SHA-256` 的分工；§5 是 V2 工作包 1.8 落地的规范化 SHA-256 回执摘要（world / install / plan 三份，`engine.canonicalDigest()`） | 校验确定性回归、对接外部回放或设计 V2 回执签名时 |
 | 5 | [`agentfield-renderer-gap-analysis.md`](agentfield-renderer-gap-analysis.md) | 渲染器路线图。它的 §2 现状快照早于权威文档 §20.1 的大部分条目 | 只看方向，不看现状 |
 | 按需 | [`vork-source-analysis.md`](vork-source-analysis.md) | vork 的源码分析，引用了 `reference/vork/` 的文件与行号 | 要对照 vork 时。vork 只是哲学参考，不复刻其协议、Slang 或原生运行时 |
-| 按需 | [`research-game-ready-assets.md`](research-game-ready-assets.md) | **调研：游戏级资产的建模、UV 与材质、绑定与引擎管线**（2026-12-11）。对一份 15 篇的清单逐篇核实出处与会议归属、读正文；把两篇综述的“游戏就绪”定义逐条对照引擎现状；核对清单里每条“延伸”是不是论文的话；对 V2 新计划提了八条建议（最大的是新增“UV 图集与烘焙”工作包）。**只调研不开发，计划没有改，建议等用户定** | 要做 A1、A2、B0，或考虑 UV、法线烘焙、LOD、关节限位时；对外转述这些论文之前 |
+| 按需 | [`research-game-ready-assets.md`](research-game-ready-assets.md) | **调研：游戏级资产的建模、UV 与材质、绑定与引擎管线**（2026-12-11）。对一份 15 篇的清单逐篇核实出处与会议归属、读正文；把两篇综述的“游戏就绪”定义逐条对照引擎现状；核对清单里每条“延伸”是不是论文的话；对 V2 新计划提了八条建议（最大的是新增“UV 参数域”工作包——给扩散填充铺开的地方）；全篇按用户同日的三条准绳复核过：时空结构是根、自给自足、扩散填充是根本方案。**只调研不开发，计划没有改，建议等用户定** | 要做 A1、A2、B0，或考虑 UV、法线烘焙、LOD、关节限位时；对外转述这些论文之前 |
 
 ## 约定
 

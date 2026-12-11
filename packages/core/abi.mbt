@@ -1,5 +1,5 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 64
+pub const PROTOCOL_VERSION : Int32 = 65
 
 ///|
 pub const PLAN_VERSION : Int32 = 67

@@ -1266,3 +1266,52 @@ test("an oscillate track is a deterministic sine and repeats at the seam", () =>
     phase: 0,
   }).lastError, -5);
 });
+
+test("a rate track integrates per-second velocity and repeats at the loop seam", () => {
+  const setup = (mode) => {
+    const engine = create_agent_field(bytes);
+    engine.reset(10);
+    const orb = engine.spawn({ shape: "orb", position: [0, 0.5, 0] });
+    assert.equal(engine.track({
+      id: 1,
+      target: orb.lastSpawned,
+      property: "position",
+      kind: "rate",
+      mode,
+      from: [0, 0.5, 0],
+      length: mode === "loop" ? 60 : 120,
+      keys: [[0, 1, 0, 0], [60, 2, 0, 0]],
+    }).lastError, 0);
+    return engine;
+  };
+  const at = (engine, tick) => engine.renderAt(tick).draws[0].position;
+  const engine = setup("clamp");
+  near(at(engine, 0).x, 0);
+  near(at(engine, 30).x, 0.5);
+  near(at(engine, 60).x, 1);
+  near(at(engine, 90).x, 2);
+  near(at(engine, 120).x, 3);
+  const twin = setup("clamp");
+  assert.deepEqual(at(twin, 90), at(engine, 90));
+  const loop = setup("loop");
+  near(at(loop, 60).x, 0, 1e-5);
+  near(at(loop, 90).x, 0.5);
+  assert.equal(engine.track({
+    id: 2,
+    target: 1,
+    property: "position",
+    kind: "rate",
+    from: [0, 0, 0],
+    length: 120,
+    keys: [[0, 1, 0, 0], [60, 100, 0, 0]],
+  }).lastError, -5);
+  assert.equal(engine.track({
+    id: 3,
+    target: 1,
+    property: "position",
+    kind: "rate",
+    from: [0, 0, 0],
+    length: 120,
+    keys: [[60, 1, 0, 0], [30, 1, 0, 0]],
+  }).lastError, -5);
+});

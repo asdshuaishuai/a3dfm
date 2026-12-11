@@ -2084,3 +2084,81 @@ test "an oscillate track follows sine, repeats at the loop seam and is determini
     ERR_INVALID_VALUE,
   )
 }
+
+///|
+test "a rate track integrates per-second velocity over ticks and restarts at a loop" {
+  let world = World::new()
+  world.reset(4U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 0, ONE, 0, 0, 60, 2 * ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_RATE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      keys,
+      3,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(world.tracks[0].kind, TRACK_RATE)
+  assert_eq(world.tracks[0].key_count, 3)
+  assert_eq(world.tracks[0].keys[5], ONE.to_int64())
+  assert_eq(world.tracks[0].keys[8], 60L)
+  assert_eq(track_value(world.tracks[0], 30).x.to_int(), ONE / 2)
+  assert_eq(position_at(world, 0).x, 0)
+  assert_true(near_int(position_at(world, 30).x, ONE / 2, 2))
+  assert_true(near_int(position_at(world, 60).x, ONE, 2))
+  assert_true(near_int(position_at(world, 90).x, 2 * ONE, 2))
+  assert_true(near_int(position_at(world, 120).x, 3 * ONE, 2))
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_RATE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      3,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 60).x, 0)
+  assert_true(near_int(position_at(world, 90).x, ONE / 2, 2))
+  let bad = track_keys([0, 0, 0, 0, 0, ONE, 0, 0, 60, 100 * ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      2,
+      orb,
+      TRACK_POSITION,
+      TRACK_RATE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      bad,
+      3,
+    ),
+    ERR_INVALID_VALUE,
+  )
+}

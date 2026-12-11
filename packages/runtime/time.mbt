@@ -295,6 +295,34 @@ fn track_oscillate_keys(
 }
 
 ///|
+fn track_rate_keys(
+  config : JsObject,
+  relative : Bool,
+) -> Result[Array[Int64], Int32] {
+  let from = track_base(config, "from", relative)
+  let list = js_get(to_js(config), "keys")
+  if !js_is_array(list) ||
+    js_array_length(list) < 1 ||
+    js_array_length(list) > @core.MAX_TRACK_KEYS - 1 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let keys : Array[Int64] = [0L, from.0, from.1, from.2]
+  for index in 0..<js_array_length(list) {
+    let entry = js_array_get(list, index)
+    if !js_is_array(entry) || js_array_length(entry) != 4 {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    keys.push(js_whole(js_array_get(entry, 0)).to_int64())
+    for component in 1..<4 {
+      keys.push(
+        fixed(js_float_or(js_array_get(entry, component), 0.0F)).to_int64(),
+      )
+    }
+  }
+  Ok(keys)
+}
+
+///|
 fn track_command_for(
   state : EngineState,
   value : JsValue,
@@ -316,6 +344,7 @@ fn track_command_for(
     "spring" => @core.TRACK_SPRING
     "noise" => @core.TRACK_NOISE
     "oscillate" => @core.TRACK_OSCILLATE
+    "rate" => @core.TRACK_RATE
     _ => return Err(@core.ERR_UNKNOWN_COMMAND)
   }
   let mode = match js_string_or(js_get(to_js(config), "mode"), "clamp") {
@@ -342,6 +371,8 @@ fn track_command_for(
     track_noise_keys(config, relative)
   } else if kind == @core.TRACK_OSCILLATE {
     track_oscillate_keys(config, relative)
+  } else if kind == @core.TRACK_RATE {
+    track_rate_keys(config, relative)
   } else {
     track_keys(config, property, relative)
   }
@@ -440,6 +471,10 @@ fn track_sample_state(state : EngineState, tick : Int32) -> JsArray {
           "spring"
         } else if word(view, base + 3) == @core.TRACK_NOISE {
           "noise"
+        } else if word(view, base + 3) == @core.TRACK_OSCILLATE {
+          "oscillate"
+        } else if word(view, base + 3) == @core.TRACK_RATE {
+          "rate"
         } else {
           "keys"
         },

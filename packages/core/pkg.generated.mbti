@@ -736,7 +736,7 @@ pub const PLAN_RECORD_WORDS : Int32 = 74
 
 pub const PLAN_VERSION : Int32 = 67
 
-pub const PROTOCOL_VERSION : Int32 = 64
+pub const PROTOCOL_VERSION : Int32 = 65
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -927,6 +927,8 @@ pub const TRACK_OSCILLATE : Int32 = 4
 pub const TRACK_PINGPONG : Int32 = 2
 
 pub const TRACK_POSITION : Int32 = 0
+
+pub const TRACK_RATE : Int32 = 5
 
 pub const TRACK_ROTATION : Int32 = 2
 

@@ -34,6 +34,9 @@ pub const TRACK_NOISE : Int32 = 3
 pub const TRACK_OSCILLATE : Int32 = 4
 
 ///|
+pub const TRACK_RATE : Int32 = 5
+
+///|
 pub const TRACK_POSITION : Int32 = 0
 
 ///|
@@ -472,6 +475,21 @@ fn track_near_anchor(
         2L * keys[5] - keys[2],
       )
     )
+  } else if track.kind == TRACK_RATE {
+    let mut reach = 0L
+    for key in 1..<track.key_count {
+      let rate = track_abs(keys[key * 4 + 1]) +
+        track_abs(keys[key * 4 + 2]) +
+        track_abs(keys[key * 4 + 3])
+      let span = if key + 1 < track.key_count {
+        keys[(key + 1) * 4] - keys[key * 4]
+      } else {
+        (track.length - keys[key * 4].to_int()).to_int64()
+      }
+      reach += rate * span / 60L
+    }
+    holds(keys[1] - reach, keys[2] - reach, keys[3] - reach) &&
+    holds(keys[1] + reach, keys[2] + reach, keys[3] + reach)
   } else if track.kind == TRACK_OSCILLATE {
     holds(keys[0] - keys[3], keys[1] - keys[4], keys[2] - keys[5]) &&
     holds(keys[0] + keys[3], keys[1] + keys[4], keys[2] + keys[5])
@@ -608,6 +626,8 @@ fn World::track_keys_placed(
       index % 4 != 0
     } else if kind == TRACK_SPRING {
       index < 6
+    } else if kind == TRACK_RATE {
+      index >= 1 && index < 4
     } else {
       index < 3
     }
@@ -701,7 +721,8 @@ pub fn World::set_track_periodic_at(
       kind != TRACK_ORBIT &&
       kind != TRACK_SPRING &&
       kind != TRACK_NOISE &&
-      kind != TRACK_OSCILLATE
+      kind != TRACK_OSCILLATE &&
+      kind != TRACK_RATE
     ) ||
     (mode != TRACK_CLAMP && mode != TRACK_LOOP && mode != TRACK_PINGPONG) ||
     (
@@ -790,6 +811,10 @@ pub fn World::set_track_periodic_at(
       key_count != 2 ||
       !track_oscillate_valid(keys, property, relative, angles, wrap)
     ) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if kind == TRACK_RATE &&
+    !track_rate_valid(keys, key_count, length, property, relative, angles, wrap) {
     return self.fail(ERR_INVALID_VALUE)
   }
   if target != WORLD_TARGET && self.find_index(target) < 0 {
@@ -982,6 +1007,91 @@ fn track_orbit(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
 }
 
 ///|
+fn track_rate(track : Track, moment : Int32) -> Vec3L {
+  let base = Vec3L::{ x: track.keys[1], y: track.keys[2], z: track.keys[3], }
+  if track.key_count <= 1 || moment <= track.keys[4].to_int() {
+    return base
+  }
+  let mut x = base.x
+  let mut y = base.y
+  let mut z = base.z
+  for key in 1..<track.key_count {
+    let start = track.keys[key * 4].to_int()
+    if moment <= start {
+      break
+    }
+    let end = if key + 1 < track.key_count {
+      track.keys[(key + 1) * 4].to_int()
+    } else {
+      track.length
+    }
+    let stop = if moment < end { moment } else { end }
+    let span = (stop - start).to_int64()
+    x += track.keys[key * 4 + 1] * span / 60L
+    y += track.keys[key * 4 + 2] * span / 60L
+    z += track.keys[key * 4 + 3] * span / 60L
+    if moment <= end {
+      break
+    }
+  }
+  Vec3L::{ x, y, z, }
+}
+
+///|
+fn track_rate_valid(
+  keys : FixedArray[Int64],
+  key_count : Int32,
+  length : Int32,
+  property : Int32,
+  relative : Bool,
+  angles : Bool,
+  wrap : Vec3,
+) -> Bool {
+  if key_count < 2 || keys.length() < key_count * 4 || keys[0] != 0L {
+    return false
+  }
+  let mut reach = 0L
+  for key in 1..<key_count {
+    let tick = keys[key * 4].to_int()
+    if tick < 0 ||
+      tick > length ||
+      (key > 1 && tick <= keys[(key - 1) * 4].to_int()) ||
+      track_abs(keys[key * 4 + 1]) > 64L * ONE.to_int64() ||
+      track_abs(keys[key * 4 + 2]) > 64L * ONE.to_int64() ||
+      track_abs(keys[key * 4 + 3]) > 64L * ONE.to_int64() {
+      return false
+    }
+    let rate = track_abs(keys[key * 4 + 1]) +
+      track_abs(keys[key * 4 + 2]) +
+      track_abs(keys[key * 4 + 3])
+    let span = if key + 1 < key_count {
+      keys[(key + 1) * 4] - keys[key * 4]
+    } else {
+      (length - tick).to_int64()
+    }
+    reach += rate * span / 60L
+  }
+  track_bound_valid(
+    angles,
+    wrap,
+    relative,
+    property,
+    keys[1] - reach,
+    keys[2] - reach,
+    keys[3] - reach,
+  ) &&
+  track_bound_valid(
+    angles,
+    wrap,
+    relative,
+    property,
+    keys[1] + reach,
+    keys[2] + reach,
+    keys[3] + reach,
+  )
+}
+
+///|
 fn track_oscillate(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
   let frequency = keys[6].to_int()
   let phase = keys[7].to_int()
@@ -1048,6 +1158,9 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
   }
   if track.kind == TRACK_OSCILLATE {
     return track_oscillate(track.keys, moment)
+  }
+  if track.kind == TRACK_RATE {
+    return track_rate(track, moment)
   }
   let count = track.key_count
   let last = (count - 1) * 4

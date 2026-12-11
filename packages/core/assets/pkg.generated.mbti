@@ -48,6 +48,8 @@ pub const MAX_PALETTE_SLOTS : Int32 = 38400
 
 pub const MAX_SKIN_BONES : Int32 = 150
 
+pub const MAX_SUBDIVISION_LEVELS : Int32 = 3
+
 pub const MAX_TEXTURES : Int32 = 64
 
 pub const MAX_TEXTURE_BYTES : Int32 = 67_108_864
@@ -219,6 +221,7 @@ pub struct MeshBounds {
 
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
+  quads : FixedArray[Int32]
   mut count : Int32
   mut changes : Int32
 }
@@ -229,16 +232,32 @@ pub fn MeshStore::clear_skins(Self) -> Int32
 pub fn MeshStore::count(Self) -> Int32
 pub fn MeshStore::forget(Self, Int32) -> Unit
 pub fn MeshStore::get(Self, Int32) -> Mesh?
-pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32], topology? : Int32) -> Int32
+pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32], topology? : Int32, quads? : Int32) -> Int32
 pub fn MeshStore::live(Self) -> Int32
 pub fn MeshStore::new() -> Self
+pub fn MeshStore::quads(Self, Int32) -> Int32
 pub fn MeshStore::release(Self, Int32) -> Int32
 pub fn MeshStore::restore(Self, Mesh) -> Unit
 pub fn MeshStore::set_colours(Self, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::set_skin(Self, Int32, FixedArray[Int32], FixedArray[Int32]) -> Int32
+pub fn MeshStore::subdivide(Self, Int32, Int32) -> Int32
+pub fn MeshStore::topology(Self, Int32) -> MeshTopology?
 pub fn MeshStore::truncate(Self, Int32) -> Unit
 pub fn MeshStore::update(Self, Int32, FixedArray[Float]) -> Int32
 pub fn MeshStore::upload(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
+
+pub(all) struct MeshTopology {
+  vertices : Int32
+  triangles : Int32
+  quads : Int32
+  edges : Int32
+  boundary_edges : Int32
+  nonmanifold_edges : Int32
+  valence_max : Int32
+  valence_sum : Int32
+  watertight : Bool
+  manifold : Bool
+}
 
 pub(all) struct PaintSeed {
   u : Float

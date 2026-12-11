@@ -134,7 +134,11 @@ pub fn mesh_skin(Int32, Int32, Int32) -> Int32
 
 pub fn mesh_skin_read(Int32) -> Int32
 
+pub fn mesh_subdivide(Int32, Int32) -> Int32
+
 pub fn mesh_topology(Int32) -> Int32
+
+pub fn mesh_topology_report(Int32) -> Int32
 
 pub fn mesh_update(Int32) -> Int32
 

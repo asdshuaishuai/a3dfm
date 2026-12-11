@@ -793,6 +793,20 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "subdivide",
+      topic: "mesh",
+      summary: "subdivides a mesh with Catmull-Clark: every triangle or quad face becomes quads, one level smoothed per step; returns a new mesh { code, id, hashHex, vertexCount, indexCount, triangles, bounds }",
+      rule: "meshId is a built or uploaded triangle mesh; levels is 1..3 (default 1); the output is triangulated for the renderer but its face count is kept as quads for meshTopology; the subdiv mesh is a normal store mesh, so it can be spawned, baked, painted or skinned; the budget still caps the output vertices and indices",
+      params: [needed(whole_free("meshId")), count("levels", 1.0F, 3.0F)],
+    },
+    CommandSchema::{
+      name: "meshTopology",
+      topic: "mesh",
+      summary: "reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, and the quad ratio",
+      rule: "id is a built, uploaded or subdivided mesh; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge; the report is read-only",
+      params: [whole_free("id")],
+    },
+    CommandSchema::{
       name: "uploadMesh",
       topic: "mesh",
       summary: "uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }",

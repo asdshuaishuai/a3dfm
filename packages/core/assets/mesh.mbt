@@ -59,6 +59,10 @@ pub(all) struct Mesh {
 ///|
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
+  // how many of a mesh's faces are quads: zero for the triangle builders, the
+  // face count for a Catmull-Clark result. Editing metadata, not a render
+  // input; the vertices and indices stay the only geometry the renderer reads
+  quads : FixedArray[Int32]
   mut count : Int32
   // counts every call that may change what the store holds: a cache keyed on
   // it is stale the moment a new such call forgets to count
@@ -149,6 +153,7 @@ fn mesh_mix_u64(hash : UInt64, value : UInt64) -> UInt64 {
 pub fn MeshStore::new() -> MeshStore {
   MeshStore::{
     meshes: FixedArray::make(MAX_MESHES, None),
+    quads: FixedArray::make(MAX_MESHES, 0),
     count: 0,
     changes: 0,
   }
@@ -284,6 +289,7 @@ pub fn MeshStore::insert(
   vertices : FixedArray[Float],
   indices : FixedArray[UInt32],
   topology~ : Int32 = MESH_TOPOLOGY_TRIANGLES,
+  quads~ : Int32 = 0,
 ) -> Int32 {
   self.changes += 1
   let min_verts = if topology == MESH_TOPOLOGY_TRIANGLES { 3 } else { 2 }
@@ -323,6 +329,7 @@ pub fn MeshStore::insert(
   if id > self.count {
     self.count = id
   }
+  self.quads[id - 1] = quads
   let digest = mesh_hash(vertices, indices, topology~)
   self.meshes[id - 1] = Some(Mesh::{
     id,
@@ -612,6 +619,9 @@ pub fn MeshStore::restore(self : MeshStore, mesh : Mesh) -> Unit {
   self.changes += 1
   if mesh.id >= 1 && mesh.id <= self.count {
     self.meshes[mesh.id - 1] = Some(mesh)
+    // the face metadata is not part of a Mesh copy; a restored triangle mesh
+    // starts without it rather than inheriting another mesh's count
+    self.quads[mesh.id - 1] = 0
   }
 }
 
@@ -622,6 +632,7 @@ pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
     ERR_NOT_FOUND
   } else {
     self.meshes[id - 1] = None
+    self.quads[id - 1] = 0
     ERR_NONE
   }
 }
@@ -632,6 +643,7 @@ pub fn MeshStore::forget(self : MeshStore, id : Int32) -> Unit {
   self.changes += 1
   if id >= 1 && id <= MAX_MESHES {
     self.meshes[id - 1] = None
+    self.quads[id - 1] = 0
   }
 }
 
@@ -669,6 +681,7 @@ pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
   }
   for index in target..<self.count {
     self.meshes[index] = None
+    self.quads[index] = 0
   }
   self.count = target
 }

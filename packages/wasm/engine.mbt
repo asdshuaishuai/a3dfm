@@ -1101,6 +1101,39 @@ pub fn mesh_read(id : Int32) -> Int32 {
 }
 
 ///|
+#export_name("mesh_subdivide")
+pub fn mesh_subdivide(id : Int32, levels : Int32) -> Int32 {
+  let result = runtime.meshes.subdivide(id, levels)
+  if result > 0 {
+    runtime.last_built = result
+  }
+  result
+}
+
+///|
+// ten words at MODEL_INPUT: vertices, triangles, quads, edges, boundary
+// edges, non-manifold edges, the largest valence, the valence sum, watertight
+// and manifold. The runtime turns them into the meshTopology report.
+#export_name("mesh_topology_report")
+pub fn mesh_topology_report(id : Int32) -> Int32 {
+  match runtime.meshes.topology(id) {
+    None => @core.ERR_NOT_FOUND
+    Some(report) => {
+      let base = MODEL_INPUT_ADDRESS
+      memory_store_i32(base, report.vertices)
+      memory_store_i32(base + 4, report.triangles)
+      memory_store_i32(base + 8, report.quads)
+      memory_store_i32(base + 12, report.edges)
+      memory_store_i32(base + 16, report.boundary_edges)
+      memory_store_i32(base + 20, report.nonmanifold_edges)
+      memory_store_i32(base + 24, report.valence_max)
+      memory_store_i32(base + 28, report.valence_sum)
+      memory_store_i32(base + 32, if report.watertight { 1 } else { 0 })
+      memory_store_i32(base + 36, if report.manifold { 1 } else { 0 })
+      10
+    }
+  }
+}
 
 ///|
 #export_name("mesh_paint")

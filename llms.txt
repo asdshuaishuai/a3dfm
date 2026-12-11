@@ -316,6 +316,18 @@ builds a procedural mesh inside the engine.
 Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple | polyline | lines.
 kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; idempotent by spec.
 
+### engine.subdivide({ ... })
+
+subdivides a mesh with Catmull-Clark: every triangle or quad face becomes quads, one level smoothed per step; returns a new mesh { code, id, hashHex, vertexCount, indexCount, triangles, bounds }.
+Keys: meshId: integer; levels: integer [1, 3].
+meshId is a built or uploaded triangle mesh; levels is 1..3 (default 1); the output is triangulated for the renderer but its face count is kept as quads for meshTopology; the subdiv mesh is a normal store mesh, so it can be spawned, baked, painted or skinned; the budget still caps the output vertices and indices.
+
+### engine.meshTopology({ ... })
+
+reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, and the quad ratio.
+Keys: id: integer.
+id is a built, uploaded or subdivided mesh; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge; the report is read-only.
+
 ### engine.uploadMesh({ ... })
 
 uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }.

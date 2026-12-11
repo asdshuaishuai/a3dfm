@@ -2868,6 +2868,29 @@ studio 11.9 → 11.9、lens 18.6 → 18.8、forge 10.4 → 10.4、gallery 20.5 �
 
 **落地（2026-12-11，第一刀；runtime-only，无 core/ABI 改动）**：`packages/runtime/skeleton.mbt` 提供 `engine.skeleton({ target, bones })`、`engine.bind({ meshId, target, maxInfluences?, falloff?, parts? })` 与 `engine.skeletonReport({ target })`；声明按目标实体存在 `EngineState.skeletons`，随修订暂存/提交/回滚，`reset` 清空。**证据**：`tests/skin.test.mjs` 的两骨声明两次得到同一 `hashHex`；声明前后 `stateHash` 不变；`bind` 后 `skeletonReport().bindings[0].weightMin/Max` 在 1 附近、`maxInfluences ≤ 2`、`unweighted = 0`，安装清单的 `bones` 为两根骨；重复名字与环被 `-5` 拒绝；十三章的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `98dacaa` 逐字节相同（`tmp/compare-scenes.mjs`）；`npm test` 318/318，MoonBit 198/198。**第一刀未做**：关节限位的轨道值检查（声明范围已校验，`ticks` 采样报告未接）、邻接上的平滑与测地门控（等 A2）、探针转动报告、页面层鹈鹕/守望者的迁移（仍用 `rig_common.mbt` 的权重）。这些在 1.2 的后续刀或 1.4 B1 里完成。
 
+### 17.40 A2 多边形建模与细分曲面（V2.1 工作包 1.3；2026-12-11 设计，第一刀）
+
+**目标**：给内核一个带邻接的网格工作结构，支持带折痕的 Catmull-Clark 细分、多边形编辑与拓扑报告。用户 2026-12-11 已明确：**所有机制都按通用概念做**，不需要逐包再问；默认行为按计划（未使用新功能时现有场景不变）。
+
+**决定一：几何格式不变，邻接与四边形计数是网格记录的元数据。**
+`Mesh` 的 8 浮点顶点与三角形索引不变，两个渲染器不动。`MeshStore` 旁增一个每槽的 `quads` 计数（默认 0）：细分结果是全四边形，但上屏前拆成三角形；`quads` 供 `meshTopology` 报告与后续编辑用，不参与渲染。默认网格 `quads = 0`，所以 13 章的哈希/像素不变。
+
+**决定二：第一刀的 Catmull-Clark 以网格的三角形为面。**
+`mesh_subdivide(id, levels)` 把每个三角形当作一个面，每一步按 Catmull-Clark 生成 n 个四边形（n 为面的边数），最后三角化上屏；一次调用内部保留四边形面表，所以多级细分是真正的四边形细分。**已知边界**：调用返回的网格没有保存四边形面表，第二次对它的结果再细分时会把三角形当作面；保存面表与折痕权是 A2 的下一刀。
+
+**决定三：边界用边界规则，折痕还没做。**
+边界边用中点、边界顶点用 `(6P + P_left + P_right)/8`；内部边用 `(P1+P2+F1+F2)/4`，内部顶点用 `(F + 2R + (n−3)P)/n`。折痕权重、硬边与半锐边未实现，记在 A2 剩余项里。
+
+**决定四：拓扑报告先报可算的量。**
+`meshTopology(id)` 返回 `{ code, vertices, triangles, quads, edges, boundaryEdges, nonManifoldEdges, valenceMax, valenceAverage, watertight, manifold, quadRatio }`；三角形网格 `quads = 0`，Catmull-Clark 结果 `quadRatio = 1`。流形、水密、价数都是确定性计数，不读像素；面数预算检查由 1.1 的 AF318 负责。
+
+**决定五：第一刀的边界。**
+- 新增 `engine.subdivide({ meshId, levels })`（`levels` 1–3，默认 1）与 `engine.meshTopology(id)`；`subdivide` 返回正常的 `MeshBuildResult`，新网格可以 spawn、bake、paint、skin；层数上限 3，输出仍受当前资产预算约束。
+- 多边形编辑（挤出面、桥接环、镜像焊中缝、焊接、倒角、平滑）与折痕权重、四边形面表持久化、页面使用、LOD 都不在第一刀。
+- 没有新的协议命令或计划布局，不升 Protocol / Plan；只加 wasm 导出与规格表条目，`llms.txt` 重生成。默认网格全部 `quads = 0`，13 章的计划字流/粒子/散点/palette 与 `cd95e6f` 逐字节相同。
+
+**证据**：`buildMesh("box")` 细分 1 级后顶点/索引增加，`meshTopology` 报 `quads > 0`、`quadRatio = 1`、`manifold = true`；同一 spec 两次得到同一 `hashHex`；`levels` 0 与 4 返回 `-5`；13/13 场景帧输入与 `cd95e6f` 相同；`npm test` 319/319，MoonBit 198/198。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

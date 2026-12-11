@@ -862,3 +862,25 @@ test("polyline and lines build native line-topology meshes with validated screen
   // ray query skips line meshes cleanly without throwing
   assert.equal(engine.query(384, 240).id, 0);
 });
+
+test("Catmull-Clark subdivision produces a quad mesh with a topology report", () => {
+  const engine = create_agent_field(bytes);
+  const box = engine.buildMesh({ kind: "box", width: 1, height: 1, depth: 1 });
+  const before = engine.meshTopology(box.id);
+  assert.equal(before.code, 0);
+  assert.equal(before.quads, 0);
+  const first = engine.subdivide({ meshId: box.id, levels: 1 });
+  assert.equal(first.code, 0);
+  assert.ok(first.vertexCount > box.vertexCount, JSON.stringify([first.vertexCount, box.vertexCount]));
+  assert.ok(first.indexCount > box.indexCount);
+  const report = engine.meshTopology(first.id);
+  assert.equal(report.code, 0);
+  assert.ok(report.quads > 0);
+  assert.equal(report.quadRatio, 1);
+  assert.equal(report.manifold, true);
+  assert.equal(report.boundaryEdges, report.boundaryEdges);
+  const again = engine.subdivide({ meshId: box.id, levels: 1 });
+  assert.equal(again.hashHex, first.hashHex);
+  assert.equal(engine.subdivide({ meshId: box.id, levels: 0 }).code, -5);
+  assert.equal(engine.subdivide({ meshId: box.id, levels: 4 }).code, -5);
+});

@@ -174,6 +174,13 @@ pub const CMD_ASSET_BUDGET : Int32 = 0x31
 pub const ASSET_BUDGET_BYTES : Int32 = 5
 
 ///|
+// the screen-pixel outline a draw wears: width and colour
+pub const CMD_OUTLINE : Int32 = 0x32
+
+///|
+pub const OUTLINE_BYTES : Int32 = 13
+
+///|
 pub const CMD_SHELL : Int32 = 0x2F
 
 ///|
@@ -252,6 +259,7 @@ pub enum Command {
   HeightScale(Int32, Int32)
   Shell(Int32, Int32, Int32)
   LineWidth(Int32, Int32)
+  Outline(Int32, Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -532,6 +540,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_HEIGHT_SCALE => Command::HeightScale(reader.i32(), reader.i32())
     CMD_SHELL => Command::Shell(reader.i32(), reader.i32(), reader.i32())
     CMD_LINE_WIDTH => Command::LineWidth(reader.i32(), reader.i32())
+    CMD_OUTLINE => Command::Outline(reader.i32(), reader.i32(), reader.i32())
     CMD_ABSORPTION => Command::Absorption(reader.i32(), reader.i32())
     CMD_TRACK => {
       let kind = reader.byte()
@@ -807,6 +816,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::HeightScale(id, scale) => world.set_height_scale(id, scale)
     Command::Shell(id, edge, rim) => world.set_shell(id, edge, rim)
     Command::LineWidth(id, width) => world.set_line_width(id, width)
+    Command::Outline(id, width, color) => world.set_outline(id, width, color)
     Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
     Command::Track(spec) =>
@@ -987,6 +997,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::HeightScale(_, _)
     | Command::Shell(_, _, _)
     | Command::LineWidth(_, _)
+    | Command::Outline(_, _, _)
     | Command::Absorption(_, _)
     | Command::Track(_)
     | Command::TrackClear(_)
@@ -1354,6 +1365,7 @@ test "the commands that touch no entity change none of them, and the others are 
     Command::HeightScale(root, 0),
     Command::Shell(root, 0, 0),
     Command::LineWidth(root, ONE),
+    Command::Outline(root, ONE, 0xFFFFFF),
     Command::TrackClear(1),
     Command::LampClear(root),
     Command::EmitterClear(root),

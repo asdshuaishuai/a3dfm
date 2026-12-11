@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 67
+pub const PROTOCOL_VERSION : Int32 = 68
 
 ///|
-pub const PLAN_VERSION : Int32 = 68
+pub const PLAN_VERSION : Int32 = 69
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -253,7 +253,13 @@ pub const ENT_SHADING : Int32 = 69
 pub const ENT_TOON_SOFTNESS : Int32 = 70
 
 ///|
-pub const ENT_BONE_BASE : Int32 = 71
+pub const ENT_OUTLINE_WIDTH : Int32 = 71
+
+///|
+pub const ENT_OUTLINE_COLOR : Int32 = 72
+
+///|
+pub const ENT_BONE_BASE : Int32 = 73
 
 ///|
 pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1

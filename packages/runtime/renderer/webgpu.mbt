@@ -117,6 +117,10 @@ fn create_webgpu_renderer_state(
       }
     }),
     line_pipelines: None,
+    outline_module: None,
+    outline_pipeline: None,
+    outline_hdr_pipeline: None,
+    outline_single_pipeline: None,
     quality_indirect: 0.0,
     frame_indirect: false,
     scene_table_key: "",
@@ -247,6 +251,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "aoFilter", to_js("blur-linear"))
   js_set(features, "volumeDenoise", to_js("off"))
   js_set(features, "toonShading", to_js("half-diffuse-0.9-specular"))
+  js_set(features, "outline", to_js("screen-space-backface-shell"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -1033,6 +1038,31 @@ fn write_uniform(
   float_set(data, WGPU_U_TOON + 1, js_float(draw, "toonSoftness"))
   float_set(data, WGPU_U_TOON + 2, 0.0F)
   float_set(data, WGPU_U_TOON + 3, 0.0F)
+  float_set(data, WGPU_U_OUTLINE, js_float(draw, "outlineWidth"))
+  let outline_color = linear_color(js_string(draw, "outlineColor"))
+  float_set(
+    data,
+    WGPU_U_OUTLINE + 1,
+    from_js(js_array_get(to_js(outline_color), 0)),
+  )
+  float_set(
+    data,
+    WGPU_U_OUTLINE + 2,
+    from_js(js_array_get(to_js(outline_color), 1)),
+  )
+  float_set(
+    data,
+    WGPU_U_OUTLINE + 3,
+    from_js(js_array_get(to_js(outline_color), 2)),
+  )
+  float_set(data, WGPU_U_OUTLINE_PIXELS, Float::from_int(js_int(plan, "width")))
+  float_set(
+    data,
+    WGPU_U_OUTLINE_PIXELS + 1,
+    Float::from_int(js_int(plan, "height")),
+  )
+  float_set(data, WGPU_U_OUTLINE_PIXELS + 2, 0.0F)
+  float_set(data, WGPU_U_OUTLINE_PIXELS + 3, 0.0F)
   for index in 0..<48 {
     float_set(
       data,
@@ -1205,6 +1235,45 @@ fn color_attachment(
 }
 
 ///|
+// the pipeline a draw's main pass uses: the parameter pass's, or one of the
+// colour sets chosen by blend mode, refraction, indirect light, parallax and
+// specular antialiasing
+fn color_pipeline_for(
+  renderer : GpuRenderer,
+  draw : JsValue,
+  mesh : WebGpuMesh,
+  param_pass : Bool,
+  hdr : Bool,
+  single_sample : Bool,
+  probe : Int32,
+) -> GpuRenderPipeline {
+  if param_pass {
+    return renderer.param_pipeline
+  }
+  let blended = if js_string(draw, "opacityMode") == "additive" {
+    2
+  } else if (js_float(draw, "opacity") < 0.9999 || draw_is_shell(draw)) &&
+    js_string(draw, "opacityMode") == "auto" {
+    1
+  } else {
+    0
+  }
+  let set = if mesh.is_lines {
+    line_pipelines_of(renderer)
+  } else {
+    let refractive = renderer.quality_refraction > 0.5 &&
+      js_float(draw, "transmission") > 0.0001
+    let indirect = renderer.frame_indirect && probe < 0
+    let parallax = renderer.quality_parallax > 0.5 &&
+      js_int(draw, "heightTextureId") > 0 &&
+      js_float(draw, "heightScale") > 0.0001
+    let specular_aa = renderer.quality_aa > 0.5
+    color_pipelines_of(renderer, refractive, indirect, parallax~, specular_aa~)
+  }
+  color_pipeline(set, blended, hdr, single_sample)
+}
+
+///|
 fn draw_color_range(
   renderer : GpuRenderer,
   render_pass : GpuRenderPassEncoder,
@@ -1246,46 +1315,9 @@ fn draw_color_range(
       },
       probe~,
     )
-    if param_pass {
-      gpu_pass_set_pipeline(render_pass, renderer.param_pipeline)
-    } else {
-      // the same three ways the groups are split, additive, blended below full opacity in
-      // the automatic mode and opaque; and with the two-interface search where the draw is
-      // transmissive and refraction is on, and with the scene's indirect light where the
-      // frame reads its table
-      let blended = if js_string(draw, "opacityMode") == "additive" {
-        2
-      } else if (js_float(draw, "opacity") < 0.9999 || draw_is_shell(draw)) &&
-        js_string(draw, "opacityMode") == "auto" {
-        1
-      } else {
-        0
-      }
-      let set = if mesh.is_lines {
-        line_pipelines_of(renderer)
-      } else {
-        let refractive = renderer.quality_refraction > 0.5 &&
-          js_float(draw, "transmission") > 0.0001
-        // a probe face is drawn without the table: the probe it would read is the one being drawn
-        let indirect = renderer.frame_indirect && probe < 0
-        let parallax = renderer.quality_parallax > 0.5 &&
-          js_int(draw, "heightTextureId") > 0 &&
-          js_float(draw, "heightScale") > 0.0001
-        // a probe face shades by the same variant as the frame does, as on WebGL2
-        let specular_aa = renderer.quality_aa > 0.5
-        color_pipelines_of(
-          renderer,
-          refractive,
-          indirect,
-          parallax~,
-          specular_aa~,
-        )
-      }
-      gpu_pass_set_pipeline(
-        render_pass,
-        color_pipeline(set, blended, hdr, single_sample),
-      )
-    }
+    let main_pipeline = color_pipeline_for(
+      renderer, draw, mesh, param_pass, hdr, single_sample, probe,
+    )
     let texture = gpu_renderer_texture(renderer, draw)
     let normal = gpu_renderer_normal_texture(renderer, draw)
     let roughness = gpu_renderer_roughness_texture(renderer, draw)
@@ -1314,6 +1346,29 @@ fn draw_color_range(
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
+    let outline_mode = js_string(draw, "opacityMode")
+    let outline_solid = (
+        outline_mode == "opaque" ||
+        outline_mode == "cutout" ||
+        (outline_mode == "auto" && js_float(draw, "opacity") >= 0.9999)
+      ) &&
+      js_float(draw, "transmission") <= 0.0001
+    if !param_pass &&
+      probe < 0 &&
+      !mesh.is_lines &&
+      outline_solid &&
+      js_float(draw, "outlineWidth") > 0.0F {
+      gpu_pass_set_pipeline(
+        render_pass,
+        ensure_outline_pipeline(renderer, hdr, single_sample),
+      )
+      gpu_pass_draw_indexed_instanced(
+        render_pass,
+        mesh.index_count,
+        instance.count,
+      )
+    }
+    gpu_pass_set_pipeline(render_pass, main_pipeline)
     gpu_pass_draw_indexed_instanced(
       render_pass,
       mesh.index_count,

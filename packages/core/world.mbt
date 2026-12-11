@@ -108,6 +108,8 @@ pub struct Entity {
   line_width : Int32
   shading : Int32
   toon_softness : Int32
+  outline_width : Int32
+  outline_color : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -151,6 +153,8 @@ pub fn Entity::empty() -> Entity {
     line_width: ONE,
     shading: SHADING_PBR,
     toon_softness: 0,
+    outline_width: 0,
+    outline_color: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1045,6 +1049,16 @@ pub fn Entity::toon_softness(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::outline_width(self : Entity) -> Int32 {
+  self.outline_width
+}
+
+///|
+pub fn Entity::outline_color(self : Entity) -> Int32 {
+  self.outline_color
+}
+
+///|
 pub const SHADING_PBR : Int32 = 0
 
 ///|
@@ -1285,6 +1299,8 @@ pub fn World::spawn_at(
     line_width: ONE,
     shading: SHADING_PBR,
     toon_softness: 0,
+    outline_width: 0,
+    outline_color: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1368,6 +1384,8 @@ pub fn World::spawn_mesh_at(
     line_width: ONE,
     shading: SHADING_PBR,
     toon_softness: 0,
+    outline_width: 0,
+    outline_color: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1764,6 +1782,34 @@ pub fn World::set_line_width(self : World, id : Int32, width : Int32) -> Int32 {
   }
   let entity = self.entities[index]
   self.entities[index] = Entity::{ ..entity, line_width: width, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_outline(
+  self : World,
+  id : Int32,
+  width : Int32,
+  color : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if width < 0 || width > 32 * ONE || !valid_color(color) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{
+    ..entity,
+    outline_width: width,
+    outline_color: if width > 0 {
+      color
+    } else {
+      0
+    },
+  }
   self.succeed()
   ERR_NONE
 }
@@ -2221,6 +2267,16 @@ pub fn World::state_hash(self : World) -> UInt64 {
             entity.toon_softness.reinterpret_as_uint().to_uint64(),
           )
         }
+      }
+      if entity.outline_width > 0 {
+        hash = hash_u64(
+          hash,
+          entity.outline_width.reinterpret_as_uint().to_uint64(),
+        )
+        hash = hash_u64(
+          hash,
+          entity.outline_color.reinterpret_as_uint().to_uint64(),
+        )
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())

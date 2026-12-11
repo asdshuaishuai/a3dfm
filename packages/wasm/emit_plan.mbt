@@ -128,6 +128,8 @@ let key_fields : FixedArray[Int32] = [
   @core.ENT_LINE_WIDTH,
   @core.ENT_SHADING,
   @core.ENT_TOON_SOFTNESS,
+  @core.ENT_OUTLINE_WIDTH,
+  @core.ENT_OUTLINE_COLOR,
 ]
 
 ///|
@@ -1150,6 +1152,10 @@ fn drawn_contribution(
     if entity.toon_softness() != 0 {
       hash = hash_i32(hash, entity.toon_softness())
     }
+  }
+  if entity.outline_width() > 0 {
+    hash = hash_i32(hash, entity.outline_width())
+    hash = hash_i32(hash, entity.outline_color())
   }
   hash = hash_i32(hash, entity.pattern())
   hash = hash_i32(hash, entity.pattern_scale())

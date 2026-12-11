@@ -158,6 +158,12 @@ sets the screen-space width of a line-topology mesh in pixels: id, 0.5..32 (1 is
 Keys: id: integer; width: number [0.5, 32].
 used only when the entity draws a mesh built with kind polyline or lines; triangle meshes ignore it.
 
+### engine.outline({ ... })
+
+draws a screen-space outline around a closed mesh: id, { width, color }; width is 0..32 pixels (0 clears it).
+Keys: id: integer; width: number [0, 32]; color: integer [0, 16777215].
+the outline is the back faces of the mesh expanded along its normals in screen space, so its width stays the same at any distance; open meshes and line topology show none, and the shell writes depth before the object draws, so it sits behind the surface and outside its silhouette.
+
 ### engine.specular({ ... })
 
 sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe).

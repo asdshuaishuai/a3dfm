@@ -3751,6 +3751,71 @@ async function pageOracles(config) {
       specSoftExpected: toonSmoothstep(0.7, 1.1, Math.cos(radians(30))),
       raw: { specNear, specNearPbr, specFar, specFarPbr, specSoft, specSoftPbr },
     };
+    // Outline: the back of a shell expanded along the projected normal by a
+    // screen-pixel width. A black orb wearing a white outline over a black
+    // background leaves two white runs on the centre row; each run's length is
+    // the outline width, and the gap between them is the orb's silhouette. The
+    // width is the same at twice the distance; the open plane has no back face
+    // to draw.
+    const outlineProbe = async (distance, width, shape) => {
+      engine.reset(100);
+      let target;
+      if (shape === "plane") {
+        const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+        target = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: 0x000000 }).lastSpawned;
+      } else {
+        target = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [1, 1, 1], color: 0x000000 }).lastSpawned;
+      }
+      engine.material(target, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.outline(target, { width, color: 0xffffff });
+      engine.camera([0, 0, distance], [0, 0, 0]);
+      engine.light([0, 10, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, skyBackground: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return { shot, plan };
+    };
+    const outlineScan = ({ shot, plan }) => {
+      const y = Math.floor(plan.height / 2);
+      const runs = [];
+      let start = -1;
+      for (let x = 0; x < plan.width; x += 1) {
+        const base = (y * plan.width + x) * 4;
+        const lit = Math.max(shot[base], shot[base + 1], shot[base + 2]) > 128;
+        if (lit && start < 0) start = x;
+        if (!lit && start >= 0) {
+          runs.push({ start, end: x - 1, length: x - start });
+          start = -1;
+        }
+      }
+      if (start >= 0) runs.push({ start, end: plan.width - 1, length: plan.width - start });
+      if (runs.length < 2) return { width: 0, radius: 0, runs, lit: runs.reduce((sum, run) => sum + run.length, 0) };
+      const left = runs[0];
+      const right = runs[runs.length - 1];
+      return {
+        width: (left.length + right.length) / 2,
+        radius: (right.start - left.end - 1) / 2,
+        runs,
+        lit: runs.reduce((sum, run) => sum + run.length, 0),
+      };
+    };
+    const outlineNear = outlineScan(await outlineProbe(6, 6, "orb"));
+    const outlineFar = outlineScan(await outlineProbe(12, 6, "orb"));
+    const outlineWide = outlineScan(await outlineProbe(6, 12, "orb"));
+    const outlineOpen = outlineScan(await outlineProbe(6, 6, "plane"));
+    const outlineRadius = (distance, plan) => plan.camera.focal * plan.height / 2 / Math.sqrt(distance * distance - 1);
+    const outlineNearPlan = (await outlineProbe(6, 6, "orb")).plan;
+    const outlineFarPlan = (await outlineProbe(12, 6, "orb")).plan;
+    const outlineSteps = {
+      near: outlineNear.width,
+      far: outlineFar.width,
+      wide: outlineWide.width,
+      nearRadius: outlineNear.radius,
+      farRadius: outlineFar.radius,
+      nearExpectedRadius: outlineRadius(6, outlineNearPlan),
+      farExpectedRadius: outlineRadius(12, outlineFarPlan),
+      openLit: outlineOpen.lit,
+    };
     // Volume edgeFade: fading the outer 40% of the AABB reduces radiance near
     // the corner while keeping the centre bright.
     const edgeProbe = async (fade) => {
@@ -5286,6 +5351,7 @@ async function pageOracles(config) {
       haze,
       scatterLight,
       toonSteps,
+      outlineSteps,
       volumeEdgeFade,
       fieldDensity,
       fieldLight,
@@ -5881,6 +5947,17 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         if (process.env.TRACE) console.log(`  toon raw ${JSON.stringify(finding.raw)}`);
         console.log(`  ${"toonSteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  toon bands a camera-facing quad: head-on ${finding.headOn.toFixed(3)} and 40 degrees ${finding.wide.toFixed(3)} over the pbr head-on unit, 70 degrees ${finding.dark.toFixed(3)} (hard edge); softness 0.4 at 70 degrees ${finding.soft.toFixed(3)} against the closed form ${finding.softExpected.toFixed(3)}. Specular over the pbr reading: 30 degrees ${finding.specNear.toFixed(3)} against ${finding.specNearExpected.toFixed(3)}, 60 degrees ${finding.specFar.toFixed(3)} (hard cutoff), softness 0.4 ${finding.specSoft.toFixed(3)} against ${finding.specSoftExpected.toFixed(3)}`);
+      }
+      {
+        const finding = entry.outlineSteps;
+        const ok = Math.abs(finding.near - 6) <= 1.5 &&
+          Math.abs(finding.far - 6) <= 1.5 &&
+          Math.abs(finding.wide - 12) <= 1.5 &&
+          Math.abs(finding.nearRadius - finding.nearExpectedRadius) <= 2 &&
+          Math.abs(finding.farRadius - finding.farExpectedRadius) <= 2 &&
+          finding.openLit === 0;
+        failed ||= !ok;
+        console.log(`  ${"outlineSteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  outline on a black orb over black: width 6 at distance 6 reads ${finding.near.toFixed(3)} px, at distance 12 ${finding.far.toFixed(3)} px; width 12 reads ${finding.wide.toFixed(3)} px; the orb radius ${finding.nearRadius.toFixed(3)} / ${finding.farRadius.toFixed(3)} px against the closed form ${finding.nearExpectedRadius.toFixed(3)} / ${finding.farExpectedRadius.toFixed(3)}; the open plane lights ${finding.openLit} pixels`);
       }
       {
         const finding = entry.volumeEdgeFade;

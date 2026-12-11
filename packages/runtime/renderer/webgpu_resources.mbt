@@ -130,6 +130,11 @@ priv struct GpuRenderer {
   pipeline_layout : JsValue
   color_variants : FixedArray[ColorPipelines?]
   mut line_pipelines : ColorPipelines?
+  // the outlined shell: one module and one pipeline per colour target it draws into
+  mut outline_module : GpuShaderModule?
+  mut outline_pipeline : GpuRenderPipeline?
+  mut outline_hdr_pipeline : GpuRenderPipeline?
+  mut outline_single_pipeline : GpuRenderPipeline?
   mut quality_indirect : Float
   // whether the frame's draws read the probe's table: set by the colour pass before any
   // path returns, since the draws of either path choose their pipelines by it
@@ -302,7 +307,7 @@ fn instance_buffer_descriptor(normals : Bool) -> JsObject {
 }
 
 ///|
-const UNIFORM_BYTES : Int32 = 864
+const UNIFORM_BYTES : Int32 = 896
 
 ///|
 // a view-projection matrix, then the draw's first palette slot
@@ -577,6 +582,115 @@ fn create_color_pipeline(
   js_set(descriptor, "depthStencil", to_js(depth))
   js_set(descriptor, "multisample", to_js(multisample))
   gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
+// the outline draws the back of a shell expanded in screen space: front faces
+// go, depth is written before the object draws, and the colour is flat
+fn create_outline_pipeline(
+  device : GpuDevice,
+  shader_module : GpuShaderModule,
+  format : String,
+  sample_count : Int32,
+  layout : JsValue,
+  linear : Bool,
+) -> GpuRenderPipeline {
+  let vertex = js_object_new()
+  js_set(vertex, "module", to_js(shader_module))
+  js_set(vertex, "entryPoint", to_js("outlineVertex"))
+  js_set(
+    vertex,
+    "buffers",
+    to_js(
+      js_array_from([
+        vertex_buffer_descriptor(true),
+        instance_buffer_descriptor(true),
+      ]),
+    ),
+  )
+  let target = js_object_new()
+  js_set(target, "format", to_js(format))
+  let fragment = js_object_new()
+  js_set(fragment, "module", to_js(shader_module))
+  js_set(fragment, "entryPoint", to_js("outlineFragment"))
+  js_set(fragment, "targets", to_js(js_array_from([target])))
+  let constants = js_object_new()
+  js_set(constants, "linearPass", to_js(linear))
+  js_set(fragment, "constants", to_js(constants))
+  let primitive = primitive_descriptor()
+  js_set(primitive, "cullMode", to_js("front"))
+  let depth = js_object_new()
+  js_set(depth, "format", to_js("depth24plus"))
+  js_set(depth, "depthWriteEnabled", to_js(true))
+  js_set(depth, "depthCompare", to_js("less"))
+  let multisample = js_object_new()
+  js_set(multisample, "count", to_js(sample_count))
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", layout)
+  js_set(descriptor, "vertex", to_js(vertex))
+  js_set(descriptor, "fragment", to_js(fragment))
+  js_set(descriptor, "primitive", to_js(primitive))
+  js_set(descriptor, "depthStencil", to_js(depth))
+  js_set(descriptor, "multisample", to_js(multisample))
+  gpu_create_render_pipeline(device, descriptor)
+}
+
+///|
+// the outline pipeline for this target: the swapchain's, the float scene's,
+// or the single-sample float scene's; made the first time a frame asks
+fn ensure_outline_pipeline(
+  renderer : GpuRenderer,
+  hdr : Bool,
+  single_sample : Bool,
+) -> GpuRenderPipeline {
+  let cached = if hdr {
+    if single_sample {
+      renderer.outline_single_pipeline
+    } else {
+      renderer.outline_hdr_pipeline
+    }
+  } else {
+    renderer.outline_pipeline
+  }
+  match cached {
+    Some(pipeline) => pipeline
+    None => {
+      let shader = match renderer.outline_module {
+        Some(shader) => shader
+        None => {
+          let shader = gpu_create_shader_module(renderer.device, OUTLINE_SHADER)
+          renderer.outline_module = Some(shader)
+          shader
+        }
+      }
+      let pipeline = create_outline_pipeline(
+        renderer.device,
+        shader,
+        if hdr {
+          "rgba16float"
+        } else {
+          renderer.format
+        },
+        if single_sample {
+          1
+        } else {
+          4
+        },
+        renderer.pipeline_layout,
+        hdr,
+      )
+      if hdr {
+        if single_sample {
+          renderer.outline_single_pipeline = Some(pipeline)
+        } else {
+          renderer.outline_hdr_pipeline = Some(pipeline)
+        }
+      } else {
+        renderer.outline_pipeline = Some(pipeline)
+      }
+      pipeline
+    }
+  }
 }
 
 ///|

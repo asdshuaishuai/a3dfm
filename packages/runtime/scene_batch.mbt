@@ -8,7 +8,7 @@ let batch_methods : Array[String] = [
   "anchor", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter",
   "environment", "heightScale", "heightTexture", "label", "lamp", "light", "lineWidth",
   "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
-  "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture",
+  "outline", "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture",
   "scale", "scatter", "shell", "skin", "spaceTime", "spawn", "spawnMesh", "specular",
   "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture",
   "uvTransform", "vertexColours", "worldBudget", "assetBudget", "skeleton", "bind",

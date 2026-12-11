@@ -6,8 +6,8 @@ import { ABI, bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
   const engine = create_agent_field(bytes);
-  assert.equal(engine.exports.protocol_version(), 67);
-  assert.equal(engine.exports.plan_version(), 68);
+  assert.equal(engine.exports.protocol_version(), 68);
+  assert.equal(engine.exports.plan_version(), 69);
   assert.equal(ABI.protocolVersion, engine.exports.protocol_version());
   assert.equal(ABI.planVersion, engine.exports.plan_version());
   assert.equal(engine.exports.frame_width(), 768);

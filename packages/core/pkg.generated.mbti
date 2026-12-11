@@ -110,6 +110,8 @@ pub const CMD_OPACITY : Int32 = 0x15
 
 pub const CMD_OPACITY_MODE : Int32 = 0x26
 
+pub const CMD_OUTLINE : Int32 = 0x32
+
 pub const CMD_PARENT : Int32 = 0x10
 
 pub const CMD_PING : Int32 = 0x7F
@@ -182,11 +184,11 @@ pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
 
 pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
 
-pub const ENTITY_WORDS : Int32 = 72
+pub const ENTITY_WORDS : Int32 = 74
 
 pub const ENT_ABSORPTION : Int32 = 59
 
-pub const ENT_BONE_BASE : Int32 = 71
+pub const ENT_BONE_BASE : Int32 = 73
 
 pub const ENT_CLEARCOAT : Int32 = 20
 
@@ -198,15 +200,15 @@ pub const ENT_HEIGHT_SCALE : Int32 = 64
 
 pub const ENT_ID : Int32 = 0
 
-pub const ENT_KEY_HI : Int32 = 73
+pub const ENT_KEY_HI : Int32 = 75
 
-pub const ENT_KEY_LO : Int32 = 72
+pub const ENT_KEY_LO : Int32 = 74
 
 pub const ENT_LINE_WIDTH : Int32 = 68
 
-pub const ENT_MATRIX_HI : Int32 = 75
+pub const ENT_MATRIX_HI : Int32 = 77
 
-pub const ENT_MATRIX_LO : Int32 = 74
+pub const ENT_MATRIX_LO : Int32 = 76
 
 pub const ENT_MESH_ID : Int32 = 21
 
@@ -219,6 +221,10 @@ pub const ENT_NORMAL_MATRIX : Int32 = 43
 pub const ENT_OPACITY : Int32 = 57
 
 pub const ENT_OPACITY_MODE : Int32 = 61
+
+pub const ENT_OUTLINE_COLOR : Int32 = 72
+
+pub const ENT_OUTLINE_WIDTH : Int32 = 71
 
 pub const ENT_PARENT_ID : Int32 = 26
 
@@ -682,6 +688,8 @@ pub const OPACITY_HIDDEN : Int32 = 4
 
 pub const OPACITY_OPAQUE : Int32 = 1
 
+pub const OUTLINE_BYTES : Int32 = 13
+
 pub const PAINT_AO : Int32 = 3
 
 pub const PAINT_COLOR : Int32 = 0
@@ -736,11 +744,11 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_RECORD_WORDS : Int32 = 76
+pub const PLAN_RECORD_WORDS : Int32 = 78
 
-pub const PLAN_VERSION : Int32 = 68
+pub const PLAN_VERSION : Int32 = 69
 
-pub const PROTOCOL_VERSION : Int32 = 67
+pub const PROTOCOL_VERSION : Int32 = 68
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -1186,6 +1194,7 @@ pub enum Command {
   HeightScale(Int32, Int32)
   Shell(Int32, Int32, Int32)
   LineWidth(Int32, Int32)
+  Outline(Int32, Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -1282,6 +1291,8 @@ pub struct Entity {
   line_width : Int32
   shading : Int32
   toon_softness : Int32
+  outline_width : Int32
+  outline_color : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -1316,6 +1327,8 @@ pub fn Entity::metallic_texture_id(Self) -> Int32
 pub fn Entity::normal_texture_id(Self) -> Int32
 pub fn Entity::opacity(Self) -> Int32
 pub fn Entity::opacity_mode(Self) -> Int32
+pub fn Entity::outline_color(Self) -> Int32
+pub fn Entity::outline_width(Self) -> Int32
 pub fn Entity::parent_id(Self) -> Int32
 pub fn Entity::pattern(Self) -> Int32
 pub fn Entity::pattern_scale(Self) -> Int32
@@ -1898,6 +1911,7 @@ pub fn World::set_metallic_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_normal_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_opacity(Self, Int32, Int32) -> Int32
 pub fn World::set_opacity_mode(Self, Int32, Int32) -> Int32
+pub fn World::set_outline(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_parent(Self, Int32, Int32) -> Int32
 pub fn World::set_rotation(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::set_roughness_texture(Self, Int32, Int32) -> Int32

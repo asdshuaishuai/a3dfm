@@ -321,6 +321,92 @@ fn draw_color_group(
     }
     return
   }
+  let instance = ensure_gl_instance(renderer, plan, group)
+  let outline_width = js_float(draw, "outlineWidth")
+  let outline_mode = js_string(draw, "opacityMode")
+  let outline_solid = (
+      outline_mode == "opaque" ||
+      outline_mode == "cutout" ||
+      (outline_mode == "auto" && js_float(draw, "opacity") >= 0.9999)
+    ) &&
+    js_float(draw, "transmission") <= 0.0001
+  if !renderer.in_probe &&
+    outline_solid &&
+    outline_width > 0.0F &&
+    mesh.index_count > 0 {
+    let (outline_program, outline_uniforms) = ensure_outline_program(renderer)
+    let main_program = renderer.program
+    gl_use_program(gl, outline_program)
+    let camera = js_get(plan, "camera")
+    let environment = js_get(plan, "environment")
+    gl_uniform3fv(
+      gl,
+      js_get(to_js(outline_uniforms), "uCameraPosition"),
+      to_js(raw_vec3(js_get(camera, "position"))),
+    )
+    gl_uniform3fv(
+      gl,
+      js_get(to_js(outline_uniforms), "uCameraTarget"),
+      to_js(raw_vec3(js_get(camera, "target"))),
+    )
+    gl_uniform2f(
+      gl,
+      js_get(to_js(outline_uniforms), "uViewport"),
+      Float::from_int(js_int(plan, "width")),
+      Float::from_int(js_int(plan, "height")),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(outline_uniforms), "uFocal"),
+      js_float(camera, "focal"),
+    )
+    gl_uniform4f(
+      gl,
+      js_get(to_js(outline_uniforms), "uPattern"),
+      0.0F,
+      0.0F,
+      Float::from_int(draw_bone_base(draw)),
+      0.0F,
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(outline_uniforms), "uExposure"),
+      js_float(environment, "exposure"),
+    )
+    gl_uniform1f(
+      gl,
+      js_get(to_js(outline_uniforms), "uLinear"),
+      if renderer.hdr {
+        1.0F
+      } else {
+        0.0F
+      },
+    )
+    let outline = linear_color(js_string(draw, "outlineColor"))
+    gl_uniform4f(
+      gl,
+      js_get(to_js(outline_uniforms), "uOutline"),
+      outline_width,
+      from_js(js_array_get(to_js(outline), 0)),
+      from_js(js_array_get(to_js(outline), 1)),
+      from_js(js_array_get(to_js(outline), 2)),
+    )
+    gl_enable(gl, gl_const(gl, "CULL_FACE"))
+    gl_cull_face(gl, gl_const(gl, "FRONT"))
+    gl_disable(gl, gl_const(gl, "BLEND"))
+    gl_depth_mask(gl, true)
+    gl_bind_vao(gl, to_js(instance.vao))
+    gl_draw_elements_instanced(
+      gl,
+      gl_const(gl, "TRIANGLES"),
+      mesh.index_count,
+      gl_const(gl, "UNSIGNED_INT"),
+      0,
+      instance.count,
+    )
+    gl_disable(gl, gl_const(gl, "CULL_FACE"))
+    gl_use_program(gl, main_program)
+  }
   gl_uniform1f(gl, js_get(to_js(uniforms), "uSsr"), ssr)
   let opacity : Float = from_js(js_get(draw, "opacity"))
   let mode = js_string(draw, "opacityMode")
@@ -524,8 +610,6 @@ fn draw_color_group(
     gl_const(gl, "TEXTURE_2D"),
     to_js(renderer_height_texture(renderer, draw)),
   )
-  let instance = ensure_gl_instance(renderer, plan, group)
-  let mesh = renderer_mesh(renderer, draw)
   gl_bind_vao(gl, to_js(instance.vao))
   gl_draw_elements_instanced(
     gl,

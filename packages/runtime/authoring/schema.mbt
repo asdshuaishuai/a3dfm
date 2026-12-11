@@ -485,6 +485,17 @@ fn api_schema() -> Array[CommandSchema] {
       params: [whole_free("id"), range("width", 0.5F, 32.0F)],
     },
     CommandSchema::{
+      name: "outline",
+      topic: "material",
+      summary: "draws a screen-space outline around a closed mesh: id, { width, color }; width is 0..32 pixels (0 clears it)",
+      rule: "the outline is the back faces of the mesh expanded along its normals in screen space, so its width stays the same at any distance; open meshes and line topology show none, and the shell writes depth before the object draws, so it sits behind the surface and outside its silhouette",
+      params: [
+        whole_free("id"),
+        range("width", 0.0F, 32.0F),
+        count("color", 0.0F, 16_777_215.0),
+      ],
+    },
+    CommandSchema::{
       name: "specular",
       topic: "material",
       summary: "sets the dielectric specular level: id, 0..1 (1 is the default 0.04 reflectance, 0 leaves no specular lobe)",

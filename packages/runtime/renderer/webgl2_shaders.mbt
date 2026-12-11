@@ -91,6 +91,73 @@ const VERTEX_MAIN : String =
   #|}
 
 ///|
+// the outline shell: the same vertex position the main shader makes, moved
+// outwards along the projected normal by a constant number of screen pixels.
+// The move is multiplied by the view depth, so the perspective divide leaves
+// the same pixel width at any distance; the back faces are the ones drawn.
+const OUTLINE_VERTEX_MAIN : String =
+  #|uniform vec4 uOutline;
+  #|void main() {
+  #|  mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
+  #|  mat3 normalMatrix = mat3(aNormal0, aNormal1, aNormal2);
+  #|  vec3 position = aPosition;
+  #|  vec3 normal = aNormal;
+  #|  if (uPattern.z >= 0.0) {
+  #|    mat4 skin = skinMatrix(int(uPattern.z));
+  #|    position = (skin * vec4(aPosition, 1.0)).xyz;
+  #|    normal = mat3(skin) * aNormal;
+  #|  }
+  #|  vec3 world = (model * vec4(position, 1.0)).xyz;
+  #|  vec3 normalWorld = normalize(normalMatrix * normal);
+  #|  vec3 forward = normalize(uCameraTarget - uCameraPosition);
+  #|  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  #|  vec3 up = cross(right, forward);
+  #|  vec3 relative = world - uCameraPosition;
+  #|  float cameraX = dot(relative, right);
+  #|  float cameraY = dot(relative, up);
+  #|  float cameraZ = dot(relative, forward);
+  #|  float aspect = uViewport.x / uViewport.y;
+  #|  float nearPlane = 0.05;
+  #|  float farPlane = 200.0;
+  #|  float depth = ((farPlane + nearPlane) / (farPlane - nearPlane)) * cameraZ - (2.0 * farPlane * nearPlane / (farPlane - nearPlane));
+  #|  vec4 clip = vec4(cameraX * uFocal / aspect, cameraY * uFocal, depth, cameraZ);
+  #|  vec2 screenNormal = vec2(dot(normalWorld, right), dot(normalWorld, up));
+  #|  float lengthNormal = length(screenNormal);
+  #|  if (lengthNormal > 1e-5 && cameraZ > 0.0) {
+  #|    vec2 direction = screenNormal / lengthNormal;
+  #|    clip.xy += direction * vec2(2.0 * uOutline.x / uViewport.x, 2.0 * uOutline.x / uViewport.y) * cameraZ;
+  #|  }
+  #|  gl_Position = clip;
+  #|}
+
+///|
+const OUTLINE_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|uniform vec4 uOutline;
+  #|uniform float uExposure;
+  #|uniform float uLinear;
+  #|out vec4 outColor;
+  #|vec3 acesFilm(vec3 x) {
+  #|  float a = 2.51;
+  #|  float b = 0.03;
+  #|  float c = 2.43;
+  #|  float d = 0.59;
+  #|  float e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
+  #|}
+  #|vec3 toSrgb(vec3 value) {
+  #|  vec3 low = value * 12.92;
+  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  #|  return vec3(value.r <= 0.0031308 ? low.r : high.r, value.g <= 0.0031308 ? low.g : high.g, value.b <= 0.0031308 ? low.b : high.b);
+  #|}
+  #|void main() {
+  #|  vec3 lit = pow(uOutline.yzw, vec3(2.2)) * uExposure;
+  #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
+  #|  outColor = vec4(surface, 1.0);
+  #|}
+
+///|
 
 ///|
 const FRAGMENT_HEAD : String =

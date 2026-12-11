@@ -826,6 +826,8 @@ fn plan_named(
     lineWidth: 1.0F,
     shading: 0,
     toonSoftness: 0.0F,
+    outlineWidth: 0.0F,
+    outlineColor: "#000000",
     boneBase: -1,
     parentId: 0,
     model: js_array_new(),

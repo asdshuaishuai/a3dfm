@@ -932,6 +932,26 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   js_set(
     api,
+    "outline",
+    to_js(fn(id_raw : JsValue, value : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      note_config(state, "outline", value)
+      let config = config_object(value)
+      let width = js_float_or(js_get(to_js(config), "width"), 1.0F)
+      let color = js_whole(js_get(to_js(config), "color"))
+      if !width.is_finite() || color == outside_every_range {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      let observation = execute_command(
+        state,
+        outline_command(id, width, color),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
     "opacityMode",
     to_js(fn(id_raw : JsValue, mode : String) -> Observation {
       let id = js_whole(id_raw)

@@ -395,7 +395,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
   const perVertex = (quad) => Array.from({ length: mesh.vertexCount }, () => quad).flat();
   const bindings = ["texture", "normalTexture", "roughnessTexture", "metallicTexture", "emissiveTexture", "aoTexture", "heightTexture"];
   const positional = [
-    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "lineWidth", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
+    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "outline", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "lineWidth", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
       const second = {
         parent: (t, u) => [t, u],
         move: (t) => [t, [0, 1, 0]],
@@ -403,6 +403,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
         rotate: (t) => [t, [0, 0, 0]],
         label: (t) => [t, "orb"],
         material: (t) => [t, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }],
+        outline: (t) => [t, { width: 4, color: 0xff0000 }],
         uvTransform: (t) => [t, { scale: [1, 1], offset: [0, 0] }],
         opacity: (t) => [t, 0.5],
         transmission: (t) => [t, 0],
@@ -425,6 +426,8 @@ test("a fraction where the schema table says integer is refused and named: nothi
     ["color.color", (t) => [t, 0x808080], 1, 0x808080 + 0.5],
     ["light.color", () => [[-4, 8, 5], 0xfff1d6], 1, 0xfff1d6 + 0.5],
     ["material.pattern", (t) => [t, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], (args) => { args[1].pattern = 0.5; }],
+    ["outline.width", (t) => [t, { width: 4, color: 0xff0000 }], (args) => { args[1].width = 32.5; }],
+    ["outline.color", (t) => [t, { width: 4, color: 0xff0000 }], (args) => { args[1].color = 0xff0000 + 0.5; }],
     ["shell.id", (t) => [t, { edge: 1, rim: 1 }]],
     ["bakeMesh.rays", (t) => [t, { ao: true }], (args) => { args[1].rays = 1.5; }],
     ["bakeMesh.seed", (t) => [t, { ao: true }], (args) => { args[1].seed = 0.5; }],

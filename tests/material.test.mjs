@@ -373,6 +373,44 @@ test("toon shading is bounded material state that leaves the default alone and s
   assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
 });
 
+test("outline is bounded material state that clears and splits instance groups", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const first = engine.spawn({ shape: "orb" }).lastSpawned;
+  engine.spawn({ shape: "orb" });
+  assert.equal(engine.observe().entities[0].outlineWidth, 0);
+  assert.equal(engine.observe().entities[0].outlineColor, "#000000");
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+  const before = engine.observe().stateHash;
+  for (const width of [-1, 33]) {
+    assert.equal(engine.outline(first, { width, color: 0xff0000 }).lastError, -5);
+    assert.equal(engine.observe().stateHash, before);
+  }
+  assert.equal(engine.outline(first, { width: 6, color: 0x1000000 }).lastError, -5);
+  assert.equal(engine.outline(99, { width: 6, color: 0xff0000 }).lastError, -4);
+  const applied = engine.outline(first, { width: 6, color: 0xff0000 });
+  assert.equal(applied.lastError, 0);
+  assert.equal(engine.observe().entities[0].outlineWidth, 6);
+  assert.equal(engine.observe().entities[0].outlineColor, "#ff0000");
+  assert.equal(engine.installManifest().entities[0].outlineWidth, 6);
+  const plan = engine.renderPlan();
+  const outlined = plan.draws.find((draw) => draw.id === first);
+  assert.equal(outlined.outlineWidth, 6);
+  assert.equal(outlined.outlineColor, "#ff0000");
+  assert.equal(build_instance_groups(plan).length, 2);
+  assert.notEqual(engine.observe().stateHash, before);
+  const bound = engine.observe().stateHash;
+  engine.beginRevision();
+  engine.outline(first, { width: 12, color: 0x00ff00 });
+  assert.equal(engine.observeActive().entities[0].outlineWidth, 12);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHash, bound);
+  assert.equal(engine.outline(first, { width: 0, color: 0x00ff00 }).lastError, 0);
+  assert.equal(engine.observe().entities[0].outlineWidth, 0);
+  assert.equal(engine.observe().entities[0].outlineColor, "#000000");
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+});
+
 test("the opacity mode is named state that keeps opaque and cutout groups solid", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

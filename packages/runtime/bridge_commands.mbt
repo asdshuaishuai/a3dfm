@@ -366,6 +366,20 @@ fn line_width_command(id : Int32, width : Float) -> FixedArray[Byte] {
 }
 
 ///|
+fn outline_command(
+  id : Int32,
+  width : Float,
+  color : Int32,
+) -> FixedArray[Byte] {
+  let command = command_buffer(13)
+  put_u8(command, 0, @core.CMD_OUTLINE)
+  put_i32(command, 1, id)
+  put_i32(command, 5, fixed(width))
+  put_i32(command, 9, color)
+  command
+}
+
+///|
 fn opacity_mode_command(id : Int32, mode : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_OPACITY_MODE)

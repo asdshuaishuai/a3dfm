@@ -1,5 +1,5 @@
 ///|
-// Central WebGPU group(0) binding indices and Uniforms float offsets (864 bytes = 216 floats).
+// Central WebGPU group(0) binding indices and Uniforms float offsets (896 bytes = 224 floats).
 // Keep aligned with bind_group_layout_descriptor, slot_texture_bind_group, and write_uniform.
 const WGPU_BIND_UNIFORM : Int32 = 0
 
@@ -92,6 +92,12 @@ const WGPU_U_SHELL : Int32 = 208
 
 ///|
 const WGPU_U_TOON : Int32 = 212
+
+///|
+const WGPU_U_OUTLINE : Int32 = 216
+
+///|
+const WGPU_U_OUTLINE_PIXELS : Int32 = 220
 
 ///|
 const SHADER : String =
@@ -1986,4 +1992,118 @@ const LINE_SHADER : String =
   #|  }
   #|  let alpha = select(uniforms.opacity, 1.0, uniforms.opacityMode > 0.5 && uniforms.opacityMode < 1.5);
   #|  return vec4f(surface, alpha);
+  #|}
+
+///|
+// the outlined shell: the same position and skin as the main vertex stage,
+// moved outward along the projected normal by a constant number of pixels.
+// The move scales with view depth so the perspective divide keeps it constant;
+// the pipeline draws front faces culled, so only the back of the shell remains.
+const OUTLINE_SHADER : String =
+  #|struct OutlineUniforms {
+  #|  _a: array<vec4f, 4>,
+  #|  cameraPosition: vec4f,
+  #|  cameraTarget: vec4f,
+  #|  _b: array<vec4f, 2>,
+  #|  viewport: vec4f,
+  #|  _c: vec4f,
+  #|  pattern: vec4f,
+  #|  _d: array<vec4f, 37>,
+  #|  jitter: vec4f,
+  #|  lens: vec4f,
+  #|  _e: array<vec4f, 4>,
+  #|  outline: vec4f,
+  #|  pixels: vec4f,
+  #|};
+  #|
+  #|@group(0) @binding(0) var<uniform> uniforms: OutlineUniforms;
+  #|@group(0) @binding(23) var<storage, read> palette: array<vec4f>;
+  #|
+  #|struct VertexInput {
+  #|  @location(0) position: vec3f,
+  #|  @location(1) normal: vec3f,
+  #|  @location(2) uv: vec2f,
+  #|  @location(3) model0: vec4f,
+  #|  @location(4) model1: vec4f,
+  #|  @location(5) model2: vec4f,
+  #|  @location(6) model3: vec4f,
+  #|  @location(7) normal0: vec3f,
+  #|  @location(8) normal1: vec3f,
+  #|  @location(9) normal2: vec3f,
+  #|  @location(10) colour: vec4f,
+  #|  @location(11) bones: vec4u,
+  #|  @location(12) weights: vec4f,
+  #|};
+  #|
+  #|fn outlineBoneAt(slot: i32) -> mat4x4f {
+  #|  let word = slot * 4;
+  #|  return mat4x4f(palette[word], palette[word + 1], palette[word + 2], palette[word + 3]);
+  #|}
+  #|
+  #|fn outlineSkin(base: i32, bones: vec4u, weights: vec4f) -> mat4x4f {
+  #|  let total = max(dot(weights, vec4f(1.0)), 1e-6);
+  #|  var skin = mat4x4f();
+  #|  for (var corner = 0u; corner < 4u; corner = corner + 1u) {
+  #|    let weight = weights[corner] / total;
+  #|    if (weight > 0.0) {
+  #|      skin = skin + outlineBoneAt(base + i32(bones[corner])) * weight;
+  #|    }
+  #|  }
+  #|  return skin;
+  #|}
+  #|
+  #|@vertex
+  #|fn outlineVertex(input: VertexInput) -> @builtin(position) vec4f {
+  #|  let model = mat4x4f(input.model0, input.model1, input.model2, input.model3);
+  #|  let normalMatrix = mat3x3f(input.normal0, input.normal1, input.normal2);
+  #|  var position = input.position;
+  #|  var normal = input.normal;
+  #|  if (uniforms.pattern.z >= 0.0) {
+  #|    let skin = outlineSkin(i32(uniforms.pattern.z), input.bones, input.weights);
+  #|    position = (skin * vec4f(input.position, 1.0)).xyz;
+  #|    normal = mat3x3f(skin[0].xyz, skin[1].xyz, skin[2].xyz) * input.normal;
+  #|  }
+  #|  let world = (model * vec4f(position, 1.0)).xyz;
+  #|  let normalWorld = normalize(normalMatrix * normal);
+  #|  let forward = normalize(uniforms.cameraTarget.xyz - uniforms.cameraPosition.xyz);
+  #|  let right = normalize(cross(forward, vec3f(0.0, 1.0, 0.0)));
+  #|  let up = cross(right, forward);
+  #|  let relative = world - uniforms.cameraPosition.xyz;
+  #|  let cameraX = dot(relative, right);
+  #|  let cameraY = dot(relative, up);
+  #|  let cameraZ = dot(relative, forward);
+  #|  let aspect = uniforms.viewport.x / uniforms.viewport.y;
+  #|  let near = 0.05;
+  #|  let far = 200.0;
+  #|  let depth = (far / (far - near)) * cameraZ - (far * near / (far - near));
+  #|  var clip = vec4f(cameraX * uniforms.viewport.z / aspect, cameraY * uniforms.viewport.z, depth, cameraZ);
+  #|  let screenNormal = vec2f(dot(normalWorld, right), dot(normalWorld, up));
+  #|  let lengthNormal = length(screenNormal);
+  #|  if (lengthNormal > 1e-5 && cameraZ > 0.0) {
+  #|    let direction = screenNormal / lengthNormal;
+  #|    clip = vec4f(clip.xy + direction * vec2f(2.0 * uniforms.outline.x / uniforms.pixels.x, 2.0 * uniforms.outline.x / uniforms.pixels.y) * cameraZ, clip.z, clip.w);
+  #|  }
+  #|  return clip;
+  #|}
+  #|
+  #|fn outlineAcesFilm(x: vec3f) -> vec3f {
+  #|  let a = 2.51;
+  #|  let b = 0.03;
+  #|  let c = 2.43;
+  #|  let d = 0.59;
+  #|  let e = 0.14;
+  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + vec3f(0.0001)), vec3f(0.0), vec3f(1.0));
+  #|}
+  #|fn outlineToSrgb(value: vec3f) -> vec3f {
+  #|  let low = value * 12.92;
+  #|  let high = 1.055 * pow(max(value, vec3f(0.0)), vec3f(1.0 / 2.4)) - 0.055;
+  #|  return select(high, low, value <= vec3f(0.0031308));
+  #|}
+  #|
+  #|override linearPass: bool = false;
+  #|@fragment
+  #|fn outlineFragment() -> @location(0) vec4f {
+  #|  let lit = uniforms.outline.yzw * uniforms.viewport.w;
+  #|  let surface = select(outlineToSrgb(outlineAcesFilm(lit)), lit, linearPass);
+  #|  return vec4f(surface, 1.0);
   #|}

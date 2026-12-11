@@ -540,6 +540,10 @@ extern "js" fn gl_disable(gl : Gl, capability : Int32) -> Unit =
   #| (gl, capability) => gl.disable(capability)
 
 ///|
+extern "js" fn gl_cull_face(gl : Gl, mode : Int32) -> Unit =
+  #| (gl, mode) => gl.cullFace(mode)
+
+///|
 extern "js" fn gl_depth_func(gl : Gl, comparator : Int32) -> Unit =
   #| (gl, comparator) => gl.depthFunc(comparator)
 
@@ -747,6 +751,8 @@ priv struct GlRenderer {
   main_variants : FixedArray[MainVariant?]
   mut line_program : GlProgram?
   mut line_uniforms : JsObject?
+  mut outline_program : GlProgram?
+  mut outline_uniforms : JsObject?
   mut frame_linear : Bool
   mut in_probe : Bool
   shadow_program : GlProgram
@@ -1097,6 +1103,33 @@ fn select_main_program(
   let variant = renderer.main_variants[index].unwrap()
   renderer.program = variant.program
   renderer.uniforms = variant.uniforms
+}
+
+///|
+// the outline shell's program: the main vertex head and skin, then the screen
+// space expansion; its fragment writes the flat colour with the same tone
+// curve the main pass uses
+fn ensure_outline_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise {
+  match (renderer.outline_program, renderer.outline_uniforms) {
+    (Some(program), Some(uniforms)) => (program, uniforms)
+    _ => {
+      let gl = renderer.gl
+      let program = create_program(
+        gl,
+        VERTEX_HEAD + SKIN_VERTEX_GLSL + OUTLINE_VERTEX_MAIN,
+        OUTLINE_FRAGMENT_SOURCE,
+      )
+      let uniforms = uniform_map(gl, program, [
+        "uBones", "uPattern", "uCameraPosition", "uCameraTarget", "uViewport", "uFocal",
+        "uOutline", "uExposure", "uLinear",
+      ])
+      gl_use_program(gl, program)
+      gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), GL_UNIT_BONES)
+      renderer.outline_program = Some(program)
+      renderer.outline_uniforms = Some(uniforms)
+      (program, uniforms)
+    }
+  }
 }
 
 ///|

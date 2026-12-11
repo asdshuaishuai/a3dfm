@@ -299,6 +299,20 @@ let observed_fields : Array[ObservedField] = [
     kind: OBS_NUMBER,
     identity: false,
   },
+  ObservedField::{
+    name: "outlineWidth",
+    offset: @core.ENT_OUTLINE_WIDTH,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
+  ObservedField::{
+    name: "outlineColor",
+    offset: @core.ENT_OUTLINE_COLOR,
+    count: 1,
+    kind: OBS_COLOUR,
+    identity: false,
+  },
 ]
 
 ///|
@@ -688,7 +702,9 @@ fn observed_is_float(offset : Int32) -> Bool {
   offset == @core.ENT_SCATTER ||
   offset == @core.ENT_SHELL_EDGE ||
   offset == @core.ENT_SHELL_RIM ||
-  offset == @core.ENT_LINE_WIDTH
+  offset == @core.ENT_LINE_WIDTH ||
+  offset == @core.ENT_TOON_SOFTNESS ||
+  offset == @core.ENT_OUTLINE_WIDTH
 }
 
 ///|

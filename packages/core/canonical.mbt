@@ -119,6 +119,10 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
         put(entity.shading)
         put(entity.toon_softness)
       }
+      if entity.outline_width > 0 {
+        put(entity.outline_width)
+        put(entity.outline_color)
+      }
       put(entity.absorption)
       put(entity.pattern)
       put(entity.pattern_scale)

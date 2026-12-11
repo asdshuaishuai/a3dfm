@@ -33,7 +33,7 @@ Verified with `moon 0.1.20261207` and Node 22:
 ```sh
 moon fmt                     # run after edits: the gate below starts with moon fmt --check
 npm run check                # moon check --target all (the default target skips the js-only runtime package)
-moon test --target wasm      # 198 tests, all under packages/core/ (inline blocks and the `*_tests.mbt` files), about 1 s
+moon test --target wasm      # 199 tests, all under packages/core/ (inline blocks and the `*_tests.mbt` files), about 1 s
 npm run build                # release-build wasm/runtime/demo artifacts, then copy them into demo/web/
 npm test                     # full gate: fmt --check → moon test → release builds → node tests → copy (about 2 min)
 node --test --test-name-pattern "<part of a test name>" tests/*.test.mjs   # focused; needs a release build first

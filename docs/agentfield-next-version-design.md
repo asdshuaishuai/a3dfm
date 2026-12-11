@@ -2911,6 +2911,43 @@ studio 11.9 → 11.9、lens 18.6 → 18.8、forge 10.4 → 10.4、gallery 20.5 �
 
 **证据**：两张相距 2 单位的独立三角形、各一根骨：不门控时近片顶点带远骨权重；`gate: "components"` 后近片只带本片骨、远片只带远骨，报告 `components = 2`、`crossComponentVertices = 0`；`rigidVertices = 3` 时 `rigidComponents = 2`，每片整块一根骨；13/13 场景帧输入与 `1380fac` 相同；`npm test` 320/320，MoonBit 198/198。
 
+### 17.42 A3 雕刻与部件工具（V2.1 工作包 1.5；2026-12-11 设计，第一刀）
+
+**目标**：把页面层的雕刻笔刷与部件建造器收进引擎，成为有范围校验、确定性哈希、可回放的作者命令；默认路径不变。用户 2026-12-11 已明确：**所有机制按通用概念做**，不预设人形或某一章；默认行为按计划（未调用新命令时现有场景不变）。
+
+**决定一：雕刻是“读网格 → 改顶点 → 写回现有 `updateMesh`”的作者命令，不是新的网格状态。**
+`engine.sculpt({ meshId, brush, centre, radius, strength, falloff, direction?, mask? })`：
+- `centre` 是网格局部坐标，`radius` 0.001–16，`strength` 0–4，`falloff` 0.25–8（默认 2）；
+- 笔刷在已建或已上传的网格上工作，只移动顶点位置，法线随后由三角形重新计算；索引、uv、顶点着色与蒙皮字不动；
+- 写回走现有 `mesh_update_state`（即 `updateMesh` 的同一条路径），所以网格内容哈希、安装哈希、计划哈希按既有规则变化，渲染器自动重传顶点缓冲；两次相同调用得到同一 `hashHex`；
+- `mask` 是长度等于顶点数的 0–1 数组，乘在衰减权重上；`direction` 覆盖顶点法线，用于沿指定轴提拉/压平。二者都是通用输入，不是章节参数。
+
+**决定二：第一刀六种笔刷，语义是固定数学。**
+- `raise`：沿法线（或 `direction`）位移 `strength × (1 − d/r)^falloff`；
+- `crease`：同一方向，权重平方，中心更尖、边缘更软；
+- `flatten`：把顶点沿法线推向过 `centre` 且以法线为轴的平面，步长 `planeDistance × weight × min(strength, 1)`；`clamp` 第一刀与它共用同一实现（数学上等价），两者的语义分化留给后续刀；
+- `gather`：沿切向（去掉法线分量后的 `centre − p`）收拢，步长 `weight × min(strength, 1)`；
+- `smooth`：把顶点向一环邻域平均位置移动 `min(strength × weight, 1)`；邻域来自三角形边，与 A2 的邻接是同一份拓扑。
+所有笔刷在同一半径内按 `d < radius` 取点，`d = radius` 的顶点不动；权重为 0 的顶点跳过。邻域平均读调用前的快照，结果与顶点处理顺序无关。
+
+**决定三：`strand` 与 `drape` 是通用部件建造器，进同一个网格存储。**
+- `engine.strand({ spine, radius, taper, sides, twist })`：沿 2–64 个脊柱点扫掠一个 3–16 边截面，半径从根部到尖端按 `taper` 线性收缩，`twist` 是沿长度的累计旋转（弧度）；返回正常的 `MeshBuildResult`，可 spawn、bake、paint、skin、subdivide。它是头发、线缆、触须、藤蔓的共同建造器；
+- `engine.drape({ width, depth, segmentsX, segmentsZ, folds, amplitude, sag })`：一张 `(segmentsX+1) × (segmentsZ+1)` 的布面，`folds` 个正弦褶的幅度随 `v` 加深，`sag` 让自由边下垂；法线由三角形重算；返回同样的结果类型。它是披风、旗、叶片、棚布的共同建造器，不是某一章的“布景”；
+- 二者的参数范围与容量检查在 runtime：超范围 `-5` / AF202，超预算 `ERR_CAPACITY` / AF301；它们走 `mesh_upload_state`，与 `uploadMesh` 一样每次调用产生一个新网格 id，不做规格寻址。若要“同规格重复调用不增长”，以后另做与 `buildMesh` 同级的规格寻址。
+
+**决定四：声明式画层仍归 `paint`，不在本刀新增图层系统。**
+A3 计划里的“声明式画层”按准绳三理解为：作者给种子与硬边界（折角、材质区域），铺满仍由 `paint` 的边缘保持扩散完成；软边与渐变来自扩散的衰减，不另写一套图层合成。第一刀只把笔刷与部件建造器收进引擎；画层的语法（命名层、混合、按部件过滤）排在 1.6 UV 参数域与 `paint` 的后续刀，避免在没有参数域切缝时先固化一个会返工的图层格式。
+
+**决定五：第一刀的边界。**
+- 新增 runtime 作者命令 `engine.sculpt` / `engine.strand` / `engine.drape`，不改 core、ABI、两个后端或着色器；
+- 批量白名单加入 `strand` / `drape`；`sculpt` 与 `updateMesh` 一样**不进**批量（它改的是运行时资源，回滚一个失败的批量会留下已改的网格），要用就单独调用；
+- 页面 `demo/src/sculpt_common.mbt` 暂不迁移；等 1.6 的参数域与 K1 的守望者重搭一起切换；
+- 不新增协议命令或计划布局，不升 Protocol / Plan；只加规格表条目与 `llms.txt` 重生成。默认 13 章不调用新命令，帧输入逐字节不变。
+
+**证据**：`tests/mesh.test.mjs` 的 A3 用例——2×2 平面 8×8 段上 `raise`、`centre [0,0,0]`、`radius 0.6`、`strength 0.5` 后中心顶点抬高、`moved > 0`、网格哈希改变；两个引擎各自执行同一调用得到同一 `hashHex` 与同一 `moved`；三点的 `strand`（`sides 6`）得到 18 顶点 / 72 索引，同一规格第二次得到同一 `hashHex`；`drape` 8×6 得到 63 顶点 / 288 索引；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `bddad81` 逐字节相同（`tmp/compare-scenes.mjs`）；`npm test` 321/321，MoonBit 198/198。
+
+**第一刀未做**：声明式画层（命名层/混合/按部件过滤）、`strand` 的分叉与沿长度任意截面曲线、`drape` 的碰撞与实时布料求解、对称/镜像笔刷、笔刷笔压曲线、页面迁移与 K1 重搭。它们排在 1.5 的后续刀、1.6 与 K1。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

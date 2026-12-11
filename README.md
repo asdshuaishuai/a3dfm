@@ -135,9 +135,9 @@ npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构
 
 ## License
 
-本项目采用 **[GNU Affero General Public License v3.0（AGPL-3.0-only）](LICENSE)** 强传染性开源协议：任何分发、修改或通过网络/Web 服务向用户提供本引擎衍生作品的商业或非商业项目，均须在同等 AGPL-3.0 协议下完整公开其源代码。页面页脚的「源代码」指向构建该页面的那个提交。
+本项目采用 **[GNU Affero General Public License v3.0（AGPL-3.0-only）](LICENSE)** 强传染性开源协议：任何分发、修改或通过网络/Web 服务向用户提供本引擎衍生作品的商业或非商业项目，均须在同等 AGPL-3.0 协议下完整公开其源代码。
 
-**在公开站点上查看**（页脚有同样三个入口）：
+**在公开站点上查看**（宽窗口的顶栏有一个协议入口；页脚用一两句话说明协议，并给出下面这些链接，窄窗口和手机宽度下页脚也在屏幕内）：
 
 - 页面：[许可全文](https://asdshuaishuai.github.io/a3dfm/license.html) · [第三方软件声明](https://asdshuaishuai.github.io/a3dfm/notice.html) · [源代码](https://asdshuaishuai.github.io/a3dfm/source.html)（写明这一版是从哪个提交构建的）
 - 原文：[LICENSE](https://asdshuaishuai.github.io/a3dfm/LICENSE) · [NOTICE](https://asdshuaishuai.github.io/a3dfm/NOTICE) · [licenses/Apache-2.0.txt](https://asdshuaishuai.github.io/a3dfm/licenses/Apache-2.0.txt)

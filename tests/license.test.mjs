@@ -229,6 +229,26 @@ test("the page links to its license, its source and the notices, and the deploy 
   const page = read("demo/web/index.html");
   for (const link of ["./license.html", "./source.html", "./notice.html"]) assert.ok(page.includes(`href="${link}"`), link);
   assert.ok(page.includes("AGPL-3.0-only") && page.includes("https://github.com/asdshuaishuai/a3dfm"));
+  // The footer says what the license is, in a sentence a visitor reads without opening the text,
+  // then gives the way to the text, the source, the notices and the repository; on a wide window
+  // the top bar links to it as well
+  assert.match(page, /<p class="legal-note">[^<]*<a href="\.\/license\.html">GNU Affero General Public License v3\.0（AGPL-3\.0-only）<\/a>/);
+  assert.match(page, /<p class="legal-note">[^]*?分发时须以同一协议提供对应源代码[^]*?<\/p>/);
+  const footerLinks = page.match(/<nav class="legal-links"[^>]*>([^]*?)<\/nav>/)?.[1] ?? "";
+  for (const link of ["./license.html", "./source.html", "./notice.html", "https://github.com/asdshuaishuai/a3dfm"]) {
+    assert.ok(footerLinks.includes(`href="${link}"`), `the footer's links name ${link}`);
+  }
+  assert.match(page, /<a class="brand-legal" href="\.\/license\.html"/);
+  // The page is a grid whose columns may not grow with a wide child: the scene rail, laid out in a
+  // row on a narrow window, once made the whole page wider than that window, and the footer and the
+  // top bar's buttons went off-screen with it. The viewport's width is worked out from the footer's
+  // height, so the two are read together
+  const style = read("demo/web/style.css");
+  assert.match(style, /--legal-height:\s*\d+px/);
+  assert.match(style, /#viewport\s*\{[^}]*max-width:\s*calc\(\(100vh - 140px - var\(--legal-height\)\) \* 1\.6\)/);
+  for (const rule of [/\.app\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/, /\.workspace\s*\{[^}]*grid-template-columns:\s*272px minmax\(0, 1fr\)/, /@media \(max-width: 960px\)\s*\{\s*\.workspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/, /@media \(max-width: 600px\)\s*\{[^@]*\.stage\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/]) {
+    assert.match(style, rule);
+  }
   const workflow = read(".github/workflows/deploy-pages.yml");
   assert.match(workflow, /path: demo\/web\n/);
   for (const file of ["LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "source.html", "license.html", "notice.html"]) {

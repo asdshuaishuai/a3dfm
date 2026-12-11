@@ -182,7 +182,7 @@ test("the API schema is the single source of truth for what the core accepts", (
     assert.ok(names.includes(required), required);
   }
   // every command a batch accepts is in the table: an agent cannot use what the reference does not say
-  const batchMethods = ["absorption", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skeleton", "skin", "spaceTime", "spawn", "subdivide", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget"];
+  const batchMethods = ["absorption", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skeleton", "skin", "spaceTime", "spawn", "subdivide", "strand", "drape", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget"];
   assert.deepEqual(batchMethods.filter((method) => !names.includes(method)), []);
   engine.reset(2);
   const mesh = engine.buildMesh({ kind: "box" });
@@ -317,6 +317,9 @@ test("a fraction where the schema table says integer is refused and named: nothi
     },
     skeletonReport: (target) => ({ target }),
     subdivide: () => ({ meshId: mesh.id, levels: 1 }),
+    sculpt: () => ({ meshId: mesh.id, brush: "raise", centre: [0, 0, 0], radius: 1, strength: 0.5, falloff: 2 }),
+    strand: () => ({ spine: [[0, 0, 0], [0, 1, 0]], radius: 0.1, taper: 0.5, sides: 4, twist: 0 }),
+    drape: () => ({ width: 1, depth: 1, segmentsX: 2, segmentsZ: 2, folds: 1, amplitude: 0.1, sag: 0.1 }),
     rsi: (target) => ({ target, metrics: [{ kind: "coverage", min: 0.02 }], mutations: [{ op: "move", rate: 0.5 }], budget: { candidates: 2 } }),
   };
   // and those that take an integer positionally: [the parameter, the

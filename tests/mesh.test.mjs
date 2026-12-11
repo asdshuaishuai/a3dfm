@@ -884,3 +884,37 @@ test("Catmull-Clark subdivision produces a quad mesh with a topology report", ()
   assert.equal(engine.subdivide({ meshId: box.id, levels: 0 }).code, -5);
   assert.equal(engine.subdivide({ meshId: box.id, levels: 4 }).code, -5);
 });
+
+test("A3 brushes, strands and drapes are deterministic and leave the default path alone", () => {
+  const sculpted = (engine) => {
+    const plane = engine.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 8, segmentsZ: 8 });
+    engine.spawnMesh({ meshId: plane.id });
+    const before = engine.meshHash(plane.id);
+    const result = engine.sculpt({ meshId: plane.id, brush: "raise", centre: [0, 0, 0], radius: 0.6, strength: 0.5 });
+    assert.equal(result.code, 0);
+    assert.ok(result.moved > 0);
+    assert.notEqual(engine.meshHash(plane.id), before);
+    const mesh = engine.installManifest().meshes.find((item) => item.id === plane.id);
+    const vertices = Array.from(mesh.vertices);
+    assert.equal(vertices.length / 8, plane.vertexCount);
+    assert.ok(vertices.some((_, index) => index % 8 === 1 && vertices[index] > 0.01), "the brush raised the centre");
+    return { hash: engine.meshHash(plane.id), moved: result.moved };
+  };
+  const a = create_agent_field(bytes);
+  const b = create_agent_field(bytes);
+  const first = sculpted(a);
+  const second = sculpted(b);
+  assert.equal(first.hash, second.hash);
+  assert.equal(first.moved, second.moved);
+
+  const strand = a.strand({ spine: [[0, 0, 0], [0, 1, 0], [0.2, 2, 0]], radius: 0.2, taper: 0.8, sides: 6, twist: 1 });
+  assert.equal(strand.code, 0);
+  assert.equal(strand.vertexCount, 18);
+  assert.equal(strand.indexCount, 72);
+  const drape = a.drape({ width: 2, depth: 2, segmentsX: 8, segmentsZ: 6, folds: 4, amplitude: 0.2, sag: 0.3 });
+  assert.equal(drape.code, 0);
+  assert.equal(drape.vertexCount, 63);
+  assert.equal(drape.indexCount, 288);
+  const strandAgain = a.strand({ spine: [[0, 0, 0], [0, 1, 0], [0.2, 2, 0]], radius: 0.2, taper: 0.8, sides: 6, twist: 1 });
+  assert.equal(strandAgain.hashHex, strand.hashHex);
+});

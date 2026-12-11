@@ -1245,6 +1245,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   register_mesh_build(api, state)
   register_subdivide(api, state)
+  register_sculpt(api, state)
+  register_part_tools(api, state)
   register_texture_gen(api, state)
   register_paint(api, state)
   register_time(api, state)

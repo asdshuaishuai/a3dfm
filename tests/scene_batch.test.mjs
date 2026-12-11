@@ -321,14 +321,14 @@ test("the batch methods are exactly the scene commands", () => {
   assert.deepEqual(allowed, [
     "absorption", "anchor", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial",
     "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
-    "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
+    "collider", "color", "delete", "drape", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
     "label", "lamp", "light", "lineWidth", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
     "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "shell", "skeleton", "skin",
-    "spaceTime", "spawn", "spawnMesh", "specular", "subdivide", "texture", "track", "transmission", "uploadMesh",
+    "spaceTime", "spawn", "spawnMesh", "specular", "strand", "subdivide", "texture", "track", "transmission", "uploadMesh",
     "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget",
   ]);
   // every documented command is either batchable or left out on purpose
-  const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "meshTopology", "observeText", "rsi", "skeletonReport", "still", "warmSimulation"];
+  const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "meshTopology", "observeText", "rsi", "sculpt", "skeletonReport", "still", "warmSimulation"];
   const documented = engine.apiSchema().map((entry) => entry.name);
   assert.deepEqual(documented.filter((name) => !allowed.includes(name) && name !== "applyScene" && name !== "patchScene").sort(), leftOut);
   assert.ok(documented.includes("applyScene") && documented.includes("patchScene"));

@@ -328,6 +328,24 @@ reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-m
 Keys: id: integer.
 id is a built, uploaded or subdivided mesh; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge; the report is read-only.
 
+### engine.sculpt({ ... })
+
+displaces the vertices of an existing mesh inside a brush: raise, flatten, gather, smooth, crease or clamp, with a smooth falloff and an optional per-vertex mask; returns { code, meshId, hashHex, vertices, moved }.
+Keys: meshId: integer; brush: raise | flatten | gather | smooth | crease | clamp; centre; radius: number [0.0010000000474974513, 16]; strength: number [-16, 16]; falloff: number [0.25, 8]; direction; mask.
+meshId is a built or uploaded mesh; centre and radius bound the brush in the mesh's space; strength may be negative; falloff is 0.25..8; direction defaults to each vertex's normal; mask, when given, is one 0..1 weight per vertex; the normals are recomputed and the mesh is replaced through updateMesh, so the mesh and install hash change; the operation is not a scene-batch command.
+
+### engine.strand({ ... })
+
+builds a tapered tube swept along a spine: the generic hair, wire or tendril builder; returns a normal mesh result.
+Keys: spine; radius: number [0.0010000000474974513, 4]; taper: number [0, 1]; sides: integer [3, 16]; twist: number [-16, 16].
+spine is 2..64 points [x, y, z]; radius is 0.001..4; taper 0..1 scales the tip radius; sides is 3..16; twist is the total rotation along the spine in radians (-16..16); the mesh is open at both ends.
+
+### engine.drape({ ... })
+
+builds a cloth sheet that sags and folds towards its free edge: the generic cloth builder; returns a normal mesh result.
+Keys: width: number [0.0010000000474974513, 16]; depth: number [0.0010000000474974513, 16]; segmentsX: integer [2, 64]; segmentsZ: integer [2, 64]; folds: integer [0, 16]; amplitude: number [0, 2]; sag: number [0, 4].
+width and depth are 0..16; segmentsX and segmentsZ are 2..64; folds is 0..16 sinusoidal folds across the width, growing towards the free edge; amplitude 0..2 is the fold depth; sag 0..4 is the drop of the free edge.
+
 ### engine.uploadMesh({ ... })
 
 uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }.

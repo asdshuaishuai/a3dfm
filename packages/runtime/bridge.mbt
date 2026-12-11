@@ -1551,15 +1551,24 @@ fn register_authoring(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "lint",
-    to_js(fn() -> JsValue {
+    to_js(fn(config : JsValue) -> JsValue {
       let lint = fn() -> JsValue raise {
+        let manifest = install_manifest(state)
         let plan = render_plan(state)
+        let budget = wasm_asset_budget(state.exports)
+        let draws = plan_draws(state, plan)
+        let culled = plan_culled(state, plan)
+        let readiness = readiness_state(state, manifest, plan, budget)
+        let readiness_requested = if js_is_bool(config) {
+          (from_js(config) : Bool)
+        } else if js_is_undefined(config) || js_is_null(config) {
+          false
+        } else {
+          let asked = js_get(config, "readiness")
+          js_is_bool(asked) && (from_js(asked) : Bool)
+        }
         lint_scene(
-          install_manifest(state),
-          plan,
-          plan_draws(state, plan),
-          plan_culled(state, plan),
-          wasm_asset_budget(state.exports),
+          manifest, plan, draws, culled, budget, readiness, readiness_requested,
         )
       }
       js_result(Ok(lint()) catch { error => Err(error) })

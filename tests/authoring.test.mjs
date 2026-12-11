@@ -174,6 +174,61 @@ test("lint reports an empty, unseen, engulfing or microscopic scene", () => {
   assert.ok(side === undefined || side.entities.includes(far), JSON.stringify(side));
 });
 
+test("lint readiness reports the nine rulers and warns only when asked", () => {
+  const engine = create_agent_field(bytes);
+  const rulers = (report) => Object.fromEntries(report.readiness.map((entry) => [entry.ruler, entry.status]));
+  engine.reset(6);
+  const empty = engine.lint();
+  assert.equal(empty.readiness.length, 9);
+  assert.equal(empty.findings.some((finding) => finding.code === "AF319"), false);
+  assert.deepEqual(rulers(empty), {
+    topology: "not-applicable",
+    faceBudget: "not-applicable",
+    uv: "not-applicable",
+    pbr: "not-applicable",
+    engineImport: "present",
+    lod: "not-applicable",
+    rigging: "not-applicable",
+    editable: "present",
+    physicsMetadata: "not-applicable",
+  });
+
+  const plane = engine.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 4, segmentsZ: 4 });
+  const body = engine.spawnMesh({ meshId: plane.id }).lastSpawned;
+  engine.camera([0, 2, 4], [0, 0, 0]);
+  const open = engine.lint({ readiness: true });
+  assert.equal(rulers(open).topology, "missing");
+  assert.equal(rulers(open).uv, "present");
+  assert.equal(rulers(open).pbr, "present");
+  assert.ok(open.findings.some((finding) => finding.code === "AF319" && finding.message.includes("topology")));
+
+  engine.delete(body);
+  const legacyBox = engine.buildMesh({ kind: "box" });
+  const legacyBody = engine.spawnMesh({ meshId: legacyBox.id }).lastSpawned;
+  const overlapped = engine.lint({ readiness: true });
+  assert.equal(rulers(overlapped).uv, "missing");
+  assert.ok(overlapped.findings.some((finding) => finding.code === "AF319" && finding.message.includes("uv")));
+
+  engine.delete(legacyBody);
+  const atlasBox = engine.buildMesh({ kind: "box", uvLayout: "atlas" });
+  engine.spawnMesh({ meshId: atlasBox.id });
+  assert.equal(rulers(engine.lint({ readiness: true })).uv, "present");
+
+  const skinned = engine.buildMesh({ kind: "plane", width: 1, depth: 1, segmentsX: 2, segmentsZ: 2 });
+  const skinnedBody = engine.spawnMesh({ meshId: skinned.id }).lastSpawned;
+  const bone = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1] }).lastSpawned;
+  const count = skinned.vertexCount;
+  assert.equal(engine.skin(skinned.id, {
+    bones: [bone],
+    indices: Array.from({ length: count }, () => [0, 0, 0, 0]).flat(),
+    weights: Array.from({ length: count }, () => [1, 0, 0, 0]).flat(),
+  }).lastError, 0);
+  const rigged = engine.lint({ readiness: true });
+  assert.equal(rulers(rigged).rigging, "present");
+  assert.ok(rigged.readiness.every((entry) => ["present", "missing", "not-applicable"].includes(entry.status)));
+  assert.ok(skinnedBody > 0);
+});
+
 test("the API schema is the single source of truth for what the core accepts", () => {
   const engine = create_agent_field(bytes);
   const schema = engine.apiSchema();

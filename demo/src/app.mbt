@@ -936,6 +936,16 @@ fn complete_png_delivery(
   for index in 0..<js_array_length(state.physics) {
     warnings.push(finding_text(js_array_get(state.physics, index)))
   }
+  let readiness = js_object_new()
+  js_set(readiness, "readiness", to_js(true))
+  let lint = call_engine(state, "lint", [to_js(readiness)])
+  let findings = js_get(lint, "findings")
+  for index in 0..<js_array_length(findings) {
+    let finding = js_array_get(findings, index)
+    if js_string(finding, "code") == "AF319" {
+      warnings.push(finding_text(finding))
+    }
+  }
   js_set(receipt, "warnings", to_js(warnings))
   js_set(receipt, "completed", to_js(true))
   state.receipt = to_js(receipt)

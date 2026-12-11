@@ -82,6 +82,8 @@ pub fn lint_scene(
   draws : JsArray,
   culled : JsArray,
   asset_budget : Int32,
+  readiness : JsArray,
+  readiness_requested : Bool,
 ) -> JsValue {
   let camera = plan.camera
   // the plan's arithmetic is in Float: the camera comes back to it once
@@ -340,8 +342,24 @@ pub fn lint_scene(
       )
     }
   }
+  if readiness_requested {
+    for index in 0..<js_array_length(to_js(readiness)) {
+      let entry = js_array_get(to_js(readiness), index)
+      if js_string(entry, "status") == "missing" {
+        findings.push(
+          lint_finding(
+            "AF319",
+            "warning",
+            "readiness \{js_string(entry, "ruler")}: \{js_string(entry, "detail")}",
+            [],
+          ),
+        )
+      }
+    }
+  }
   let report = js_object_new()
   js_set(report, "findings", to_js(js_array_from(findings)))
+  js_set(report, "readiness", to_js(readiness))
   js_set(report, "entities", to_js(entities))
   js_set(report, "inView", to_js(visible))
   js_set(report, "coverage", to_js(coverage))

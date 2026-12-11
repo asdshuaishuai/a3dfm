@@ -309,7 +309,6 @@ priv struct RigSpec {
   skin : RigSkin
 }
 
-
 ///|
 // the page's rig as the engine's typed skeleton: bones, parents and labels,
 // no joint limits yet. The declaration is authoring input and stays out of
@@ -336,7 +335,11 @@ fn rig_declare_skeleton(
         bones[parent_slot]
       },
     )
-    js_set(entry, "name", to_js(if slot == 0 { "root" } else { (spec.label)(slot) }))
+    js_set(
+      entry,
+      "name",
+      to_js(if slot == 0 { "root" } else { (spec.label)(slot) }),
+    )
     js_set(entry, "part", to_js("other"))
     entries.push(to_js(entry))
   }

@@ -171,6 +171,10 @@ pub struct World {
   // the entity budget: one of the four tiers, and the size of the eight
   // per-slot tables. No word of any hash names it
   mut capacity : Int32
+  // the asset budget: the author's declaration of the mesh, texture, bone and
+  // track limits this scene is built for. An evaluation and validation
+  // parameter, never a word of any hash
+  mut asset_budget : Int32
   // one past the last slot that holds an alive entity. Every pass over the
   // alive entities of a world counts to it and not to the capacity, so a
   // world with a large budget and few entities spends what a small one does
@@ -255,6 +259,7 @@ pub fn World::new() -> World {
     launch_state: FixedArray::make(ENTITY_CAPACITY_DEFAULT, 0),
     sim_state: None,
     capacity: ENTITY_CAPACITY_DEFAULT,
+    asset_budget: BUDGET_DEFAULT,
     used: 0,
     next_id: 1,
     index: FixedArray::make(index_size(ENTITY_CAPACITY_DEFAULT), 0L),
@@ -311,6 +316,7 @@ pub fn World::new() -> World {
 pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.entities = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Entity::empty())
   self.capacity = ENTITY_CAPACITY_DEFAULT
+  self.asset_budget = BUDGET_DEFAULT
   self.used = 0
   self.next_id = 1
   self.index = FixedArray::make(index_size(ENTITY_CAPACITY_DEFAULT), 0L)
@@ -485,6 +491,7 @@ pub fn World::copy(self : World) -> World {
   World::{
     entities,
     capacity: self.capacity,
+    asset_budget: self.asset_budget,
     used: self.used,
     tracks,
     temporal: self.temporal,

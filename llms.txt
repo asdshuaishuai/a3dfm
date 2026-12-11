@@ -348,6 +348,12 @@ gives the world its entity budget: entities is how many it has to hold, and the 
 Keys: entities: integer [1, 4096].
 the budget is not in the state, install or plan hash, so one content hashes alike at every tier; it is a staged command like any other (a rollback takes it back) and reset returns to 64; a budget that is smaller than the slots in use is refused, because entities keep their slots.
 
+### engine.assetBudget({ ... })
+
+declares the asset budget: the default tier (8192 mesh vertices, 1024² textures, 64 bones, 128 tracks) or the hero tier (60000 vertices, 4096² textures, 150 bones, 500 tracks).
+Keys: tier: default | hero.
+the tier is not in the state, install or plan hash, so the same content hashes alike at either tier; reset returns to default; send it before the assets it protects (in applyScene, the first op).
+
 ### engine.still({ ... })
 
 renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance.

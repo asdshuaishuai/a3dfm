@@ -650,6 +650,10 @@ pub extern "js" fn wasm_entity_capacity(exports : JsObject) -> Int32 =
   #| (exports) => exports.entity_capacity()
 
 ///|
+pub extern "js" fn wasm_asset_budget(exports : JsObject) -> Int32 =
+  #| (exports) => exports.asset_budget()
+
+///|
 pub extern "js" fn wasm_entity_slots_used(exports : JsObject) -> Int32 =
   #| (exports) => exports.entity_slots_used()
 

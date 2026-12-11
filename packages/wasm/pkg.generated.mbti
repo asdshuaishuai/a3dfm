@@ -12,15 +12,17 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 66
+pub const PLAN_VERSION : Int32 = 67
 
-pub const PROTOCOL_VERSION : Int32 = 62
+pub const PROTOCOL_VERSION : Int32 = 63
 
 pub fn ambient_model() -> Int32
 
 pub fn aperture() -> Int32
 
 pub fn apply(Int32) -> Int32
+
+pub fn asset_budget() -> Int32
 
 pub fn auto_exposure() -> Int32
 

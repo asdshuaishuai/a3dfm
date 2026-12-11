@@ -292,6 +292,13 @@ fn api_schema() -> Array[CommandSchema] {
       params: [needed(count("entities", 1.0F, 4096.0F))],
     },
     CommandSchema::{
+      name: "assetBudget",
+      topic: "authoring",
+      summary: "declares the asset budget: the default tier (8192 mesh vertices, 1024² textures, 64 bones, 128 tracks) or the hero tier (60000 vertices, 4096² textures, 150 bones, 500 tracks)",
+      rule: "the tier is not in the state, install or plan hash, so the same content hashes alike at either tier; reset returns to default; send it before the assets it protects (in applyScene, the first op)",
+      params: [choice("tier", ["default", "hero"])],
+    },
+    CommandSchema::{
       name: "bakeMesh",
       topic: "mesh",
       summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",

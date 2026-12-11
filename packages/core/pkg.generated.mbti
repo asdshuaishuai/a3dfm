@@ -10,6 +10,8 @@ import {
 // Values
 pub const ANCHOR_BYTES : Int32 = 25
 
+pub const ASSET_BUDGET_BYTES : Int32 = 5
+
 pub const BAKE_ALL_CHANNELS : Int32 = 7
 
 pub const BAKE_AO : Int32 = 1
@@ -19,6 +21,12 @@ pub const BAKE_CURVATURE : Int32 = 2
 pub const BAKE_THICKNESS : Int32 = 4
 
 pub const BONE_ADDRESS : Int32 = 5_668_864
+
+pub const BUDGET_DEFAULT : Int32 = 0
+
+pub const BUDGET_HERO : Int32 = 1
+
+pub const BUDGET_TIERS : Int32 = 2
 
 pub const CAMERA_FAR : Float = 200.0
 
@@ -49,6 +57,8 @@ pub const CMD_ABSORPTION : Int32 = 0x17
 pub const CMD_ANCHOR : Int32 = 0x2D
 
 pub const CMD_AO_TEXTURE : Int32 = 0x28
+
+pub const CMD_ASSET_BUDGET : Int32 = 0x31
 
 pub const CMD_CAMERA : Int32 = 0x07
 
@@ -724,9 +734,9 @@ pub const PLAN_MAGIC : Int32 = 0x31524641
 
 pub const PLAN_RECORD_WORDS : Int32 = 74
 
-pub const PLAN_VERSION : Int32 = 66
+pub const PLAN_VERSION : Int32 = 67
 
-pub const PROTOCOL_VERSION : Int32 = 62
+pub const PROTOCOL_VERSION : Int32 = 63
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -960,6 +970,22 @@ pub fn bone_matrix(@fixed.Mat4, @fixed.Mat4, @fixed.Mat4, @fixed.Mat4) -> @fixed
 
 pub fn bone_palette(Int32, FixedArray[Int32], (Int32) -> Int32, FixedArray[@fixed.Mat4], FixedArray[@fixed.Mat4]) -> FixedArray[@fixed.Mat4]
 
+pub fn budget_mesh_indices(Int32) -> Int32
+
+pub fn budget_mesh_vertices(Int32) -> Int32
+
+pub fn budget_name(Int32) -> String
+
+pub fn budget_skin_bones(Int32) -> Int32
+
+pub fn budget_texture_bytes(Int32) -> Int32
+
+pub fn budget_texture_dimension(Int32) -> Int32
+
+pub fn budget_texture_total_bytes(Int32) -> Int32
+
+pub fn budget_tracks(Int32) -> Int32
+
 pub fn build_noise_texture(Int32, Int32) -> FixedArray[Byte]
 
 pub fn clamp(Int32, Int32, Int32) -> Int32
@@ -1153,6 +1179,7 @@ pub enum Command {
   CelestialClear(Int32)
   Anchor(@fixed.Vec3L)
   WorldBudget(Int32)
+  AssetBudget(Int32)
   Scatter(ScatterSpec)
   ScatterClear(Int32)
   EmitterClear(Int32)
@@ -1652,6 +1679,7 @@ pub fn View::new(Frustum, ShadowBox, FixedArray[LampCone]) -> Self
 pub struct World {
   mut entities : FixedArray[Entity]
   mut capacity : Int32
+  mut asset_budget : Int32
   mut used : Int32
   mut next_id : Int32
   mut index : FixedArray[Int64]
@@ -1713,6 +1741,7 @@ pub fn World::anchored(Self, @fixed.Vec3L) -> @fixed.Vec3
 pub fn World::ao_radius(Self) -> Int32
 pub fn World::ao_strength(Self) -> Int32
 pub fn World::aperture(Self) -> Int32
+pub fn World::asset_budget(Self) -> Int32
 pub fn World::attach_sim(Self, ParticleSimState?) -> Unit
 pub fn World::auto_exposure(Self) -> Int32
 pub fn World::bloom_strength(Self) -> Int32
@@ -1788,6 +1817,8 @@ pub fn World::light_color(Self) -> Int32
 pub fn World::light_position(Self) -> @fixed.Vec3L
 pub fn World::light_position_anchored(Self) -> @fixed.Vec3
 pub fn World::light_position_framed(Self) -> @fixed.Vec3
+pub fn World::mesh_index_limit(Self) -> Int32
+pub fn World::mesh_vertex_limit(Self) -> Int32
 pub fn World::move_entity(Self, Int32, @fixed.Vec3) -> Int32
 pub fn World::move_entity_at(Self, Int32, @fixed.Vec3L) -> Int32
 pub fn World::near_anchor(Self, Int32) -> Bool
@@ -1819,6 +1850,7 @@ pub fn World::sequence(Self) -> Int32
 pub fn World::set_absorption(Self, Int32, Int32) -> Int32
 pub fn World::set_anchor(Self, @fixed.Vec3L) -> Int32
 pub fn World::set_ao_texture(Self, Int32, Int32) -> Int32
+pub fn World::set_asset_budget(Self, Int32) -> Int32
 pub fn World::set_camera(Self, @fixed.Vec3, @fixed.Vec3) -> Int32
 pub fn World::set_camera_at(Self, @fixed.Vec3L, @fixed.Vec3L) -> Int32
 pub fn World::set_camera_focal(Self, @fixed.Vec3, @fixed.Vec3, Int32) -> Int32
@@ -1861,6 +1893,7 @@ pub fn World::sim_author_hash(Self) -> UInt64
 pub fn World::sim_digest(Self) -> UInt64
 pub fn World::sim_needed(Self) -> Bool
 pub fn World::sim_step_weight(Self) -> Int32
+pub fn World::skin_bone_limit(Self) -> Int32
 pub fn World::sky_background(Self) -> Int32
 pub fn World::sky_strength(Self) -> Int32
 pub fn World::snapshot_hash(Self, Int32) -> UInt64
@@ -1878,8 +1911,12 @@ pub fn World::state_hash(Self) -> UInt64
 pub fn World::structure_hash(Self) -> UInt64
 pub fn World::succeed(Self) -> Unit
 pub fn World::temporal_hash(Self) -> UInt64
+pub fn World::texture_bytes_limit(Self) -> Int32
+pub fn World::texture_dimension_limit(Self) -> Int32
+pub fn World::texture_total_bytes_limit(Self) -> Int32
 pub fn World::track(Self, Int32) -> Track
 pub fn World::track_count(Self) -> Int32
+pub fn World::track_limit(Self) -> Int32
 pub fn World::track_samples(Self, Int32, FixedArray[Int32]) -> Int32
 pub fn World::used(Self) -> Int32
 pub fn World::used_slots(Self) -> Int32

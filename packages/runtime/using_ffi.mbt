@@ -212,6 +212,7 @@ pub using @ffi {
   wasm_haze,
   wasm_haze_distance,
   wasm_entity_capacity,
+  wasm_asset_budget,
   wasm_entity_slots_used,
   wasm_aperture,
   place64,

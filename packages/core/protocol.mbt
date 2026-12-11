@@ -167,6 +167,13 @@ pub const CMD_WORLD_BUDGET : Int32 = 0x2E
 pub const WORLD_BUDGET_BYTES : Int32 = 5
 
 ///|
+// the asset budget a world is given: the default or the hero tier
+pub const CMD_ASSET_BUDGET : Int32 = 0x31
+
+///|
+pub const ASSET_BUDGET_BYTES : Int32 = 5
+
+///|
 pub const CMD_SHELL : Int32 = 0x2F
 
 ///|
@@ -258,6 +265,7 @@ pub enum Command {
   CelestialClear(Int32)
   Anchor(Vec3L)
   WorldBudget(Int32)
+  AssetBudget(Int32)
   Scatter(ScatterSpec)
   ScatterClear(Int32)
   EmitterClear(Int32)
@@ -616,6 +624,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_CELESTIAL_CLEAR => Command::CelestialClear(reader.i32())
     CMD_ANCHOR => Command::Anchor(reader.place())
     CMD_WORLD_BUDGET => Command::WorldBudget(reader.i32())
+    CMD_ASSET_BUDGET => Command::AssetBudget(reader.i32())
     CMD_LAMP => {
       let id = reader.i32()
       let color = reader.i32()
@@ -855,6 +864,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::CelestialClear(id) => world.clear_celestial(id)
     Command::Anchor(place) => world.set_anchor(place)
     Command::WorldBudget(count) => world.set_capacity(count)
+    Command::AssetBudget(tier) => world.set_asset_budget(tier)
     Command::Scatter(spec) =>
       world.set_scatter(
         spec.id,
@@ -901,14 +911,15 @@ pub fn apply(world : World, command : Command) -> Int32 {
 }
 
 ///|
-// does the command change what a plan's records say of an entity? Six commands
-// touch the head of a plan alone: the camera, its focal length, the key light,
-// the environment, the frame's size and a ping. Every other one is counted as
-// reaching an entity, the anchor and the budget among them, although neither
-// rewrites one: what a frame keeps from the frame before is dropped whenever
-// one is applied, and dropping too much costs a frame while dropping too
-// little costs the picture. The match names every command and keeps no
-// catch-all: a command that is added is not classified until it is listed here
+// does the command change what a plan's records say of an entity? Seven
+// commands touch the head of a plan alone: the camera, its focal length, the
+// key light, the environment, the frame's size, the asset budget and a ping.
+// Every other one is counted as reaching an entity, the anchor and the entity
+// budget among them, although neither rewrites one: what a frame keeps from
+// the frame before is dropped whenever one is applied, and dropping too much
+// costs a frame while dropping too little costs the picture. The match names
+// every command and keeps no catch-all: a command that is added is not
+// classified until it is listed here
 pub fn Command::touches_entities(self : Command) -> Bool {
   match self {
     Command::Camera(_, _)
@@ -943,6 +954,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
       _,
     )
     | Command::Frame(_, _)
+    | Command::AssetBudget(_)
     | Command::Ping => false
     Command::Reset(_)
     | Command::Spawn(_, _, _, _, _)
@@ -1311,6 +1323,7 @@ test "the commands that touch no entity change none of them, and the others are 
       world.auto_exposure(),
     ),
     Command::Frame(64, 64),
+    Command::AssetBudget(BUDGET_DEFAULT),
     Command::Ping,
   ]
   for command in heads {

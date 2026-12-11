@@ -182,7 +182,7 @@ test("the API schema is the single source of truth for what the core accepts", (
     assert.ok(names.includes(required), required);
   }
   // every command a batch accepts is in the table: an agent cannot use what the reference does not say
-  const batchMethods = ["absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget"];
+  const batchMethods = ["absorption", "aoTexture", "assetBudget", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skin", "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget"];
   assert.deepEqual(batchMethods.filter((method) => !names.includes(method)), []);
   engine.reset(2);
   const mesh = engine.buildMesh({ kind: "box" });
@@ -216,6 +216,7 @@ test("the API schema is the single source of truth for what the core accepts", (
     track: (target, param) => [[{ id: 1, target, property: "position", kind: "keys", length: 60, keys: [[0, 0, 0, 0]], ...(param === "omega" || param === "damping" ? spring : {}), ...(param === "frequency" || param === "octaves" ? noise : {}) }], 0],
     environment: () => [[{}], 0],
     worldBudget: () => [[{ entities: 64 }], 0],
+    assetBudget: () => [[{ tier: "default" }], 0],
     collider: (target) => [[{ target, kind: "box", isStatic: false }], 0],
     scatter: (target, param) => {
       // the density parameters only exist for a noise-source field

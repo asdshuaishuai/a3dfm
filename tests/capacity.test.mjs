@@ -259,3 +259,34 @@ test("the palettes of a frame are budgeted by draw: past the budget the frame is
   // the bones are hidden, so only the bodies are in the plan
   assert.equal(whole(plan).length, 257);
 });
+
+test("the asset budget is a declaration outside the state, install and plan hashes", () => {
+  const plain = create_agent_field(bytes);
+  const hero = create_agent_field(bytes);
+  for (const [engine, tier] of [[plain, "default"], [hero, "hero"]]) {
+    engine.reset(5);
+    assert.equal(engine.assetBudget({ tier }).lastError, 0);
+    engine.spawn({ shape: "orb" });
+    engine.renderPlan();
+  }
+  assert.equal(plain.assetBudgetTier(), "default");
+  assert.equal(hero.assetBudgetTier(), "hero");
+  const left = plain.observe();
+  const right = hero.observe();
+  assert.equal(left.stateHashHex, right.stateHashHex);
+  assert.equal(left.installHashHex, right.installHashHex);
+  assert.equal(left.planHashHex, right.planHashHex);
+  // a tier the table does not name is refused and named
+  const bad = plain.assetBudget({ tier: "cinematic" });
+  assert.equal(bad.lastError, -5);
+  assert.equal(bad.diagnostics[0].code, "AF202");
+  // reset returns to the default; a batch may declare it as its first op
+  plain.reset(5);
+  assert.equal(plain.assetBudgetTier(), "default");
+  const batch = plain.applyScene({ ops: [
+    { method: "assetBudget", args: [{ tier: "hero" }] },
+    { method: "spawn", args: [{ shape: "orb" }] },
+  ] });
+  assert.equal(batch.code, 0);
+  assert.equal(plain.assetBudgetTier(), "hero");
+});

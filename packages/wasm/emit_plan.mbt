@@ -693,6 +693,13 @@ pub fn entity_capacity() -> Int32 {
 }
 
 ///|
+// the asset budget declared by the active world: the default or the hero tier
+#export_name("asset_budget")
+pub fn asset_budget() -> Int32 {
+  active_world().asset_budget()
+}
+
+///|
 // one past the last slot of that world that holds an alive entity
 #export_name("entity_slots_used")
 pub fn entity_slots_used() -> Int32 {

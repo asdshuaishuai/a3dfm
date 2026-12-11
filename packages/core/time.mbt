@@ -31,6 +31,9 @@ pub const TRACK_SPRING : Int32 = 2
 pub const TRACK_NOISE : Int32 = 3
 
 ///|
+pub const TRACK_OSCILLATE : Int32 = 4
+
+///|
 pub const TRACK_POSITION : Int32 = 0
 
 ///|
@@ -469,6 +472,9 @@ fn track_near_anchor(
         2L * keys[5] - keys[2],
       )
     )
+  } else if track.kind == TRACK_OSCILLATE {
+    holds(keys[0] - keys[3], keys[1] - keys[4], keys[2] - keys[5]) &&
+    holds(keys[0] + keys[3], keys[1] + keys[4], keys[2] + keys[5])
   } else {
     holds(
       keys[0] - 2L * keys[3],
@@ -694,7 +700,8 @@ pub fn World::set_track_periodic_at(
       kind != TRACK_KEYS &&
       kind != TRACK_ORBIT &&
       kind != TRACK_SPRING &&
-      kind != TRACK_NOISE
+      kind != TRACK_NOISE &&
+      kind != TRACK_OSCILLATE
     ) ||
     (mode != TRACK_CLAMP && mode != TRACK_LOOP && mode != TRACK_PINGPONG) ||
     (
@@ -775,6 +782,13 @@ pub fn World::set_track_periodic_at(
     (
       key_count != 3 ||
       !track_noise_valid(keys, property, relative, angles, wrap)
+    ) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if kind == TRACK_OSCILLATE &&
+    (
+      key_count != 2 ||
+      !track_oscillate_valid(keys, property, relative, angles, wrap)
     ) {
     return self.fail(ERR_INVALID_VALUE)
   }
@@ -968,6 +982,59 @@ fn track_orbit(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
 }
 
 ///|
+fn track_oscillate(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
+  let frequency = keys[6].to_int()
+  let phase = keys[7].to_int()
+  let scaled = moment.to_int64() * frequency.to_int64() % (60L * ONE.to_int64())
+  let angle = (scaled * TAU.to_int64() / (60L * ONE.to_int64())).to_int() +
+    phase
+  let sine = sin_q(angle).to_int64()
+  Vec3L::{
+    x: keys[0] + mul_wide(keys[3], sine),
+    y: keys[1] + mul_wide(keys[4], sine),
+    z: keys[2] + mul_wide(keys[5], sine),
+  }
+}
+
+///|
+fn track_oscillate_valid(
+  keys : FixedArray[Int64],
+  property : Int32,
+  relative : Bool,
+  angles : Bool,
+  wrap : Vec3,
+) -> Bool {
+  let frequency = keys[6].to_int()
+  let phase = keys[7].to_int()
+  if frequency <= 0 ||
+    frequency > 64 * ONE ||
+    track_abs(phase.to_int64()) > TAU.to_int64() ||
+    keys[3] < 0L ||
+    keys[4] < 0L ||
+    keys[5] < 0L {
+    return false
+  }
+  track_bound_valid(
+    angles,
+    wrap,
+    relative,
+    property,
+    keys[0] - keys[3],
+    keys[1] - keys[4],
+    keys[2] - keys[5],
+  ) &&
+  track_bound_valid(
+    angles,
+    wrap,
+    relative,
+    property,
+    keys[0] + keys[3],
+    keys[1] + keys[4],
+    keys[2] + keys[5],
+  )
+}
+
+///|
 fn track_value(track : Track, moment : Int32) -> Vec3L {
   if track.kind == TRACK_ORBIT {
     return track_orbit(track.keys, moment)
@@ -978,6 +1045,9 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
   if track.kind == TRACK_NOISE {
     let period = if track.mode == TRACK_LOOP { track.length } else { 0 }
     return track_noise(track.keys, moment, period)
+  }
+  if track.kind == TRACK_OSCILLATE {
+    return track_oscillate(track.keys, moment)
   }
   let count = track.key_count
   let last = (count - 1) * 4

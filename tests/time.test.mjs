@@ -1214,3 +1214,55 @@ test("the shared rig's carry turns one direction into another the shortest way, 
   agrees(Array.from(rig_debug_carry([1, 0, 0], [-3, 0, 0])), Array.from(rig_debug_unit([0, 0, 1], Math.PI)), "a clean half turn");
   agrees(Array.from(rig_debug_carry([0, 0, 1], [0, 0, -1])), Array.from(rig_debug_unit([0, 1, 0], Math.PI)), "the clean opposite of z turns about y");
 });
+
+test("an oscillate track is a deterministic sine and repeats at the seam", () => {
+  const setup = () => {
+    const engine = create_agent_field(bytes);
+    engine.reset(9);
+    const orb = engine.spawn({ shape: "orb", position: [0, 0.5, 0] });
+    assert.equal(engine.track({
+      id: 1,
+      target: orb.lastSpawned,
+      property: "position",
+      kind: "oscillate",
+      mode: "loop",
+      length: 60,
+      base: [0, 0.5, 0],
+      amplitude: [1, 0, 0],
+      frequency: 1,
+      phase: 0,
+    }).lastError, 0);
+    return engine;
+  };
+  const at = (engine, tick) => engine.renderAt(tick).draws[0].position;
+  const engine = setup();
+  near(at(engine, 0).x, 0);
+  near(at(engine, 15).x, 1);
+  near(at(engine, 45).x, -1);
+  near(at(engine, 60).x, 0);
+  near(at(engine, 75).x, 1);
+  const twin = setup();
+  assert.deepEqual(at(twin, 15), at(engine, 15));
+  assert.equal(engine.track({
+    id: 2,
+    target: 1,
+    property: "position",
+    kind: "oscillate",
+    length: 60,
+    base: [0, 0, 0],
+    amplitude: [-1, 0, 0],
+    frequency: 1,
+    phase: 0,
+  }).lastError, -5);
+  assert.equal(engine.track({
+    id: 3,
+    target: 1,
+    property: "position",
+    kind: "oscillate",
+    length: 60,
+    base: [0, 0, 0],
+    amplitude: [1, 0, 0],
+    frequency: 0,
+    phase: 0,
+  }).lastError, -5);
+});

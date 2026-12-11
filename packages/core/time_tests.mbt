@@ -2029,3 +2029,58 @@ test "hold and ease interpolation stay on their keys and meet at the seams" {
   assert_eq(position_at(world, 15).x, track_ease(ONE / 4))
   assert_true(track_ease(ONE / 4) < track_smooth(ONE / 4))
 }
+
+///|
+test "an oscillate track follows sine, repeats at the loop seam and is deterministic" {
+  let world = World::new()
+  world.reset(3U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, ONE, 0, 0, ONE, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_OSCILLATE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_true(near_int(position_at(world, 0).x, 0, 2))
+  assert_true(near_int(position_at(world, 15).x, ONE, 2))
+  assert_true(near_int(position_at(world, 45).x, -ONE, 2))
+  assert_true(near_int(position_at(world, 60).x, 0, 2))
+  let twin = world.copy()
+  assert_eq(position_at(twin, 15).x, position_at(world, 15).x)
+  let bad = track_keys([0, 0, 0, -ONE, 0, 0, ONE, 0])
+  assert_eq(
+    world.set_track(
+      2,
+      orb,
+      TRACK_POSITION,
+      TRACK_OSCILLATE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      bad,
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+}

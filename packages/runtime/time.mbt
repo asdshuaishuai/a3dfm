@@ -265,6 +265,36 @@ fn track_noise_keys(
 }
 
 ///|
+fn track_oscillate_keys(
+  config : JsObject,
+  relative : Bool,
+) -> Result[Array[Int64], Int32] {
+  let base = track_base(config, "base", relative)
+  let amplitude = js_vec3(js_get(to_js(config), "amplitude"))
+  let frequency = cfg_fixed(config, "frequency", 0.0F)
+  let phase = cfg_fixed(config, "phase", 0.0F)
+  if frequency <= 0 ||
+    frequency > 64 * 65536 ||
+    amplitude.x < 0.0F ||
+    amplitude.y < 0.0F ||
+    amplitude.z < 0.0F ||
+    phase < -411_775 ||
+    phase > 411_775 {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  Ok([
+    base.0,
+    base.1,
+    base.2,
+    fixed(amplitude.x).to_int64(),
+    fixed(amplitude.y).to_int64(),
+    fixed(amplitude.z).to_int64(),
+    frequency.to_int64(),
+    phase.to_int64(),
+  ])
+}
+
+///|
 fn track_command_for(
   state : EngineState,
   value : JsValue,
@@ -285,6 +315,7 @@ fn track_command_for(
     "orbit" => @core.TRACK_ORBIT
     "spring" => @core.TRACK_SPRING
     "noise" => @core.TRACK_NOISE
+    "oscillate" => @core.TRACK_OSCILLATE
     _ => return Err(@core.ERR_UNKNOWN_COMMAND)
   }
   let mode = match js_string_or(js_get(to_js(config), "mode"), "clamp") {
@@ -309,6 +340,8 @@ fn track_command_for(
     track_spring_keys(config, relative)
   } else if kind == @core.TRACK_NOISE {
     track_noise_keys(config, relative)
+  } else if kind == @core.TRACK_OSCILLATE {
+    track_oscillate_keys(config, relative)
   } else {
     track_keys(config, property, relative)
   }

@@ -656,7 +656,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "track",
       topic: "time",
       summary: "defines or replaces a time track bound to an entity property",
-      rule: "keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units), except on a target that emits, collides or carries a field, which the track has to keep within 16 units of the anchor; relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds; interp is linear, smooth, hold (each segment keeps the key before it until the next key) or ease (smootherstep within the segment) for any keys and, for the keys of a rotation, also shortest (each component takes the shortest angular step from the key before it, so a key comes to read the angle nearest the previous one and 3 to -3 passes through pi; a whole turn is no turn, use linear for that) or slerp (the orientation along the shortest arc between the two keys; absolute tracks only); sampleTracks reports the velocity of a rotation as the difference taken the short way round",
+      rule: "keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units), except on a target that emits, collides or carries a field, which the track has to keep within 16 units of the anchor; relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds; an oscillate track is base + amplitude * sin(2*pi*frequency*t + phase) with frequency in (0, 64] Hz, amplitude per axis >= 0 and phase -2*pi..2*pi radians; interp is linear, smooth, hold (each segment keeps the key before it until the next key) or ease (smootherstep within the segment) for any keys and, for the keys of a rotation, also shortest (each component takes the shortest angular step from the key before it, so a key comes to read the angle nearest the previous one and 3 to -3 passes through pi; a whole turn is no turn, use linear for that) or slerp (the orientation along the shortest arc between the two keys; absolute tracks only); sampleTracks reports the velocity of a rotation as the difference taken the short way round",
       params: [
         needed(count("id", 1.0F, 128.0)),
         whole_free("target"),
@@ -666,7 +666,7 @@ fn api_schema() -> Array[CommandSchema] {
           "scatterDiffusivity", "cameraPosition", "cameraTarget", "lightPosition",
           "lightColor", "ambientColor",
         ]),
-        choice("kind", ["keys", "orbit", "spring", "noise"]),
+        choice("kind", ["keys", "orbit", "spring", "noise", "oscillate"]),
         choice("mode", ["clamp", "loop", "pingpong"]),
         choice("interp", [
           "linear", "smooth", "shortest", "slerp", "hold", "ease",
@@ -678,6 +678,10 @@ fn api_schema() -> Array[CommandSchema] {
         free("angles"),
         vector("wrap", 0.0F, 32.0F),
         free("keys"),
+        free("base"),
+        free("amplitude"),
+        free("frequency"),
+        free("phase"),
         free("centre"),
         free("radii"),
         whole_free("period"),

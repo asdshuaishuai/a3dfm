@@ -2992,6 +2992,8 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **第四刀（2026-12-12）：图表元数据进 core 网格记录与内容哈希。** `MeshStore` 旁增 `charts`（每槽一个 `FixedArray[Int32]`，与 `quads` 同类：编辑元数据，不是渲染输入），每片四个字 `[firstFace, faceCount, firstVertex, vertexCount]`。`MeshStore::set_charts` 校验范围后写表，并用 `mesh_charts_hash` 混进网格内容哈希；bake/颜色/skin 的每次重算与复制都保留当前 charts，`updateMesh`、release、forget、truncate、revision restore 清空表（更新后的几何不能沿用旧图表）。`wasm/engine.mbt` 增 `mesh_charts_set` / `mesh_charts_length` / `mesh_charts_read`，表还是走 `MESH_INPUT`。运行时切缝 `unwrap` 在 bake/颜色/skin 都搬完后写表并刷新 host 记录，返回最终哈希；`uvCharts({meshId})` 优先读 core 里存的表，没有表时才从顶点连通分量派生。**证据**：core 测试 `set_charts` 后哈希改变、设为空表后回到原哈希、长度非 4 倍或范围越界返回 -5；切缝折片的 `chartTable` 与 `uvCharts` 逐项一致；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `1663071` 逐字节相同；`moon test --target wasm` 199/199，`npm test` 327/327。**仍待做**：材质区域切缝、内置图元 uv 布局、2048² 铺满与页面使用（图表记录已不再缺）。
 
+**第五刀（2026-12-12）：材质区域切缝。** `unwrap` 增 `regions`：一个 `[firstFace, faceCount]` 的数组，每个 span 是一个声明的区域（材质区、部件区或任何作者要分开的连续面段）。区域边界上的边成为缝；没有任何区域声明的面只与未声明面相邻，不因 `-1` 与某个区域不同而自动切开。区域之间不能重叠，span 必须落在网格面数内，否则 `-5`。`regions` 与 `angle` / `symmetry` 可以同时使用，三者都进入同一条“有缝 → 复制顶点 → 新网格”的路径。**证据**：90° 折片两个四边形各声明一个区域、`angle: 180`（不靠折角）——仍得 2 片、8 顶点；区域重叠 `[[0,3],[2,2]]`、越界 `[[0,5]]` 与不是成对 `[[0,1,2]]` 都返回 -5；13/13 场景帧输入与 `7fa1c3b` 逐字节相同；MoonBit 199/199，`npm test` 327/327。**仍待做**：内置图元 uv 布局、2048² 铺满与页面使用（页面使用与 K1 的守望者迁移一起接）。
+
 ### 17.44 0.3 C0 3DGS 可行性测量（2026-12-11；测量原型，非 C1）
 
 **目标与边界**：在决定做不做 C1（通用高斯散点原语）之前，先测 10 万高斯在核显上的帧时间与内存。测量原型只做最小路径：确定性生成、CPU 计数排序、相机朝向的椭圆面片、实例化绘制；**不做**完整 3D 协方差投影、球谐颜色、GPU 计算着色器排序、遮挡/阴影/屏幕空间反射，也不进世界状态、计划哈希或规格表。两个后端各新增一个 `renderer.benchGaussians({ count, seed, frames, width?, height? })` 测量方法，默认路径不调用它。

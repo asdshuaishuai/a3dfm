@@ -1255,6 +1255,8 @@ AgentField 的“相反方向”是：
 
 - **1.6 UV 第四刀：图表元数据进 core 网格记录与内容哈希（2026-12-12；core/wasm/runtime 作者路径；默认路径不变）。** `MeshStore` 增与 `quads` 同类的 `charts` 元数据（每槽 `FixedArray[Int32]`，每片四个字 `[firstFace, faceCount, firstVertex, vertexCount]`）：`set_charts` 校验面/顶点范围后写表，并用 `mesh_charts_hash` 把表混进网格内容哈希；bake、颜色、skin 的每次重算/复制保留当前表，`updateMesh`、release、forget、truncate 与 revision restore 清空表（新几何不能沿用旧图表）。`mesh_charts_set` / `mesh_charts_length` / `mesh_charts_read` 三个导出仍走 `MESH_INPUT`。切缝 `unwrap` 在 bake/颜色/skin 都搬完后写表并刷新 host 哈希，`uvCharts` 优先读存储表，没有表时才从顶点连通分量派生。**证据**：core 测试 `set_charts` 后哈希改变、空表回原哈希、长度非 4 倍与越界返回 -5；切缝折片 `chartTable` 与 `uvCharts` 逐项一致；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `1663071` 逐字节相同；`moon test --target wasm` 199/199，`npm test` 327/327。**仍待做**：材质区域切缝、内置图元 uv 布局、2048² 铺满与页面使用。
 
+- **1.6 UV 第五刀：材质/部件区域切缝（2026-12-12；runtime-only；默认路径不变）。** `unwrap` 增 `regions`：`[firstFace, faceCount]` 的数组，每个 span 是一个作者声明的区域（材质区、部件区或任何连续面段）；区域边界上的边成为缝。未声明区域的面（`-1`）与别的未声明面相邻时不切开，也不因邻居是某个区域就自动切开；区域之间不能重叠，span 必须在面数内，输入不是成对数组也是 -5。`regions` 与 `angle`/`symmetry` 可同时用，走同一条“有缝 → 每片私有顶点 → 新网格”的路径。**证据**：90° 折片两个四边形各声明一个区域、`angle: 180`（不靠折角）仍得 2 片/8 顶点；重叠 `[[0,3],[2,2]]`、越界 `[[0,5]]`、非成对 `[[0,1,2]]` 均 -5；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `7fa1c3b` 逐字节相同；MoonBit 199/199，`npm test` 327/327。**仍待做**：内置图元 uv 布局、2048² 铺满与页面使用。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

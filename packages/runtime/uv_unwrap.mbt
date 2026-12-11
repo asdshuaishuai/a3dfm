@@ -903,7 +903,12 @@ fn unwrap_state(state : EngineState, value : JsValue) -> JsValue {
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
-  if (angle > 0.0F && angle < 180.0F) || symmetry != "none" {
+  let regions_value = js_get(to_js(config), "regions")
+  let has_regions = !(js_is_undefined(regions_value) ||
+    js_is_null(regions_value)) &&
+    js_is_array(regions_value) &&
+    js_array_length(regions_value) > 0
+  if (angle > 0.0F && angle < 180.0F) || symmetry != "none" || has_regions {
     return unwrap_seams_state(state, value, mesh_id, found, angle, symmetry)
   }
   let vertex_count = state.host.meshes[found].vertexCount

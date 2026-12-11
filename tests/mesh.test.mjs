@@ -1014,6 +1014,14 @@ test("UV seams split a fold and a symmetry plane into charts and report the tabl
   assert.equal(listed.code, 0);
   assert.equal(listed.charts.length, 2);
   assert.equal(listed.charts.reduce((sum, chart) => sum + chart.faces, 0), 4);
+  // region spans cut the same fold even with no dihedral threshold
+  const regions = engine.unwrap({ meshId: fold.id, angle: 180, regions: [[0, 2], [2, 2]] });
+  assert.equal(regions.code, 0);
+  assert.equal(regions.charts, 2);
+  assert.equal(regions.vertices, 8);
+  assert.equal(engine.unwrap({ meshId: fold.id, regions: [[0, 3], [2, 2]] }).code, -5);
+  assert.equal(engine.unwrap({ meshId: fold.id, regions: [[0, 5]] }).code, -5);
+  assert.equal(engine.unwrap({ meshId: fold.id, regions: [[0, 1, 2]] }).code, -5);
 
   const grid = engine.buildMesh({ kind: "plane", width: 4, depth: 1, segmentsX: 8, segmentsZ: 2 });
   engine.spawnMesh({ meshId: grid.id });

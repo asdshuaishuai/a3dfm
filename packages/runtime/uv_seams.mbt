@@ -38,6 +38,7 @@ fn uv_seam_edge(
   second : Map[Int64, Int32],
   key : Int64,
   triangle : Int32,
+  regions : Array[Int32],
   a : Int32,
   b : Int32,
   cos_threshold : Float,
@@ -50,6 +51,11 @@ fn uv_seam_edge(
   }
   if other < 0 {
     return true
+  }
+  if regions[triangle] >= 0 || regions[other] >= 0 {
+    if regions[triangle] != regions[other] {
+      return true
+    }
   }
   if angle_active {
     let nx = normals[triangle * 3]
@@ -77,6 +83,7 @@ fn uv_build_seam_charts(
   triangle_count : Int32,
   angle : Float,
   symmetry : Int32,
+  regions : Array[Int32],
 ) -> (Array[Float], Array[Int32], Array[UvChart], Array[Int32]) {
   let normals = Array::make(triangle_count * 3, 0.0F)
   for triangle in 0..<triangle_count {
@@ -125,6 +132,7 @@ fn uv_build_seam_charts(
         second,
         key,
         triangle,
+        regions,
         pair.0,
         pair.1,
         cos_threshold,
@@ -556,8 +564,34 @@ fn unwrap_seams_state(
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
+  let region_value = js_get(to_js(config), "regions")
+  let regions = Array::make(triangle_count, -1)
+  if !(js_is_undefined(region_value) || js_is_null(region_value)) {
+    let spans = match nested_numbers(region_value, 2) {
+      Ok(values) => values
+      Err(_) => {
+        state.last_code = @core.ERR_INVALID_VALUE
+        return unwrap_failure(state, @core.ERR_INVALID_VALUE)
+      }
+    }
+    for span in 0..<(spans.length() / 2) {
+      let first = spans[span * 2].to_int()
+      let count = spans[span * 2 + 1].to_int()
+      if first < 0 || count < 0 || first + count > triangle_count {
+        state.last_code = @core.ERR_INVALID_VALUE
+        return unwrap_failure(state, @core.ERR_INVALID_VALUE)
+      }
+      for face in first..<(first + count) {
+        if regions[face] >= 0 {
+          state.last_code = @core.ERR_INVALID_VALUE
+          return unwrap_failure(state, @core.ERR_INVALID_VALUE)
+        }
+        regions[face] = span
+      }
+    }
+  }
   let (new_vertices, new_indices, charts, source_map) = uv_build_seam_charts(
-    vertices, indices, vertex_count, triangle_count, angle, symmetry_axis,
+    vertices, indices, vertex_count, triangle_count, angle, symmetry_axis, regions,
   )
   if new_vertices.length() / 8 > asset_mesh_vertices(state) ||
     new_indices.length() > asset_mesh_indices(state) {

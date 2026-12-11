@@ -364,8 +364,8 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "skeletonReport",
       topic: "authoring",
-      summary: "reports a skeleton declaration: its content hash, bone and root counts, joint limits and the bind reports of its meshes",
-      rule: "target carries a skeleton; the report is read-only; the content hash covers ids, parents, names, parts, joints and limits; a bind report gives the per-vertex weight sum range, the maximum influences and the unweighted vertices",
+      summary: "reports a skeleton declaration: its content hash, bone and root counts, joint limits and the bind reports of its meshes, including the probe rotation at every non-leaf joint",
+      rule: "target carries a skeleton; the report is read-only; the content hash covers ids, parents, names, parts, joints and limits; a bind report gives the per-vertex weight sum range, the maximum influences and the unweighted vertices, and probes every non-leaf joint ±30° about its axis at the bind pose: probeRotations is the number of probes, probeStretchP99 the 99th percentile of relative edge-length change, probeRigidError the same over edges whose two ends lie wholly inside or wholly outside the rotated subtree (zero when the rigid weights are exact)",
       params: [needed(whole_free("target"))],
     },
     CommandSchema::{
@@ -811,13 +811,22 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "unwrap",
       topic: "mesh",
-      summary: "unwraps a mesh into charts with least-squares conformal maps and packs them into the unit uv square; returns { code, meshId, hashHex, charts, roughCharts, faces, vertices, conformalEnergy, maxStretch, utilization, margin, iterations }",
-      rule: "meshId is a built or uploaded mesh; charts are the mesh's vertex-connected components, so an existing seam vertex starts a new chart and no vertex is split; a disk chart is solved with LSCM and pinned at two far boundary vertices, a closed or non-disk chart falls back to a planar projection and is counted in roughCharts; margin is 0..0.25 (default 0.01) and iterations 8..1024 (default 128); the uv values are written back through updateMesh, so the mesh and install hash change; the operation is not a scene-batch command",
+      summary: "unwraps a mesh into charts with least-squares conformal maps and packs them into the unit uv square; with angle or symmetry it first splits the mesh along seams and returns the new mesh and its chart table; returns { code, meshId, sourceMeshId?, hashHex, charts, roughCharts, faces, vertices, conformalEnergy, maxStretch, utilization, margin, iterations, chartTable? }",
+      rule: "meshId is a built or uploaded mesh; charts are vertex-connected triangle components, so an existing seam vertex starts a new chart; angle 0..180 (default 0, disabled) adds a seam where the dihedral angle between adjacent triangles exceeds it, and symmetry none|x|y|z (default none) adds a seam where an edge crosses that plane or lies on it; with a seam the mesh is split into a new mesh with one private vertex set per chart, so meshId is the new id and sourceMeshId the input; without one the uv values are written back through updateMesh and meshId is unchanged; a disk chart is solved with LSCM and pinned at two far boundary vertices, a closed or non-disk chart falls back to a planar projection and is counted in roughCharts; margin is 0..0.25 (default 0.01) and iterations 8..1024 (default 128); the operation is not a scene-batch command",
       params: [
         needed(whole_free("meshId")),
         range("margin", 0.0F, 0.25F),
         count("iterations", 8.0F, 1024.0F),
+        range("angle", 0.0F, 180.0F),
+        choice("symmetry", ["none", "x", "y", "z"]),
       ],
+    },
+    CommandSchema::{
+      name: "uvCharts",
+      topic: "mesh",
+      summary: "reports the uv charts of a mesh: one entry per vertex-connected component with its vertex and face counts and its uv rectangle",
+      rule: "meshId is a built, uploaded or unwrapped mesh; each chart is a vertex-connected component, so an unwrap that split seams reports its charts one by one; the report is read-only",
+      params: [needed(whole_free("meshId"))],
     },
     CommandSchema::{
       name: "sculpt",

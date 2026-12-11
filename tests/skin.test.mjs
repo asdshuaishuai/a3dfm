@@ -461,3 +461,48 @@ test("B1 geodesic gating follows the surface, not the air, inside one component"
   assert.deepEqual(Array.from(manifestMesh(second.engine, second.mesh.id).skin), words);
   assert.equal(first.engine.bind({ meshId: first.mesh.id, target: first.body, gate: "fuzzy" }).lastError, -5);
 });
+
+test("B1 probe rotation reports edge stretch and leaves rigid edges alone", () => {
+  const rigged = (engine) => {
+    engine.reset(13);
+    const mesh = engine.buildMesh({ kind: "plane", width: 4, depth: 1, segmentsX: 8, segmentsZ: 2 });
+    const body = engine.spawnMesh({ meshId: mesh.id }).lastSpawned;
+    const boneA = engine.spawn({ shape: "orb", position: [-1.5, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+    const boneB = engine.spawn({ shape: "orb", position: [-0.5, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+    const boneC = engine.spawn({ shape: "orb", position: [1.5, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+    for (const bone of [boneA, boneB, boneC]) engine.opacityMode(bone, "hidden");
+    assert.equal(engine.skeleton({
+      target: body,
+      bones: [
+        { id: boneA, parent: 0, name: "a", part: "torso", joint: { type: "revolute", axis: [0, 1, 0], min: -1, max: 1 } },
+        { id: boneB, parent: boneA, name: "b", part: "upperLimb" },
+        { id: boneC, parent: 0, name: "c", part: "upperLimb" },
+      ],
+    }).lastError, 0);
+    assert.equal(engine.bind({ meshId: mesh.id, target: body, maxInfluences: 2 }).lastError, 0);
+    return { engine, mesh, body };
+  };
+  const first = rigged(create_agent_field(bytes));
+  const report = () => first.engine.skeletonReport({ target: first.body }).bindings[0];
+  const probe = report();
+  assert.equal(probe.probeRotations, 2, "the one non-leaf joint probes both ways");
+  assert.ok(probe.probeStretchP99 > 0.05, `the joint edge stretches (${probe.probeStretchP99})`);
+  assert.ok(probe.probeRigidError < 1e-4, `rigid edges do not move (${probe.probeRigidError})`);
+  const again = rigged(create_agent_field(bytes));
+  const second = again.engine.skeletonReport({ target: again.body }).bindings[0];
+  assert.equal(second.probeRotations, probe.probeRotations);
+  assert.equal(second.probeStretchP99, probe.probeStretchP99);
+  assert.equal(second.probeRigidError, probe.probeRigidError);
+  // a skeleton with no joint has nothing to probe
+  const plain = create_agent_field(bytes);
+  plain.reset(3);
+  const mesh = plain.buildMesh({ kind: "box" });
+  const body = plain.spawnMesh({ meshId: mesh.id }).lastSpawned;
+  const bone = plain.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  plain.skeleton({ target: body, bones: [{ id: bone, parent: 0, name: "root", part: "torso" }] });
+  plain.bind({ meshId: mesh.id, target: body });
+  const none = plain.skeletonReport({ target: body }).bindings[0];
+  assert.equal(none.probeRotations, 0);
+  assert.equal(none.probeStretchP99, 0);
+  assert.equal(none.probeRigidError, 0);
+});

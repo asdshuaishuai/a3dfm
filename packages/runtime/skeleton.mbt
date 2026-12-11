@@ -251,6 +251,213 @@ fn skeleton_bone_distance(
 }
 
 ///|
+fn skeleton_probe_percentile(values : Array[Float], fraction : Float) -> Float {
+  if values.length() == 0 {
+    return 0.0F
+  }
+  values.sort()
+  let at = (Float::from_int(values.length() - 1) * fraction).to_int()
+  values[at]
+}
+
+///|
+fn skeleton_probe_rotate(
+  px : Float,
+  py : Float,
+  pz : Float,
+  centre_x : Float,
+  centre_y : Float,
+  centre_z : Float,
+  axis_x : Float,
+  axis_y : Float,
+  axis_z : Float,
+  cosine : Float,
+  sine : Float,
+) -> (Float, Float, Float) {
+  let vx = px - centre_x
+  let vy = py - centre_y
+  let vz = pz - centre_z
+  let projection = vx * axis_x + vy * axis_y + vz * axis_z
+  let cross_x = axis_y * vz - axis_z * vy
+  let cross_y = axis_z * vx - axis_x * vz
+  let cross_z = axis_x * vy - axis_y * vx
+  (
+    centre_x +
+    vx * cosine +
+    cross_x * sine +
+    axis_x * projection * (1.0F - cosine),
+    centre_y +
+    vy * cosine +
+    cross_y * sine +
+    axis_y * projection * (1.0F - cosine),
+    centre_z +
+    vz * cosine +
+    cross_z * sine +
+    axis_z * projection * (1.0F - cosine),
+  )
+}
+
+///|
+fn skeleton_probe_report(
+  bones : Array[SkeletonBone],
+  heads : Array[Vec3F],
+  vertices_value : JsValue,
+  indices_value : JsValue,
+  skin_indices : Array[Int32],
+  skin_weights : Array[Float],
+  vertex_count : Int32,
+) -> (Int32, Float, Float) {
+  let bone_count = bones.length()
+  let has_child = Array::make(bone_count, false)
+  for bone in bones {
+    if bone.parent != 0 {
+      for index in 0..<bone_count {
+        if bones[index].id == bone.parent {
+          has_child[index] = true
+        }
+      }
+    }
+  }
+  let positions : Array[Float] = []
+  for index in 0..<(vertex_count * 8) {
+    positions.push(js_float_or(js_array_get(vertices_value, index), 0.0F))
+  }
+  let mesh_indices = to_js(indices_value)
+  let stretch : Array[Float] = []
+  let rigid : Array[Float] = []
+  let mut rotations = 0
+  for candidate in 0..<bone_count {
+    if !bones[candidate].has_joint || !has_child[candidate] {
+      continue
+    }
+    let ancestor = bones[candidate].id
+    let subtree = Array::make(bone_count, false)
+    for index in 0..<bone_count {
+      let mut parent = bones[index].parent
+      let mut inside = bones[index].id == ancestor
+      while parent != 0 && !inside {
+        if parent == ancestor {
+          inside = true
+        } else {
+          let mut next = 0
+          for other in 0..<bone_count {
+            if bones[other].id == parent {
+              next = bones[other].parent
+            }
+          }
+          if next == parent {
+            parent = 0
+          } else {
+            parent = next
+          }
+        }
+      }
+      subtree[index] = inside
+    }
+    let share = Array::make(vertex_count, 0.0F)
+    for vertex in 0..<vertex_count {
+      let mut value = 0.0F
+      for slot in 0..<4 {
+        let weight = skin_weights[vertex * 4 + slot]
+        if weight > 0.0F {
+          let bone = skin_indices[vertex * 4 + slot]
+          if bone >= 0 && bone < bone_count && subtree[bone] {
+            value += weight
+          }
+        }
+      }
+      share[vertex] = value
+    }
+    let axis = bones[candidate].axis
+    let (axis_x, axis_y, axis_z) = (axis.x, axis.y, axis.z)
+    let axis_length = (axis_x * axis_x + axis_y * axis_y + axis_z * axis_z).sqrt()
+    let (ux, uy, uz) = if axis_length < 0.0000001F {
+      (0.0F, 1.0F, 0.0F)
+    } else {
+      (axis_x / axis_length, axis_y / axis_length, axis_z / axis_length)
+    }
+    let head = heads[candidate]
+    for sign in [1.0F, -1.0F] {
+      let cosine = 0.8660254F
+      let sine = 0.5F * sign
+      let shift : Array[Float] = []
+      for vertex in 0..<vertex_count {
+        let base = vertex * 8
+        let (px, py, pz) = (
+          positions[base],
+          positions[base + 1],
+          positions[base + 2],
+        )
+        let (rx, ry, rz) = skeleton_probe_rotate(
+          px,
+          py,
+          pz,
+          head.x,
+          head.y,
+          head.z,
+          ux,
+          uy,
+          uz,
+          cosine,
+          sine,
+        )
+        let amount = share[vertex]
+        shift.push((rx - px) * amount)
+        shift.push((ry - py) * amount)
+        shift.push((rz - pz) * amount)
+      }
+      for triangle in 0..<(js_array_length(mesh_indices) / 3) {
+        let a = js_whole(js_array_get(mesh_indices, triangle * 3))
+        let b = js_whole(js_array_get(mesh_indices, triangle * 3 + 1))
+        let c = js_whole(js_array_get(mesh_indices, triangle * 3 + 2))
+        for pair in [(a, b), (b, c), (c, a)] {
+          let first = pair.0
+          let second = pair.1
+          if first < 0 ||
+            first >= vertex_count ||
+            second < 0 ||
+            second >= vertex_count {
+            continue
+          }
+          let ax = positions[first * 8]
+          let ay = positions[first * 8 + 1]
+          let az = positions[first * 8 + 2]
+          let bx = positions[second * 8]
+          let by = positions[second * 8 + 1]
+          let bz = positions[second * 8 + 2]
+          let bind = ((bx - ax) * (bx - ax) +
+          (by - ay) * (by - ay) +
+          (bz - az) * (bz - az)).sqrt()
+          if bind < 0.000001F {
+            continue
+          }
+          let probe = ((bx + shift[second * 3] - ax - shift[first * 3]) *
+          (bx + shift[second * 3] - ax - shift[first * 3]) +
+          (by + shift[second * 3 + 1] - ay - shift[first * 3 + 1]) *
+          (by + shift[second * 3 + 1] - ay - shift[first * 3 + 1]) +
+          (bz + shift[second * 3 + 2] - az - shift[first * 3 + 2]) *
+          (bz + shift[second * 3 + 2] - az - shift[first * 3 + 2])).sqrt()
+          let error = (probe / bind - 1.0F).abs()
+          stretch.push(error)
+          let first_share = share[first]
+          let second_share = share[second]
+          if (first_share < 0.001F && second_share < 0.001F) ||
+            (first_share > 0.999F && second_share > 0.999F) {
+            rigid.push(error)
+          }
+        }
+      }
+      rotations += 1
+    }
+  }
+  (
+    rotations,
+    skeleton_probe_percentile(stretch, 0.99F),
+    skeleton_probe_percentile(rigid, 0.99F),
+  )
+}
+
+///|
 fn skeleton_zero_ints(count : Int32) -> Array[Int32] {
   let values : Array[Int32] = []
   for _ in 0..<count {
@@ -825,6 +1032,15 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
         max_seen = used
       }
     }
+    let (probe_rotations, probe_stretch_p99, probe_rigid_error) = skeleton_probe_report(
+      bones,
+      heads,
+      to_js(state.host.meshes[found].vertices),
+      to_js(state.host.meshes[found].indices),
+      indices,
+      weights,
+      vertex_count,
+    )
     state.bind_reports[mesh_id] = BindReport::{
       mesh: mesh_id,
       target,
@@ -841,6 +1057,9 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       },
       rigid_components,
       cross_component_vertices,
+      probe_rotations,
+      probe_stretch_p99,
+      probe_rigid_error,
     }
   }
   observation
@@ -966,6 +1185,9 @@ fn skeleton_report_state(state : EngineState, value : JsValue) -> JsValue {
         "crossComponentVertices",
         to_js(binding.cross_component_vertices),
       )
+      js_set(item, "probeRotations", to_js(binding.probe_rotations))
+      js_set(item, "probeStretchP99", to_js(binding.probe_stretch_p99))
+      js_set(item, "probeRigidError", to_js(binding.probe_rigid_error))
       bindings.push(to_js(item))
     }
   })

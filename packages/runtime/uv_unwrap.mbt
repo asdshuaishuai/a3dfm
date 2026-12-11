@@ -886,9 +886,25 @@ fn unwrap_state(state : EngineState, value : JsValue) -> JsValue {
   }
   let margin = js_float_or(js_get(to_js(config), "margin"), 0.01F)
   let iterations = cfg_int(config, "iterations", 128)
-  if margin < 0.0F || margin > 0.25F || iterations < 8 || iterations > 1024 {
+  let angle = js_float_or(js_get(to_js(config), "angle"), 0.0F)
+  let symmetry = js_string_or(js_get(to_js(config), "symmetry"), "none")
+  if margin < 0.0F ||
+    margin > 0.25F ||
+    iterations < 8 ||
+    iterations > 1024 ||
+    angle < 0.0F ||
+    angle > 180.0F ||
+    (
+      symmetry != "none" &&
+      symmetry != "x" &&
+      symmetry != "y" &&
+      symmetry != "z"
+    ) {
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  if (angle > 0.0F && angle < 180.0F) || symmetry != "none" {
+    return unwrap_seams_state(state, value, mesh_id, found, angle, symmetry)
   }
   let vertex_count = state.host.meshes[found].vertexCount
   let source = to_js(state.host.meshes[found].vertices)
@@ -1092,6 +1108,16 @@ fn register_unwrap(api : JsObject, state : EngineState) -> Unit {
     to_js(fn(value : JsValue) -> JsValue {
       note_config(state, "unwrap", value)
       let result = unwrap_state(state, value)
+      sync_last_code(api, state)
+      result
+    }),
+  )
+  js_set(
+    api,
+    "uvCharts",
+    to_js(fn(value : JsValue) -> JsValue {
+      note_config(state, "uvCharts", value)
+      let result = uv_charts_state(state, value)
       sync_last_code(api, state)
       result
     }),

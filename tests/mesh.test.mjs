@@ -983,3 +983,46 @@ test("UV unwrap charts by topology, is deterministic and reports conformality", 
   assert.equal(engine.unwrap({ meshId: plane.id, iterations: 4 }).code, -5);
   assert.equal(engine.unwrap({ meshId: 999 }).code, -4);
 });
+
+test("UV seams split a fold and a symmetry plane into charts and report the table", () => {
+  const engine = create_agent_field(bytes);
+  const vertex = (position) => [...position, 0, 0, 0, 0, 0];
+  // two quads sharing the edge (1,0,0)-(1,1,0), folded up by 90 degrees
+  const fold = engine.uploadMesh([
+    ...vertex([0, 0, 0]),
+    ...vertex([1, 0, 0]),
+    ...vertex([1, 1, 0]),
+    ...vertex([0, 1, 0]),
+    ...vertex([1, 1, 1]),
+    ...vertex([1, 0, 1]),
+  ], [0, 1, 2, 0, 2, 3, 1, 5, 4, 1, 4, 2]);
+  assert.equal(fold.code, 0);
+  const plain = engine.unwrap({ meshId: fold.id });
+  assert.equal(plain.code, 0);
+  assert.equal(plain.meshId, fold.id, "no seam keeps the mesh it was given");
+  assert.equal(plain.charts, 1);
+  const split = engine.unwrap({ meshId: fold.id, angle: 45 });
+  assert.equal(split.code, 0);
+  assert.notEqual(split.meshId, fold.id, "a seam makes a split mesh");
+  assert.equal(split.sourceMeshId, fold.id);
+  assert.equal(split.charts, 2);
+  assert.equal(split.chartTable.length, 2);
+  assert.equal(split.chartTable.reduce((sum, chart) => sum + chart.faces, 0), 4);
+  assert.equal(split.vertices, 8, "the two shared hinge vertices are copied once per chart");
+  assert.equal(split.faces, 4);
+  const listed = engine.uvCharts({ meshId: split.meshId });
+  assert.equal(listed.code, 0);
+  assert.equal(listed.charts.length, 2);
+  assert.equal(listed.charts.reduce((sum, chart) => sum + chart.faces, 0), 4);
+
+  const grid = engine.buildMesh({ kind: "plane", width: 4, depth: 1, segmentsX: 8, segmentsZ: 2 });
+  engine.spawnMesh({ meshId: grid.id });
+  const mirrored = engine.unwrap({ meshId: grid.id, symmetry: "x" });
+  assert.equal(mirrored.code, 0);
+  assert.notEqual(mirrored.meshId, grid.id);
+  assert.equal(mirrored.charts, 2);
+  assert.equal(mirrored.chartTable.length, 2);
+  assert.equal(engine.uvCharts({ meshId: mirrored.meshId }).charts.length, 2);
+  assert.equal(engine.unwrap({ meshId: grid.id, symmetry: "w" }).code, -5);
+  assert.equal(engine.unwrap({ meshId: grid.id, angle: 181 }).code, -5);
+});

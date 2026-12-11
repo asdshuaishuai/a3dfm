@@ -627,6 +627,9 @@ pub(all) struct BindReport {
   components : Int32
   rigid_components : Int32
   cross_component_vertices : Int32
+  probe_rotations : Int32
+  probe_stretch_p99 : Float
+  probe_rigid_error : Float
 }
 
 ///|

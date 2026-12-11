@@ -321,6 +321,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
     strand: () => ({ spine: [[0, 0, 0], [0, 1, 0]], radius: 0.1, taper: 0.5, sides: 4, twist: 0 }),
     drape: () => ({ width: 1, depth: 1, segmentsX: 2, segmentsZ: 2, folds: 1, amplitude: 0.1, sag: 0.1 }),
     unwrap: () => ({ meshId: mesh.id, margin: 0.01, iterations: 8 }),
+    uvCharts: () => ({ meshId: mesh.id }),
     rsi: (target) => ({ target, metrics: [{ kind: "coverage", min: 0.02 }], mutations: [{ op: "move", rate: 0.5 }], budget: { candidates: 2 } }),
   };
   // and those that take an integer positionally: [the parameter, the

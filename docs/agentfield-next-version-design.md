@@ -3067,6 +3067,8 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **第二刀（2026-12-12）：振荡轨道，Protocol 64。** `kind: "oscillate"` 是 `base + amplitude × sin(2π·frequency·t + phase)`：`base` 是世界位置（relative 时是偏移），`amplitude` 每轴非负，`frequency` 在 (0, 64] Hz，`phase` 在 ±2π；t 是秒（tick / 60），角度在 `moment × frequency` 上先对 60 秒取模再乘 `TAU`，所以 5 184 000 tick 也不会溢出 Q16.16 的角。它复用 spring/noise 的 keys 布局（两键、8 字），不新增字段；新 kind 的枚举值是协议语义，`PROTOCOL_VERSION` 63 → 64，帧布局与 Plan 67 不变。**证据**：core 201/201——1 Hz、振幅 1、长 60：0 tick 为 0、15 为 +1、45 为 −1、60 回到 0，loop 在 60/75 连续，副本同值；负振幅在 core 被拒。Node 332/332——API 同四点与同引擎一致，负振幅/零频率 -5，诊断消息列出 `oscillate`；13/13 场景帧输入与 `936bcaf` 逐字节相同。**仍待做**：速率积分、循环图样、多骨 IK、接触窗口烘焙、页面使用；`phase` 目前是弧度值而非键或图样参数。
 
+**第三刀（2026-12-12）：速率积分轨道，Protocol 65。** `kind: "rate"` 以 `from` 为起始值、`keys: [[tick, vx, vy, vz], ...]` 为每秒速度，按 tick 积分：值在第一个键的 tick 等于 `from`，每段 `rate × (ticks / 60)`，Q16.16 整数运算。键布局是“一个占位键 + 每个速度键”：`[0, from.x, from.y, from.z, tick1, vx1, vy1, vz1, ...]`，`key_count = 1 + 速度键数`；这样复用现有轨道存储而不新增字段，`track_keys_placed` 只把 `from` 三个字当位置搬进世界帧，速度键不动。校验：至少一个速度键、tick 非负且严格递增、每轴速度 |v| ≤ 64 单位/秒、`from` 与“最坏情况下 `abs(vx)+abs(vy)+abs(vz)` 在整段上的积分”都过 `track_bound_valid`/`nearechor`；新的 kind 枚举值把 `PROTOCOL_VERSION` 从 64 升到 65，帧布局与 Plan 67 不变。**证据**：core 202/202——`from 0`、速度 1 单位/秒 0–60、2 单位/秒 60–120：0/30/60/90/120 的 x 为 0/0.5/1/2/3，loop 在 60 回 0、90 为 0.5，负/超 64 速度被拒；Node 333/333——API 同五点、同引擎逐位一致，`from`/速度键顺序错误与 100 单位/秒 -5；13/13 场景帧输入与 `b66e54c` 逐字节相同。**仍待做**：循环图样、多骨 IK、接触窗口烘焙、页面使用。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

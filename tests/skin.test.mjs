@@ -281,3 +281,62 @@ test("a page that kept an uploaded mesh's id draws it again after a reset, and b
   assert.equal(engine.meshHash(second.mesh), hash, "bound the second time as it was the first");
   assert.equal(skinned(second.mesh), 0, "skinned again on the second opening");
 });
+
+test("a skeleton declaration binds a mesh with fixed weights, and the declaration hashes by content", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(5);
+  const root = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  const bone1 = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  const bone2 = engine.spawn({ shape: "orb", position: [0, 1, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  for (const bone of [bone1, bone2]) engine.opacityMode(bone, "hidden");
+  const vertices = [
+    0, 0, 0, 0, 0, 1, 0, 0,
+    1, 0, 0, 0, 0, 1, 1, 0,
+    0, 1, 0, 0, 0, 1, 0, 1,
+  ];
+  const mesh = engine.uploadMesh(vertices, [0, 1, 2]);
+  assert.equal(mesh.code, 0);
+  engine.spawnMesh({ meshId: mesh.id });
+  const declaration = {
+    target: root,
+    bones: [
+      { id: bone1, parent: 0, name: "root", part: "torso" },
+      { id: bone2, parent: bone1, name: "tip", part: "head", joint: { type: "revolute", axis: [1, 0, 0], min: -0.5, max: 0.5 } },
+    ],
+  };
+  const stateBefore = engine.observe().stateHashHex;
+  assert.equal(engine.skeleton(declaration).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, stateBefore, "the declaration is authoring input, not world state");
+  const first = engine.skeletonReport({ target: root });
+  assert.equal(first.code, 0);
+  assert.equal(first.bones, 2);
+  assert.equal(first.roots, 1);
+  assert.match(first.hashHex, /^[0-9a-f]{16}$/);
+  assert.equal(first.joints.length, 1);
+  assert.equal(engine.skeleton(declaration).lastError, 0);
+  assert.equal(engine.skeletonReport({ target: root }).hashHex, first.hashHex);
+  assert.equal(engine.bind({ meshId: mesh.id, target: root, maxInfluences: 2, falloff: 2 }).lastError, 0);
+  const report = engine.skeletonReport({ target: root });
+  assert.equal(report.bindings.length, 1);
+  assert.ok(report.bindings[0].weightMin > 0.999 && report.bindings[0].weightMax < 1.001);
+  assert.ok(report.bindings[0].maxInfluences <= 2);
+  assert.equal(report.bindings[0].unweighted, 0);
+  assert.deepEqual(Array.from(manifestMesh(engine, mesh.id).bones), [bone1, bone2]);
+  // a duplicate name and a cycle are refused with a diagnostic
+  const duplicate = engine.skeleton({
+    target: root,
+    bones: [
+      { id: bone1, parent: 0, name: "same", part: "torso" },
+      { id: bone2, parent: bone1, name: "same", part: "head" },
+    ],
+  });
+  assert.equal(duplicate.lastError, -5);
+  const cycle = engine.skeleton({
+    target: root,
+    bones: [
+      { id: bone1, parent: bone2, name: "a", part: "torso" },
+      { id: bone2, parent: bone1, name: "b", part: "head" },
+    ],
+  });
+  assert.equal(cycle.lastError, -5);
+});

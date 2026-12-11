@@ -340,6 +340,33 @@ fn api_schema() -> Array[CommandSchema] {
       params: [whole_free("id")],
     },
     CommandSchema::{
+      name: "skeleton",
+      topic: "mesh",
+      summary: "declares a skeleton on a target entity: bones name existing entities, their parent in the same declaration, a part class and optional joint limits; the declaration is authoring input, the skin it produces is what the world hashes",
+      rule: "target is an existing entity; bones is 1..150 entries { id, parent, name, part, joint? }; ids and names are unique; parent is 0 or another bone; part is head, torso, upperLimb, lowerLimb, tail, wing, hand, foot or other; joint is { type: revolute|continuous|prismatic, axis, min, max } and min <= max unless continuous; a cycle, a missing entity or a bad field is refused; the declaration is not in the state, install or plan hash, and skeletonReport gives its content hash",
+      params: [needed(whole_free("target")), needed(free("bones"))],
+    },
+    CommandSchema::{
+      name: "bind",
+      topic: "mesh",
+      summary: "binds a mesh to a declared skeleton with fixed-mathematics weights: nearest bone segments, inverse-distance falloff, at most four influences, normalized to one; the result is written into the existing skin",
+      rule: "meshId is a built or uploaded mesh, target carries a skeleton; maxInfluences is 1..4 (default 4), falloff 1..4 (default 2), parts optionally limits the bone part classes; the weights are written through skin, so the mesh and install hash change and the renderer is untouched; the bind pose is the bones' authored pose; skeletonReport reads the weights back",
+      params: [
+        needed(whole_free("meshId")),
+        needed(whole_free("target")),
+        count("maxInfluences", 1.0F, 4.0F),
+        range("falloff", 1.0F, 4.0F),
+        free("parts"),
+      ],
+    },
+    CommandSchema::{
+      name: "skeletonReport",
+      topic: "authoring",
+      summary: "reports a skeleton declaration: its content hash, bone and root counts, joint limits and the bind reports of its meshes",
+      rule: "target carries a skeleton; the report is read-only; the content hash covers ids, parents, names, parts, joints and limits; a bind report gives the per-vertex weight sum range, the maximum influences and the unweighted vertices",
+      params: [needed(whole_free("target"))],
+    },
+    CommandSchema::{
       name: "paint",
       topic: "mesh",
       summary: "paints a texture over a mesh's parameter domain and returns { code, id, hashHex, width, height }: the mesh's normals and baked fields rasterised per texel, then edge-preserving diffusion from sparse seeds, which hold, so the seeds' colour (or roughness or height) fills the domain without crossing geometric edges",

@@ -2822,6 +2822,52 @@ studio 11.9 → 11.9、lens 18.6 → 18.8、forge 10.4 → 10.4、gallery 20.5 �
 
 **8. 明确不在 V2 新计划里做的。** 不为第 13 章加任何引擎特判；不做交互式雕刻界面——雕刻通过命令与脚本完成（引擎不做输入系统，清单 GAME-1），日后要让建模师在页面里直接雕再单独立项；不做刚体、布料与毛发的物理求解（清单 GAME-2、ANI-6）——褶与垂坠是形体，由 `drape` 与轨道表达。
 
+### 17.39 B0 骨架与绑定进引擎（V2.1 工作包 1.2；2026-12-11 设计，用户已答三问）
+
+**目标**：把“骨架 + 绑定”从页面代码提进引擎，成为有校验、有诊断、有报告的类型化对象；渲染器与着色器不动。用户 2026-12-11 对三问的回答：**通用概念**（不预设人形，不出现章节名）、**过三准绳与学习算子冻结**、**默认值下不要求逐字节不变**（骨架/绑定落地若要改页面骨架，可以重录摘要，但必须写明原因）。
+
+**决定一：骨头仍是实体，骨架声明是类型化的作者记录，不是新实体。**
+现有的蒙皮机制已经以实体为骨头：`skin(mesh, { bones, indices, weights })` 记录骨头实体 id，`bone_palette` 在求值时用骨头的作者姿态与求值姿态算调色板。B0 不改变这一点：骨架声明是挂在目标实体上的**作者记录**，字段为
+`target`、`bones: [{ id, parent, name, part, joint? }]`：
+- `id` 必须是已存在的实体；`parent` 是同一骨架里的另一根骨或 0；
+- `name` 在骨架内唯一，运动按名字引用；
+- `part` 是通用部件类别（`head` / `torso` / `upperLimb` / `lowerLimb` / `tail` / `wing` / `hand` / `foot` / `other`），不预设人形；
+- `joint` 可选：`type`（`revolute` / `continuous` / `prismatic`）、`axis`、`min`、`max`；没有 `joint` 的骨不限位。
+
+**决定二：声明不进世界状态哈希；进哈希的是它算出来的 skin。**
+骨架声明是绑定的输入，像 `buildMesh` 的规格：真正成为权威状态的是蒙皮结果（mesh 的 `bones` / `skin` 字，已进网格内容哈希、安装哈希与计划里的 palette）。因此：
+- `World::state_hash` 不因 `skeleton` 改变；骨头实体本身照旧进哈希；
+- `engine.skeletonReport()` 给出声明的 **内容哈希**（64 位），同一份声明两次得到同一串；
+- `engine.bind()` 写现有 `skin`，于是网格/安装哈希改变，渲染器只读原有的 palette 契约。
+这样默认场景（不声明骨架）的所有哈希与像素不变；页面把某个骨架迁到引擎后，摘要按“重录”处理。
+
+**决定三：绑定姿态 = 绑定时骨头的作者姿态。**
+`bind` 使用骨头的作者姿态（与现有 `skin` 的绑定语义一致）计算权重；它把声明的键盘快照写进报告，供绑定报告与限位检查读取，但不新增 palette 字段，也不改着色器。若以后需要“绑定姿态与作者姿态分离”，另立 ABI 设计。
+
+**决定四：权重是固定数学，先做距离权重，平滑留给 A2。**
+`bind({ meshId, target, maxInfluences?, falloff?, parts? })`：
+- 在目标实体的局部空间里，把每根骨看成从骨头原点到子骨原点的线段（叶骨用骨头原点）；
+- 每个顶点取最近的 `maxInfluences`（默认 4，最多 4）根骨，权重 `1 / (d + ε)^falloff`（`falloff` 默认 2），归一化到和 1；`parts` 可以限定只绑某几类部件；
+- 结果写进现有 `skin`；顶点数必须与网格一致，否则拒绝并点名；
+- 没有网格邻接，所以不做测地门控与邻域平滑；这两件与 1.3 A2 的邻接结构一起做。
+
+**决定五：报告先报可算的量，探针指标等 A2。**
+`engine.skeletonReport({ target, ticks? })` 返回：
+- 声明的内容哈希、骨头数、链数、每类部件的骨数；
+- 已绑网格的权重和的最小/最大、每顶点最大影响数、未加权顶点数；
+- 关节限位：声明本身的范围合法性；给了 `ticks` 时，用 `sampleTracks` 在这些 tick 上检查驱动该骨的轨道值是否越限（咨询性，不阻止提交）。
+探针转动（每根非叶关节 ±30°，量皮肤边长变化的 99 分位与刚性件误差）需要网格邻接与更完整的绑定数据，排在 A2 之后。
+
+**决定六：第一刀的边界。**
+- `engine.skeleton` / `engine.bind` / `engine.skeletonReport` 是 runtime 的作者命令，不改 core/ABI、不改两个后端、不改着色器；
+- 默认场景不声明骨架，哈希/像素不变；
+- 页面层（`demo/src/rig_common.mbt`）暂不迁移；等 A2 邻接、B1 门控与报告指标齐了，在鹈鹕/守望者上切换并重录摘要；
+- 学习式骨架/权重预测不拿；外部资产不拿。
+
+**要用户后续定的事**：骨架声明是否最终要进 core 状态哈希（如果它影响求值而不只是绑定输入）；`falloff` 的默认值与部件过滤的默认范围；`bind` 覆盖已有 skin 是否要先 `clearSkin`（第一刀选择覆盖并在报告里说明）。
+
+**落地（2026-12-11，第一刀；runtime-only，无 core/ABI 改动）**：`packages/runtime/skeleton.mbt` 提供 `engine.skeleton({ target, bones })`、`engine.bind({ meshId, target, maxInfluences?, falloff?, parts? })` 与 `engine.skeletonReport({ target })`；声明按目标实体存在 `EngineState.skeletons`，随修订暂存/提交/回滚，`reset` 清空。**证据**：`tests/skin.test.mjs` 的两骨声明两次得到同一 `hashHex`；声明前后 `stateHash` 不变；`bind` 后 `skeletonReport().bindings[0].weightMin/Max` 在 1 附近、`maxInfluences ≤ 2`、`unweighted = 0`，安装清单的 `bones` 为两根骨；重复名字与环被 `-5` 拒绝；十三章的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `98dacaa` 逐字节相同（`tmp/compare-scenes.mjs`）；`npm test` 318/318，MoonBit 198/198。**第一刀未做**：关节限位的轨道值检查（声明范围已校验，`ticks` 采样报告未接）、邻接上的平滑与测地门控（等 A2）、探针转动报告、页面层鹈鹕/守望者的迁移（仍用 `rig_common.mbt` 的权重）。这些在 1.2 的后续刀或 1.4 B1 里完成。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

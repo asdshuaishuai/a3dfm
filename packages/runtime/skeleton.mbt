@@ -1,0 +1,541 @@
+///|
+fn skeleton_part_valid(part : String) -> Bool {
+  part == "head" ||
+  part == "torso" ||
+  part == "upperLimb" ||
+  part == "lowerLimb" ||
+  part == "tail" ||
+  part == "wing" ||
+  part == "hand" ||
+  part == "foot" ||
+  part == "other"
+}
+
+///|
+fn skeleton_joint_valid(joint : String) -> Bool {
+  joint == "revolute" || joint == "continuous" || joint == "prismatic"
+}
+
+///|
+fn skeleton_id_exists(entities : JsArray, id : Int32) -> Bool {
+  let list = to_js(entities)
+  for index in 0..<js_array_length(list) {
+    if js_int(js_array_get(list, index), "id") == id {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn skeleton_id_listed(ids : Array[Int32], id : Int32) -> Bool {
+  for item in ids {
+    if item == id {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn skeleton_name_listed(names : Array[String], name : String) -> Bool {
+  for item in names {
+    if item == name {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn skeleton_from_config(
+  state : EngineState,
+  value : JsValue,
+) -> Result[Skeleton, Int32] {
+  let config = config_object(value)
+  let target = cfg_int(config, "target", 0)
+  if target == outside_every_range {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let list = js_get(to_js(config), "bones")
+  if !js_is_array(list) {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  let limit = @core.budget_skin_bones(wasm_asset_budget(state.exports))
+  let count = js_array_length(list)
+  if count < 1 || count > limit {
+    return Err(@core.ERR_CAPACITY)
+  }
+  let observation = observe_state(state, true)
+  let entities = observation.entities
+  if !skeleton_id_exists(entities, target) {
+    return Err(@core.ERR_NOT_FOUND)
+  }
+  let bones : Array[SkeletonBone] = []
+  let ids : Array[Int32] = []
+  let names : Array[String] = []
+  for index in 0..<count {
+    let entry = js_array_get(list, index)
+    let id = js_int(entry, "id")
+    if id == outside_every_range {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    if id < 1 || !skeleton_id_exists(entities, id) {
+      return Err(@core.ERR_NOT_FOUND)
+    }
+    if skeleton_id_listed(ids, id) {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    let name = js_string_or(js_get(entry, "name"), "")
+    if name.length() == 0 || skeleton_name_listed(names, name) {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    let part = js_string_or(js_get(entry, "part"), "other")
+    if !skeleton_part_valid(part) {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    let parent = js_int(entry, "parent")
+    if parent == outside_every_range {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    let joint_value = js_get(entry, "joint")
+    let mut joint = ""
+    let mut axis = Vec3F::{ x: 0.0F, y: 1.0F, z: 0.0F, }
+    let mut limit_low = 0.0F
+    let mut limit_high = 0.0F
+    let mut has_joint = false
+    if !(js_is_undefined(joint_value) || js_is_null(joint_value)) {
+      let joint_config = config_object(joint_value)
+      joint = js_string_or(js_get(to_js(joint_config), "type"), "")
+      if !skeleton_joint_valid(joint) {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      axis = config_vec3(joint_config, "axis", axis)
+      limit_low = js_float_or(js_get(to_js(joint_config), "min"), 0.0F)
+      limit_high = js_float_or(js_get(to_js(joint_config), "max"), 0.0F)
+      if joint != "continuous" && limit_low > limit_high {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      has_joint = true
+    }
+    bones.push(SkeletonBone::{
+      id,
+      parent,
+      name,
+      part,
+      joint,
+      axis,
+      limit_low,
+      limit_high,
+      has_joint,
+    })
+    ids.push(id)
+    names.push(name)
+  }
+  for bone in bones {
+    if bone.parent != 0 && !skeleton_id_listed(ids, bone.parent) {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+    let mut cursor = bone.parent
+    let mut steps = 0
+    while cursor != 0 && steps <= bones.length() {
+      if cursor == bone.id {
+        return Err(@core.ERR_INVALID_VALUE)
+      }
+      let mut next = 0
+      for other in bones {
+        if other.id == cursor {
+          next = other.parent
+        }
+      }
+      cursor = next
+      steps += 1
+    }
+    if steps > bones.length() {
+      return Err(@core.ERR_INVALID_VALUE)
+    }
+  }
+  Ok(Skeleton::{ target, bones, })
+}
+
+///|
+fn skeleton_bone_position(entities : JsArray, id : Int32) -> Vec3F {
+  let list = to_js(entities)
+  for index in 0..<js_array_length(list) {
+    let entity = js_array_get(list, index)
+    if js_int(entity, "id") == id {
+      let position = js_get(entity, "position")
+      return Vec3F::{
+        x: js_float_or(js_get(position, "x"), 0.0F),
+        y: js_float_or(js_get(position, "y"), 0.0F),
+        z: js_float_or(js_get(position, "z"), 0.0F),
+      }
+    }
+  }
+  Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
+}
+
+///|
+fn skeleton_segment_distance(
+  point : Vec3F,
+  head : Vec3F,
+  tail : Vec3F,
+) -> Float {
+  let dx = tail.x - head.x
+  let dy = tail.y - head.y
+  let dz = tail.z - head.z
+  let length2 = dx * dx + dy * dy + dz * dz
+  let mut t = 0.0F
+  if length2 > 0.000001F {
+    t = (
+        (point.x - head.x) * dx +
+        (point.y - head.y) * dy +
+        (point.z - head.z) * dz
+      ) /
+      length2
+    if t < 0.0F {
+      t = 0.0F
+    } else if t > 1.0F {
+      t = 1.0F
+    }
+  }
+  let x = head.x + dx * t
+  let y = head.y + dy * t
+  let z = head.z + dz * t
+  let ax = point.x - x
+  let ay = point.y - y
+  let az = point.z - z
+  (ax * ax + ay * ay + az * az).sqrt()
+}
+
+///|
+fn skeleton_bone_distance(
+  point : Vec3F,
+  bone : SkeletonBone,
+  bones : Array[SkeletonBone],
+  entities : JsArray,
+) -> Float {
+  let head = skeleton_bone_position(entities, bone.id)
+  let mut best = skeleton_segment_distance(point, head, head)
+  let mut children = 0
+  for other in bones {
+    if other.parent == bone.id {
+      let tail = skeleton_bone_position(entities, other.id)
+      let distance = skeleton_segment_distance(point, head, tail)
+      if distance < best {
+        best = distance
+      }
+      children += 1
+    }
+  }
+  let _ = children
+  best
+}
+
+///|
+fn skeleton_part_allowed(parts : Array[String], part : String) -> Bool {
+  if parts.length() == 0 {
+    return true
+  }
+  for item in parts {
+    if item == part {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
+  let config = config_object(value)
+  let mesh_id = cfg_int(config, "meshId", 0)
+  let target = cfg_int(config, "target", 0)
+  if mesh_id == outside_every_range || target == outside_every_range {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
+  let found = host_mesh_index(state, mesh_id)
+  if found < 0 {
+    return failed_command(state, @core.ERR_NOT_FOUND)
+  }
+  let skeleton = match state.skeletons.get(target) {
+    Some(skeleton) => skeleton
+    None => return failed_command(state, @core.ERR_NOT_FOUND)
+  }
+  let max_influences = cfg_int(config, "maxInfluences", 4)
+  if max_influences == outside_every_range ||
+    max_influences < 1 ||
+    max_influences > 4 {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
+  let falloff = js_float_or(js_get(to_js(config), "falloff"), 2.0F)
+  if falloff < 1.0F || falloff > 4.0F {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
+  let parts_value = js_get(to_js(config), "parts")
+  let parts : Array[String] = []
+  if !(js_is_undefined(parts_value) || js_is_null(parts_value)) {
+    if !js_is_array(parts_value) {
+      return failed_command(state, @core.ERR_INVALID_VALUE)
+    }
+    for index in 0..<js_array_length(parts_value) {
+      parts.push(from_js(js_array_get(parts_value, index)))
+    }
+  }
+  let vertex_count = state.host.meshes[found].vertexCount
+  let vertices = to_js(state.host.meshes[found].vertices)
+  let observation = observe_state(state, true)
+  let entities = observation.entities
+  let bones = skeleton.bones
+  let bone_ids : Array[Int32] = []
+  for bone in bones {
+    bone_ids.push(bone.id)
+  }
+  let indices : Array[Int32] = []
+  let weights : Array[Float] = []
+  for vertex in 0..<vertex_count {
+    let base = vertex * 8
+    let point = Vec3F::{
+      x: js_float_or(js_array_get(vertices, base), 0.0F),
+      y: js_float_or(js_array_get(vertices, base + 1), 0.0F),
+      z: js_float_or(js_array_get(vertices, base + 2), 0.0F),
+    }
+    let chosen_index : Array[Int32] = []
+    let chosen_distance : Array[Float] = []
+    for bone_index in 0..<bones.length() {
+      let bone = bones[bone_index]
+      if !skeleton_part_allowed(parts, bone.part) {
+        continue
+      }
+      let distance = skeleton_bone_distance(point, bone, bones, entities)
+      let mut at = chosen_distance.length()
+      while at > 0 && chosen_distance[at - 1] > distance {
+        at -= 1
+      }
+      if at < max_influences {
+        chosen_distance.insert(at, distance)
+        chosen_index.insert(at, bone_index)
+        if chosen_distance.length() > max_influences {
+          ignore(chosen_distance.pop())
+          ignore(chosen_index.pop())
+        }
+      }
+    }
+    let mut total = 0.0F
+    let chosen_weights : Array[Float] = []
+    for distance in chosen_distance {
+      let weight = 1.0F / @math.powf(distance + 0.0001F, falloff)
+      chosen_weights.push(weight)
+      total += weight
+    }
+    for slot in 0..<4 {
+      if slot < chosen_index.length() && total > 0.0F {
+        indices.push(chosen_index[slot])
+        weights.push(chosen_weights[slot] / total)
+      } else {
+        indices.push(0)
+        weights.push(0.0F)
+      }
+    }
+  }
+  let skin_config = js_object_new()
+  js_set(skin_config, "bones", to_js(js_array_from(bone_ids)))
+  js_set(skin_config, "indices", to_js(js_array_from(indices)))
+  js_set(skin_config, "weights", to_js(js_array_from(weights)))
+  let observation = mesh_skin_state(state, mesh_id, skin_config)
+  if observation.lastError == 0 {
+    let mut weight_low = 1.0F
+    let mut weight_high = 0.0F
+    let mut max_seen = 0
+    let mut unweighted = 0
+    for vertex in 0..<vertex_count {
+      let mut sum = 0.0F
+      let mut used = 0
+      for slot in 0..<4 {
+        let weight = weights[vertex * 4 + slot]
+        if weight > 0.0F {
+          used += 1
+          sum += weight
+        }
+      }
+      if sum < weight_low {
+        weight_low = sum
+      }
+      if sum > weight_high {
+        weight_high = sum
+      }
+      if used == 0 {
+        unweighted += 1
+      }
+      if used > max_seen {
+        max_seen = used
+      }
+    }
+    state.bind_reports[mesh_id] = BindReport::{
+      mesh: mesh_id,
+      target,
+      vertices: vertex_count,
+      bones: bones.length(),
+      max_influences: max_seen,
+      weight_low,
+      weight_high,
+      unweighted,
+    }
+  }
+  observation
+}
+
+///|
+fn skeleton_hash_string(hash : UInt64, text : String) -> UInt64 {
+  let mut value = hash
+  for index in 0..<text.length() {
+    value = @core.hash_u64(
+      value,
+      text.unsafe_get(index).to_int().reinterpret_as_uint().to_uint64(),
+    )
+  }
+  value
+}
+
+///|
+fn skeleton_hash(skeleton : Skeleton) -> UInt64 {
+  let mut hash = 14_694_088_237_337_031_017UL
+  hash = @core.hash_u64(hash, skeleton.target.reinterpret_as_uint().to_uint64())
+  for bone in skeleton.bones {
+    hash = @core.hash_u64(hash, bone.id.reinterpret_as_uint().to_uint64())
+    hash = @core.hash_u64(hash, bone.parent.reinterpret_as_uint().to_uint64())
+    hash = skeleton_hash_string(hash, bone.name)
+    hash = skeleton_hash_string(hash, bone.part)
+    hash = skeleton_hash_string(hash, bone.joint)
+    hash = @core.hash_u64(hash, bone.axis.x.reinterpret_as_uint().to_uint64())
+    hash = @core.hash_u64(hash, bone.axis.y.reinterpret_as_uint().to_uint64())
+    hash = @core.hash_u64(hash, bone.axis.z.reinterpret_as_uint().to_uint64())
+    hash = @core.hash_u64(
+      hash,
+      bone.limit_low.reinterpret_as_uint().to_uint64(),
+    )
+    hash = @core.hash_u64(
+      hash,
+      bone.limit_high.reinterpret_as_uint().to_uint64(),
+    )
+    hash = @core.hash_u64(
+      hash,
+      (if bone.has_joint { 1U } else { 0U }).to_uint64(),
+    )
+  }
+  hash
+}
+
+///|
+fn skeleton_report_state(state : EngineState, value : JsValue) -> JsValue {
+  let config = config_object(value)
+  let target = cfg_int(config, "target", 0)
+  if target == outside_every_range {
+    let report = js_object_new()
+    js_set(report, "code", to_js(@core.ERR_INVALID_VALUE))
+    js_set(
+      report,
+      "diagnostics",
+      to_js(diagnostics_for(state, @core.ERR_INVALID_VALUE)),
+    )
+    return to_js(report)
+  }
+  let skeleton = match state.skeletons.get(target) {
+    Some(skeleton) => skeleton
+    None => {
+      let report = js_object_new()
+      js_set(report, "code", to_js(@core.ERR_NOT_FOUND))
+      js_set(
+        report,
+        "diagnostics",
+        to_js(diagnostics_for(state, @core.ERR_NOT_FOUND)),
+      )
+      return to_js(report)
+    }
+  }
+  let report = js_object_new()
+  js_set(report, "code", to_js(0))
+  js_set(report, "target", to_js(target))
+  js_set(report, "hashHex", to_js(hash_hex(skeleton_hash(skeleton))))
+  js_set(report, "bones", to_js(skeleton.bones.length()))
+  let mut roots = 0
+  let joints : Array[JsValue] = []
+  for bone in skeleton.bones {
+    if bone.parent == 0 {
+      roots += 1
+    }
+    if bone.has_joint {
+      let joint = js_object_new()
+      js_set(joint, "bone", to_js(bone.id))
+      js_set(joint, "name", to_js(bone.name))
+      js_set(joint, "type", to_js(bone.joint))
+      js_set(
+        joint,
+        "axis",
+        to_js(
+          js_array_from([
+            to_js(bone.axis.x),
+            to_js(bone.axis.y),
+            to_js(bone.axis.z),
+          ]),
+        ),
+      )
+      js_set(joint, "min", to_js(bone.limit_low))
+      js_set(joint, "max", to_js(bone.limit_high))
+      joints.push(to_js(joint))
+    }
+  }
+  js_set(report, "roots", to_js(roots))
+  js_set(report, "joints", to_js(js_array_from(joints)))
+  let bindings : Array[JsValue] = []
+  state.bind_reports.each(fn(_mesh, binding) -> Unit {
+    if binding.target == target {
+      let item = js_object_new()
+      js_set(item, "mesh", to_js(binding.mesh))
+      js_set(item, "vertices", to_js(binding.vertices))
+      js_set(item, "bones", to_js(binding.bones))
+      js_set(item, "maxInfluences", to_js(binding.max_influences))
+      js_set(item, "weightMin", to_js(binding.weight_low))
+      js_set(item, "weightMax", to_js(binding.weight_high))
+      js_set(item, "unweighted", to_js(binding.unweighted))
+      bindings.push(to_js(item))
+    }
+  })
+  js_set(report, "bindings", to_js(js_array_from(bindings)))
+  to_js(report)
+}
+
+///|
+fn register_skeleton(api : JsObject, state : EngineState) -> Unit {
+  js_set(
+    api,
+    "skeleton",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "skeleton", value)
+      match skeleton_from_config(state, value) {
+        Ok(skeleton) => {
+          state.skeletons[skeleton.target] = skeleton
+          state.last_code = 0
+          state.last_message = ""
+          attribute_observation(state)
+        }
+        Err(code) => failed_command(state, code)
+      }
+    }),
+  )
+  js_set(
+    api,
+    "bind",
+    to_js(fn(value : JsValue) -> Observation {
+      note_config(state, "bind", value)
+      skeleton_bind_state(state, value)
+    }),
+  )
+  js_set(
+    api,
+    "skeletonReport",
+    to_js(fn(value : JsValue) -> JsValue {
+      note_config(state, "skeletonReport", value)
+      skeleton_report_state(state, value)
+    }),
+  )
+}

@@ -589,6 +589,44 @@ pub const PARTICLE_MAGIC : Int32 = @core.PARTICLE_MAGIC
 pub const PARTICLE_FLOATS : Int32 = @core.PARTICLE_FLOATS
 
 ///|
+
+///|
+// A bone in a skeleton declaration: the entity id, its parent in the same
+// declaration, the name motion refers to, the part class and the optional
+// joint limits.
+pub(all) struct SkeletonBone {
+  id : Int32
+  parent : Int32
+  name : String
+  part : String
+  joint : String
+  axis : Vec3F
+  limit_low : Float
+  limit_high : Float
+  has_joint : Bool
+}
+
+///|
+pub(all) struct Skeleton {
+  target : Int32
+  bones : Array[SkeletonBone]
+}
+
+///|
+// what one bind computed, kept for skeletonReport: the weights are in the mesh
+// itself (the skin), this is the report of how they came out.
+pub(all) struct BindReport {
+  mesh : Int32
+  target : Int32
+  vertices : Int32
+  bones : Int32
+  max_influences : Int32
+  weight_low : Float
+  weight_high : Float
+  unweighted : Int32
+}
+
+///|
 pub(all) struct EngineState {
   host : HostState
   exports : JsObject
@@ -617,6 +655,12 @@ pub(all) struct EngineState {
   mut plan_cache : RenderPlan?
   mut labels : Map[Int32, String]
   mut staged_labels : Map[Int32, String]?
+  // the authoring skeletons, keyed by their target entity, and the reports of
+  // the binds they produced; neither is core world state: the skin is
+  mut skeletons : Map[Int32, Skeleton]
+  mut bind_reports : Map[Int32, BindReport]
+  mut staged_skeletons : Map[Int32, Skeleton]?
+  mut staged_bind_reports : Map[Int32, BindReport]?
   mut external_feed_hash : UInt64
   mut external_feed_count : Int32
   noise_keys : Array[String]

@@ -48,6 +48,10 @@ fn create_state(bytes : Bytes) -> EngineState {
     manifest: None,
     labels: Map([]),
     staged_labels: None,
+    skeletons: Map([]),
+    bind_reports: Map([]),
+    staged_skeletons: None,
+    staged_bind_reports: None,
     external_feed_hash: 14_695_981_039_346_656_037UL,
     external_feed_count: 0,
     noise_keys: [],
@@ -117,6 +121,27 @@ fn note_external_mesh_update(
 fn clone_labels(source : Map[Int32, String]) -> Map[Int32, String] {
   let copy : Map[Int32, String] = Map([])
   source.each(fn(id : Int32, text : String) -> Unit { copy[id] = text })
+  copy
+}
+
+///|
+fn clone_skeletons(source : Map[Int32, Skeleton]) -> Map[Int32, Skeleton] {
+  let copy : Map[Int32, Skeleton] = Map([])
+  source.each(fn(id : Int32, skeleton : Skeleton) -> Unit {
+    copy[id] = Skeleton::{
+      target: skeleton.target,
+      bones: skeleton.bones.copy(),
+    }
+  })
+  copy
+}
+
+///|
+fn clone_bind_reports(
+  source : Map[Int32, BindReport],
+) -> Map[Int32, BindReport] {
+  let copy : Map[Int32, BindReport] = Map([])
+  source.each(fn(id : Int32, report : BindReport) -> Unit { copy[id] = report })
   copy
 }
 
@@ -289,6 +314,8 @@ fn entity_uses_texture(entity : Entity, texture_id : Int32) -> Bool {
 ///|
 fn stage_revision_state(state : EngineState) -> Unit {
   state.staged_labels = Some(clone_labels(state.labels))
+  state.staged_skeletons = Some(clone_skeletons(state.skeletons))
+  state.staged_bind_reports = Some(clone_bind_reports(state.bind_reports))
   state.staged_host_meshes = Some(state.host.meshes.copy())
   state.staged_host_textures = Some(state.host.textures.copy())
   state.staged_release = false
@@ -307,6 +334,8 @@ fn commit_revision_state(state : EngineState) -> Unit {
     None => ()
   }
   state.staged_labels = None
+  state.staged_skeletons = None
+  state.staged_bind_reports = None
   state.staged_host_meshes = None
   state.staged_host_textures = None
   state.staged_release = false
@@ -317,6 +346,16 @@ fn commit_revision_state(state : EngineState) -> Unit {
 ///|
 fn rollback_revision_state(state : EngineState) -> Unit {
   state.staged_labels = None
+  match state.staged_skeletons {
+    Some(staged) => state.skeletons = staged
+    None => ()
+  }
+  match state.staged_bind_reports {
+    Some(staged) => state.bind_reports = staged
+    None => ()
+  }
+  state.staged_skeletons = None
+  state.staged_bind_reports = None
   // the host's records go back to the lists the revision started from: what it
   // added, what it released and the meshes it baked, coloured or skinned alike
   let mut had_resources = state.staged_release
@@ -400,6 +439,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
           }
         }
         active_labels(state, true).clear()
+        state.skeletons = Map([])
+        state.bind_reports = Map([])
         state.external_feed_hash = 14_695_981_039_346_656_037UL
         state.external_feed_count = 0
       }
@@ -1211,6 +1252,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   register_scatter(api, state)
   register_space_time(api, state)
   register_skin(api, state)
+  register_skeleton(api, state)
   register_authoring(api, state)
   register_observe(api, state)
   register_scene_batch(api, state)

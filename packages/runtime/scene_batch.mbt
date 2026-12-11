@@ -11,7 +11,7 @@ let batch_methods : Array[String] = [
   "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture",
   "scale", "scatter", "shell", "skin", "spaceTime", "spawn", "spawnMesh", "specular",
   "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture",
-  "uvTransform", "vertexColours", "worldBudget", "assetBudget",
+  "uvTransform", "vertexColours", "worldBudget", "assetBudget", "skeleton", "bind",
 ]
 
 ///|

@@ -319,16 +319,16 @@ test("the batch methods are exactly the scene commands", () => {
     return !(result.code === -2 && result.failedOp === -1 && result.diagnostics.some((entry) => entry.code === "AF101"));
   });
   assert.deepEqual(allowed, [
-    "absorption", "anchor", "aoTexture", "assetBudget", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial",
+    "absorption", "anchor", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial",
     "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
     "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
     "label", "lamp", "light", "lineWidth", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
-    "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "shell", "skin",
+    "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "shell", "skeleton", "skin",
     "spaceTime", "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
     "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget",
   ]);
   // every documented command is either batchable or left out on purpose
-  const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "observeText", "rsi", "still", "warmSimulation"];
+  const leftOut = ["canonicalDigest", "diffusionDenoise", "diffusionEvaluate", "diffusionLearn", "diffusionLearnTexture", "diffusionLearnTextures", "diffusionReset", "diffusionTextureField", "frameSize", "observeText", "rsi", "skeletonReport", "still", "warmSimulation"];
   const documented = engine.apiSchema().map((entry) => entry.name);
   assert.deepEqual(documented.filter((name) => !allowed.includes(name) && name !== "applyScene" && name !== "patchScene").sort(), leftOut);
   assert.ok(documented.includes("applyScene") && documented.includes("patchScene"));

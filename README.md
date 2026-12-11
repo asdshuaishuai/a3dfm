@@ -11,7 +11,7 @@
 - **直达第 12 章 · 史瓦西黑洞**：<https://asdshuaishuai.github.io/a3dfm/?scene=blackhole>
 - **未列入目录的第 13 章 · 守望者**（精修暂停，排入 V2.1，只能按地址打开）：<https://asdshuaishuai.github.io/a3dfm/?scene=watcher>
 
-**当前版本**（Protocol 63 / Plan 67，2026-12-11）：V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；预览版 alpha 的发布在分支 `release/alpha` 上单独进行。
+**当前版本**（Protocol 64 / Plan 67，2026-12-11）：V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；预览版 alpha 的发布在分支 `release/alpha` 上单独进行。
 
 ---
 

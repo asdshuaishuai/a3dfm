@@ -1265,6 +1265,8 @@ AgentField 的“相反方向”是：
 
 - **2.1 B2 第一刀：hold/ease 插值与通用运动报告（2026-12-12；core/runtime；默认路径不变）。** `interp` 增 `hold`（每段保持段起点键，直到下一键）与 `ease`（quintic smootherstep `6f⁵ − 15f⁴ + 10f³`，Q16.16）；键仍是四字 `[tick, x, y, z]`，`CMD_TRACK` 布局不变，不升 Protocol/Plan。`engine.motionReport({ tick? })` 在 tick 与 tick+1 各求值一次帧计划，报穿地（内置形状底部低于 0 超过 0.01）与接触滑步（底部 ±0.03 内且水平位移超过 0.005），结束后恢复调用前的 tick（失败则清计划缓存）。它只看帧计划里的实体，不含隐藏骨骼或逐顶点网格包围盒。**证据**：core 200/200——hold 在 0/30/59 为 0、60 为 1，loop 在 60/90 回 0；ease 在 0/30/60 为 0/一半/满，15 等于 `track_ease(ONE/4)` 且小于 `track_smooth(ONE/4)`；两个引擎一致。Node 331/331——cube 一 tick 水平 2 报 slide≈2，下沉 orb 报 penetration≈0.4，调用后 `observe().tick` 仍为 0，静止场景两项为空，未知 interp 仍 -5。13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `5d176dd` 逐字节相同。**第一刀未做**：速率积分、循环图样、振荡轨道、多骨 IK、接触窗口烘焙、隐藏骨骼/网格真实包围盒与页面使用。
 
+- **2.1 B2 第二刀：振荡轨道（2026-12-12；Protocol 64 / Plan 67；默认路径不变）。** `kind:"oscillate"` 定义 `base + amplitude × sin(2π·frequency·t + phase)`：`base` 世界位置（relative 时偏移），`amplitude` 每轴非负，`frequency` (0,64] Hz，`phase` ±2π；t 秒 = tick/60。角度在 `moment × frequency` 上先对 60 秒取模再乘 `TAU`，5 184 000 tick 也不溢出 Q16.16；复用两键 8 字布局，新 kind 的枚举值把 `PROTOCOL_VERSION` 从 63 升到 64，帧布局与 Plan 67 不变。**证据**：core 201/201——1 Hz、振幅 1、长 60：0/15/45/60/75 为 0/+1/−1/0/+1，副本同值，负振幅在 core 被拒；Node 332/332——API 同四点、同引擎逐位一致，负振幅与零频率 -5，诊断列出 `oscillate`；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `936bcaf` 逐字节相同。**仍待做**：速率积分、循环图样、多骨 IK、接触窗口烘焙、隐藏骨骼/网格包围盒与页面使用。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

@@ -1275,6 +1275,8 @@ AgentField 的“相反方向”是：
 
 - **2.1 B2 第六刀：接触窗口烘焙（2026-12-12；runtime-only；默认路径不变）。** `engine.bakeIK({ bones, windows, step?, iterations? })`：`windows` 是 1–64 个不重叠的 `{ start, length, target }`；在窗口内每 `step` tick（1–60，默认 1）对固定目标跑与 `solveIK` 相同的 FABRIK，末端不足一个 step 时补最后一帧。返回 `samples`（每个 tick 的逐骨位置、`reachable`、`residual`）、`residualMax`，以及每根骨的 `tracks` 规格（property position、kind keys、interp linear、mode clamp、length 与 keys），页面可以直接把它们交给 `engine.track`。它不移动世界、不写轨道，所以接触窗口是纯计算和可回放的数据。**证据**：3 根共线骨、窗口 0–60、目标 (1,1,0)、step 30——3 个样本都可达、梢在 (1,1,0)，3 条轨道各 3 键；目标 (4,0,0) 的所有样本 `reachable:false`、`residualMax = 2`；调用前后 `stateHash` 不变；重叠窗口与 step 0 返回 -5。13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `d69fc8c` 逐字节相同；MoonBit 203/203，Node 336/336。**仍待做**：极向量/多解选择、隐藏骨骼/网格真实包围盒、页面真正应用 `tracks`。
 
+- **2.1 B2 第七刀：极向量选弯曲平面（2026-12-12；runtime-only；默认路径不变）。** `solveIK` 与 `bakeIK` 增可选 `pole` 世界点：把极向量投影到过根、垂直于根→目标轴的平面得到目标径向，再把每个中间关节的径向偏移绕轴旋到该方向；根与梢不动、段长不变，2 骨链没有中间关节所以不受影响。极向量落在根上或与轴平行时退回原 FABRIK 弯曲平面；目标不可达时仍沿根→目标伸直，极向量不参与；非有限极向量返回 -5。仍是纯求值，不写世界、不改哈希、不升 `PROTOCOL_VERSION`（66）；schema 的 `pole` 参数、规则文本与 `llms.txt` 同步。**证据**：折链 (0,0,0)/(0,1,0)/(1,1,0)、目标 (1,0,0)——无极向量时中间关节 z=0，`pole:[0,0,1]` 时 z≈0.866、梢 residual≈4.4e-4；`pole:[2,0,0]`（与轴平行）读回 z=0；`bakeIK` step 5 的 3 个样本都弯向 +z，梢在目标 1e-3 内；非有限极向量 -5；调用前后 `stateHash` 不变。13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `d6d51d0` 逐字节相同；MoonBit 203/203，Node 336/336。**仍待做**：隐藏骨骼/网格真实包围盒、页面真正应用 `tracks`。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

@@ -94,6 +94,8 @@ pub const CMD_LAMP_CLEAR : Int32 = 0x22
 
 pub const CMD_LIGHT : Int32 = 0x08
 
+pub const CMD_LIGHT_RAMP : Int32 = 0x33
+
 pub const CMD_LINE_WIDTH : Int32 = 0x30
 
 pub const CMD_MATERIAL : Int32 = 0x0A
@@ -184,7 +186,7 @@ pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
 
 pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
 
-pub const ENTITY_WORDS : Int32 = 76
+pub const ENTITY_WORDS : Int32 = 77
 
 pub const ENT_ABSORPTION : Int32 = 59
 
@@ -192,7 +194,7 @@ pub const ENT_ANISOTROPY : Int32 = 73
 
 pub const ENT_ANISOTROPY_ROTATION : Int32 = 74
 
-pub const ENT_BONE_BASE : Int32 = 75
+pub const ENT_BONE_BASE : Int32 = 76
 
 pub const ENT_CLEARCOAT : Int32 = 20
 
@@ -204,15 +206,15 @@ pub const ENT_HEIGHT_SCALE : Int32 = 64
 
 pub const ENT_ID : Int32 = 0
 
-pub const ENT_KEY_HI : Int32 = 77
+pub const ENT_KEY_HI : Int32 = 78
 
-pub const ENT_KEY_LO : Int32 = 76
+pub const ENT_KEY_LO : Int32 = 77
 
 pub const ENT_LINE_WIDTH : Int32 = 68
 
-pub const ENT_MATRIX_HI : Int32 = 79
+pub const ENT_MATRIX_HI : Int32 = 80
 
-pub const ENT_MATRIX_LO : Int32 = 78
+pub const ENT_MATRIX_LO : Int32 = 79
 
 pub const ENT_MESH_ID : Int32 = 21
 
@@ -282,6 +284,8 @@ pub const ENT_TEX_EMISSIVE : Int32 = 25
 
 pub const ENT_TEX_HEIGHT : Int32 = 63
 
+pub const ENT_TEX_LIGHT_RAMP : Int32 = 75
+
 pub const ENT_TEX_METALLIC : Int32 = 56
 
 pub const ENT_TEX_NORMAL : Int32 = 23
@@ -341,6 +345,8 @@ pub const LAMP_SHADOW_FAR : Float = 32.0
 pub const LAMP_SHADOW_FOCAL : Float = 0.2679492
 
 pub const LAMP_SHADOW_NEAR : Float = 0.25
+
+pub const LIGHT_RAMP_BYTES : Int32 = 9
 
 pub const LINE_WIDTH_BYTES : Int32 = 9
 
@@ -708,7 +714,7 @@ pub const PAINT_SEAM_ANGLE : Float = 45.0
 
 pub const PAINT_THICKNESS : Int32 = 5
 
-pub const PARTICLE_ADDRESS : Int32 = 2_359_296
+pub const PARTICLE_ADDRESS : Int32 = 2_376_192
 
 pub const PARTICLE_FLOATS : Int32 = 25
 
@@ -748,11 +754,11 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_RECORD_WORDS : Int32 = 80
+pub const PLAN_RECORD_WORDS : Int32 = 81
 
-pub const PLAN_VERSION : Int32 = 70
+pub const PLAN_VERSION : Int32 = 71
 
-pub const PROTOCOL_VERSION : Int32 = 69
+pub const PROTOCOL_VERSION : Int32 = 70
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -874,7 +880,7 @@ pub const TEXTURE_FILTER_NEAREST : Int32 = 0
 
 pub const TEXTURE_INPUT_ADDRESS : Int32 = 12_746_752
 
-pub const TEXTURE_SLOT_COUNT : Int32 = 7
+pub const TEXTURE_SLOT_COUNT : Int32 = 8
 
 pub const TEXTURE_WRAP_CLAMP : Int32 = 1
 
@@ -887,6 +893,8 @@ pub const TEX_SLOT_COLOR : Int32 = 0
 pub const TEX_SLOT_EMISSIVE : Int32 = 3
 
 pub const TEX_SLOT_HEIGHT : Int32 = 6
+
+pub const TEX_SLOT_LIGHT_RAMP : Int32 = 7
 
 pub const TEX_SLOT_METALLIC : Int32 = 4
 
@@ -1199,6 +1207,7 @@ pub enum Command {
   Shell(Int32, Int32, Int32)
   LineWidth(Int32, Int32)
   Outline(Int32, Int32, Int32)
+  LightRamp(Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -1299,6 +1308,7 @@ pub struct Entity {
   outline_color : Int32
   anisotropy : Int32
   anisotropy_rotation : Int32
+  light_ramp_texture_id : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -1328,6 +1338,7 @@ pub fn Entity::empty() -> Self
 pub fn Entity::height_scale(Self) -> Int32
 pub fn Entity::height_texture_id(Self) -> Int32
 pub fn Entity::id(Self) -> Int32
+pub fn Entity::light_ramp_texture_id(Self) -> Int32
 pub fn Entity::line_width(Self) -> Int32
 pub fn Entity::mesh_id(Self) -> Int32
 pub fn Entity::metallic(Self) -> Int32
@@ -1913,6 +1924,7 @@ pub fn World::set_height_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_lamp(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_light(Self, @fixed.Vec3, Int32) -> Int32
 pub fn World::set_light_at(Self, @fixed.Vec3L, Int32) -> Int32
+pub fn World::set_light_ramp(Self, Int32, Int32) -> Int32
 pub fn World::set_line_width(Self, Int32, Int32) -> Int32
 pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, scatter? : Int32, shading? : Int32, toon_softness? : Int32, anisotropy? : Int32, anisotropy_rotation? : Int32) -> Int32
 pub fn World::set_metallic_texture(Self, Int32, Int32) -> Int32

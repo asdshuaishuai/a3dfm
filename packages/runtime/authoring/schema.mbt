@@ -455,6 +455,13 @@ fn api_schema() -> Array[CommandSchema] {
       params: [whole_free("id"), whole_free("textureId")],
     },
     CommandSchema::{
+      name: "lightRamp",
+      topic: "material",
+      summary: "binds the shadow-threshold map a toon-shaded entity reads by its local light direction: id, texture id",
+      rule: "0 unbinds; an unknown texture id is -4; the map's red channel is the n·l threshold, sampled at the direction to the key light in the entity's local frame; it only changes the toon branch, so a pbr entity ignores it",
+      params: [whole_free("id"), whole_free("textureId")],
+    },
+    CommandSchema::{
       name: "heightTexture",
       topic: "material",
       summary: "binds a height map: id, texture id; with heightScale above zero every texture lookup of the entity is offset along the view ray by the map's red channel times the scale (parallax offset mapping)",

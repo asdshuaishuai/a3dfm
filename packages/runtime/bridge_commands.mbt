@@ -333,6 +333,15 @@ fn ao_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
 }
 
 ///|
+fn light_ramp_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_LIGHT_RAMP)
+  put_i32(command, 1, id)
+  put_i32(command, 5, texture_id)
+  command
+}
+
+///|
 fn height_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_HEIGHT_TEXTURE)

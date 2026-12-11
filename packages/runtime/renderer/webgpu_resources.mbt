@@ -77,6 +77,9 @@ priv struct WebGpuTexture {
   filter : Int32
   anisotropy : Int32
   digest : String
+  mut ramp_buffer : GpuBuffer?
+  mut ramp_width : Int32
+  mut ramp_height : Int32
 }
 
 ///|
@@ -100,6 +103,8 @@ priv struct GpuSlot {
   mut metallic_texture_id : Int32
   mut ao_texture_id : Int32
   mut height_texture_id : Int32
+  mut light_ramp_texture_id : Int32
+  mut light_ramp_bind_group : JsValue
   mut texture_bind_group : JsValue
   mut scene_key : String
   mut sky_key : String
@@ -128,6 +133,8 @@ priv struct GpuRenderer {
   // the others when their lever turns on
   shader_module : GpuShaderModule
   pipeline_layout : JsValue
+  light_ramp_layout : GpuBindGroupLayout
+  light_ramp_fallback : GpuBuffer
   color_variants : FixedArray[ColorPipelines?]
   mut line_pipelines : ColorPipelines?
   // the outlined shell: one module and one pipeline per colour target it draws into
@@ -387,14 +394,33 @@ fn layout_entry(binding : Int32, kind : String, detail : JsObject) -> JsObject {
 }
 
 ///|
+// a sampled texture or sampler the fragment stage alone reads: the vertex
+// stage's sampled-texture budget is 16, and every entry visible to both counts
+fn layout_entry_fragment(
+  binding : Int32,
+  kind : String,
+  detail : JsObject,
+) -> JsObject {
+  let entry = js_object_new()
+  js_set(entry, "binding", to_js(binding))
+  js_set(entry, "visibility", to_js(0x2))
+  js_set(entry, kind, to_js(detail))
+  entry
+}
+
+///|
 fn bind_group_layout_descriptor() -> JsObject {
   let entries : Array[JsObject] = []
   entries.push(layout_entry(WGPU_BIND_UNIFORM, "buffer", js_object_new()))
   entries.push(
-    layout_entry(WGPU_BIND_SHADOW_MAP, "texture", sampler_type("depth")),
+    layout_entry_fragment(
+      WGPU_BIND_SHADOW_MAP,
+      "texture",
+      sampler_type("depth"),
+    ),
   )
   entries.push(
-    layout_entry(
+    layout_entry_fragment(
       WGPU_BIND_SHADOW_SAMPLER,
       "sampler",
       sampler_type("comparison"),
@@ -411,32 +437,67 @@ fn bind_group_layout_descriptor() -> JsObject {
       WGPU_BIND_AO_MAP,
       WGPU_BIND_HEIGHT_MAP,
     ] {
-    entries.push(layout_entry(binding, "texture", sampler_type("float")))
     entries.push(
-      layout_entry(binding + 1, "sampler", sampler_type("filtering")),
+      layout_entry_fragment(binding, "texture", sampler_type("float")),
+    )
+    entries.push(
+      layout_entry_fragment(binding + 1, "sampler", sampler_type("filtering")),
     )
   }
   entries.push(
-    layout_entry(WGPU_BIND_SCENE_DEPTH, "texture", sampler_type("depth")),
+    layout_entry_fragment(
+      WGPU_BIND_SCENE_DEPTH,
+      "texture",
+      sampler_type("depth"),
+    ),
   )
   entries.push(
-    layout_entry(WGPU_BIND_SKY_TABLE, "texture", sampler_type("float")),
+    layout_entry_fragment(WGPU_BIND_SKY_TABLE, "texture", sampler_type("float")),
   )
   let lamp_shadow_type = sampler_type("depth")
   js_set(lamp_shadow_type, "viewDimension", to_js("2d-array"))
-  entries.push(layout_entry(WGPU_BIND_LAMP_SHADOW, "texture", lamp_shadow_type))
-  entries.push(layout_entry(WGPU_BIND_AO_TEX, "texture", sampler_type("float")))
+  entries.push(
+    layout_entry_fragment(WGPU_BIND_LAMP_SHADOW, "texture", lamp_shadow_type),
+  )
+  entries.push(
+    layout_entry_fragment(WGPU_BIND_AO_TEX, "texture", sampler_type("float")),
+  )
   entries.push(
     layout_entry(WGPU_BIND_PALETTE, "buffer", storage_type("read-only-storage")),
   )
   entries.push(
-    layout_entry(WGPU_BIND_FIELD_SHADOW, "texture", sampler_type("float")),
+    layout_entry_fragment(
+      WGPU_BIND_FIELD_SHADOW,
+      "texture",
+      sampler_type("float"),
+    ),
   )
   entries.push(
-    layout_entry(WGPU_BIND_BACK_DEPTH, "texture", sampler_type("depth")),
+    layout_entry_fragment(
+      WGPU_BIND_BACK_DEPTH,
+      "texture",
+      sampler_type("depth"),
+    ),
   )
   entries.push(
-    layout_entry(WGPU_BIND_SCENE_TABLE, "texture", sampler_type("float")),
+    layout_entry_fragment(
+      WGPU_BIND_SCENE_TABLE,
+      "texture",
+      sampler_type("float"),
+    ),
+  )
+  let descriptor = js_object_new()
+  js_set(descriptor, "entries", to_js(js_array_from(entries)))
+  descriptor
+}
+
+///|
+// the light ramp is the one sampled texture that does not fit the main group's
+// sixteen: it lives in its own group so the main layout stays within the limit
+fn light_ramp_layout_descriptor() -> JsObject {
+  let entries : Array[JsObject] = []
+  entries.push(
+    layout_entry_fragment(0, "buffer", storage_type("read-only-storage")),
   )
   let descriptor = js_object_new()
   js_set(descriptor, "entries", to_js(js_array_from(entries)))
@@ -471,6 +532,20 @@ fn shadow_layout_descriptor() -> JsObject {
 fn pipeline_layout_descriptor(layout : GpuBindGroupLayout) -> JsObject {
   let descriptor = js_object_new()
   js_set(descriptor, "bindGroupLayouts", to_js(js_array_from([to_js(layout)])))
+  descriptor
+}
+
+///|
+fn pipeline_layout_pair_descriptor(
+  first : GpuBindGroupLayout,
+  second : GpuBindGroupLayout,
+) -> JsObject {
+  let descriptor = js_object_new()
+  js_set(
+    descriptor,
+    "bindGroupLayouts",
+    to_js(js_array_from([to_js(first), to_js(second)])),
+  )
   descriptor
 }
 
@@ -1054,6 +1129,8 @@ fn create_slot(
     metallic_texture_id: -1,
     ao_texture_id: -1,
     height_texture_id: -1,
+    light_ramp_texture_id: -1,
+    light_ramp_bind_group: js_null(),
     texture_bind_group: js_null(),
     scene_key: "",
     sky_key: "",
@@ -1158,6 +1235,9 @@ fn create_webgpu_texture(
     filter,
     anisotropy: 1,
     digest,
+    ramp_buffer: None,
+    ramp_width: width,
+    ramp_height: height,
   }
 }
 
@@ -1452,6 +1532,10 @@ fn sweep_gpu_textures(renderer : GpuRenderer, resources : JsValue) -> Unit {
     match renderer.custom_textures[id] {
       Some(texture) => {
         gpu_texture_destroy(texture.texture)
+        match texture.ramp_buffer {
+          Some(buffer) => gpu_buffer_destroy(buffer)
+          None => ()
+        }
         renderer.custom_textures[id] = None
         swept = true
       }
@@ -1460,6 +1544,61 @@ fn sweep_gpu_textures(renderer : GpuRenderer, resources : JsValue) -> Unit {
   }
   if swept {
     renderer.sampler_version += 1
+  }
+}
+
+///|
+// the WebGPU side reads a light ramp as a storage buffer rather than a sampled
+// texture: the main group already holds sixteen, the device's per-stage limit.
+// The buffer starts with the width and height, then one packed RGBA word a texel
+fn ensure_gpu_ramp_buffer(
+  renderer : GpuRenderer,
+  id : Int32,
+  resources : JsValue,
+) -> Unit raise {
+  match renderer.custom_textures[id] {
+    Some(texture) =>
+      match texture.ramp_buffer {
+        Some(_) => ()
+        None => {
+          let mut found = false
+          for index in 0..<js_array_length(resources) {
+            let resource = js_array_get(resources, index)
+            if js_int(resource, "id") == id {
+              let width = js_int(resource, "width")
+              let height = js_int(resource, "height")
+              let pixels = rgba_pixels(js_get(resource, "pixels"))
+              let words = js_u32_array_new(2 + width * height)
+              u32_set(words, 0, width.reinterpret_as_uint())
+              u32_set(words, 1, height.reinterpret_as_uint())
+              for texel in 0..<(width * height) {
+                let at = texel * 4
+                let packed = u8_get(pixels, at) |
+                  (u8_get(pixels, at + 1) << 8) |
+                  (u8_get(pixels, at + 2) << 16) |
+                  (u8_get(pixels, at + 3) << 24)
+                u32_set(words, 2 + texel, packed.reinterpret_as_uint())
+              }
+              let buffer = gpu_create_buffer(
+                renderer.device,
+                (2 + width * height) * 4,
+                0x80 | 0x8,
+              )
+              gpu_queue_write_buffer_u32(renderer.device, buffer, 0, words)
+              texture.ramp_buffer = Some(buffer)
+              texture.ramp_width = width
+              texture.ramp_height = height
+              renderer.custom_textures[id] = Some(texture)
+              found = true
+              break
+            }
+          }
+          if !found {
+            raise bridge_error("Light ramp is missing from installation: \{id}")
+          }
+        }
+      }
+    None => raise bridge_error("Light ramp is not installed: \{id}")
   }
 }
 
@@ -1512,6 +1651,9 @@ fn sync_gpu_custom_textures(
       }
       if renderer.custom_textures[id] is None {
         raise bridge_error("Texture is missing from installation: \{id}")
+      }
+      if slot == @core.TEX_SLOT_LIGHT_RAMP {
+        ensure_gpu_ramp_buffer(renderer, id, resources)
       }
     }
   }
@@ -1644,6 +1786,24 @@ fn gpu_renderer_height_texture(
 }
 
 ///|
+fn gpu_renderer_light_ramp_texture(
+  renderer : GpuRenderer,
+  draw : JsValue,
+) -> WebGpuTexture raise {
+  let id = js_int(draw, "lightRampTextureId")
+  if id == 0 {
+    return renderer.white_texture
+  }
+  if id < 1 || id > @core.MAX_TEXTURES {
+    raise bridge_error("Invalid light ramp identity: \{id}")
+  }
+  match renderer.custom_textures[id] {
+    Some(texture) => texture
+    None => raise bridge_error("Light ramp is not installed: \{id}")
+  }
+}
+
+///|
 fn slot_texture_bind_group(
   renderer : GpuRenderer,
   slot : GpuSlot,
@@ -1740,6 +1900,33 @@ fn slot_texture_bind_group(
   slot.height_texture_id = height_map.id
   slot.scene_key = scene_key
   slot.texture_bind_group = to_js(bind_group)
+  bind_group
+}
+
+///|
+fn slot_light_ramp_bind_group(
+  renderer : GpuRenderer,
+  slot : GpuSlot,
+  light_ramp : WebGpuTexture,
+) -> GpuBindGroup {
+  if slot.light_ramp_texture_id == light_ramp.id &&
+    !js_is_null(slot.light_ramp_bind_group) {
+    return from_js(slot.light_ramp_bind_group)
+  }
+  let buffer = match light_ramp.ramp_buffer {
+    Some(buffer) => buffer
+    None => renderer.light_ramp_fallback
+  }
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", to_js(renderer.light_ramp_layout))
+  js_set(
+    descriptor,
+    "entries",
+    to_js(js_array_from([bind_group_entry(0, to_js(buffer_resource(buffer)))])),
+  )
+  let bind_group = gpu_create_bind_group(renderer.device, descriptor)
+  slot.light_ramp_texture_id = light_ramp.id
+  slot.light_ramp_bind_group = to_js(bind_group)
   bind_group
 }
 

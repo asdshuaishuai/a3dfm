@@ -886,6 +886,24 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   js_set(
     api,
+    "lightRamp",
+    to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
+      let id = js_whole(id_raw)
+      let texture_id = js_whole(texture_id_raw)
+      note_config(state, "lightRamp", js_undefined())
+      if texture_id == outside_every_range {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      let observation = execute_command(
+        state,
+        light_ramp_command(id, texture_id),
+      )
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
     "heightTexture",
     to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
       let id = js_whole(id_raw)

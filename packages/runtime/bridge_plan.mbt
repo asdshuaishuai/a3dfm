@@ -830,6 +830,7 @@ fn plan_named(
     outlineColor: "#000000",
     anisotropy: 0.0F,
     anisotropyRotation: 0.0F,
+    lightRampTextureId: 0,
     boneBase: -1,
     parentId: 0,
     model: js_array_new(),

@@ -37,6 +37,12 @@ fn create_webgpu_renderer_state(
     device, shadow_module, shadow_pipeline_layout,
   )
   let palette = gpu_create_buffer(device, PALETTE_BYTES, 0x80 | 0x8)
+  let light_ramp_fallback = gpu_create_buffer(device, 12, 0x80 | 0x8)
+  let fallback_words = js_u32_array_new(3)
+  u32_set(fallback_words, 0, 1U)
+  u32_set(fallback_words, 1, 1U)
+  u32_set(fallback_words, 2, 0x80808080U)
+  gpu_queue_write_buffer_u32(device, light_ramp_fallback, 0, fallback_words)
   let lamp_shadow_texture = gpu_create_texture_layers(
     device,
     LAMP_SHADOW_SIZE,
@@ -50,12 +56,18 @@ fn create_webgpu_renderer_state(
     to_js(gpu_texture_view_layer(lamp_shadow_texture, index))
   })
   let shader_module = gpu_create_shader_module(device, SHADER)
+  let color_layout = gpu_create_bind_group_layout(
+    device,
+    bind_group_layout_descriptor(),
+  )
+  let light_ramp_layout = gpu_create_bind_group_layout(
+    device,
+    light_ramp_layout_descriptor(),
+  )
   let layout = to_js(
     gpu_create_pipeline_layout(
       device,
-      pipeline_layout_descriptor(
-        gpu_create_bind_group_layout(device, bind_group_layout_descriptor()),
-      ),
+      pipeline_layout_pair_descriptor(color_layout, light_ramp_layout),
     ),
   )
   let color = create_color_pipelines(
@@ -109,6 +121,8 @@ fn create_webgpu_renderer_state(
     features: js_object_new(),
     shader_module,
     pipeline_layout: layout,
+    light_ramp_layout,
+    light_ramp_fallback,
     color_variants: FixedArray::makei(16, fn(index) {
       if index == 0 {
         Some(color)
@@ -253,6 +267,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "toonShading", to_js("half-diffuse-0.9-specular"))
   js_set(features, "outline", to_js("screen-space-backface-shell"))
   js_set(features, "anisotropicSpecular", to_js("ggx-anisotropy"))
+  js_set(features, "lightRamp", to_js("direction-threshold-map"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -1034,7 +1049,15 @@ fn write_uniform(
   float_set(data, WGPU_U_SHELL, js_float(draw, "shellEdge"))
   float_set(data, WGPU_U_SHELL + 1, js_float(draw, "shellRim"))
   float_set(data, WGPU_U_SHELL + 2, js_float(draw, "lineWidth"))
-  float_set(data, WGPU_U_SHELL + 3, 0.0F)
+  float_set(
+    data,
+    WGPU_U_SHELL + 3,
+    if js_int(draw, "lightRampTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   float_set(data, WGPU_U_TOON, Float::from_int(js_int(draw, "shading")))
   float_set(data, WGPU_U_TOON + 1, js_float(draw, "toonSoftness"))
   float_set(data, WGPU_U_TOON + 2, js_float(draw, "anisotropy"))
@@ -1326,6 +1349,7 @@ fn draw_color_range(
     let metallic = gpu_renderer_metallic_texture(renderer, draw)
     let ao_map = gpu_renderer_ao_texture(renderer, draw)
     let height_map = gpu_renderer_height_texture(renderer, draw)
+    let light_ramp = gpu_renderer_light_ramp_texture(renderer, draw)
     gpu_pass_set_bind_group(
       render_pass,
       0,
@@ -1343,6 +1367,11 @@ fn draw_color_range(
         scene_view,
         renderer.scene_sampler,
       ),
+    )
+    gpu_pass_set_bind_group(
+      render_pass,
+      1,
+      slot_light_ramp_bind_group(renderer, slot, light_ramp),
     )
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)

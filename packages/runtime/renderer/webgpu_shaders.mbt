@@ -181,6 +181,7 @@ const SHADER : String =
   #|@group(0) @binding(24) var fieldShadow: texture_2d<f32>;
   #|@group(0) @binding(25) var backDepth: texture_depth_2d;
   #|@group(0) @binding(26) var sceneTable: texture_2d<f32>;
+  #|@group(1) @binding(0) var<storage, read> lightRamp: array<u32>;
   #|@group(0) @binding(18) var aoTexture: texture_2d<f32>;
   #|@group(0) @binding(19) var aoMap: texture_2d<f32>;
   #|@group(0) @binding(20) var aoMapSampler: sampler;
@@ -213,6 +214,7 @@ const SHADER : String =
   #|  @location(4) shadowCoord: vec4f,
   #|  @location(5) uv: vec2f,
   #|  @location(6) vertexColour: vec4f,
+  #|  @location(7) localLight: vec3f,
   #|};
   #|
   #|// the skin of a vertex: the blend of its bones' matrices, a matrix being
@@ -267,6 +269,7 @@ const SHADER : String =
   #|  output.material = uniforms.material;
   #|  output.shadowCoord = uniforms.lightVP * vec4f(world, 1.0);
   #|  output.uv = input.uv * uniforms.uvTransform.xy + uniforms.uvTransform.zw;
+  #|  output.localLight = normalize(normalMatrix * normalize(uniforms.lightPosition.xyz - world));
   #|  return output;
   #|}
   #|
@@ -843,8 +846,19 @@ const SHADER : String =
   #|  var shadeSpecular = nDotL;
   #|  if (uniforms.toon.x > 0.5) {
   #|    let soft = max(uniforms.toon.y, 0.001);
-  #|    let edge0 = 0.5 - 0.5 * soft;
-  #|    let edge1 = 0.5 + 0.5 * soft;
+  #|    var threshold = 0.5;
+  #|    if (uniforms.shell.w > 0.5) {
+  #|      let localLight = normalize(input.localLight);
+  #|      let rampUv = vec2f(atan2(localLight.x, localLight.z) / 6.28318530718 + 0.5, clamp(localLight.y * 0.5 + 0.5, 0.0, 1.0));
+  #|      let rampWidth = max(lightRamp[0], 1u);
+  #|      let rampHeight = max(lightRamp[1], 1u);
+  #|      let rampX = min(u32(clamp(rampUv.x, 0.0, 0.999999) * f32(rampWidth)), rampWidth - 1u);
+  #|      let rampY = min(u32(clamp(rampUv.y, 0.0, 0.999999) * f32(rampHeight)), rampHeight - 1u);
+  #|      let packed = lightRamp[2u + rampY * rampWidth + rampX];
+  #|      threshold = f32(packed & 0xFFu) / 255.0;
+  #|    }
+  #|    let edge0 = threshold - 0.5 * soft;
+  #|    let edge1 = threshold + 0.5 * soft;
   #|    let spec0 = 0.9 - 0.5 * soft;
   #|    let spec1 = 0.9 + 0.5 * soft;
   #|    shadeDiffuse = smoothstep(edge0, edge1, nDotL);

@@ -3870,6 +3870,57 @@ async function pageOracles(config) {
       isotropicTurned: anisotropicIsotropicTurned,
       isotropicRatio: Math.max(anisotropicIsotropic, anisotropicIsotropicTurned) / Math.max(Math.min(anisotropicIsotropic, anisotropicIsotropicTurned), 1e-6),
     };
+    // Light ramp: a two-by-two map whose left half is a low threshold (0.2)
+    // and right half a high one (0.8), read by the direction to the key light
+    // in the entity's local frame. A quad with the light 60 degrees left of its
+    // normal samples the low half and lights; the same light on the right
+    // samples the high half and darkens, though n·l is the same. Without the
+    // map both sides read the same.
+    const lightRampProbe = async (side, withRamp) => {
+      engine.reset(102);
+      const quad = engine.uploadMesh([
+        -1, -1, 0, 0, 0, 1, 0, 0,
+        1, -1, 0, 0, 0, 1, 1, 0,
+        1, 1, 0, 0, 0, 1, 1, 1,
+        -1, 1, 0, 0, 0, 1, 0, 1,
+      ], [0, 1, 2, 0, 2, 3]);
+      const target = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], color: 0xffffff }).lastSpawned;
+      engine.material(target, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0, shading: "toon", toonSoftness: 0 });
+      engine.specular(target, 0);
+      if (withRamp) {
+        const pixels = new Uint8Array(16);
+        for (let row = 0; row < 2; row += 1) {
+          pixels[row * 8] = 51;
+          pixels[row * 8 + 1] = 51;
+          pixels[row * 8 + 2] = 51;
+          pixels[row * 8 + 3] = 255;
+          pixels[row * 8 + 4] = 204;
+          pixels[row * 8 + 5] = 204;
+          pixels[row * 8 + 6] = 204;
+          pixels[row * 8 + 7] = 255;
+        }
+        const ramp = engine.uploadTexture({ width: 2, height: 2, pixels });
+        engine.lightRamp(target, ramp.id);
+      }
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([side * 6 * Math.sin(Math.PI / 3), 0, 6 * Math.cos(Math.PI / 3)], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, skyBackground: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]);
+    };
+    const lightRampLeft = await lightRampProbe(-1, true);
+    const lightRampRight = await lightRampProbe(1, true);
+    const lightRampOffLeft = await lightRampProbe(-1, false);
+    const lightRampOffRight = await lightRampProbe(1, false);
+    const lightRamp = {
+      lit: lightRampLeft,
+      dark: lightRampRight,
+      ratio: lightRampLeft / Math.max(lightRampRight, 1e-6),
+      offLeft: lightRampOffLeft,
+      offRight: lightRampOffRight,
+      offRatio: Math.max(lightRampOffLeft, lightRampOffRight) / Math.max(Math.min(lightRampOffLeft, lightRampOffRight), 1e-6),
+    };
     // Volume edgeFade: fading the outer 40% of the AABB reduces radiance near
     // the corner while keeping the centre bright.
     const edgeProbe = async (fade) => {
@@ -5407,6 +5458,7 @@ async function pageOracles(config) {
       toonSteps,
       outlineSteps,
       anisotropicHighlight,
+      lightRamp,
       volumeEdgeFade,
       fieldDensity,
       fieldLight,
@@ -6020,6 +6072,15 @@ export async function runPhysics(connect, DEMO_URL) {
           finding.isotropicRatio <= 1.03;
         failed ||= !ok;
         console.log(`  ${"anisotropicHighlight".padEnd(17)} ${ok ? "pass" : "FAIL"}  anisotropic GGX on a black quad, roughness 0.5, light 60 degrees off the normal: the tangent reads ${finding.along.toFixed(4)} and the turned tangent ${finding.across.toFixed(4)}, ratio ${finding.ratio.toFixed(2)} against the closed form ${finding.expected.toFixed(2)} (tolerance 25%); with strength 0 the two rotations read ${finding.isotropic.toFixed(4)} / ${finding.isotropicTurned.toFixed(4)} (ratio ${finding.isotropicRatio.toFixed(4)}, at most 1.03)`);
+      }
+      {
+        const finding = entry.lightRamp;
+        const ok = finding.lit > 0.05 &&
+          finding.dark <= 0.005 &&
+          finding.ratio >= 20 &&
+          finding.offRatio <= 1.03;
+        failed ||= !ok;
+        console.log(`  ${"lightRamp".padEnd(17)} ${ok ? "pass" : "FAIL"}  a toon quad with a threshold map read by the local light direction: light 60 degrees to the left samples the 0.2 half and reads ${finding.lit.toFixed(4)}, the same light to the right samples the 0.8 half and reads ${finding.dark.toFixed(4)} (lit/dark ${finding.ratio.toFixed(1)}, at least 20); without the map the two sides read ${finding.offLeft.toFixed(4)} / ${finding.offRight.toFixed(4)} (ratio ${finding.offRatio.toFixed(4)}, at most 1.03)`);
       }
       {
         const finding = entry.volumeEdgeFade;

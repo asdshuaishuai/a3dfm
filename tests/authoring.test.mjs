@@ -393,7 +393,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
   // into a config object that follows the id
   const tex = texture.id;
   const perVertex = (quad) => Array.from({ length: mesh.vertexCount }, () => quad).flat();
-  const bindings = ["texture", "normalTexture", "roughnessTexture", "metallicTexture", "emissiveTexture", "aoTexture", "heightTexture"];
+  const bindings = ["texture", "normalTexture", "roughnessTexture", "metallicTexture", "emissiveTexture", "aoTexture", "heightTexture", "lightRamp"];
   const positional = [
     ...["move", "scale", "rotate", "parent", "delete", "label", "material", "outline", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "lineWidth", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
       const second = {

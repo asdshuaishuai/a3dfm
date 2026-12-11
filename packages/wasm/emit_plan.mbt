@@ -108,6 +108,7 @@ let key_fields : FixedArray[Int32] = [
   @core.ENT_TEX_METALLIC,
   @core.ENT_TEX_AO,
   @core.ENT_TEX_HEIGHT,
+  @core.ENT_TEX_LIGHT_RAMP,
   @core.ENT_BONE_BASE,
   @core.ENT_COLOR,
   @core.ENT_METALLIC,
@@ -1164,6 +1165,9 @@ fn drawn_contribution(
     if entity.anisotropy_rotation() != 0 {
       hash = hash_i32(hash, entity.anisotropy_rotation())
     }
+  }
+  if entity.light_ramp_texture_id() > 0 {
+    hash = hash_i32(hash, entity.light_ramp_texture_id())
   }
   hash = hash_i32(hash, entity.pattern())
   hash = hash_i32(hash, entity.pattern_scale())

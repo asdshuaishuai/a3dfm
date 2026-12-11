@@ -106,6 +106,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   )
   gl_use_program(gl, program)
   gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), GL_UNIT_BONES)
+  gl_uniform1i(gl, js_get(to_js(uniforms), "uLightRamp"), GL_UNIT_LIGHT_RAMP)
   gl_use_program(gl, shadow_program)
   gl_uniform1i(gl, js_get(to_js(shadow_uniforms), "uBones"), GL_UNIT_BONES)
   // the reflection's parameter program draws with the main pass's per-draw uniforms,
@@ -566,6 +567,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "toonShading", to_js("half-diffuse-0.9-specular"))
   js_set(features, "outline", to_js("screen-space-backface-shell"))
   js_set(features, "anisotropicSpecular", to_js("ggx-anisotropy"))
+  js_set(features, "lightRamp", to_js("direction-threshold-map"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))

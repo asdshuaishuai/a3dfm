@@ -39,6 +39,7 @@ priv struct AppState {
   texture_cache : JsObject
   mesh_cache : JsObject
   mut current_scene : String
+  mut style_ramp_id : Int32
   scene_code : JsObject
   scene_title : JsObject
   scene_summary : JsObject
@@ -413,6 +414,7 @@ fn load_scene(state : AppState, id : String) -> JsValue {
   set_stage(state, "write", "done")
   sync_scene_chrome(state, meta)
   ignore(transact(state, fn() -> Unit { build_showcase_scene(state, meta.id) }))
+  apply_page_style(state)
   scene_quality_default(state, meta.auto_quality)
   if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
     apply_quality(state, refresh=false)
@@ -1733,6 +1735,7 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     } else {
       find_scene(scene).id
     },
+    style_ramp_id: 0,
   }
 }
 

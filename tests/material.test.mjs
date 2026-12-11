@@ -415,6 +415,31 @@ test("anisotropic specular is bounded material state that clears and splits inst
   assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
 });
 
+test("the light ramp is a texture slot that clears and splits instance groups", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const texture = engine.uploadTexture({ width: 2, height: 2, pixels: new Uint8Array(16).fill(128) });
+  const first = engine.spawn({ shape: "orb" }).lastSpawned;
+  engine.spawn({ shape: "orb" });
+  assert.equal(engine.observe().entities[0].lightRampTextureId, 0);
+  assert.equal(engine.lightRamp(first, texture.id).lastError, 0);
+  assert.equal(engine.observe().entities[0].lightRampTextureId, texture.id);
+  assert.equal(engine.installManifest().entities[0].lightRampTextureId, texture.id);
+  const plan = engine.renderPlan();
+  const draw = plan.draws.find((entry) => entry.id === first);
+  assert.equal(draw.lightRampTextureId, texture.id);
+  assert.equal(build_instance_groups(plan).length, 2);
+  const bound = engine.observe().stateHash;
+  engine.beginRevision();
+  engine.lightRamp(first, 0);
+  assert.equal(engine.observeActive().entities[0].lightRampTextureId, 0);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHash, bound);
+  assert.equal(engine.lightRamp(first, 0).lastError, 0);
+  assert.equal(engine.observe().entities[0].lightRampTextureId, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+});
+
 test("outline is bounded material state that clears and splits instance groups", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

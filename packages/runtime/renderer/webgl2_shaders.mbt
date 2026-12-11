@@ -45,6 +45,7 @@ const VERTEX_HEAD : String =
   #|uniform vec4 uPattern;
   #|uniform vec3 uCameraPosition;
   #|uniform vec3 uCameraTarget;
+  #|uniform vec3 uLightPosition;
   #|uniform mat4 uLightVP;
   #|uniform vec2 uViewport;
   #|uniform float uFocal;
@@ -56,6 +57,7 @@ const VERTEX_HEAD : String =
   #|out vec2 vUv;
   #|out vec4 vShadowCoord;
   #|out vec4 vColour;
+  #|out vec3 vLocalLight;
 
 ///|
 const VERTEX_MAIN : String =
@@ -88,6 +90,7 @@ const VERTEX_MAIN : String =
   #|  vUv = aUv * uUvTransform.xy + uUvTransform.zw;
   #|  vColour = aColour;
   #|  vShadowCoord = uLightVP * vec4(world, 1.0);
+  #|  vLocalLight = normalize(normalMatrix * normalize(uLightPosition - world));
   #|}
 
 ///|
@@ -341,6 +344,7 @@ const REFRACTION_SOURCE : String =
 const FRAGMENT_SOURCE : String =
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
+  #|in vec3 vLocalLight;
   #|uniform mat4 uLightVP;
   #|in vec2 vUv;
   #|uniform sampler2D uTexture;
@@ -398,6 +402,8 @@ const FRAGMENT_SOURCE : String =
   #|uniform float uAoStrength;
   #|uniform float uSpecular;
   #|uniform vec2 uAnisotropy;
+  #|uniform sampler2D uLightRamp;
+  #|uniform float uLightRampFlag;
   #|uniform int uOpacityMode;
   #|out vec4 outColor;
   #|const float PI = 3.14159265359;
@@ -772,8 +778,14 @@ const FRAGMENT_TAIL : String =
   #|  float shadeSpecular = nDotL;
   #|  if (uShading > 0.5) {
   #|    float soft = max(uToonSoftness, 0.001);
-  #|    float edge0 = 0.5 - 0.5 * soft;
-  #|    float edge1 = 0.5 + 0.5 * soft;
+  #|    float threshold = 0.5;
+  #|    if (uLightRampFlag > 0.5) {
+  #|      vec3 localLight = normalize(vLocalLight);
+  #|      vec2 rampUv = vec2(atan(localLight.x, localLight.z) / (2.0 * PI) + 0.5, clamp(localLight.y * 0.5 + 0.5, 0.0, 1.0));
+  #|      threshold = texture(uLightRamp, rampUv).r;
+  #|    }
+  #|    float edge0 = threshold - 0.5 * soft;
+  #|    float edge1 = threshold + 0.5 * soft;
   #|    float spec0 = 0.9 - 0.5 * soft;
   #|    float spec1 = 0.9 + 0.5 * soft;
   #|    shadeDiffuse = smoothstep(edge0, edge1, nDotL);

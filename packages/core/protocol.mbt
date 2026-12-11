@@ -181,6 +181,13 @@ pub const CMD_OUTLINE : Int32 = 0x32
 pub const OUTLINE_BYTES : Int32 = 13
 
 ///|
+// the shadow-threshold map an entity's toon shading reads by its local light direction
+pub const CMD_LIGHT_RAMP : Int32 = 0x33
+
+///|
+pub const LIGHT_RAMP_BYTES : Int32 = 9
+
+///|
 pub const CMD_SHELL : Int32 = 0x2F
 
 ///|
@@ -273,6 +280,7 @@ pub enum Command {
   Shell(Int32, Int32, Int32)
   LineWidth(Int32, Int32)
   Outline(Int32, Int32, Int32)
+  LightRamp(Int32, Int32)
   Frame(Int32, Int32)
   Absorption(Int32, Int32)
   Track(TrackSpec)
@@ -556,6 +564,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_SHELL => Command::Shell(reader.i32(), reader.i32(), reader.i32())
     CMD_LINE_WIDTH => Command::LineWidth(reader.i32(), reader.i32())
     CMD_OUTLINE => Command::Outline(reader.i32(), reader.i32(), reader.i32())
+    CMD_LIGHT_RAMP => Command::LightRamp(reader.i32(), reader.i32())
     CMD_ABSORPTION => Command::Absorption(reader.i32(), reader.i32())
     CMD_TRACK => {
       let kind = reader.byte()
@@ -836,6 +845,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::Shell(id, edge, rim) => world.set_shell(id, edge, rim)
     Command::LineWidth(id, width) => world.set_line_width(id, width)
     Command::Outline(id, width, color) => world.set_outline(id, width, color)
+    Command::LightRamp(id, texture_id) => world.set_light_ramp(id, texture_id)
     Command::OpacityMode(id, mode) => world.set_opacity_mode(id, mode)
     Command::Absorption(id, absorption) => world.set_absorption(id, absorption)
     Command::Track(spec) =>
@@ -1017,6 +1027,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::Shell(_, _, _)
     | Command::LineWidth(_, _)
     | Command::Outline(_, _, _)
+    | Command::LightRamp(_, _)
     | Command::Absorption(_, _)
     | Command::Track(_)
     | Command::TrackClear(_)

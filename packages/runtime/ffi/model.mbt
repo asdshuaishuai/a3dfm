@@ -163,6 +163,7 @@ pub(all) struct Entity {
   outlineColor : String
   anisotropy : Float
   anisotropyRotation : Float
+  lightRampTextureId : Int32
   boneBase : Int32
   parentId : Int32
   model : JsArray
@@ -1080,6 +1081,9 @@ pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let w = i32_get(words, base + @core.ENT_TEX_HEIGHT)
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_TEX_LIGHT_RAMP)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
   let w = i32_get(words, base + @core.ENT_BONE_BASE)
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
@@ -1270,6 +1274,7 @@ pub fn read_entity(
     view,
     cursor + @core.ENT_ANISOTROPY_ROTATION,
   )
+  let light_ramp_texture_id = word(view, cursor + @core.ENT_TEX_LIGHT_RAMP)
   let uv_scale_x = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X))
   let uv_scale_y = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y))
   let uv_offset_x = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X))
@@ -1323,6 +1328,7 @@ pub fn read_entity(
     outlineColor: color_hex(outline_color),
     anisotropy,
     anisotropyRotation: anisotropy_rotation,
+    lightRampTextureId: light_ramp_texture_id,
     boneBase: bone_base,
     groupKeyLo: key_lo,
     groupKeyHi: key_hi,

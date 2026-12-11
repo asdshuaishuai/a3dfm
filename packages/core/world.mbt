@@ -112,6 +112,7 @@ pub struct Entity {
   outline_color : Int32
   anisotropy : Int32
   anisotropy_rotation : Int32
+  light_ramp_texture_id : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -159,6 +160,7 @@ pub fn Entity::empty() -> Entity {
     outline_color: 0,
     anisotropy: 0,
     anisotropy_rotation: 0,
+    light_ramp_texture_id: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1073,6 +1075,11 @@ pub fn Entity::anisotropy_rotation(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::light_ramp_texture_id(self : Entity) -> Int32 {
+  self.light_ramp_texture_id
+}
+
+///|
 pub const SHADING_PBR : Int32 = 0
 
 ///|
@@ -1317,6 +1324,7 @@ pub fn World::spawn_at(
     outline_color: 0,
     anisotropy: 0,
     anisotropy_rotation: 0,
+    light_ramp_texture_id: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1404,6 +1412,7 @@ pub fn World::spawn_mesh_at(
     outline_color: 0,
     anisotropy: 0,
     anisotropy_rotation: 0,
+    light_ramp_texture_id: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1761,6 +1770,28 @@ pub fn World::set_height_texture(
   }
   let entity = self.entities[index]
   self.entities[index] = Entity::{ ..entity, height_texture_id: texture_id, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_light_ramp(
+  self : World,
+  id : Int32,
+  texture_id : Int32,
+) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if texture_id < 0 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{
+    ..entity,
+    light_ramp_texture_id: texture_id,
+  }
   self.succeed()
   ERR_NONE
 }
@@ -2322,6 +2353,12 @@ pub fn World::state_hash(self : World) -> UInt64 {
             entity.anisotropy_rotation.reinterpret_as_uint().to_uint64(),
           )
         }
+      }
+      if entity.light_ramp_texture_id > 0 {
+        hash = hash_u64(
+          hash,
+          entity.light_ramp_texture_id.reinterpret_as_uint().to_uint64(),
+        )
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())

@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 69
+pub const PROTOCOL_VERSION : Int32 = 70
 
 ///|
-pub const PLAN_VERSION : Int32 = 70
+pub const PLAN_VERSION : Int32 = 71
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -76,7 +76,7 @@ pub const INPUT_ADDRESS : Int32 = 524_288
 pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 ///|
-pub const PARTICLE_ADDRESS : Int32 = 2_359_808
+pub const PARTICLE_ADDRESS : Int32 = 2_376_192
 
 ///|
 pub const ML_INPUT_ADDRESS : Int32 = 2_883_584
@@ -265,7 +265,10 @@ pub const ENT_ANISOTROPY : Int32 = 73
 pub const ENT_ANISOTROPY_ROTATION : Int32 = 74
 
 ///|
-pub const ENT_BONE_BASE : Int32 = 75
+pub const ENT_TEX_LIGHT_RAMP : Int32 = 75
+
+///|
+pub const ENT_BONE_BASE : Int32 = 76
 
 ///|
 pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1
@@ -684,7 +687,10 @@ pub const TEX_SLOT_AO : Int32 = 5
 pub const TEX_SLOT_HEIGHT : Int32 = 6
 
 ///|
-pub const TEXTURE_SLOT_COUNT : Int32 = 7
+pub const TEX_SLOT_LIGHT_RAMP : Int32 = 7
+
+///|
+pub const TEXTURE_SLOT_COUNT : Int32 = 8
 
 ///|
 pub fn Entity::texture_slot(self : Entity, slot : Int32) -> Int32 {
@@ -702,6 +708,8 @@ pub fn Entity::texture_slot(self : Entity, slot : Int32) -> Int32 {
     self.ao_texture_id
   } else if slot == TEX_SLOT_HEIGHT {
     self.height_texture_id
+  } else if slot == TEX_SLOT_LIGHT_RAMP {
+    self.light_ramp_texture_id
   } else {
     0
   }
@@ -723,6 +731,8 @@ pub fn texture_slot_field(slot : Int32) -> String {
     "aoTextureId"
   } else if slot == TEX_SLOT_HEIGHT {
     "heightTextureId"
+  } else if slot == TEX_SLOT_LIGHT_RAMP {
+    "lightRampTextureId"
   } else {
     ""
   }
@@ -784,6 +794,7 @@ test "abi layout constants and texture slots stay consistent" {
     metallic_texture_id: 5,
     ao_texture_id: 6,
     height_texture_id: 7,
+    light_ramp_texture_id: 8,
   }
   for slot in 0..<TEXTURE_SLOT_COUNT {
     assert_eq(entity.texture_slot(slot), slot + 1)

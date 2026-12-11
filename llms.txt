@@ -135,6 +135,12 @@ binds an ambient-occlusion map: id, texture id; the map's red channel caps the s
 Keys: id: integer; textureId: integer.
 0 unbinds; an unknown texture id is -4.
 
+### engine.lightRamp({ ... })
+
+binds the shadow-threshold map a toon-shaded entity reads by its local light direction: id, texture id.
+Keys: id: integer; textureId: integer.
+0 unbinds; an unknown texture id is -4; the map's red channel is the n·l threshold, sampled at the direction to the key light in the entity's local frame; it only changes the toon branch, so a pbr entity ignores it.
+
 ### engine.heightTexture({ ... })
 
 binds a height map: id, texture id; with heightScale above zero every texture lookup of the entity is offset along the view ray by the map's red channel times the scale (parallax offset mapping).

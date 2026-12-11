@@ -327,6 +327,13 @@ let observed_fields : Array[ObservedField] = [
     kind: OBS_NUMBER,
     identity: false,
   },
+  ObservedField::{
+    name: "lightRampTextureId",
+    offset: @core.ENT_TEX_LIGHT_RAMP,
+    count: 1,
+    kind: OBS_INTEGER,
+    identity: false,
+  },
 ]
 
 ///|

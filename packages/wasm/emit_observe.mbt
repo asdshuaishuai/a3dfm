@@ -110,6 +110,7 @@ fn write_entity_at(
     @core.ENT_ANISOTROPY_ROTATION,
     f32_bits_q(entity.anisotropy_rotation()),
   )
+  put_at(record, @core.ENT_TEX_LIGHT_RAMP, entity.light_ramp_texture_id())
 }
 
 ///|
@@ -469,6 +470,9 @@ fn emit_install() -> UInt64 {
         if entity.anisotropy_rotation() != 0 {
           hash = hash_i32(hash, entity.anisotropy_rotation())
         }
+      }
+      if entity.light_ramp_texture_id() > 0 {
+        hash = hash_i32(hash, entity.light_ramp_texture_id())
       }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())

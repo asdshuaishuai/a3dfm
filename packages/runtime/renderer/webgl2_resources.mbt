@@ -58,6 +58,9 @@ const GL_UNIT_BACK_DEPTH : Int32 = 16
 const GL_UNIT_SCENE_TABLE : Int32 = 17
 
 ///|
+const GL_UNIT_LIGHT_RAMP : Int32 = 18
+
+///|
 #external
 priv type GlShader
 
@@ -1098,6 +1101,7 @@ fn select_main_program(
     let uniforms = uniform_map(gl, program, colour_uniform_names())
     gl_use_program(gl, program)
     gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), GL_UNIT_BONES)
+    gl_uniform1i(gl, js_get(to_js(uniforms), "uLightRamp"), GL_UNIT_LIGHT_RAMP)
     renderer.main_variants[index] = Some(MainVariant::{ program, uniforms, })
   }
   let variant = renderer.main_variants[index].unwrap()
@@ -1497,7 +1501,8 @@ fn colour_uniform_names() -> Array[String] {
     "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
     "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
     "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uShading", "uToonSoftness",
-    "uAnisotropy", "uShell", "uBones", "uBackDepth", "uSceneTable",
+    "uAnisotropy", "uLightRamp", "uLightRampFlag", "uShell", "uBones", "uBackDepth",
+    "uSceneTable",
   ]
 }
 
@@ -2207,6 +2212,24 @@ fn renderer_height_texture(
   match renderer.custom_textures[id] {
     Some(texture) => texture
     None => raise bridge_error("Height map is not installed: \{id}")
+  }
+}
+
+///|
+fn renderer_light_ramp_texture(
+  renderer : GlRenderer,
+  draw : JsValue,
+) -> GlTexture raise {
+  let id = js_int(draw, "lightRampTextureId")
+  if id == 0 {
+    return renderer.white_texture
+  }
+  if id < 1 || id > @core.MAX_TEXTURES {
+    raise bridge_error("Invalid light ramp identity: \{id}")
+  }
+  match renderer.custom_textures[id] {
+    Some(texture) => texture
+    None => raise bridge_error("Light ramp is not installed: \{id}")
   }
 }
 

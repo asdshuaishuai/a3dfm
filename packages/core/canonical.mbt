@@ -127,6 +127,9 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
         put(entity.anisotropy)
         put(entity.anisotropy_rotation)
       }
+      if entity.light_ramp_texture_id > 0 {
+        put(entity.light_ramp_texture_id)
+      }
       put(entity.absorption)
       put(entity.pattern)
       put(entity.pattern_scale)

@@ -616,6 +616,21 @@ fn draw_color_group(
     gl_const(gl, "TEXTURE_2D"),
     to_js(renderer_height_texture(renderer, draw)),
   )
+  gl_active_texture(gl, gl_const(gl, "TEXTURE18"))
+  gl_bind_texture(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(renderer_light_ramp_texture(renderer, draw)),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(uniforms), "uLightRampFlag"),
+    if js_int(draw, "lightRampTextureId") > 0 {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   gl_bind_vao(gl, to_js(instance.vao))
   gl_draw_elements_instanced(
     gl,

@@ -137,6 +137,58 @@ test("motionReport finds a planted slide and a ground penetration", () => {
   assert.deepEqual(calm.penetrations, []);
 });
 
+test("motionReport reads hidden bones and real mesh bounds", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(9);
+  const root = engine.spawn({ shape: "cube", position: [0, 2, 0], scale: [0.1, 0.1, 0.1] }).lastSpawned;
+  const sinkBone = engine.spawn({ shape: "orb", position: [0, 0.2, 0], scale: [0.5, 0.5, 0.5] }).lastSpawned;
+  const slideBone = engine.spawn({ shape: "orb", position: [-2, 0.5, 0], scale: [0.5, 0.5, 0.5] }).lastSpawned;
+  for (const bone of [sinkBone, slideBone]) assert.equal(engine.opacityMode(bone, "hidden").lastError, 0);
+  assert.equal(engine.skeleton({
+    target: root,
+    bones: [
+      { id: root, parent: 0, name: "root", part: "torso" },
+      { id: sinkBone, parent: root, name: "sink", part: "other" },
+      { id: slideBone, parent: root, name: "slide", part: "other" },
+    ],
+  }).lastError, 0);
+  assert.equal(engine.track({
+    id: 1,
+    target: slideBone,
+    property: "position",
+    kind: "keys",
+    mode: "clamp",
+    interp: "linear",
+    length: 1,
+    keys: [[0, -2, 0.5, 0], [1, 0, 0.5, 0]],
+  }).lastError, 0);
+  const report = engine.motionReport({ tick: 0 });
+  assert.equal(report.code, 0);
+  const sink = report.penetrations.find((item) => item.id === sinkBone);
+  assert.ok(sink && sink.depth > 0.29, JSON.stringify(report));
+  const slide = report.slides.find((item) => item.id === slideBone);
+  assert.ok(slide && slide.slide > 1.9, JSON.stringify(report));
+  assert.ok(!engine.renderAt(0).draws.some((draw) => draw.id === sinkBone || draw.id === slideBone));
+
+  const meshEngine = create_agent_field(bytes);
+  meshEngine.reset(10);
+  const flat = meshEngine.uploadMesh([
+    -1, 0, -1, 0, 1, 0, 0, 0,
+    1, 0, -1, 0, 1, 0, 1, 0,
+    -1, 0, 1, 0, 1, 0, 0, 1,
+    1, 0, 1, 0, 1, 0, 1, 1,
+  ], [0, 1, 2, 2, 1, 3]);
+  assert.equal(flat.code, 0);
+  const sheet = meshEngine.spawnMesh({ meshId: flat.id, position: [0, 0.05, 0], scale: [1, 0.1, 1] }).lastSpawned;
+  const flatReport = meshEngine.motionReport({ tick: 0 });
+  assert.ok(!flatReport.contact.some((item) => item.id === sheet), JSON.stringify(flatReport));
+  assert.ok(!flatReport.penetrations.some((item) => item.id === sheet), JSON.stringify(flatReport));
+  assert.equal(meshEngine.rotate(sheet, [0, 0, Math.PI / 2]).lastError, 0);
+  const turned = meshEngine.motionReport({ tick: 0 });
+  const turnedFinding = turned.penetrations.find((item) => item.id === sheet);
+  assert.ok(turnedFinding && Math.abs(turnedFinding.depth - 0.95) < 0.01, JSON.stringify(turned));
+});
+
 test("world tracks move the camera and light and tracks are validated atomically", () => {
   const engine = create_agent_field(bytes);
   engine.reset(3);

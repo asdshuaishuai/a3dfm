@@ -312,3 +312,19 @@ test("the hero tier reaches the larger assets and the default tier refuses them"
   assert.equal(texture.height, 4096);
   assert.equal(engine.textureTotalBytes(), 4096 * 4096 * 4);
 });
+
+test("lint reports a mesh over the declared asset budget, naming the entities that draw it", () => {
+  const engine = create_agent_field(bytes);
+  engine.assetBudget({ tier: "hero" });
+  const vertices = new Float32Array(8193 * 8);
+  for (let i = 0; i < vertices.length; i += 1) vertices[i] = Math.sin(i * 0.01) * 0.5;
+  const mesh = engine.uploadMesh(vertices, [0, 1, 2]);
+  assert.equal(mesh.code, 0);
+  const entity = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0] }).lastSpawned;
+  engine.camera([0, 0, 5], [0, 0, 0]);
+  engine.assetBudget({ tier: "default" });
+  const finding = engine.lint().findings.find((item) => item.code === "AF318");
+  assert.ok(finding, JSON.stringify(engine.lint().findings));
+  assert.match(finding.message, /8193 vertices/);
+  assert.ok(finding.entities.includes(entity));
+});

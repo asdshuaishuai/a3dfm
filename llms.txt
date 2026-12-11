@@ -453,6 +453,7 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF315 (warning): the scene covers too little of the frame
 - AF316 (warning): the camera is too close to what it is looking at
 - AF317 (warning): the carrier of a space-time structure is drawn as a body: hide it with opacityMode hidden unless it is one
+- AF318 (warning): a mesh is over the declared asset budget: release it or declare a larger assetBudget
 
 ## Worked scenes
 

@@ -496,6 +496,9 @@ pub fn diagnostics_schema() -> JsArray {
     (
       "AF317", "warning", "the carrier of a space-time structure is drawn as a body: hide it with opacityMode hidden unless it is one",
     ),
+    (
+      "AF318", "warning", "a mesh is over the declared asset budget: release it or declare a larger assetBudget",
+    ),
   ]
   for row in codes {
     let object = js_object_new()

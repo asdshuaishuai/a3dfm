@@ -81,6 +81,7 @@ pub fn lint_scene(
   plan : RenderPlan,
   draws : JsArray,
   culled : JsArray,
+  asset_budget : Int32,
 ) -> JsValue {
   let camera = plan.camera
   // the plan's arithmetic is in Float: the camera comes back to it once
@@ -313,6 +314,31 @@ pub fn lint_scene(
         [],
       ),
     )
+  }
+  let vertex_limit = @core.budget_mesh_vertices(asset_budget)
+  let index_limit = @core.budget_mesh_indices(asset_budget)
+  let meshes = to_js(manifest.meshes)
+  for mesh_index in 0..<js_array_length(meshes) {
+    let mesh = js_array_get(meshes, mesh_index)
+    let mesh_id = js_int(mesh, "id")
+    let vertex_count = js_int(mesh, "vertexCount")
+    let index_count = js_int(mesh, "indexCount")
+    if vertex_count > vertex_limit || index_count > index_limit {
+      let users : Array[Int32] = []
+      for draw in both {
+        if js_int(draw, "meshId") == mesh_id {
+          users.push(js_int(draw, "id"))
+        }
+      }
+      findings.push(
+        lint_finding(
+          "AF318",
+          "warning",
+          "mesh \{mesh_id} has \{vertex_count} vertices and \{index_count} indices; the \{@core.budget_name(asset_budget)} tier holds \{vertex_limit} vertices and \{index_limit} indices: release it or declare a larger assetBudget",
+          users,
+        ),
+      )
+    }
   }
   let report = js_object_new()
   js_set(report, "findings", to_js(js_array_from(findings)))

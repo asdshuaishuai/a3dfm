@@ -1435,6 +1435,7 @@ fn rsi_frame(
       plan,
       plan_draws(state, plan),
       plan_culled(state, plan),
+      wasm_asset_budget(state.exports),
     )
     frame.coverage = rsi_number_at(report, "coverage")
     let findings = js_get(report, "findings")

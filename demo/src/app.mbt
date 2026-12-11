@@ -305,12 +305,98 @@ fn sync_scene_chrome(state : AppState, meta : SceneMeta) -> Unit {
 }
 
 ///|
+fn manifest_resource_ids(manifest : JsValue, key : String) -> Array[Int32] {
+  let list = js_get(manifest, key)
+  let ids : Array[Int32] = []
+  if js_is_array(list) {
+    for index in 0..<js_array_length(list) {
+      ids.push(js_int(js_array_get(list, index), "id"))
+    }
+  }
+  ids
+}
+
+///|
+fn id_in_list(ids : Array[Int32], id : Int32) -> Bool {
+  for item in ids {
+    if item == id {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn release_ids(
+  state : AppState,
+  ids : Array[Int32],
+  command : String,
+) -> Array[Int32] {
+  let released : Array[Int32] = []
+  for id in ids {
+    let result = call_engine(state, command, [to_js(id)])
+    if js_int(result, "code") == 0 {
+      released.push(id)
+    }
+  }
+  released
+}
+
+///|
+// a cache entry that names a released resource must go: the next scene would
+// otherwise draw an id the store no longer holds
+fn drop_cached_ids(cache : JsObject, ids : Array[Int32]) -> Unit {
+  let keys = js_keys(to_js(cache))
+  for index in 0..<js_array_length(keys) {
+    let key : String = from_js(js_array_get(keys, index))
+    let value = js_get(to_js(cache), key)
+    if !(js_is_null(value) || js_is_undefined(value)) {
+      let cached : Int32 = from_js(value)
+      if id_in_list(ids, cached) {
+        js_set(cache, key, js_null())
+      }
+    }
+  }
+}
+
+///|
+// every resource the old chapter drew that the new one does not: after the
+// build the old entities are gone, so the store is free to let them go
+fn release_unused_resources(
+  state : AppState,
+  old_manifest : JsValue,
+  new_manifest : JsValue,
+) -> Unit {
+  let old_meshes = manifest_resource_ids(old_manifest, "meshes")
+  let new_meshes = manifest_resource_ids(new_manifest, "meshes")
+  let old_textures = manifest_resource_ids(old_manifest, "textures")
+  let new_textures = manifest_resource_ids(new_manifest, "textures")
+  let stale_meshes : Array[Int32] = []
+  for id in old_meshes {
+    if !id_in_list(new_meshes, id) {
+      stale_meshes.push(id)
+    }
+  }
+  let stale_textures : Array[Int32] = []
+  for id in old_textures {
+    if !id_in_list(new_textures, id) {
+      stale_textures.push(id)
+    }
+  }
+  let released_meshes = release_ids(state, stale_meshes, "releaseMesh")
+  let released_textures = release_ids(state, stale_textures, "releaseTexture")
+  drop_cached_ids(state.mesh_cache, released_meshes)
+  drop_cached_ids(state.texture_cache, released_textures)
+}
+
+///|
 fn load_scene(state : AppState, id : String) -> JsValue {
   stop_playback(state)
   let active = call_engine(state, "observeActive", [])
   if js_bool(active, "staged") {
     engine_do(state, "rollbackRevision", [])
   }
+  let old_manifest = call_engine(state, "installManifest", [])
   let meta = find_scene(id)
   state.current_scene = meta.id
   state.pool = None
@@ -331,6 +417,10 @@ fn load_scene(state : AppState, id : String) -> JsValue {
   if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
     apply_quality(state, refresh=false)
   }
+  // what this chapter drew that the one before it did not: release it before
+  // the first frame, so the new chapter's install is the only one that remains
+  let new_manifest = call_engine(state, "installManifest", [])
+  release_unused_resources(state, old_manifest, new_manifest)
   let plan = show_tick(state, meta.default_tick)
   set_stage(state, "validate", "done")
   set_stage(state, "render", "done")

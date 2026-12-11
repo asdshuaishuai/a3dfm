@@ -1513,6 +1513,7 @@ fn register_authoring(api : JsObject, state : EngineState) -> Unit {
           plan,
           plan_draws(state, plan),
           plan_culled(state, plan),
+          wasm_asset_budget(state.exports),
         )
       }
       js_result(Ok(lint()) catch { error => Err(error) })

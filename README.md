@@ -137,6 +137,13 @@ npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构
 
 本项目采用 **[GNU Affero General Public License v3.0（AGPL-3.0-only）](LICENSE)** 强传染性开源协议：任何分发、修改或通过网络/Web 服务向用户提供本引擎衍生作品的商业或非商业项目，均须在同等 AGPL-3.0 协议下完整公开其源代码。页面页脚的「源代码」指向构建该页面的那个提交。
 
+**在公开站点上查看**（页脚有同样三个入口）：
+
+- 页面：[许可全文](https://asdshuaishuai.github.io/a3dfm/license.html) · [第三方软件声明](https://asdshuaishuai.github.io/a3dfm/notice.html) · [源代码](https://asdshuaishuai.github.io/a3dfm/source.html)（写明这一版是从哪个提交构建的）
+- 原文：[LICENSE](https://asdshuaishuai.github.io/a3dfm/LICENSE) · [NOTICE](https://asdshuaishuai.github.io/a3dfm/NOTICE) · [licenses/Apache-2.0.txt](https://asdshuaishuai.github.io/a3dfm/licenses/Apache-2.0.txt)
+
+每次推送到 `main`，GitHub Actions 的工作流 `Build, Test & Deploy Demo to GitHub Pages`（[deploy-pages.yml](.github/workflows/deploy-pages.yml)）都重新构建、测试并发布站点；上面这些文件缺一个或内容为空，发布那一步就直接失败，所以线上不会出现不带许可的版本。
+
 ### 第三方软件与声明
 
 发布的 `demo/web`（`engine.wasm`、`runtime.js`、`demo.js`）里有两样不属于本项目的东西。本项目的 AGPL 不能代替它们的许可义务，所以随发布物一同给出声明：

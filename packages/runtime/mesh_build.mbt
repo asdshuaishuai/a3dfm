@@ -124,6 +124,13 @@ fn mesh_build_spec(
     0
   })
   let data : Array[Float] = []
+  let uv_layout = js_string_or(js_get(to_js(config), "uvLayout"), "legacy")
+  if uv_layout != "legacy" && uv_layout != "atlas" {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
+  if uv_layout == "atlas" && kind_name != "box" && kind_name != "cylinder" {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
   let kind = match kind_name {
     "plane" => {
       params[0] = cfg_fixed(config, "width", 1.0F)
@@ -139,6 +146,9 @@ fn mesh_build_spec(
       params[3] = cfg_int(config, "segmentsX", 1)
       params[4] = cfg_int(config, "segmentsY", 1)
       params[5] = cfg_int(config, "segmentsZ", 1)
+      if uv_layout == "atlas" {
+        params[15] = 1
+      }
       @core.MESH_BOX
     }
     "sphere" => {
@@ -154,6 +164,9 @@ fn mesh_build_spec(
       params[3] = cfg_int(config, "segments", 32)
       params[4] = cfg_int(config, "rows", 1)
       params[5] = cfg_flag(config, "caps", 1)
+      if uv_layout == "atlas" {
+        params[15] = 1
+      }
       @core.MESH_CYLINDER
     }
     "capsule" => {

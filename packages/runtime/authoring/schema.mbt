@@ -786,12 +786,13 @@ fn api_schema() -> Array[CommandSchema] {
       name: "buildMesh",
       topic: "mesh",
       summary: "builds a procedural mesh inside the engine",
-      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; idempotent by spec",
+      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; uvLayout is legacy by default (every built-in face maps the whole uv square) and atlas is an explicit opt-in for box and cylinder only (box faces each take a cell of a 3x2 grid; cylinder side takes the top half and the two caps the bottom quadrant each); idempotent by spec",
       params: [
         choice("kind", [
           "plane", "box", "sphere", "cylinder", "capsule", "torus", "lathe", "tube",
           "extrude", "grid", "merge", "sdf", "petal", "ripple", "polyline", "lines",
         ]),
+        choice("uvLayout", ["legacy", "atlas"]),
       ],
     },
     CommandSchema::{

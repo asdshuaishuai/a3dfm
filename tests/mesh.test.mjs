@@ -1120,3 +1120,53 @@ test("a painted height field binds as the height map that perturbs the normal", 
   const listed = engine.installManifest().textures.find((texture) => texture.id === painted.id);
   assert.equal(listed.width, 32);
 });
+
+test("built-in box and cylinder can opt into an atlas uv layout", () => {
+  const engine = create_agent_field(bytes);
+  const legacy = engine.buildMesh({ kind: "box" });
+  const same = engine.buildMesh({ kind: "box", uvLayout: "legacy" });
+  const atlas = engine.buildMesh({ kind: "box", uvLayout: "atlas" });
+  assert.equal(same.hashHex, legacy.hashHex);
+  assert.notEqual(atlas.hashHex, legacy.hashHex);
+  assert.equal(atlas.vertexCount, legacy.vertexCount);
+  engine.spawnMesh({ meshId: atlas.id });
+  const mesh = engine.installManifest().meshes.find((entry) => entry.id === atlas.id);
+  const vertices = Array.from(mesh.vertices);
+  const faces = new Map();
+  for (let vertex = 0; vertex < vertices.length / 8; vertex += 1) {
+    const key = [vertices[vertex * 8 + 3], vertices[vertex * 8 + 4], vertices[vertex * 8 + 5]].map((value) => Math.round(value)).join(",");
+    if (!faces.has(key)) faces.set(key, []);
+    faces.get(key).push([vertices[vertex * 8 + 6], vertices[vertex * 8 + 7]]);
+  }
+  assert.equal(faces.size, 6);
+  const order = ["1,0,0", "-1,0,0", "0,1,0", "0,-1,0", "0,0,1", "0,0,-1"];
+  for (let face = 0; face < order.length; face += 1) {
+    const uvs = faces.get(order[face]);
+    assert.equal(uvs.length, 4);
+    const column = face % 3;
+    const row = Math.floor(face / 3);
+    for (const [u, v] of uvs) {
+      assert.ok(u >= column / 3 - 1e-6 && u <= (column + 1) / 3 + 1e-6);
+      assert.ok(v >= row / 2 - 1e-6 && v <= (row + 1) / 2 + 1e-6);
+    }
+  }
+
+  const cylinder = engine.buildMesh({ kind: "cylinder", uvLayout: "atlas" });
+  engine.spawnMesh({ meshId: cylinder.id });
+  const side = engine.installManifest().meshes.find((entry) => entry.id === cylinder.id);
+  const values = Array.from(side.vertices);
+  for (let vertex = 0; vertex < values.length / 8; vertex += 1) {
+    const u = values[vertex * 8 + 6];
+    const v = values[vertex * 8 + 7];
+    assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1);
+  }
+  // the two caps live in the bottom half, the side in the top half
+  const capV = [];
+  for (let vertex = 0; vertex < values.length / 8; vertex += 1) {
+    if (Math.abs(Math.abs(values[vertex * 8 + 4]) - 1) < 1e-6) capV.push(values[vertex * 8 + 7]);
+  }
+  assert.ok(capV.length > 0 && capV.every((v) => v >= 0.5 - 1e-6));
+  assert.equal(engine.buildMesh({ kind: "sphere", uvLayout: "atlas" }).code, -5);
+  assert.equal(engine.buildMesh({ kind: "plane", uvLayout: "atlas" }).code, -5);
+  assert.equal(engine.buildMesh({ kind: "box", uvLayout: "bogus" }).code, -5);
+});

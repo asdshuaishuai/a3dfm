@@ -46,7 +46,9 @@ fn build_box(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
     return Err(ERR_INVALID_VALUE)
   }
   let half : Array[Float] = [width / 2.0F, height / 2.0F, depth / 2.0F]
+  let atlas = params[15] == 1
   let builder = MeshBuilder::new()
+  let mut face = 0
   for axis in 0..<3 {
     for sign in [1.0F, -1.0F] {
       let (u, v) = if sign > 0.0F {
@@ -74,13 +76,22 @@ fn build_box(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
               normal[0],
               normal[1],
               normal[2],
-              mesh_ratio(a, segments[u]),
-              mesh_ratio(b, segments[v]),
+              if atlas {
+                (Float::from_int(face % 3) + mesh_ratio(a, segments[u])) / 3.0F
+              } else {
+                mesh_ratio(a, segments[u])
+              },
+              if atlas {
+                (Float::from_int(face / 3) + mesh_ratio(b, segments[v])) / 2.0F
+              } else {
+                mesh_ratio(b, segments[v])
+              },
             ),
           )
         }
       }
       builder.grid(start, segments[u], segments[v], false)
+      face += 1
     }
   }
   Ok(builder)
@@ -130,9 +141,22 @@ fn disc(
   y : Float,
   segments : Int32,
   facing_up : Bool,
+  u0 : Float,
+  v0 : Float,
+  span_u : Float,
+  span_v : Float,
 ) -> Unit {
   let ny = if facing_up { 1.0F } else { -1.0F }
-  let center = builder.vertex(0.0F, y, 0.0F, 0.0F, ny, 0.0F, 0.5F, 0.5F)
+  let center = builder.vertex(
+    0.0F,
+    y,
+    0.0F,
+    0.0F,
+    ny,
+    0.0F,
+    u0 + 0.5F * span_u,
+    v0 + 0.5F * span_v,
+  )
   let first = builder.count()
   for index in 0..<segments {
     let phi = TWO_PI * mesh_ratio(index, segments)
@@ -146,8 +170,8 @@ fn disc(
         0.0F,
         ny,
         0.0F,
-        cos_value * 0.5F + 0.5F,
-        sin_value * 0.5F + 0.5F,
+        u0 + (cos_value * 0.5F + 0.5F) * span_u,
+        v0 + (sin_value * 0.5F + 0.5F) * span_v,
       ),
     )
   }
@@ -172,6 +196,7 @@ fn build_cylinder(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
     return Err(ERR_INVALID_VALUE)
   }
   let slope = (radius_bottom - radius_top) / height
+  let atlas = params[15] == 1
   let builder = MeshBuilder::new()
   for row in 0..<=rows {
     let t = mesh_ratio(row, rows)
@@ -191,7 +216,11 @@ fn build_cylinder(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
           ny,
           nz,
           mesh_ratio(column, segments),
-          t,
+          if atlas && caps == 1 {
+            t * 0.5F
+          } else {
+            t
+          },
         ),
       )
     }
@@ -199,10 +228,58 @@ fn build_cylinder(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
   builder.grid(0, segments, rows, true)
   if caps == 1 {
     if radius_bottom > 0.0F {
-      disc(builder, radius_bottom, -height / 2.0F, segments, false)
+      if atlas {
+        disc(
+          builder,
+          radius_bottom,
+          -height / 2.0F,
+          segments,
+          false,
+          0.0F,
+          0.5F,
+          0.5F,
+          0.5F,
+        )
+      } else {
+        disc(
+          builder,
+          radius_bottom,
+          -height / 2.0F,
+          segments,
+          false,
+          0.0F,
+          0.0F,
+          1.0F,
+          1.0F,
+        )
+      }
     }
     if radius_top > 0.0F {
-      disc(builder, radius_top, height / 2.0F, segments, true)
+      if atlas {
+        disc(
+          builder,
+          radius_top,
+          height / 2.0F,
+          segments,
+          true,
+          0.5F,
+          0.5F,
+          0.5F,
+          0.5F,
+        )
+      } else {
+        disc(
+          builder,
+          radius_top,
+          height / 2.0F,
+          segments,
+          true,
+          0.0F,
+          0.0F,
+          1.0F,
+          1.0F,
+        )
+      }
     }
   }
   Ok(builder)

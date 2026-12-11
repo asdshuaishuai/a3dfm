@@ -3089,6 +3089,8 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **2.2 A4 第五刀（2026-12-12）：透明/加法/透射组的描边，Protocol 70 / Plan 71 不变。** 宽度 > 0 且不是 `opaque` / `cutout` / `auto` 满不透明的组先画进一张只含深度的掩码：WebGL2 用主顶点着色器的同一投影画进 `DEPTH_COMPONENT24` 的 FBO，描边片元在 `mask < gl_FragCoord.z - 1e-5` 时丢弃；WebGPU 用 `depth32float` 掩码、`render_webgpu_depth` 每帧一次，描边着色器从 `@binding(24)` 读 `texture_depth_2d`；主组 16 张采样纹理已满，因此描边管线走只含 uniform、palette、掩码的独立 layout。WebGL2 的根因是整段描边仍嵌在 `outline_solid` 外层条件里，透明组从未进入分支；改成 `outline_width > 0` 后环才出现。**证据**：`transparentOutline` 两后端都过——半透明黑 orb、6 px 白描边，影棚清屏背景 0.0368：中心 0.0104（< 背景×0.6）、环 1.0042（>0.5）、背景采样 0.0368（10% 内）；加法组中心 = 清屏、环 1.0042；不透明/满不透明组环 8.0000 / 1.0042，12 个亮像素。13/13 场景 state/install/plan 哈希不变；SwiftShader 十三章 `compare` 全 match 且摘要与 `7e82fff` 记录逐字节相同；真机暂存/恢复 A/B 的十三章摘要逐字节相同。MoonBit 203/203，Node 341/341。**仍待做**：折射率/内散射与探针方案等用户抉择。
 
+**2.3 B3 第一刀（2026-12-12）：机械形态参照资产与验收表，无协议变化。** `scripts/agent/scenes/forms/mechanical.mjs` 用 7 个 `buildMesh` 部件、`parent` 链与 `skeleton` 声明搭出塔式起重机：回转台 `continuous` 绕 Y、大臂与小臂 `revolute` 绕 X（限位 -0.35..1.2 / 0..2.0）、腕 `prismatic` 沿 Z（0..0.6），6 条循环轨道给出整周回转、俯仰、滑台与夹爪开合。**验收表** `tests/forms.test.mjs`：父级连接图逐条相等；类型准确率 3/3（螺旋关节枚举待下一刀）；报告轴与限位逐字相等；从 `renderAt(tick)` 世界矩阵反解关节相对旋转，轴不变性 < 2e-3、轴向误差 < 5e-3 rad；revolute 锚点不动、prismatic 位移只沿轴；动作覆盖声明限位的 ≥ 90%；连续关节扫过 ≥ 99% 整周；重复构建的 `skeletonReport().hashHex` 与 `renderAt(37).hashHex` 相同。`agent lint` 8 个实体全在视、33.7% 覆盖、264 三角形、无错误；SwiftShader 接触表四帧呈出动作。默认 13 章不受影响。MoonBit 203/203，Node 343/343。**仍待做**：其余六类、螺旋关节。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

@@ -824,6 +824,8 @@ fn plan_named(
     shellEdge: 0.0F,
     shellRim: 0.0F,
     lineWidth: 1.0F,
+    shading: 0,
+    toonSoftness: 0.0F,
     boneBase: -1,
     parentId: 0,
     model: js_array_new(),

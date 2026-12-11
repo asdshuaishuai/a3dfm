@@ -561,6 +561,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "volumeDenoise", to_js("off"))
   js_set(features, "linePrimitives", to_js("screen-space-quad"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
+  js_set(features, "toonShading", to_js("half-diffuse-0.9-specular"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))

@@ -328,6 +328,51 @@ test("material scatter is bounded material state that leaves the default alone a
   assert.equal(engine.observe().entities[0].scatter, 0);
 });
 
+test("toon shading is bounded material state that leaves the default alone and splits instance groups", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const base = { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+  const first = engine.spawn({ shape: "cube" }).lastSpawned;
+  engine.spawn({ shape: "cube" });
+  assert.equal(engine.material(first, base).lastError, 0);
+  assert.equal(engine.material(2, base).lastError, 0);
+  assert.equal(engine.observe().entities[0].shading, 0);
+  assert.equal(engine.observe().entities[0].toonSoftness, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+  const before = engine.observe().stateHash;
+  const beforePlan = engine.renderPlan().hash;
+  for (const bad of ["outline", "PBR"]) {
+    assert.equal(engine.material(first, { ...base, shading: bad }).lastError, -5);
+    assert.equal(engine.observe().stateHash, before);
+  }
+  for (const bad of [-0.1, 1.5]) {
+    assert.equal(engine.material(first, { ...base, shading: "toon", toonSoftness: bad }).lastError, -5);
+    assert.equal(engine.observe().stateHash, before);
+  }
+  const applied = engine.material(first, { ...base, shading: "toon", toonSoftness: 0.25 });
+  assert.equal(applied.lastError, 0);
+  assert.equal(engine.observe().entities[0].shading, 1);
+  assert.equal(engine.observe().entities[0].toonSoftness, 0.25);
+  assert.equal(engine.installManifest().entities[0].shading, 1);
+  const plan = engine.renderPlan();
+  assert.equal(plan.draws[0].shading, 1);
+  assert.equal(plan.draws[0].toonSoftness, 0.25);
+  assert.equal(build_instance_groups(plan).length, 2);
+  assert.notEqual(engine.observe().stateHash, before);
+  assert.notEqual(plan.hash, beforePlan);
+  const bound = engine.observe().stateHash;
+  engine.beginRevision();
+  engine.material(first, { ...base, shading: "toon", toonSoftness: 0.5 });
+  assert.equal(engine.observeActive().entities[0].toonSoftness, 0.5);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHash, bound);
+  // choosing pbr clears the softness: the field only means something with toon
+  assert.equal(engine.material(first, { ...base, shading: "pbr", toonSoftness: 0.5 }).lastError, 0);
+  assert.equal(engine.observe().entities[0].shading, 0);
+  assert.equal(engine.observe().entities[0].toonSoftness, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+});
+
 test("the opacity mode is named state that keeps opaque and cutout groups solid", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

@@ -100,6 +100,8 @@ fn write_entity_at(
   put_at(record, @core.ENT_SHELL_EDGE, f32_bits_q(entity.shell_edge()))
   put_at(record, @core.ENT_SHELL_RIM, f32_bits_q(entity.shell_rim()))
   put_at(record, @core.ENT_LINE_WIDTH, f32_bits_q(entity.line_width()))
+  put_at(record, @core.ENT_SHADING, entity.shading())
+  put_at(record, @core.ENT_TOON_SOFTNESS, f32_bits_q(entity.toon_softness()))
 }
 
 ///|
@@ -443,6 +445,12 @@ fn emit_install() -> UInt64 {
       }
       if entity.line_width() != @core.ONE {
         hash = hash_i32(hash, entity.line_width())
+      }
+      if entity.shading() != @core.SHADING_PBR {
+        hash = hash_i32(hash, entity.shading())
+        if entity.toon_softness() != 0 {
+          hash = hash_i32(hash, entity.toon_softness())
+        }
       }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())

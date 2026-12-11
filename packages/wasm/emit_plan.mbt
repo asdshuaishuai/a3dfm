@@ -126,6 +126,8 @@ let key_fields : FixedArray[Int32] = [
   @core.ENT_SHELL_EDGE,
   @core.ENT_SHELL_RIM,
   @core.ENT_LINE_WIDTH,
+  @core.ENT_SHADING,
+  @core.ENT_TOON_SOFTNESS,
 ]
 
 ///|
@@ -1142,6 +1144,12 @@ fn drawn_contribution(
   }
   if entity.line_width() != @core.ONE {
     hash = hash_i32(hash, entity.line_width())
+  }
+  if entity.shading() != @core.SHADING_PBR {
+    hash = hash_i32(hash, entity.shading())
+    if entity.toon_softness() != 0 {
+      hash = hash_i32(hash, entity.toon_softness())
+    }
   }
   hash = hash_i32(hash, entity.pattern())
   hash = hash_i32(hash, entity.pattern_scale())

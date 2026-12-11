@@ -2015,6 +2015,10 @@ pub fn Entity::snapshot_hash(self : Entity) -> UInt64 {
     ] {
     hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
   }
+  if self.shading != SHADING_PBR {
+    hash = hash_u64(hash, self.shading.reinterpret_as_uint().to_uint64())
+    hash = hash_u64(hash, self.toon_softness.reinterpret_as_uint().to_uint64())
+  }
   // a last mix, so that the words are well spread before they are summed
   hash_u64(hash, 0x517CC1B727220A95UL)
 }
@@ -2212,6 +2216,12 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   field("line_width", fn(entity : Entity) {
     Entity::{ ..entity, line_width: 4 * ONE, }
   })
+  field("shading", fn(entity : Entity) {
+    Entity::{ ..entity, shading: SHADING_TOON, }
+  })
+  field("toon_softness", fn(entity : Entity) {
+    Entity::{ ..entity, shading: SHADING_TOON, toon_softness: ONE / 4, }
+  })
   field("absorption", fn(entity : Entity) {
     Entity::{ ..entity, absorption: ONE / 2, }
   })
@@ -2253,7 +2263,7 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   })
   // every field of an entity but `alive`: a field added to the entity is
   // added here and to Entity::snapshot_hash
-  assert_eq(touched.length(), 35)
+  assert_eq(touched.length(), 37)
   // a deleted entity is gone from it
   let whole = world.copy()
   assert_eq(world.delete_entity(first), ERR_NONE)

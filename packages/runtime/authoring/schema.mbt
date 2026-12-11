@@ -202,7 +202,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "material",
       topic: "material",
       summary: "sets the material of an entity: id, config",
-      rule: "pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface",
+      rule: "pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface; shading is pbr (default) or toon, which bands the diffuse term at n·l = 0.5 and the specular term at n·h = 0.9, with toonSoftness (0-1, default 0) widening each band edge",
       params: [
         whole_free("id"),
         range("metallic", 0.0F, 1.0F),
@@ -212,6 +212,8 @@ fn api_schema() -> Array[CommandSchema] {
         above("patternScale", 0.0F, coordinate_span),
         range("clearcoat", 0.0F, 1.0F),
         range("scatter", 0.0F, 1.0F),
+        choice("shading", ["pbr", "toon"]),
+        range("toonSoftness", 0.0F, 1.0F),
       ],
     },
     CommandSchema::{

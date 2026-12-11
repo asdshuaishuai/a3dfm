@@ -246,6 +246,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "ssrDenoise", to_js("off"))
   js_set(features, "aoFilter", to_js("blur-linear"))
   js_set(features, "volumeDenoise", to_js("off"))
+  js_set(features, "toonShading", to_js("half-diffuse-0.9-specular"))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgpu"))
   js_set(api, "features", to_js(features))
@@ -1028,6 +1029,10 @@ fn write_uniform(
   float_set(data, WGPU_U_SHELL + 1, js_float(draw, "shellRim"))
   float_set(data, WGPU_U_SHELL + 2, js_float(draw, "lineWidth"))
   float_set(data, WGPU_U_SHELL + 3, 0.0F)
+  float_set(data, WGPU_U_TOON, Float::from_int(js_int(draw, "shading")))
+  float_set(data, WGPU_U_TOON + 1, js_float(draw, "toonSoftness"))
+  float_set(data, WGPU_U_TOON + 2, 0.0F)
+  float_set(data, WGPU_U_TOON + 3, 0.0F)
   for index in 0..<48 {
     float_set(
       data,

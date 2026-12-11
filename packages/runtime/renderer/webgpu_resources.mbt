@@ -302,7 +302,7 @@ fn instance_buffer_descriptor(normals : Bool) -> JsObject {
 }
 
 ///|
-const UNIFORM_BYTES : Int32 = 848
+const UNIFORM_BYTES : Int32 = 864
 
 ///|
 // a view-projection matrix, then the draw's first palette slot

@@ -139,8 +139,10 @@ fn material_command(
   pattern_scale : Float,
   clearcoat : Float,
   scatter : Float,
+  shading : Int32,
+  toon_softness : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(33)
+  let command = command_buffer(41)
   put_u8(command, 0, @core.CMD_MATERIAL)
   put_i32(command, 1, id)
   put_i32(command, 5, fixed(metallic))
@@ -150,6 +152,8 @@ fn material_command(
   put_i32(command, 21, fixed(pattern_scale))
   put_i32(command, 25, fixed(clearcoat))
   put_i32(command, 29, fixed(scatter))
+  put_i32(command, 33, shading)
+  put_i32(command, 37, fixed(toon_softness))
   command
 }
 

@@ -115,6 +115,10 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
       if entity.line_width != ONE {
         put(entity.line_width)
       }
+      if entity.shading != SHADING_PBR {
+        put(entity.shading)
+        put(entity.toon_softness)
+      }
       put(entity.absorption)
       put(entity.pattern)
       put(entity.pattern_scale)

@@ -3701,6 +3701,56 @@ async function pageOracles(config) {
       transmit: (scatterBehindOn - scatterBehindOff) / scatterUnit,
       behindOff: (scatterBehindOff - scatterDark) / scatterUnit,
     };
+    // Toon shading: the diffuse term is banded at n·l = 0.5 and the specular
+    // term at n·h = 0.9, each with a softness-widened edge. A camera-facing
+    // quad, ambient 0, specular 0 isolates the diffuse term; a black albedo
+    // isolates the specular one. Ratios to the pbr reading at the same angle
+    // cancel the GGX and the light's falloff.
+    const toonSmoothstep = (low, high, x) => {
+      const t = Math.min(Math.max((x - low) / (high - low), 0), 1);
+      return t * t * (3 - 2 * t);
+    };
+    const toonProbe = async (cameraAngle, lightAngle, shading, softness, roughness, colour, specular) => {
+      engine.reset(99);
+      const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const s = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: colour }).lastSpawned;
+      engine.material(s, { metallic: 0, roughness, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0, shading, toonSoftness: softness });
+      engine.specular(s, specular);
+      engine.camera([6 * Math.sin(cameraAngle), 0, 6 * Math.cos(cameraAngle)], [0, 0, 0]);
+      engine.light([6 * Math.sin(lightAngle), 0, 6 * Math.cos(lightAngle)], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]);
+    };
+    const radians = (degrees) => degrees * Math.PI / 180;
+    const toonUnit = await toonProbe(0, 0, "pbr", 0, 1, 0xffffff, 0);
+    const toonHead = (await toonProbe(0, 0, "toon", 0, 1, 0xffffff, 0)) / toonUnit;
+    const toonWide = (await toonProbe(0, radians(40), "toon", 0, 1, 0xffffff, 0)) / toonUnit;
+    const toonDark = (await toonProbe(0, radians(70), "toon", 0, 1, 0xffffff, 0)) / toonUnit;
+    const toonSoft = (await toonProbe(0, radians(70), "toon", 0.4, 1, 0xffffff, 0)) / toonUnit;
+    // the half vector lies between the camera and the light: 30 and 30 is a
+    // highlight, 60 and 0 is a half vector of 30 degrees, past the 0.9 cutoff
+    const specNearPbr = await toonProbe(radians(15), radians(15), "pbr", 0, 0.5, 0x000000, 1);
+    const specNear = await toonProbe(radians(15), radians(15), "toon", 0, 0.5, 0x000000, 1);
+    const specFarPbr = await toonProbe(radians(60), 0, "pbr", 0, 0.5, 0x000000, 1);
+    const specFar = await toonProbe(radians(60), 0, "toon", 0, 0.5, 0x000000, 1);
+    const specSoftPbr = await toonProbe(radians(60), 0, "pbr", 0.4, 0.5, 0x000000, 1);
+    const specSoft = await toonProbe(radians(60), 0, "toon", 0.4, 0.5, 0x000000, 1);
+    const toonSteps = {
+      unit: toonUnit,
+      headOn: toonHead,
+      wide: toonWide,
+      dark: toonDark,
+      soft: toonSoft,
+      softExpected: toonSmoothstep(0.3, 0.7, Math.cos(radians(70))),
+      specNear: specNear / specNearPbr,
+      specNearExpected: 1 / Math.cos(radians(15)),
+      specFar: specFar / specFarPbr,
+      specSoft: specSoft / specSoftPbr,
+      specSoftExpected: toonSmoothstep(0.7, 1.1, Math.cos(radians(30))),
+      raw: { specNear, specNearPbr, specFar, specFarPbr, specSoft, specSoftPbr },
+    };
     // Volume edgeFade: fading the outer 40% of the AABB reduces radiance near
     // the corner while keeping the centre bright.
     const edgeProbe = async (fade) => {
@@ -5235,6 +5285,7 @@ async function pageOracles(config) {
       skyBackground,
       haze,
       scatterLight,
+      toonSteps,
       volumeEdgeFade,
       fieldDensity,
       fieldLight,
@@ -5817,6 +5868,19 @@ export async function runPhysics(connect, DEMO_URL) {
         const ok = Math.abs(finding.lambert - Math.cos(80 * Math.PI / 180)) <= 0.03 && Math.abs(finding.wrapHalf - finding.expectedHalf) <= 0.03 && Math.abs(finding.wrapFull - finding.expectedFull) <= 0.03 && finding.transmit >= 0.9 && Math.abs(finding.behindOff) <= 0.03;
         failed ||= !ok;
         console.log(`  ${"scatterLight".padEnd(17)} ${ok ? "pass" : "FAIL"}  material scatter on a camera-facing quad, diffuse radiance over the head-on unit: light 80 degrees off the normal reads ${finding.lambert.toFixed(3)} (Lambert ${Math.cos(80 * Math.PI / 180).toFixed(3)}), with scatter 0.5 ${finding.wrapHalf.toFixed(3)} (closed form ${finding.expectedHalf.toFixed(3)}), with scatter 1 ${finding.wrapFull.toFixed(3)} (closed form ${finding.expectedFull.toFixed(3)}); the light straight behind the sheet adds ${finding.transmit.toFixed(3)} through it (above 0.9), and without scatter ${finding.behindOff.toFixed(3)} (within 0.03 of 0); unit ${finding.unit.toFixed(3)}`);
+      }
+      {
+        const finding = entry.toonSteps;
+        const ok = Math.abs(finding.headOn - 1) <= 0.03 &&
+          Math.abs(finding.wide - 1) <= 0.03 &&
+          finding.dark <= 0.02 &&
+          Math.abs(finding.soft - finding.softExpected) <= 0.05 &&
+          Math.abs(finding.specNear - finding.specNearExpected) <= 0.1 &&
+          finding.specFar <= 0.05 &&
+          Math.abs(finding.specSoft - finding.specSoftExpected) <= 0.15;
+        failed ||= !ok;
+        if (process.env.TRACE) console.log(`  toon raw ${JSON.stringify(finding.raw)}`);
+        console.log(`  ${"toonSteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  toon bands a camera-facing quad: head-on ${finding.headOn.toFixed(3)} and 40 degrees ${finding.wide.toFixed(3)} over the pbr head-on unit, 70 degrees ${finding.dark.toFixed(3)} (hard edge); softness 0.4 at 70 degrees ${finding.soft.toFixed(3)} against the closed form ${finding.softExpected.toFixed(3)}. Specular over the pbr reading: 30 degrees ${finding.specNear.toFixed(3)} against ${finding.specNearExpected.toFixed(3)}, 60 degrees ${finding.specFar.toFixed(3)} (hard cutoff), softness 0.4 ${finding.specSoft.toFixed(3)} against ${finding.specSoftExpected.toFixed(3)}`);
       }
       {
         const finding = entry.volumeEdgeFade;

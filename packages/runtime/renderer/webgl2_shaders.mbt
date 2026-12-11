@@ -285,6 +285,8 @@ const FRAGMENT_SOURCE : String =
   #|uniform float uAoMapFlag;
   #|uniform vec4 uHaze;
   #|uniform float uScatter;
+  #|uniform float uShading;
+  #|uniform float uToonSoftness;
   #|uniform vec2 uShell;
   #|uniform float uMetallicFlag;
   #|uniform float uOpacity;
@@ -675,8 +677,24 @@ const FRAGMENT_TAIL : String =
   #|  vec3 f = fresnelSchlick(max(dot(h, v), 0.0), f0);
   #|  vec3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
   #|  vec3 kd = (vec3(1.0) - f) * (1.0 - metallic);
-  #|  vec3 direct = (kd * base / PI + specular) * radiance * nDotL;
-  #|  if (uScatter > 0.0001) {
+  #|  float shadeDiffuse = nDotL;
+  #|  float shadeSpecular = nDotL;
+  #|  if (uShading > 0.5) {
+  #|    float soft = max(uToonSoftness, 0.001);
+  #|    float edge0 = 0.5 - 0.5 * soft;
+  #|    float edge1 = 0.5 + 0.5 * soft;
+  #|    float spec0 = 0.9 - 0.5 * soft;
+  #|    float spec1 = 0.9 + 0.5 * soft;
+  #|    shadeDiffuse = smoothstep(edge0, edge1, nDotL);
+  #|    shadeSpecular = smoothstep(spec0, spec1, max(dot(n, h), 0.0));
+  #|  }
+  #|  vec3 direct;
+  #|  if (uShading > 0.5) {
+  #|    direct = (kd * base / PI * shadeDiffuse + specular * shadeSpecular) * radiance;
+  #|  } else {
+  #|    direct = (kd * base / PI + specular) * radiance * nDotL;
+  #|  }
+  #|  if (uScatter > 0.0001 && uShading < 0.5) {
   #|    float wrap = clamp((dot(n, l) + 0.5 * uScatter) / (1.0 + 0.5 * uScatter), 0.0, 1.0);
   #|    float behind = clamp(dot(-l, v), 0.0, 1.0);
   #|    float behind2 = behind * behind;
@@ -688,10 +706,10 @@ const FRAGMENT_TAIL : String =
   #|  float clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
   #|  vec3 clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3(0.04));
   #|  vec3 clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
-  #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
+  #|  direct += clearcoatSpecular * radiance * shadeSpecular * clearcoat;
   #|  // a surface the light does not reach has no direct light left to shade, and
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
-  #|  if (nDotL > 0.0 || uScatter > 0.0001) {
+  #|  if (shadeDiffuse > 0.0 || shadeSpecular > 0.0 || (uScatter > 0.0001 && uShading < 0.5)) {
   #|    direct *= mix(0.25, 1.0, shadowFactor(n, l));
   #|    direct *= heightVisibility;
   #|  }

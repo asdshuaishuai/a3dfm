@@ -496,6 +496,16 @@ fn draw_color_group(
     js_get(to_js(uniforms), "uScatter"),
     js_float(draw, "scatter"),
   )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(uniforms), "uShading"),
+    Float::from_int(js_int(draw, "shading")),
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(uniforms), "uToonSoftness"),
+    js_float(draw, "toonSoftness"),
+  )
   gl_uniform2f(
     gl,
     js_get(to_js(uniforms), "uShell"),

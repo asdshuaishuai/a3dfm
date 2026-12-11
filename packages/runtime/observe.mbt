@@ -285,6 +285,20 @@ let observed_fields : Array[ObservedField] = [
     kind: OBS_NUMBER,
     identity: false,
   },
+  ObservedField::{
+    name: "shading",
+    offset: @core.ENT_SHADING,
+    count: 1,
+    kind: OBS_INTEGER,
+    identity: false,
+  },
+  ObservedField::{
+    name: "toonSoftness",
+    offset: @core.ENT_TOON_SOFTNESS,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
 ]
 
 ///|

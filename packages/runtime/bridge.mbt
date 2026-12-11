@@ -570,10 +570,24 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
       )
       let clearcoat = js_float_or(js_get(to_js(config), "clearcoat"), 0.0F)
       let scatter = js_float_or(js_get(to_js(config), "scatter"), 0.0F)
+      let shading_name = js_string_or(js_get(to_js(config), "shading"), "pbr")
+      if shading_name != "pbr" && shading_name != "toon" {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      let shading = if shading_name == "toon" {
+        @core.SHADING_TOON
+      } else {
+        @core.SHADING_PBR
+      }
+      let toon_softness = js_float_or(
+        js_get(to_js(config), "toonSoftness"),
+        0.0F,
+      )
       let observation = execute_command(
         state,
         material_command(
           id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat, scatter,
+          shading, toon_softness,
         ),
       )
       sync_last_code(api, state)

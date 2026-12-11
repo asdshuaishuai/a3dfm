@@ -106,6 +106,8 @@ pub struct Entity {
   shell_edge : Int32
   shell_rim : Int32
   line_width : Int32
+  shading : Int32
+  toon_softness : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -147,6 +149,8 @@ pub fn Entity::empty() -> Entity {
     shell_edge: 0,
     shell_rim: 0,
     line_width: ONE,
+    shading: SHADING_PBR,
+    toon_softness: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1031,6 +1035,22 @@ pub fn Entity::line_width(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::shading(self : Entity) -> Int32 {
+  self.shading
+}
+
+///|
+pub fn Entity::toon_softness(self : Entity) -> Int32 {
+  self.toon_softness
+}
+
+///|
+pub const SHADING_PBR : Int32 = 0
+
+///|
+pub const SHADING_TOON : Int32 = 1
+
+///|
 pub const OPACITY_AUTO : Int32 = 0
 
 ///|
@@ -1263,6 +1283,8 @@ pub fn World::spawn_at(
     shell_edge: 0,
     shell_rim: 0,
     line_width: ONE,
+    shading: SHADING_PBR,
+    toon_softness: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1344,6 +1366,8 @@ pub fn World::spawn_mesh_at(
     shell_edge: 0,
     shell_rim: 0,
     line_width: ONE,
+    shading: SHADING_PBR,
+    toon_softness: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1434,12 +1458,14 @@ pub fn World::set_material(
   pattern_scale : Int32,
   clearcoat : Int32,
   scatter~ : Int32 = 0,
+  shading~ : Int32 = SHADING_PBR,
+  toon_softness~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if scatter < 0 || scatter > ONE {
+  if scatter < 0 || scatter > ONE || toon_softness < 0 || toon_softness > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
   if metallic < 0 ||
@@ -1453,10 +1479,13 @@ pub fn World::set_material(
     pattern_scale <= 0 ||
     pattern_scale > 16 * ONE ||
     clearcoat < 0 ||
-    clearcoat > ONE {
+    clearcoat > ONE ||
+    shading < SHADING_PBR ||
+    shading > SHADING_TOON {
     return self.fail(ERR_INVALID_VALUE)
   }
   let entity = self.entities[index]
+  let softness = if shading == SHADING_TOON { toon_softness } else { 0 }
   self.entities[index] = Entity::{
     ..entity,
     metallic,
@@ -1466,6 +1495,8 @@ pub fn World::set_material(
     pattern_scale,
     clearcoat,
     scatter,
+    shading,
+    toon_softness: softness,
   }
   self.succeed()
   ERR_NONE
@@ -2181,6 +2212,15 @@ pub fn World::state_hash(self : World) -> UInt64 {
           hash,
           entity.line_width.reinterpret_as_uint().to_uint64(),
         )
+      }
+      if entity.shading != SHADING_PBR {
+        hash = hash_u64(hash, entity.shading.reinterpret_as_uint().to_uint64())
+        if entity.toon_softness != 0 {
+          hash = hash_u64(
+            hash,
+            entity.toon_softness.reinterpret_as_uint().to_uint64(),
+          )
+        }
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())

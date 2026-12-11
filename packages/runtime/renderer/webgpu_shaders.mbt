@@ -1,5 +1,5 @@
 ///|
-// Central WebGPU group(0) binding indices and Uniforms float offsets (848 bytes = 212 floats).
+// Central WebGPU group(0) binding indices and Uniforms float offsets (864 bytes = 216 floats).
 // Keep aligned with bind_group_layout_descriptor, slot_texture_bind_group, and write_uniform.
 const WGPU_BIND_UNIFORM : Int32 = 0
 
@@ -91,6 +91,9 @@ const WGPU_U_SCATTER : Int32 = 204
 const WGPU_U_SHELL : Int32 = 208
 
 ///|
+const WGPU_U_TOON : Int32 = 212
+
+///|
 const SHADER : String =
   #|
   #|// compiled into a pipeline only where a draw shades a transmissive surface with refraction
@@ -148,6 +151,7 @@ const SHADER : String =
   #|  fieldShadowOn: f32,
   #|  parallaxOcclusion: f32,
   #|  shell: vec4f,
+  #|  toon: vec4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -800,8 +804,24 @@ const SHADER : String =
   #|  let f = fresnelSchlick(max(dot(h, v), 0.0), f0);
   #|  let specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
   #|  let kd = (vec3f(1.0) - f) * (1.0 - metallic);
-  #|  var direct = (kd * base / 3.14159265359 + specular) * radiance * nDotL;
-  #|  if (uniforms.scatter > 0.0001) {
+  #|  var shadeDiffuse = nDotL;
+  #|  var shadeSpecular = nDotL;
+  #|  if (uniforms.toon.x > 0.5) {
+  #|    let soft = max(uniforms.toon.y, 0.001);
+  #|    let edge0 = 0.5 - 0.5 * soft;
+  #|    let edge1 = 0.5 + 0.5 * soft;
+  #|    let spec0 = 0.9 - 0.5 * soft;
+  #|    let spec1 = 0.9 + 0.5 * soft;
+  #|    shadeDiffuse = smoothstep(edge0, edge1, nDotL);
+  #|    shadeSpecular = smoothstep(spec0, spec1, max(dot(n, h), 0.0));
+  #|  }
+  #|  var direct: vec3f;
+  #|  if (uniforms.toon.x > 0.5) {
+  #|    direct = (kd * base / 3.14159265359 * shadeDiffuse + specular * shadeSpecular) * radiance;
+  #|  } else {
+  #|    direct = (kd * base / 3.14159265359 + specular) * radiance * nDotL;
+  #|  }
+  #|  if (uniforms.scatter > 0.0001 && uniforms.toon.x < 0.5) {
   #|    let wrap = clamp((dot(n, l) + 0.5 * uniforms.scatter) / (1.0 + 0.5 * uniforms.scatter), 0.0, 1.0);
   #|    let behind = clamp(dot(-l, v), 0.0, 1.0);
   #|    let behind2 = behind * behind;
@@ -813,10 +833,10 @@ const SHADER : String =
   #|  let clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
   #|  let clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3f(0.04));
   #|  let clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
-  #|  direct += clearcoatSpecular * radiance * nDotL * clearcoat;
+  #|  direct += clearcoatSpecular * radiance * shadeSpecular * clearcoat;
   #|  // a surface the light does not reach has no direct light left to shade, and
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
-  #|  if (nDotL > 0.0 || uniforms.scatter > 0.0001) {
+  #|  if (shadeDiffuse > 0.0 || shadeSpecular > 0.0 || (uniforms.scatter > 0.0001 && uniforms.toon.x < 0.5)) {
   #|    direct *= mix(0.25, 1.0, shadowFactor(input.shadowCoord, n, input.normal, l, input.position.xyz));
   #|    direct *= heightVisibility;
   #|  }
@@ -1865,6 +1885,7 @@ const LINE_SHADER : String =
   #|  fieldShadowOn: f32,
   #|  parallaxOcclusion: f32,
   #|  shell: vec4f,
+  #|  toon: vec4f,
   #|};
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;

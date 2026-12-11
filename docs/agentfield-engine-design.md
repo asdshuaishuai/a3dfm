@@ -1261,6 +1261,8 @@ AgentField 的“相反方向”是：
 
 - **1.4 B1 页面第一刀：页面骨架声明进引擎（2026-12-12；demo 层；默认像素与哈希不变）。** `demo/src/rig_common.mbt` 的 `rig_bind` 在建完骨头、父级与轨道之后调用 `engine.skeleton({ target, bones })`：根骨名 `"root"`（页面标签函数是 1 基的，根槽不能直接调），其余用页面标签，`parent` 用骨头实体 id，`part: "other"`，暂不带 joint。声明只进 `EngineState.skeletons`，不进状态/安装/计划哈希；页面仍用 `RigSkin` 权重，所以 13 章像素与哈希不变。**证据**：pelican 与 watcher 都能 `headless_build_scene`，pelican `stateHash 2b10402bc8c2ae18` 与声明前相同；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `ef64350` 逐字节相同；`npm test` 328/328，MoonBit 199/199。**仍待做**：把 `skin` 换成 `bind`（会改权重与像素）与 K1 的守望者迁移一起做；探针在真实动画姿态上的扩展仍未做。
 
+- **2.4 lint 就绪检查（2026-12-12；runtime authoring + demo 回执；默认 findings 不变）。** `engine.lint(config?)` 的报告增九项 `readiness`（topology / faceBudget / uv / pbr / engineImport / lod / rigging / editable / physicsMetadata），每项 `{ ruler, status: present|missing|not-applicable, detail }`；只有 `lint({ readiness: true })` 才把 missing 追加为 `AF319` warning。判定只用已有数据： `mesh_topology_report` 的流形/水密、当前 `assetBudget` 的顶点/索引上限、按顶点连通片 uv 包围盒是否重叠（VOL-7 的 legacy 图元会在这里失败，`uvLayout:"atlas"` 通过）、draw 的 `boneBase` 是否蒙皮；LOD 与物理元数据明确 NA。PNG 回执的 `warnings` 也请求 readiness，把缺失项追加在物理警告之后。**证据**：空场景九项状态与无 AF319；平面 topology missing/uv present/pbr present；legacy box uv missing，atlas box uv present；带 `skin` 的网格 rigging present；不请求时 findings 与旧版完全相同；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `8dd1605` 逐字节相同；`npm test` 329/329，MoonBit 199/199。**边界**：topology 只做边级流形/水密（无顶点 link、亏格、边流）；UV 只做连通片包围盒重叠（无逐纹素覆盖/畸变）；LOD 与物理元数据 NA；就绪检查不阻止任何命令。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

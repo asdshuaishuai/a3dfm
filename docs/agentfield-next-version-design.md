@@ -3021,6 +3021,30 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **失败归因与复活条件**：10 万的门槛里，CPU 计数排序占 9–10 ms，绘制占 10–16 ms（WebGPU 的 frame 含约 2–3 ms 的队列往返），两者相加超线。若要让 C1 复活，先把排序移出逐帧 CPU——WebGPU 计算着色器基数排序或 wasm 内核里的定长排序（计划 0.3 原本要求“试计算着色器里的基数排序”，本次未做），并把每实例 44 字节压到半精度/打包格式；只有排序 + 绘制的合计回到 10 ms 以内，才重开 C1。本次没有证明核显做不到 10 万高斯，只证明了这条最小路径做不到。
 
+### 17.45 2.4 lint 的就绪检查（2026-12-12 设计并落地）
+
+**目标**：按调研文档第 3 节的九条尺子，逐项报“有 / 无 / 不适用”，不新增引擎机制，只把已有的拓扑报告、面数预算、UV 图表与场景数据集中到 `lint` 与回执。默认 `lint()` 的 findings 不变；只有显式 `lint({ readiness: true })` 才把缺失项变成 AF319 warning。
+
+**九条与判定**：
+
+| 尺子 | 判定 | 依据 |
+|---|---|---|
+| topology | `present` 当所有网格在边级是流形且水密；`missing` 否则；无网格 `not-applicable` | `mesh_topology_report` 的 watertight/manifold |
+| faceBudget | `present` 当所有网格在当前 `assetBudget` 顶点/索引上限内；否则 `missing` | 现有 AF318 的同一组数 |
+| uv | `present` 当同一网格的顶点连通片 uv 包围盒两两不重叠；否则 `missing`；无网格 NA | 网格顶点/索引/uv；这正是 VOL-7 的“每个面映射整个 uv 方块”会失败的地方 |
+| pbr | 有 draw 时 `present` | 材质参数按实体、光照按光/环境求值，结构上分离 |
+| engineImport | 总是 `present` | 场景由类型化命令建成，lint 读的是它的安装清单 |
+| lod | `not-applicable` | 当前版本只有一个绘制级，没有 LOD 命令 |
+| rigging | 任一 draw 的 `boneBase >= 0` 时 `present`，否则 NA | 帧计划里的蒙皮 draw |
+| editable | 总是 `present` | 几何/材质/骨架都是类型化对象，修订可回滚 |
+| physicsMetadata | `not-applicable` | `collider` 是建议式盒/球，没有质量与摩擦；`checkPhysics` 另读 |
+
+**接口与默认**：`engine.lint(config?)` 接受 `{ readiness: true }`；报告总有 `readiness` 数组（九项 `{ ruler, status, detail }`），但 `findings` 只在请求时追加 `AF319`。PNG 回执的 `warnings` 现在也调用 `lint({ readiness: true })`，把缺失项追加到物理警告之后；渲染帧、状态、哈希都不变。`rsi` 内部的 lint 传空就绪表，保持原行为。
+
+**证据**：空场景九项为 `NA/NA/NA/NA/present/NA/NA/present/NA`，无 AF319；平面网格 topology `missing`（有边界边）、uv `present`、pbr `present`，请求时恰有一条 topology AF319；legacy `box` 六面各占整个 uv 方块，uv `missing`；`uvLayout: "atlas"` 的 box uv `present`；带 `skin` 的网格 rigging `present`；不请求时 `findings` 与旧版完全相同。13/13 场景帧输入与 `8dd1605` 逐字节相同；`npm test` 329/329，MoonBit 199/199。
+
+**边界**：topology 只做边级流形/水密，不报顶点 link、亏格或边流；UV 只做连通片包围盒重叠，不做逐纹素覆盖或畸变；LOD 与物理元数据明确 NA，不假装“有”；就绪检查是资产状态的只读投影，不阻止任何命令。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

@@ -11,7 +11,7 @@
 - **直达第 12 章 · 史瓦西黑洞**：<https://asdshuaishuai.github.io/a3dfm/?scene=blackhole>
 - **未列入目录的第 13 章 · 守望者**（精修暂停，排入 V2.1，只能按地址打开）：<https://asdshuaishuai.github.io/a3dfm/?scene=watcher>
 
-**当前版本：V2**（Protocol 62 / Plan 66，2026-12-11）。V2 各工作包的进度与剩余内容见 [V2 路线图 §八](docs/agentfield-v2-roadmap.md) 与[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)；下一版本（V2.1，游戏级建模）的计划在路线图 §九，差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。
+**当前版本**（Protocol 62 / Plan 66，2026-12-11）：V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；预览版 alpha 的发布在分支 `release/alpha` 上单独进行。
 
 ---
 
@@ -73,7 +73,7 @@
 
 **v0.1 收尾（2026-12-04）**：当前目标已达成——初级建模、时空结构的动画效果、游戏制作的基础能力（现阶段指骨骼动画，以及动植物和人物的精细化建模）。遗留问题已写进 V2 计划，V2 的开发近期起步，见[下一版设计文档 §18](docs/agentfield-next-version-design.md)与 [V2 路线图](docs/agentfield-v2-roadmap.md)。
 
-**V2（2026-12-04 至 12-11；Protocol 62 / Plan 66）**：五个里程碑的工作包除收尾件外都已落地——Agent 基础设施（紧凑观察、批量场景协议、MCP 服务器、资源释放、规范化回执、受控改进循环与视觉闭环）、骨骼动画落到场景、SSR 重构与每拍 CPU 降本、大世界内核（`Int64` 坐标、浮动原点、锚、四档实体预算、可见性契约与帧间增量）、多重网格 `paint`、体积法线着色与双向阴影、场的跨 tick 延续、材质与原生几何补缺、抗锯齿与降噪、CI GPU 门禁。**没有达到的如实记**：压轴角色「守望者」按参考图的精度没有达标（第 13 章未列入目录；游戏级建模是下一版本 V2.1 的主线），以及几个性能验收数。剩余内容的逐条清单在[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)，各工作包的状态在 [V2 路线图 §八](docs/agentfield-v2-roadmap.md)。
+**V2（2026-12-04 至 12-11；Protocol 62 / Plan 66）**：五个里程碑的工作包除收尾件外都已落地——Agent 基础设施（紧凑观察、批量场景协议、MCP 服务器、资源释放、规范化回执、受控改进循环与视觉闭环）、骨骼动画落到场景、SSR 重构与每拍 CPU 降本、大世界内核（`Int64` 坐标、浮动原点、锚、四档实体预算、可见性契约与帧间增量）、多重网格 `paint`、体积法线着色与双向阴影、场的跨 tick 延续、材质与原生几何补缺、抗锯齿与降噪、CI GPU 门禁。**没有达到的如实记**：压轴角色「守望者」按参考图的精度没有达标（第 13 章未列入目录；游戏级建模是 V2 新计划的主线之一），以及几个性能验收数。剩余内容的逐条清单在[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)，各工作包的状态在 [V2 路线图 §八](docs/agentfield-v2-roadmap.md)。
 
 为避免概念混淆，明确当前 V2（Protocol 62 / Plan 66，提交 `6e41bd3`）的工程边界与实测结果：
 

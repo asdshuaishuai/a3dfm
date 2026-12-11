@@ -309,6 +309,43 @@ priv struct RigSpec {
   skin : RigSkin
 }
 
+
+///|
+// the page's rig as the engine's typed skeleton: bones, parents and labels,
+// no joint limits yet. The declaration is authoring input and stays out of
+// every hash, so declaring it changes no frame; it makes skeletonReport and
+// the later bind switch possible without moving the page's own weights.
+fn rig_declare_skeleton(
+  state : AppState,
+  spec : RigSpec,
+  bones : Array[JsValue],
+) -> Unit {
+  let entries : Array[JsValue] = []
+  for slot in 0..<bones.length() {
+    let entry = js_object_new()
+    js_set(entry, "id", bones[slot])
+    let parent_slot = if slot == 0 { 0 } else { (spec.parent)(slot) }
+    js_set(
+      entry,
+      "parent",
+      if slot == 0 {
+        to_js(0)
+      } else if parent_slot == 0 {
+        to_js(spec.root)
+      } else {
+        bones[parent_slot]
+      },
+    )
+    js_set(entry, "name", to_js(if slot == 0 { "root" } else { (spec.label)(slot) }))
+    js_set(entry, "part", to_js("other"))
+    entries.push(to_js(entry))
+  }
+  let config = js_object_new()
+  js_set(config, "target", to_js(spec.root))
+  js_set(config, "bones", to_js(js_array_from(entries)))
+  ignore(call_engine(state, "skeleton", [to_js(config)]))
+}
+
 ///|
 // Binds a mesh to its skeleton: the bones as hidden entities in a chain, a
 // track a channel with a key over the whole loop, and the skin
@@ -335,6 +372,7 @@ fn rig_bind(state : AppState, spec : RigSpec) -> Unit {
     engine_do(state, "opacityMode", [to_js(id), to_js("hidden")])
     bones.push(to_js(id))
   }
+  rig_declare_skeleton(state, spec, bones)
   // every channel's keys over the loop, the last tick a loop on from the first
   let keys : Array[Array[Vec3F]] = []
   for _index in spec.channels {

@@ -112,6 +112,12 @@ pub const TRACK_SHORTEST : Int32 = 2
 pub const TRACK_SLERP : Int32 = 3
 
 ///|
+pub const TRACK_HOLD : Int32 = 4
+
+///|
+pub const TRACK_EASE : Int32 = 5
+
+///|
 // a track's sample: id, target, property, kind, the value (a low and a high
 // word per axis), the velocity, the local tick, the loop index, the relative flag
 pub const TRACK_SAMPLE_WORDS : Int32 = 16
@@ -695,7 +701,9 @@ pub fn World::set_track_periodic_at(
       interp != TRACK_LINEAR &&
       interp != TRACK_SMOOTH &&
       interp != TRACK_SHORTEST &&
-      interp != TRACK_SLERP
+      interp != TRACK_SLERP &&
+      interp != TRACK_HOLD &&
+      interp != TRACK_EASE
     ) ||
     // the short ways are for the keys of a rotation, and one orientation
     // cannot be added to another
@@ -932,6 +940,16 @@ fn track_smooth(fraction : Int32) -> Int32 {
 }
 
 ///|
+fn track_ease(fraction : Int32) -> Int32 {
+  let f = if fraction < 0 { 0 } else if fraction > ONE { ONE } else { fraction }
+  let f2 = mul_round(f, f)
+  let f3 = mul_round(f2, f)
+  let f4 = mul_round(f3, f)
+  let f5 = mul_round(f4, f)
+  mul_round(f3, 10 * ONE) - mul_round(f4, 15 * ONE) + mul_round(f5, 6 * ONE)
+}
+
+///|
 fn track_orbit(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
   let period = keys[5].to_int()
   let step = (moment + keys[6].to_int()) % period
@@ -982,6 +1000,9 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
     }
   }
   let base = low * 4
+  if track.interp == TRACK_HOLD {
+    return track_key(track.keys, base)
+  }
   let span = track.keys[base + 4].to_int() - track.keys[base].to_int()
   let mut fraction = ((
     ((moment - track.keys[base].to_int()).to_int64() << 16) +
@@ -1010,6 +1031,8 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
   }
   if track.interp == TRACK_SMOOTH {
     fraction = track_smooth(fraction)
+  } else if track.interp == TRACK_EASE {
+    fraction = track_ease(fraction)
   }
   Vec3L::{
     x: track_blend(track.keys[base + 1], track.keys[base + 5], fraction),

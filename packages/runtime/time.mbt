@@ -298,6 +298,8 @@ fn track_command_for(
     "smooth" => @core.TRACK_SMOOTH
     "shortest" => @core.TRACK_SHORTEST
     "slerp" => @core.TRACK_SLERP
+    "hold" => @core.TRACK_HOLD
+    "ease" => @core.TRACK_EASE
     _ => return Err(@core.ERR_INVALID_VALUE)
   }
   let relative = js_bool(to_js(config), "relative")

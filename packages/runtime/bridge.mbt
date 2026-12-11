@@ -1574,4 +1574,9 @@ fn register_authoring(api : JsObject, state : EngineState) -> Unit {
       js_result(Ok(lint()) catch { error => Err(error) })
     }),
   )
+  js_set(
+    api,
+    "motionReport",
+    to_js(fn(config : JsValue) -> JsValue { motion_report_state(state, config) }),
+  )
 }

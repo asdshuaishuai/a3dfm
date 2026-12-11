@@ -68,6 +68,75 @@ test("orbit tracks follow ellipses and loop modes wrap time", () => {
   assert.deepEqual(engine.sampleTracks(5).map((sample) => sample.id), [3]);
 });
 
+test("hold and ease interpolation stay on their keys and repeat at the seam", () => {
+  const setup = (interp) => {
+    const engine = create_agent_field(bytes);
+    engine.reset(4);
+    const orb = engine.spawn({ shape: "orb", position: [0, 0.5, 0] });
+    assert.equal(engine.track({
+      id: 1,
+      target: orb.lastSpawned,
+      property: "position",
+      kind: "keys",
+      mode: interp === "hold" ? "loop" : "clamp",
+      interp,
+      length: 60,
+      keys: [[0, 0, 0.5, 0], [60, 2, 0.5, 0]],
+    }).lastError, 0);
+    return engine;
+  };
+  const at = (engine, tick) => engine.renderAt(tick).draws[0].position;
+  const hold = setup("hold");
+  near(at(hold, 0).x, 0);
+  near(at(hold, 30).x, 0);
+  near(at(hold, 59).x, 0);
+  near(at(hold, 60).x, 0, 1e-5);
+  near(at(hold, 90).x, 0, 1e-5);
+  const ease = setup("ease");
+  near(at(ease, 0).x, 0);
+  near(at(ease, 30).x, 1, 1e-4);
+  near(at(ease, 60).x, 2, 1e-4);
+  // smootherstep at a quarter of the segment: 0.1035 of the distance, below
+  // smoothstep's 0.15625
+  const quarter = at(ease, 15).x;
+  near(quarter, 2 * 0.103515625, 1e-3);
+  assert.ok(quarter < 2 * 0.15625);
+  const twin = setup("ease");
+  assert.deepEqual(at(twin, 15), at(ease, 15));
+  assert.equal(hold.track({ id: 2, target: 1, property: "position", kind: "keys", interp: "bogus", length: 10, keys: [[0, 0, 0, 0]] }).lastError, -5);
+});
+
+test("motionReport finds a planted slide and a ground penetration", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(8);
+  const slide = engine.spawn({ shape: "cube", position: [0, 0.5, 0], scale: [0.5, 0.5, 0.5] }).lastSpawned;
+  const sink = engine.spawn({ shape: "orb", position: [2, -0.1, 0], scale: [0.3, 0.3, 0.3] }).lastSpawned;
+  assert.equal(engine.track({
+    id: 1,
+    target: slide,
+    property: "position",
+    kind: "keys",
+    mode: "clamp",
+    interp: "linear",
+    length: 1,
+    keys: [[0, 0, 0.5, 0], [1, 2, 0.5, 0]],
+  }).lastError, 0);
+  const report = engine.motionReport({ tick: 0 });
+  assert.equal(report.code, 0);
+  const slideFinding = report.slides.find((item) => item.id === slide);
+  assert.ok(slideFinding && slideFinding.slide > 1.9, JSON.stringify(report));
+  const sinkFinding = report.penetrations.find((item) => item.id === sink);
+  assert.ok(sinkFinding && sinkFinding.depth > 0.39, JSON.stringify(report));
+  assert.equal(engine.observe().tick, 0);
+  const still = create_agent_field(bytes);
+  still.reset(2);
+  still.spawn({ shape: "orb", position: [0, 2, 0], scale: [0.5, 0.5, 0.5] });
+  const calm = still.motionReport();
+  assert.equal(calm.code, 0);
+  assert.deepEqual(calm.slides, []);
+  assert.deepEqual(calm.penetrations, []);
+});
+
 test("world tracks move the camera and light and tracks are validated atomically", () => {
   const engine = create_agent_field(bytes);
   engine.reset(3);

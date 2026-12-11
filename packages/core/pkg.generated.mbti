@@ -896,7 +896,11 @@ pub const TRACK_COLOR : Int32 = 13
 
 pub const TRACK_COMMAND_HEADER_BYTES : Int32 = 49
 
+pub const TRACK_EASE : Int32 = 5
+
 pub const TRACK_EMISSIVE : Int32 = 4
+
+pub const TRACK_HOLD : Int32 = 4
 
 pub const TRACK_KEYS : Int32 = 0
 

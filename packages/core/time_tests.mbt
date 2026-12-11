@@ -1953,3 +1953,79 @@ test "a track whose entity is gone animates nothing, and a ring of parents ends 
   assert_false(closed[b])
   assert_true(closed[c])
 }
+
+///|
+test "hold and ease interpolation stay on their keys and meet at the seams" {
+  let world = World::new()
+  world.reset(2U)
+  let orb = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 60, ONE, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_HOLD,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 0).x, 0)
+  assert_eq(position_at(world, 30).x, 0)
+  assert_eq(position_at(world, 59).x, 0)
+  assert_eq(position_at(world, 60).x, ONE)
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_LOOP,
+      TRACK_HOLD,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 60).x, 0)
+  assert_eq(position_at(world, 90).x, 0)
+  assert_eq(
+    world.set_track(
+      1,
+      orb,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_EASE,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(position_at(world, 0).x, 0)
+  assert_eq(position_at(world, 60).x, ONE)
+  assert_eq(position_at(world, 30).x, ONE / 2)
+  assert_eq(position_at(world, 15).x, track_ease(ONE / 4))
+  assert_true(track_ease(ONE / 4) < track_smooth(ONE / 4))
+}

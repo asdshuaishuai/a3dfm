@@ -141,8 +141,10 @@ fn material_command(
   scatter : Float,
   shading : Int32,
   toon_softness : Float,
+  anisotropy : Float,
+  anisotropy_rotation : Float,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(41)
+  let command = command_buffer(49)
   put_u8(command, 0, @core.CMD_MATERIAL)
   put_i32(command, 1, id)
   put_i32(command, 5, fixed(metallic))
@@ -154,6 +156,8 @@ fn material_command(
   put_i32(command, 29, fixed(scatter))
   put_i32(command, 33, shading)
   put_i32(command, 37, fixed(toon_softness))
+  put_i32(command, 41, fixed(anisotropy))
+  put_i32(command, 45, fixed(anisotropy_rotation))
   command
 }
 

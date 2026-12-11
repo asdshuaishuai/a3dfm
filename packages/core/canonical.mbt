@@ -123,6 +123,10 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
         put(entity.outline_width)
         put(entity.outline_color)
       }
+      if entity.anisotropy > 0 {
+        put(entity.anisotropy)
+        put(entity.anisotropy_rotation)
+      }
       put(entity.absorption)
       put(entity.pattern)
       put(entity.pattern_scale)

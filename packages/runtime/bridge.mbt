@@ -583,11 +583,16 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         js_get(to_js(config), "toonSoftness"),
         0.0F,
       )
+      let anisotropy = js_float_or(js_get(to_js(config), "anisotropic"), 0.0F)
+      let anisotropy_rotation = js_float_or(
+        js_get(to_js(config), "anisotropicRotation"),
+        0.0F,
+      )
       let observation = execute_command(
         state,
         material_command(
           id, metallic, roughness, emissive, pattern, pattern_scale, clearcoat, scatter,
-          shading, toon_softness,
+          shading, toon_softness, anisotropy, anisotropy_rotation,
         ),
       )
       sync_last_code(api, state)

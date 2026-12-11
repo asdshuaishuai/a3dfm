@@ -74,8 +74,8 @@ both positions are world positions, every component within -1073741824..10737418
 ### engine.material({ ... })
 
 sets the material of an entity: id, config.
-Keys: id: integer; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1]; scatter: number [0, 1]; shading: pbr | toon; toonSoftness: number [0, 1].
-pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface; shading is pbr (default) or toon, which bands the diffuse term at n·l = 0.5 and the specular term at n·h = 0.9, with toonSoftness (0-1, default 0) widening each band edge.
+Keys: id: integer; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1]; scatter: number [0, 1]; shading: pbr | toon; toonSoftness: number [0, 1]; anisotropic: number [0, 1]; anisotropicRotation: number [-3.1415927410125732, 3.1415927410125732].
+pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface; shading is pbr (default) or toon, which bands the diffuse term at n·l = 0.5 and the specular term at n·h = 0.9, with toonSoftness (0-1, default 0) widening each band edge; anisotropic (0-1, default 0) stretches the GGX highlight along the surface tangent and anisotropicRotation (-pi..pi, default 0) turns that tangent about the normal.
 
 ### engine.color({ ... })
 

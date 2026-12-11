@@ -3816,6 +3816,60 @@ async function pageOracles(config) {
       farExpectedRadius: outlineRadius(12, outlineFarPlan),
       openLit: outlineOpen.lit,
     };
+    // Anisotropic GGX: a black camera-facing quad, light 60 degrees off the
+    // normal, roughness 0.5. The half vector is 30 degrees off the normal; the
+    // anisotropic D stretches the highlight along the surface tangent. Turning
+    // the tangent by 90 degrees swaps h·T and h·B; their ratio against the
+    // isotropic D is the closed form (the same G and F cancel).
+    const anisotropicProbe = async (strength, rotation, colour = 0xffffff) => {
+      engine.reset(101);
+      // an explicit quad in XY facing +z, u along x and v along y: the tangent
+      // the shader derives from the derivatives is exactly +x
+      const quad = engine.uploadMesh([
+        -1, -1, 0, 0, 0, 1, 0, 0,
+        1, -1, 0, 0, 0, 1, 1, 0,
+        1, 1, 0, 0, 0, 1, 1, 1,
+        -1, 1, 0, 0, 0, 1, 0, 1,
+      ], [0, 1, 2, 0, 2, 3]);
+      const target = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], color: 0x000000 }).lastSpawned;
+      engine.material(target, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0, anisotropic: strength, anisotropicRotation: rotation });
+      engine.specular(target, 1);
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([6 * Math.sin(Math.PI / 3), 0, 6 * Math.cos(Math.PI / 3)], colour);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      return patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]);
+    };
+    const anisotropicD = (strength, hT, hB, hN) => {
+      const aa = Math.max(0.25 * (1 + strength), 0.001);
+      const ab = Math.max(0.25 * (1 - strength), 0.001);
+      const denom = hT * hT / (aa * aa) + hB * hB / (ab * ab) + hN * hN;
+      return 1 / (Math.PI * aa * ab * denom * denom);
+    };
+    const anisotropicDark = await anisotropicProbe(0.5, 0, 0x000000);
+    const anisotropicAlong = (await anisotropicProbe(0.5, 0)) - anisotropicDark;
+    const anisotropicAcross = (await anisotropicProbe(0.5, Math.PI / 2)) - anisotropicDark;
+    const anisotropicIsotropic = (await anisotropicProbe(0, 0)) - anisotropicDark;
+    const anisotropicIsotropicTurned = (await anisotropicProbe(0, Math.PI / 2)) - anisotropicDark;
+    const anisotropicHigh = Math.max(anisotropicAlong, anisotropicAcross);
+    const anisotropicLow = Math.min(anisotropicAlong, anisotropicAcross);
+    const anisotropicExpected = Math.max(
+      anisotropicD(0.5, Math.sin(Math.PI / 6), 0, Math.cos(Math.PI / 6)),
+      anisotropicD(0.5, 0, Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)),
+    ) / Math.min(
+      anisotropicD(0.5, Math.sin(Math.PI / 6), 0, Math.cos(Math.PI / 6)),
+      anisotropicD(0.5, 0, Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)),
+    );
+    const anisotropicHighlight = {
+      along: anisotropicAlong,
+      across: anisotropicAcross,
+      ratio: anisotropicHigh / Math.max(anisotropicLow, 1e-6),
+      expected: anisotropicExpected,
+      isotropic: anisotropicIsotropic,
+      isotropicTurned: anisotropicIsotropicTurned,
+      isotropicRatio: Math.max(anisotropicIsotropic, anisotropicIsotropicTurned) / Math.max(Math.min(anisotropicIsotropic, anisotropicIsotropicTurned), 1e-6),
+    };
     // Volume edgeFade: fading the outer 40% of the AABB reduces radiance near
     // the corner while keeping the centre bright.
     const edgeProbe = async (fade) => {
@@ -5352,6 +5406,7 @@ async function pageOracles(config) {
       scatterLight,
       toonSteps,
       outlineSteps,
+      anisotropicHighlight,
       volumeEdgeFade,
       fieldDensity,
       fieldLight,
@@ -5958,6 +6013,13 @@ export async function runPhysics(connect, DEMO_URL) {
           finding.openLit === 0;
         failed ||= !ok;
         console.log(`  ${"outlineSteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  outline on a black orb over black: width 6 at distance 6 reads ${finding.near.toFixed(3)} px, at distance 12 ${finding.far.toFixed(3)} px; width 12 reads ${finding.wide.toFixed(3)} px; the orb radius ${finding.nearRadius.toFixed(3)} / ${finding.farRadius.toFixed(3)} px against the closed form ${finding.nearExpectedRadius.toFixed(3)} / ${finding.farExpectedRadius.toFixed(3)}; the open plane lights ${finding.openLit} pixels`);
+      }
+      {
+        const finding = entry.anisotropicHighlight;
+        const ok = Math.abs(finding.ratio / finding.expected - 1) <= 0.25 &&
+          finding.isotropicRatio <= 1.03;
+        failed ||= !ok;
+        console.log(`  ${"anisotropicHighlight".padEnd(17)} ${ok ? "pass" : "FAIL"}  anisotropic GGX on a black quad, roughness 0.5, light 60 degrees off the normal: the tangent reads ${finding.along.toFixed(4)} and the turned tangent ${finding.across.toFixed(4)}, ratio ${finding.ratio.toFixed(2)} against the closed form ${finding.expected.toFixed(2)} (tolerance 25%); with strength 0 the two rotations read ${finding.isotropic.toFixed(4)} / ${finding.isotropicTurned.toFixed(4)} (ratio ${finding.isotropicRatio.toFixed(4)}, at most 1.03)`);
       }
       {
         const finding = entry.volumeEdgeFade;

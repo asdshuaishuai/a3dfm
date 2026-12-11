@@ -397,6 +397,7 @@ const FRAGMENT_SOURCE : String =
   #|uniform sampler2D uAoTexture;
   #|uniform float uAoStrength;
   #|uniform float uSpecular;
+  #|uniform vec2 uAnisotropy;
   #|uniform int uOpacityMode;
   #|out vec4 outColor;
   #|const float PI = 3.14159265359;
@@ -739,7 +740,30 @@ const FRAGMENT_TAIL : String =
   #|  float distanceToLight = length(uLightPosition - vWorldPosition);
   #|  float attenuation = 1.0 / max(1.0 + 0.12 * distanceToLight * distanceToLight, 0.001);
   #|  vec3 radiance = uLightColor * 180.0 * attenuation;
-  #|  float d = distributionGGX(n, h, roughness);
+  #|  float d;
+  #|  if (uAnisotropy.x > 0.0001) {
+  #|    vec3 dp1 = dFdx(vWorldPosition);
+  #|    vec3 dp2 = dFdy(vWorldPosition);
+  #|    vec2 duv1 = dFdx(vUv);
+  #|    vec2 duv2 = dFdy(vUv);
+  #|    float jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
+  #|    vec3 tangent = abs(jacobian) > 1e-8 ? normalize((dp1 * duv2.y - dp2 * duv1.y) / jacobian) : normalize(cross(n, vec3(0.0, 1.0, 0.0)));
+  #|    tangent = normalize(tangent - n * dot(tangent, n));
+  #|    vec3 bitangent = cross(n, tangent);
+  #|    float turn = uAnisotropy.y;
+  #|    vec3 at = tangent * cos(turn) + bitangent * sin(turn);
+  #|    vec3 bt = cross(n, at);
+  #|    float an = clamp(uAnisotropy.x, 0.0, 1.0);
+  #|    float aa = max(roughness * roughness * (1.0 + an), 0.001);
+  #|    float ab = max(roughness * roughness * (1.0 - an), 0.001);
+  #|    float hT = dot(h, at);
+  #|    float hB = dot(h, bt);
+  #|    float hN = dot(n, h);
+  #|    float denom = (hT * hT) / (aa * aa) + (hB * hB) / (ab * ab) + hN * hN;
+  #|    d = 1.0 / max(PI * aa * ab * denom * denom, 1e-12);
+  #|  } else {
+  #|    d = distributionGGX(n, h, roughness);
+  #|  }
   #|  float g = geometrySmith(n, v, l, roughness);
   #|  vec3 f = fresnelSchlick(max(dot(h, v), 0.0), f0);
   #|  vec3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);

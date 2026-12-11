@@ -104,6 +104,12 @@ fn write_entity_at(
   put_at(record, @core.ENT_TOON_SOFTNESS, f32_bits_q(entity.toon_softness()))
   put_at(record, @core.ENT_OUTLINE_WIDTH, f32_bits_q(entity.outline_width()))
   put_at(record, @core.ENT_OUTLINE_COLOR, entity.outline_color())
+  put_at(record, @core.ENT_ANISOTROPY, f32_bits_q(entity.anisotropy()))
+  put_at(
+    record,
+    @core.ENT_ANISOTROPY_ROTATION,
+    f32_bits_q(entity.anisotropy_rotation()),
+  )
 }
 
 ///|
@@ -457,6 +463,12 @@ fn emit_install() -> UInt64 {
       if entity.outline_width() > 0 {
         hash = hash_i32(hash, entity.outline_width())
         hash = hash_i32(hash, entity.outline_color())
+      }
+      if entity.anisotropy() > 0 {
+        hash = hash_i32(hash, entity.anisotropy())
+        if entity.anisotropy_rotation() != 0 {
+          hash = hash_i32(hash, entity.anisotropy_rotation())
+        }
       }
       hash = hash_i32(hash, entity.pattern())
       hash = hash_i32(hash, entity.pattern_scale())

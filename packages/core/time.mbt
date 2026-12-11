@@ -2023,6 +2023,15 @@ pub fn Entity::snapshot_hash(self : Entity) -> UInt64 {
     hash = hash_u64(hash, self.outline_width.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, self.outline_color.reinterpret_as_uint().to_uint64())
   }
+  if self.anisotropy > 0 {
+    hash = hash_u64(hash, self.anisotropy.reinterpret_as_uint().to_uint64())
+    if self.anisotropy_rotation != 0 {
+      hash = hash_u64(
+        hash,
+        self.anisotropy_rotation.reinterpret_as_uint().to_uint64(),
+      )
+    }
+  }
   // a last mix, so that the words are well spread before they are summed
   hash_u64(hash, 0x517CC1B727220A95UL)
 }
@@ -2232,6 +2241,12 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   field("outline_color", fn(entity : Entity) {
     Entity::{ ..entity, outline_width: 4 * ONE, outline_color: 0x123456, }
   })
+  field("anisotropy", fn(entity : Entity) {
+    Entity::{ ..entity, anisotropy: ONE / 2, }
+  })
+  field("anisotropy_rotation", fn(entity : Entity) {
+    Entity::{ ..entity, anisotropy: ONE / 2, anisotropy_rotation: ONE / 4, }
+  })
   field("absorption", fn(entity : Entity) {
     Entity::{ ..entity, absorption: ONE / 2, }
   })
@@ -2273,7 +2288,7 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   })
   // every field of an entity but `alive`: a field added to the entity is
   // added here and to Entity::snapshot_hash
-  assert_eq(touched.length(), 39)
+  assert_eq(touched.length(), 41)
   // a deleted entity is gone from it
   let whole = world.copy()
   assert_eq(world.delete_entity(first), ERR_NONE)

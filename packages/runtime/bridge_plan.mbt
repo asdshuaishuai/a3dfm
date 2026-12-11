@@ -828,6 +828,8 @@ fn plan_named(
     toonSoftness: 0.0F,
     outlineWidth: 0.0F,
     outlineColor: "#000000",
+    anisotropy: 0.0F,
+    anisotropyRotation: 0.0F,
     boneBase: -1,
     parentId: 0,
     model: js_array_new(),

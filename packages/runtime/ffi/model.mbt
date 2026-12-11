@@ -161,6 +161,8 @@ pub(all) struct Entity {
   toonSoftness : Float
   outlineWidth : Float
   outlineColor : String
+  anisotropy : Float
+  anisotropyRotation : Float
   boneBase : Int32
   parentId : Int32
   model : JsArray
@@ -1144,6 +1146,12 @@ pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let w = i32_get(words, base + @core.ENT_OUTLINE_COLOR)
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_ANISOTROPY)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
+  let w = i32_get(words, base + @core.ENT_ANISOTROPY_ROTATION)
+  lo = mix_low(lo, w)
+  hi = hi * 0x1E3779B1 + w
   let w = fixed_point(i32_get(words, base + @core.ENT_UV_SCALE_X)).reinterpret_as_int()
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
@@ -1257,6 +1265,11 @@ pub fn read_entity(
   let toon_softness = float_word(view, cursor + @core.ENT_TOON_SOFTNESS)
   let outline_width = float_word(view, cursor + @core.ENT_OUTLINE_WIDTH)
   let outline_color = word(view, cursor + @core.ENT_OUTLINE_COLOR)
+  let anisotropy = float_word(view, cursor + @core.ENT_ANISOTROPY)
+  let anisotropy_rotation = float_word(
+    view,
+    cursor + @core.ENT_ANISOTROPY_ROTATION,
+  )
   let uv_scale_x = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_X))
   let uv_scale_y = fixed_point(word(view, cursor + @core.ENT_UV_SCALE_Y))
   let uv_offset_x = fixed_point(word(view, cursor + @core.ENT_UV_OFFSET_X))
@@ -1308,6 +1321,8 @@ pub fn read_entity(
     toonSoftness: toon_softness,
     outlineWidth: outline_width,
     outlineColor: color_hex(outline_color),
+    anisotropy,
+    anisotropyRotation: anisotropy_rotation,
     boneBase: bone_base,
     groupKeyLo: key_lo,
     groupKeyHi: key_hi,

@@ -1497,7 +1497,7 @@ fn colour_uniform_names() -> Array[String] {
     "uFillColor[1]", "uFillColor[2]", "uFillIntensity[0]", "uFillIntensity[1]", "uFillIntensity[2]",
     "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale", "uLampShadow", "uLampShadows",
     "uLampVP", "uAoTexture", "uAoStrength", "uHaze", "uScatter", "uShading", "uToonSoftness",
-    "uShell", "uBones", "uBackDepth", "uSceneTable",
+    "uAnisotropy", "uShell", "uBones", "uBackDepth", "uSceneTable",
   ]
 }
 

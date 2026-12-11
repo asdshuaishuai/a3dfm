@@ -805,7 +805,36 @@ const SHADER : String =
   #|  let distanceToLight = length(uniforms.lightPosition.xyz - input.worldPosition);
   #|  let attenuation = 1.0 / max(1.0 + 0.12 * distanceToLight * distanceToLight, 0.001);
   #|  let radiance = uniforms.lightColor.xyz * 180.0 * attenuation;
-  #|  let d = distributionGGX(n, h, roughness);
+  #|  var d: f32;
+  #|  if (uniforms.toon.z > 0.0001) {
+  #|    let dp1 = dpdx(input.worldPosition);
+  #|    let dp2 = dpdy(input.worldPosition);
+  #|    let duv1 = dpdx(input.uv);
+  #|    let duv2 = dpdy(input.uv);
+  #|    let jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
+  #|    var tangent = normalize(cross(n, vec3f(0.0, 1.0, 0.0)));
+  #|    if (abs(jacobian) > 1e-8) {
+  #|      tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) / jacobian);
+  #|    }
+  #|    if (dot(tangent, tangent) < 1e-8) {
+  #|      tangent = vec3f(1.0, 0.0, 0.0);
+  #|    }
+  #|    tangent = normalize(tangent - n * dot(tangent, n));
+  #|    let bitangent = cross(n, tangent);
+  #|    let turn = uniforms.toon.w;
+  #|    let at = tangent * cos(turn) + bitangent * sin(turn);
+  #|    let bt = cross(n, at);
+  #|    let an = clamp(uniforms.toon.z, 0.0, 1.0);
+  #|    let aa = max(roughness * roughness * (1.0 + an), 0.001);
+  #|    let ab = max(roughness * roughness * (1.0 - an), 0.001);
+  #|    let hT = dot(h, at);
+  #|    let hB = dot(h, bt);
+  #|    let hN = dot(n, h);
+  #|    let denom = hT * hT / (aa * aa) + hB * hB / (ab * ab) + hN * hN;
+  #|    d = 1.0 / max(3.14159265359 * aa * ab * denom * denom, 1e-12);
+  #|  } else {
+  #|    d = distributionGGX(n, h, roughness);
+  #|  }
   #|  let g = geometrySmith(n, v, l, roughness);
   #|  let f = fresnelSchlick(max(dot(h, v), 0.0), f0);
   #|  let specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);

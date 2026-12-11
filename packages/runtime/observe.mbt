@@ -313,6 +313,20 @@ let observed_fields : Array[ObservedField] = [
     kind: OBS_COLOUR,
     identity: false,
   },
+  ObservedField::{
+    name: "anisotropy",
+    offset: @core.ENT_ANISOTROPY,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
+  ObservedField::{
+    name: "anisotropyRotation",
+    offset: @core.ENT_ANISOTROPY_ROTATION,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
 ]
 
 ///|
@@ -704,7 +718,9 @@ fn observed_is_float(offset : Int32) -> Bool {
   offset == @core.ENT_SHELL_RIM ||
   offset == @core.ENT_LINE_WIDTH ||
   offset == @core.ENT_TOON_SOFTNESS ||
-  offset == @core.ENT_OUTLINE_WIDTH
+  offset == @core.ENT_OUTLINE_WIDTH ||
+  offset == @core.ENT_ANISOTROPY ||
+  offset == @core.ENT_ANISOTROPY_ROTATION
 }
 
 ///|

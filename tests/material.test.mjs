@@ -373,6 +373,48 @@ test("toon shading is bounded material state that leaves the default alone and s
   assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
 });
 
+test("anisotropic specular is bounded material state that clears and splits instance groups", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(1);
+  const base = { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 };
+  const first = engine.spawn({ shape: "orb" }).lastSpawned;
+  engine.spawn({ shape: "orb" });
+  assert.equal(engine.material(first, base).lastError, 0);
+  assert.equal(engine.material(2, base).lastError, 0);
+  assert.equal(engine.observe().entities[0].anisotropy, 0);
+  assert.equal(engine.observe().entities[0].anisotropyRotation, 0);
+  const before = engine.observe().stateHash;
+  for (const value of [-0.1, 1.5]) {
+    assert.equal(engine.material(first, { ...base, anisotropic: value }).lastError, -5);
+    assert.equal(engine.observe().stateHash, before);
+  }
+  for (const value of [-4, 4]) {
+    assert.equal(engine.material(first, { ...base, anisotropic: 0.5, anisotropicRotation: value }).lastError, -5);
+    assert.equal(engine.observe().stateHash, before);
+  }
+  const applied = engine.material(first, { ...base, anisotropic: 0.5, anisotropicRotation: 0.25 });
+  assert.equal(applied.lastError, 0);
+  assert.equal(engine.observe().entities[0].anisotropy, 0.5);
+  assert.equal(engine.observe().entities[0].anisotropyRotation, 0.25);
+  const plan = engine.renderPlan();
+  const glossy = plan.draws.find((draw) => draw.id === first);
+  assert.equal(glossy.anisotropy, 0.5);
+  assert.equal(glossy.anisotropyRotation, 0.25);
+  assert.equal(build_instance_groups(plan).length, 2);
+  assert.notEqual(engine.observe().stateHash, before);
+  const bound = engine.observe().stateHash;
+  engine.beginRevision();
+  engine.material(first, { ...base, anisotropic: 1, anisotropicRotation: -0.5 });
+  assert.equal(engine.observeActive().entities[0].anisotropy, 1);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHash, bound);
+  // zero strength clears the rotation; the material replaces the whole set
+  assert.equal(engine.material(first, { ...base, anisotropic: 0, anisotropicRotation: 0.5 }).lastError, 0);
+  assert.equal(engine.observe().entities[0].anisotropy, 0);
+  assert.equal(engine.observe().entities[0].anisotropyRotation, 0);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+});
+
 test("outline is bounded material state that clears and splits instance groups", () => {
   const engine = create_agent_field(bytes);
   engine.reset(1);

@@ -110,6 +110,8 @@ pub struct Entity {
   toon_softness : Int32
   outline_width : Int32
   outline_color : Int32
+  anisotropy : Int32
+  anisotropy_rotation : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -155,6 +157,8 @@ pub fn Entity::empty() -> Entity {
     toon_softness: 0,
     outline_width: 0,
     outline_color: 0,
+    anisotropy: 0,
+    anisotropy_rotation: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1059,6 +1063,16 @@ pub fn Entity::outline_color(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::anisotropy(self : Entity) -> Int32 {
+  self.anisotropy
+}
+
+///|
+pub fn Entity::anisotropy_rotation(self : Entity) -> Int32 {
+  self.anisotropy_rotation
+}
+
+///|
 pub const SHADING_PBR : Int32 = 0
 
 ///|
@@ -1301,6 +1315,8 @@ pub fn World::spawn_at(
     toon_softness: 0,
     outline_width: 0,
     outline_color: 0,
+    anisotropy: 0,
+    anisotropy_rotation: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1386,6 +1402,8 @@ pub fn World::spawn_mesh_at(
     toon_softness: 0,
     outline_width: 0,
     outline_color: 0,
+    anisotropy: 0,
+    anisotropy_rotation: 0,
     absorption: 0,
     pattern: PATTERN_SOLID,
     pattern_scale: ONE,
@@ -1478,12 +1496,21 @@ pub fn World::set_material(
   scatter~ : Int32 = 0,
   shading~ : Int32 = SHADING_PBR,
   toon_softness~ : Int32 = 0,
+  anisotropy~ : Int32 = 0,
+  anisotropy_rotation~ : Int32 = 0,
 ) -> Int32 {
   let index = self.find_index(id)
   if index < 0 {
     return self.fail(ERR_NOT_FOUND)
   }
-  if scatter < 0 || scatter > ONE || toon_softness < 0 || toon_softness > ONE {
+  if scatter < 0 ||
+    scatter > ONE ||
+    toon_softness < 0 ||
+    toon_softness > ONE ||
+    anisotropy < 0 ||
+    anisotropy > ONE ||
+    anisotropy_rotation < -205_887 ||
+    anisotropy_rotation > 205_887 {
     return self.fail(ERR_INVALID_VALUE)
   }
   if metallic < 0 ||
@@ -1515,6 +1542,12 @@ pub fn World::set_material(
     scatter,
     shading,
     toon_softness: softness,
+    anisotropy,
+    anisotropy_rotation: if anisotropy > 0 {
+      anisotropy_rotation
+    } else {
+      0
+    },
   }
   self.succeed()
   ERR_NONE
@@ -2277,6 +2310,18 @@ pub fn World::state_hash(self : World) -> UInt64 {
           hash,
           entity.outline_color.reinterpret_as_uint().to_uint64(),
         )
+      }
+      if entity.anisotropy > 0 {
+        hash = hash_u64(
+          hash,
+          entity.anisotropy.reinterpret_as_uint().to_uint64(),
+        )
+        if entity.anisotropy_rotation != 0 {
+          hash = hash_u64(
+            hash,
+            entity.anisotropy_rotation.reinterpret_as_uint().to_uint64(),
+          )
+        }
       }
       hash = hash_u64(hash, entity.absorption.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, entity.pattern.reinterpret_as_uint().to_uint64())

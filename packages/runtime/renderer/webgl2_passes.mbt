@@ -594,6 +594,12 @@ fn draw_color_group(
   )
   gl_uniform2f(
     gl,
+    js_get(to_js(uniforms), "uAnisotropy"),
+    js_float(draw, "anisotropy"),
+    js_float(draw, "anisotropyRotation"),
+  )
+  gl_uniform2f(
+    gl,
     js_get(to_js(uniforms), "uShell"),
     js_float(draw, "shellEdge"),
     js_float(draw, "shellRim"),

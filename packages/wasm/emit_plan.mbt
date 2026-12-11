@@ -130,6 +130,8 @@ let key_fields : FixedArray[Int32] = [
   @core.ENT_TOON_SOFTNESS,
   @core.ENT_OUTLINE_WIDTH,
   @core.ENT_OUTLINE_COLOR,
+  @core.ENT_ANISOTROPY,
+  @core.ENT_ANISOTROPY_ROTATION,
 ]
 
 ///|
@@ -1156,6 +1158,12 @@ fn drawn_contribution(
   if entity.outline_width() > 0 {
     hash = hash_i32(hash, entity.outline_width())
     hash = hash_i32(hash, entity.outline_color())
+  }
+  if entity.anisotropy() > 0 {
+    hash = hash_i32(hash, entity.anisotropy())
+    if entity.anisotropy_rotation() != 0 {
+      hash = hash_i32(hash, entity.anisotropy_rotation())
+    }
   }
   hash = hash_i32(hash, entity.pattern())
   hash = hash_i32(hash, entity.pattern_scale())

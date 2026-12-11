@@ -208,7 +208,20 @@ pub enum Command {
   Move(Int32, Vec3L)
   Scale(Int32, Vec3)
   Rotate(Int32, Vec3)
-  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  Material(
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+  )
   Color(Int32, Int32)
   Delete(Int32)
   Camera(Vec3L, Vec3L)
@@ -471,6 +484,8 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
         reader.i32(),
         reader.i32(),
         reader.i32(),
+        reader.i32(),
+        reader.i32(),
       )
     CMD_COLOR => Command::Color(reader.i32(), reader.color())
     CMD_DELETE => Command::Delete(reader.i32())
@@ -717,6 +732,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
       scatter,
       shading,
       toon_softness,
+      anisotropy,
+      anisotropy_rotation,
     ) =>
       world.set_material(
         id,
@@ -729,6 +746,8 @@ pub fn apply(world : World, command : Command) -> Int32 {
         scatter~,
         shading~,
         toon_softness~,
+        anisotropy~,
+        anisotropy_rotation~,
       )
     Command::Color(id, color) => world.set_color(id, color)
     Command::Delete(id) => world.delete_entity(id)
@@ -977,7 +996,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::Move(_, _)
     | Command::Scale(_, _)
     | Command::Rotate(_, _)
-    | Command::Material(_, _, _, _, _, _, _, _, _, _)
+    | Command::Material(_, _, _, _, _, _, _, _, _, _, _, _)
     | Command::Color(_, _)
     | Command::Delete(_)
     | Command::SpawnMesh(_, _, _, _, _)

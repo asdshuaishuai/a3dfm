@@ -184,11 +184,15 @@ pub const ENTITY_CAPACITY_TIER_3 : Int32 = 1024
 
 pub const ENTITY_CAPACITY_TIER_4 : Int32 = 4096
 
-pub const ENTITY_WORDS : Int32 = 74
+pub const ENTITY_WORDS : Int32 = 76
 
 pub const ENT_ABSORPTION : Int32 = 59
 
-pub const ENT_BONE_BASE : Int32 = 73
+pub const ENT_ANISOTROPY : Int32 = 73
+
+pub const ENT_ANISOTROPY_ROTATION : Int32 = 74
+
+pub const ENT_BONE_BASE : Int32 = 75
 
 pub const ENT_CLEARCOAT : Int32 = 20
 
@@ -200,15 +204,15 @@ pub const ENT_HEIGHT_SCALE : Int32 = 64
 
 pub const ENT_ID : Int32 = 0
 
-pub const ENT_KEY_HI : Int32 = 75
+pub const ENT_KEY_HI : Int32 = 77
 
-pub const ENT_KEY_LO : Int32 = 74
+pub const ENT_KEY_LO : Int32 = 76
 
 pub const ENT_LINE_WIDTH : Int32 = 68
 
-pub const ENT_MATRIX_HI : Int32 = 77
+pub const ENT_MATRIX_HI : Int32 = 79
 
-pub const ENT_MATRIX_LO : Int32 = 76
+pub const ENT_MATRIX_LO : Int32 = 78
 
 pub const ENT_MESH_ID : Int32 = 21
 
@@ -744,11 +748,11 @@ pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 pub const PLAN_MAGIC : Int32 = 0x31524641
 
-pub const PLAN_RECORD_WORDS : Int32 = 78
+pub const PLAN_RECORD_WORDS : Int32 = 80
 
-pub const PLAN_VERSION : Int32 = 69
+pub const PLAN_VERSION : Int32 = 70
 
-pub const PROTOCOL_VERSION : Int32 = 68
+pub const PROTOCOL_VERSION : Int32 = 69
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -1170,7 +1174,7 @@ pub enum Command {
   Move(Int32, @fixed.Vec3L)
   Scale(Int32, @fixed.Vec3)
   Rotate(Int32, @fixed.Vec3)
-  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  Material(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   Color(Int32, Int32)
   Delete(Int32)
   Camera(@fixed.Vec3L, @fixed.Vec3L)
@@ -1293,6 +1297,8 @@ pub struct Entity {
   toon_softness : Int32
   outline_width : Int32
   outline_color : Int32
+  anisotropy : Int32
+  anisotropy_rotation : Int32
   absorption : Int32
   pattern : Int32
   pattern_scale : Int32
@@ -1311,6 +1317,8 @@ pub struct Entity {
 }
 pub fn Entity::absorption(Self) -> Int32
 pub fn Entity::alive(Self) -> Bool
+pub fn Entity::anisotropy(Self) -> Int32
+pub fn Entity::anisotropy_rotation(Self) -> Int32
 pub fn Entity::ao_texture_id(Self) -> Int32
 pub fn Entity::clearcoat(Self) -> Int32
 pub fn Entity::color(Self) -> Int32
@@ -1906,7 +1914,7 @@ pub fn World::set_lamp(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_light(Self, @fixed.Vec3, Int32) -> Int32
 pub fn World::set_light_at(Self, @fixed.Vec3L, Int32) -> Int32
 pub fn World::set_line_width(Self, Int32, Int32) -> Int32
-pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, scatter? : Int32, shading? : Int32, toon_softness? : Int32) -> Int32
+pub fn World::set_material(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, scatter? : Int32, shading? : Int32, toon_softness? : Int32, anisotropy? : Int32, anisotropy_rotation? : Int32) -> Int32
 pub fn World::set_metallic_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_normal_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_opacity(Self, Int32, Int32) -> Int32

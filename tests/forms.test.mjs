@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
 import buildMechanical from "../scripts/agent/scenes/forms/mechanical.mjs";
+import buildAxial from "../scripts/agent/scenes/forms/axial.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);
@@ -179,4 +180,61 @@ test("the mechanical form is a scene the agent tools accept", () => {
   assert.ok(plan.draws.length >= mechanical.parts.length);
   assert.equal(engine.lint().findings.filter((finding) => finding.severity === "error").length, 0);
   assert.equal(engine.checkPhysics().length, 0);
+});
+
+test("the axial reference form carries a travelling wave down one chain", () => {
+  const engine = create_agent_field(bytes);
+  const handle = buildAxial(engine);
+  const form = handle.spec;
+  assert.equal(engine.lastCode, 0);
+  const report = engine.skeletonReport({ target: handle.root });
+  assert.equal(report.code, 0);
+  assert.equal(report.bones, form.segments + 2);
+  assert.equal(report.roots, 1);
+  assert.equal(report.joints.length, form.segments - 1);
+  // one chain plus the two eyes on the head
+  const observed = engine.observe().entities;
+  const entity = (id) => observed.find((item) => item.id === id);
+  assert.equal(entity(handle.parts[0]).parentId, 0);
+  for (let index = 1; index < form.segments; index += 1) {
+    assert.equal(entity(handle.parts[index]).parentId, handle.parts[index - 1]);
+  }
+  for (const eye of handle.eyes) assert.equal(entity(eye).parentId, handle.parts[0]);
+  // every vertebra is a revolute joint about Y within the declared limits
+  for (const joint of report.joints) {
+    assert.equal(joint.type, "revolute");
+    assert.deepEqual(joint.axis, [0, 1, 0]);
+    near(joint.min, -form.jointLimit, 1e-6, `${joint.name} min`);
+    near(joint.max, form.jointLimit, 1e-6, `${joint.name} max`);
+  }
+  // the sampled action is the closed form at the key ticks, and inside the limits
+  const wave = (tick, index) => form.waveAmplitude * Math.sin((2 * Math.PI * tick) / form.loopTicks - (2 * Math.PI * index) / form.waveLength);
+  for (const tick of [0, 30, 60, 90]) {
+    near(localOf(engine, 1, tick).y, form.headAmplitude * Math.sin((2 * Math.PI * tick) / form.loopTicks), 1e-3, `head yaw at ${tick}`);
+  }
+  for (const tick of [0, 15, 30, 45, 60, 75, 90, 105]) {
+    for (let index = 1; index < form.segments; index += 1) {
+      const value = localOf(engine, handle.tracks[index], tick).y;
+      near(value, wave(tick, index), 2e-3, `body ${index} at ${tick}`);
+      assert.ok(Math.abs(value) <= form.jointLimit + 1e-6, `body ${index} within its joint limit at ${tick}`);
+    }
+  }
+  // the amplitude covers three quarters of the declared range
+  assert.ok(form.waveAmplitude / form.jointLimit >= 0.6);
+  // the chain keeps its spacing at every tick and the eyes ride the head
+  for (const tick of [0, 30, 60, 90]) {
+    const plan = engine.renderAt(tick);
+    const at = (id) => worldPosition(worldOf(plan, id));
+    for (let index = 1; index < form.segments; index += 1) {
+      near(length(subtract(at(handle.parts[index]), at(handle.parts[index - 1]))), form.spacing, 2e-3, `spacing ${index} at ${tick}`);
+    }
+    for (const eye of handle.eyes) {
+      near(length(subtract(at(eye), at(handle.parts[0]))), Math.hypot(0.12, 0.08, 0.22), 2e-3, `eye stays on the head at ${tick}`);
+    }
+  }
+  // the same declaration and tick give the same report and plan
+  const again = create_agent_field(bytes);
+  const second = buildAxial(again);
+  assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
+  assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
 });

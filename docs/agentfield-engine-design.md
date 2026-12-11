@@ -1271,6 +1271,8 @@ AgentField 的“相反方向”是：
 
 - **2.1 B2 第四刀：循环图样轨道（2026-12-12；Protocol 66 / Plan 67；默认路径不变）。** `kind:"pattern"` 把 keys 当作一个周期：首键必须在 tick 0，末键严格早于 `length`；求值在最后一个键之后把值从末键插回首键，跨度为 `length − lastTick`，所以 tick `length` 正好回到首键，循环缝的值连续。`mode` 必须 `loop`，`interp` 只允许 `linear`/`smooth`/`ease`（后两者端点一阶导为 0），`hold`/`shortest`/`slerp` 被拒；`track_bound_valid` 逐键、`track_near_anchor` 逐键过锚点。键仍四字，不新增字段；新 kind 把 `PROTOCOL_VERSION` 从 65 升到 66，帧布局与 Plan 67 不变。**证据**：core 203/203——长 60、keys 0→0、30→1：0/15/30/45/60 为 0/0.5/1/0.5/0，缝两侧连续；`mode:"clamp"`、`interp:"hold"` 与末键在 60 均 -5。Node 334/334——API 同五点、同引擎逐位一致，三种非法配置 -5；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `43f7d60` 逐字节相同。**仍待做**：多骨 IK、接触窗口烘焙、隐藏骨骼/网格包围盒与页面使用。
 
+- **2.1 B2 第五刀：多骨链 IK 求值（2026-12-12；runtime-only；默认路径不变）。** `engine.solveIK({ bones, target, iterations? })`：`bones` 是 2–32 个实体 id（根→梢），读取当前作者姿态位置得到段长；目标在总长内时 FABRIK 反复“梢到目标、反向保段长、根回原位、正向保段长”，默认 16 次（1–64）、残差 < 0.0005 提前停；目标在总长外时链沿根→目标伸直，`reachable:false`、`residual` 是缺的距离。它不移动世界、不写轨道，只返回每根骨的世界位置、`reachable`、`residual` 与迭代数；把结果写成轨道/姿态属于页面层。规格表与 `llms.txt` 同步，无新字段或协议值（仍 66）。**证据**：3 根 0/1/2 共线的骨，目标 (1,1,0)——可达、梢 (1,1,0)、段长 1；第二个引擎逐位一致；目标 (4,0,0)——不可达、residual 2、梢 (2,0,0)；调用前后 `stateHash` 不变；1 骨 -5、未知骨 -4、两骨重合 -5。13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `c224ce7` 逐字节相同；MoonBit 203/203，Node 335/335。**仍待做**：接触窗口烘焙、极向量/多解选择、隐藏骨骼/网格真实包围盒、页面把 IK 结果写成轨道。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

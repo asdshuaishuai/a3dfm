@@ -1787,6 +1787,14 @@ extern "js" fn gpu_pass_draw(
   #| (pass, count) => pass.draw(count)
 
 ///|
+extern "js" fn gpu_pass_draw_instanced(
+  pass : GpuRenderPassEncoder,
+  count : Int32,
+  instance_count : Int32,
+) -> Unit =
+  #| (pass, count, instanceCount) => pass.draw(count, instanceCount)
+
+///|
 extern "js" fn gpu_buffer_destroy(buffer : GpuBuffer) -> Unit =
   #| (buffer) => buffer.destroy()
 

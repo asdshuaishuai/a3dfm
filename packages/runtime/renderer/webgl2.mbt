@@ -702,6 +702,21 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "finish",
     to_js(fn() -> JsPromise[JsValue] { webgl2_finish_async(renderer.canvas) }),
   )
+  js_set(
+    api,
+    "benchGaussians",
+    to_js(fn(value : JsValue) -> JsValue {
+      gaussian_bench_gl(renderer, value) catch {
+        error => {
+          let result = js_object_new()
+          js_set(result, "code", to_js(-1))
+          js_set(result, "backend", to_js("webgl2"))
+          js_set(result, "error", to_js(error.to_string()))
+          to_js(result)
+        }
+      }
+    }),
+  )
   js_set(api, "getError", to_js(fn() -> Int32 { gl_get_error(renderer.gl) }))
   js_set(
     api,

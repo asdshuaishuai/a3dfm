@@ -388,6 +388,13 @@ fn create_webgpu_renderer_state(
     "finish",
     to_js(fn() -> JsPromise[JsValue] { gpu_queue_done(renderer.device) }),
   )
+  js_set(
+    api,
+    "benchGaussians",
+    to_js(fn(value : JsValue) -> JsPromise[JsValue] {
+      gaussian_bench_gpu(renderer, value)
+    }),
+  )
   js_set(api, "setProfile", to_js(fn(_enabled : Bool) -> Unit {  }))
   js_set(
     api,

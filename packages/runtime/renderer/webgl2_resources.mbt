@@ -660,6 +660,16 @@ extern "js" fn gl_draw_elements_instanced(
   #| (gl, mode, count, elementType, offset, instanceCount) => gl.drawElementsInstanced(mode, count, elementType, offset, instanceCount)
 
 ///|
+extern "js" fn gl_draw_arrays_instanced(
+  gl : Gl,
+  mode : Int32,
+  first : Int32,
+  count : Int32,
+  instance_count : Int32,
+) -> Unit =
+  #| (gl, mode, first, count, instanceCount) => gl.drawArraysInstanced(mode, first, count, instanceCount)
+
+///|
 extern "js" fn gl_delete_vertex_array(gl : Gl, vao : GlVao) -> Unit =
   #| (gl, vao) => gl.deleteVertexArray(vao)
 

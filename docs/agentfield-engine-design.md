@@ -1269,6 +1269,8 @@ AgentField 的“相反方向”是：
 
 - **2.1 B2 第三刀：速率积分轨道（2026-12-12；Protocol 65 / Plan 67；默认路径不变）。** `kind:"rate"` 以 `from` 为起点、`keys:[[tick, vx, vy, vz], ...]` 为每秒速度，按 tick 积分：`from` 在第一个速度键的 tick 生效，每段加 `rate × (ticks/60)`，全程 Q16.16。键布局是“占位键 + 速度键”（`[0, from.x, from.y, from.z, tick1, vx1, vy1, vz1, ...]`，`key_count = 1 + 速度键数`），`track_keys_placed` 只把 `from` 三字搬进世界帧、速度键不动；校验 tick 非负且严格递增、每轴速度 |v| ≤ 64/s、`from` 与最坏积分（`abs(vx)+abs(vy)+abs(vz)` 乘整段时长）过 `track_bound_valid`/nearechor。新 kind 把 `PROTOCOL_VERSION` 从 64 升到 65，帧布局与 Plan 67 不变。**证据**：core 202/202——`from 0`、速度 1/s 0–60、2/s 60–120：0/30/60/90/120 的 x 为 0/0.5/1/2/3，loop 60 回 0、90 为 0.5，超 64/s 被拒；Node 333/333——API 同五点、同引擎逐位一致，`from`/速度键顺序错与 100/s -5；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `b66e54c` 逐字节相同。**仍待做**：循环图样、多骨 IK、接触窗口烘焙、隐藏骨骼/网格包围盒与页面使用。
 
+- **2.1 B2 第四刀：循环图样轨道（2026-12-12；Protocol 66 / Plan 67；默认路径不变）。** `kind:"pattern"` 把 keys 当作一个周期：首键必须在 tick 0，末键严格早于 `length`；求值在最后一个键之后把值从末键插回首键，跨度为 `length − lastTick`，所以 tick `length` 正好回到首键，循环缝的值连续。`mode` 必须 `loop`，`interp` 只允许 `linear`/`smooth`/`ease`（后两者端点一阶导为 0），`hold`/`shortest`/`slerp` 被拒；`track_bound_valid` 逐键、`track_near_anchor` 逐键过锚点。键仍四字，不新增字段；新 kind 把 `PROTOCOL_VERSION` 从 65 升到 66，帧布局与 Plan 67 不变。**证据**：core 203/203——长 60、keys 0→0、30→1：0/15/30/45/60 为 0/0.5/1/0.5/0，缝两侧连续；`mode:"clamp"`、`interp:"hold"` 与末键在 60 均 -5。Node 334/334——API 同五点、同引擎逐位一致，三种非法配置 -5；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `43f7d60` 逐字节相同。**仍待做**：多骨 IK、接触窗口烘焙、隐藏骨骼/网格包围盒与页面使用。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

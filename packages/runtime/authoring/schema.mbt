@@ -809,6 +809,17 @@ fn api_schema() -> Array[CommandSchema] {
       params: [whole_free("id")],
     },
     CommandSchema::{
+      name: "unwrap",
+      topic: "mesh",
+      summary: "unwraps a mesh into charts with least-squares conformal maps and packs them into the unit uv square; returns { code, meshId, hashHex, charts, roughCharts, faces, vertices, conformalEnergy, maxStretch, utilization, margin, iterations }",
+      rule: "meshId is a built or uploaded mesh; charts are the mesh's vertex-connected components, so an existing seam vertex starts a new chart and no vertex is split; a disk chart is solved with LSCM and pinned at two far boundary vertices, a closed or non-disk chart falls back to a planar projection and is counted in roughCharts; margin is 0..0.25 (default 0.01) and iterations 8..1024 (default 128); the uv values are written back through updateMesh, so the mesh and install hash change; the operation is not a scene-batch command",
+      params: [
+        needed(whole_free("meshId")),
+        range("margin", 0.0F, 0.25F),
+        count("iterations", 8.0F, 1024.0F),
+      ],
+    },
+    CommandSchema::{
       name: "sculpt",
       topic: "mesh",
       summary: "displaces the vertices of an existing mesh inside a brush: raise, flatten, gather, smooth, crease or clamp, with a smooth falloff and an optional per-vertex mask; returns { code, meshId, hashHex, vertices, moved }",

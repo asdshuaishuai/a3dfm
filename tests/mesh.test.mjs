@@ -918,3 +918,68 @@ test("A3 brushes, strands and drapes are deterministic and leave the default pat
   const strandAgain = a.strand({ spine: [[0, 0, 0], [0, 1, 0], [0.2, 2, 0]], radius: 0.2, taper: 0.8, sides: 6, twist: 1 });
   assert.equal(strandAgain.hashHex, strand.hashHex);
 });
+
+test("UV unwrap charts by topology, is deterministic and reports conformality", () => {
+  const unwrapped = (engine) => {
+    const box = engine.buildMesh({ kind: "box" });
+    engine.spawnMesh({ meshId: box.id });
+    const before = engine.meshHash(box.id);
+    const result = engine.unwrap({ meshId: box.id, margin: 0.01, iterations: 96 });
+    assert.equal(result.code, 0);
+    assert.equal(result.charts, 6);
+    assert.equal(result.roughCharts, 0);
+    assert.equal(result.faces, 12);
+    assert.ok(result.conformalEnergy < 0.01);
+    assert.ok(result.maxStretch < 1.01);
+    assert.ok(result.utilization > 0.2);
+    assert.notEqual(engine.meshHash(box.id), before);
+    const mesh = engine.installManifest().meshes.find((entry) => entry.id === box.id);
+    const vertices = Array.from(mesh.vertices);
+    const indices = Array.from(mesh.indices);
+    for (let vertex = 0; vertex < vertices.length / 8; vertex += 1) {
+      const u = vertices[vertex * 8 + 6];
+      const v = vertices[vertex * 8 + 7];
+      assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1, `uv ${vertex} is (${u}, ${v})`);
+    }
+    for (let triangle = 0; triangle < indices.length; triangle += 3) {
+      const [a, b, c] = [indices[triangle], indices[triangle + 1], indices[triangle + 2]];
+      const area = Math.abs(
+        (vertices[b * 8 + 6] - vertices[a * 8 + 6]) * (vertices[c * 8 + 7] - vertices[a * 8 + 7]) -
+        (vertices[b * 8 + 7] - vertices[a * 8 + 7]) * (vertices[c * 8 + 6] - vertices[a * 8 + 6]),
+      ) / 2;
+      assert.ok(area > 1e-6, `triangle ${triangle / 3} collapsed`);
+    }
+    return { hash: engine.meshHash(box.id), vertices, result };
+  };
+  const first = unwrapped(create_agent_field(bytes));
+  const second = unwrapped(create_agent_field(bytes));
+  assert.equal(first.hash, second.hash);
+  assert.deepEqual(first.vertices, second.vertices);
+  assert.deepEqual(first.result, second.result);
+
+  const engine = create_agent_field(bytes);
+  const plane = engine.buildMesh({ kind: "plane", width: 2, depth: 2, segmentsX: 4, segmentsZ: 4 });
+  engine.spawnMesh({ meshId: plane.id });
+  const flat = engine.unwrap({ meshId: plane.id });
+  assert.equal(flat.code, 0);
+  assert.equal(flat.charts, 1);
+  assert.equal(flat.roughCharts, 0);
+  assert.ok(flat.conformalEnergy < 0.001);
+  assert.ok(flat.maxStretch < 1.01);
+
+  const tetra = engine.uploadMesh([
+    -1, -1, -1, 0, 0, 0, 0, 0,
+    1, -1, -1, 0, 0, 0, 0, 0,
+    -1, 1, -1, 0, 0, 0, 0, 0,
+    -1, -1, 1, 0, 0, 0, 0, 0,
+  ], [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]);
+  engine.spawnMesh({ meshId: tetra.id });
+  const closed = engine.unwrap({ meshId: tetra.id });
+  assert.equal(closed.code, 0);
+  assert.equal(closed.charts, 1);
+  assert.equal(closed.roughCharts, 1);
+
+  assert.equal(engine.unwrap({ meshId: plane.id, margin: 0.5 }).code, -5);
+  assert.equal(engine.unwrap({ meshId: plane.id, iterations: 4 }).code, -5);
+  assert.equal(engine.unwrap({ meshId: 999 }).code, -4);
+});

@@ -328,6 +328,12 @@ reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-m
 Keys: id: integer.
 id is a built, uploaded or subdivided mesh; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge; the report is read-only.
 
+### engine.unwrap({ ... })
+
+unwraps a mesh into charts with least-squares conformal maps and packs them into the unit uv square; returns { code, meshId, hashHex, charts, roughCharts, faces, vertices, conformalEnergy, maxStretch, utilization, margin, iterations }.
+Keys: meshId: integer; margin: number [0, 0.25]; iterations: integer [8, 1024].
+meshId is a built or uploaded mesh; charts are the mesh's vertex-connected components, so an existing seam vertex starts a new chart and no vertex is split; a disk chart is solved with LSCM and pinned at two far boundary vertices, a closed or non-disk chart falls back to a planar projection and is counted in roughCharts; margin is 0..0.25 (default 0.01) and iterations 8..1024 (default 128); the uv values are written back through updateMesh, so the mesh and install hash change; the operation is not a scene-batch command.
+
 ### engine.sculpt({ ... })
 
 displaces the vertices of an existing mesh inside a brush: raise, flatten, gather, smooth, crease or clamp, with a smooth falloff and an optional per-vertex mask; returns { code, meshId, hashHex, vertices, moved }.

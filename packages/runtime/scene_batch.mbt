@@ -19,7 +19,10 @@ let batch_methods : Array[String] = [
 fn batch_unknown(candidate : String) -> String {
   if candidate == "reset" {
     "reset is what applyScene does first; a batch cannot reset on its own"
-  } else if candidate == "frameSize" || candidate == "updateMesh" {
+  } else if candidate == "frameSize" ||
+    candidate == "updateMesh" ||
+    candidate == "sculpt" ||
+    candidate == "unwrap" {
     "\{candidate} changes runtime state that a rolled-back batch would leave behind, so it is not a scene command"
   } else {
     "method \{candidate} is not a scene command\{suggest(candidate, batch_methods)}"

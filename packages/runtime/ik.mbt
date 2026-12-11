@@ -9,6 +9,58 @@ fn ik_normalise(x : Float, y : Float, z : Float) -> (Float, Float, Float) {
 }
 
 ///|
+fn ik_apply_pole(
+  px : Array[Float],
+  py : Array[Float],
+  pz : Array[Float],
+  count : Int32,
+  target : Vec3F,
+  pole : Vec3F,
+) -> Unit {
+  if count < 3 {
+    return
+  }
+  let root_x = px[0]
+  let root_y = py[0]
+  let root_z = pz[0]
+  let (ax, ay, az) = ik_normalise(
+    target.x - root_x,
+    target.y - root_y,
+    target.z - root_z,
+  )
+  if ax == 0.0F && ay == 0.0F && az == 0.0F {
+    return
+  }
+  // the pole's part across the root-to-target line: the plane the chain should
+  // bend in
+  let pvx = pole.x - root_x
+  let pvy = pole.y - root_y
+  let pvz = pole.z - root_z
+  let along = pvx * ax + pvy * ay + pvz * az
+  let (rx, ry, rz) = ik_normalise(
+    pvx - ax * along,
+    pvy - ay * along,
+    pvz - az * along,
+  )
+  if rx == 0.0F && ry == 0.0F && rz == 0.0F {
+    return
+  }
+  for index in 1..<(count - 1) {
+    let vx = px[index] - root_x
+    let vy = py[index] - root_y
+    let vz = pz[index] - root_z
+    let axial = vx * ax + vy * ay + vz * az
+    let ox = vx - ax * axial
+    let oy = vy - ay * axial
+    let oz = vz - az * axial
+    let radius = (ox * ox + oy * oy + oz * oz).sqrt()
+    px[index] = root_x + ax * axial + rx * radius
+    py[index] = root_y + ay * axial + ry * radius
+    pz[index] = root_z + az * axial + rz * radius
+  }
+}
+
+///|
 fn ik_state(state : EngineState, value : JsValue) -> JsValue {
   let config = config_object(value)
   let bones = js_get(to_js(config), "bones")
@@ -23,12 +75,23 @@ fn ik_state(state : EngineState, value : JsValue) -> JsValue {
     y: 0.0F,
     z: 0.0F,
   })
+  let pole_value = js_get(to_js(config), "pole")
+  let has_pole = !(js_is_undefined(pole_value) || js_is_null(pole_value))
+  let pole = if has_pole {
+    js_vec3(pole_value)
+  } else {
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
+  }
   let iterations = cfg_int(config, "iterations", 16)
   if iterations < 1 ||
     iterations > 64 ||
     !target.x.is_finite() ||
     !target.y.is_finite() ||
-    !target.z.is_finite() {
+    !target.z.is_finite() ||
+    (
+      has_pole &&
+      (!pole.x.is_finite() || !pole.y.is_finite() || !pole.z.is_finite())
+    ) {
     state.last_code = @core.ERR_INVALID_VALUE
     return ik_failure(state, @core.ERR_INVALID_VALUE)
   }
@@ -74,6 +137,9 @@ fn ik_state(state : EngineState, value : JsValue) -> JsValue {
   let root_x = px[0]
   let root_y = py[0]
   let root_z = pz[0]
+  if has_pole && pole.x.is_finite() && pole.y.is_finite() && pole.z.is_finite() {
+    ik_apply_pole(px, py, pz, count, target, pole)
+  }
   let reach_x = target.x - root_x
   let reach_y = target.y - root_y
   let reach_z = target.z - root_z
@@ -203,7 +269,21 @@ fn bake_ik_state(state : EngineState, value : JsValue) -> JsValue {
   }
   let step = cfg_int(config, "step", 1)
   let iterations = cfg_int(config, "iterations", 16)
-  if step < 1 || step > 60 || iterations < 1 || iterations > 64 {
+  let pole_value = js_get(to_js(config), "pole")
+  let has_pole = !(js_is_undefined(pole_value) || js_is_null(pole_value))
+  let pole = if has_pole {
+    js_vec3(pole_value)
+  } else {
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
+  }
+  if step < 1 ||
+    step > 60 ||
+    iterations < 1 ||
+    iterations > 64 ||
+    (
+      has_pole &&
+      (!pole.x.is_finite() || !pole.y.is_finite() || !pole.z.is_finite())
+    ) {
     state.last_code = @core.ERR_INVALID_VALUE
     return ik_failure(state, @core.ERR_INVALID_VALUE)
   }
@@ -268,6 +348,9 @@ fn bake_ik_state(state : EngineState, value : JsValue) -> JsValue {
         ),
       )
       js_set(sample_config, "iterations", to_js(iterations))
+      if has_pole {
+        js_set(sample_config, "pole", pole_value)
+      }
       let solved = ik_state(state, to_js(sample_config))
       if js_int(solved, "code") < 0 {
         return solved
@@ -312,6 +395,9 @@ fn bake_ik_state(state : EngineState, value : JsValue) -> JsValue {
         ),
       )
       js_set(sample_config, "iterations", to_js(iterations))
+      if has_pole {
+        js_set(sample_config, "pole", pole_value)
+      }
       let solved = ik_state(state, to_js(sample_config))
       let positions = js_get(solved, "positions")
       let item = js_object_new()

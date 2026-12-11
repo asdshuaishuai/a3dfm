@@ -225,14 +225,14 @@ targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reach
 ### engine.bakeIK({ ... })
 
 bakes contact windows into IK poses and position track specs: each window holds its target for start..start+length, sampled every step ticks; returns { code, samples, tracks, residualMax }.
-Keys: bones; windows; step: integer [1, 60]; iterations: integer [1, 64].
-bones is 2..32 entity ids in root-to-tip order; windows is 1..64 [{ start, length, target }] with integer start/length 1..5184000 and world targets; windows may not overlap; step is 1..60 (default 1) and iterations 1..64 (default 16); each sample runs the same FABRIK as solveIK from the current authored chain; tracks are [{ target, property: position, kind: keys, interp: linear, mode: clamp, length, keys }] ready for engine.track; nothing is written to the world and the state hash does not change.
+Keys: bones; windows; pole; step: integer [1, 60]; iterations: integer [1, 64].
+bones is 2..32 entity ids in root-to-tip order; windows is 1..64 [{ start, length, target }] with integer start/length 1..5184000 and world targets; windows may not overlap; pole is an optional world point shared by every window; step is 1..60 (default 1) and iterations 1..64 (default 16); each sample runs the same FABRIK as solveIK from the current authored chain; tracks are [{ target, property: position, kind: keys, interp: linear, mode: clamp, length, keys }] ready for engine.track; nothing is written to the world and the state hash does not change.
 
 ### engine.solveIK({ ... })
 
 solves a multi-bone chain with FABRIK: bones is the chain from root to tip, target the world place the tip should reach; returns { code, reachable, residual, iterations, positions }.
-Keys: bones; target; iterations: integer [1, 64].
-bones is 2..32 entity ids in root-to-tip order; every consecutive pair needs a non-zero distance; iterations is 1..64 (default 16); the solver never moves the world: it returns the solved joint positions and whether the target was reachable; when it is out of reach the chain points straight at it and residual is the missing distance; deterministic for the same positions and target.
+Keys: bones; target; pole; iterations: integer [1, 64].
+bones is 2..32 entity ids in root-to-tip order; every consecutive pair needs a non-zero distance; iterations is 1..64 (default 16); the solver never moves the world: it returns the solved joint positions and whether the target was reachable; pole is an optional world point that picks the plane the chain bends in (without it FABRIK keeps the current bend plane); when it is out of reach the chain points straight at it and residual is the missing distance; deterministic for the same positions and target.
 
 ### engine.track({ ... })
 

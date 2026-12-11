@@ -1399,6 +1399,14 @@ test("solveIK solves a chain without moving the world", () => {
   assert.equal(engine.solveIK({ bones: [bones[0], 999], target: [1, 0, 0] }).code, -4);
   const same = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1] }).lastSpawned;
   assert.equal(engine.solveIK({ bones: [bones[0], same], target: [1, 0, 0] }).code, -5);
+  const bent = [[0, 0, 0], [0, 1, 0], [1, 1, 0]].map((position) => engine.spawn({ shape: "orb", position, scale: [0.1, 0.1, 0.1] }).lastSpawned);
+  assert.ok(near(engine.solveIK({ bones: bent, target: [1, 0, 0] }).positions[1][2], 0));
+  const poled = engine.solveIK({ bones: bent, target: [1, 0, 0], pole: [0, 0, 1] });
+  assert.ok(poled.positions[1][2] > 0.5);
+  assert.ok(near(poled.positions[2][0], 1, 1e-3));
+  assert.ok(near(poled.positions[2][1], 0, 1e-3));
+  assert.ok(near(engine.solveIK({ bones: bent, target: [1, 0, 0], pole: [2, 0, 0] }).positions[1][2], 0));
+  assert.equal(engine.solveIK({ bones: bent, target: [1, 0, 0], pole: [0, 0, NaN] }).code, -5);
 });
 
 test("bakeIK holds a contact window and returns tracks without moving the world", () => {
@@ -1428,4 +1436,9 @@ test("bakeIK holds a contact window and returns tracks without moving the world"
     { start: 5, length: 10, target: [1, 0, 0] },
   ] }).code, -5);
   assert.equal(engine.bakeIK({ bones, windows: [{ start: 0, length: 10, target: [1, 0, 0] }], step: 0 }).code, -5);
+  const bent = [[0, 0, 0], [0, 1, 0], [1, 1, 0]].map((position) => engine.spawn({ shape: "orb", position, scale: [0.1, 0.1, 0.1] }).lastSpawned);
+  const poledBake = engine.bakeIK({ bones: bent, windows: [{ start: 0, length: 10, target: [1, 0, 0] }], step: 5, pole: [0, 0, 1] });
+  assert.ok(poledBake.samples.every((sample) => sample.positions[1][2] > 0.5));
+  assert.ok(poledBake.samples.every((sample) => Math.abs(sample.positions[2][0] - 1) < 1e-3 && Math.abs(sample.positions[2][1]) < 1e-3));
+  assert.equal(engine.bakeIK({ bones: bent, windows: [{ start: 0, length: 10, target: [1, 0, 0] }], step: 5, pole: [0, 0, NaN] }).code, -5);
 });

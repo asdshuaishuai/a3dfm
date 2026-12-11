@@ -763,6 +763,28 @@ pub extern "js" fn wasm_mesh_colours_copy(
   #| (exports, sourceId, targetId, vertexCount) => exports.mesh_colours_copy(sourceId, targetId, vertexCount)
 
 ///|
+pub extern "js" fn wasm_mesh_charts_set(
+  exports : JsObject,
+  id : Int32,
+  word_count : Int32,
+) -> Int32 =
+  #| (exports, id, wordCount) => exports.mesh_charts_set(id, wordCount)
+
+///|
+pub extern "js" fn wasm_mesh_charts_length(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.mesh_charts_length(id)
+
+///|
+pub extern "js" fn wasm_mesh_charts_read(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.mesh_charts_read(id)
+
+///|
 pub extern "js" fn wasm_mesh_colours_length(
   exports : JsObject,
   id : Int32,

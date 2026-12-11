@@ -1338,6 +1338,36 @@ pub fn mesh_colours_copy(
 }
 
 ///|
+// four words per uv chart: first face, face count, first vertex, vertex count
+#export_name("mesh_charts_set")
+pub fn mesh_charts_set(id : Int32, word_count : Int32) -> Int32 {
+  if word_count < 0 || word_count > 4096 || word_count % 4 != 0 {
+    return @core.ERR_INVALID_VALUE
+  }
+  let charts = FixedArray::makei(word_count, fn(index : Int32) -> Int32 {
+    memory_load_u32(MESH_INPUT_ADDRESS + index * 4).reinterpret_as_int()
+  })
+  stage_mesh(id)
+  runtime.meshes.set_charts(id, charts)
+}
+
+///|
+#export_name("mesh_charts_length")
+pub fn mesh_charts_length(id : Int32) -> Int32 {
+  runtime.meshes.charts(id).length()
+}
+
+///|
+#export_name("mesh_charts_read")
+pub fn mesh_charts_read(id : Int32) -> Int32 {
+  let charts = runtime.meshes.charts(id)
+  for index in 0..<charts.length() {
+    memory_store_i32(MESH_INPUT_ADDRESS + index * 4, charts[index])
+  }
+  charts.length()
+}
+
+///|
 // `bones` entity ids, then two words per vertex: four bone indices and four
 // weights; both empty makes the mesh rigid again
 #export_name("mesh_skin")

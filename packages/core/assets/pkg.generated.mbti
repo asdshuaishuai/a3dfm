@@ -222,12 +222,14 @@ pub struct MeshBounds {
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
   quads : FixedArray[Int32]
+  charts : FixedArray[FixedArray[Int32]]
   mut count : Int32
   mut changes : Int32
 }
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
 pub fn MeshStore::changes(Self) -> Int32
+pub fn MeshStore::charts(Self, Int32) -> FixedArray[Int32]
 pub fn MeshStore::clear_skins(Self) -> Int32
 pub fn MeshStore::copy_bake(Self, Int32, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::copy_colours(Self, Int32, Int32, FixedArray[Int32]) -> Int32
@@ -240,6 +242,7 @@ pub fn MeshStore::new() -> Self
 pub fn MeshStore::quads(Self, Int32) -> Int32
 pub fn MeshStore::release(Self, Int32) -> Int32
 pub fn MeshStore::restore(Self, Mesh) -> Unit
+pub fn MeshStore::set_charts(Self, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::set_colours(Self, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::set_skin(Self, Int32, FixedArray[Int32], FixedArray[Int32]) -> Int32
 pub fn MeshStore::subdivide(Self, Int32, Int32) -> Int32

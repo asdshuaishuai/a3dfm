@@ -127,3 +127,39 @@ test "a store with a released slot is full only when no slot is free" {
   assert_eq(store.upload(vertices, indices), 3)
   assert_eq(store.upload(vertices, indices), 7)
 }
+
+///|
+test "chart metadata joins the mesh hash and an empty table leaves it alone" {
+  let store = MeshStore::new()
+  let (vertices, indices) = triangle(0.25F)
+  let id = store.upload(vertices, indices)
+  let plain = store.get(id).unwrap().hash
+  assert_eq(
+    store.set_charts(
+      id,
+      FixedArray::makei(4, fn(index : Int32) -> Int32 {
+        if index == 1 {
+          1
+        } else if index == 3 {
+          3
+        } else {
+          0
+        }
+      }),
+    ),
+    ERR_NONE,
+  )
+  let charted = store.get(id).unwrap().hash
+  assert_true(charted != plain)
+  assert_eq(store.charts(id).length(), 4)
+  assert_eq(store.set_charts(id, FixedArray::make(0, 0)), ERR_NONE)
+  assert_eq(store.get(id).unwrap().hash, plain)
+  assert_eq(store.set_charts(id, FixedArray::make(3, 0)), ERR_INVALID_VALUE)
+  assert_eq(
+    store.set_charts(
+      id,
+      FixedArray::makei(4, fn(_index : Int32) -> Int32 { 9 }),
+    ),
+    ERR_INVALID_VALUE,
+  )
+}

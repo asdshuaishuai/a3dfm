@@ -63,6 +63,9 @@ pub struct MeshStore {
   // face count for a Catmull-Clark result. Editing metadata, not a render
   // input; the vertices and indices stay the only geometry the renderer reads
   quads : FixedArray[Int32]
+  // four words per uv chart: first face, face count, first vertex, vertex
+  // count. Empty for a mesh no unwrap split; part of the mesh content hash.
+  charts : FixedArray[FixedArray[Int32]]
   mut count : Int32
   // counts every call that may change what the store holds: a cache keyed on
   // it is stale the moment a new such call forgets to count
@@ -142,6 +145,15 @@ fn mesh_full_hash(
 }
 
 ///|
+fn mesh_charts_hash(hash : UInt64, charts : FixedArray[Int32]) -> UInt64 {
+  let mut value = hash
+  for word in charts {
+    value = mesh_mix_u64(value, word.reinterpret_as_uint().to_uint64())
+  }
+  value
+}
+
+///|
 let no_attributes : FixedArray[Int32] = FixedArray::make(0, 0)
 
 ///|
@@ -154,6 +166,7 @@ pub fn MeshStore::new() -> MeshStore {
   MeshStore::{
     meshes: FixedArray::make(MAX_MESHES, None),
     quads: FixedArray::make(MAX_MESHES, 0),
+    charts: FixedArray::make(MAX_MESHES, FixedArray::make(0, 0)),
     count: 0,
     changes: 0,
   }
@@ -413,6 +426,7 @@ pub fn MeshStore::update(
           skin: mesh.skin,
           topology: mesh.topology,
         })
+        self.charts[id - 1] = FixedArray::make(0, 0)
         ERR_NONE
       }
   }
@@ -456,14 +470,17 @@ pub fn MeshStore::bake(
       }
       self.meshes[id - 1] = Some(Mesh::{
         ..mesh,
-        hash: mesh_full_hash(
-          mesh.vertices,
-          mesh.indices,
-          bake,
-          mesh.colours,
-          mesh.bones,
-          mesh.skin,
-          topology=mesh.topology,
+        hash: mesh_charts_hash(
+          mesh_full_hash(
+            mesh.vertices,
+            mesh.indices,
+            bake,
+            mesh.colours,
+            mesh.bones,
+            mesh.skin,
+            topology=mesh.topology,
+          ),
+          self.charts[id - 1],
         ),
         bake,
       })
@@ -536,14 +553,17 @@ pub fn MeshStore::copy_bake(
   }
   self.meshes[target_id - 1] = Some(Mesh::{
     ..target,
-    hash: mesh_full_hash(
-      target.vertices,
-      target.indices,
-      Some(copy),
-      target.colours,
-      target.bones,
-      target.skin,
-      topology=target.topology,
+    hash: mesh_charts_hash(
+      mesh_full_hash(
+        target.vertices,
+        target.indices,
+        Some(copy),
+        target.colours,
+        target.bones,
+        target.skin,
+        topology=target.topology,
+      ),
+      self.charts[target_id - 1],
     ),
     bake: Some(copy),
   })
@@ -570,14 +590,17 @@ pub fn MeshStore::set_colours(
         let stored = if colours.length() == 0 { no_attributes } else { colours }
         self.meshes[id - 1] = Some(Mesh::{
           ..mesh,
-          hash: mesh_full_hash(
-            mesh.vertices,
-            mesh.indices,
-            mesh.bake,
-            stored,
-            mesh.bones,
-            mesh.skin,
-            topology=mesh.topology,
+          hash: mesh_charts_hash(
+            mesh_full_hash(
+              mesh.vertices,
+              mesh.indices,
+              mesh.bake,
+              stored,
+              mesh.bones,
+              mesh.skin,
+              topology=mesh.topology,
+            ),
+            self.charts[id - 1],
           ),
           colours: stored,
         })
@@ -628,18 +651,86 @@ pub fn MeshStore::copy_colours(
   }
   self.meshes[target_id - 1] = Some(Mesh::{
     ..target,
-    hash: mesh_full_hash(
-      target.vertices,
-      target.indices,
-      target.bake,
-      colours,
-      target.bones,
-      target.skin,
-      topology=target.topology,
+    hash: mesh_charts_hash(
+      mesh_full_hash(
+        target.vertices,
+        target.indices,
+        target.bake,
+        colours,
+        target.bones,
+        target.skin,
+        topology=target.topology,
+      ),
+      self.charts[target_id - 1],
     ),
     colours,
   })
   ERR_NONE
+}
+
+///|
+// the uv charts of a mesh, four words each: first face, face count, first
+// vertex, vertex count. An empty table means the mesh was not divided into
+// charts; the table joins the mesh content hash when it is not empty.
+pub fn MeshStore::set_charts(
+  self : MeshStore,
+  id : Int32,
+  charts : FixedArray[Int32],
+) -> Int32 {
+  self.changes += 1
+  if id < 1 || id > MAX_MESHES {
+    return ERR_NOT_FOUND
+  }
+  match self.meshes[id - 1] {
+    None => ERR_NOT_FOUND
+    Some(mesh) =>
+      if charts.length() % 4 != 0 {
+        ERR_INVALID_VALUE
+      } else {
+        let face_count = mesh.indices.length() / 3
+        let vertex_count = mesh.vertex_count()
+        for index in 0..<(charts.length() / 4) {
+          let face = charts[index * 4]
+          let faces = charts[index * 4 + 1]
+          let vertex = charts[index * 4 + 2]
+          let vertices = charts[index * 4 + 3]
+          if face < 0 ||
+            faces < 0 ||
+            face + faces > face_count ||
+            vertex < 0 ||
+            vertices < 0 ||
+            vertex + vertices > vertex_count {
+            return ERR_INVALID_VALUE
+          }
+        }
+        self.meshes[id - 1] = Some(Mesh::{
+          ..mesh,
+          hash: mesh_charts_hash(
+            mesh_full_hash(
+              mesh.vertices,
+              mesh.indices,
+              mesh.bake,
+              mesh.colours,
+              mesh.bones,
+              mesh.skin,
+              topology=mesh.topology,
+            ),
+            charts,
+          ),
+        })
+        self.charts[id - 1] = charts
+        ERR_NONE
+      }
+  }
+}
+
+///|
+pub fn MeshStore::charts(self : MeshStore, id : Int32) -> FixedArray[Int32] {
+  if id < 1 || id > MAX_MESHES {
+    FixedArray::make(0, 0)
+  } else {
+    self.charts[id - 1]
+  }
 }
 
 ///|
@@ -686,14 +777,17 @@ pub fn MeshStore::set_skin(
       let stored_skin = if rigid { no_attributes } else { skin }
       self.meshes[id - 1] = Some(Mesh::{
         ..mesh,
-        hash: mesh_full_hash(
-          mesh.vertices,
-          mesh.indices,
-          mesh.bake,
-          mesh.colours,
-          stored_bones,
-          stored_skin,
-          topology=mesh.topology,
+        hash: mesh_charts_hash(
+          mesh_full_hash(
+            mesh.vertices,
+            mesh.indices,
+            mesh.bake,
+            mesh.colours,
+            stored_bones,
+            stored_skin,
+            topology=mesh.topology,
+          ),
+          self.charts[id - 1],
         ),
         bones: stored_bones,
         skin: stored_skin,
@@ -752,10 +846,23 @@ pub fn MeshStore::get(self : MeshStore, id : Int32) -> Mesh? {
 pub fn MeshStore::restore(self : MeshStore, mesh : Mesh) -> Unit {
   self.changes += 1
   if mesh.id >= 1 && mesh.id <= self.count {
-    self.meshes[mesh.id - 1] = Some(mesh)
-    // the face metadata is not part of a Mesh copy; a restored triangle mesh
-    // starts without it rather than inheriting another mesh's count
+    let clean = Mesh::{
+      ..mesh,
+      hash: mesh_full_hash(
+        mesh.vertices,
+        mesh.indices,
+        mesh.bake,
+        mesh.colours,
+        mesh.bones,
+        mesh.skin,
+        topology=mesh.topology,
+      ),
+    }
+    self.meshes[mesh.id - 1] = Some(clean)
+    // the face and chart metadata are not part of a Mesh copy; a restored mesh
+    // starts without them rather than inheriting another mesh's metadata
     self.quads[mesh.id - 1] = 0
+    self.charts[mesh.id - 1] = FixedArray::make(0, 0)
   }
 }
 
@@ -767,6 +874,7 @@ pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
   } else {
     self.meshes[id - 1] = None
     self.quads[id - 1] = 0
+    self.charts[id - 1] = FixedArray::make(0, 0)
     ERR_NONE
   }
 }
@@ -778,6 +886,7 @@ pub fn MeshStore::forget(self : MeshStore, id : Int32) -> Unit {
   if id >= 1 && id <= MAX_MESHES {
     self.meshes[id - 1] = None
     self.quads[id - 1] = 0
+    self.charts[id - 1] = FixedArray::make(0, 0)
   }
 }
 
@@ -816,6 +925,7 @@ pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
   for index in target..<self.count {
     self.meshes[index] = None
     self.quads[index] = 0
+    self.charts[index] = FixedArray::make(0, 0)
   }
   self.count = target
 }

@@ -348,6 +348,50 @@ fn uv_pack_charts(
 }
 
 ///|
+fn uv_seam_set_charts(
+  state : EngineState,
+  target_id : Int32,
+  charts : Array[UvChart],
+) -> Int32 {
+  let words : Array[Int32] = []
+  let mut face_start = 0
+  let mut vertex_start = 0
+  for chart in charts {
+    let faces = chart.triangles.length() / 3
+    let vertices = chart.vertices.length()
+    words.push(face_start)
+    words.push(faces)
+    words.push(vertex_start)
+    words.push(vertices)
+    face_start += faces
+    vertex_start += vertices
+  }
+  let view = memory_u32(
+    state.memory,
+    wasm_mesh_address(state.exports),
+    words.length(),
+  )
+  for index in 0..<words.length() {
+    u32_set(view, index, words[index].reinterpret_as_uint())
+  }
+  let code = wasm_mesh_charts_set(state.exports, target_id, words.length())
+  if code < 0 {
+    return code
+  }
+  let target = host_mesh_index(state, target_id)
+  if target >= 0 {
+    let previous = state.host.meshes[target]
+    state.host.meshes[target] = MeshResource::{
+      ..previous,
+      hashHex: mesh_hash_hex(state, target_id),
+    }
+    state.manifest_revision = -1
+    state.plan_valid = false
+  }
+  0
+}
+
+///|
 fn uv_seam_copy_bake(
   state : EngineState,
   source_id : Int32,
@@ -542,6 +586,10 @@ fn unwrap_seams_state(
   if copy_code < 0 {
     return unwrap_failure(state, copy_code)
   }
+  let charts_code = uv_seam_set_charts(state, upload.id, charts)
+  if charts_code < 0 {
+    return unwrap_failure(state, charts_code)
+  }
   let result = js_object_new()
   js_set(result, "code", to_js(0))
   js_set(result, "meshId", to_js(upload.id))
@@ -593,6 +641,55 @@ fn uv_charts_state(state : EngineState, value : JsValue) -> JsValue {
     indices.push(js_whole(js_array_get(index_source, index)))
   }
   let triangle_count = indices.length() / 3
+  let stored = wasm_mesh_charts_length(state.exports, mesh_id)
+  if stored > 0 {
+    ignore(wasm_mesh_charts_read(state.exports, mesh_id))
+    let view = memory_data_view(
+      state.memory,
+      wasm_mesh_address(state.exports),
+      stored * 4,
+    )
+    let table = js_array_new()
+    for chart_index in 0..<(stored / 4) {
+      let faces = view_u32(view, chart_index * 16 + 4)
+      let vertex = view_u32(view, chart_index * 16 + 8)
+      let vertices_in_chart = view_u32(view, chart_index * 16 + 12)
+      let mut min_u = 1.0e9F
+      let mut min_v = 1.0e9F
+      let mut max_u = -1.0e9F
+      let mut max_v = -1.0e9F
+      for vertex_index in vertex..<(vertex + vertices_in_chart) {
+        let u = vertices[vertex_index * 8 + 6]
+        let v = vertices[vertex_index * 8 + 7]
+        if u < min_u {
+          min_u = u
+        }
+        if v < min_v {
+          min_v = v
+        }
+        if u > max_u {
+          max_u = u
+        }
+        if v > max_v {
+          max_v = v
+        }
+      }
+      let item = js_object_new()
+      js_set(item, "index", to_js(chart_index))
+      js_set(item, "vertices", to_js(vertices_in_chart))
+      js_set(item, "faces", to_js(faces))
+      js_set(item, "minU", to_js(min_u))
+      js_set(item, "minV", to_js(min_v))
+      js_set(item, "maxU", to_js(max_u))
+      js_set(item, "maxV", to_js(max_v))
+      js_array_push(table, to_js(item))
+    }
+    let result = js_object_new()
+    js_set(result, "code", to_js(0))
+    js_set(result, "meshId", to_js(mesh_id))
+    js_set(result, "charts", to_js(table))
+    return to_js(result)
+  }
   let charts = uv_build_charts(indices, vertex_count, triangle_count)
   let table = js_array_new()
   for chart_index in 0..<charts.length() {

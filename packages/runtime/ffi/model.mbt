@@ -624,6 +624,9 @@ pub(all) struct BindReport {
   weight_low : Float
   weight_high : Float
   unweighted : Int32
+  components : Int32
+  rigid_components : Int32
+  cross_component_vertices : Int32
 }
 
 ///|

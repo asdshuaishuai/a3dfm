@@ -340,3 +340,54 @@ test("a skeleton declaration binds a mesh with fixed weights, and the declaratio
   });
   assert.equal(cycle.lastError, -5);
 });
+
+test("B1 gating keeps weights inside each mesh component and makes small components rigid", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(7);
+  const root = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  const boneA = engine.spawn({ shape: "orb", position: [0.5, 0, -0.5], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  const boneB = engine.spawn({ shape: "orb", position: [2.5, 0, -0.5], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  for (const bone of [boneA, boneB]) engine.opacityMode(bone, "hidden");
+  // two disconnected triangles: I at x 0..1, II at x 2..3
+  const vertices = [
+    0, 0, 0, 0, 0, 1, 0, 0,
+    1, 0, 0, 0, 0, 1, 1, 0,
+    0, 1, 0, 0, 0, 1, 0, 1,
+    2, 0, 0, 0, 0, 1, 0, 0,
+    3, 0, 0, 0, 0, 1, 1, 0,
+    2, 1, 0, 0, 0, 1, 0, 1,
+  ];
+  const mesh = engine.uploadMesh(vertices, [0, 1, 2, 3, 4, 5]);
+  assert.equal(mesh.code, 0);
+  engine.spawnMesh({ meshId: mesh.id });
+  assert.equal(engine.skeleton({
+    target: root,
+    bones: [
+      { id: boneA, parent: 0, name: "a", part: "torso" },
+      { id: boneB, parent: 0, name: "b", part: "torso" },
+    ],
+  }).lastError, 0);
+  const boneOf = (vertex) => {
+    const words = Array.from(manifestMesh(engine, mesh.id).skin);
+    const indexWord = words[vertex * 2];
+    const weightWord = words[vertex * 2 + 1];
+    const indices = [indexWord & 255, (indexWord >> 8) & 255, (indexWord >> 16) & 255, (indexWord >> 24) & 255];
+    const weights = [weightWord & 255, (weightWord >> 8) & 255, (weightWord >> 16) & 255, (weightWord >> 24) & 255];
+    return indices.filter((_, slot) => weights[slot] > 0);
+  };
+  // without a gate the far sheet's bone reaches every vertex of the near one
+  assert.equal(engine.bind({ meshId: mesh.id, target: root, maxInfluences: 2 }).lastError, 0);
+  assert.ok(boneOf(0).includes(1), "the ungated bind saw the far bone");
+  // the component gate keeps each sheet on its own bone
+  assert.equal(engine.bind({ meshId: mesh.id, target: root, maxInfluences: 2, gate: "components" }).lastError, 0);
+  for (const vertex of [0, 1, 2]) assert.deepEqual(boneOf(vertex), [0]);
+  for (const vertex of [3, 4, 5]) assert.deepEqual(boneOf(vertex), [1]);
+  const report = engine.skeletonReport({ target: root }).bindings[0];
+  assert.equal(report.components, 2);
+  assert.equal(report.crossComponentVertices, 0);
+  // a component at or under rigidVertices moves as one bone
+  assert.equal(engine.bind({ meshId: mesh.id, target: root, gate: "components", rigidVertices: 3 }).lastError, 0);
+  assert.equal(engine.skeletonReport({ target: root }).bindings[0].rigidComponents, 2);
+  for (const vertex of [0, 1, 2]) assert.deepEqual(boneOf(vertex), [0]);
+  for (const vertex of [3, 4, 5]) assert.deepEqual(boneOf(vertex), [1]);
+});

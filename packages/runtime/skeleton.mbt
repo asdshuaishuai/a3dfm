@@ -209,27 +209,116 @@ fn skeleton_segment_distance(
 }
 
 ///|
-fn skeleton_bone_distance(
-  point : Vec3F,
-  bone : SkeletonBone,
+fn skeleton_bone_points(
   bones : Array[SkeletonBone],
   entities : JsArray,
-) -> Float {
-  let head = skeleton_bone_position(entities, bone.id)
-  let mut best = skeleton_segment_distance(point, head, head)
-  let mut children = 0
-  for other in bones {
-    if other.parent == bone.id {
-      let tail = skeleton_bone_position(entities, other.id)
-      let distance = skeleton_segment_distance(point, head, tail)
-      if distance < best {
-        best = distance
+) -> (Array[Vec3F], Array[Array[Vec3F]]) {
+  let heads : Array[Vec3F] = []
+  let tails : Array[Array[Vec3F]] = []
+  for bone in bones {
+    let head = skeleton_bone_position(entities, bone.id)
+    heads.push(head)
+    let children : Array[Vec3F] = []
+    for other in bones {
+      if other.parent == bone.id {
+        children.push(skeleton_bone_position(entities, other.id))
       }
-      children += 1
+    }
+    if children.length() == 0 {
+      children.push(head)
+    }
+    tails.push(children)
+  }
+  (heads, tails)
+}
+
+///|
+fn skeleton_bone_distance(
+  point : Vec3F,
+  bone_index : Int32,
+  heads : Array[Vec3F],
+  tails : Array[Array[Vec3F]],
+) -> Float {
+  let head = heads[bone_index]
+  let mut best = skeleton_segment_distance(point, head, head)
+  for tail in tails[bone_index] {
+    let distance = skeleton_segment_distance(point, head, tail)
+    if distance < best {
+      best = distance
     }
   }
-  let _ = children
   best
+}
+
+///|
+fn skeleton_zero_ints(count : Int32) -> Array[Int32] {
+  let values : Array[Int32] = []
+  for _ in 0..<count {
+    values.push(0)
+  }
+  values
+}
+
+///|
+fn skeleton_find(parent : Array[Int32], start : Int32) -> Int32 {
+  let mut root = start
+  while parent[root] != root {
+    root = parent[root]
+  }
+  let mut cursor = start
+  while parent[cursor] != cursor {
+    let next = parent[cursor]
+    parent[cursor] = root
+    cursor = next
+  }
+  root
+}
+
+///|
+// the connected components of a mesh: two vertices that share an edge of any
+// triangle are in one component. A weight may not cross from one to another;
+// that is the air-gap gate B1 asks for.
+fn skeleton_components(
+  indices_value : JsArray,
+  vertex_count : Int32,
+) -> (Array[Int32], Int32) {
+  let indices = to_js(indices_value)
+  let parent : Array[Int32] = []
+  for index in 0..<vertex_count {
+    parent.push(index)
+  }
+  for triangle in 0..<(js_array_length(indices) / 3) {
+    let a = js_whole(js_array_get(indices, triangle * 3))
+    let b = js_whole(js_array_get(indices, triangle * 3 + 1))
+    let c = js_whole(js_array_get(indices, triangle * 3 + 2))
+    let ra = skeleton_find(parent, a)
+    let rb = skeleton_find(parent, b)
+    if ra != rb {
+      parent[rb] = ra
+    }
+    let rc = skeleton_find(parent, c)
+    let rd = skeleton_find(parent, a)
+    if rc != rd {
+      parent[rd] = rc
+    }
+  }
+  let roots : Array[Int32] = []
+  let component_of = skeleton_zero_ints(vertex_count)
+  for vertex in 0..<vertex_count {
+    let root = skeleton_find(parent, vertex)
+    let mut id = -1
+    for index in 0..<roots.length() {
+      if roots[index] == root {
+        id = index
+      }
+    }
+    if id < 0 {
+      id = roots.length()
+      roots.push(root)
+    }
+    component_of[vertex] = id
+  }
+  (component_of, roots.length())
 }
 
 ///|
@@ -281,6 +370,17 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       parts.push(from_js(js_array_get(parts_value, index)))
     }
   }
+  let gate = js_string_or(js_get(to_js(config), "gate"), "none")
+  if gate != "none" && gate != "components" {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
+  let rigid_vertices = cfg_int(config, "rigidVertices", 0)
+  if rigid_vertices == outside_every_range ||
+    rigid_vertices < 0 ||
+    rigid_vertices > 256 {
+    return failed_command(state, @core.ERR_INVALID_VALUE)
+  }
+  let use_gate = gate == "components"
   let vertex_count = state.host.meshes[found].vertexCount
   let vertices = to_js(state.host.meshes[found].vertices)
   let observation = observe_state(state, true)
@@ -289,6 +389,78 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
   let bone_ids : Array[Int32] = []
   for bone in bones {
     bone_ids.push(bone.id)
+  }
+  let (heads, tails) = skeleton_bone_points(bones, entities)
+  let mut component_of = skeleton_zero_ints(vertex_count)
+  let mut component_count = 0
+  let mut component_size : Array[Int32] = []
+  let bone_component = skeleton_zero_ints(bones.length())
+  let bone_nearest_distance : Array[Float] = []
+  for _ in 0..<bones.length() {
+    bone_nearest_distance.push(1.0e9F)
+  }
+  let mut component_has_bone : Array[Int32] = []
+  let mut rigid_bone = skeleton_zero_ints(0)
+  let mut rigid_components = 0
+  if use_gate {
+    let (components, count) = skeleton_components(
+      state.host.meshes[found].indices,
+      vertex_count,
+    )
+    component_of = components
+    component_count = count
+    component_size = skeleton_zero_ints(component_count)
+    for vertex in 0..<vertex_count {
+      component_size[component_of[vertex]] += 1
+    }
+    for bone_index in 0..<bones.length() {
+      let mut nearest = 0
+      let mut best = 1.0e9F
+      for vertex in 0..<vertex_count {
+        let base = vertex * 8
+        let point = Vec3F::{
+          x: js_float_or(js_array_get(vertices, base), 0.0F),
+          y: js_float_or(js_array_get(vertices, base + 1), 0.0F),
+          z: js_float_or(js_array_get(vertices, base + 2), 0.0F),
+        }
+        let distance = skeleton_bone_distance(point, bone_index, heads, tails)
+        if distance < best {
+          best = distance
+          nearest = vertex
+        }
+      }
+      bone_nearest_distance[bone_index] = best
+      bone_component[bone_index] = component_of[nearest]
+    }
+    component_has_bone = skeleton_zero_ints(component_count)
+    for bone_index in 0..<bones.length() {
+      component_has_bone[bone_component[bone_index]] += 1
+    }
+    rigid_bone = skeleton_zero_ints(component_count)
+    for component in 0..<component_count {
+      rigid_bone[component] = -1
+      if rigid_vertices > 0 && component_size[component] <= rigid_vertices {
+        let mut best_bone = -1
+        let mut best_distance = 1.0e9F
+        for bone_index in 0..<bones.length() {
+          if bone_component[bone_index] == component &&
+            bone_nearest_distance[bone_index] < best_distance {
+            best_distance = bone_nearest_distance[bone_index]
+            best_bone = bone_index
+          }
+        }
+        if best_bone < 0 {
+          for bone_index in 0..<bones.length() {
+            if bone_nearest_distance[bone_index] < best_distance {
+              best_distance = bone_nearest_distance[bone_index]
+              best_bone = bone_index
+            }
+          }
+        }
+        rigid_bone[component] = best_bone
+        rigid_components += 1
+      }
+    }
   }
   let indices : Array[Int32] = []
   let weights : Array[Float] = []
@@ -299,6 +471,14 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       y: js_float_or(js_array_get(vertices, base + 1), 0.0F),
       z: js_float_or(js_array_get(vertices, base + 2), 0.0F),
     }
+    let component = if use_gate { component_of[vertex] } else { 0 }
+    if use_gate && rigid_bone[component] >= 0 {
+      for slot in 0..<4 {
+        indices.push(if slot == 0 { rigid_bone[component] } else { 0 })
+        weights.push(if slot == 0 { 1.0F } else { 0.0F })
+      }
+      continue
+    }
     let chosen_index : Array[Int32] = []
     let chosen_distance : Array[Float] = []
     for bone_index in 0..<bones.length() {
@@ -306,7 +486,12 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       if !skeleton_part_allowed(parts, bone.part) {
         continue
       }
-      let distance = skeleton_bone_distance(point, bone, bones, entities)
+      if use_gate &&
+        component_has_bone[component] > 0 &&
+        bone_component[bone_index] != component {
+        continue
+      }
+      let distance = skeleton_bone_distance(point, bone_index, heads, tails)
       let mut at = chosen_distance.length()
       while at > 0 && chosen_distance[at - 1] > distance {
         at -= 1
@@ -334,6 +519,25 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       } else {
         indices.push(0)
         weights.push(0.0F)
+      }
+    }
+  }
+  let mut cross_component_vertices = 0
+  if use_gate {
+    for vertex in 0..<vertex_count {
+      let component = component_of[vertex]
+      if component_has_bone[component] == 0 {
+        continue
+      }
+      let mut crossed = false
+      for slot in 0..<4 {
+        if weights[vertex * 4 + slot] > 0.0F &&
+          bone_component[indices[vertex * 4 + slot]] != component {
+          crossed = true
+        }
+      }
+      if crossed {
+        cross_component_vertices += 1
       }
     }
   }
@@ -379,6 +583,13 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       weight_low,
       weight_high,
       unweighted,
+      components: if use_gate {
+        component_count
+      } else {
+        0
+      },
+      rigid_components,
+      cross_component_vertices,
     }
   }
   observation
@@ -497,6 +708,13 @@ fn skeleton_report_state(state : EngineState, value : JsValue) -> JsValue {
       js_set(item, "weightMin", to_js(binding.weight_low))
       js_set(item, "weightMax", to_js(binding.weight_high))
       js_set(item, "unweighted", to_js(binding.unweighted))
+      js_set(item, "components", to_js(binding.components))
+      js_set(item, "rigidComponents", to_js(binding.rigid_components))
+      js_set(
+        item,
+        "crossComponentVertices",
+        to_js(binding.cross_component_vertices),
+      )
       bindings.push(to_js(item))
     }
   })

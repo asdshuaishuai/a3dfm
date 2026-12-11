@@ -350,13 +350,15 @@ fn api_schema() -> Array[CommandSchema] {
       name: "bind",
       topic: "mesh",
       summary: "binds a mesh to a declared skeleton with fixed-mathematics weights: nearest bone segments, inverse-distance falloff, at most four influences, normalized to one; the result is written into the existing skin",
-      rule: "meshId is a built or uploaded mesh, target carries a skeleton; maxInfluences is 1..4 (default 4), falloff 1..4 (default 2), parts optionally limits the bone part classes; the weights are written through skin, so the mesh and install hash change and the renderer is untouched; the bind pose is the bones' authored pose; skeletonReport reads the weights back",
+      rule: "meshId is a built or uploaded mesh, target carries a skeleton; maxInfluences is 1..4 (default 4), falloff 1..4 (default 2), parts optionally limits the bone part classes; gate components keeps a weight inside the mesh connected component its bone belongs to (the air-gap gate), rigidVertices 0..256 makes a component that small move as one bone; the weights are written through skin, so the mesh and install hash change and the renderer is untouched; the bind pose is the bones' authored pose; skeletonReport reads the weights back",
       params: [
         needed(whole_free("meshId")),
         needed(whole_free("target")),
         count("maxInfluences", 1.0F, 4.0F),
         range("falloff", 1.0F, 4.0F),
         free("parts"),
+        choice("gate", ["none", "components"]),
+        count("rigidVertices", 0.0F, 256.0F),
       ],
     },
     CommandSchema::{

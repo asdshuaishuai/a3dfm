@@ -3087,6 +3087,8 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **2.2 A4 第四刀（2026-12-12）：光照查找图与页面接入，Protocol 70 / Plan 71。** `engine.lightRamp(id, textureId)` 把一张阈值图绑到实体（纹理槽 7，`TEXTURE_SLOT_COUNT` 8；`ENTITY_WORDS` 77、`PLAN_RECORD_WORDS` 81）；着色器只在 toon 分支用 `vLocalLight`（主光在实体局部坐标的方向）取 `(atan2(x,z)/2π+0.5, y*0.5+0.5)` 的红通道作为漫反射阈值。WebGL2 用纹理单元 18；WebGPU 主组的 16 张采样纹理已满，所以这张图改为 group 1 的 read-only storage buffer（宽高两个字 + packed RGBA），缺图时用 1×1、阈值 0.5 的 fallback；`features.lightRamp = "direction-threshold-map"`。页面加可选 `?style=toon|ramp`（`demo/src/app_style.mbt`），对不透明实体写 toon、2 px 描边与 0.25 各向异性，`ramp` 另建 4×4 阈值图；默认无查询参数不改页面。**证据**：`lightRamp` 两后端逐位相同——4×4 黑色 toon 四边形、光偏离法线 60°：左侧 0.2 半区读 8.0000，右侧 0.8 半区读 0.0000；不绑图两侧 0.8043（比值 1.0000）；`?style=ramp` 真机 WebGPU 启动并读到中心 (56,172,232)。13/13 场景 state/install/plan 哈希与 `eb3b086` 相同；SwiftShader 13/13 像素数组相同；真机 WebGPU 仍只有前面 1–2 个像素。MoonBit 203/203，Node 341/341。**仍待做**：透明/加法/透射组描边；折射率/内散射与探针方案等用户抉择。
 
+**2.2 A4 第五刀（2026-12-12）：透明/加法/透射组的描边，Protocol 70 / Plan 71 不变。** 宽度 > 0 且不是 `opaque` / `cutout` / `auto` 满不透明的组先画进一张只含深度的掩码：WebGL2 用主顶点着色器的同一投影画进 `DEPTH_COMPONENT24` 的 FBO，描边片元在 `mask < gl_FragCoord.z - 1e-5` 时丢弃；WebGPU 用 `depth32float` 掩码、`render_webgpu_depth` 每帧一次，描边着色器从 `@binding(24)` 读 `texture_depth_2d`；主组 16 张采样纹理已满，因此描边管线走只含 uniform、palette、掩码的独立 layout。WebGL2 的根因是整段描边仍嵌在 `outline_solid` 外层条件里，透明组从未进入分支；改成 `outline_width > 0` 后环才出现。**证据**：`transparentOutline` 两后端都过——半透明黑 orb、6 px 白描边，影棚清屏背景 0.0368：中心 0.0104（< 背景×0.6）、环 1.0042（>0.5）、背景采样 0.0368（10% 内）；加法组中心 = 清屏、环 1.0042；不透明/满不透明组环 8.0000 / 1.0042，12 个亮像素。13/13 场景 state/install/plan 哈希不变；SwiftShader 十三章 `compare` 全 match 且摘要与 `7e82fff` 记录逐字节相同；真机暂存/恢复 A/B 的十三章摘要逐字节相同。MoonBit 203/203，Node 341/341。**仍待做**：折射率/内散射与探针方案等用户抉择。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

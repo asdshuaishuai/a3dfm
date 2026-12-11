@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (94 checks x 2 backends = 188),
+// Analytic physics and rendering oracles (99 checks x 2 backends = 198),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 

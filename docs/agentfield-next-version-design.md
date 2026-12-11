@@ -2915,6 +2915,8 @@ studio 11.9 → 11.9、lens 18.6 → 18.8、forge 10.4 → 10.4、gallery 20.5 �
 
 **第三刀（2026-12-11）：探针转动报告。** `skeletonReport().bindings[]` 增 `probeRotations`、`probeStretchP99`、`probeRigidError`。对骨架里每根**有子骨、且声明了 joint** 的骨，在绑定姿态（身份 palette）下绕关节轴转 +30° 与 −30°，每个顶点按“落在被转子树里的权重份额”移动 subtree 部分、其余部分不动；对网格的每条三角形边量相对长度变化，取 99 分位作为 `probeStretchP99`；两端份额同为 0 或同为 1 的边属于刚性区域，其相对变化取 99 分位作为 `probeRigidError`（权重精确时为 0）。没有 joint 或没有子骨时 `probeRotations = 0` 且两个误差为 0。探针只在绑定姿态上评估，不读播放中的 track；它回答“这组权重在关节处会不会被拉坏、刚性块会不会被扭动”，不替代像素或动画验收。**证据**：4×1 平面 8×2 段、骨 A（joint，parent 0）、B（parent A）、C（root），`maxInfluences 2`——`probeRotations = 2`、`probeStretchP99 ≈ 1.315`、`probeRigidError ≈ 1.2e-7`；同输入两个引擎三项逐位相同；无 joint 的单骨骨架三项为 0；`npm test` 325/325，MoonBit 198/198。**仍待做**：页面骨架迁移、与 B2 运动词汇的联动、探针在真实动画姿态上的扩展（当前只在绑定姿态）。
 
+**页面第一刀（2026-12-12）：页面架子声明进引擎。** `demo/src/rig_common.mbt` 的 `rig_bind` 在建完骨头、父级与轨道之后，调用 `engine.skeleton({ target, bones })` 把页面骨架声明成引擎的类型化对象：根骨名为 `"root"`（页面标签函数是 1 基的，根槽不能直接调），其余用页面自己的标签，`parent` 用已生成的骨头实体 id，`part` 统一 `"other"`，暂不带 joint。声明只在 `EngineState.skeletons` 里，不进状态/安装/计划哈希；页面仍用自己的 `RigSkin` 权重，因此 13 章像素与哈希不变。这样 `skeletonReport` 已经能在页面上读出骨头、父级与关节信息，下一刀只要把 `rig_bind` 的 `skin` 换成 `bind`（或按部件分网格绑定）就完成真正的迁移；那一步会改权重与像素，排在 K1 的守望者迁移里。**证据**：pelican 与 watcher 都能 `headless_build_scene`，`stateHash` 与声明前逐字节相同；13/13 场景帧输入与 `ef64350` 相同；`npm test` 328/328，MoonBit 199/199。
+
 ### 17.42 A3 雕刻与部件工具（V2.1 工作包 1.5；2026-12-11 设计，第一刀）
 
 **目标**：把页面层的雕刻笔刷与部件建造器收进引擎，成为有范围校验、确定性哈希、可回放的作者命令；默认路径不变。用户 2026-12-11 已明确：**所有机制按通用概念做**，不预设人形或某一章；默认行为按计划（未调用新命令时现有场景不变）。

@@ -1259,6 +1259,8 @@ AgentField 的“相反方向”是：
 
 - **1.6 UV 第六刀：内置图元显式 atlas uv 布局（2026-12-12；core/wasm/runtime build 参数；默认路径不变）。** `buildMesh` 增 `uvLayout: "legacy" | "atlas"`，默认 `legacy`；`atlas` 第一刀只对 `box`（六面各占 3×2 图集一格）与 `cylinder`（侧面占上半、两盖各占下半一个象限）开放，其它 kind 或未知名字 -5。参数复用 16 字 build 参数的第 15 字，不改协议长度、不升 Protocol/Plan。**证据**：`box` 的 `legacy` 与显式 `legacy` 同 `hashHex`，`atlas` 哈希不同且仍 24 顶点；按面法线分组六组各 4 个 uv，全部落在各自的 1/3 × 1/2 格内；`cylinder` 的侧面上半、两盖下半且 uv 全在 [0,1]；`sphere`/`plane` 的 `atlas` 与未知名字 -5；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `963e596` 逐字节相同；MoonBit 199/199，`npm test` 328/328。**仍待做**：球/环等回绕图元的 atlas（其参数域本就不重叠）、2048² 铺满（受 256 MiB 上限阻塞）与页面使用（随 K1 的守望者迁移接入）。
 
+- **1.4 B1 页面第一刀：页面骨架声明进引擎（2026-12-12；demo 层；默认像素与哈希不变）。** `demo/src/rig_common.mbt` 的 `rig_bind` 在建完骨头、父级与轨道之后调用 `engine.skeleton({ target, bones })`：根骨名 `"root"`（页面标签函数是 1 基的，根槽不能直接调），其余用页面标签，`parent` 用骨头实体 id，`part: "other"`，暂不带 joint。声明只进 `EngineState.skeletons`，不进状态/安装/计划哈希；页面仍用 `RigSkin` 权重，所以 13 章像素与哈希不变。**证据**：pelican 与 watcher 都能 `headless_build_scene`，pelican `stateHash 2b10402bc8c2ae18` 与声明前相同；13/13 场景的 `stateHash`、install 清单、计划字流、粒子区、散点区与骨骼 palette 与 `ef64350` 逐字节相同；`npm test` 328/328，MoonBit 199/199。**仍待做**：把 `skin` 换成 `bind`（会改权重与像素）与 K1 的守望者迁移一起做；探针在真实动画姿态上的扩展仍未做。
+
 ### 20.2 未覆盖项
 
 （2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）

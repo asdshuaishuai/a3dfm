@@ -391,3 +391,73 @@ test("B1 gating keeps weights inside each mesh component and makes small compone
   for (const vertex of [0, 1, 2]) assert.deepEqual(boneOf(vertex), [0]);
   for (const vertex of [3, 4, 5]) assert.deepEqual(boneOf(vertex), [1]);
 });
+
+test("B1 geodesic gating follows the surface, not the air, inside one component", () => {
+  const rigged = (engine) => {
+    engine.reset(11);
+    // a hairpin: out along +x at z 0, back along -x at z 0.3, one connected tube
+    const path = [];
+    for (let point = 0; point <= 8; point += 1) path.push([point * 0.5, 0, 0]);
+    for (let point = 8; point >= 0; point -= 1) path.push([point * 0.5, 0, 0.3]);
+    const mesh = engine.buildMesh({ kind: "tube", path, radius: 0.05, segments: 8 });
+    const body = engine.spawnMesh({ meshId: mesh.id }).lastSpawned;
+    const boneA = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+    const boneB = engine.spawn({ shape: "orb", position: [0, 0, 0.3], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+    for (const bone of [boneA, boneB]) engine.opacityMode(bone, "hidden");
+    assert.equal(engine.skeleton({
+      target: body,
+      bones: [
+        { id: boneA, parent: 0, name: "a", part: "upperLimb" },
+        { id: boneB, parent: 0, name: "b", part: "upperLimb" },
+      ],
+    }).lastError, 0);
+    return { engine, mesh, body };
+  };
+  const vertexAt = (engine, mesh, x) => {
+    const vertices = Array.from(manifestMesh(engine, mesh.id).vertices);
+    let found = -1;
+    let best = Infinity;
+    for (let vertex = 0; vertex < vertices.length / 8; vertex += 1) {
+      const distance = (vertices[vertex * 8] - x) ** 2 + vertices[vertex * 8 + 1] ** 2 + vertices[vertex * 8 + 2] ** 2;
+      if (distance < best) {
+        best = distance;
+        found = vertex;
+      }
+    }
+    return found;
+  };
+  const bonesAt = (engine, mesh, vertex) => {
+    const words = Array.from(manifestMesh(engine, mesh.id).skin);
+    const indexWord = words[vertex * 2];
+    const weightWord = words[vertex * 2 + 1];
+    const indices = [indexWord & 255, (indexWord >> 8) & 255, (indexWord >> 16) & 255, (indexWord >> 24) & 255];
+    const weights = [weightWord & 255, (weightWord >> 8) & 255, (weightWord >> 16) & 255, (weightWord >> 24) & 255];
+    return indices.filter((_, slot) => weights[slot] > 0);
+  };
+  const probe = (engine, mesh) => {
+    const vertex = vertexAt(engine, mesh, 0.5);
+    const words = Array.from(manifestMesh(engine, mesh.id).skin);
+    const weightWord = words[vertex * 2 + 1];
+    const weights = [weightWord & 255, (weightWord >> 8) & 255, (weightWord >> 16) & 255, (weightWord >> 24) & 255];
+    return { bones: bonesAt(engine, mesh, vertex), weights };
+  };
+
+  const first = rigged(create_agent_field(bytes));
+  // the two arms are 0.3 apart in space: the Euclidean bind reaches across the gap
+  assert.equal(first.engine.bind({ meshId: first.mesh.id, target: first.body, maxInfluences: 2 }).lastError, 0);
+  assert.deepEqual(probe(first.engine, first.mesh).bones, [0, 1]);
+  // the geodesic bind walks the hairpin, so the same vertex only sees its own arm
+  assert.equal(first.engine.bind({ meshId: first.mesh.id, target: first.body, maxInfluences: 2, gate: "geodesic" }).lastError, 0);
+  assert.deepEqual(probe(first.engine, first.mesh).bones, [0]);
+  const report = first.engine.skeletonReport({ target: first.body }).bindings[0];
+  assert.equal(report.components, 1);
+  assert.equal(report.crossComponentVertices, 0);
+  // the same call twice is the same skin, and a second engine agrees word for word
+  const words = Array.from(manifestMesh(first.engine, first.mesh.id).skin);
+  assert.equal(first.engine.bind({ meshId: first.mesh.id, target: first.body, maxInfluences: 2, gate: "geodesic" }).lastError, 0);
+  assert.deepEqual(Array.from(manifestMesh(first.engine, first.mesh.id).skin), words);
+  const second = rigged(create_agent_field(bytes));
+  assert.equal(second.engine.bind({ meshId: second.mesh.id, target: second.body, maxInfluences: 2, gate: "geodesic" }).lastError, 0);
+  assert.deepEqual(Array.from(manifestMesh(second.engine, second.mesh.id).skin), words);
+  assert.equal(first.engine.bind({ meshId: first.mesh.id, target: first.body, gate: "fuzzy" }).lastError, -5);
+});

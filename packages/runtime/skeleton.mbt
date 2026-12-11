@@ -260,6 +260,15 @@ fn skeleton_zero_ints(count : Int32) -> Array[Int32] {
 }
 
 ///|
+fn skeleton_zero_floats(count : Int32) -> Array[Float] {
+  let values : Array[Float] = []
+  for _ in 0..<count {
+    values.push(0.0F)
+  }
+  values
+}
+
+///|
 fn skeleton_find(parent : Array[Int32], start : Int32) -> Int32 {
   let mut root = start
   while parent[root] != root {
@@ -322,6 +331,159 @@ fn skeleton_components(
 }
 
 ///|
+fn skeleton_adjacency(
+  indices_value : JsArray,
+  vertex_count : Int32,
+) -> Array[Array[Int32]] {
+  let indices = to_js(indices_value)
+  let neighbours : Array[Array[Int32]] = []
+  for _ in 0..<vertex_count {
+    neighbours.push([])
+  }
+  for triangle in 0..<(js_array_length(indices) / 3) {
+    let a = js_whole(js_array_get(indices, triangle * 3))
+    let b = js_whole(js_array_get(indices, triangle * 3 + 1))
+    let c = js_whole(js_array_get(indices, triangle * 3 + 2))
+    for pair in [(a, b), (b, c), (c, a)] {
+      neighbours[pair.0].push(pair.1)
+    }
+  }
+  neighbours
+}
+
+///|
+fn skeleton_heap_push(
+  heap_distance : Array[Float],
+  heap_vertex : Array[Int32],
+  distance : Float,
+  vertex : Int32,
+) -> Unit {
+  heap_distance.push(distance)
+  heap_vertex.push(vertex)
+  let mut at = heap_distance.length() - 1
+  while at > 0 {
+    let parent = (at - 1) / 2
+    if heap_distance[parent] <= heap_distance[at] {
+      break
+    }
+    let swap_distance = heap_distance[parent]
+    heap_distance[parent] = heap_distance[at]
+    heap_distance[at] = swap_distance
+    let swap_vertex = heap_vertex[parent]
+    heap_vertex[parent] = heap_vertex[at]
+    heap_vertex[at] = swap_vertex
+    at = parent
+  }
+}
+
+///|
+fn skeleton_heap_pop(
+  heap_distance : Array[Float],
+  heap_vertex : Array[Int32],
+) -> (Float, Int32) {
+  let distance = heap_distance[0]
+  let vertex = heap_vertex[0]
+  let last_distance = heap_distance.pop().unwrap()
+  let last_vertex = heap_vertex.pop().unwrap()
+  let length = heap_distance.length()
+  if length > 0 {
+    heap_distance[0] = last_distance
+    heap_vertex[0] = last_vertex
+    let mut at = 0
+    while true {
+      let left = at * 2 + 1
+      if left >= length {
+        break
+      }
+      let right = left + 1
+      let mut small = left
+      if right < length && heap_distance[right] < heap_distance[left] {
+        small = right
+      }
+      if heap_distance[at] <= heap_distance[small] {
+        break
+      }
+      let swap_distance = heap_distance[at]
+      heap_distance[at] = heap_distance[small]
+      heap_distance[small] = swap_distance
+      let swap_vertex = heap_vertex[at]
+      heap_vertex[at] = heap_vertex[small]
+      heap_vertex[small] = swap_vertex
+      at = small
+    }
+  }
+  (distance, vertex)
+}
+
+///|
+fn skeleton_geodesic_distances(
+  seeds : Array[Int32],
+  neighbours : Array[Array[Int32]],
+  vertex_count : Int32,
+  positions : Array[Float],
+) -> Array[Float] {
+  let distances = Array::make(vertex_count, 1.0e9F)
+  let heap_distance : Array[Float] = []
+  let heap_vertex : Array[Int32] = []
+  for seed in seeds {
+    if seed >= 0 && seed < vertex_count {
+      distances[seed] = 0.0F
+      skeleton_heap_push(heap_distance, heap_vertex, 0.0F, seed)
+    }
+  }
+  while heap_vertex.length() > 0 {
+    let (distance, vertex) = skeleton_heap_pop(heap_distance, heap_vertex)
+    if distance > distances[vertex] {
+      continue
+    }
+    for edge in 0..<neighbours[vertex].length() {
+      let other = neighbours[vertex][edge]
+      let dx = positions[other * 8] - positions[vertex * 8]
+      let dy = positions[other * 8 + 1] - positions[vertex * 8 + 1]
+      let dz = positions[other * 8 + 2] - positions[vertex * 8 + 2]
+      let length = (dx * dx + dy * dy + dz * dz).sqrt()
+      let next = distance + length
+      if next < distances[other] {
+        distances[other] = next
+        skeleton_heap_push(heap_distance, heap_vertex, next, other)
+      }
+    }
+  }
+  distances
+}
+
+///|
+fn skeleton_geodesic_insert(
+  best_distance : Array[Float],
+  best_bone : Array[Int32],
+  vertex : Int32,
+  bone : Int32,
+  distance : Float,
+  max_influences : Int32,
+) -> Unit {
+  let base = vertex * max_influences
+  let mut at = max_influences
+  while at > 0 {
+    let previous = base + at - 1
+    if best_distance[previous] < distance ||
+      (best_distance[previous] == distance && best_bone[previous] <= bone) {
+      break
+    }
+    at -= 1
+  }
+  if at < max_influences {
+    let mut shift = max_influences - 1
+    while shift > at {
+      best_distance[base + shift] = best_distance[base + shift - 1]
+      best_bone[base + shift] = best_bone[base + shift - 1]
+      shift -= 1
+    }
+    best_distance[base + at] = distance
+    best_bone[base + at] = bone
+  }
+}
+
+///|
 fn skeleton_part_allowed(parts : Array[String], part : String) -> Bool {
   if parts.length() == 0 {
     return true
@@ -371,7 +533,7 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
     }
   }
   let gate = js_string_or(js_get(to_js(config), "gate"), "none")
-  if gate != "none" && gate != "components" {
+  if gate != "none" && gate != "components" && gate != "geodesic" {
     return failed_command(state, @core.ERR_INVALID_VALUE)
   }
   let rigid_vertices = cfg_int(config, "rigidVertices", 0)
@@ -380,7 +542,9 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
     rigid_vertices > 256 {
     return failed_command(state, @core.ERR_INVALID_VALUE)
   }
-  let use_gate = gate == "components"
+  let use_components = gate == "components"
+  let use_geodesic = gate == "geodesic"
+  let use_gate = gate != "none"
   let vertex_count = state.host.meshes[found].vertexCount
   let vertices = to_js(state.host.meshes[found].vertices)
   let observation = observe_state(state, true)
@@ -395,6 +559,7 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
   let mut component_count = 0
   let mut component_size : Array[Int32] = []
   let bone_component = skeleton_zero_ints(bones.length())
+  let bone_nearest_vertex = skeleton_zero_ints(bones.length())
   let bone_nearest_distance : Array[Float] = []
   for _ in 0..<bones.length() {
     bone_nearest_distance.push(1.0e9F)
@@ -430,6 +595,7 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
         }
       }
       bone_nearest_distance[bone_index] = best
+      bone_nearest_vertex[bone_index] = nearest
       bone_component[bone_index] = component_of[nearest]
     }
     component_has_bone = skeleton_zero_ints(component_count)
@@ -462,6 +628,78 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       }
     }
   }
+  let mut geodesic_distance = skeleton_zero_floats(0)
+  let mut geodesic_bone = skeleton_zero_ints(0)
+  if use_geodesic {
+    let positions : Array[Float] = []
+    for index in 0..<(vertex_count * 8) {
+      positions.push(js_float_or(js_array_get(vertices, index), 0.0F))
+    }
+    let neighbours = skeleton_adjacency(
+      state.host.meshes[found].indices,
+      vertex_count,
+    )
+    let nearest_bone = Array::make(vertex_count, -1)
+    for vertex in 0..<vertex_count {
+      let base = vertex * 8
+      let point = Vec3F::{
+        x: positions[base],
+        y: positions[base + 1],
+        z: positions[base + 2],
+      }
+      let mut best = 1.0e9F
+      let mut chosen = -1
+      for bone_index in 0..<bones.length() {
+        if !skeleton_part_allowed(parts, bones[bone_index].part) {
+          continue
+        }
+        let distance = skeleton_bone_distance(point, bone_index, heads, tails)
+        if distance < best {
+          best = distance
+          chosen = bone_index
+        }
+      }
+      nearest_bone[vertex] = chosen
+    }
+    let seeds : Array[Array[Int32]] = []
+    for _ in 0..<bones.length() {
+      seeds.push([])
+    }
+    for vertex in 0..<vertex_count {
+      let bone = nearest_bone[vertex]
+      if bone >= 0 {
+        seeds[bone].push(vertex)
+      }
+    }
+    geodesic_distance = skeleton_zero_floats(vertex_count * max_influences)
+    geodesic_bone = skeleton_zero_ints(vertex_count * max_influences)
+    for vertex in 0..<(vertex_count * max_influences) {
+      geodesic_distance[vertex] = 1.0e9F
+      geodesic_bone[vertex] = -1
+    }
+    for bone_index in 0..<bones.length() {
+      if !skeleton_part_allowed(parts, bones[bone_index].part) {
+        continue
+      }
+      if seeds[bone_index].length() == 0 {
+        seeds[bone_index].push(bone_nearest_vertex[bone_index])
+      }
+      let distances = skeleton_geodesic_distances(
+        seeds[bone_index],
+        neighbours,
+        vertex_count,
+        positions,
+      )
+      for vertex in 0..<vertex_count {
+        let distance = distances[vertex]
+        if distance < 1.0e8F {
+          skeleton_geodesic_insert(
+            geodesic_distance, geodesic_bone, vertex, bone_index, distance, max_influences,
+          )
+        }
+      }
+    }
+  }
   let indices : Array[Int32] = []
   let weights : Array[Float] = []
   for vertex in 0..<vertex_count {
@@ -481,27 +719,40 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
     }
     let chosen_index : Array[Int32] = []
     let chosen_distance : Array[Float] = []
-    for bone_index in 0..<bones.length() {
-      let bone = bones[bone_index]
-      if !skeleton_part_allowed(parts, bone.part) {
-        continue
+    if use_geodesic {
+      for slot in 0..<max_influences {
+        let bone = geodesic_bone[vertex * max_influences + slot]
+        if bone >= 0 {
+          chosen_index.push(bone)
+          chosen_distance.push(
+            geodesic_distance[vertex * max_influences + slot],
+          )
+        }
       }
-      if use_gate &&
-        component_has_bone[component] > 0 &&
-        bone_component[bone_index] != component {
-        continue
-      }
-      let distance = skeleton_bone_distance(point, bone_index, heads, tails)
-      let mut at = chosen_distance.length()
-      while at > 0 && chosen_distance[at - 1] > distance {
-        at -= 1
-      }
-      if at < max_influences {
-        chosen_distance.insert(at, distance)
-        chosen_index.insert(at, bone_index)
-        if chosen_distance.length() > max_influences {
-          ignore(chosen_distance.pop())
-          ignore(chosen_index.pop())
+    }
+    if chosen_index.length() == 0 {
+      for bone_index in 0..<bones.length() {
+        let bone = bones[bone_index]
+        if !skeleton_part_allowed(parts, bone.part) {
+          continue
+        }
+        if use_components &&
+          component_has_bone[component] > 0 &&
+          bone_component[bone_index] != component {
+          continue
+        }
+        let distance = skeleton_bone_distance(point, bone_index, heads, tails)
+        let mut at = chosen_distance.length()
+        while at > 0 && chosen_distance[at - 1] > distance {
+          at -= 1
+        }
+        if at < max_influences {
+          chosen_distance.insert(at, distance)
+          chosen_index.insert(at, bone_index)
+          if chosen_distance.length() > max_influences {
+            ignore(chosen_distance.pop())
+            ignore(chosen_index.pop())
+          }
         }
       }
     }

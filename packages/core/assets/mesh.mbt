@@ -2,10 +2,10 @@
 pub const MAX_MESHES : Int32 = 128
 
 ///|
-pub const MAX_MESH_VERTICES : Int32 = 8_192
+pub const MAX_MESH_VERTICES : Int32 = 60_000
 
 ///|
-pub const MAX_MESH_INDICES : Int32 = 49_152
+pub const MAX_MESH_INDICES : Int32 = 360_000
 
 ///|
 pub const MESH_VERTEX_FLOATS : Int32 = 8
@@ -20,7 +20,7 @@ pub const MESH_TOPOLOGY_LINES : Int32 = 1
 pub const MESH_TOPOLOGY_LINE_STRIP : Int32 = 2
 
 ///|
-pub const MAX_SKIN_BONES : Int32 = 64
+pub const MAX_SKIN_BONES : Int32 = 150
 
 ///|
 // every skinned draw of a frame takes a run of palette slots: this is how many

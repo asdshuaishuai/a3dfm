@@ -429,7 +429,7 @@ fn render_plan(state : EngineState) -> RenderPlan raise {
   }
   if render_code == @core.ERR_CAPACITY {
     raise bridge_error(
-      "AF301: the frame's skinned draws need more palette slots than a frame holds (\{@core.MAX_PALETTES} draws of at most \{@core.MAX_SKIN_BONES} bones)",
+      "AF301: the frame's skinned draws need more palette slots than a frame holds (\{@core.MAX_PALETTES} draws of at most \{@core.budget_skin_bones(wasm_asset_budget(state.exports))} bones)",
     )
   }
   if render_code < 0 {

@@ -83,6 +83,11 @@ pub fn budget_tracks(tier : Int32) -> Int32 {
 }
 
 ///|
+pub fn budget_palette_slots(tier : Int32) -> Int32 {
+  MAX_PALETTES * budget_skin_bones(tier)
+}
+
+///|
 pub fn World::asset_budget(self : World) -> Int32 {
   self.asset_budget
 }
@@ -130,6 +135,11 @@ pub fn World::skin_bone_limit(self : World) -> Int32 {
 ///|
 pub fn World::track_limit(self : World) -> Int32 {
   budget_tracks(self.asset_budget)
+}
+
+///|
+pub fn World::palette_slot_limit(self : World) -> Int32 {
+  budget_palette_slots(self.asset_budget)
 }
 
 ///|

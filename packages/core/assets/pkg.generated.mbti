@@ -32,11 +32,11 @@ pub const MAX_MESH_BUILD_DATA : Int32 = 16_384
 
 pub const MAX_MESH_BUILD_POINTS : Int32 = 256
 
-pub const MAX_MESH_INDICES : Int32 = 49_152
+pub const MAX_MESH_INDICES : Int32 = 360_000
 
 pub const MAX_MESH_SDF_CELLS : Int32 = 48
 
-pub const MAX_MESH_VERTICES : Int32 = 8_192
+pub const MAX_MESH_VERTICES : Int32 = 60_000
 
 pub const MAX_PAINT_RESOLUTION : Int32 = 512
 
@@ -44,17 +44,17 @@ pub const MAX_PAINT_SEEDS : Int32 = 64
 
 pub const MAX_PALETTES : Int32 = 256
 
-pub const MAX_PALETTE_SLOTS : Int32 = 16384
+pub const MAX_PALETTE_SLOTS : Int32 = 38400
 
-pub const MAX_SKIN_BONES : Int32 = 64
+pub const MAX_SKIN_BONES : Int32 = 150
 
 pub const MAX_TEXTURES : Int32 = 64
 
-pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
+pub const MAX_TEXTURE_BYTES : Int32 = 67_108_864
 
-pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
+pub const MAX_TEXTURE_DIMENSION : Int32 = 4_096
 
-pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 8_388_608
+pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 100_663_296
 
 pub const MAX_TUBE_POINTS : Int32 = 1_024
 

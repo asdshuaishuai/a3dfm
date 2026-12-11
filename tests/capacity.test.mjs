@@ -290,3 +290,25 @@ test("the asset budget is a declaration outside the state, install and plan hash
   assert.equal(batch.code, 0);
   assert.equal(plain.assetBudgetTier(), "hero");
 });
+
+test("the hero tier reaches the larger assets and the default tier refuses them", () => {
+  const engine = create_agent_field(bytes);
+  const vertices = new Float32Array(60_000 * 8);
+  const indices = new Uint32Array(180_000);
+  for (let i = 0; i < vertices.length; i += 1) vertices[i] = Math.sin(i * 0.001) * 2;
+  for (let i = 0; i < indices.length; i += 1) indices[i] = (i * 7) % 60_000;
+  // default: the same mesh and the 4096² texture are past its declaration
+  assert.ok(engine.uploadMesh(vertices, indices).code < 0);
+  assert.ok(engine.uploadTexture({ width: 4096, height: 4096, pixels: new Uint8Array(4096 * 4096 * 4), wrap: 1, filter: 1 }).code < 0);
+  assert.equal(engine.assetBudget({ tier: "hero" }).lastError, 0);
+  const mesh = engine.uploadMesh(vertices, indices);
+  assert.equal(mesh.code, 0);
+  const info = engine.meshInfo(mesh.id);
+  assert.equal(info.vertexCount, 60_000);
+  assert.equal(info.indexCount, 180_000);
+  const texture = engine.uploadTexture({ width: 4096, height: 4096, pixels: new Uint8Array(4096 * 4096 * 4), wrap: 1, filter: 1 });
+  assert.equal(texture.code, 0);
+  assert.equal(texture.width, 4096);
+  assert.equal(texture.height, 4096);
+  assert.equal(engine.textureTotalBytes(), 4096 * 4096 * 4);
+});

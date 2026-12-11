@@ -101,35 +101,35 @@ pub const OBSERVE_ADDRESS : Int32 = 4_358_144
 pub const BONE_ADDRESS : Int32 = 5_668_864
 
 ///|
-pub const MESH_INPUT_ADDRESS : Int32 = 6_717_440
+pub const MESH_INPUT_ADDRESS : Int32 = 8_290_304
 
 ///|
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_494_240
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 12_746_752
 
 ///|
-pub const MODEL_INPUT_ADDRESS : Int32 = 10_508_896
+pub const MODEL_INPUT_ADDRESS : Int32 = 80_773_120
 
 ///|
-pub const TIME_ADDRESS : Int32 = 11_033_184
+pub const TIME_ADDRESS : Int32 = 81_297_408
 
 ///|
-pub const SCATTER_ADDRESS : Int32 = 11_659_872
+pub const SCATTER_ADDRESS : Int32 = 81_924_096
 
 ///|
-pub const SKY_TABLE_ADDRESS : Int32 = 12_073_568
+pub const SKY_TABLE_ADDRESS : Int32 = 82_337_792
 
 ///|
-pub const PHYSICS_ADDRESS : Int32 = 12_081_760
+pub const PHYSICS_ADDRESS : Int32 = 82_345_984
 
 ///|
 // the canonical digests of a receipt: eight words, then three SHA-256 of 32 bytes
-pub const CANONICAL_ADDRESS : Int32 = 12_089_440
+pub const CANONICAL_ADDRESS : Int32 = 82_353_664
 
 ///|
 pub const CANONICAL_WORDS : Int32 = 32
 
 ///|
-pub const NOISE_ADDRESS : Int32 = 9_591_392
+pub const NOISE_ADDRESS : Int32 = 79_855_616
 
 ///|
 pub const NOISE_SIDE : Int32 = 48
@@ -715,7 +715,7 @@ test "abi layout constants and texture slots stay consistent" {
   assert_eq(NOISE_SLOT_BYTES, NOISE_SIDE * NOISE_SIDE * NOISE_SIDE * 4)
   assert_eq(NOISE_SLOT_STRIDE, 442_384)
   assert_true(
-    TEXTURE_INPUT_ADDRESS + 2_097_152 <= NOISE_ADDRESS &&
+    TEXTURE_INPUT_ADDRESS + 67_108_864 <= NOISE_ADDRESS &&
     NOISE_ADDRESS + NOISE_SLOTS * NOISE_SLOT_STRIDE <= MODEL_INPUT_ADDRESS,
   )
   assert_eq(ENT_BONE_BASE + 1, ENTITY_WORDS)
@@ -752,7 +752,7 @@ test "abi layout constants and texture slots stay consistent" {
     (5 + 2 * MAX_ENTITIES + 4 * MAX_PARTICLE_TOTAL * PARTICLE_FLOATS) * 4 <=
     ML_INPUT_ADDRESS,
   )
-  assert_true(CANONICAL_ADDRESS + CANONICAL_WORDS * 4 < 12_582_912)
+  assert_true(CANONICAL_ADDRESS + CANONICAL_WORDS * 4 < 83_886_080)
   assert_true(
     TIME_ADDRESS + (4 + MAX_TRACKS * TRACK_SAMPLE_WORDS) * 4 <= SCATTER_ADDRESS,
   )

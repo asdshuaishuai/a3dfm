@@ -1293,7 +1293,7 @@ pub fn render() -> Int32 {
   // the palettes of a frame share one budget of slots; it is counted before a
   // word of the plan is written, so a frame that does not fit leaves the last
   // plan whole
-  if world.frame_palette_slots(runtime.meshes) > @core.MAX_PALETTE_SLOTS {
+  if world.frame_palette_slots(runtime.meshes) > world.palette_slot_limit() {
     return @core.ERR_CAPACITY
   }
   let mut hash = 14_694_088_237_337_031_017UL

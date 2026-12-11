@@ -413,10 +413,10 @@ fn mesh_upload_state(
     !js_array_whole_numbers(indices) ||
     js_array_length(vertices) % 8 != 0 ||
     vertex_count < 3 ||
-    vertex_count > MAX_MESH_VERTICES ||
+    vertex_count > asset_mesh_vertices(state) ||
     index_count < 3 ||
     index_count % 3 != 0 ||
-    index_count > MAX_MESH_INDICES {
+    index_count > asset_mesh_indices(state) {
     state.last_code = @core.ERR_INVALID_VALUE
     return MeshUploadResult::{
       code: state.last_code,
@@ -558,18 +558,32 @@ fn texture_upload_state(
   pixels : JsValue,
 ) -> TextureUploadResult {
   let byte_count = width * height * 4
+  // the total budget is a capacity, not a malformed value: a valid texture that
+  // does not fit is refused the way the store refuses it
+  if byte_count > 0 &&
+    wasm_texture_total_bytes(state.exports) + byte_count >
+    asset_texture_total_bytes(state) {
+    state.last_code = @core.ERR_CAPACITY
+    return TextureUploadResult::{
+      code: state.last_code,
+      id: 0,
+      hashHex: "0000000000000000",
+      width: 0,
+      height: 0,
+    }
+  }
   // a typed byte array is copied natively; a plain array is checked byte by byte
   let typed = js_is_byte_array(pixels)
   if width < 1 ||
-    width > @core.MAX_TEXTURE_DIMENSION ||
+    width > asset_texture_dimension(state) ||
     height < 1 ||
-    height > @core.MAX_TEXTURE_DIMENSION ||
+    height > asset_texture_dimension(state) ||
     (wrap != @core.TEXTURE_WRAP_REPEAT && wrap != @core.TEXTURE_WRAP_CLAMP) ||
     (
       filter != @core.TEXTURE_FILTER_NEAREST &&
       filter != @core.TEXTURE_FILTER_LINEAR
     ) ||
-    byte_count > @core.MAX_TEXTURE_BYTES ||
+    byte_count > asset_texture_bytes(state) ||
     (!typed && !js_array_bytes(pixels)) ||
     js_array_length(pixels) != byte_count {
     state.last_code = @core.ERR_INVALID_VALUE

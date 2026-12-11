@@ -150,7 +150,7 @@ fn mesh_skin_state(
   }
   let bone_count = js_array_length(bones)
   if bone_count < 1 ||
-    bone_count > @core.MAX_SKIN_BONES ||
+    bone_count > asset_skin_bones(state) ||
     js_array_length(indices) != 4 * vertex_count ||
     js_array_length(weights) != 4 * vertex_count {
     return failed_command(state, @core.ERR_INVALID_VALUE)

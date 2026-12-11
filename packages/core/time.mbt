@@ -1,5 +1,5 @@
 ///|
-pub const MAX_TRACKS : Int32 = 128
+pub const MAX_TRACKS : Int32 = 500
 
 ///|
 pub const MAX_TRACK_KEYS : Int32 = 1024

@@ -2,13 +2,13 @@
 pub const MAX_TEXTURES : Int32 = 64
 
 ///|
-pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
+pub const MAX_TEXTURE_DIMENSION : Int32 = 4_096
 
 ///|
-pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
+pub const MAX_TEXTURE_BYTES : Int32 = 67_108_864
 
 ///|
-pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 8_388_608
+pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 100_663_296
 
 ///|
 pub const TEXTURE_WRAP_REPEAT : Int32 = 0

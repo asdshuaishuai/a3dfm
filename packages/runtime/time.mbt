@@ -265,8 +265,15 @@ fn track_noise_keys(
 }
 
 ///|
-fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
+fn track_command_for(
+  state : EngineState,
+  value : JsValue,
+) -> Result[FixedArray[Byte], Int32] {
   let config = config_object(value)
+  let id = cfg_int(config, "id", 0)
+  if id < 1 || id > asset_tracks(state) {
+    return Err(@core.ERR_INVALID_VALUE)
+  }
   let property = track_property(
     js_string_or(js_get(to_js(config), "property"), ""),
   )
@@ -309,7 +316,7 @@ fn track_command_for(value : JsValue) -> Result[FixedArray[Byte], Int32] {
   }
   Ok(
     track_command(
-      cfg_int(config, "id", 0),
+      id,
       cfg_int(config, "target", 0),
       property,
       kind,
@@ -590,7 +597,7 @@ fn register_time(api : JsObject, state : EngineState) -> Unit {
     "track",
     to_js(fn(value : JsValue) -> Observation {
       note_config(state, "track", value)
-      let observation = match track_command_for(value) {
+      let observation = match track_command_for(state, value) {
         Ok(command) => execute_command(state, command)
         Err(code) => failed_command(state, code)
       }

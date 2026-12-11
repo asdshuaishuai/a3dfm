@@ -38,7 +38,7 @@ pub const CAMERA_FOCAL_MIN : Int32 = 16384
 
 pub const CAMERA_NEAR : Float = 0.05
 
-pub const CANONICAL_ADDRESS : Int32 = 12_089_440
+pub const CANONICAL_ADDRESS : Int32 = 82_353_664
 
 pub const CANONICAL_MAGIC : Int32 = 0x31465741
 
@@ -360,11 +360,11 @@ pub const MAX_MESH_BUILD_DATA : Int32 = 16_384
 
 pub const MAX_MESH_BUILD_POINTS : Int32 = 256
 
-pub const MAX_MESH_INDICES : Int32 = 49_152
+pub const MAX_MESH_INDICES : Int32 = 360_000
 
 pub const MAX_MESH_SDF_CELLS : Int32 = 48
 
-pub const MAX_MESH_VERTICES : Int32 = 8_192
+pub const MAX_MESH_VERTICES : Int32 = 60_000
 
 pub const MAX_PAINT_RESOLUTION : Int32 = 512
 
@@ -372,7 +372,7 @@ pub const MAX_PAINT_SEEDS : Int32 = 64
 
 pub const MAX_PALETTES : Int32 = 256
 
-pub const MAX_PALETTE_SLOTS : Int32 = 16384
+pub const MAX_PALETTE_SLOTS : Int32 = 38400
 
 pub const MAX_PARTICLES : Int32 = 256
 
@@ -396,7 +396,7 @@ pub const MAX_SCATTER_SCATTER_OCTAVES : Int32 = 4
 
 pub const MAX_SIM_STEPS_PER_CALL : Int32 = 3_600
 
-pub const MAX_SKIN_BONES : Int32 = 64
+pub const MAX_SKIN_BONES : Int32 = 150
 
 pub const MAX_STRUCTURE_EXTENT : Int32 = 2097152
 
@@ -404,15 +404,15 @@ pub const MAX_STRUCTURE_RADIUS : Int32 = 131072
 
 pub const MAX_TEXTURES : Int32 = 64
 
-pub const MAX_TEXTURE_BYTES : Int32 = 2_097_152
+pub const MAX_TEXTURE_BYTES : Int32 = 67_108_864
 
-pub const MAX_TEXTURE_DIMENSION : Int32 = 1_024
+pub const MAX_TEXTURE_DIMENSION : Int32 = 4_096
 
-pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 8_388_608
+pub const MAX_TEXTURE_TOTAL_BYTES : Int32 = 100_663_296
 
 pub const MAX_TICK : Int32 = 5_184_000
 
-pub const MAX_TRACKS : Int32 = 128
+pub const MAX_TRACKS : Int32 = 500
 
 pub const MAX_TRACK_KEYS : Int32 = 1024
 
@@ -434,7 +434,7 @@ pub const MESH_GRID : Int32 = 10
 
 pub const MESH_HEADER_BYTES : Int32 = 32
 
-pub const MESH_INPUT_ADDRESS : Int32 = 6_717_440
+pub const MESH_INPUT_ADDRESS : Int32 = 8_290_304
 
 pub const MESH_LATHE : Int32 = 7
 
@@ -642,9 +642,9 @@ pub const ML_OUTPUT_ADDRESS : Int32 = 2_949_120
 
 pub const ML_REFERENCE_ADDRESS : Int32 = 2_965_696
 
-pub const MODEL_INPUT_ADDRESS : Int32 = 10_508_896
+pub const MODEL_INPUT_ADDRESS : Int32 = 80_773_120
 
-pub const NOISE_ADDRESS : Int32 = 9_591_392
+pub const NOISE_ADDRESS : Int32 = 79_855_616
 
 pub const NOISE_CELL_PERIOD : Int32 = 12
 
@@ -706,7 +706,7 @@ pub const PATTERN_SLOPE : Int32 = 3
 
 pub const PATTERN_SOLID : Int32 = 0
 
-pub const PHYSICS_ADDRESS : Int32 = 12_081_760
+pub const PHYSICS_ADDRESS : Int32 = 82_345_984
 
 pub const PHYSICS_MAGIC : Int32 = 0x50485953
 
@@ -760,7 +760,7 @@ pub const REQUEST_VIEW : Int32 = 93
 
 pub const RIPPLE_FIELDS : Int32 = 11
 
-pub const SCATTER_ADDRESS : Int32 = 11_659_872
+pub const SCATTER_ADDRESS : Int32 = 81_924_096
 
 pub const SCATTER_ADVECT : Int32 = 2
 
@@ -836,7 +836,7 @@ pub const SKY_LOBE_WORDS : Int32 = 257
 
 pub const SKY_ROWS : Int32 = 32
 
-pub const SKY_TABLE_ADDRESS : Int32 = 12_073_568
+pub const SKY_TABLE_ADDRESS : Int32 = 82_337_792
 
 pub const SKY_TABLE_MAGIC : Int32 = 0x534B5954
 
@@ -852,7 +852,7 @@ pub const TEXTURE_FILTER_LINEAR : Int32 = 1
 
 pub const TEXTURE_FILTER_NEAREST : Int32 = 0
 
-pub const TEXTURE_INPUT_ADDRESS : Int32 = 7_494_240
+pub const TEXTURE_INPUT_ADDRESS : Int32 = 12_746_752
 
 pub const TEXTURE_SLOT_COUNT : Int32 = 7
 
@@ -876,7 +876,7 @@ pub const TEX_SLOT_ROUGHNESS : Int32 = 2
 
 pub const TICK_RATE : Int32 = 60
 
-pub const TIME_ADDRESS : Int32 = 11_033_184
+pub const TIME_ADDRESS : Int32 = 81_297_408
 
 pub const TIME_MAGIC : Int32 = 0x54494D45
 
@@ -975,6 +975,8 @@ pub fn budget_mesh_indices(Int32) -> Int32
 pub fn budget_mesh_vertices(Int32) -> Int32
 
 pub fn budget_name(Int32) -> String
+
+pub fn budget_palette_slots(Int32) -> Int32
 
 pub fn budget_skin_bones(Int32) -> Int32
 
@@ -1826,6 +1828,7 @@ pub fn World::near_anchor_from(Self, Int32, @fixed.Vec3L) -> Bool
 pub fn World::needs_anchor(Self, Int32) -> Bool
 pub fn World::new() -> Self
 pub fn World::note_query(Self, Int32) -> Unit
+pub fn World::palette_slot_limit(Self) -> Int32
 pub fn World::particle(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32)
 pub fn World::particle_flight(Self, Int32, Int32, Int32) -> ParticleFlight
 pub fn World::particle_hash(Self, Int32) -> UInt64

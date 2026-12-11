@@ -140,6 +140,9 @@ const OUTLINE_FRAGMENT_SOURCE : String =
   #|uniform vec4 uOutline;
   #|uniform float uExposure;
   #|uniform float uLinear;
+  #|uniform sampler2D uOutlineMask;
+  #|uniform float uOutlineMaskOn;
+  #|uniform vec2 uOutlineViewport;
   #|out vec4 outColor;
   #|vec3 acesFilm(vec3 x) {
   #|  float a = 2.51;
@@ -155,6 +158,10 @@ const OUTLINE_FRAGMENT_SOURCE : String =
   #|  return vec3(value.r <= 0.0031308 ? low.r : high.r, value.g <= 0.0031308 ? low.g : high.g, value.b <= 0.0031308 ? low.b : high.b);
   #|}
   #|void main() {
+  #|  if (uOutlineMaskOn > 0.5) {
+  #|    float mask = texture(uOutlineMask, gl_FragCoord.xy / uOutlineViewport).r;
+  #|    if (mask < gl_FragCoord.z - 0.00001) discard;
+  #|  }
   #|  vec3 lit = pow(uOutline.yzw, vec3(2.2)) * uExposure;
   #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
   #|  outColor = vec4(surface, 1.0);

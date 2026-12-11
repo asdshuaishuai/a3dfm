@@ -105,6 +105,9 @@ priv struct GpuSlot {
   mut height_texture_id : Int32
   mut light_ramp_texture_id : Int32
   mut light_ramp_bind_group : JsValue
+  mut outline_mask_width : Int32
+  mut outline_mask_height : Int32
+  mut outline_bind_group : JsValue
   mut texture_bind_group : JsValue
   mut scene_key : String
   mut sky_key : String
@@ -134,6 +137,8 @@ priv struct GpuRenderer {
   shader_module : GpuShaderModule
   pipeline_layout : JsValue
   light_ramp_layout : GpuBindGroupLayout
+  outline_layout : GpuBindGroupLayout
+  outline_pipeline_layout : JsValue
   light_ramp_fallback : GpuBuffer
   color_variants : FixedArray[ColorPipelines?]
   mut line_pipelines : ColorPipelines?
@@ -217,6 +222,9 @@ priv struct GpuRenderer {
   mut scene_depth_view : JsValue
   mut back_depth_texture : JsValue
   mut back_depth_view : JsValue
+  mut outline_mask_texture : JsValue
+  mut outline_mask_view : JsValue
+  mut outline_mask_ready : Bool
   mut overlay_depth_texture : JsValue
   mut overlay_depth_view : JsValue
   mut overlay_frame : JsValue
@@ -492,6 +500,21 @@ fn bind_group_layout_descriptor() -> JsObject {
 }
 
 ///|
+// the outline shell reads only the uniform, the palette and its depth mask, so
+// it takes a small layout of its own rather than the main group's sixteen maps
+fn outline_layout_descriptor() -> JsObject {
+  let entries : Array[JsObject] = []
+  entries.push(layout_entry(0, "buffer", js_object_new()))
+  entries.push(
+    layout_entry(WGPU_BIND_PALETTE, "buffer", storage_type("read-only-storage")),
+  )
+  entries.push(layout_entry_fragment(24, "texture", sampler_type("depth")))
+  let descriptor = js_object_new()
+  js_set(descriptor, "entries", to_js(js_array_from(entries)))
+  descriptor
+}
+
+///|
 // the light ramp is the one sampled texture that does not fit the main group's
 // sixteen: it lives in its own group so the main layout stays within the limit
 fn light_ramp_layout_descriptor() -> JsObject {
@@ -751,7 +774,7 @@ fn ensure_outline_pipeline(
         } else {
           4
         },
-        renderer.pipeline_layout,
+        renderer.outline_pipeline_layout,
         hdr,
       )
       if hdr {
@@ -1131,6 +1154,9 @@ fn create_slot(
     height_texture_id: -1,
     light_ramp_texture_id: -1,
     light_ramp_bind_group: js_null(),
+    outline_mask_width: 0,
+    outline_mask_height: 0,
+    outline_bind_group: js_null(),
     texture_bind_group: js_null(),
     scene_key: "",
     sky_key: "",
@@ -1927,6 +1953,40 @@ fn slot_light_ramp_bind_group(
   let bind_group = gpu_create_bind_group(renderer.device, descriptor)
   slot.light_ramp_texture_id = light_ramp.id
   slot.light_ramp_bind_group = to_js(bind_group)
+  bind_group
+}
+
+///|
+fn slot_outline_bind_group(
+  renderer : GpuRenderer,
+  slot : GpuSlot,
+  mask_view : JsValue,
+) -> GpuBindGroup {
+  if slot.outline_mask_width == renderer.width &&
+    slot.outline_mask_height == renderer.height &&
+    !js_is_null(slot.outline_bind_group) {
+    return from_js(slot.outline_bind_group)
+  }
+  let descriptor = js_object_new()
+  js_set(descriptor, "layout", to_js(renderer.outline_layout))
+  js_set(
+    descriptor,
+    "entries",
+    to_js(
+      js_array_from([
+        bind_group_entry(0, to_js(buffer_resource(slot.buffer))),
+        bind_group_entry(
+          WGPU_BIND_PALETTE,
+          to_js(buffer_resource(renderer.palette)),
+        ),
+        bind_group_entry(24, mask_view),
+      ]),
+    ),
+  )
+  let bind_group = gpu_create_bind_group(renderer.device, descriptor)
+  slot.outline_mask_width = renderer.width
+  slot.outline_mask_height = renderer.height
+  slot.outline_bind_group = to_js(bind_group)
   bind_group
 }
 

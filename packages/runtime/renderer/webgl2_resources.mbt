@@ -756,6 +756,8 @@ priv struct GlRenderer {
   mut line_uniforms : JsObject?
   mut outline_program : GlProgram?
   mut outline_uniforms : JsObject?
+  mut outline_mask_program : GlProgram?
+  mut outline_mask_uniforms : JsObject?
   mut frame_linear : Bool
   mut in_probe : Bool
   shadow_program : GlProgram
@@ -924,6 +926,10 @@ priv struct GlRenderer {
   mut ssr_depth_framebuffer : GlFramebuffer?
   mut back_depth_texture : GlTexture?
   mut back_depth_framebuffer : GlFramebuffer?
+  mut outline_mask_texture : GlTexture?
+  mut outline_mask_framebuffer : GlFramebuffer?
+  mut outline_mask_width : Int32
+  mut outline_mask_height : Int32
   mut back_depth_width : Int32
   mut back_depth_height : Int32
   mut overlay_framebuffer : GlFramebuffer?
@@ -1125,12 +1131,41 @@ fn ensure_outline_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise 
       )
       let uniforms = uniform_map(gl, program, [
         "uBones", "uPattern", "uCameraPosition", "uCameraTarget", "uViewport", "uFocal",
-        "uOutline", "uExposure", "uLinear",
+        "uOutline", "uExposure", "uLinear", "uOutlineMask", "uOutlineMaskOn", "uOutlineViewport",
       ])
       gl_use_program(gl, program)
       gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), GL_UNIT_BONES)
+      gl_uniform1i(gl, js_get(to_js(uniforms), "uOutlineMask"), 19)
       renderer.outline_program = Some(program)
       renderer.outline_uniforms = Some(uniforms)
+      (program, uniforms)
+    }
+  }
+}
+
+///|
+// the mask pass writes the object's own depth with the main vertex shader's
+// projection, so the outline fragment's gl_FragCoord.z compares with it exactly
+fn ensure_outline_mask_program(
+  renderer : GlRenderer,
+) -> (GlProgram, JsObject) raise {
+  match (renderer.outline_mask_program, renderer.outline_mask_uniforms) {
+    (Some(program), Some(uniforms)) => (program, uniforms)
+    _ => {
+      let gl = renderer.gl
+      let program = create_program(
+        gl,
+        VERTEX_HEAD + SKIN_VERTEX_GLSL + VERTEX_MAIN,
+        "#version 300 es\nprecision highp float;\nvoid main() {}\n",
+      )
+      let uniforms = uniform_map(gl, program, [
+        "uBones", "uPattern", "uCameraPosition", "uCameraTarget", "uViewport", "uFocal",
+        "uLightVP", "uJitter", "uLens", "uUvTransform",
+      ])
+      gl_use_program(gl, program)
+      gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), GL_UNIT_BONES)
+      renderer.outline_mask_program = Some(program)
+      renderer.outline_mask_uniforms = Some(uniforms)
       (program, uniforms)
     }
   }

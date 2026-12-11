@@ -302,6 +302,29 @@ fn draw_line_group(
 }
 
 ///|
+fn draw_outline_width(draw : JsValue) -> Float {
+  js_float(draw, "outlineWidth")
+}
+
+///|
+// an outline only writes a depth-testable shell for a fully opaque draw; a
+// blended or transmissive one needs the mask pass instead
+fn draw_outline_solid(draw : JsValue) -> Bool {
+  let mode = js_string(draw, "opacityMode")
+  (
+    mode == "opaque" ||
+    mode == "cutout" ||
+    (mode == "auto" && js_float(draw, "opacity") >= 0.9999)
+  ) &&
+  js_float(draw, "transmission") <= 0.0001
+}
+
+///|
+fn draw_outline_masked(draw : JsValue) -> Bool {
+  draw_outline_width(draw) > 0.0F && !draw_outline_solid(draw)
+}
+
+///|
 fn draw_color_group(
   renderer : GlRenderer,
   plan : JsValue,
@@ -323,17 +346,7 @@ fn draw_color_group(
   }
   let instance = ensure_gl_instance(renderer, plan, group)
   let outline_width = js_float(draw, "outlineWidth")
-  let outline_mode = js_string(draw, "opacityMode")
-  let outline_solid = (
-      outline_mode == "opaque" ||
-      outline_mode == "cutout" ||
-      (outline_mode == "auto" && js_float(draw, "opacity") >= 0.9999)
-    ) &&
-    js_float(draw, "transmission") <= 0.0001
-  if !renderer.in_probe &&
-    outline_solid &&
-    outline_width > 0.0F &&
-    mesh.index_count > 0 {
+  if !renderer.in_probe && outline_width > 0.0F && mesh.index_count > 0 {
     let (outline_program, outline_uniforms) = ensure_outline_program(renderer)
     let main_program = renderer.program
     gl_use_program(gl, outline_program)
@@ -391,6 +404,32 @@ fn draw_color_group(
       from_js(js_array_get(to_js(outline), 1)),
       from_js(js_array_get(to_js(outline), 2)),
     )
+    gl_uniform2f(
+      gl,
+      js_get(to_js(outline_uniforms), "uOutlineViewport"),
+      Float::from_int(js_int(plan, "width")),
+      Float::from_int(js_int(plan, "height")),
+    )
+    let masked = draw_outline_masked(draw)
+    gl_uniform1f(
+      gl,
+      js_get(to_js(outline_uniforms), "uOutlineMaskOn"),
+      if masked {
+        1.0F
+      } else {
+        0.0F
+      },
+    )
+    gl_active_texture(gl, gl_const(gl, "TEXTURE19"))
+    if masked && renderer.outline_mask_texture is Some(mask) {
+      gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(mask))
+    } else {
+      gl_bind_texture(
+        gl,
+        gl_const(gl, "TEXTURE_2D"),
+        to_js(renderer.white_texture),
+      )
+    }
     gl_enable(gl, gl_const(gl, "CULL_FACE"))
     gl_cull_face(gl, gl_const(gl, "FRONT"))
     gl_disable(gl, gl_const(gl, "BLEND"))
@@ -777,6 +816,161 @@ fn bind_back_depth(renderer : GlRenderer) -> Unit {
       to_js(renderer.white_texture),
     )
   }
+}
+
+///|
+fn ensure_outline_mask(
+  renderer : GlRenderer,
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  if renderer.outline_mask_texture is Some(_) &&
+    renderer.outline_mask_framebuffer is Some(_) &&
+    renderer.outline_mask_width == width &&
+    renderer.outline_mask_height == height {
+    return
+  }
+  let gl = renderer.gl
+  if renderer.outline_mask_texture is Some(texture) {
+    gl_delete_texture(gl, texture)
+  }
+  if renderer.outline_mask_framebuffer is Some(framebuffer) {
+    gl_delete_framebuffer(gl, framebuffer)
+  }
+  let texture = gl_create_texture(gl)
+  gl_active_texture(gl, gl_const(gl, "TEXTURE19"))
+  gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
+  gl_tex_image_2d_depth(
+    gl,
+    gl_const(gl, "TEXTURE_2D"),
+    0,
+    gl_const(gl, "DEPTH_COMPONENT24"),
+    width,
+    height,
+    0,
+    gl_const(gl, "DEPTH_COMPONENT"),
+    gl_const(gl, "UNSIGNED_INT"),
+  )
+  for filter in ["TEXTURE_MIN_FILTER", "TEXTURE_MAG_FILTER"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, filter),
+      gl_const(gl, "NEAREST"),
+    )
+  }
+  for axis in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
+    gl_tex_parameteri(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      gl_const(gl, axis),
+      gl_const(gl, "CLAMP_TO_EDGE"),
+    )
+  }
+  let framebuffer = gl_create_framebuffer(gl)
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
+  gl_framebuffer_texture_2d(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    gl_const(gl, "DEPTH_ATTACHMENT"),
+    gl_const(gl, "TEXTURE_2D"),
+    to_js(texture),
+    0,
+  )
+  gl_draw_buffers(gl, js_array_from([gl_const(gl, "NONE")]))
+  gl_read_buffer(gl, gl_const(gl, "NONE"))
+  let status = gl_check_framebuffer_status(gl, gl_const(gl, "FRAMEBUFFER"))
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
+  if status != gl_const(gl, "FRAMEBUFFER_COMPLETE") {
+    raise bridge_error(
+      "WebGL2 outline mask framebuffer is incomplete: \{status}",
+    )
+  }
+  renderer.outline_mask_texture = Some(texture)
+  renderer.outline_mask_framebuffer = Some(framebuffer)
+  renderer.outline_mask_width = width
+  renderer.outline_mask_height = height
+}
+
+///|
+fn render_outline_mask(
+  renderer : GlRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+  width : Int32,
+  height : Int32,
+) -> Unit raise {
+  let mut any = false
+  for group in groups {
+    if draw_outline_masked(group.first) &&
+      !renderer_mesh(renderer, group.first).is_lines {
+      any = true
+    }
+  }
+  if !any || renderer.in_probe {
+    return
+  }
+  ensure_outline_mask(renderer, width, height)
+  let gl = renderer.gl
+  gl_bind_framebuffer(
+    gl,
+    gl_const(gl, "FRAMEBUFFER"),
+    to_js(renderer.outline_mask_framebuffer.unwrap()),
+  )
+  gl_viewport(gl, 0, 0, width, height)
+  gl_depth_mask(gl, true)
+  gl_clear(gl, gl_const(gl, "DEPTH_BUFFER_BIT"))
+  let (program, uniforms) = ensure_outline_mask_program(renderer)
+  gl_use_program(gl, program)
+  let camera = js_get(plan, "camera")
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(uniforms), "uCameraPosition"),
+    to_js(raw_vec3(js_get(camera, "position"))),
+  )
+  gl_uniform3fv(
+    gl,
+    js_get(to_js(uniforms), "uCameraTarget"),
+    to_js(raw_vec3(js_get(camera, "target"))),
+  )
+  gl_uniform2f(
+    gl,
+    js_get(to_js(uniforms), "uViewport"),
+    Float::from_int(width),
+    Float::from_int(height),
+  )
+  gl_uniform1f(gl, js_get(to_js(uniforms), "uFocal"), js_float(camera, "focal"))
+  gl_uniform2f(gl, js_get(to_js(uniforms), "uJitter"), 0.0F, 0.0F)
+  gl_uniform4f(gl, js_get(to_js(uniforms), "uLens"), 0.0F, 0.0F, 1.0F, 0.0F)
+  for group in groups {
+    if !draw_outline_masked(group.first) {
+      continue
+    }
+    let mesh = renderer_mesh(renderer, group.first)
+    if mesh.is_lines {
+      continue
+    }
+    gl_uniform4f(
+      gl,
+      js_get(to_js(uniforms), "uPattern"),
+      0.0F,
+      0.0F,
+      Float::from_int(draw_bone_base(group.first)),
+      0.0F,
+    )
+    let instance = ensure_gl_instance(renderer, plan, group)
+    gl_bind_vao(gl, to_js(instance.vao))
+    gl_draw_elements_instanced(
+      gl,
+      gl_const(gl, "TRIANGLES"),
+      mesh.index_count,
+      gl_const(gl, "UNSIGNED_INT"),
+      0,
+      instance.count,
+    )
+  }
+  gl_bind_vao(gl, js_null())
+  gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
 }
 
 ///|

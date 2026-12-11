@@ -70,6 +70,16 @@ fn create_webgpu_renderer_state(
       pipeline_layout_pair_descriptor(color_layout, light_ramp_layout),
     ),
   )
+  let outline_layout = gpu_create_bind_group_layout(
+    device,
+    outline_layout_descriptor(),
+  )
+  let outline_pipeline_layout = to_js(
+    gpu_create_pipeline_layout(
+      device,
+      pipeline_layout_descriptor(outline_layout),
+    ),
+  )
   let color = create_color_pipelines(
     device, shader_module, format, layout, false, false,
   )
@@ -122,6 +132,8 @@ fn create_webgpu_renderer_state(
     shader_module,
     pipeline_layout: layout,
     light_ramp_layout,
+    outline_layout,
+    outline_pipeline_layout,
     light_ramp_fallback,
     color_variants: FixedArray::makei(16, fn(index) {
       if index == 0 {
@@ -196,6 +208,9 @@ fn create_webgpu_renderer_state(
     scene_depth_view: js_null(),
     back_depth_texture: js_null(),
     back_depth_view: js_null(),
+    outline_mask_texture: js_null(),
+    outline_mask_view: js_null(),
+    outline_mask_ready: false,
     overlay_depth_texture: js_null(),
     overlay_depth_view: js_null(),
     overlay_frame: js_null(),
@@ -646,6 +661,10 @@ fn resize_renderer(
     let texture : GpuTexture = from_js(renderer.back_depth_texture)
     gpu_texture_destroy(texture)
   }
+  if !js_is_null(renderer.outline_mask_texture) {
+    let texture : GpuTexture = from_js(renderer.outline_mask_texture)
+    gpu_texture_destroy(texture)
+  }
   for name in [renderer.overlay_depth_texture, renderer.overlay_frame] {
     if !js_is_null(name) {
       let texture : GpuTexture = from_js(name)
@@ -713,6 +732,17 @@ fn resize_renderer(
   )
   renderer.back_depth_texture = to_js(back_depth_texture)
   renderer.back_depth_view = to_js(gpu_texture_view(back_depth_texture))
+  let outline_mask_texture = gpu_create_texture(
+    renderer.device,
+    width,
+    height,
+    "depth32float",
+    1,
+    0x10 | 0x04,
+  )
+  renderer.outline_mask_texture = to_js(outline_mask_texture)
+  renderer.outline_mask_view = to_js(gpu_texture_view(outline_mask_texture))
+  renderer.outline_mask_ready = false
   // the reflection source is single-sample, like the WebGL2 one: a copy of the
   // resolved opaque frame, the opaque depth, then the other groups
   let overlay_depth_texture = gpu_create_texture(
@@ -1085,7 +1115,15 @@ fn write_uniform(
     WGPU_U_OUTLINE_PIXELS + 1,
     Float::from_int(js_int(plan, "height")),
   )
-  float_set(data, WGPU_U_OUTLINE_PIXELS + 2, 0.0F)
+  float_set(
+    data,
+    WGPU_U_OUTLINE_PIXELS + 2,
+    if draw_outline_masked(draw) {
+      1.0F
+    } else {
+      0.0F
+    },
+  )
   float_set(data, WGPU_U_OUTLINE_PIXELS + 3, 0.0F)
   for index in 0..<48 {
     float_set(
@@ -1350,24 +1388,21 @@ fn draw_color_range(
     let ao_map = gpu_renderer_ao_texture(renderer, draw)
     let height_map = gpu_renderer_height_texture(renderer, draw)
     let light_ramp = gpu_renderer_light_ramp_texture(renderer, draw)
-    gpu_pass_set_bind_group(
-      render_pass,
-      0,
-      slot_texture_bind_group(
-        renderer,
-        slot,
-        texture,
-        normal,
-        roughness,
-        emissive,
-        metallic,
-        ao_map,
-        height_map,
-        scene_key,
-        scene_view,
-        renderer.scene_sampler,
-      ),
+    let main_bind_group = slot_texture_bind_group(
+      renderer,
+      slot,
+      texture,
+      normal,
+      roughness,
+      emissive,
+      metallic,
+      ao_map,
+      height_map,
+      scene_key,
+      scene_view,
+      renderer.scene_sampler,
     )
+    gpu_pass_set_bind_group(render_pass, 0, main_bind_group)
     gpu_pass_set_bind_group(
       render_pass,
       1,
@@ -1376,27 +1411,25 @@ fn draw_color_range(
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
-    let outline_mode = js_string(draw, "opacityMode")
-    let outline_solid = (
-        outline_mode == "opaque" ||
-        outline_mode == "cutout" ||
-        (outline_mode == "auto" && js_float(draw, "opacity") >= 0.9999)
-      ) &&
-      js_float(draw, "transmission") <= 0.0001
     if !param_pass &&
       probe < 0 &&
       !mesh.is_lines &&
-      outline_solid &&
       js_float(draw, "outlineWidth") > 0.0F {
       gpu_pass_set_pipeline(
         render_pass,
         ensure_outline_pipeline(renderer, hdr, single_sample),
+      )
+      gpu_pass_set_bind_group(
+        render_pass,
+        0,
+        slot_outline_bind_group(renderer, slot, renderer.outline_mask_view),
       )
       gpu_pass_draw_indexed_instanced(
         render_pass,
         mesh.index_count,
         instance.count,
       )
+      gpu_pass_set_bind_group(render_pass, 0, main_bind_group)
     }
     gpu_pass_set_pipeline(render_pass, main_pipeline)
     gpu_pass_draw_indexed_instanced(
@@ -1626,6 +1659,26 @@ fn render_webgpu_color(
   let load_op = js_string(pass, "loadOp")
   let store_op = js_string(pass, "storeOp")
   let groups = ordered_groups(plan, groups)
+  if !renderer.outline_mask_ready {
+    let mask_groups : Array[DrawGroup] = []
+    for group in groups {
+      if draw_outline_masked(group.first) &&
+        !gpu_renderer_mesh(renderer, group.first).is_lines {
+        mask_groups.push(group)
+      }
+    }
+    if mask_groups.length() > 0 {
+      render_webgpu_depth(
+        renderer,
+        encoder,
+        plan,
+        mask_groups,
+        mask_groups.length(),
+        target=renderer.outline_mask_view,
+      )
+      renderer.outline_mask_ready = true
+    }
+  }
   let mut has_transmission = false
   for group in groups {
     if js_float(group.first, "transmission") > 0.0001 {
@@ -2444,6 +2497,7 @@ fn render_webgpu_plan(
   resize_renderer(renderer, width, height)
   let mut encoder = gpu_create_command_encoder(renderer.device)
   renderer.encoder_flushed = false
+  renderer.outline_mask_ready = false
   let light_color : String = from_js(js_get(js_get(plan, "light"), "color"))
   let light = linear_color(light_color)
   let light_vp = light_view_projection(plan)

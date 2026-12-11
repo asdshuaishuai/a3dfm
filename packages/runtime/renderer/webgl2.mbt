@@ -279,6 +279,8 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     line_uniforms: None,
     outline_program: None,
     outline_uniforms: None,
+    outline_mask_program: None,
+    outline_mask_uniforms: None,
     frame_linear: false,
     in_probe: false,
     shadow_program,
@@ -435,6 +437,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     ssr_depth_framebuffer: None,
     back_depth_texture: None,
     back_depth_framebuffer: None,
+    outline_mask_texture: None,
+    outline_mask_framebuffer: None,
+    outline_mask_width: 0,
+    outline_mask_height: 0,
     back_depth_width: 0,
     back_depth_height: 0,
     overlay_framebuffer: None,
@@ -1234,6 +1240,7 @@ fn render_color(
     opaque_count > 0 &&
     renderer.hdr
   let has_aa = renderer.quality_aa > 0.5
+  render_outline_mask(renderer, plan, groups, width, height)
   // opaque draws always use the lean non-refractive program; refractive draws switch lazily in the transparent batch
   select_main_program(renderer, false, indirect, has_shell, specular_aa=has_aa)
   let environment = js_get(plan, "environment")

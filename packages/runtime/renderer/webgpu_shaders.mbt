@@ -2061,6 +2061,7 @@ const OUTLINE_SHADER : String =
   #|
   #|@group(0) @binding(0) var<uniform> uniforms: OutlineUniforms;
   #|@group(0) @binding(23) var<storage, read> palette: array<vec4f>;
+  #|@group(0) @binding(24) var outlineMask: texture_depth_2d;
   #|
   #|struct VertexInput {
   #|  @location(0) position: vec3f,
@@ -2145,7 +2146,13 @@ const OUTLINE_SHADER : String =
   #|
   #|override linearPass: bool = false;
   #|@fragment
-  #|fn outlineFragment() -> @location(0) vec4f {
+  #|fn outlineFragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  #|  if (uniforms.pixels.z > 0.5) {
+  #|    let mask = textureLoad(outlineMask, vec2i(position.xy), 0);
+  #|    if (mask < position.z - 0.00001) {
+  #|      discard;
+  #|    }
+  #|  }
   #|  let lit = uniforms.outline.yzw * uniforms.viewport.w;
   #|  let surface = select(outlineToSrgb(outlineAcesFilm(lit)), lit, linearPass);
   #|  return vec4f(surface, 1.0);

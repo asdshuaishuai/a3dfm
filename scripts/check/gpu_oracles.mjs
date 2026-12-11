@@ -2806,6 +2806,54 @@ async function pageOracles(config) {
     //   edge (2,0): front-hemisphere only -> centre 0.500 (1x), falls as 0.5 * mu^2 toward the limb
     //   rim (0,2): centre 0.000, rises as 0.5 * (1 - mu)^2 toward the limb
     //   limb (1,1): peak-normalised 0.5 * 4 * mu * (1 - mu) -> centre 0, peak 0.500 at mu=0.5, falls near limb
+    // A transparent surface writes no depth, so the outline shell would show
+    // through it; the mask pass draws the object's own depth into a texture the
+    // outline fragment tests, which keeps the shell outside the silhouette only.
+    const transparentOutlineProbe = async (mode, opacity = 0.5, withOpacity = true) => {
+      engine.reset(103);
+      const target = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [1, 1, 1], color: 0x000000 }).lastSpawned;
+      engine.material(target, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+      if (withOpacity) {
+        engine.opacity(target, opacity);
+        engine.opacityMode(target, mode);
+      }
+      engine.outline(target, { width: 6, color: 0xffffff });
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([0, 10, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, skyBackground: 0 });
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      const centre = [Math.floor(plan.width / 2), Math.floor(plan.height / 2)];
+      const radius = plan.camera.focal * plan.height / 2 / Math.sqrt(6 * 6 - 1);
+      const lit = [];
+      for (let x = Math.floor(centre[0] - radius - 20); x < Math.ceil(centre[0] + radius + 20); x += 1) {
+        const base = (centre[1] * plan.width + x) * 4;
+        if (Math.max(shot[base], shot[base + 1], shot[base + 2]) > 128) lit.push(x);
+      }
+      return {
+        background: patchRadiance(shot, [8, centre[1]]),
+        centre: patchRadiance(shot, centre),
+        ring: patchRadiance(shot, [centre[0] + Math.floor(radius + 3), centre[1]]),
+        outside: patchRadiance(shot, [centre[0] + Math.floor(radius + 12), centre[1]]),
+        lit,
+      };
+    };
+    const transparentOutlineFull = await transparentOutlineProbe("auto", 1, false);
+    const transparentOutlineAuto = await transparentOutlineProbe("auto");
+    const transparentOutlineAdditive = await transparentOutlineProbe("additive");
+    const transparentOutlineOpaque = await transparentOutlineProbe("opaque");
+    const transparentOutline = {
+      background: transparentOutlineAuto.background,
+      centre: transparentOutlineAuto.centre,
+      ring: transparentOutlineAuto.ring,
+      outside: transparentOutlineAuto.outside,
+      additiveBackground: transparentOutlineAdditive.background,
+      additiveCentre: transparentOutlineAdditive.centre,
+      additiveRing: transparentOutlineAdditive.ring,
+      opaqueRing: transparentOutlineOpaque.ring,
+      fullRing: transparentOutlineFull.ring,
+      fullLit: transparentOutlineFull.lit,
+    };
     const shellProbe = async (edge, rim) => {
       engine.reset(92);
       const id = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
@@ -3815,6 +3863,7 @@ async function pageOracles(config) {
       nearExpectedRadius: outlineRadius(6, outlineNearPlan),
       farExpectedRadius: outlineRadius(12, outlineFarPlan),
       openLit: outlineOpen.lit,
+      nearRuns: outlineNear.runs,
     };
     // Anisotropic GGX: a black camera-facing quad, light 60 degrees off the
     // normal, roughness 0.5. The half vector is 30 degrees off the normal; the
@@ -5459,6 +5508,7 @@ async function pageOracles(config) {
       outlineSteps,
       anisotropicHighlight,
       lightRamp,
+      transparentOutline,
       volumeEdgeFade,
       fieldDensity,
       fieldLight,
@@ -6064,7 +6114,7 @@ export async function runPhysics(connect, DEMO_URL) {
           Math.abs(finding.farRadius - finding.farExpectedRadius) <= 2 &&
           finding.openLit === 0;
         failed ||= !ok;
-        console.log(`  ${"outlineSteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  outline on a black orb over black: width 6 at distance 6 reads ${finding.near.toFixed(3)} px, at distance 12 ${finding.far.toFixed(3)} px; width 12 reads ${finding.wide.toFixed(3)} px; the orb radius ${finding.nearRadius.toFixed(3)} / ${finding.farRadius.toFixed(3)} px against the closed form ${finding.nearExpectedRadius.toFixed(3)} / ${finding.farExpectedRadius.toFixed(3)}; the open plane lights ${finding.openLit} pixels`);
+        console.log(`  ${"outlineSteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  outline on a black orb over black: width 6 at distance 6 reads ${finding.near.toFixed(3)} px, at distance 12 ${finding.far.toFixed(3)} px; width 12 reads ${finding.wide.toFixed(3)} px; the orb radius ${finding.nearRadius.toFixed(3)} / ${finding.farRadius.toFixed(3)} px against the closed form ${finding.nearExpectedRadius.toFixed(3)} / ${finding.farExpectedRadius.toFixed(3)}; the open plane lights ${finding.openLit} pixels; near runs ${JSON.stringify(finding.nearRuns)}`);
       }
       {
         const finding = entry.anisotropicHighlight;
@@ -6081,6 +6131,18 @@ export async function runPhysics(connect, DEMO_URL) {
           finding.offRatio <= 1.03;
         failed ||= !ok;
         console.log(`  ${"lightRamp".padEnd(17)} ${ok ? "pass" : "FAIL"}  a toon quad with a threshold map read by the local light direction: light 60 degrees to the left samples the 0.2 half and reads ${finding.lit.toFixed(4)}, the same light to the right samples the 0.8 half and reads ${finding.dark.toFixed(4)} (lit/dark ${finding.ratio.toFixed(1)}, at least 20); without the map the two sides read ${finding.offLeft.toFixed(4)} / ${finding.offRight.toFixed(4)} (ratio ${finding.offRatio.toFixed(4)}, at most 1.03)`);
+      }
+      {
+        const finding = entry.transparentOutline;
+        const near = (value, reference) => Math.abs(value - reference) <= reference * 0.1 + 0.004;
+        const ok = finding.centre < finding.background * 0.6 &&
+          finding.ring > 0.5 &&
+          near(finding.outside, finding.background) &&
+          finding.additiveCentre < finding.background * 1.05 &&
+          finding.additiveCentre > finding.background * 0.5 &&
+          finding.additiveRing > 0.5;
+        failed ||= !ok;
+        console.log(`  ${"transparentOutline".padEnd(17)} ${ok ? "pass" : "FAIL"}  a half-opaque black orb with a 6 px white outline over the studio clear: the centre reads ${finding.centre.toFixed(4)} (the shell is masked out, below 0.6 of the background ${finding.background.toFixed(4)}), the ring ${finding.ring.toFixed(4)} (above 0.5), the background ${finding.outside.toFixed(4)} (within 10% of the clear); additive mode centre ${finding.additiveCentre.toFixed(4)} (the clear, ${finding.additiveBackground.toFixed(4)}) and ring ${finding.additiveRing.toFixed(4)}; opaque mode ring ${(finding.opaqueRing ?? 0).toFixed(4)}; full-opacity ring ${(finding.fullRing ?? 0).toFixed(4)} lit ${finding.fullLit?.length ?? 0} (${(finding.fullLit ?? []).slice(0, 6).join(",")})`);
       }
       {
         const finding = entry.volumeEdgeFade;

@@ -653,6 +653,17 @@ fn api_schema() -> Array[CommandSchema] {
       params: [],
     },
     CommandSchema::{
+      name: "solveIK",
+      topic: "time",
+      summary: "solves a multi-bone chain with FABRIK: bones is the chain from root to tip, target the world place the tip should reach; returns { code, reachable, residual, iterations, positions }",
+      rule: "bones is 2..32 entity ids in root-to-tip order; every consecutive pair needs a non-zero distance; iterations is 1..64 (default 16); the solver never moves the world: it returns the solved joint positions and whether the target was reachable; when it is out of reach the chain points straight at it and residual is the missing distance; deterministic for the same positions and target",
+      params: [
+        needed(free("bones")),
+        needed(free("target")),
+        count("iterations", 1.0F, 64.0F),
+      ],
+    },
+    CommandSchema::{
       name: "track",
       topic: "time",
       summary: "defines or replaces a time track bound to an entity property",

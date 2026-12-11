@@ -1367,3 +1367,36 @@ test("a pattern track joins its last key back to the first at the loop seam", ()
     keys: [[0, 0, 0, 0], [60, 1, 0, 0]],
   }).lastError, -5);
 });
+
+test("solveIK solves a chain without moving the world", () => {
+  const setup = () => {
+    const engine = create_agent_field(bytes);
+    engine.reset(12);
+    const bones = [[0, 0, 0], [1, 0, 0], [2, 0, 0]].map((position) => engine.spawn({ shape: "orb", position, scale: [0.1, 0.1, 0.1] }).lastSpawned);
+    return { engine, bones };
+  };
+  const { engine, bones } = setup();
+  const before = engine.observe().stateHashHex;
+  const solved = engine.solveIK({ bones, target: [1, 1, 0] });
+  assert.equal(solved.code, 0);
+  assert.equal(solved.reachable, true);
+  assert.ok(solved.residual < 1e-4, JSON.stringify(solved));
+  near(solved.positions[2][0], 1);
+  near(solved.positions[2][1], 1);
+  for (let index = 1; index < solved.positions.length; index += 1) {
+    const a = solved.positions[index - 1];
+    const b = solved.positions[index];
+    near(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), 1);
+  }
+  const twin = setup();
+  assert.deepEqual(twin.engine.solveIK({ bones: twin.bones, target: [1, 1, 0] }).positions, solved.positions);
+  const out = engine.solveIK({ bones, target: [4, 0, 0] });
+  assert.equal(out.reachable, false);
+  near(out.residual, 2);
+  assert.deepEqual(out.positions[2], [2, 0, 0]);
+  assert.equal(engine.observe().stateHashHex, before);
+  assert.equal(engine.solveIK({ bones: [bones[0]], target: [1, 0, 0] }).code, -5);
+  assert.equal(engine.solveIK({ bones: [bones[0], 999], target: [1, 0, 0] }).code, -4);
+  const same = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.1, 0.1, 0.1] }).lastSpawned;
+  assert.equal(engine.solveIK({ bones: [bones[0], same], target: [1, 0, 0] }).code, -5);
+});

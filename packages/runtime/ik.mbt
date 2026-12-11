@@ -1,0 +1,175 @@
+///|
+fn ik_normalise(x : Float, y : Float, z : Float) -> (Float, Float, Float) {
+  let length = (x * x + y * y + z * z).sqrt()
+  if length < 0.0000001F {
+    (0.0F, 0.0F, 0.0F)
+  } else {
+    (x / length, y / length, z / length)
+  }
+}
+
+///|
+fn ik_state(state : EngineState, value : JsValue) -> JsValue {
+  let config = config_object(value)
+  let bones = js_get(to_js(config), "bones")
+  if !js_is_array(bones) ||
+    js_array_length(bones) < 2 ||
+    js_array_length(bones) > 32 {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return ik_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  let target = config_vec3(config, "target", Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: 0.0F,
+  })
+  let iterations = cfg_int(config, "iterations", 16)
+  if iterations < 1 ||
+    iterations > 64 ||
+    !target.x.is_finite() ||
+    !target.y.is_finite() ||
+    !target.z.is_finite() {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return ik_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  let observation = observe_state(state, true)
+  let entities = observation.entities
+  let count = js_array_length(bones)
+  let px : Array[Float] = []
+  let py : Array[Float] = []
+  let pz : Array[Float] = []
+  for index in 0..<count {
+    let id = js_whole(js_array_get(bones, index))
+    let mut found = false
+    for entity_index in 0..<js_array_length(to_js(entities)) {
+      let entity = js_array_get(to_js(entities), entity_index)
+      if js_int(entity, "id") == id {
+        let position = js_get(entity, "position")
+        px.push(js_float(position, "x"))
+        py.push(js_float(position, "y"))
+        pz.push(js_float(position, "z"))
+        found = true
+        break
+      }
+    }
+    if !found {
+      state.last_code = @core.ERR_NOT_FOUND
+      return ik_failure(state, @core.ERR_NOT_FOUND)
+    }
+  }
+  let lengths : Array[Float] = []
+  let mut total = 0.0F
+  for index in 1..<count {
+    let dx = px[index] - px[index - 1]
+    let dy = py[index] - py[index - 1]
+    let dz = pz[index] - pz[index - 1]
+    let length = (dx * dx + dy * dy + dz * dz).sqrt()
+    if length < 0.00001F {
+      state.last_code = @core.ERR_INVALID_VALUE
+      return ik_failure(state, @core.ERR_INVALID_VALUE)
+    }
+    lengths.push(length)
+    total += length
+  }
+  let root_x = px[0]
+  let root_y = py[0]
+  let root_z = pz[0]
+  let reach_x = target.x - root_x
+  let reach_y = target.y - root_y
+  let reach_z = target.z - root_z
+  let reach = (reach_x * reach_x + reach_y * reach_y + reach_z * reach_z).sqrt()
+  let mut reachable = true
+  let mut residual = 0.0F
+  if reach > total {
+    reachable = false
+    residual = reach - total
+    let (ux, uy, uz) = ik_normalise(reach_x, reach_y, reach_z)
+    px[0] = root_x
+    py[0] = root_y
+    pz[0] = root_z
+    for index in 1..<count {
+      px[index] = px[index - 1] + ux * lengths[index - 1]
+      py[index] = py[index - 1] + uy * lengths[index - 1]
+      pz[index] = pz[index - 1] + uz * lengths[index - 1]
+    }
+  } else {
+    for _ in 0..<iterations {
+      // backward: the tip goes to the target, then every parent keeps its length
+      px[count - 1] = target.x
+      py[count - 1] = target.y
+      pz[count - 1] = target.z
+      let mut index = count - 2
+      while index >= 0 {
+        let dx = px[index] - px[index + 1]
+        let dy = py[index] - py[index + 1]
+        let dz = pz[index] - pz[index + 1]
+        let (ux, uy, uz) = ik_normalise(dx, dy, dz)
+        px[index] = px[index + 1] + ux * lengths[index]
+        py[index] = py[index + 1] + uy * lengths[index]
+        pz[index] = pz[index + 1] + uz * lengths[index]
+        index -= 1
+      }
+      // forward: the root goes back to where it was
+      px[0] = root_x
+      py[0] = root_y
+      pz[0] = root_z
+      for index in 1..<count {
+        let dx = px[index] - px[index - 1]
+        let dy = py[index] - py[index - 1]
+        let dz = pz[index] - pz[index - 1]
+        let (ux, uy, uz) = ik_normalise(dx, dy, dz)
+        px[index] = px[index - 1] + ux * lengths[index - 1]
+        py[index] = py[index - 1] + uy * lengths[index - 1]
+        pz[index] = pz[index - 1] + uz * lengths[index - 1]
+      }
+      let dx = px[count - 1] - target.x
+      let dy = py[count - 1] - target.y
+      let dz = pz[count - 1] - target.z
+      residual = (dx * dx + dy * dy + dz * dz).sqrt()
+      if residual < 0.0005F {
+        break
+      }
+    }
+  }
+  let result = js_object_new()
+  js_set(result, "code", to_js(0))
+  js_set(result, "reachable", to_js(reachable))
+  js_set(result, "residual", to_js(residual))
+  js_set(result, "iterations", to_js(iterations))
+  let positions : Array[JsValue] = []
+  for index in 0..<count {
+    positions.push(
+      to_js(
+        js_array_from([to_js(px[index]), to_js(py[index]), to_js(pz[index])]),
+      ),
+    )
+  }
+  js_set(result, "positions", to_js(js_array_from(positions)))
+  to_js(result)
+}
+
+///|
+fn ik_failure(state : EngineState, code : Int32) -> JsValue {
+  let result = js_object_new()
+  js_set(result, "code", to_js(code))
+  js_set(result, "reachable", to_js(false))
+  js_set(result, "residual", to_js(0.0F))
+  js_set(result, "iterations", to_js(0))
+  js_set(result, "positions", to_js(js_array_new()))
+  js_set(result, "diagnostics", to_js(diagnostics_for(state, code)))
+  to_js(result)
+}
+
+///|
+fn register_ik(api : JsObject, state : EngineState) -> Unit {
+  js_set(
+    api,
+    "solveIK",
+    to_js(fn(value : JsValue) -> JsValue {
+      note_config(state, "solveIK", value)
+      let result = ik_state(state, value)
+      sync_last_code(api, state)
+      result
+    }),
+  )
+}

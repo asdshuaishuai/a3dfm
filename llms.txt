@@ -222,6 +222,12 @@ a scatter field over it is refused until clearScatter.
 advances stateful colliding particle simulation in bounded chunks toward a target tick: targetTick, budgetSteps.
 targetTick 0..5184000, budgetSteps 1..3600 (default 3600); returns { code, reachedTick, targetTick, done, steps, checkpoints, digestHex, ms, diagnostics }.
 
+### engine.solveIK({ ... })
+
+solves a multi-bone chain with FABRIK: bones is the chain from root to tip, target the world place the tip should reach; returns { code, reachable, residual, iterations, positions }.
+Keys: bones; target; iterations: integer [1, 64].
+bones is 2..32 entity ids in root-to-tip order; every consecutive pair needs a non-zero distance; iterations is 1..64 (default 16); the solver never moves the world: it returns the solved joint positions and whether the target was reachable; when it is out of reach the chain points straight at it and residual is the missing distance; deterministic for the same positions and target.
+
 ### engine.track({ ... })
 
 defines or replaces a time track bound to an entity property.

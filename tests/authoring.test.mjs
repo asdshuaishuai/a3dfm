@@ -377,6 +377,10 @@ test("a fraction where the schema table says integer is refused and named: nothi
     drape: () => ({ width: 1, depth: 1, segmentsX: 2, segmentsZ: 2, folds: 1, amplitude: 0.1, sag: 0.1 }),
     unwrap: () => ({ meshId: mesh.id, margin: 0.01, iterations: 8 }),
     uvCharts: () => ({ meshId: mesh.id }),
+    solveIK: (target) => {
+      const second = engine.spawn({ shape: "orb", position: [1, 0, 0] }).lastSpawned;
+      return { bones: [target, second], target: [1, 0, 0], iterations: 8 };
+    },
     rsi: (target) => ({ target, metrics: [{ kind: "coverage", min: 0.02 }], mutations: [{ op: "move", rate: 0.5 }], budget: { candidates: 2 } }),
   };
   // and those that take an integer positionally: [the parameter, the

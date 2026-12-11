@@ -389,7 +389,7 @@ test("gym moves time and inspect discloses the reference one topic at a time", a
     const topics = index.structuredContent.topics;
     assert.ok(topics.includes("time") && topics.includes("examples") && topics.includes("lint"));
     for (const topic of topics) assert.ok(index.content[0].text.includes(`- ${topic}:`), topic);
-    assert.match(index.content[0].text, /- time: .* \(emitter, clearTrack, clearEmitter, warmSimulation, track\)/);
+    assert.match(index.content[0].text, /- time: .* \(emitter, clearTrack, clearEmitter, warmSimulation, solveIK, track\)/);
     const time = await call(client, "inspect", { topic: "time" });
     assert.match(time.content[0].text, /^## time: /);
     assert.match(time.content[0].text, /### engine\.track\(/);

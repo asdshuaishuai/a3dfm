@@ -1441,7 +1441,7 @@ fn watcher_hand_parts() -> Array[WPatch] {
       } else if side > 0.0F {
         (0.7F, 1.05F, 0.9F)
       } else {
-        (0.24F, 0.45F, 0.52F)
+        (0.30F, 0.44F, 0.34F)
       }
       let (first, second, third) = angles
       let root = Vec3F::{

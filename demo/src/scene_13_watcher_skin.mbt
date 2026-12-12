@@ -306,6 +306,22 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
     0xDCB85C,
     s_smooth(s_clamp01((along - 0.93F) / 0.04F)) * 0.7F,
   )
+  // a border of small gold motifs above the hem, and a double line under it
+  let motif = s_sin(26.0F * across + 2.0F) * s_sin(9.0F * along)
+  colour = watcher_over(
+    colour,
+    0xE2C46A,
+    s_clamp01((motif - 0.55F) * 3.0F) *
+    s_smooth(s_clamp01((along - 0.82F) / 0.05F)) *
+    s_smooth(s_clamp01((0.93F - along) / 0.04F)) *
+    edge *
+    0.6F,
+  )
+  colour = watcher_over(
+    colour,
+    0xDCB85C,
+    s_smooth(s_clamp01((0.012F - s_abs(along - 0.86F)) / 0.012F)) * edge * 0.55F,
+  )
   colour
 }
 
@@ -328,6 +344,19 @@ fn watcher_sole_texel(x : Float, y : Float) -> Int32 {
 }
 
 ///|
+// skin along a limb: a soft lengthwise gradient and a fine grain, so a neck
+// or a leg is not one flat colour
+fn watcher_skin_texel(x : Float, y : Float) -> Int32 {
+  let along = y / 384.0F
+  let grain = s_sin(x * 1.7F + s_sin(y * 0.8F) * 1.3F) * 0.5F + 0.5F
+  let shade = 0.955F + 0.045F * s_sin(3.1415927F * along) + 0.012F * grain
+  let red = Float::from_int(0xEE) / 255.0F * shade
+  let green = Float::from_int(0xC4) / 255.0F * shade
+  let blue = Float::from_int(0xB2) / 255.0F * shade
+  watcher_rgb(red, green, blue)
+}
+
+///|
 // the white bodice: a soft vertical gradient and a fine weave, so the dress
 // has form where the light falls across it
 fn watcher_top_texel(x : Float, y : Float) -> Int32 {
@@ -346,13 +375,13 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
     if x < 768 {
       watcher_face(cx, cy, false)
     } else {
-      0xEEC4B2
+      watcher_skin_texel(cx - 384.0F, cy)
     }
   } else if y < 768 {
     if x < 768 {
       watcher_face(cx, cy - 192.0F, true)
     } else {
-      0xEEC4B2
+      watcher_skin_texel(cx - 384.0F, cy - 384.0F)
     }
   } else if x < 224 {
     watcher_hair_texel(cx, cy - 384.0F)

@@ -190,6 +190,18 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0xC98F7C,
     s_clamp01(watcher_inside(dx / 26.0F, (dy - 98.0F) / 8.0F)) * 0.18F,
   )
+  colour = watcher_over(
+    colour,
+    0xFFEDE2,
+    s_clamp01(watcher_inside((s_abs(dx) - 70.0F) / 26.0F, (dy - 20.0F) / 12.0F)) *
+    0.12F,
+  )
+  colour = watcher_over(
+    colour,
+    0xFFEDE2,
+    s_clamp01(watcher_inside((s_abs(dx) - 11.0F) / 4.0F, (dy - 32.0F) / 3.0F)) *
+    0.10F,
+  )
   // a broad light on the forehead and the bridge
   colour = watcher_over(
     colour,
@@ -242,6 +254,14 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
       s_clamp01((iris_radius - 8.5F) / 2.0F) *
       s_clamp01((11.5F - iris_radius) / 2.0F) *
       0.22F,
+    )
+    ink = watcher_over(
+      ink,
+      0x7FA2E8,
+      s_clamp01((iris_radius - 8.0F) / 4.0F) *
+      s_clamp01((16.0F - iris_radius) / 6.0F) *
+      s_clamp01((dy + 4.0F) / 8.0F) *
+      0.16F,
     )
     // the lash shadow on the eyeball and the light along the lower lid
     colour = watcher_over(
@@ -368,6 +388,16 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
   let edge = s_cos(6.2831853F * (4.0F * across + bend))
   let fine = s_cos(6.2831853F * (17.0F * across - bend * 2.0F))
   let micro = s_cos(6.2831853F * (31.0F * across - bend * 3.0F))
+  // nine strand lines wander down the lock, each with its own phase: the
+  // texture carries the hair strand detail, so the geometry stays coarse
+  let mut strands = 0.0F
+  for line in 0..<9 {
+    let share = (Float::from_int(line) + 0.5F) / 9.0F
+    let wander = 0.018F *
+      s_sin(6.2831853F * (0.45F * along + 0.11F * Float::from_int(line)))
+    let distance = s_abs(across - share - wander)
+    strands += s_smooth(s_clamp01((0.011F - distance) / 0.011F))
+  }
   let shade = (1.0F - 0.36F * edge * edge * edge * edge) *
     (1.0F - 0.05F * fine) *
     (1.0F - 0.025F * micro)
@@ -377,11 +407,12 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
   let red = Float::from_int((base >> 16) & 0xFF) * shade
   let green = Float::from_int((base >> 8) & 0xFF) * shade
   let blue = Float::from_int(base & 0xFF) * shade
-  watcher_over(
+  let thread = watcher_over(
     watcher_rgb(red / 255.0F, green / 255.0F, blue / 255.0F),
-    0xEAF0FF,
-    lit * 0.30F,
+    0xDDE6FF,
+    strands * 0.16F,
   )
+  watcher_over(thread, 0xEAF0FF, lit * 0.30F)
 }
 
 ///|

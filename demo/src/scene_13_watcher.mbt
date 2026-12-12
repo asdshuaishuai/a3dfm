@@ -235,7 +235,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       still,
       0x7A7D84,
     )
-    s_mat(state, floor, 0.0F, 0.82F, emissive=0.08F)
+    s_mat(state, floor, 0.0F, 0.82F, emissive=0.05F)
     let room_spec = js_object_new()
     js_set(room_spec, "kind", to_js("box"))
     js_set(room_spec, "width", to_js(12.0F))
@@ -253,7 +253,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       still,
       0x6E7178,
     )
-    s_mat(state, room, 0.0F, 1.0F, emissive=0.18F)
+    s_mat(state, room, 0.0F, 1.0F, emissive=0.10F)
   }
   let meshes = watcher_meshes(state)
   let body = s_spawn_mesh(
@@ -307,7 +307,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     still,
     one,
     still,
-    0xE8C870,
+    0xD9AE4A,
     label="守望者的金饰",
   )
   let gem = s_spawn_mesh(
@@ -328,7 +328,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.18F)
   s_mat(state, legs, 0.0F, 0.55F, clearcoat=0.12F, scatter=0.06F)
   s_mat(state, hands, 0.0F, 0.60F, scatter=0.18F)
-  s_mat(state, gold, 0.6F, 0.32F)
+  s_mat(state, gold, 0.85F, 0.28F)
   s_mat(state, gem, 0.0F, 0.2F, emissive=1.6F)
   // the skeleton: the body's binding spawns the bones and their tracks, the
   // other meshes take the same bones. The bones are spawned in slot order
@@ -566,7 +566,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
         s_v(-3.2F, 2.2F, 3.0F),
         0.02F,
         0xFFEFE2,
-        0.75F,
+        0.20F,
         "studio-fill",
       ),
     )
@@ -576,15 +576,15 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
         s_v(0.0F, 2.8F, -1.4F),
         0.02F,
         0xFFFFFF,
-        0.30F,
+        0.10F,
         "studio-back",
       ),
     )
     s_env(
       state,
-      exposure=0.62F,
+      exposure=0.50F,
       ambient_color=0x9A9DA5,
-      ambient_intensity=0.40F,
+      ambient_intensity=0.30F,
       ambient_model="hemisphere",
       sky_strength=0.0F,
       sky_background=0.0F,

@@ -466,6 +466,52 @@ fn watcher_torus(
 }
 
 ///|
+// a band bent over an ellipse in the x-y plane, its section `wide` along z
+// and `thick` across the band: a sandal strap lies flat over a foot, where a
+// round tube would cut into it
+fn watcher_arch(
+  centre : Vec3F,
+  rx : Float,
+  ry : Float,
+  from : Float,
+  to : Float,
+  wide : Float,
+  thick : Float,
+  rows : Int32,
+  cols : Int32,
+  rect : WRect,
+  tag : Int32,
+) -> WPatch {
+  let turns = 6.2831853F
+  WPatch::{
+    rows,
+    cols,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let psi = from + (to - from) * b
+      let out = Vec3F::{ x: s_cos(psi), y: s_sin(psi), z: 0.0F, }
+      let phi = turns * a
+      let radial = thick * s_cos(phi)
+      let across = wide * s_sin(phi)
+      Vec3F::{
+        x: centre.x + (rx + radial) * out.x,
+        y: centre.y + (ry + radial) * out.y,
+        z: centre.z + across,
+      }
+    },
+    away: fn(_a : Float, b : Float) -> Vec3F {
+      let psi = from + (to - from) * b
+      Vec3F::{
+        x: centre.x + rx * s_cos(psi),
+        y: centre.y + ry * s_sin(psi),
+        z: centre.z,
+      }
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) { watcher_uv(rect, a, b) },
+    tag,
+  }
+}
+
+///|
 // the same patch with its normals turned in: a lining, seen from its own side
 fn watcher_turned(patch : WPatch) -> WPatch {
   let centre = patch.away
@@ -1193,42 +1239,17 @@ fn watcher_leg_patch(
 }
 
 ///|
-// the legs and their stockings: the skin from the hip to the ankle, a white
-// stocking from above the knee down into the boot, and a lavender band where
-// the stocking ends. They are a mesh of their own, bound like the body
+// the legs, bare from the hip to the ankle: the sandals are 3D gold over the
+// feet and a sole under them, in the body and gold parts
 fn watcher_leg_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let skin = [
     0.9F, 0.82F, 0.74F, 0.66F, 0.59F, 0.535F, 0.5F, 0.472F, 0.448F, 0.424F, 0.4F,
     0.375F, 0.35F, 0.325F, 0.3F, 0.265F, 0.23F, 0.19F, 0.15F, 0.11F, 0.07F, 0.03F,
   ]
-  let worn = [
-    0.505F, 0.47F, 0.44F, 0.41F, 0.38F, 0.35F, 0.32F, 0.29F, 0.26F, 0.225F, 0.19F,
-    0.165F,
-  ]
-  let (wide, deep, axis) = watcher_leg_tables()
   for side in [1.0F, -1.0F] {
     let tag = if side > 0.0F { W_TAG_LEG_L } else { W_TAG_LEG_R }
     parts.push(watcher_leg_patch(side, skin, 0.0F, 20, w_rect_skin(), tag))
-    parts.push(watcher_leg_patch(side, worn, 0.0015F, 20, w_rect_boot(), tag))
-    let band : Array[WRing] = []
-    for
-      row in [
-        (0.518F, 0.002F),
-        (0.51F, 0.0038F),
-        (0.498F, 0.0038F),
-        (0.49F, 0.0022F),
-      ] {
-      band.push(WRing::{
-        y: row.0,
-        x: side * 0.075F,
-        z: sculpt_curve(axis, row.0),
-        rx: sculpt_curve(wide, row.0) + row.1,
-        rz: sculpt_curve(deep, row.0) + row.1,
-        fold: 0.0F,
-      })
-    }
-    parts.push(watcher_stack(band, 0.0F, 1.0F, 0, 0.0F, 20, w_rect_sash(), tag))
   }
   parts
 }
@@ -2034,41 +2055,32 @@ fn watcher_body_parts() -> Array[WPatch] {
       ),
     )
     // the hand itself is the hands mesh's
-    // the leg itself is the legs mesh's; here only its boot
+    // the leg itself is the legs mesh's; here its bare foot, the sole it stands
+    // on and the soft box of its toes. The gold straps over them are the gold
+    // mesh's
     let foot_tag = if side > 0.0F { W_TAG_FOOT_L } else { W_TAG_FOOT_R }
-    let shaft : Array[WRing] = []
+    let x = side * 0.076F
     for
-      row in [
-        (0.028F, 0.036F, 0.04F),
-        (0.06F, 0.037F, 0.041F),
-        (0.108F, 0.038F, 0.042F),
-        (0.152F, 0.0395F, 0.0435F),
-        (0.176F, 0.038F, 0.042F),
+      part in [
+        (0.045F, 0.02F, 0.037F, 0.033F, 0.07F, 10),
+        (0.026F, 0.082F, 0.036F, 0.018F, 0.03F, 8),
+        (0.03F, -0.03F, 0.029F, 0.03F, 0.033F, 8),
       ] {
-      shaft.push(WRing::{
-        y: row.0,
-        x: side * 0.076F,
-        z: -0.004F,
-        rx: row.1,
-        rz: row.2,
-        fold: 0.0F,
-      })
+      parts.push(
+        watcher_ball(
+          Vec3F::{ x, y: part.0, z: part.1, },
+          Vec3F::{ x: part.2, y: part.3, z: part.4, },
+          part.5,
+          20,
+          skin,
+          foot_tag,
+        ),
+      )
     }
-    parts.push(watcher_stack(shaft, 0.0F, 1.0F, 0, 0.0F, 24, boot, foot_tag))
     parts.push(
       watcher_ball(
-        Vec3F::{ x: side * 0.076F, y: 0.04F, z: 0.03F, },
-        Vec3F::{ x: 0.043F, y: 0.038F, z: 0.085F, },
-        10,
-        22,
-        boot,
-        foot_tag,
-      ),
-    )
-    parts.push(
-      watcher_ball(
-        Vec3F::{ x: side * 0.076F, y: 0.012F, z: 0.03F, },
-        Vec3F::{ x: 0.046F, y: 0.014F, z: 0.088F, },
+        Vec3F::{ x, y: 0.007F, z: 0.024F, },
+        Vec3F::{ x: 0.045F, y: 0.008F, z: 0.096F, },
         6,
         22,
         boot,
@@ -2428,25 +2440,113 @@ fn watcher_head_parts() -> Array[WPatch] {
 }
 
 ///|
-// the gold: the straps round the boots, the buckle of the belt, the buttons
-// down the front of the coat
+// the gold: the piping down the coat's front edges, the sandals' straps and
+// soles, the buckle of the belt, the buttons down the front, the braid above
+// each cuff
 fn watcher_gold_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let blank = w_rect_skin()
+  // a gold piping down each front edge of the coat: it rides 2 mm off the
+  // cloth, and where the lapel lies over it, 4 mm, so it reads as the lapel's
+  // own edge rather than a thread under the panel
+  for edge in [W_COAT_FROM, W_COAT_TO] {
+    let sign = if edge == W_COAT_FROM { 1.0F } else { -1.0F }
+    let line : Array[Vec3F] = []
+    for step in 0..<17 {
+      let down = Float::from_int(step) / 16.0F
+      let height = 1.278F - (1.278F - 0.404F) * down
+      let theta = (edge + sign * 0.0035F) * 6.2831853F
+      let seat = watcher_coat_cloth(theta, height)
+      let ring = watcher_coat_at(height)
+      let out = vector_normalize(Vec3F::{
+        x: s_cos(theta) / ring.rx,
+        y: 0.0F,
+        z: s_sin(theta) / ring.rz,
+      })
+      let lift = 0.0022F +
+        0.0020F * s_smooth(((height - 1.02F) / 0.08F).clamp(min=0.0F, max=1.0F))
+      line.push(vector_add(seat, vector_scale(out, lift)))
+    }
+    let mid = watcher_coat_at(0.84F)
+    let theta = (edge + sign * 0.0035F) * 6.2831853F
+    let across = vector_normalize(Vec3F::{
+      x: s_cos(theta) / mid.rx,
+      y: 0.0F,
+      z: s_sin(theta) / mid.rz,
+    })
+    parts.push(
+      watcher_digit(
+        line,
+        fn(t : Float) -> Float {
+          0.0012F +
+          0.0017F * (4.0F * t * (1.0F - t)).clamp(min=0.0F, max=1.0F).sqrt()
+        },
+        across,
+        blank,
+        W_TAG_BODY,
+      ),
+    )
+  }
   for side in [1.0F, -1.0F] {
     let foot = if side > 0.0F { W_TAG_FOOT_L } else { W_TAG_FOOT_R }
-    for strap in [0.062F, 0.108F, 0.152F] {
-      let reach = 0.0365F + (strap - 0.06F) * 0.04F
+    let x = side * 0.076F
+    // the sole's gold rim, and the straps: a band round the ankle, a thin
+    // anklet above it, an arc over the instep, a smaller one over the toes and
+    // a counter behind the heel
+    parts.push(
+      watcher_torus(
+        Vec3F::{ x, y: 0.008F, z: 0.024F, },
+        Vec3F::{ x: 0.046F, y: 0.0F, z: 0.097F, },
+        0.0012F,
+        0.0F,
+        1.0F,
+        false,
+        4,
+        28,
+        blank,
+        foot,
+      ),
+    )
+    for
+      strap in [
+        (0.089F, 0.040F, 0.044F, 0.0045F),
+        (0.108F, 0.036F, 0.040F, 0.0020F),
+      ] {
       parts.push(
         watcher_torus(
-          Vec3F::{ x: side * 0.076F, y: strap, z: -0.004F, },
-          Vec3F::{ x: reach, y: 0.0F, z: reach + 0.004F, },
-          0.0046F,
+          Vec3F::{ x, y: strap.0, z: -0.004F, },
+          Vec3F::{ x: strap.1, y: 0.0F, z: strap.2, },
+          strap.3,
           0.0F,
           1.0F,
           false,
-          5,
-          18,
+          4,
+          22,
+          blank,
+          foot,
+        ),
+      )
+    }
+    // an instep band, a toe band and a heel counter, each a flat gold strap
+    // bent over the foot's section, the ends dipping into the sole
+    for
+      strap in [
+        (0.045F, 0.058F, 0.033F, 0.035F, 0.0070F, 0.0022F),
+        (0.028F, 0.086F, 0.034F, 0.020F, 0.0050F, 0.0018F),
+        (0.035F, -0.045F, 0.030F, 0.028F, 0.0060F, 0.0020F),
+      ] {
+      let (cy, cz, rx, ry, wide, thick) = strap
+      parts.push(
+        watcher_arch(
+          Vec3F::{ x, y: cy, z: cz, },
+          rx,
+          ry,
+          -0.15F * 3.1415927F,
+          1.15F * 3.1415927F,
+          wide,
+          thick,
+          6,
+          24,
           blank,
           foot,
         ),
@@ -2479,6 +2579,32 @@ fn watcher_gold_parts() -> Array[WPatch] {
         arm,
       ),
     )
+    // two fine braid rings above the wide cuff, on the sleeve's own radius
+    for
+      braid in [
+        (0.914F, 0.0806F, 0.0773F, 0.0018F),
+        (0.928F, 0.0757F, 0.0731F, 0.0016F),
+      ] {
+      let height = braid.0
+      parts.push(
+        watcher_torus(
+          Vec3F::{
+            x: side * (0.15F + (1.265F - height) * 0.19F),
+            y: height,
+            z: (1.265F - height) * 0.11F,
+          },
+          Vec3F::{ x: braid.1, y: 0.0F, z: braid.2, },
+          braid.3,
+          0.0F,
+          1.0F,
+          false,
+          4,
+          24,
+          blank,
+          arm,
+        ),
+      )
+    }
     // a drop at the ear, under the hair
     let bearing = if side > 0.0F { 0.0F } else { 0.5F }
     let ear = watcher_on_head(6.2831853F * bearing, 1.452F, 0.006F)

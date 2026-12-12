@@ -295,6 +295,14 @@ fn watcher_skirt_texel(x : Float, y : Float) -> Int32 {
 }
 
 ///|
+// the sandal's sole: warm leather with a fine grain along it
+fn watcher_sole_texel(x : Float, y : Float) -> Int32 {
+  let grain = s_sin(x * 1.9F + s_sin(y * 1.3F) * 1.7F) * 0.5F + 0.5F
+  let shade = 0.88F + 0.12F * grain
+  watcher_rgb(0.42F * shade, 0.30F * shade, 0.17F * shade)
+}
+
+///|
 // one texel of the sheet
 fn watcher_texel(x : Int32, y : Int32) -> Int32 {
   let cx = Float::from_int(x) * 0.5F + 0.25F
@@ -322,7 +330,7 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
   } else if x < 896 {
     0xDDDAE2
   } else {
-    0xE4E2E8
+    watcher_sole_texel(cx - 448.0F, cy - 384.0F)
   }
 }
 

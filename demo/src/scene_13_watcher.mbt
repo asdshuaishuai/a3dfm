@@ -322,7 +322,8 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   for drawn in [body, hair, head, legs, hands] {
     watcher_skin_bind(state, drawn)
   }
-  s_mat(state, body, 0.0F, 0.62F, clearcoat=0.18F, scatter=0.06F)
+  s_mat(state, body, 0.0F, 0.80F, clearcoat=0.03F, scatter=0.10F)
+  engine_do(state, "specular", [to_js(body), to_js(0.22F)])
   s_mat(state, hair, 0.0F, 0.70F, clearcoat=0.03F)
   engine_do(state, "specular", [to_js(hair), to_js(0.10F)])
   s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.18F)

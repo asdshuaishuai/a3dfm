@@ -540,10 +540,10 @@ fn watcher_turned(patch : WPatch) -> WPatch {
 fn watcher_head_table() -> Array[(Float, Float, Float, Float)] {
   [
     (1.342F, 0.0F, 0.0F, 0.0F),
-    (1.347F, 0.026F, 0.04F, 0.034F),
-    (1.357F, 0.048F, 0.06F, 0.058F),
-    (1.372F, 0.067F, 0.072F, 0.076F),
-    (1.392F, 0.081F, 0.081F, 0.092F),
+    (1.347F, 0.020F, 0.034F, 0.032F),
+    (1.357F, 0.040F, 0.054F, 0.055F),
+    (1.372F, 0.060F, 0.068F, 0.073F),
+    (1.392F, 0.076F, 0.079F, 0.090F),
     (1.415F, 0.091F, 0.088F, 0.104F),
     (1.44F, 0.097F, 0.095F, 0.112F),
     (1.465F, 0.1F, 0.1F, 0.116F),
@@ -1418,7 +1418,7 @@ fn watcher_hand_parts() -> Array[WPatch] {
             Vec3F::{
               x: middle + side * 0.012F,
               y: 0.79F,
-              z: wrist.z + (Float::from_int(knuckle) - 1.5F) * 0.0135F,
+              z: wrist.z + (Float::from_int(knuckle) - 1.5F) * 0.0148F,
             },
             0.012F,
             Vec3F::{ x: side * 0.0022F, y: 0.0F, z: 0.0F, },
@@ -1447,7 +1447,7 @@ fn watcher_hand_parts() -> Array[WPatch] {
       let root = Vec3F::{
         x: middle,
         y: 0.794F,
-        z: wrist.z + (Float::from_int(finger) - 1.5F) * 0.0135F,
+        z: wrist.z + (Float::from_int(finger) - 1.5F) * 0.0148F,
       }
       // a bend turns the finger toward the palm, which faces the thigh
       let turn = fn(theta : Float) -> Vec3F {
@@ -1474,6 +1474,18 @@ fn watcher_hand_parts() -> Array[WPatch] {
           ),
           across,
           skin,
+          tag,
+        ),
+      )
+      // the nail: a thin pale plate on the back of the last joint
+      let tip = joints[joints.length() - 1]
+      parts.push(
+        watcher_ball(
+          Vec3F::{ x: tip.x + side * 0.0048F, y: tip.y + 0.002F, z: tip.z, },
+          Vec3F::{ x: 0.0012F, y: 0.0032F, z: 0.0030F, },
+          4,
+          8,
+          w_rect_top(),
           tag,
         ),
       )
@@ -2222,7 +2234,8 @@ fn watcher_hair_parts() -> Array[WPatch] {
       let tooth = 0.5F + 0.5F * s_cos(6.2831853F * 5.0F * a)
       let tip = 1.502F + 0.024F * tooth + 0.004F * watcher_hash(0, 0, 71)
       let y = 1.6F - (1.6F - tip) * b
-      watcher_on_head(theta, y, 0.013F + 0.004F * b)
+      let clump = 1.0F - tooth
+      watcher_on_head(theta, y, 0.013F + 0.004F * b + 0.004F * b * clump)
     },
     away: fn(_a : Float, _b : Float) -> Vec3F {
       Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }

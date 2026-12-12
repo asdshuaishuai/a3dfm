@@ -269,7 +269,9 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
 fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
   let across = x / 128.0F
   let along = y / 128.0F
-  let weave = 1.0F + 0.025F * s_sin(x * 0.9F) * s_sin(y * 0.9F)
+  let weave = 1.0F +
+    0.045F * s_sin(x * 0.9F) * s_sin(y * 0.9F) +
+    0.025F * s_sin(x * 2.3F + 1.7F) * s_sin(y * 2.1F)
   let shade = (1.0F - 0.2F * along) * weave
   let mut colour = watcher_rgb(0.13F * shade, 0.46F * shade, 0.52F * shade)
   // the gold piping down the two front edges
@@ -284,7 +286,14 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
   colour = watcher_over(
     colour,
     0xE2C46A,
-    s_clamp01((scroll - 0.62F) * 2.6F) * band * edge * 0.55F,
+    s_clamp01((scroll - 0.55F) * 2.6F) * band * edge * 0.7F,
+  )
+  let second = s_sin(11.0F * across - 3.0F * along + 0.4F) *
+    s_sin(14.0F * along + 0.9F)
+  colour = watcher_over(
+    colour,
+    0xE2C46A,
+    s_clamp01((second - 0.72F) * 3.0F) * band * edge * 0.4F,
   )
   colour = watcher_over(
     colour,
@@ -313,6 +322,16 @@ fn watcher_sole_texel(x : Float, y : Float) -> Int32 {
 }
 
 ///|
+// the white bodice: a soft vertical gradient and a fine weave, so the dress
+// has form where the light falls across it
+fn watcher_top_texel(x : Float, y : Float) -> Int32 {
+  let along = y / 256.0F
+  let weave = 0.018F * s_sin(x * 1.1F) * s_sin(y * 0.9F)
+  let shade = 0.84F + 0.045F * along + weave
+  watcher_rgb(shade, shade * 0.992F, shade * 0.985F)
+}
+
+///|
 // one texel of the sheet
 fn watcher_texel(x : Int32, y : Int32) -> Int32 {
   let cx = Float::from_int(x) * 0.5F + 0.25F
@@ -338,7 +357,7 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
   } else if x < 768 {
     watcher_skirt_texel(cx - 256.0F, cy - 384.0F)
   } else if x < 896 {
-    0xDDDAE2
+    watcher_top_texel(cx - 384.0F, cy - 384.0F)
   } else {
     watcher_sole_texel(cx - 448.0F, cy - 384.0F)
   }

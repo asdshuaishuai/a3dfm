@@ -46,7 +46,9 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   let dx = px - 192.0F
   let dy = py - 91.5F
   let level = s_clamp01(py / 192.0F)
+  let pores = s_sin(px * 2.1F) * s_sin(py * 2.3F) * 0.5F + 0.5F
   let mut colour = s_mix_colour(0xE9C3AD, 0xD49F8C, level * level * 0.36F)
+  colour = watcher_over(colour, 0xF2CDB8, pores * 0.05F)
   // soft form: the sides of the face and the jaw fall away, the forehead sits
   // under the bangs, and the eye sockets carry their own shadow
   let side = s_smooth(s_clamp01((s_abs(dx) - 118.0F) / 64.0F))
@@ -65,7 +67,7 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xB07C6C,
-    s_smooth(s_clamp01((34.0F - py) / 40.0F)) * 0.38F,
+    s_smooth(s_clamp01((36.0F - py) / 42.0F)) * 0.46F,
   )
   // the blush under the eyes
   colour = watcher_over(
@@ -114,6 +116,11 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     s_clamp01((7.0F - s_abs(dx)) / 3.0F) *
     0.6F,
   )
+  colour = watcher_over(
+    colour,
+    0xFFE4D8,
+    s_clamp01(watcher_inside(dx / 5.0F, (dy - 70.0F) / 2.2F)) * 0.3F,
+  )
   // the nearer eye: `out` runs from its centre toward the temple
   let out = s_abs(dx) - 62.0F
   let wide = 42.0F
@@ -139,6 +146,21 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0xCE9586,
     s_clamp01(watcher_inside((s_abs(dx) - 88.0F) / 30.0F, (dy - 54.0F) / 26.0F)) *
     0.14F,
+  )
+  // the soft bag under the eye and a light on it
+  colour = watcher_over(
+    colour,
+    0xFFEFE6,
+    s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 34.0F, (dy - 31.0F) / 4.5F)) *
+    0.18F,
+  )
+  colour = watcher_over(
+    colour,
+    0xC98F7C,
+    s_clamp01((0.9F - s_abs(dy - 36.0F)) * 0.7F) *
+    s_clamp01((s_abs(dx) - 34.0F) / 8.0F) *
+    s_clamp01((90.0F - s_abs(dx)) / 8.0F) *
+    0.10F,
   )
   // the sides of the nose and a shadow under the chin
   colour = watcher_over(
@@ -200,6 +222,13 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     let pupil = out / 8.0F * (out / 8.0F) +
       (dy - 2.0F) / 11.0F * ((dy - 2.0F) / 11.0F)
     ink = watcher_over(ink, 0x05070E, s_clamp01((1.0F - pupil) * 10.0F))
+    ink = watcher_over(
+      ink,
+      0x3B5FA8,
+      s_clamp01((iris_radius - 8.5F) / 2.0F) *
+      s_clamp01((11.5F - iris_radius) / 2.0F) *
+      0.22F,
+    )
     colour = watcher_over(colour, ink, opening)
     // the light in the eye: a big drop high on the iris, a small one low.
     // Both sit toward the frame's left, where the key light is
@@ -264,7 +293,14 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
       0xD9A090,
       s_clamp01((1.6F - s_abs(dy + 35.0F)) * 1.2F) *
       s_clamp01((26.0F - s_abs(out)) / 6.0F) *
-      0.35F,
+      0.42F,
+    )
+    colour = watcher_over(
+      colour,
+      0xE2B2A2,
+      s_clamp01((1.0F - s_abs(dy + 42.0F)) * 1.2F) *
+      s_clamp01((24.0F - s_abs(out)) / 6.0F) *
+      0.22F,
     )
   }
   // the brow
@@ -273,6 +309,7 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0x2C2A58,
     s_clamp01((2.8F - s_abs(dy - (-45.0F + 0.010F * out * out))) * 1.5F) *
     s_clamp01((31.0F - s_abs(out)) / 5.0F) *
+    (0.75F + 0.25F * s_sin(34.0F * out)) *
     0.9F,
   )
   colour
@@ -289,8 +326,11 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
   // where it meets its neighbours
   let bend = 0.22F * s_sin(6.2831853F * (0.7F * along + 0.2F))
   let edge = s_cos(6.2831853F * (4.0F * across + bend))
-  let fine = s_cos(6.2831853F * (13.0F * across - bend * 2.0F))
-  let shade = (1.0F - 0.36F * edge * edge * edge * edge) * (1.0F - 0.05F * fine)
+  let fine = s_cos(6.2831853F * (17.0F * across - bend * 2.0F))
+  let micro = s_cos(6.2831853F * (31.0F * across - bend * 3.0F))
+  let shade = (1.0F - 0.36F * edge * edge * edge * edge) *
+    (1.0F - 0.05F * fine) *
+    (1.0F - 0.025F * micro)
   let base = s_mix_colour(0x3F478C, 0xB6BFF0, s_smooth(along))
   let ring = s_abs(along - 0.36F)
   let lit = s_clamp01((0.055F - ring) / 0.055F) * 0.55F
@@ -311,8 +351,9 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
   let across = x / 128.0F
   let along = y / 128.0F
   let weave = 1.0F +
-    0.045F * s_sin(x * 0.9F) * s_sin(y * 0.9F) +
-    0.025F * s_sin(x * 2.3F + 1.7F) * s_sin(y * 2.1F)
+    0.05F * s_sin(x * 0.9F) * s_sin(y * 0.9F) +
+    0.03F * s_sin(x * 2.3F + 1.7F) * s_sin(y * 2.1F) +
+    0.025F * s_sin((x + y) * 1.9F)
   let shade = (1.0F - 0.2F * along) * weave
   let mut colour = watcher_rgb(0.10F * shade, 0.38F * shade, 0.44F * shade)
   // the gold piping down the two front edges
@@ -408,9 +449,11 @@ fn watcher_skirt_texel(x : Float, y : Float) -> Int32 {
   let along = y / 128.0F
   let fold = 0.5F + 0.5F * s_cos(6.2831853F * 12.0F * across)
   let hem = s_smooth(s_clamp01((along - 0.90F) / 0.08F))
+  let thread = 0.01F * s_sin(6.2831853F * 40.0F * along)
   let shade = (0.875F - 0.075F * fold) *
     (1.0F - 0.06F * along * along) *
-    (1.0F - 0.08F * hem)
+    (1.0F - 0.08F * hem) +
+    thread
   watcher_rgb(shade, shade * 0.985F, shade)
 }
 
@@ -432,7 +475,8 @@ fn watcher_skin_texel(x : Float, y : Float) -> Int32 {
   let shade = 0.955F +
     0.045F * s_sin(3.1415927F * along) +
     0.02F * grain -
-    0.05F * knee
+    0.05F * knee -
+    0.03F * s_smooth(s_clamp01((along - 0.88F) / 0.12F))
   let red = Float::from_int(0xEE) / 255.0F * shade
   let green = Float::from_int(0xC4) / 255.0F * shade
   let blue = Float::from_int(0xB2) / 255.0F * shade
@@ -444,7 +488,8 @@ fn watcher_skin_texel(x : Float, y : Float) -> Int32 {
 // has form where the light falls across it
 fn watcher_top_texel(x : Float, y : Float) -> Int32 {
   let along = y / 256.0F
-  let weave = 0.018F * s_sin(x * 1.1F) * s_sin(y * 0.9F)
+  let weave = 0.018F * s_sin(x * 1.1F) * s_sin(y * 0.9F) +
+    0.015F * s_sin(6.2831853F * 24.0F * x / 128.0F)
   let seam = s_smooth(s_clamp01((0.006F - s_abs(x / 128.0F - 0.33F)) / 0.006F)) +
     s_smooth(s_clamp01((0.006F - s_abs(x / 128.0F - 0.67F)) / 0.006F))
   let neck = s_smooth(s_clamp01((along - 0.90F) / 0.08F))

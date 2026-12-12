@@ -2142,16 +2142,19 @@ fn watcher_hair_parts() -> Array[WPatch] {
   )
   // the long hair, longest at the middle of the back and shorter toward the
   // face: an inner row to the shoulder blades, an outer one over it, staggered
-  for row in [(0.0F, 1.2F, 0.0145F, 0.0F), (0.026F, 1.055F, 0.0155F, 0.021F)] {
+  for row in [(0.0F, 1.2F, 0.0098F, 0.0F), (0.0375F, 1.055F, 0.0105F, 0.022F)] {
     let (shift, reach, thick, layer) = row
-    for strand in 0..<14 {
-      let share = (Float::from_int(strand) + 0.5F) / 14.0F
+    for strand in 0..<20 {
+      let share = (Float::from_int(strand) + 0.5F) / 20.0F
       let theta = turns * (0.375F + 0.75F * share) + shift
       let off = (theta - 1.5F * turns) / turns
       let round_back = off * off
-      let tip = reach + (0.025F + layer * 3.0F) * round_back
-      let twist = 0.035F * (if strand % 2 == 0 { 1.0F } else { -1.0F })
-      let flick = 0.04F * off
+      let tip = reach +
+        (0.025F + layer * 3.0F) * round_back +
+        0.02F * (watcher_hash(strand, 2, 90) - 0.5F)
+      let parity = if layer > 0.01F { (strand + 1) % 2 } else { strand % 2 }
+      let twist = 0.055F * (if parity == 0 { 1.0F } else { -1.0F })
+      let flick = 0.05F * off
       watcher_hair_add(
         parts,
         theta,
@@ -2190,21 +2193,23 @@ fn watcher_hair_parts() -> Array[WPatch] {
   }
   // a third, shorter layer over the two: fine locks that end around the
   // shoulder blades, lifted further off the head so the mass has depth
-  for strand in 0..<10 {
-    let share = (Float::from_int(strand) + 0.5F) / 10.0F
-    let theta = turns * (0.375F + 0.75F * share) + 0.045F
+  for strand in 0..<12 {
+    let share = (Float::from_int(strand) + 0.5F) / 12.0F
+    let theta = turns * (0.375F + 0.75F * share) + 0.056F
     let off = (theta - 1.5F * turns) / turns
-    let tip = 0.98F + 0.035F * off * off
+    let tip = 0.98F +
+      0.03F * off * off +
+      0.018F * (watcher_hash(strand, 3, 91) - 0.5F)
     watcher_hair_add(
       parts,
       theta,
       1.55F,
       tip,
-      0.05F * off,
-      0.045F * (if strand % 2 == 0 { 1.0F } else { -1.0F }),
-      0.010F,
+      0.06F * off,
+      0.05F * (if strand % 2 == 0 { 1.0F } else { -1.0F }),
+      0.008F,
       2.2F,
-      0.048F,
+      0.05F,
       Vec3F::zero(),
       0.9F,
     )
@@ -2311,8 +2316,9 @@ fn watcher_hair_parts() -> Array[WPatch] {
   for side in [1.0F, -1.0F] {
     for
       part in [
-        (0.4167F, 1.1F, 0.011F, 2.2F, 0.004F, 0.012F, 0.9F),
-        (0.45F, 1.26F, 0.009F, 2.0F, -0.006F, 0.02F, 0.8F),
+        (0.412F, 1.08F, 0.0065F, 2.3F, 0.003F, 0.012F, 0.9F),
+        (0.420F, 1.17F, 0.0060F, 2.1F, 0.005F, 0.014F, 0.85F),
+        (0.452F, 1.27F, 0.0058F, 2.2F, -0.006F, 0.02F, 0.8F),
       ] {
       let (bearing, tip, radius, flat, drift_x, drift_z, vspan) = part
       watcher_hair_add(

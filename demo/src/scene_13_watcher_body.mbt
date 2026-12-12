@@ -1420,9 +1420,21 @@ fn watcher_hand_parts() -> Array[WPatch] {
               y: 0.79F,
               z: wrist.z + (Float::from_int(knuckle) - 1.5F) * 0.0148F,
             },
-            0.012F,
-            Vec3F::{ x: side * 0.0022F, y: 0.0F, z: 0.0F, },
+            0.013F,
+            Vec3F::{ x: side * 0.0030F, y: 0.0F, z: 0.0F, },
           )
+          if knuckle < 3 {
+            point = sculpt_move(
+              point,
+              Vec3F::{
+                x: middle + side * 0.012F,
+                y: 0.788F,
+                z: wrist.z + (Float::from_int(knuckle) - 1.0F) * 0.0148F,
+              },
+              0.007F,
+              Vec3F::{ x: -side * 0.0012F, y: 0.0F, z: 0.0F, },
+            )
+          }
         }
         point
       },
@@ -1458,8 +1470,16 @@ fn watcher_hand_parts() -> Array[WPatch] {
       for piece in [(0.46F, first), (0.31F, second), (0.23F, third)] {
         theta += piece.1
         let from = joints[joints.length() - 1]
+        let fan = Vec3F::{
+          x: 0.0F,
+          y: 0.0F,
+          z: (Float::from_int(finger) - 1.5F) * 0.0016F,
+        }
         joints.push(
-          vector_add(from, vector_scale(turn(theta), reach * piece.0)),
+          vector_add(
+            vector_add(from, vector_scale(turn(theta), reach * piece.0)),
+            fan,
+          ),
         )
       }
       // the root lies 4 mm inside the palm
@@ -2142,10 +2162,10 @@ fn watcher_hair_parts() -> Array[WPatch] {
   )
   // the long hair, longest at the middle of the back and shorter toward the
   // face: an inner row to the shoulder blades, an outer one over it, staggered
-  for row in [(0.0F, 1.2F, 0.0098F, 0.0F), (0.0375F, 1.055F, 0.0105F, 0.022F)] {
+  for row in [(0.0F, 1.2F, 0.0088F, 0.0F), (0.0375F, 1.055F, 0.0094F, 0.022F)] {
     let (shift, reach, thick, layer) = row
-    for strand in 0..<20 {
-      let share = (Float::from_int(strand) + 0.5F) / 20.0F
+    for strand in 0..<24 {
+      let share = (Float::from_int(strand) + 0.5F) / 24.0F
       let theta = turns * (0.375F + 0.75F * share) + shift
       let off = (theta - 1.5F * turns) / turns
       let round_back = off * off
@@ -2165,12 +2185,16 @@ fn watcher_hair_parts() -> Array[WPatch] {
         thick,
         2.4F,
         layer,
-        Vec3F::zero(),
+        Vec3F::{
+          x: 0.008F * (watcher_hash(strand, 12, 92) - 0.5F),
+          y: 0.0F,
+          z: 0.008F * (watcher_hash(strand, 13, 93) - 0.5F),
+        },
         1.0F,
       )
       // every other lock of the outer row forks above its tip, its prong
       // leaving sideways and ending lower: the hair ends in points, not a hem
-      if layer > 0.0F && strand % 2 == 0 {
+      if layer > 0.0F || strand % 3 == 0 {
         let sign = if strand / 2 % 2 == 0 { 1.0F } else { -1.0F }
         watcher_hair_fork(
           parts,
@@ -2181,7 +2205,11 @@ fn watcher_hair_parts() -> Array[WPatch] {
           twist,
           thick,
           layer,
-          0.62F,
+          if layer > 0.0F {
+            0.62F
+          } else {
+            0.74F
+          },
           Vec3F::{
             x: -s_sin(theta) * 0.03F * sign,
             y: -0.01F - 0.04F * watcher_hash(strand, 3, 51),
@@ -2233,7 +2261,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
     )
   }
   // flyaways: thin strands that escape the mass, at uneven bearings
-  for strand in 0..<8 {
+  for strand in 0..<14 {
     let bearing = 0.34F + 0.30F * watcher_hash(strand, 6, 77)
     let tip = 1.16F + 0.22F * watcher_hash(strand, 7, 78)
     watcher_hair_add(
@@ -2243,7 +2271,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
       tip,
       0.10F * (watcher_hash(strand, 8, 79) - 0.5F),
       0.06F * (watcher_hash(strand, 9, 80) - 0.5F),
-      0.0032F,
+      0.0026F,
       1.8F,
       0.055F,
       Vec3F::{

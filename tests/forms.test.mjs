@@ -5,6 +5,7 @@ import { bytes } from "./helpers.mjs";
 import buildMechanical from "../scripts/agent/scenes/forms/mechanical.mjs";
 import buildAxial from "../scripts/agent/scenes/forms/axial.mjs";
 import buildMultiLeg from "../scripts/agent/scenes/forms/multileg.mjs";
+import buildHumanoid from "../scripts/agent/scenes/forms/humanoid.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);
@@ -345,6 +346,84 @@ test("the multi-legged reference form plants each foot on its closed-form gait t
   // the same declaration and tick give the same report and plan
   const again = create_agent_field(bytes);
   const second = buildMultiLeg(again);
+  assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
+  assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
+});
+
+test("the humanoid reference form plants its feet and counter-swings its arms", () => {
+  const engine = create_agent_field(bytes);
+  const handle = buildHumanoid(engine);
+  const form = handle.spec;
+  assert.equal(engine.lastCode, 0);
+  const report = engine.skeletonReport({ target: handle.root });
+  assert.equal(report.code, 0);
+  assert.equal(report.bones, 15);
+  assert.equal(report.roots, 1);
+  assert.equal(report.joints.length, 9);
+  const observed = engine.observe().entities;
+  const entity = (id) => observed.find((item) => item.id === id);
+  const expectedParents = {
+    pelvis: 0, torso: "pelvis", head: "torso",
+    l_shoulder: "torso", l_elbow: "l_shoulder", l_hand: "l_elbow",
+    r_shoulder: "torso", r_elbow: "r_shoulder", r_hand: "r_elbow",
+    l_hip: "pelvis", l_knee: "l_hip", l_foot: "l_knee",
+    r_hip: "pelvis", r_knee: "r_hip", r_foot: "r_knee",
+  };
+  for (const [name, parent] of Object.entries(expectedParents)) {
+    assert.equal(entity(handle.parts[name]).parentId, parent === 0 ? 0 : handle.parts[parent], `${name} parent`);
+  }
+  const reported = new Map(report.joints.map((joint) => [joint.name, joint]));
+  const limitsOf = (name) => ({ head: form.jointLimits.neck, l_shoulder: form.jointLimits.shoulder, r_shoulder: form.jointLimits.shoulder, l_elbow: form.jointLimits.elbow, r_elbow: form.jointLimits.elbow, l_hip: form.jointLimits.hip, r_hip: form.jointLimits.hip, l_knee: form.jointLimits.knee, r_knee: form.jointLimits.knee })[name];
+  for (const name of ["head", "l_shoulder", "r_shoulder", "l_elbow", "r_elbow", "l_hip", "r_hip", "l_knee", "r_knee"]) {
+    const joint = reported.get(name);
+    assert.equal(joint.type, "revolute");
+    assert.deepEqual(joint.axis, [1, 0, 0]);
+    near(joint.min, limitsOf(name).min, 1e-6, `${name} min`);
+    near(joint.max, limitsOf(name).max, 1e-6, `${name} max`);
+  }
+  // the pelvis bob is the root's position track, and the feet follow their closed form
+  const pelvisAt = (tick) => form.pelvisY + form.bob * Math.sin((4 * Math.PI * tick) / form.loopTicks);
+  const target = (side, tick) => {
+    const phase = (((tick / form.loopTicks) % 1) + form.footPhase[side]) % 1;
+    return [
+      side === "l" ? -form.hipX : form.hipX,
+      form.ankleY + form.lift * Math.max(0, -Math.sin(2 * Math.PI * phase)),
+      form.stride * Math.cos(2 * Math.PI * phase),
+    ];
+  };
+  for (const tick of [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]) {
+    const plan = engine.renderAt(tick);
+    near(worldPosition(worldOf(plan, handle.parts.pelvis))[1], pelvisAt(tick), 2e-3, `pelvis bob at ${tick}`);
+    for (const side of ["l", "r"]) {
+      const got = worldPosition(worldOf(plan, handle.parts[`${side}_foot`]));
+      const want = target(side, tick);
+      for (const axis of [0, 1, 2]) near(got[axis], want[axis], 2e-3, `${side} foot ${axis} at ${tick}`);
+    }
+  }
+  for (const side of ["l", "r"]) {
+    const got = (tick) => {
+      const plan = engine.renderAt(tick);
+      return worldPosition(worldOf(plan, handle.parts[`${side}_foot`]));
+    };
+    near(length(subtract(got(5), target(side, 5))), 0, 5e-2, `${side} foot between keys`);
+  }
+  // the legs are opposite each other, and the arms counter-swing the same-side leg
+  const pelvisAt0 = worldPosition(worldOf(engine.renderAt(0), handle.parts.pelvis))[1];
+  assert.ok(Math.abs(pelvisAt0 - pelvisAt(0)) < 2e-3);
+  const footZ = (side, tick) => worldPosition(worldOf(engine.renderAt(tick), handle.parts[`${side}_foot`]))[2];
+  near(footZ("l", 0) - footZ("r", 0), 2 * form.stride, 2e-3, "the two feet are half a cycle apart");
+  for (const tick of [0, 15, 30, 45, 60]) {
+    const left = localOf(engine, handle.tracks.l_shoulder, tick).x;
+    const right = localOf(engine, handle.tracks.r_shoulder, tick).x;
+    near(left + right, 0, 2e-3, `arms counter-swing at ${tick}`);
+    assert.ok(Math.abs(left) <= form.jointLimits.shoulder.max + 1e-6);
+    assert.ok(Math.abs(right) <= form.jointLimits.shoulder.max + 1e-6);
+  }
+  near(localOf(engine, handle.tracks.head, 0).x, 0.06, 1e-3, "head nod up");
+  near(localOf(engine, handle.tracks.head, 60).x, -0.06, 1e-3, "head nod down");
+  // the same declaration and tick give the same report and plan
+  const again = create_agent_field(bytes);
+  const second = buildHumanoid(again);
   assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
   assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
 });

@@ -3099,6 +3099,8 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **2.3 B3 第五至八刀（2026-12-12）：人形、有翼、混合肢体、植物与七类图像验收，无协议变化。** 人形 15 骨/9 关节（闭式足端 + 两骨 IK、骨盆起伏、反相摆臂）；有翼 9 骨/6 关节（肩肘绕 Z 拍动、左右镜像、翼尖二维链）；混合肢体 21 骨/13 关节（人马四腿小跑 + 人形两臂，一手一足两条闭式链）；植物 9 骨/8 关节（四向两节枝、叶尖闭式摆）。四类的验收表都检查父级图、类型/轴/限位、闭式目标 ≤2e-3 与重复构建哈希；`agent lint` 全部无错误。`scripts/check/forms.mjs` 把七个形态各 4 帧接触表写入 `tmp/forms/`，每帧检查在视、覆盖与诊断，SwiftShader 一次跑完七类全 pass。默认 13 章不受影响。MoonBit 203/203，Node 350/350。**2.3 七类资产、验收表与图像门禁齐全**；机械类含 ArtLLM 的四项指标。
 
+**2.2 A4 第六刀（2026-12-12）：逐材质折射率，A/A 方案落地，Protocol 71 / Plan 72。** 决策一取方案 A：`engine.ior(id, value)` 1.0–2.5（默认 1.5），实体 `ENT_IOR`、`ENTITY_WORDS` 78、`PLAN_RECORD_WORDS` 82，`PARTICLE_ADDRESS` 2,392,576；非默认才进五类哈希与分组键。WebGL2 加 `uIor`，WebGPU 的 `ior` 正好填在 model 矩阵前的填充字（float 75），`features.refraction` 改为 `"two-interface-far-depth-material-ior"`；内散射仍是材质 `scatter`，取值表留在页面层。决策二取方案 A：保留自动单探针。**证据**：`refractionIor` 两后端逐位相同——η=1.25 位移 −161.9 对 −157.0 千分位、η=2.5 −358.1 对 −352.6，绿/蓝 0.3505/0.3841 对 0.3545/0.3859；`refractionSlab` 与 `sceneIndirect*` 不变。13 章 state/install 哈希 A/B 相同，plan 哈希因 Plan 版本字与记录多一字而变化，SwiftShader 像素逐字节相同；真机仅 gallery WebGL2 与 atrium WebGPU 摘要因驱动重编译变化。两环境 `physics` 200/200，MoonBit 203/203，Node 351/351。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

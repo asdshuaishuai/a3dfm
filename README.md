@@ -43,7 +43,7 @@
   - Agent 行为基准 `node scripts/agent/bench.mjs`：十二个只有自然语言规格的任务（建模、时间结构、渲染参数、物理规则各三题）与求值状态上的闭式判据，`mcp` 与 `raw`（批量协议之前的接口形态）两种工具面对照，OpenAI 兼容端点适配器，JSON 与 Markdown 报告；`--selftest` 不联网验证十二个判据。
   - MCP 服务器 `node scripts/agent/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0，双时代（2026-07-28 的每请求 `_meta`，与 2025-11-25 的 `initialize` 握手）；七个工具的 schema 合计约 801 token（预算 1,200），规格按十个专题由 `inspect(topic)` 渐进披露；`--log` 记录会话、`--replay` 按哈希回放校验；`applyScene` 的 `canonical: true` 另带三份 SHA-256 回执，回放一并比对。
   - 受控改进 `engine.rsi(spec)`：把目标写成指标（取景距离、材质与环境字段、拾取命中、lint、物理、间隙），Objective Spec 一次给定、运行中不可改；候选一律在暂存修订上求值，接受才提交、拒绝即回滚，已发布状态、tick 与拾取选中不被触碰；声明式变异算子、确定性参数扫描（`sweep`）、带种子的偏移（`jitter`）与显式提议（`set`），预算与接受策略写在 Spec 里；同 Spec 同种子得到逐位相同的历史，无头、不读像素。入口：`node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json`、MCP 的 `rsi` 工具与页面的“静态 RSI”按钮，跑的是同一个循环。
-  - 视觉闭环与 CI 门禁：`agent.mjs diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 198 项物理判据；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
+  - 视觉闭环与 CI 门禁：`agent.mjs diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 200 项物理判据；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
 
 ---
 
@@ -81,7 +81,7 @@
    - `stateHash` / `planHash` 由 `engine.wasm` 内的 Q16.16 定点权威世界产生，跨浏览器、跨 GPU 逐位一致；内部采用高速 64 位非密码学乘法摘要（详见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md)），用于变更检测、缓存键与确定性回归，不作为密码学防篡改签名。
    - 导出的 PNG 回执中的 `output.sha256` 是对本次生成的 PNG 文件字节流计算的标准 SHA-256，用于验证交付文件完整性；跨机器复现一致性请比对同回执中的 `stateHash` 与 `planHash`。
 2. **双后端“物理一致”的精确粒度**：
-   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **99 项解析判据（双后端共 198 项，线性辐射度与几何闭式解，容差 1%–8%，0 失败）** 以及三道像素门禁：两档比对容差（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）、相差超过 48 级的像素占比的逐章棘轮（上限只下调）、重复与顺序（同一帧画两遍、隔着别的章节再画一遍，逐字节相同）。
+   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **100 项解析判据（双后端共 200 项，线性辐射度与几何闭式解，容差 1%–8%，0 失败）** 以及三道像素门禁：两档比对容差（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）、相差超过 48 级的像素占比的逐章棘轮（上限只下调）、重复与顺序（同一帧画两遍、隔着别的章节再画一遍，逐字节相同）。
    - Agent 决策所依赖的 `applyScene()`、`patchScene()`、`observe()`、`observeText()`、`query()`、`lint()`、`checkPhysics()`、`rsi()` 与 `renderPlan()` 全部来自 `engine.wasm`，与 GPU 后端无关。
 3. **两类扩散能力的状态区分**：
    - **已交付可用**：2D 参数域几何引导边缘保持扩散填色（`engine.paint`）与 3D 散点/噪声体积场（`engine.scatter`：`isotropic / anisotropic / advect / noise`），均为纯确定性数学算子并通过双后端物理判据。
@@ -90,7 +90,7 @@
    - **空间范围**：权威坐标是 Q16.16 定点（最小步长 `1.526e-5`）；实体、相机与主光的世界位置以 `Int64` 存放，量程 ±2^30 单位，相机离开 ±16 的盒子后，计划里的位置改以吸附到整单位的相机位置为原点（V2 工作包 3.1，2026-12-06）。粒子、碰撞体与散点场写在一个 32 位的锚帧里（`engine.anchor`，±16 的盒子），锚可以放在世界任何地方；一个世界只有一个锚；分块索引与逐块的局部帧量过之后暂不做（触发条件见[下一版设计文档 §17.14](docs/agentfield-next-version-design.md)）。实体预算由作者声明（`engine.worldBudget({ entities })`，四档 64 / 256 / 1024 / 4096，不进任何哈希）。
    - **事务回滚**：`engine.transact()` 与 `beginRevision/rollbackRevision` 覆盖 `World` 状态、实体标签以及事务内新建的网格/贴图配额（失败回滚自动回收 ID 与字节配额，双后端 GPU 缓存按内容哈希校验）。
    - **数值校验**：任何不是数的值——`NaN`、`Infinity`、字符串、缺分量的向量、超出 Int32 的整数——在每条命令入口被拒绝（`-5` / `-6`）且不触碰状态，诊断点名参数（`AF202`）；在此之前 `cameraFocal([0, 6, NaN])` 会把相机放到目标正上方并返回 0。
-   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 203 项 MoonBit 内核测试 + 350 项无头 Node 桥接/协议/契约/场景回归测试（三十二个文件；含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕的闭式生成器在全部 720 个 tick 上有限且循环首尾逐位一致、引擎骨架上的鹈鹕对它逐部件不超出上界（刚体件与双眼精确）、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十三章共用一个资源库仍不超限、目录里的卡片与列出来的章节一致，七类形态参照资产（机械、轴向、多足、人形、有翼、混合肢体、植物）的关节类型/轴/限位/父级图、闭式行波、足端步态、翼尖与手端链由世界矩阵反解逐条验收，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行，CI 在 SwiftShader 上自动跑 WGSL 编译与 198 项判据。
+   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 203 项 MoonBit 内核测试 + 351 项无头 Node 桥接/协议/契约/场景回归测试（三十二个文件；含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕的闭式生成器在全部 720 个 tick 上有限且循环首尾逐位一致、引擎骨架上的鹈鹕对它逐部件不超出上界（刚体件与双眼精确）、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十三章共用一个资源库仍不超限、目录里的卡片与列出来的章节一致，七类形态参照资产（机械、轴向、多足、人形、有翼、混合肢体、植物）的关节类型/轴/限位/父级图、闭式行波、足端步态、翼尖与手端链由世界矩阵反解逐条验收，逐材质折射率的默认值/边界/分组/提交回滚与规范化哈希由桥接测试覆盖，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行，CI 在 SwiftShader 上自动跑 WGSL 编译与 200 项判据。
 5. **实测性能基准**：
    - **CPU 计划求值与分组**（`node scripts/check/plan-bench.mjs`，Node 22，2026-12-11，Protocol 62 / Plan 66）：16 实体静止 `57 µs/帧`；64 实体静止 `57 µs/帧`、全动态 `225 µs/帧`；1024 实体静止 `0.46 ms/帧`、全动态 `0.93 ms/帧`；4096 实体静止 `2.0 ms/帧`。
    - **真实核显帧时间**（Intel UHD Graphics 730，768×480 `final` 档，页面档位，30 帧中位数，WebGL2 / WebGPU；Protocol 61 / Plan 65，提交 `dd235f8`，由 `node scripts/check/bench-hw.mjs` 采集，完整矩阵见[下一版设计文档附录 A.2](docs/agentfield-next-version-design.md)）：`solar` `9.9 / 19.5 ms`、`forge` `11.9 / 16.4`、`studio` `14.7 / 17.4`、`physics` `15.3 / 17.8`、`orrery` `18.9 / 19.6`、`atmosphere` `27.5 / 20.5`、`lens` `25.9 / 24.3`、`gallery` `30.0 / 27.1`、`pelican` `27.4 / 32.9`、`atrium` `39.8 / 29.3`；`blackhole`（960×600）`24.4 / 26.2`、`assembly`（1536×960）`100.8 / 72.1`。1920×1080：`studio` `52.4 / 45.0 ms`、`blackhole` `67.7 / 65.6`、`pelican` `100.8 / 65.2`、`gallery` `112.7 / 87.4`、`atrium` `122.3 / 82.5`。**如实记**：V2 路线图主线三的目标（核显 768×480 全场景 ≥ 60 fps）没有达到，里程碑里的 `gallery` ≤ 22 ms、`atrium` ≤ 18 ms 也没有达到；重反射、体积与 1080p 仍有余量，逐条见[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)。
@@ -114,7 +114,7 @@ a3dfm/
 │   └── web/                 #   静态站点入口（index.html / style.css 是源文件，其余由构建生成）
 ├── docs/                    # 中文设计与演进文档（见 docs/README.md）
 ├── scripts/                 # 工具链：dev / check / agent
-├── tests/                   # Node 领域自动化测试（350 项，三十二个文件）
+├── tests/                   # Node 领域自动化测试（351 项，三十二个文件）
 └── .github/workflows/       # deploy-pages.yml（构建、测试并发布展厅）；gpu-gate.yml（SwiftShader 上的 WGSL 编译与物理判据门禁）
 ```
 

@@ -94,6 +94,12 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     s_clamp01(-dy / 8.0F + 4.0F) *
     0.18F,
   )
+  colour = watcher_over(
+    colour,
+    0xA95A62,
+    s_clamp01(watcher_inside((s_abs(dx) - 14.0F) / 2.4F, (dy - 67.0F) / 2.0F)) *
+    0.20F,
+  )
   // the nostril shadows
   colour = watcher_over(
     colour,
@@ -101,7 +107,8 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     s_clamp01(watcher_inside((s_abs(dx) - 9.0F) / 2.2F, (dy - 36.0F) / 1.6F)) *
     0.30F,
   )
-  let smile = dy - 65.0F + 0.03F * dx * dx
+  let bow = s_clamp01(1.0F - dx / 3.0F * (dx / 3.0F))
+  let smile = dy - 65.0F + 0.03F * dx * dx - 1.2F * bow
   colour = watcher_over(
     colour,
     0xA94E59,
@@ -195,6 +202,18 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0xFFEDE2,
     s_clamp01(watcher_inside((s_abs(dx) - 70.0F) / 26.0F, (dy - 20.0F) / 12.0F)) *
     0.12F,
+  )
+  colour = watcher_over(
+    colour,
+    0xC98F7C,
+    s_clamp01(watcher_inside((s_abs(dx) - 96.0F) / 22.0F, (dy + 10.0F) / 24.0F)) *
+    0.12F,
+  )
+  colour = watcher_over(
+    colour,
+    0xF2B0A2,
+    s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 26.0F, (dy - 24.0F) / 6.0F)) *
+    0.08F,
   )
   colour = watcher_over(
     colour,
@@ -391,13 +410,19 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
   // nine strand lines wander down the lock, each with its own phase: the
   // texture carries the hair strand detail, so the geometry stays coarse
   let mut strands = 0.0F
+  let mut tones = 0.0F
   for line in 0..<9 {
     let share = (Float::from_int(line) + 0.5F) / 9.0F
     let wander = 0.018F *
       s_sin(6.2831853F * (0.45F * along + 0.11F * Float::from_int(line)))
     let distance = s_abs(across - share - wander)
-    strands += s_smooth(s_clamp01((0.011F - distance) / 0.011F))
+    let hit = s_smooth(s_clamp01((0.011F - distance) / 0.011F))
+    strands += hit
+    tones += hit * (0.5F + 0.5F * s_sin(2.3F * Float::from_int(line) + 1.7F))
   }
+  let root = s_smooth(s_clamp01((0.12F - along) / 0.12F))
+  let tip = s_smooth(s_clamp01((along - 0.86F) / 0.14F))
+
   let shade = (1.0F - 0.36F * edge * edge * edge * edge) *
     (1.0F - 0.05F * fine) *
     (1.0F - 0.025F * micro)
@@ -407,11 +432,14 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
   let red = Float::from_int((base >> 16) & 0xFF) * shade
   let green = Float::from_int((base >> 8) & 0xFF) * shade
   let blue = Float::from_int(base & 0xFF) * shade
-  let thread = watcher_over(
+  let mut thread = watcher_over(
     watcher_rgb(red / 255.0F, green / 255.0F, blue / 255.0F),
     0xDDE6FF,
-    strands * 0.16F,
+    strands * 0.10F,
   )
+  thread = watcher_over(thread, 0xE8EEFF, tones * 0.10F)
+  thread = watcher_over(thread, 0x2A3060, root * 0.22F)
+  thread = watcher_over(thread, 0xEAF0FF, tip * 0.16F)
   watcher_over(thread, 0xEAF0FF, lit * 0.30F)
 }
 

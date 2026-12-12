@@ -2188,6 +2188,27 @@ fn watcher_hair_parts() -> Array[WPatch] {
       }
     }
   }
+  // a third, shorter layer over the two: fine locks that end around the
+  // shoulder blades, lifted further off the head so the mass has depth
+  for strand in 0..<10 {
+    let share = (Float::from_int(strand) + 0.5F) / 10.0F
+    let theta = turns * (0.375F + 0.75F * share) + 0.045F
+    let off = (theta - 1.5F * turns) / turns
+    let tip = 0.98F + 0.035F * off * off
+    watcher_hair_add(
+      parts,
+      theta,
+      1.55F,
+      tip,
+      0.05F * off,
+      0.045F * (if strand % 2 == 0 { 1.0F } else { -1.0F }),
+      0.010F,
+      2.2F,
+      0.048F,
+      Vec3F::zero(),
+      0.9F,
+    )
+  }
   // loose strands that leave the mass and cross it, thin and shorter
   for strand in 0..<7 {
     let share = Float::from_int(strand) / 6.0F
@@ -2204,6 +2225,28 @@ fn watcher_hair_parts() -> Array[WPatch] {
       0.03F,
       Vec3F::zero(),
       0.8F,
+    )
+  }
+  // flyaways: thin strands that escape the mass, at uneven bearings
+  for strand in 0..<8 {
+    let bearing = 0.34F + 0.30F * watcher_hash(strand, 6, 77)
+    let tip = 1.16F + 0.22F * watcher_hash(strand, 7, 78)
+    watcher_hair_add(
+      parts,
+      turns * bearing,
+      1.545F,
+      tip,
+      0.10F * (watcher_hash(strand, 8, 79) - 0.5F),
+      0.06F * (watcher_hash(strand, 9, 80) - 0.5F),
+      0.0032F,
+      1.8F,
+      0.055F,
+      Vec3F::{
+        x: 0.02F * (watcher_hash(strand, 10, 81) - 0.5F),
+        y: 0.0F,
+        z: 0.02F * (watcher_hash(strand, 11, 82) - 0.5F),
+      },
+      0.7F,
     )
   }
   // the crown: short clumps that leave the top of the head together and lie
@@ -2748,6 +2791,32 @@ fn watcher_gold_parts() -> Array[WPatch] {
   let head_middle = Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
   parts.push(
     watcher_star(seat, vector_sub(seat, head_middle), 0.024F, blank, W_TAG_HEAD),
+  )
+  // a gold hairpin on the other temple: a chain of small beads ending in a
+  // tiny star, lying on the hair
+  let pin_theta = 6.2831853F * 0.19F
+  for step in 0..<5 {
+    let y = 1.566F - 0.014F * Float::from_int(step)
+    parts.push(
+      watcher_ball(
+        watcher_on_head(pin_theta, y, 0.019F),
+        Vec3F::{ x: 0.0032F, y: 0.0032F, z: 0.0032F, },
+        4,
+        8,
+        blank,
+        W_TAG_HEAD,
+      ),
+    )
+  }
+  let pin_bottom = watcher_on_head(pin_theta, 1.502F, 0.019F)
+  parts.push(
+    watcher_star(
+      pin_bottom,
+      vector_normalize(vector_sub(pin_bottom, head_middle)),
+      0.009F,
+      blank,
+      W_TAG_HEAD,
+    ),
   )
   for edge in [W_COAT_FROM, W_COAT_TO] {
     // the cloth lies from the edge toward the back: on one front edge that is

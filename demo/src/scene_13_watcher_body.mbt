@@ -593,7 +593,7 @@ fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
       point,
       Vec3F::{ x: sign * 0.062F, y: 1.428F, z: 0.05F, },
       0.045F,
-      Vec3F::{ x: sign * 0.004F, y: 0.0F, z: 0.004F, },
+      Vec3F::{ x: sign * 0.006F, y: 0.0F, z: 0.006F, },
     )
   }
   // the brow
@@ -601,7 +601,7 @@ fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
     point,
     Vec3F::{ x: 0.0F, y: 1.512F, z: 0.088F, },
     0.045F,
-    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0035F, },
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0045F, },
   )
   // the sockets of the eyes, the least bit in
   for sign in [1.0F, -1.0F] {
@@ -609,19 +609,19 @@ fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
       point,
       Vec3F::{ x: sign * 0.038F, y: 1.478F, z: 0.09F, },
       0.027F,
-      Vec3F::{ x: 0.0F, y: 0.0F, z: -0.003F, },
+      Vec3F::{ x: 0.0F, y: 0.0F, z: -0.0035F, },
     )
   }
   // the nose: its bridge, its tip and the underside that turns back in under it
   point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.46F, z: 0.09F, }, 0.02F, Vec3F::{
     x: 0.0F,
     y: 0.0F,
-    z: 0.005F,
+    z: 0.007F,
   })
   point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.44F, z: 0.092F, }, 0.014F, Vec3F::{
     x: 0.0F,
     y: -0.001F,
-    z: 0.011F,
+    z: 0.016F,
   })
   point = sculpt_move(
     point,
@@ -629,11 +629,25 @@ fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
     0.009F,
     Vec3F::{ x: 0.0F, y: -0.002F, z: -0.0025F, },
   )
+  for sign in [1.0F, -1.0F] {
+    point = sculpt_move(
+      point,
+      Vec3F::{ x: sign * 0.011F, y: 1.432F, z: 0.082F, },
+      0.008F,
+      Vec3F::{ x: sign * 0.0015F, y: 0.0F, z: 0.0025F, },
+    )
+  }
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: 0.0F, y: 1.412F, z: 0.086F, },
+    0.006F,
+    Vec3F::{ x: 0.0F, y: 0.0F, z: -0.0012F, },
+  )
   // the lips: a mound, each lip, the line between them and the crease below
   point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.396F, z: 0.079F, }, 0.03F, Vec3F::{
     x: 0.0F,
     y: 0.0F,
-    z: 0.0045F,
+    z: 0.006F,
   })
   point = sculpt_move(
     point,
@@ -656,13 +670,13 @@ fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
   point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.379F, z: 0.08F, }, 0.013F, Vec3F::{
     x: 0.0F,
     y: 0.0F,
-    z: -0.0015F,
+    z: -0.0020F,
   })
   // the chin: forward a little
   point = sculpt_move(point, Vec3F::{ x: 0.0F, y: 1.354F, z: 0.05F, }, 0.028F, Vec3F::{
     x: 0.0F,
     y: 0.0F,
-    z: 0.008F,
+    z: 0.010F,
   })
   point
 }
@@ -2044,6 +2058,21 @@ fn watcher_body_parts() -> Array[WPatch] {
         fold: 0.0F,
       }
     }
+    let at_fold = fn(
+      y : Float,
+      half : Float,
+      depth : Float,
+      fold : Float,
+    ) -> WRing {
+      WRing::{
+        y,
+        x: side * (0.15F + (1.265F - y) * 0.19F),
+        z: (1.265F - y) * 0.11F,
+        rx: half,
+        rz: depth,
+        fold,
+      }
+    }
     let arm : Array[WRing] = []
     for
       row in [
@@ -2074,9 +2103,10 @@ fn watcher_body_parts() -> Array[WPatch] {
         (0.9F, 0.084F, 0.08F),
         (0.878F, 0.089F, 0.085F),
       ] {
-      sleeve.push(at(row.0, row.1, row.2))
+      let fold = if row.0 < 0.98F { 0.45F } else { 0.15F }
+      sleeve.push(at_fold(row.0, row.1, row.2, fold))
     }
-    parts.push(watcher_stack(sleeve, 0.0F, 1.0F, 0, 0.0F, 28, coat, tag))
+    parts.push(watcher_stack(sleeve, 0.0F, 1.0F, 7, 0.03F, 28, coat, tag))
     let lining : Array[WRing] = []
     for
       row in [
@@ -2271,6 +2301,34 @@ fn watcher_hair_parts() -> Array[WPatch] {
       }
     }
   }
+  // a shell behind the long locks: from the crown round the back of the head
+  // to below the nape, so the mass has no gaps through to the scalp
+  parts.push(WPatch::{
+    rows: 14,
+    cols: 40,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let theta = turns * (0.40F + 0.70F * a)
+      let top = 1.603F
+      let bottom = 1.02F
+      let y = top - (top - bottom) * b
+      let nape = 1.435F
+      if y >= nape {
+        watcher_on_head(theta, y, 0.008F)
+      } else {
+        let foot = watcher_on_head(theta, nape, 0.008F)
+        let hang = (nape - y) / (nape - bottom)
+        let taper = 1.0F - 0.14F * hang
+        Vec3F::{ x: foot.x * taper, y, z: foot.z * taper - 0.008F * hang, }
+      }
+    },
+    away: fn(_a : Float, _b : Float) -> Vec3F {
+      Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) {
+      watcher_uv(w_rect_hair(), a, b * 0.9F)
+    },
+    tag: W_TAG_HAIR,
+  })
   // a third, shorter layer over the two: fine locks that end around the
   // shoulder blades, lifted further off the head so the mass has depth
   for strand in 0..<12 {

@@ -322,6 +322,31 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
     0xDCB85C,
     s_smooth(s_clamp01((0.012F - s_abs(along - 0.86F)) / 0.012F)) * edge * 0.55F,
   )
+  // two bead chains and a thin line inside each front edge: the continuous
+  // embroidery the coat was missing. 30 beads in the outer row, 18 inboard
+  let chain_band = s_smooth(s_clamp01((0.095F - rim) / 0.02F)) *
+    s_smooth(s_clamp01((rim - 0.035F) / 0.02F))
+  let chain = 0.5F +
+    0.5F *
+    s_cos(6.2831853F * 30.0F * along + 0.9F * s_sin(6.2831853F * 3.0F * across))
+  colour = watcher_over(
+    colour,
+    0xE2C46A,
+    chain_band * s_clamp01((chain - 0.55F) * 3.0F) * 0.65F,
+  )
+  colour = watcher_over(
+    colour,
+    0xDCB85C,
+    s_smooth(s_clamp01((0.008F - s_abs(rim - 0.108F)) / 0.008F)) * 0.5F,
+  )
+  let chain2_band = s_smooth(s_clamp01((0.155F - rim) / 0.02F)) *
+    s_smooth(s_clamp01((rim - 0.12F) / 0.02F))
+  let chain2 = 0.5F + 0.5F * s_cos(6.2831853F * 18.0F * along + 3.1F)
+  colour = watcher_over(
+    colour,
+    0xE2C46A,
+    chain2_band * s_clamp01((chain2 - 0.62F) * 3.0F) * 0.5F,
+  )
   colour
 }
 

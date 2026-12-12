@@ -2114,20 +2114,42 @@ fn watcher_body_parts() -> Array[WPatch] {
     let x = side * 0.076F
     for
       part in [
-        (0.045F, 0.02F, 0.037F, 0.033F, 0.07F, 10),
-        (0.026F, 0.082F, 0.036F, 0.018F, 0.03F, 8),
-        (0.03F, -0.03F, 0.029F, 0.03F, 0.033F, 8),
+        (0.045F, 0.02F, 0.037F, 0.033F, 0.07F, 10, false),
+        (0.026F, 0.082F, 0.036F, 0.018F, 0.03F, 8, true),
+        (0.03F, -0.03F, 0.029F, 0.03F, 0.033F, 8, false),
       ] {
-      parts.push(
-        watcher_ball(
-          Vec3F::{ x, y: part.0, z: part.1, },
-          Vec3F::{ x: part.2, y: part.3, z: part.4, },
-          part.5,
-          20,
-          skin,
-          foot_tag,
-        ),
+      let ball = watcher_ball(
+        Vec3F::{ x, y: part.0, z: part.1, },
+        Vec3F::{ x: part.2, y: part.3, z: part.4, },
+        part.5,
+        20,
+        skin,
+        foot_tag,
       )
+      if part.6 {
+        // the toe box carries four shallow creases between the toes
+        parts.push(WPatch::{
+          rows: ball.rows,
+          cols: ball.cols,
+          point: fn(a : Float, b : Float) -> Vec3F {
+            let mut point = (ball.point)(a, b)
+            for groove in [-0.019F, -0.006F, 0.007F, 0.019F] {
+              point = sculpt_move(
+                point,
+                Vec3F::{ x: x + groove, y: 0.028F, z: 0.107F, },
+                0.011F,
+                Vec3F::{ x: 0.0F, y: -0.0022F, z: -0.0015F, },
+              )
+            }
+            point
+          },
+          away: ball.away,
+          uv: ball.uv,
+          tag: foot_tag,
+        })
+      } else {
+        parts.push(ball)
+      }
     }
     parts.push(
       watcher_ball(
@@ -2403,7 +2425,7 @@ fn watcher_hair_add(
 ) -> Unit {
   parts.push(
     watcher_strand(
-      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 12, 12, vspan,
+      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 16, 14, vspan,
     ),
   )
 }
@@ -2623,6 +2645,44 @@ fn watcher_gold_parts() -> Array[WPatch] {
         W_TAG_BODY,
       ),
     )
+    // the lapel's inner edge gets its own thin gold trim: a V across the chest
+    let inner : Array[Vec3F] = []
+    for step in 0..<9 {
+      let share = Float::from_int(step) / 8.0F
+      let height = 1.266F - 0.185F * share
+      let span = 0.06F * (1.0F - share) * (1.0F - share)
+      let theta = 6.2831853F * (edge + sign * span)
+      let ring = watcher_coat_at(height)
+      let out = vector_normalize(Vec3F::{
+        x: s_cos(theta) / ring.rx,
+        y: 0.0F,
+        z: s_sin(theta) / ring.rz,
+      })
+      let seat = Vec3F::{
+        x: ring.x + (ring.rx + 0.006F) * s_cos(theta),
+        y: height,
+        z: ring.z + (ring.rz + 0.006F) * s_sin(theta),
+      }
+      inner.push(vector_add(seat, vector_scale(out, 0.0018F)))
+    }
+    let inner_mid = watcher_coat_at(1.17F)
+    let inner_theta = 6.2831853F * (edge + sign * 0.06F)
+    parts.push(
+      watcher_digit(
+        inner,
+        fn(t : Float) -> Float {
+          0.0011F +
+          0.0012F * (4.0F * t * (1.0F - t)).clamp(min=0.0F, max=1.0F).sqrt()
+        },
+        vector_normalize(Vec3F::{
+          x: s_cos(inner_theta) / inner_mid.rx,
+          y: 0.0F,
+          z: s_sin(inner_theta) / inner_mid.rz,
+        }),
+        blank,
+        W_TAG_BODY,
+      ),
+    )
     // real gold beads along the edge, not a painted chain: ten per edge,
     // seated on the piping and pushed a little outward
     for step in 0..<10 {
@@ -2776,6 +2836,24 @@ fn watcher_gold_parts() -> Array[WPatch] {
             z: 0.0406F + 0.0875F * s_sin(psi),
           },
           Vec3F::{ x: 0.0036F, y: 0.0036F, z: 0.0036F, },
+          4,
+          8,
+          blank,
+          arm,
+        ),
+      )
+    }
+    // eight smaller beads on the braid band, between the two rings
+    for step in 0..<8 {
+      let psi = 6.2831853F * Float::from_int(step) / 8.0F
+      parts.push(
+        watcher_ball(
+          Vec3F::{
+            x: side * 0.2154F + 0.0775F * s_cos(psi),
+            y: 0.921F,
+            z: 0.0378F + 0.0752F * s_sin(psi),
+          },
+          Vec3F::{ x: 0.0030F, y: 0.0030F, z: 0.0030F, },
           4,
           8,
           blank,

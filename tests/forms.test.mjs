@@ -6,6 +6,7 @@ import buildMechanical from "../scripts/agent/scenes/forms/mechanical.mjs";
 import buildAxial from "../scripts/agent/scenes/forms/axial.mjs";
 import buildMultiLeg from "../scripts/agent/scenes/forms/multileg.mjs";
 import buildHumanoid from "../scripts/agent/scenes/forms/humanoid.mjs";
+import buildWinged from "../scripts/agent/scenes/forms/winged.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);
@@ -424,6 +425,82 @@ test("the humanoid reference form plants its feet and counter-swings its arms", 
   // the same declaration and tick give the same report and plan
   const again = create_agent_field(bytes);
   const second = buildHumanoid(again);
+  assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
+  assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
+});
+
+test("the winged reference form flaps two mirrored three-bone wings", () => {
+  const engine = create_agent_field(bytes);
+  const handle = buildWinged(engine);
+  const form = handle.spec;
+  assert.equal(engine.lastCode, 0);
+  const report = engine.skeletonReport({ target: handle.root });
+  assert.equal(report.code, 0);
+  assert.equal(report.bones, 9);
+  assert.equal(report.roots, 1);
+  assert.equal(report.joints.length, 6);
+  const observed = engine.observe().entities;
+  const entity = (id) => observed.find((item) => item.id === id);
+  const expectedParents = {
+    body: 0, head: "body", tail: "body",
+    l_shoulder: "body", l_elbow: "l_shoulder", l_tip: "l_elbow",
+    r_shoulder: "body", r_elbow: "r_shoulder", r_tip: "r_elbow",
+  };
+  for (const [name, parent] of Object.entries(expectedParents)) {
+    assert.equal(entity(handle.parts[name]).parentId, parent === 0 ? 0 : handle.parts[parent], `${name} parent`);
+  }
+  const reported = new Map(report.joints.map((joint) => [joint.name, joint]));
+  for (const [name, joint] of Object.entries({
+    head: [1, 0, 0], tail: [1, 0, 0],
+    l_shoulder: [0, 0, 1], r_shoulder: [0, 0, 1],
+    l_elbow: [0, 0, 1], r_elbow: [0, 0, 1],
+  })) {
+    assert.equal(reported.get(name).type, "revolute");
+    assert.deepEqual(reported.get(name).axis, joint);
+  }
+  near(reported.get("l_shoulder").min, form.jointLimits.shoulder.min, 1e-6);
+  near(reported.get("l_shoulder").max, form.jointLimits.shoulder.max, 1e-6);
+  near(reported.get("l_elbow").min, form.jointLimits.elbow.min, 1e-6);
+  near(reported.get("l_elbow").max, form.jointLimits.elbow.max, 1e-6);
+  // the two-link chain in closed form, mirrored left and right
+  const thetaAt = (tick) => form.flapAmplitude * Math.sin((2 * Math.PI * tick) / form.loopTicks);
+  const phiAt = (tick) => form.foldAmplitude * Math.sin((2 * Math.PI * tick) / form.loopTicks - form.foldLag);
+  const offsetAt = (tick) => {
+    const theta = thetaAt(tick);
+    const phi = phiAt(tick);
+    return [
+      form.upperLength * Math.cos(theta) + form.lowerLength * Math.cos(theta + phi),
+      form.upperLength * Math.sin(theta) + form.lowerLength * Math.sin(theta + phi),
+    ];
+  };
+  for (const tick of [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]) {
+    const plan = engine.renderAt(tick);
+    const offset = offsetAt(tick);
+    const at = (id) => worldPosition(worldOf(plan, id));
+    const left = at(handle.parts.l_tip);
+    const right = at(handle.parts.r_tip);
+    const wantLeft = [form.body[0] + form.shoulder[0] + offset[0], form.body[1] + form.shoulder[1] + offset[1], form.body[2] + form.shoulder[2]];
+    const wantRight = [form.body[0] - form.shoulder[0] - offset[0], form.body[1] + form.shoulder[1] + offset[1], form.body[2] + form.shoulder[2]];
+    for (const axis of [0, 1, 2]) {
+      near(left[axis], wantLeft[axis], 2e-3, `left tip ${axis} at ${tick}`);
+      near(right[axis], wantRight[axis], 2e-3, `right tip ${axis} at ${tick}`);
+    }
+    near(left[0] + right[0], 0, 2e-3, `wing tips are mirrored in x at ${tick}`);
+    near(left[1], right[1], 2e-3, `wing tips share a height at ${tick}`);
+    const leftShoulder = localOf(engine, handle.tracks.l_shoulder, tick).z;
+    const rightShoulder = localOf(engine, handle.tracks.r_shoulder, tick).z;
+    near(leftShoulder + rightShoulder, 0, 2e-3, `shoulders mirror at ${tick}`);
+    assert.ok(Math.abs(leftShoulder) <= form.jointLimits.shoulder.max + 1e-6);
+    assert.ok(Math.abs(localOf(engine, handle.tracks.l_elbow, tick).z) <= Math.max(-form.jointLimits.elbow.min, form.jointLimits.elbow.max) + 1e-6);
+  }
+  // the flap raises the tips at a quarter cycle and lowers them at three quarters
+  assert.ok(offsetAt(30)[1] > offsetAt(0)[1] + 0.2, `flap up ${offsetAt(30)[1]}`);
+  assert.ok(offsetAt(90)[1] < offsetAt(0)[1] - 0.2, `flap down ${offsetAt(90)[1]}`);
+  near(localOf(engine, handle.tracks.head, 0).x, -0.08, 1e-3, "head looks up");
+  near(localOf(engine, handle.tracks.tail, 60).x, -0.1, 1e-3, "tail pitches down");
+  // the same declaration and tick give the same report and plan
+  const again = create_agent_field(bytes);
+  const second = buildWinged(again);
   assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
   assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
 });

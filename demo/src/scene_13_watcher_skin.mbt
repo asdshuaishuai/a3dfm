@@ -61,6 +61,12 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0xD8A492,
     s_smooth(s_clamp01((46.0F - py) / 46.0F)) * 0.20F,
   )
+  // the bangs' shadow on the forehead
+  colour = watcher_over(
+    colour,
+    0xB07C6C,
+    s_smooth(s_clamp01((34.0F - py) / 40.0F)) * 0.38F,
+  )
   // the blush under the eyes
   colour = watcher_over(
     colour,
@@ -86,7 +92,7 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     s_clamp01(-dy / 8.0F + 4.0F) *
     0.18F,
   )
-  let smile = dy - 65.0F - 0.03F * dx * dx
+  let smile = dy - 65.0F + 0.03F * dx * dx
   colour = watcher_over(
     colour,
     0xA94E59,
@@ -273,7 +279,7 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
     0.045F * s_sin(x * 0.9F) * s_sin(y * 0.9F) +
     0.025F * s_sin(x * 2.3F + 1.7F) * s_sin(y * 2.1F)
   let shade = (1.0F - 0.2F * along) * weave
-  let mut colour = watcher_rgb(0.13F * shade, 0.46F * shade, 0.52F * shade)
+  let mut colour = watcher_rgb(0.10F * shade, 0.38F * shade, 0.44F * shade)
   // the gold piping down the two front edges
   let rim = if across < 0.5F { across } else { 1.0F - across }
   colour = watcher_over(colour, 0xDCB85C, 1.0F - s_clamp01(rim / 0.045F))

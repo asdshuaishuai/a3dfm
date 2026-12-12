@@ -2160,7 +2160,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
         flick,
         twist,
         thick,
-        3.4F,
+        2.4F,
         layer,
         Vec3F::zero(),
         1.0F,
@@ -2245,13 +2245,31 @@ fn watcher_hair_parts() -> Array[WPatch] {
     },
     tag: W_TAG_HAIR,
   })
+  // four clumps lie over the bang sheet, their tips a little lower and
+  // rounder: the sheet gives the mass, these give it strands
+  for strand in 0..<4 {
+    let share = (Float::from_int(strand) + 0.5F) / 4.0F
+    watcher_hair_add(
+      parts,
+      turns * (0.185F + 0.13F * share),
+      1.585F,
+      1.494F + 0.006F * watcher_hash(strand, 4, 63),
+      0.02F * (share - 0.5F),
+      0.006F * (share - 0.5F),
+      0.0075F,
+      2.2F,
+      0.006F,
+      Vec3F::zero(),
+      0.4F,
+    )
+  }
   // two flat locks either side of the face, down to the chest: the front one
   // frames the cheek, the one behind it falls a little shorter
   for side in [1.0F, -1.0F] {
     for
       part in [
-        (0.4167F, 1.1F, 0.012F, 2.8F, 0.004F, 0.012F, 0.9F),
-        (0.45F, 1.26F, 0.010F, 2.4F, -0.006F, 0.02F, 0.8F),
+        (0.4167F, 1.1F, 0.011F, 2.2F, 0.004F, 0.012F, 0.9F),
+        (0.45F, 1.26F, 0.009F, 2.0F, -0.006F, 0.02F, 0.8F),
       ] {
       let (bearing, tip, radius, flat, drift_x, drift_z, vspan) = part
       watcher_hair_add(

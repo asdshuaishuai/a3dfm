@@ -2593,6 +2593,21 @@ fn watcher_gold_parts() -> Array[WPatch] {
       )
     }
   }
+  // a thin gold rim on the collar's outer edge, framing the neck
+  parts.push(
+    watcher_torus(
+      Vec3F::{ x: 0.0F, y: 1.291F, z: -0.012F, },
+      Vec3F::{ x: 0.112F, y: 0.0F, z: 0.084F, },
+      0.0028F,
+      W_COAT_FROM,
+      W_COAT_TO,
+      false,
+      4,
+      40,
+      blank,
+      W_TAG_BODY,
+    ),
+  )
   parts.push(
     watcher_ball(
       Vec3F::{ x: 0.0F, y: 0.995F, z: 0.086F, },

@@ -324,9 +324,9 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   }
   s_mat(state, body, 0.0F, 0.80F, clearcoat=0.03F, scatter=0.10F)
   engine_do(state, "specular", [to_js(body), to_js(0.22F)])
-  s_mat(state, hair, 0.0F, 0.70F, clearcoat=0.03F)
-  engine_do(state, "specular", [to_js(hair), to_js(0.10F)])
-  s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.18F)
+  s_mat(state, hair, 0.0F, 0.62F, clearcoat=0.08F)
+  engine_do(state, "specular", [to_js(hair), to_js(0.22F)])
+  s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.24F)
   s_mat(state, legs, 0.0F, 0.55F, clearcoat=0.12F, scatter=0.06F)
   s_mat(state, hands, 0.0F, 0.60F, scatter=0.18F)
   s_mat(state, gold, 0.85F, 0.28F)
@@ -576,8 +576,8 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
         state,
         s_v(0.0F, 2.8F, -1.4F),
         0.02F,
-        0xFFFFFF,
-        0.10F,
+        0xFFE6CC,
+        0.16F,
         "studio-back",
       ),
     )

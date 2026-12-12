@@ -123,7 +123,42 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     colour,
     0xD19A88,
     s_clamp01(watcher_inside(out / (wide + 4.0F), (dy + 8.0F) / (half + 5.0F))) *
-    0.22F,
+    0.28F,
+  )
+  // the tear trough under each eye and the cheek's hollow
+  colour = watcher_over(
+    colour,
+    0xCE9586,
+    s_clamp01((1.6F - s_abs(dy - (36.0F - 0.012F * s_abs(dx)))) * 0.9F) *
+    s_clamp01((s_abs(dx) - 30.0F) / 8.0F) *
+    s_clamp01((92.0F - s_abs(dx)) / 8.0F) *
+    0.26F,
+  )
+  colour = watcher_over(
+    colour,
+    0xCE9586,
+    s_clamp01(watcher_inside((s_abs(dx) - 88.0F) / 30.0F, (dy - 54.0F) / 26.0F)) *
+    0.14F,
+  )
+  // the sides of the nose and a shadow under the chin
+  colour = watcher_over(
+    colour,
+    0xC98F7C,
+    s_clamp01((1.4F - s_abs(s_abs(dx) - 7.0F)) * 0.8F) *
+    s_clamp01((dy - 18.0F) / 6.0F) *
+    s_clamp01((42.0F - dy) / 6.0F) *
+    0.20F,
+  )
+  colour = watcher_over(
+    colour,
+    0xC98F7C,
+    s_clamp01(watcher_inside(dx / 26.0F, (dy - 98.0F) / 8.0F)) * 0.18F,
+  )
+  // a broad light on the forehead and the bridge
+  colour = watcher_over(
+    colour,
+    0xFFF4EA,
+    s_clamp01(watcher_inside(dx / 42.0F, (dy - 8.0F) / 20.0F)) * 0.12F,
   )
   if shut {
     // a lash line that curves down, and its flick at the outer end
@@ -372,7 +407,10 @@ fn watcher_skirt_texel(x : Float, y : Float) -> Int32 {
   let across = x / 128.0F
   let along = y / 128.0F
   let fold = 0.5F + 0.5F * s_cos(6.2831853F * 12.0F * across)
-  let shade = (0.875F - 0.075F * fold) * (1.0F - 0.06F * along * along)
+  let hem = s_smooth(s_clamp01((along - 0.90F) / 0.08F))
+  let shade = (0.875F - 0.075F * fold) *
+    (1.0F - 0.06F * along * along) *
+    (1.0F - 0.08F * hem)
   watcher_rgb(shade, shade * 0.985F, shade)
 }
 
@@ -407,7 +445,10 @@ fn watcher_skin_texel(x : Float, y : Float) -> Int32 {
 fn watcher_top_texel(x : Float, y : Float) -> Int32 {
   let along = y / 256.0F
   let weave = 0.018F * s_sin(x * 1.1F) * s_sin(y * 0.9F)
-  let shade = 0.84F + 0.045F * along + weave
+  let seam = s_smooth(s_clamp01((0.006F - s_abs(x / 128.0F - 0.33F)) / 0.006F)) +
+    s_smooth(s_clamp01((0.006F - s_abs(x / 128.0F - 0.67F)) / 0.006F))
+  let neck = s_smooth(s_clamp01((along - 0.90F) / 0.08F))
+  let shade = 0.84F + 0.045F * along + weave - 0.025F * seam - 0.03F * neck
   watcher_rgb(shade, shade * 0.992F, shade * 0.985F)
 }
 

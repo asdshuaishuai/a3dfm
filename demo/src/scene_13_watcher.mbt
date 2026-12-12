@@ -322,11 +322,12 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   for drawn in [body, hair, head, legs, hands] {
     watcher_skin_bind(state, drawn)
   }
-  s_mat(state, body, 0.0F, 0.80F, clearcoat=0.03F, scatter=0.10F)
-  engine_do(state, "specular", [to_js(body), to_js(0.22F)])
-  s_mat(state, hair, 0.0F, 0.62F, clearcoat=0.08F)
-  engine_do(state, "specular", [to_js(hair), to_js(0.22F)])
+  s_mat(state, body, 0.0F, 0.78F, clearcoat=0.03F, scatter=0.10F)
+  engine_do(state, "specular", [to_js(body), to_js(0.30F)])
+  s_mat(state, hair, 0.0F, 0.58F, clearcoat=0.10F)
+  engine_do(state, "specular", [to_js(hair), to_js(0.28F)])
   s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.24F)
+  engine_do(state, "specular", [to_js(head), to_js(0.5F)])
   s_mat(state, legs, 0.0F, 0.55F, clearcoat=0.12F, scatter=0.06F)
   s_mat(state, hands, 0.0F, 0.60F, scatter=0.18F)
   s_mat(state, gold, 0.85F, 0.28F)
@@ -558,7 +559,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     to_js(2.1F),
   ])
   if studio {
-    engine_do(state, "light", [to_js(s_pt3(1.2F, 3.2F, 4.6F)), to_js(0xFFF3E4)])
+    engine_do(state, "light", [to_js(s_pt3(2.0F, 3.6F, 3.8F)), to_js(0xFFF3E4)])
     // a soft fill from the left and a back light: no hard cast shadow on the
     // grey backdrop (the lantern's glass already holds the first lamp slot)
     ignore(
@@ -574,18 +575,18 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     ignore(
       s_place_lamp(
         state,
-        s_v(0.0F, 2.8F, -1.4F),
+        s_v(-0.4F, 2.9F, -1.6F),
         0.02F,
         0xFFE6CC,
-        0.16F,
+        0.20F,
         "studio-back",
       ),
     )
     s_env(
       state,
-      exposure=0.50F,
+      exposure=0.52F,
       ambient_color=0x9A9DA5,
-      ambient_intensity=0.30F,
+      ambient_intensity=0.26F,
       ambient_model="hemisphere",
       sky_strength=0.0F,
       sky_background=0.0F,

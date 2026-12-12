@@ -42,10 +42,10 @@ fn watcher_hash(column : Int32, row : Int32, salt : Int32) -> Float {
 // the nose's shadow and the mouth. The texels are the head's own: a third of
 // the way round its front and from the crown to the chin, so the eye is 67
 // texels wide and 45 tall
-fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
-  let dx = Float::from_int(px) + 0.5F - 192.0F
-  let dy = Float::from_int(py) + 0.5F - 91.5F
-  let level = s_clamp01(Float::from_int(py) / 192.0F)
+fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
+  let dx = px - 192.0F
+  let dy = py - 91.5F
+  let level = s_clamp01(py / 192.0F)
   let mut colour = s_mix_colour(0xF4D8C8, 0xE3B4A2, level * level * 0.32F)
   // soft form: the sides of the face and the jaw fall away, the forehead sits
   // under the bangs, and the eye sockets carry their own shadow
@@ -59,7 +59,7 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xD8A492,
-    s_smooth(s_clamp01((46.0F - Float::from_int(py)) / 46.0F)) * 0.16F,
+    s_smooth(s_clamp01((46.0F - py) / 46.0F)) * 0.16F,
   )
   // the blush under the eyes
   colour = watcher_over(
@@ -232,9 +232,9 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
 // a strand of hair across and along: dark at the root, lit toward the tip,
 // its outer face lighter than its edges, and the ring of light anime hair
 // carries a third of the way down
-fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
-  let across = (Float::from_int(x) + 0.5F) / 128.0F
-  let along = (Float::from_int(y) + 0.5F) / 128.0F
+fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
+  let across = x / 128.0F
+  let along = y / 128.0F
   // each face of a lock is lit along its middle and dark in the groove
   // where it meets its neighbours
   let edge = s_cos(6.2831853F * 4.0F * across)
@@ -256,11 +256,10 @@ fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
 ///|
 // the coat: teal, darker toward the hem, with a gold stripe down each front
 // edge. The stars over it are geometry, in the gold mesh
-fn watcher_coat_texel(x : Int32, y : Int32) -> Int32 {
-  let across = (Float::from_int(x) + 0.5F) / 128.0F
-  let along = (Float::from_int(y) + 0.5F) / 128.0F
-  let weave = 1.0F +
-    0.025F * s_sin(Float::from_int(x) * 0.9F) * s_sin(Float::from_int(y) * 0.9F)
+fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
+  let across = x / 128.0F
+  let along = y / 128.0F
+  let weave = 1.0F + 0.025F * s_sin(x * 0.9F) * s_sin(y * 0.9F)
   let shade = (1.0F - 0.2F * along) * weave
   let mut colour = watcher_rgb(0.13F * shade, 0.46F * shade, 0.52F * shade)
   // the gold piping down the two front edges
@@ -287,9 +286,9 @@ fn watcher_coat_texel(x : Int32, y : Int32) -> Int32 {
 
 ///|
 // the pleated skirt: white, a grey furrow where each pleat folds in
-fn watcher_skirt_texel(x : Int32, y : Int32) -> Int32 {
-  let across = (Float::from_int(x) + 0.5F) / 128.0F
-  let along = (Float::from_int(y) + 0.5F) / 128.0F
+fn watcher_skirt_texel(x : Float, y : Float) -> Int32 {
+  let across = x / 128.0F
+  let along = y / 128.0F
   let fold = 0.5F + 0.5F * s_cos(6.2831853F * 12.0F * across)
   let shade = (0.875F - 0.075F * fold) * (1.0F - 0.06F * along * along)
   watcher_rgb(shade, shade * 0.985F, shade)
@@ -298,27 +297,29 @@ fn watcher_skirt_texel(x : Int32, y : Int32) -> Int32 {
 ///|
 // one texel of the sheet
 fn watcher_texel(x : Int32, y : Int32) -> Int32 {
-  if y < 192 {
-    if x < 384 {
-      watcher_face(x, y, false)
+  let cx = Float::from_int(x) * 0.5F + 0.25F
+  let cy = Float::from_int(y) * 0.5F + 0.25F
+  if y < 384 {
+    if x < 768 {
+      watcher_face(cx, cy, false)
     } else {
       0xEEC4B2
     }
-  } else if y < 384 {
-    if x < 384 {
-      watcher_face(x, y - 192, true)
+  } else if y < 768 {
+    if x < 768 {
+      watcher_face(cx, cy - 192.0F, true)
     } else {
       0xEEC4B2
     }
-  } else if x < 112 {
-    watcher_hair_texel(x, y - 384)
-  } else if x < 128 {
-    0x5D66C7
+  } else if x < 224 {
+    watcher_hair_texel(cx, cy - 384.0F)
   } else if x < 256 {
-    watcher_coat_texel(x - 128, y - 384)
-  } else if x < 384 {
-    watcher_skirt_texel(x - 256, y - 384)
-  } else if x < 448 {
+    0x5D66C7
+  } else if x < 512 {
+    watcher_coat_texel(cx - 128.0F, cy - 384.0F)
+  } else if x < 768 {
+    watcher_skirt_texel(cx - 256.0F, cy - 384.0F)
+  } else if x < 896 {
     0xDDDAE2
   } else {
     0xE4E2E8
@@ -327,10 +328,10 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
 
 ///|
 fn watcher_sheet_albedo() -> JsUint8Array {
-  let data = js_u8_array_new(512 * 512 * 4)
+  let data = js_u8_array_new(1024 * 1024 * 4)
   let mut at = 0
-  for y in 0..<512 {
-    for x in 0..<512 {
+  for y in 0..<1024 {
+    for x in 0..<1024 {
       let colour = watcher_texel(x, y)
       u8_set(data, at, (colour >> 16) & 0xFF)
       u8_set(data, at + 1, (colour >> 8) & 0xFF)
@@ -345,23 +346,23 @@ fn watcher_sheet_albedo() -> JsUint8Array {
 ///|
 // how dull each part is: the hair and the boots take a shine, the cloth none
 fn watcher_sheet_rough() -> JsUint8Array {
-  let data = js_u8_array_new(256 * 256 * 4)
+  let data = js_u8_array_new(512 * 512 * 4)
   let mut at = 0
-  for y in 0..<256 {
-    for x in 0..<256 {
-      let dull = if y < 192 {
-        if x < 192 {
+  for y in 0..<512 {
+    for x in 0..<512 {
+      let dull = if y < 384 {
+        if x < 384 {
           0.55F
         } else {
           0.6F
         }
-      } else if x < 64 {
-        0.6F
       } else if x < 128 {
+        0.6F
+      } else if x < 256 {
         0.82F
-      } else if x < 192 {
+      } else if x < 384 {
         0.75F
-      } else if x < 224 {
+      } else if x < 448 {
         0.75F
       } else {
         0.42F
@@ -382,10 +383,10 @@ fn watcher_sheet_rough() -> JsUint8Array {
 fn watcher_skin_bind(state : AppState, entity : Int32) -> Unit {
   let clamp = @core.TEXTURE_WRAP_CLAMP
   let sheet = s_upload_bytes_cached(
-    state, "watcher-sheet", 512, 512, clamp, watcher_sheet_albedo,
+    state, "watcher-sheet-1024", 1024, 1024, clamp, watcher_sheet_albedo,
   )
   let rough = s_upload_bytes_cached(
-    state, "watcher-rough", 256, 256, clamp, watcher_sheet_rough,
+    state, "watcher-rough-512", 512, 512, clamp, watcher_sheet_rough,
   )
   engine_do(state, "texture", [to_js(entity), to_js(sheet)])
   engine_do(state, "roughnessTexture", [to_js(entity), to_js(rough)])

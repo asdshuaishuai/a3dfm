@@ -25,7 +25,7 @@ priv struct WRect {
 const W_LOOP : Int32 = 960
 
 ///|
-const W_SHEET : Float = 512.0F
+const W_SHEET : Float = 1024.0F
 
 ///|
 // the loop of the pose, in ticks, and the skeleton's slots: the mesh's own
@@ -162,17 +162,17 @@ fn watcher_rect(x : Int32, y : Int32, w : Int32, h : Int32) -> WRect {
 
 ///|
 fn w_rect_face_open() -> WRect {
-  watcher_rect(0, 0, 384, 192)
+  watcher_rect(0, 0, 768, 384)
 }
 
 ///|
 fn w_rect_skin() -> WRect {
-  watcher_rect(384, 0, 128, 192)
+  watcher_rect(768, 0, 256, 384)
 }
 
 ///|
 fn w_rect_hair() -> WRect {
-  watcher_rect(0, 384, 112, 128)
+  watcher_rect(0, 768, 224, 256)
 }
 
 ///|
@@ -181,27 +181,27 @@ fn w_rect_hair() -> WRect {
 // deal darker than the cloth it lies on: what faces the light in this scene
 // reaches white at an albedo of about 0.6
 fn w_rect_sash() -> WRect {
-  watcher_rect(114, 386, 12, 124)
+  watcher_rect(228, 772, 24, 248)
 }
 
 ///|
 fn w_rect_coat() -> WRect {
-  watcher_rect(128, 384, 128, 128)
+  watcher_rect(256, 768, 256, 256)
 }
 
 ///|
 fn w_rect_skirt() -> WRect {
-  watcher_rect(256, 384, 128, 128)
+  watcher_rect(512, 768, 256, 256)
 }
 
 ///|
 fn w_rect_top() -> WRect {
-  watcher_rect(384, 384, 64, 128)
+  watcher_rect(768, 768, 128, 256)
 }
 
 ///|
 fn w_rect_boot() -> WRect {
-  watcher_rect(448, 384, 64, 128)
+  watcher_rect(896, 768, 128, 256)
 }
 
 ///|

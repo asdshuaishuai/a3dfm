@@ -345,6 +345,51 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     loop_ticks: W_LOOP,
     skin: meshes.body_skin,
   })
+  // 3D lashes on the head bone: the painted eye keeps its iris, these give the
+  // lid a depth the flat sheet cannot
+  let head_bone = gem + W_HEAD
+  let head_rest = watcher_rest()[W_HEAD]
+  for side in [-1.0F, 1.0F] {
+    let eye = Vec3F::{ x: side * 0.040F, y: 1.492F, z: 0.092F, }
+    let lash_at = vector_sub(eye, head_rest)
+    let upper : Array[Array[Float]] = [
+      [lash_at.x - 0.013F, lash_at.y + 0.004F, lash_at.z + 0.001F],
+      [lash_at.x - 0.006F, lash_at.y + 0.010F, lash_at.z + 0.002F],
+      [lash_at.x + 0.004F, lash_at.y + 0.010F, lash_at.z + 0.002F],
+      [lash_at.x + 0.013F, lash_at.y + 0.004F, lash_at.z + 0.001F],
+    ]
+    let lower : Array[Array[Float]] = [
+      [lash_at.x - 0.011F, lash_at.y - 0.009F, lash_at.z + 0.001F],
+      [lash_at.x, lash_at.y - 0.012F, lash_at.z + 0.001F],
+      [lash_at.x + 0.011F, lash_at.y - 0.009F, lash_at.z + 0.001F],
+    ]
+    let wing : Array[Array[Float]] = [
+      [lash_at.x + side * 0.012F, lash_at.y + 0.004F, lash_at.z + 0.001F],
+      [lash_at.x + side * 0.019F, lash_at.y + 0.008F, lash_at.z + 0.000F],
+      [lash_at.x + side * 0.025F, lash_at.y + 0.013F, lash_at.z - 0.001F],
+    ]
+    for (spine, radius) in [(upper, 0.0028F), (lower, 0.0018F), (wing, 0.0022F)] {
+      let spec = js_object_new()
+      let points : Array[JsValue] = []
+      for point in spine {
+        points.push(
+          to_js(
+            js_array_from([to_js(point[0]), to_js(point[1]), to_js(point[2])]),
+          ),
+        )
+      }
+      js_set(spec, "spine", to_js(js_array_from(points)))
+      js_set(spec, "radius", to_js(radius))
+      js_set(spec, "taper", to_js(0.35F))
+      js_set(spec, "sides", to_js(5))
+      js_set(spec, "twist", to_js(0.0F))
+      let built = call_engine(state, "strand", [to_js(spec)])
+      let mesh_id = js_int(built, "id")
+      let lash = s_spawn_mesh(state, mesh_id, still, one, still, 0x1A1420)
+      engine_do(state, "parent", [to_js(lash), to_js(head_bone)])
+      s_mat(state, lash, 0.0F, 0.45F)
+    }
+  }
   // the coat's front: three gold buttons and a cut gem, hung on the chest bone
   let chest_bone = gem + W_CHEST
   let button_spec = js_object_new()
@@ -513,9 +558,9 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     )
     s_env(
       state,
-      exposure=0.70F,
+      exposure=0.62F,
       ambient_color=0x9A9DA5,
-      ambient_intensity=0.50F,
+      ambient_intensity=0.40F,
       ambient_model="hemisphere",
       sky_strength=0.0F,
       sky_background=0.0F,

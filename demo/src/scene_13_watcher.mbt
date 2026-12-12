@@ -231,7 +231,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       still,
       0x7A7D84,
     )
-    s_mat(state, floor, 0.0F, 0.82F, emissive=0.16F)
+    s_mat(state, floor, 0.0F, 0.82F, emissive=0.08F)
     let room_spec = js_object_new()
     js_set(room_spec, "kind", to_js("box"))
     js_set(room_spec, "width", to_js(12.0F))
@@ -247,9 +247,9 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       s_v(0.0F, 3.0F, 0.0F),
       one,
       still,
-      0x9A9DA5,
+      0x6E7178,
     )
-    s_mat(state, room, 0.0F, 1.0F, emissive=0.32F)
+    s_mat(state, room, 0.0F, 1.0F, emissive=0.18F)
   }
   let meshes = watcher_meshes(state)
   let body = s_spawn_mesh(
@@ -509,9 +509,9 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     )
     s_env(
       state,
-      exposure=0.82F,
+      exposure=0.70F,
       ambient_color=0x9A9DA5,
-      ambient_intensity=0.62F,
+      ambient_intensity=0.50F,
       ambient_model="hemisphere",
       sky_strength=0.0F,
       sky_background=0.0F,
@@ -589,4 +589,13 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     W_LOOP,
     target_keys,
   )
+  if studio {
+    engine_do(state, "clearTrack", [to_js(W_CAMERA_TRACK)])
+    engine_do(state, "clearTrack", [to_js(W_CAMERA_TARGET_TRACK)])
+    engine_do(state, "cameraFocal", [
+      to_js(s_pt3(1.15F, 0.98F, 2.55F)),
+      to_js(s_pt3(0.0F, 0.92F, 0.0F)),
+      to_js(2.1F),
+    ])
+  }
 }

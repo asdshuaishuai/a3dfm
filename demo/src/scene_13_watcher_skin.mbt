@@ -74,6 +74,11 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
     0xD49A86,
     s_clamp01(watcher_inside(dx / 2.2F, (dy - 30.0F) / 2.6F)) * 0.35F,
   )
+  colour = watcher_over(
+    colour,
+    0xFFE8DA,
+    s_clamp01(watcher_inside(dx / 1.5F, (dy - 22.0F) / 9.0F)) * 0.22F,
+  )
   let smile = dy - 65.0F - 0.03F * dx * dx
   colour = watcher_over(
     colour,
@@ -135,6 +140,13 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
       s_clamp01((dy + 21.0F) / 44.0F),
     )
     let mut ink = watcher_over(amber, 0x2E1706, s_clamp01((iris - 0.8F) * 9.0F))
+    // the iris: radial fibres and a dark limbal ring at its edge
+    let iris_radius = (out * out + (dy - 2.0F) * (dy - 2.0F)).sqrt()
+    let iris_angle = s_atan2(dy - 2.0F, out)
+    let fibre = 0.5F + 0.5F * s_sin(11.0F * iris_angle + 0.7F)
+    let ring = s_clamp01((iris_radius / 29.0F - 0.70F) / 0.22F)
+    ink = watcher_over(ink, 0x1E0E05, ring * 0.42F)
+    ink = watcher_over(ink, 0x9A5518, (1.0F - ring) * fibre * 0.16F)
     let pupil = out / 11.0F * (out / 11.0F) +
       (dy - 2.0F) / 15.0F * ((dy - 2.0F) / 15.0F)
     ink = watcher_over(ink, 0x1E0E05, s_clamp01((1.0F - pupil) * 10.0F))
@@ -155,6 +167,13 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
       0xFFFFFF,
       s_clamp01((1.0F - gleam) * 6.0F) * opening * 0.85F,
     )
+    let glint_low = (out + 3.0F) / 2.2F * ((out + 3.0F) / 2.2F) +
+      (dy - 28.0F) / 2.2F * ((dy - 28.0F) / 2.2F)
+    colour = watcher_over(
+      colour,
+      0xFFFFFF,
+      s_clamp01((1.0F - glint_low) * 7.0F) * opening * 0.55F,
+    )
     // the upper lash: a thick line over the opening's top, with a wing
     let grown = watcher_inside(out / (wide + 6.5F), (dy + 2.0F) / (half + 7.5F))
     let top = -2.0F -
@@ -172,6 +191,12 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
       s_clamp01(taper - s_abs(wing)) *
       s_clamp01((out - 29.0F) / 3.0F) *
       s_clamp01((56.0F - out) / 6.0F),
+    )
+    // a thin lower lash line along the opening's bottom
+    colour = watcher_over(
+      colour,
+      0x2A1620,
+      s_clamp01((1.4F - s_abs(dy - (half - 3.0F))) * 1.2F) * opening * 0.45F,
     )
     // the lower lid and the crease above the lash
     colour = watcher_over(
@@ -241,6 +266,22 @@ fn watcher_coat_texel(x : Int32, y : Int32) -> Int32 {
   // the gold piping down the two front edges
   let rim = if across < 0.5F { across } else { 1.0F - across }
   colour = watcher_over(colour, 0xDCB85C, 1.0F - s_clamp01(rim / 0.045F))
+  // a gold scroll on the lower sleeves and a gold hem, kept off the centre
+  let scroll = s_sin(17.0F * across + 4.0F * along) * s_sin(9.0F * along + 1.3F)
+  let band = s_smooth(s_clamp01((along - 0.52F) / 0.12F)) *
+    s_smooth(s_clamp01((0.94F - along) / 0.12F))
+  let edge = s_smooth(s_clamp01((across - 0.18F) / 0.08F)) *
+    s_smooth(s_clamp01((0.82F - across) / 0.08F))
+  colour = watcher_over(
+    colour,
+    0xE2C46A,
+    s_clamp01((scroll - 0.62F) * 2.6F) * band * edge * 0.55F,
+  )
+  colour = watcher_over(
+    colour,
+    0xDCB85C,
+    s_smooth(s_clamp01((along - 0.93F) / 0.04F)) * 0.7F,
+  )
   colour
 }
 

@@ -1897,8 +1897,9 @@ fn watcher_body_parts() -> Array[WPatch] {
     W_TAG_NECK,
   )
   // the dress from the hips to the neckline
-  stack(
-    [
+  let dress : Array[WRing] = []
+  for
+    ring in [
       watcher_ring(0.8F, 0.112F, 0.08F),
       watcher_ring(0.9F, 0.128F, 0.088F),
       watcher_ring(0.98F, 0.107F, 0.075F),
@@ -1908,15 +1909,17 @@ fn watcher_body_parts() -> Array[WPatch] {
       watcher_ring(1.245F, 0.118F, 0.08F),
       watcher_ring(1.275F, 0.1F, 0.068F),
       watcher_ring(1.29F, 0.04F, 0.038F),
-    ],
-    0.0F,
-    1.0F,
-    0,
-    0.0F,
-    40,
-    top,
-    W_TAG_BODY,
-  )
+    ] {
+    dress.push(WRing::{
+      y: ring.y,
+      x: ring.x,
+      z: ring.z,
+      rx: ring.rx,
+      rz: ring.rz,
+      fold: 0.6F,
+    })
+  }
+  stack(dress, 0.0F, 1.0F, 6, 0.025F, 40, top, W_TAG_BODY)
   // the belt over the waist of the dress
   stack(
     [
@@ -2369,6 +2372,49 @@ fn watcher_hair_parts() -> Array[WPatch] {
       Vec3F::zero(),
       0.8F,
     )
+  }
+  // satellite strands: thin locks that start partway down the mass and end
+  // at staggered tips, so the long hair reads as feathered layers
+  for strand in 0..<10 {
+    let bearing = 0.36F + 0.33F * watcher_hash(strand, 20, 100)
+    let start = 1.28F + 0.08F * watcher_hash(strand, 21, 101)
+    let tip = 1.02F + 0.12F * watcher_hash(strand, 22, 102)
+    watcher_hair_add(
+      parts,
+      turns * bearing,
+      start,
+      tip,
+      0.06F * (watcher_hash(strand, 23, 103) - 0.5F),
+      0.04F * (watcher_hash(strand, 24, 104) - 0.5F),
+      0.0040F,
+      2.0F,
+      0.06F,
+      Vec3F::{
+        x: 0.01F * (watcher_hash(strand, 25, 105) - 0.5F),
+        y: 0.0F,
+        z: 0.01F * (watcher_hash(strand, 26, 106) - 0.5F),
+      },
+      0.8F,
+    )
+  }
+  // fine strands in front of the two face-framing locks
+  for side in [1.0F, -1.0F] {
+    for strand in 0..<3 {
+      let bearing = 0.402F + 0.006F * Float::from_int(strand)
+      watcher_hair_add(
+        parts,
+        turns * (if side > 0.0F { bearing } else { 0.5F - bearing }),
+        1.55F,
+        1.05F + 0.04F * Float::from_int(strand),
+        -side * 0.025F,
+        -side * 0.02F,
+        0.0035F,
+        2.0F,
+        0.012F,
+        Vec3F::{ x: side * 0.004F, y: 0.0F, z: 0.006F, },
+        0.7F,
+      )
+    }
   }
   // tip wisps: very thin strands that fall past the ends of the long locks
   for strand in 0..<10 {

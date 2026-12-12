@@ -218,7 +218,7 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     let fibre = 0.5F + 0.5F * s_sin(11.0F * iris_angle + 0.7F)
     let ring = s_clamp01((iris_radius / 21.0F - 0.70F) / 0.22F)
     ink = watcher_over(ink, 0x0A0E1E, ring * 0.5F)
-    ink = watcher_over(ink, 0x9CB8FF, (1.0F - ring) * fibre * 0.18F)
+    ink = watcher_over(ink, 0x9CB8FF, (1.0F - ring) * fibre * 0.24F)
     let pupil = out / 8.0F * (out / 8.0F) +
       (dy - 2.0F) / 11.0F * ((dy - 2.0F) / 11.0F)
     ink = watcher_over(ink, 0x05070E, s_clamp01((1.0F - pupil) * 10.0F))
@@ -229,7 +229,25 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
       s_clamp01((11.5F - iris_radius) / 2.0F) *
       0.22F,
     )
+    // the lash shadow on the eyeball and the light along the lower lid
+    colour = watcher_over(
+      colour,
+      0xB9A8AE,
+      opening * s_clamp01((-18.0F - dy) / 10.0F) * 0.28F,
+    )
+    colour = watcher_over(
+      colour,
+      0xFFFFFF,
+      opening * s_clamp01((dy - 22.0F) / 4.0F) * 0.12F,
+    )
     colour = watcher_over(colour, ink, opening)
+    colour = watcher_over(
+      colour,
+      0xFFD9D2,
+      s_clamp01(watcher_inside((out + 30.0F) / 6.0F, dy / 4.0F)) *
+      opening *
+      0.5F,
+    )
     // the light in the eye: a big drop high on the iris, a small one low.
     // Both sit toward the frame's left, where the key light is
     let spark = (out - 7.5F) / 6.5F * ((out - 7.5F) / 6.5F) +

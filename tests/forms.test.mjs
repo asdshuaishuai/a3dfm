@@ -7,6 +7,7 @@ import buildAxial from "../scripts/agent/scenes/forms/axial.mjs";
 import buildMultiLeg from "../scripts/agent/scenes/forms/multileg.mjs";
 import buildHumanoid from "../scripts/agent/scenes/forms/humanoid.mjs";
 import buildWinged from "../scripts/agent/scenes/forms/winged.mjs";
+import buildCentaur from "../scripts/agent/scenes/forms/mixedlimbs.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);
@@ -501,6 +502,106 @@ test("the winged reference form flaps two mirrored three-bone wings", () => {
   // the same declaration and tick give the same report and plan
   const again = create_agent_field(bytes);
   const second = buildWinged(again);
+  assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
+  assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
+});
+
+test("the mixed-limb reference form runs a horse gait under a humanoid upper body", () => {
+  const engine = create_agent_field(bytes);
+  const handle = buildCentaur(engine);
+  const form = handle.spec;
+  assert.equal(engine.lastCode, 0);
+  const report = engine.skeletonReport({ target: handle.root });
+  assert.equal(report.code, 0);
+  assert.equal(report.bones, 21);
+  assert.equal(report.roots, 1);
+  assert.equal(report.joints.length, 13);
+  const observed = engine.observe().entities;
+  const entity = (id) => observed.find((item) => item.id === id);
+  const expectedParents = {
+    body: 0, torso: "body", head: "torso",
+    fl_hip: "body", fl_knee: "fl_hip", fl_foot: "fl_knee",
+    fr_hip: "body", fr_knee: "fr_hip", fr_foot: "fr_knee",
+    bl_hip: "body", bl_knee: "bl_hip", bl_foot: "bl_knee",
+    br_hip: "body", br_knee: "br_hip", br_foot: "br_knee",
+    l_shoulder: "torso", l_elbow: "l_shoulder", l_hand: "l_elbow",
+    r_shoulder: "torso", r_elbow: "r_shoulder", r_hand: "r_elbow",
+  };
+  for (const [name, parent] of Object.entries(expectedParents)) {
+    assert.equal(entity(handle.parts[name]).parentId, parent === 0 ? 0 : handle.parts[parent], `${name} parent`);
+  }
+  const reported = new Map(report.joints.map((joint) => [joint.name, joint]));
+  for (const leg of ["fl", "fr", "bl", "br"]) {
+    for (const [suffix, limits] of [["hip", form.jointLimits.hip], ["knee", form.jointLimits.knee]]) {
+      const joint = reported.get(`${leg}_${suffix}`);
+      assert.equal(joint.type, "revolute");
+      assert.deepEqual(joint.axis, [1, 0, 0]);
+      near(joint.min, limits.min, 1e-6, `${leg}_${suffix} min`);
+      near(joint.max, limits.max, 1e-6, `${leg}_${suffix} max`);
+    }
+  }
+  for (const side of ["l", "r"]) {
+    for (const [suffix, limits] of [["shoulder", form.jointLimits.shoulder], ["elbow", form.jointLimits.elbow]]) {
+      const joint = reported.get(`${side}_${suffix}`);
+      assert.equal(joint.type, "revolute");
+      assert.deepEqual(joint.axis, [1, 0, 0]);
+      near(joint.min, limits.min, 1e-6, `${side}_${suffix} min`);
+      near(joint.max, limits.max, 1e-6, `${side}_${suffix} max`);
+    }
+  }
+  // the four feet follow the horse gait
+  const footTarget = (leg, tick) => {
+    const side = leg[1] === "l" ? -1 : 1;
+    const end = leg[0] === "f" ? 1 : -1;
+    const phase = (((tick / form.loopTicks) % 1) + form.footPhase[leg]) % 1;
+    return [
+      side * form.hipX,
+      form.ankleY + form.lift * Math.max(0, -Math.sin(2 * Math.PI * phase)),
+      end * form.hipZ + form.stride * Math.cos(2 * Math.PI * phase),
+    ];
+  };
+  // the two hands follow the arm chain in closed form
+  const handTarget = (side, tick) => {
+    const phase = (((tick / form.loopTicks) % 1) + form.armPhase[side]) % 1;
+    const theta = form.armSwing * Math.cos(2 * Math.PI * phase);
+    const phi = form.elbowBend + form.elbowSwing * Math.sin(2 * Math.PI * phase);
+    const sign = side === "l" ? -1 : 1;
+    return [
+      sign * form.armShoulder[0],
+      form.bodyY + 0.35 + form.armShoulder[1] - form.upperArm * Math.cos(theta) - form.lowerArm * Math.cos(theta + phi),
+      0.65 + form.armShoulder[2] - form.upperArm * Math.sin(theta) - form.lowerArm * Math.sin(theta + phi),
+    ];
+  };
+  for (const tick of [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]) {
+    const plan = engine.renderAt(tick);
+    for (const leg of ["fl", "fr", "bl", "br"]) {
+      const got = worldPosition(worldOf(plan, handle.parts[`${leg}_foot`]));
+      const want = footTarget(leg, tick);
+      for (const axis of [0, 1, 2]) near(got[axis], want[axis], 2e-3, `${leg} foot ${axis} at ${tick}`);
+    }
+    for (const side of ["l", "r"]) {
+      const got = worldPosition(worldOf(plan, handle.parts[`${side}_hand`]));
+      const want = handTarget(side, tick);
+      for (const axis of [0, 1, 2]) near(got[axis], want[axis], 2e-3, `${side} hand ${axis} at ${tick}`);
+    }
+  }
+  // the arms swing opposite each other, and the shoulders stay inside their limits
+  const shoulder = (side, tick) => localOf(engine, handle.tracks[`${side}_shoulder`], tick).x;
+  near(shoulder("l", 0) + shoulder("r", 0), 0, 2e-3, "arms counter-swing");
+  near(shoulder("l", 30) + shoulder("r", 30), 0, 2e-3, "arms counter-swing a quarter on");
+  // the diagonal feet are in phase, the other diagonal is half a cycle away
+  const offset = (leg, tick) => {
+    const side = leg[1] === "l" ? -1 : 1;
+    const end = leg[0] === "f" ? 1 : -1;
+    const got = worldPosition(worldOf(engine.renderAt(tick), handle.parts[`${leg}_foot`]));
+    return [got[0] - side * form.hipX, got[1] - form.ankleY, got[2] - end * form.hipZ];
+  };
+  near(length(subtract(offset("fl", 0), offset("br", 0))), 0, 1e-3, "fl and br share a phase");
+  near(length(subtract(offset("fr", 0), offset("bl", 0))), 0, 1e-3, "fr and bl share a phase");
+  near(offset("fl", 0)[2] - offset("fr", 0)[2], 2 * form.stride, 2e-3, "the diagonals are half a cycle apart");
+  // the same declaration and tick give the same report and plan
+  const again = create_agent_field(bytes);
+  const second = buildCentaur(again);
   assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
   assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
 });

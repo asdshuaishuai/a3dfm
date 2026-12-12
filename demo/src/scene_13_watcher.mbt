@@ -202,10 +202,55 @@ fn watcher_camera(phase : Float) -> Vec3F {
 // late
 fn build_scene_13_watcher(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(13)])
+  // the hero chapter: the figure, its 24 bones, the terrace, the telescope and
+  // the coat details exceed the default 64-slot world
+  let budget = js_object_new()
+  js_set(budget, "entities", to_js(256))
+  engine_do(state, "worldBudget", [to_js(budget)])
+  let studio = url_query_param("shot") == "studio"
   let still = Vec3F::zero()
   let one = Vec3F::one()
-  watcher_terrace(state)
-  watcher_telescope(state)
+  if !studio {
+    watcher_terrace(state)
+    watcher_telescope(state)
+  } else {
+    // a neutral grey studio: the material reference the night scene hides
+    let floor_spec = js_object_new()
+    js_set(floor_spec, "kind", to_js("plane"))
+    js_set(floor_spec, "width", to_js(8.0F))
+    js_set(floor_spec, "depth", to_js(8.0F))
+    let floor_mesh = js_int(
+      call_engine(state, "buildMesh", [to_js(floor_spec)]),
+      "id",
+    )
+    let floor = s_spawn_mesh(
+      state,
+      floor_mesh,
+      s_v(0.0F, -0.01F, 0.0F),
+      one,
+      still,
+      0x7A7D84,
+    )
+    s_mat(state, floor, 0.0F, 0.82F, emissive=0.16F)
+    let room_spec = js_object_new()
+    js_set(room_spec, "kind", to_js("box"))
+    js_set(room_spec, "width", to_js(12.0F))
+    js_set(room_spec, "height", to_js(12.0F))
+    js_set(room_spec, "depth", to_js(12.0F))
+    let room_mesh = js_int(
+      call_engine(state, "buildMesh", [to_js(room_spec)]),
+      "id",
+    )
+    let room = s_spawn_mesh(
+      state,
+      room_mesh,
+      s_v(0.0F, 3.0F, 0.0F),
+      one,
+      still,
+      0x9A9DA5,
+    )
+    s_mat(state, room, 0.0F, 1.0F, emissive=0.32F)
+  }
   let meshes = watcher_meshes(state)
   let body = s_spawn_mesh(
     state,
@@ -296,6 +341,51 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     loop_ticks: W_LOOP,
     skin: meshes.body_skin,
   })
+  // the coat's front: three gold buttons and a cut gem, hung on the chest bone
+  let chest_bone = gem + W_CHEST
+  let button_spec = js_object_new()
+  js_set(button_spec, "kind", to_js("sphere"))
+  js_set(button_spec, "radius", to_js(0.010F))
+  js_set(button_spec, "segments", to_js(16))
+  js_set(button_spec, "rings", to_js(10))
+  let button_mesh = js_int(
+    call_engine(state, "buildMesh", [to_js(button_spec)]),
+    "id",
+  )
+  for button in [0.10F, 0.15F, 0.20F] {
+    let placed = s_spawn_mesh(
+      state,
+      button_mesh,
+      s_v(0.065F, button, 0.148F),
+      one,
+      still,
+      0xDCB85C,
+    )
+    engine_do(state, "parent", [to_js(placed), to_js(chest_bone)])
+    s_mat(state, placed, 0.9F, 0.25F, clearcoat=0.4F)
+  }
+  let gem_spec = js_object_new()
+  js_set(gem_spec, "kind", to_js("sphere"))
+  js_set(gem_spec, "radius", to_js(0.020F))
+  js_set(gem_spec, "segments", to_js(20))
+  js_set(gem_spec, "rings", to_js(14))
+  let gem_mesh = js_int(
+    call_engine(state, "buildMesh", [to_js(gem_spec)]),
+    "id",
+  )
+  let chest_gem = s_spawn_mesh(
+    state,
+    gem_mesh,
+    s_v(0.0F, 0.165F, 0.150F),
+    s_v(0.72F, 1.0F, 0.52F),
+    still,
+    0x3F7BD8,
+  )
+  engine_do(state, "parent", [to_js(chest_gem), to_js(chest_bone)])
+  s_mat(state, chest_gem, 0.1F, 0.12F, emissive=0.08F, clearcoat=0.8F)
+  engine_do(state, "transmission", [to_js(chest_gem), to_js(0.7F)])
+  engine_do(state, "ior", [to_js(chest_gem), to_js(1.77F)])
+  engine_do(state, "absorption", [to_js(chest_gem), to_js(0.25F)])
   for
     shared in [
       (meshes.hair, hair, meshes.hair_skin),
@@ -361,52 +451,108 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     W_LOOP,
     watcher_blink_keys(),
   )
-  // the moon is the key, from high in front and to the figure's right; a cool
-  // fill lifts the side the lantern leaves
-  ignore(
-    s_place_lamp(
-      state,
-      s_v(2.6F, 2.0F, 3.0F),
-      0.02F,
-      0xFFE0C0,
-      0.72F,
-      "warm-fill",
-    ),
-  )
-  // a rim from behind and above, off the figure's left shoulder: it draws the
-  // line of the hair and the coat off the dark sky
-  ignore(
-    s_place_lamp(state, s_v(-1.7F, 2.1F, -2.0F), 0.02F, 0xA9C0FF, 0.42F, "rim"),
-  )
+  if !studio {
+    // the moon is the key, from high in front and to the figure's right; a cool
+    // fill lifts the side the lantern leaves
+    ignore(
+      s_place_lamp(
+        state,
+        s_v(2.6F, 2.0F, 3.0F),
+        0.02F,
+        0xFFE0C0,
+        0.72F,
+        "warm-fill",
+      ),
+    )
+    // a rim from behind and above, off the figure's left shoulder: it draws the
+    // line of the hair and the coat off the dark sky
+    ignore(
+      s_place_lamp(
+        state,
+        s_v(-1.7F, 2.1F, -2.0F),
+        0.02F,
+        0xA9C0FF,
+        0.42F,
+        "rim",
+      ),
+    )
+  }
   let start = watcher_camera(0.0F)
   engine_do(state, "cameraFocal", [
     to_js(s_pt3(start.x, start.y, start.z)),
     to_js(s_pt3(0.0F, 1.42F, 0.0F)),
     to_js(2.1F),
   ])
-  engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xE4EAFF)])
-  s_env(
-    state,
-    exposure=0.78F,
-    ambient_color=0x6E7A9C,
-    ambient_intensity=0.75F,
-    ambient_model="sky",
-    sky_strength=0.25F,
-    sky_background=0.7F,
-    shadow_softness=0.3F,
-    ssr_strength=0.5F,
-    ao_strength=0.5F,
-    ao_radius=0.4F,
-    bloom_strength=0.3F,
-    bloom_threshold=1.4F,
-    lamp_shadows=0.6F,
-    haze=0.25F,
-    haze_distance=12.0F,
-    star_field=1.0F,
-    grade_saturation=1.1F,
-    grade_contrast=1.04F,
-    grade_vignette=0.24F,
-  )
+  if studio {
+    engine_do(state, "light", [to_js(s_pt3(1.2F, 3.2F, 4.6F)), to_js(0xFFF3E4)])
+    // a soft fill from the left and a back light: no hard cast shadow on the
+    // grey backdrop (the lantern's glass already holds the first lamp slot)
+    ignore(
+      s_place_lamp(
+        state,
+        s_v(-3.2F, 2.2F, 3.0F),
+        0.02F,
+        0xFFEFE2,
+        0.75F,
+        "studio-fill",
+      ),
+    )
+    ignore(
+      s_place_lamp(
+        state,
+        s_v(0.0F, 2.8F, -1.4F),
+        0.02F,
+        0xFFFFFF,
+        0.30F,
+        "studio-back",
+      ),
+    )
+    s_env(
+      state,
+      exposure=0.82F,
+      ambient_color=0x9A9DA5,
+      ambient_intensity=0.62F,
+      ambient_model="hemisphere",
+      sky_strength=0.0F,
+      sky_background=0.0F,
+      shadow_softness=0.62F,
+      ssr_strength=0.35F,
+      ao_strength=0.35F,
+      ao_radius=0.4F,
+      bloom_strength=0.12F,
+      bloom_threshold=1.8F,
+      lamp_shadows=0.0F,
+      haze=0.0F,
+      star_field=0.0F,
+      grade_saturation=1.02F,
+      grade_contrast=1.02F,
+      grade_vignette=0.08F,
+    )
+  } else {
+    engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xE4EAFF)])
+    s_env(
+      state,
+      exposure=0.78F,
+      ambient_color=0x6E7A9C,
+      ambient_intensity=0.75F,
+      ambient_model="sky",
+      sky_strength=0.25F,
+      sky_background=0.7F,
+      shadow_softness=0.3F,
+      ssr_strength=0.5F,
+      ao_strength=0.5F,
+      ao_radius=0.4F,
+      bloom_strength=0.3F,
+      bloom_threshold=1.4F,
+      lamp_shadows=0.6F,
+      haze=0.25F,
+      haze_distance=12.0F,
+      star_field=1.0F,
+      grade_saturation=1.1F,
+      grade_contrast=1.04F,
+      grade_vignette=0.24F,
+    )
+  }
   let keys : Array[JsValue] = []
   for step in 0..<=120 {
     let tick = Float::from_int(step * 8)

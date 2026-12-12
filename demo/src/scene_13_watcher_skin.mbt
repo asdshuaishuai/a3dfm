@@ -214,8 +214,8 @@ fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
   // where it meets its neighbours
   let edge = s_cos(6.2831853F * 4.0F * across)
   let fine = s_cos(6.2831853F * 13.0F * across)
-  let shade = (1.0F - 0.32F * edge * edge * edge * edge) * (1.0F - 0.05F * fine)
-  let base = s_mix_colour(0x656FBA, 0xBEC8F5, s_smooth(along))
+  let shade = (1.0F - 0.52F * edge * edge * edge * edge) * (1.0F - 0.08F * fine)
+  let base = s_mix_colour(0x5962B2, 0xD2D9FF, s_smooth(along))
   let ring = s_abs(along - 0.36F)
   let lit = s_clamp01((0.055F - ring) / 0.055F) * 0.55F
   let red = Float::from_int((base >> 16) & 0xFF) * shade

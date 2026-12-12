@@ -349,7 +349,11 @@ fn watcher_sole_texel(x : Float, y : Float) -> Int32 {
 fn watcher_skin_texel(x : Float, y : Float) -> Int32 {
   let along = y / 384.0F
   let grain = s_sin(x * 1.7F + s_sin(y * 0.8F) * 1.3F) * 0.5F + 0.5F
-  let shade = 0.955F + 0.045F * s_sin(3.1415927F * along) + 0.012F * grain
+  let knee = s_smooth(s_clamp01((0.055F - s_abs(along - 0.52F)) / 0.055F))
+  let shade = 0.955F +
+    0.045F * s_sin(3.1415927F * along) +
+    0.02F * grain -
+    0.05F * knee
   let red = Float::from_int(0xEE) / 255.0F * shade
   let green = Float::from_int(0xC4) / 255.0F * shade
   let blue = Float::from_int(0xB2) / 255.0F * shade

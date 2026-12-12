@@ -695,7 +695,9 @@ fn watcher_lock_spine(
   let nape = 1.435F
   let leave = (y0 - nape) / (y0 - ytip)
   let spine = fn(b : Float) -> Vec3F {
-    let theta = theta0 + (flick + twist) * b * b
+    let theta = theta0 +
+      (flick + twist) * b * b +
+      0.012F * s_sin(6.2831853F * 2.0F * b)
     let y = y0 - (y0 - ytip) * b
     if y >= nape {
       let t = b.clamp(min=0.0F, max=1.0F)
@@ -766,8 +768,9 @@ fn watcher_lock(
       let out = vector_normalize(vector_cross(across, along))
       let phi = turn * a
       let (wide, deep) = shape(b.clamp(min=0.0F, max=1.0F))
-      let thin = s_cos(phi) * wide
-      let thick = s_sin(phi) * deep
+      let lobe = 1.0F + 0.05F * s_cos(3.0F * phi)
+      let thin = s_cos(phi) * wide * lobe
+      let thick = s_sin(phi) * deep * lobe
       Vec3F::{
         x: here.x + across.x * thin + out.x * thick,
         y: here.y + across.y * thin + out.y * thick,
@@ -1196,6 +1199,23 @@ fn watcher_leg_point(
     0.013F,
     Vec3F::{ x: side * 0.003F, y: 0.0F, z: 0.0F, },
   )
+  // two creases over the knee cap and the tendon behind the ankle
+  point = sculpt_move(point, Vec3F::{ x: foot, y: 0.48F, z: 0.043F, }, 0.02F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: -0.0018F,
+  })
+  point = sculpt_move(
+    point,
+    Vec3F::{ x: foot, y: 0.473F, z: 0.047F, },
+    0.013F,
+    Vec3F::{ x: 0.0F, y: 0.0F, z: -0.0022F, },
+  )
+  point = sculpt_move(point, Vec3F::{ x: foot, y: 0.12F, z: -0.03F, }, 0.014F, Vec3F::{
+    x: 0.0F,
+    y: 0.0F,
+    z: -0.0020F,
+  })
   // the thigh is full toward the other leg
   point = sculpt_move(
     point,
@@ -2603,6 +2623,30 @@ fn watcher_gold_parts() -> Array[WPatch] {
         W_TAG_BODY,
       ),
     )
+    // real gold beads along the edge, not a painted chain: ten per edge,
+    // seated on the piping and pushed a little outward
+    for step in 0..<10 {
+      let share = (Float::from_int(step) + 0.5F) / 10.0F
+      let index = (share * 16.0F).to_int().clamp(min=0, max=16)
+      let seat = line[index]
+      let ring = watcher_coat_at(1.278F - (1.278F - 0.404F) * share)
+      let here_theta = (edge + sign * 0.0035F) * 6.2831853F
+      let out = vector_normalize(Vec3F::{
+        x: s_cos(here_theta) / ring.rx,
+        y: 0.0F,
+        z: s_sin(here_theta) / ring.rz,
+      })
+      parts.push(
+        watcher_ball(
+          vector_add(seat, vector_scale(out, 0.0012F)),
+          Vec3F::{ x: 0.0044F, y: 0.0044F, z: 0.0044F, },
+          4,
+          8,
+          blank,
+          W_TAG_BODY,
+        ),
+      )
+    }
   }
   for side in [1.0F, -1.0F] {
     let foot = if side > 0.0F { W_TAG_FOOT_L } else { W_TAG_FOOT_R }
@@ -2668,6 +2712,16 @@ fn watcher_gold_parts() -> Array[WPatch] {
           foot,
         ),
       )
+      parts.push(
+        watcher_ball(
+          Vec3F::{ x, y: cy + ry + 0.003F, z: cz, },
+          Vec3F::{ x: 0.0046F, y: 0.0046F, z: 0.0046F, },
+          4,
+          8,
+          blank,
+          foot,
+        ),
+      )
     }
   }
   // a thin gold rim on the collar's outer edge, framing the neck
@@ -2711,6 +2765,24 @@ fn watcher_gold_parts() -> Array[WPatch] {
         arm,
       ),
     )
+    // four gold beads on the cuff's outer circle
+    for step in 0..<4 {
+      let psi = 1.5707963F * Float::from_int(step) + 0.7853982F
+      parts.push(
+        watcher_ball(
+          Vec3F::{
+            x: side * 0.2201F + 0.0915F * s_cos(psi),
+            y: 0.896F,
+            z: 0.0406F + 0.0875F * s_sin(psi),
+          },
+          Vec3F::{ x: 0.0036F, y: 0.0036F, z: 0.0036F, },
+          4,
+          8,
+          blank,
+          arm,
+        ),
+      )
+    }
     // two fine braid rings above the wide cuff, on the sleeve's own radius
     for
       braid in [

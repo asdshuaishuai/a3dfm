@@ -1751,7 +1751,7 @@ fn watcher_mesh(
   patches : Array[WPatch],
   skin : RigSkin,
 ) -> Int32 {
-  let counting = s_sink_new(8192 * 8, true)
+  let counting = s_sink_new(16384 * 8, true)
   let none = fn(_point : Vec3F, _tag : Int32) -> Unit {  }
   for patch in patches {
     watcher_write(counting, patch, none)
@@ -2323,8 +2323,8 @@ fn watcher_head_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let face = w_rect_face_open()
   parts.push(WPatch::{
-    rows: 36,
-    cols: 96,
+    rows: 48,
+    cols: 128,
     point: fn(a : Float, b : Float) -> Vec3F {
       watcher_head_point(
         6.2831853F * (0.1F + 0.3F * a),
@@ -2342,8 +2342,8 @@ fn watcher_head_parts() -> Array[WPatch] {
   for span in [(0.4F, 0.675F), (0.675F, 1.1F)] {
     let (from, to) = span
     parts.push(WPatch::{
-      rows: 26,
-      cols: 40,
+      rows: 32,
+      cols: 48,
       point: fn(a : Float, b : Float) -> Vec3F {
         watcher_head_point(
           6.2831853F * (from + (to - from) * a),

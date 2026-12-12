@@ -207,6 +207,10 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   let budget = js_object_new()
   js_set(budget, "entities", to_js(256))
   engine_do(state, "worldBudget", [to_js(budget)])
+  // the hero tier holds the denser head mesh and the larger atlas
+  let assets = js_object_new()
+  js_set(assets, "tier", to_js("hero"))
+  engine_do(state, "assetBudget", [to_js(assets)])
   let studio = url_query_param("shot") == "studio"
   let still = Vec3F::zero()
   let one = Vec3F::one()

@@ -2106,7 +2106,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
       let front = s_smooth(
         s_clamp01((s_cos(theta - 1.5707963F) - 0.25F) / 0.55F),
       )
-      let edge = 1.508F + (1.583F - 1.508F) * front
+      let edge = 1.508F + (1.552F - 1.508F) * front
       let y = 1.6015F - (1.6015F - edge) * b
       watcher_on_head(theta, y, 0.0105F)
     },
@@ -2130,10 +2130,10 @@ fn watcher_hair_parts() -> Array[WPatch] {
   )
   // the long hair, longest at the middle of the back and shorter toward the
   // face: an inner row to the shoulder blades, an outer one over it, staggered
-  for row in [(0.0F, 1.2F, 0.016F, 0.0F), (0.026F, 1.055F, 0.0185F, 0.021F)] {
+  for row in [(0.0F, 1.2F, 0.0145F, 0.0F), (0.026F, 1.055F, 0.0155F, 0.021F)] {
     let (shift, reach, thick, layer) = row
-    for strand in 0..<20 {
-      let share = (Float::from_int(strand) + 0.5F) / 20.0F
+    for strand in 0..<14 {
+      let share = (Float::from_int(strand) + 0.5F) / 14.0F
       let theta = turns * (0.375F + 0.75F * share) + shift
       let off = (theta - 1.5F * turns) / turns
       let round_back = off * off
@@ -2148,7 +2148,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
         flick,
         twist,
         thick,
-        1.75F,
+        3.4F,
         layer,
         Vec3F::zero(),
         1.0F,
@@ -2202,50 +2202,59 @@ fn watcher_hair_parts() -> Array[WPatch] {
       parts,
       turns * share,
       1.597F,
-      1.553F + 0.008F * watcher_hash(strand, 1, 41),
+      1.545F + 0.006F * watcher_hash(strand, 1, 41),
       0.03F * (if strand % 2 == 0 { 1.0F } else { -1.0F }),
       0.0F,
       0.0115F,
       2.2F,
-      0.012F,
+      0.004F,
       Vec3F::zero(),
       0.5F,
     )
   }
-  // the fringe, its tips uneven over the eyes
-  for strand in 0..<11 {
-    let share = Float::from_int(strand) / 10.0F
-    let theta = turns * (0.16F + 0.18F * share)
-    let side = share - 0.5F
-    watcher_hair_add(
-      parts,
-      theta,
-      1.592F,
-      1.516F - 0.012F * (Float::from_int(strand % 2) - 0.5F),
-      0.045F * side,
-      0.012F * side,
-      0.0105F,
-      2.1F,
-      0.0F,
-      Vec3F::zero(),
-      0.42F,
-    )
-  }
-  // a lock either side of the face, down to the chest
+  // the fringe as one sheet over the forehead, its lower edge cut into five
+  // points that end at uneven heights: bangs, not a row of tubes
+  parts.push(WPatch::{
+    rows: 8,
+    cols: 64,
+    point: fn(a : Float, b : Float) -> Vec3F {
+      let theta = turns * (0.16F + 0.18F * a)
+      let tooth = 0.5F + 0.5F * s_cos(6.2831853F * 5.0F * a)
+      let tip = 1.502F + 0.024F * tooth + 0.004F * watcher_hash(0, 0, 71)
+      let y = 1.6F - (1.6F - tip) * b
+      watcher_on_head(theta, y, 0.013F + 0.004F * b)
+    },
+    away: fn(_a : Float, _b : Float) -> Vec3F {
+      Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
+    },
+    uv: fn(a : Float, b : Float) -> (Float, Float) {
+      watcher_uv(w_rect_hair(), a, b * 0.45F)
+    },
+    tag: W_TAG_HAIR,
+  })
+  // two flat locks either side of the face, down to the chest: the front one
+  // frames the cheek, the one behind it falls a little shorter
   for side in [1.0F, -1.0F] {
-    watcher_hair_add(
-      parts,
-      turns * (if side > 0.0F { 0.4167F } else { 0.0833F }),
-      1.552F,
-      1.1F,
-      -side * 0.02F,
-      -side * 0.03F,
-      0.015F,
-      1.9F,
-      0.0F,
-      Vec3F::{ x: side * 0.004F, y: 0.0F, z: 0.012F, },
-      0.9F,
-    )
+    for
+      part in [
+        (0.4167F, 1.1F, 0.012F, 2.8F, 0.004F, 0.012F, 0.9F),
+        (0.45F, 1.26F, 0.010F, 2.4F, -0.006F, 0.02F, 0.8F),
+      ] {
+      let (bearing, tip, radius, flat, drift_x, drift_z, vspan) = part
+      watcher_hair_add(
+        parts,
+        turns * (if side > 0.0F { bearing } else { 0.5F - bearing }),
+        1.552F,
+        tip,
+        -side * 0.02F,
+        -side * 0.03F,
+        radius,
+        flat,
+        0.0F,
+        Vec3F::{ x: side * drift_x, y: 0.0F, z: drift_z, },
+        vspan,
+      )
+    }
   }
   parts
 }

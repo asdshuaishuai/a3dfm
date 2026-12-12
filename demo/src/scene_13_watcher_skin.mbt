@@ -252,7 +252,7 @@ fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
   let along = y / 128.0F
   // each face of a lock is lit along its middle and dark in the groove
   // where it meets its neighbours
-  let bend = 0.16F * s_sin(6.2831853F * (0.7F * along + 0.2F))
+  let bend = 0.22F * s_sin(6.2831853F * (0.7F * along + 0.2F))
   let edge = s_cos(6.2831853F * (4.0F * across + bend))
   let fine = s_cos(6.2831853F * (13.0F * across - bend * 2.0F))
   let shade = (1.0F - 0.36F * edge * edge * edge * edge) * (1.0F - 0.05F * fine)
@@ -322,30 +322,46 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
     0xDCB85C,
     s_smooth(s_clamp01((0.012F - s_abs(along - 0.86F)) / 0.012F)) * edge * 0.55F,
   )
-  // two bead chains and a thin line inside each front edge: the continuous
-  // embroidery the coat was missing. 30 beads in the outer row, 18 inboard
-  let chain_band = s_smooth(s_clamp01((0.095F - rim) / 0.02F)) *
-    s_smooth(s_clamp01((rim - 0.035F) / 0.02F))
+  // two bead chains inside each front edge, each a dark-gold underlay with a
+  // bright thread over it: a thicker, two-tone embroidery that survives the
+  // downscale. 30 beads on the outer row, 18 inboard
+  let chain_band = s_smooth(s_clamp01((0.11F - rim) / 0.025F)) *
+    s_smooth(s_clamp01((rim - 0.03F) / 0.02F))
   let chain = 0.5F +
     0.5F *
     s_cos(6.2831853F * 30.0F * along + 0.9F * s_sin(6.2831853F * 3.0F * across))
   colour = watcher_over(
     colour,
-    0xE2C46A,
-    chain_band * s_clamp01((chain - 0.55F) * 3.0F) * 0.65F,
+    0x8A6A2A,
+    chain_band * s_clamp01((chain - 0.35F) * 2.0F) * 0.45F,
   )
   colour = watcher_over(
     colour,
-    0xDCB85C,
-    s_smooth(s_clamp01((0.008F - s_abs(rim - 0.108F)) / 0.008F)) * 0.5F,
+    0xE8CE7A,
+    chain_band * s_clamp01((chain - 0.45F) * 2.4F) * 0.85F,
   )
-  let chain2_band = s_smooth(s_clamp01((0.155F - rim) / 0.02F)) *
-    s_smooth(s_clamp01((rim - 0.12F) / 0.02F))
+  colour = watcher_over(
+    colour,
+    0xF2E3B0,
+    s_smooth(s_clamp01((0.006F - s_abs(rim - 0.102F)) / 0.006F)) * 0.55F,
+  )
+  colour = watcher_over(
+    colour,
+    0x8A6A2A,
+    s_smooth(s_clamp01((0.006F - s_abs(rim - 0.118F)) / 0.006F)) * 0.5F,
+  )
+  let chain2_band = s_smooth(s_clamp01((0.175F - rim) / 0.025F)) *
+    s_smooth(s_clamp01((rim - 0.125F) / 0.02F))
   let chain2 = 0.5F + 0.5F * s_cos(6.2831853F * 18.0F * along + 3.1F)
   colour = watcher_over(
     colour,
+    0x8A6A2A,
+    chain2_band * s_clamp01((chain2 - 0.45F) * 2.0F) * 0.35F,
+  )
+  colour = watcher_over(
+    colour,
     0xE2C46A,
-    chain2_band * s_clamp01((chain2 - 0.62F) * 3.0F) * 0.5F,
+    chain2_band * s_clamp01((chain2 - 0.55F) * 2.4F) * 0.65F,
   )
   colour
 }

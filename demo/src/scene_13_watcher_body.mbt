@@ -768,7 +768,7 @@ fn watcher_lock(
       let out = vector_normalize(vector_cross(across, along))
       let phi = turn * a
       let (wide, deep) = shape(b.clamp(min=0.0F, max=1.0F))
-      let lobe = 1.0F + 0.05F * s_cos(3.0F * phi)
+      let lobe = 1.0F + 0.07F * s_cos(3.0F * phi)
       let thin = s_cos(phi) * wide * lobe
       let thick = s_sin(phi) * deep * lobe
       Vec3F::{
@@ -1190,14 +1190,14 @@ fn watcher_leg_point(
   point = sculpt_move(
     point,
     Vec3F::{ x: foot - side * 0.021F, y: 0.085F, z: -0.004F, },
-    0.013F,
-    Vec3F::{ x: -side * 0.0045F, y: 0.0F, z: 0.0F, },
+    0.015F,
+    Vec3F::{ x: -side * 0.0060F, y: 0.0F, z: 0.0F, },
   )
   point = sculpt_move(
     point,
     Vec3F::{ x: foot + side * 0.021F, y: 0.075F, z: -0.004F, },
-    0.013F,
-    Vec3F::{ x: side * 0.003F, y: 0.0F, z: 0.0F, },
+    0.015F,
+    Vec3F::{ x: side * 0.0045F, y: 0.0F, z: 0.0F, },
   )
   // two creases over the knee cap and the tendon behind the ankle
   point = sculpt_move(point, Vec3F::{ x: foot, y: 0.48F, z: 0.043F, }, 0.02F, Vec3F::{
@@ -2161,6 +2161,16 @@ fn watcher_body_parts() -> Array[WPatch] {
         foot_tag,
       ),
     )
+    parts.push(
+      watcher_ball(
+        Vec3F::{ x, y: 0.018F, z: -0.055F, },
+        Vec3F::{ x: 0.024F, y: 0.016F, z: 0.022F, },
+        6,
+        16,
+        skin,
+        foot_tag,
+      ),
+    )
   }
   parts
 }
@@ -2300,6 +2310,28 @@ fn watcher_hair_parts() -> Array[WPatch] {
       0.03F,
       Vec3F::zero(),
       0.8F,
+    )
+  }
+  // tip wisps: very thin strands that fall past the ends of the long locks
+  for strand in 0..<10 {
+    let bearing = 0.34F + 0.32F * watcher_hash(strand, 14, 94)
+    let tip = 0.94F + 0.06F * watcher_hash(strand, 15, 95)
+    watcher_hair_add(
+      parts,
+      turns * bearing,
+      1.08F,
+      tip,
+      0.12F * (watcher_hash(strand, 16, 96) - 0.5F),
+      0.08F * (watcher_hash(strand, 17, 97) - 0.5F),
+      0.0022F,
+      1.6F,
+      0.06F,
+      Vec3F::{
+        x: 0.012F * (watcher_hash(strand, 18, 98) - 0.5F),
+        y: 0.0F,
+        z: 0.012F * (watcher_hash(strand, 19, 99) - 0.5F),
+      },
+      0.6F,
     )
   }
   // flyaways: thin strands that escape the mass, at uneven bearings
@@ -2671,7 +2703,7 @@ fn watcher_gold_parts() -> Array[WPatch] {
       watcher_digit(
         inner,
         fn(t : Float) -> Float {
-          0.0011F +
+          0.0016F +
           0.0012F * (4.0F * t * (1.0F - t)).clamp(min=0.0F, max=1.0F).sqrt()
         },
         vector_normalize(Vec3F::{
@@ -2835,7 +2867,7 @@ fn watcher_gold_parts() -> Array[WPatch] {
             y: 0.896F,
             z: 0.0406F + 0.0875F * s_sin(psi),
           },
-          Vec3F::{ x: 0.0036F, y: 0.0036F, z: 0.0036F, },
+          Vec3F::{ x: 0.0042F, y: 0.0042F, z: 0.0042F, },
           4,
           8,
           blank,
@@ -2853,7 +2885,7 @@ fn watcher_gold_parts() -> Array[WPatch] {
             y: 0.921F,
             z: 0.0378F + 0.0752F * s_sin(psi),
           },
-          Vec3F::{ x: 0.0030F, y: 0.0030F, z: 0.0030F, },
+          Vec3F::{ x: 0.0036F, y: 0.0036F, z: 0.0036F, },
           4,
           8,
           blank,

@@ -319,9 +319,10 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     0x9FE8FF,
     label="守望者的宝石",
   )
-  for drawn in [body, hair, head, legs, hands] {
+  for drawn in [body, head, legs, hands] {
     watcher_skin_bind(state, drawn)
   }
+  watcher_hair_bind(state, hair)
   s_mat(state, body, 0.0F, 0.72F, clearcoat=0.06F, scatter=0.10F)
   engine_do(state, "specular", [to_js(body), to_js(0.36F)])
   s_mat(state, hair, 0.0F, 0.58F, clearcoat=0.10F)

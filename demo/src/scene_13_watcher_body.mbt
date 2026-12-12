@@ -171,6 +171,11 @@ fn w_rect_skin() -> WRect {
 }
 
 ///|
+fn w_rect_hair_full() -> WRect {
+  watcher_rect(0, 0, 1024, 1024)
+}
+
+///|
 fn w_rect_hair() -> WRect {
   watcher_rect(0, 768, 224, 256)
 }
@@ -793,7 +798,7 @@ fn watcher_lock(
     },
     away: fn(_a : Float, b : Float) -> Vec3F { spine(b) },
     uv: fn(a : Float, b : Float) -> (Float, Float) {
-      watcher_uv(w_rect_hair(), a, v0 + (v1 - v0) * b)
+      watcher_uv(w_rect_hair_full(), a, v0 + (v1 - v0) * b)
     },
     tag: W_TAG_HAIR,
   }
@@ -2231,7 +2236,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
       Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
     },
     uv: fn(_a : Float, b : Float) -> (Float, Float) {
-      watcher_uv(w_rect_hair(), 0.25F, b * 0.5F)
+      watcher_uv(w_rect_hair_full(), 0.25F, b * 0.5F)
     },
     tag: W_TAG_HAIR,
   })
@@ -2241,7 +2246,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
       Vec3F::{ x: 0.013F, y: 0.004F, z: 0.013F, },
       4,
       16,
-      w_rect_hair(),
+      w_rect_hair_full(),
       W_TAG_HEAD,
     ),
   )
@@ -2328,7 +2333,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
       Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
     },
     uv: fn(a : Float, b : Float) -> (Float, Float) {
-      watcher_uv(w_rect_hair(), a, b * 0.9F)
+      watcher_uv(w_rect_hair_full(), a, b * 0.9F)
     },
     tag: W_TAG_HAIR,
   })
@@ -2495,7 +2500,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
       Vec3F::{ x: 0.0F, y: 1.487F, z: -0.004F, }
     },
     uv: fn(a : Float, b : Float) -> (Float, Float) {
-      watcher_uv(w_rect_hair(), a, b * 0.45F)
+      watcher_uv(w_rect_hair_full(), a, b * 0.45F)
     },
     tag: W_TAG_HAIR,
   })

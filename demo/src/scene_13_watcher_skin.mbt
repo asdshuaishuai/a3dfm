@@ -399,8 +399,8 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
 // its outer face lighter than its edges, and the ring of light anime hair
 // carries a third of the way down
 fn watcher_hair_texel(x : Float, y : Float) -> Int32 {
-  let across = x / 128.0F
-  let along = y / 128.0F
+  let across = x / 1024.0F
+  let along = y / 1024.0F
   // each face of a lock is lit along its middle and dark in the groove
   // where it meets its neighbours
   let bend = 0.22F * s_sin(6.2831853F * (0.7F * along + 0.2F))
@@ -614,7 +614,7 @@ fn watcher_texel(x : Int32, y : Int32) -> Int32 {
       watcher_skin_texel(cx - 384.0F, cy - 384.0F)
     }
   } else if x < 224 {
-    watcher_hair_texel(cx, cy - 384.0F)
+    watcher_rgb(0.20F, 0.22F, 0.38F)
   } else if x < 256 {
     0x5D66C7
   } else if x < 512 {
@@ -674,6 +674,49 @@ fn watcher_sheet_rough() -> JsUint8Array {
     }
   }
   data
+}
+
+///|
+fn watcher_hair_sheet() -> JsUint8Array {
+  let data = js_u8_array_new(1024 * 1024 * 4)
+  let mut at = 0
+  for y in 0..<1024 {
+    for x in 0..<1024 {
+      let colour = watcher_hair_texel(Float::from_int(x), Float::from_int(y))
+      u8_set(data, at, (colour >> 16) & 0xFF)
+      u8_set(data, at + 1, (colour >> 8) & 0xFF)
+      u8_set(data, at + 2, colour & 0xFF)
+      u8_set(data, at + 3, 255)
+      at += 4
+    }
+  }
+  data
+}
+
+///|
+fn watcher_hair_rough() -> JsUint8Array {
+  let data = js_u8_array_new(4 * 4 * 4)
+  let mut at = 0
+  for _ in 0..<16 {
+    s_atlas_store(data, at, 0.6F)
+    at += 4
+  }
+  data
+}
+
+///|
+// the hair has its own 1024 sheet, so the strand lines are not squeezed into
+// the 224 x 256 corner of the figure's atlas
+fn watcher_hair_bind(state : AppState, entity : Int32) -> Unit {
+  let clamp = @core.TEXTURE_WRAP_CLAMP
+  let sheet = s_upload_bytes_cached(
+    state, "watcher-hair-1024", 1024, 1024, clamp, watcher_hair_sheet,
+  )
+  let rough = s_upload_bytes_cached(
+    state, "watcher-hair-rough", 4, 4, clamp, watcher_hair_rough,
+  )
+  engine_do(state, "texture", [to_js(entity), to_js(sheet)])
+  engine_do(state, "roughnessTexture", [to_js(entity), to_js(rough)])
 }
 
 ///|

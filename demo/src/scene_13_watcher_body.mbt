@@ -867,7 +867,7 @@ fn watcher_skirt_front(y : Float, x : Float, half : Float) -> Float {
   let fold = ring.fold
   let at = fn(place : Float) -> Float {
     let wide = (place / reach).clamp(min=0.0F, max=0.9F)
-    let wave = 1.0F + 0.075F * fold * s_cos(12.0F * (1.5707963F - wide))
+    let wave = 1.0F + 0.11F * fold * s_cos(14.0F * (1.5707963F - wide))
     -0.004F +
     depth * wave * (1.0F - wide * wide).clamp(min=0.0F, max=1.0F).sqrt()
   }
@@ -1875,9 +1875,9 @@ fn watcher_body_parts() -> Array[WPatch] {
     watcher_skirt_rings(),
     0.0F,
     1.0F,
-    12,
-    0.075F,
-    96,
+    14,
+    0.11F,
+    112,
     w_rect_skirt(),
     W_TAG_SKIRT,
   )

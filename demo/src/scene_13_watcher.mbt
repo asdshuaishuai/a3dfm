@@ -390,6 +390,30 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
       s_mat(state, lash, 0.0F, 0.45F)
     }
   }
+  // gold cuffs at the wrists, hung on the hand bones so they follow the arms
+  let cuff_spec = js_object_new()
+  js_set(cuff_spec, "kind", to_js("torus"))
+  js_set(cuff_spec, "radius", to_js(0.023F))
+  js_set(cuff_spec, "tube", to_js(0.006F))
+  js_set(cuff_spec, "segments", to_js(20))
+  js_set(cuff_spec, "tubeSegments", to_js(10))
+  let cuff_mesh = js_int(
+    call_engine(state, "buildMesh", [to_js(cuff_spec)]),
+    "id",
+  )
+  for hand in [gem + W_HAND_L, gem + W_HAND_R] {
+    // the built-in torus is two units across; scale it down to a wrist band
+    let cuff = s_spawn_mesh(
+      state,
+      cuff_mesh,
+      still,
+      s_v(0.023F, 0.023F, 0.023F),
+      still,
+      0xDCB85C,
+    )
+    engine_do(state, "parent", [to_js(cuff), to_js(hand)])
+    s_mat(state, cuff, 0.85F, 0.28F, clearcoat=0.4F)
+  }
   // the coat's front: three gold buttons and a cut gem, hung on the chest bone
   let chest_bone = gem + W_CHEST
   let button_spec = js_object_new()
@@ -642,8 +666,8 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     engine_do(state, "clearTrack", [to_js(W_CAMERA_TRACK)])
     engine_do(state, "clearTrack", [to_js(W_CAMERA_TARGET_TRACK)])
     engine_do(state, "cameraFocal", [
-      to_js(s_pt3(1.15F, 0.98F, 2.55F)),
-      to_js(s_pt3(0.0F, 0.92F, 0.0F)),
+      to_js(s_pt3(1.00F, 0.95F, 1.95F)),
+      to_js(s_pt3(0.0F, 0.90F, 0.0F)),
       to_js(2.1F),
     ])
   }

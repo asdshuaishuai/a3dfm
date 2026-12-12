@@ -3101,6 +3101,8 @@ A3 计划里的“声明式画层”按准绳三理解为：作者给种子与�
 
 **2.2 A4 第六刀（2026-12-12）：逐材质折射率，A/A 方案落地，Protocol 71 / Plan 72。** 决策一取方案 A：`engine.ior(id, value)` 1.0–2.5（默认 1.5），实体 `ENT_IOR`、`ENTITY_WORDS` 78、`PLAN_RECORD_WORDS` 82，`PARTICLE_ADDRESS` 2,392,576；非默认才进五类哈希与分组键。WebGL2 加 `uIor`，WebGPU 的 `ior` 正好填在 model 矩阵前的填充字（float 75），`features.refraction` 改为 `"two-interface-far-depth-material-ior"`；内散射仍是材质 `scatter`，取值表留在页面层。决策二取方案 A：保留自动单探针。**证据**：`refractionIor` 两后端逐位相同——η=1.25 位移 −161.9 对 −157.0 千分位、η=2.5 −358.1 对 −352.6，绿/蓝 0.3505/0.3841 对 0.3545/0.3859；`refractionSlab` 与 `sceneIndirect*` 不变。13 章 state/install 哈希 A/B 相同，plan 哈希因 Plan 版本字与记录多一字而变化，SwiftShader 像素逐字节相同；真机仅 gallery WebGL2 与 atrium WebGPU 摘要因驱动重编译变化。两环境 `physics` 200/200，MoonBit 203/203，Node 351/351。
 
+**K1 第一刀（2026-12-12）：头/脸体块与 sculpt 法线修正，无协议变化。** 用户确认守望者为原创角色、只有一张参考图、无裁剪，K1 按原创大形推进。`watcher_head.mjs` 用十笔 `engine.sculpt` 把球雕成正脸体块，lathe 发帽 + 9 缕分层发束，三视图相机轨道。**修掉一个引擎 bug**：`sculpt` 重算法线的叉积反序（`(c−a)×(b−a)`），每次雕刻后法线朝内，压平的正脸由 +z 变 −z、正视图全黑；改成 `(b−a)×(c−a)`，`mesh.test` 加两条法线方向判据。`figures.test` 验收正面法线、头比例、发帽/发束几何、三视图、重建哈希与 lint/physics。**K1 未过**：发束层次、五官、外套/裙与半身并排图待下一刀。默认 13 章不受影响；MoonBit 203/203，Node 352/352。
+
 ## 18. v0.1 收尾：当前目标达成与遗留问题清单（2026-12-04，用户确认）
 
 ### 18.1 决定

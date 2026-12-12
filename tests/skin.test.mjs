@@ -506,3 +506,43 @@ test("B1 probe rotation reports edge stretch and leaves rigid edges alone", () =
   assert.equal(none.probeStretchP99, 0);
   assert.equal(none.probeRigidError, 0);
 });
+
+test("a screw joint carries its pitch, refuses a pitch out of range, and leaves other declarations' hashes alone", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(6);
+  const root = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  const jack = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  const declaration = (joint) => ({
+    target: root,
+    bones: [
+      { id: root, parent: 0, name: "root", part: "torso" },
+      { id: jack, parent: root, name: "jack", part: "other", joint },
+    ],
+  });
+  const screw = { type: "screw", axis: [0, 1, 0], min: 0, max: 6.28, pitch: 0.15 };
+  assert.equal(engine.skeleton(declaration(screw)).lastError, 0);
+  const report = engine.skeletonReport({ target: root });
+  assert.equal(report.code, 0);
+  assert.equal(report.joints.length, 1);
+  assert.equal(report.joints[0].type, "screw");
+  assert.deepEqual(report.joints[0].axis, [0, 1, 0]);
+  near(report.joints[0].min, 0);
+  near(report.joints[0].max, 6.28);
+  near(report.joints[0].pitch, 0.15);
+  // a pitch outside -4..4 is refused whole; the previous declaration is left standing
+  const hash15 = report.hashHex;
+  assert.equal(engine.skeleton(declaration({ ...screw, pitch: 5 })).lastError, -5);
+  assert.equal(engine.skeleton(declaration({ ...screw, pitch: -5 })).lastError, -5);
+  assert.equal(engine.skeletonReport({ target: root }).hashHex, hash15);
+  // pitch is part of a screw declaration's hash
+  assert.equal(engine.skeleton(declaration({ ...screw, pitch: 0.25 })).lastError, 0);
+  assert.notEqual(engine.skeletonReport({ target: root }).hashHex, hash15);
+  // a pitch on a non-screw joint is not read and does not reach the hash
+  const continuous = { type: "continuous", axis: [0, 1, 0], pitch: 0.15 };
+  assert.equal(engine.skeleton(declaration(continuous)).lastError, 0);
+  const withPitch = engine.skeletonReport({ target: root }).hashHex;
+  assert.equal(engine.skeleton(declaration({ type: "continuous", axis: [0, 1, 0] })).lastError, 0);
+  const withoutPitch = engine.skeletonReport({ target: root }).hashHex;
+  assert.equal(withPitch, withoutPitch);
+  assert.equal(engine.skeletonReport({ target: root }).joints[0].pitch, undefined);
+});

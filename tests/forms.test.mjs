@@ -54,7 +54,7 @@ test("the mechanical reference form declares its joints and carries each one thr
   assert.equal(report.code, 0);
   assert.equal(report.bones, mechanical.parts.length);
   assert.equal(report.roots, 1);
-  assert.equal(report.joints.length, 4);
+  assert.equal(report.joints.length, 5);
   assert.equal(engine.sampleTracks(0).length, mechanical.tracks.length);
 
   // the connection graph the engine reports is the one the asset declares
@@ -104,7 +104,7 @@ test("the mechanical reference form declares its joints and carries each one thr
       const local = apply(transpose(rotationOf(parent)), offset);
       if (joint.type === "prismatic") {
         near(angleOf(relative), 0, 2e-3, `${part.name} does not turn at ${tick}`);
-      } else {
+      } else if (joint.type !== "screw") {
         const zero = worldOf(engine.renderAt(0), handle.parts[part.name]);
         const zeroParent = worldOf(engine.renderAt(0), handle.parts[part.parent]);
         const zeroOffset = subtract(worldPosition(zero), worldPosition(zeroParent));
@@ -167,6 +167,24 @@ test("the mechanical reference form declares its joints and carries each one thr
     near(length(cross(delta, axis)), 0, 2e-3, `wrist slide is along its axis at ${tick}`);
     near(dot(delta, axis), localOf(engine, handle.tracks.wrist, tick).z - 0.8, 1e-3, `wrist slide length at ${tick}`);
   }
+
+  // the screw joint turns and rises by its pitch: one full turn is `pitch` units
+  const jack = mechanical.parts.find((part) => part.name === "jack");
+  const jackJoint = reported.get("jack");
+  assert.equal(jackJoint.type, "screw");
+  near(jackJoint.pitch, jack.joint.pitch, 1e-6, "screw pitch");
+  const jackTurn = range("jack", 0, 120, (tick) => localOf(engine, handle.tracks.jack_rotation, tick).y);
+  within(jackTurn, jack.joint);
+  for (const tick of [30, 60, 90]) {
+    const angle = localOf(engine, handle.tracks.jack_rotation, tick).y;
+    const rise = localOf(engine, handle.tracks.jack_position, tick).y - 0.55;
+    near(rise, jackJoint.pitch * angle / (2 * Math.PI), 1e-3, `screw lead at ${tick}`);
+  }
+  const screwAt = (id) => worldOf(engine.renderAt(15), id);
+  const screwRelative = multiply(transpose(rotationOf(screwAt(handle.parts.base))), rotationOf(screwAt(handle.parts.jack)));
+  const screwAxis = axisOf(screwRelative);
+  assert.ok(screwAxis, "the screw turns at a quarter turn");
+  near(Math.abs(dot(screwAxis, jack.joint.axis)), 1, 5e-3, "screw axis");
 
   // the same declaration and the same tick give the same report and plan
   const again = fresh();

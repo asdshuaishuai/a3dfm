@@ -610,6 +610,7 @@ pub(all) struct SkeletonBone {
   axis : Vec3F
   limit_low : Float
   limit_high : Float
+  pitch : Float
   has_joint : Bool
 }
 

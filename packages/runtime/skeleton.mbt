@@ -13,7 +13,10 @@ fn skeleton_part_valid(part : String) -> Bool {
 
 ///|
 fn skeleton_joint_valid(joint : String) -> Bool {
-  joint == "revolute" || joint == "continuous" || joint == "prismatic"
+  joint == "revolute" ||
+  joint == "continuous" ||
+  joint == "prismatic" ||
+  joint == "screw"
 }
 
 ///|
@@ -103,6 +106,7 @@ fn skeleton_from_config(
     let mut axis = Vec3F::{ x: 0.0F, y: 1.0F, z: 0.0F, }
     let mut limit_low = 0.0F
     let mut limit_high = 0.0F
+    let mut pitch = 0.0F
     let mut has_joint = false
     if !(js_is_undefined(joint_value) || js_is_null(joint_value)) {
       let joint_config = config_object(joint_value)
@@ -116,6 +120,12 @@ fn skeleton_from_config(
       if joint != "continuous" && limit_low > limit_high {
         return Err(@core.ERR_INVALID_VALUE)
       }
+      if joint == "screw" {
+        pitch = js_float_or(js_get(to_js(joint_config), "pitch"), 0.25F)
+        if pitch < -4.0F || pitch > 4.0F {
+          return Err(@core.ERR_INVALID_VALUE)
+        }
+      }
       has_joint = true
     }
     bones.push(SkeletonBone::{
@@ -127,6 +137,7 @@ fn skeleton_from_config(
       axis,
       limit_low,
       limit_high,
+      pitch,
       has_joint,
     })
     ids.push(id)
@@ -1102,6 +1113,9 @@ fn skeleton_hash(skeleton : Skeleton) -> UInt64 {
       hash,
       (if bone.has_joint { 1U } else { 0U }).to_uint64(),
     )
+    if bone.joint == "screw" {
+      hash = @core.hash_u64(hash, bone.pitch.reinterpret_as_uint().to_uint64())
+    }
   }
   hash
 }
@@ -1162,6 +1176,9 @@ fn skeleton_report_state(state : EngineState, value : JsValue) -> JsValue {
       )
       js_set(joint, "min", to_js(bone.limit_low))
       js_set(joint, "max", to_js(bone.limit_high))
+      if bone.joint == "screw" {
+        js_set(joint, "pitch", to_js(bone.pitch))
+      }
       joints.push(to_js(joint))
     }
   }

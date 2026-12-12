@@ -53,6 +53,15 @@ const mechanical = {
     },
     { name: "gripL", parent: "wrist", mesh: { kind: "box", width: 0.1, height: 0.1, depth: 0.48 }, position: [-0.2, 0, 0.1], color: 0xe8edf2, part: "hand" },
     { name: "gripR", parent: "wrist", mesh: { kind: "box", width: 0.1, height: 0.1, depth: 0.48 }, position: [0.2, 0, 0.1], color: 0xe8edf2, part: "hand" },
+    {
+      name: "jack",
+      parent: "base",
+      mesh: { kind: "cylinder", radiusTop: 0.08, radiusBottom: 0.08, height: 0.7, segments: 12 },
+      position: [0.55, 0.55, 0],
+      color: 0xd9d2c4,
+      part: "other",
+      joint: { type: "screw", axis: [0, 1, 0], min: 0, max: 4 * Math.PI, pitch: 0.15 },
+    },
   ],
   tracks: [
     { part: "turret", property: "rotation", interp: "linear", keys: [[0, 0, 0, 0], [30, 0, Math.PI / 2, 0], [60, 0, Math.PI, 0], [90, 0, 1.5 * Math.PI, 0], [120, 0, 2 * Math.PI, 0]] },
@@ -61,6 +70,8 @@ const mechanical = {
     { part: "wrist", property: "position", interp: "smooth", keys: [[0, 0, 0, 0.8], [60, 0, 0, 1.4], [120, 0, 0, 0.8]] },
     { part: "gripL", property: "position", interp: "smooth", keys: [[0, -0.2, 0, 0.1], [60, -0.34, 0, 0.1], [120, -0.2, 0, 0.1]] },
     { part: "gripR", property: "position", interp: "smooth", keys: [[0, 0.2, 0, 0.1], [60, 0.34, 0, 0.1], [120, 0.2, 0, 0.1]] },
+    { part: "jack", property: "rotation", interp: "linear", keys: [[0, 0, 0, 0], [120, 0, 4 * Math.PI, 0]] },
+    { part: "jack", property: "position", interp: "linear", keys: [[0, 0.55, 0.55, 0], [120, 0.55, 0.85, 0]] },
   ],
 };
 
@@ -81,6 +92,14 @@ function buildMechanical(engine) {
     if (part.parent) engine.parent(spawned, ids[part.parent]);
     engine.material(spawned, { metallic: 0.35, roughness: 0.4, clearcoat: 0.1 });
   }
+  // the screw jack carries a plate on its top, outside the skeleton
+  const plate = engine.spawnMesh({
+    meshId: engine.buildMesh({ kind: "box", width: 0.34, height: 0.06, depth: 0.34 }).id,
+    position: [0, 0.38, 0],
+    color: 0xbfc7d1,
+  }).lastSpawned;
+  engine.parent(plate, ids.jack);
+  engine.material(plate, { metallic: 0.5, roughness: 0.3 });
   const bones = form.parts.map((part, index) => ({
     id: ids[part.name],
     parent: part.parent ? ids[part.parent] : 0,
@@ -92,7 +111,8 @@ function buildMechanical(engine) {
   const tracks = {};
   form.tracks.forEach((track, index) => {
     const id = index + 1;
-    tracks[track.part] = id;
+    if (!(track.part in tracks)) tracks[track.part] = id;
+    tracks[`${track.part}_${track.property}`] = id;
     engine.track({
       id,
       target: ids[track.part],

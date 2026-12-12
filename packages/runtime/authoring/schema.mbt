@@ -347,7 +347,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "skeleton",
       topic: "mesh",
       summary: "declares a skeleton on a target entity: bones name existing entities, their parent in the same declaration, a part class and optional joint limits; the declaration is authoring input, the skin it produces is what the world hashes",
-      rule: "target is an existing entity; bones is 1..150 entries { id, parent, name, part, joint? }; ids and names are unique; parent is 0 or another bone; part is head, torso, upperLimb, lowerLimb, tail, wing, hand, foot or other; joint is { type: revolute|continuous|prismatic, axis, min, max } and min <= max unless continuous; a cycle, a missing entity or a bad field is refused; the declaration is not in the state, install or plan hash, and skeletonReport gives its content hash",
+      rule: "target is an existing entity; bones is 1..150 entries { id, parent, name, part, joint? }; ids and names are unique; parent is 0 or another bone; part is head, torso, upperLimb, lowerLimb, tail, wing, hand, foot or other; joint is { type: revolute|continuous|prismatic|screw, axis, min, max, pitch } and min <= max unless continuous; pitch is the linear travel along the axis per full turn, -4..4 (default 0.25) and only read for screw; a cycle, a missing entity or a bad field is refused; the declaration is not in the state, install or plan hash, and skeletonReport gives its content hash and each joint's type, axis, limits and screw pitch",
       params: [needed(whole_free("target")), needed(free("bones"))],
     },
     CommandSchema::{

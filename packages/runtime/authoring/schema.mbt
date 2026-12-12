@@ -529,6 +529,13 @@ fn api_schema() -> Array[CommandSchema] {
       params: [whole_free("id"), range("absorption", 0.0F, 1.0F)],
     },
     CommandSchema::{
+      name: "ior",
+      topic: "material",
+      summary: "sets the index of refraction a transmissive material bends light by: id, 1.0..2.5 (1.5 is the default glass-like value)",
+      rule: "the value is used at both interfaces of a transmissive surface and changes the total-internal-reflection angle; only a non-default value enters the state, install, plan or snapshot hash and the instance group key; the internal scattering is the material's scatter",
+      params: [whole_free("id"), range("ior", 1.0F, 2.5F)],
+    },
+    CommandSchema::{
       name: "lamp",
       topic: "light",
       summary: "hangs a fill light on an entity",

@@ -742,3 +742,41 @@ test("shell exponents flow through observation, plan, instance groups, staging a
   assert.equal(engine.shell(first, { edge: 0, rim: 0 }).lastError, 0);
   assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
 });
+
+test("the index of refraction is bounded material state that leaves the default alone and splits instance groups", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  for (const target of [plain, engine]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+    target.spawn({ shape: "cube" });
+  }
+  assert.equal(plain.observe().entities[0].ior, 1.5);
+  // setting the default on both engines changes no hash
+  assert.equal(plain.ior(1, 1.5).lastError, 0);
+  assert.equal(engine.ior(1, 1.5).lastError, 0);
+  assert.equal(engine.observe().stateHash, plain.observe().stateHash);
+  assert.equal(engine.renderPlan().hash, plain.renderPlan().hash);
+  assert.equal(engine.ior(1, 1.25).lastError, 0);
+  assert.equal(engine.ior(1, 1.25).entities[0].ior, 1.25);
+  assert.equal(engine.observe().entities[0].ior, 1.25);
+  assert.equal(engine.installManifest().entities[0].ior, 1.25);
+  assert.equal(engine.renderPlan().draws[0].ior, 1.25);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 2);
+  assert.notEqual(engine.observe().stateHash, plain.observe().stateHash);
+  assert.notEqual(engine.installManifest().hash, plain.installManifest().hash);
+  assert.notEqual(engine.renderPlan().hash, plain.renderPlan().hash);
+  assert.equal(engine.ior(1, 0.9).lastError, -5);
+  assert.equal(engine.ior(1, 2.6).lastError, -5);
+  assert.equal(engine.ior(99, 1.25).lastError, -4);
+  assert.equal(engine.observe().entities[0].ior, 1.25);
+  const bound = engine.observe().stateHash;
+  engine.beginRevision();
+  engine.ior(1, 2.5);
+  assert.equal(engine.observeActive().entities[0].ior, 2.5);
+  engine.rollbackRevision();
+  assert.equal(engine.observe().stateHash, bound);
+  engine.ior(1, 1.5);
+  assert.equal(engine.observe().entities[0].ior, 1.5);
+  assert.equal(build_instance_groups(engine.renderPlan()).length, 1);
+});

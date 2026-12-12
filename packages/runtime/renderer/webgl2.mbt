@@ -789,7 +789,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
         "refraction",
         to_js(
           if renderer.quality_refraction > 0.5 {
-            "two-interface-far-depth"
+            "two-interface-far-depth-material-ior"
           } else {
             "off"
           },

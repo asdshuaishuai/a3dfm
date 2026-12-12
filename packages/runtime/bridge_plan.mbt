@@ -805,6 +805,7 @@ fn plan_named(
     emissive: 0.0F,
     opacity: 0.0F,
     transmission: 0.0F,
+    ior: 1.5F,
     specular: 0.0F,
     opacityMode: opacity_mode_name(0),
     absorption: 0.0F,

@@ -324,6 +324,15 @@ fn specular_command(id : Int32, specular : Float) -> FixedArray[Byte] {
 }
 
 ///|
+fn ior_command(id : Int32, ior : Float) -> FixedArray[Byte] {
+  let command = command_buffer(9)
+  put_u8(command, 0, @core.CMD_IOR)
+  put_i32(command, 1, id)
+  put_i32(command, 5, fixed(ior))
+  command
+}
+
+///|
 fn ao_texture_command(id : Int32, texture_id : Int32) -> FixedArray[Byte] {
   let command = command_buffer(9)
   put_u8(command, 0, @core.CMD_AO_TEXTURE)

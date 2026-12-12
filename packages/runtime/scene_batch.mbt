@@ -6,13 +6,13 @@ let batch_methods : Array[String] = [
   "absorption", "aoTexture", "bakeMesh", "buildMesh", "camera", "cameraFocal", "celestial",
   "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime",
   "anchor", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter",
-  "environment", "heightScale", "heightTexture", "label", "lamp", "light", "lineWidth",
-  "lightRamp", "material", "metallicTexture", "move", "normalTexture", "opacity",
-  "opacityMode", "outline", "paint", "parent", "releaseMesh", "releaseTexture", "rotate",
-  "roughnessTexture", "scale", "scatter", "shell", "skin", "spaceTime", "spawn",
-  "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture",
-  "uploadTexture", "uvTransform", "vertexColours", "worldBudget", "assetBudget",
-  "skeleton", "bind", "subdivide", "strand", "drape",
+  "environment", "heightScale", "heightTexture", "ior", "label", "lamp", "light",
+  "lineWidth", "lightRamp", "material", "metallicTexture", "move", "normalTexture",
+  "opacity", "opacityMode", "outline", "paint", "parent", "releaseMesh", "releaseTexture",
+  "rotate", "roughnessTexture", "scale", "scatter", "shell", "skin", "spaceTime",
+  "spawn", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh",
+  "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget",
+  "assetBudget", "skeleton", "bind", "subdivide", "strand", "drape",
 ]
 
 ///|

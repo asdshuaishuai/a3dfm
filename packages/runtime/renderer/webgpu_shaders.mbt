@@ -131,6 +131,7 @@ const SHADER : String =
   #|  metallicFlag: f32,
   #|  opacity: f32,
   #|  transmission: f32,
+  #|  ior: f32,
   #|  model: mat4x4f,
   #|  normalMatrix: mat3x3f,
   #|  sky: f32,
@@ -689,7 +690,7 @@ const SHADER : String =
   #|// where it did not (an open sheet, or the ray leaves the silhouette) it is one
   #|// interface: a look along the bent ray, and the scene's own depth says how thick
   #|fn refractThrough(world: vec3f, n: vec3f, v: vec3f) -> vec4f {
-  #|  let inside = refract(-v, n, 1.0 / 1.5);
+  #|  let inside = refract(-v, n, 1.0 / uniforms.ior);
   #|  var behind = 0.0;
   #|  var ahead = 0.0;
   #|  var stride = 0.04;
@@ -730,7 +731,7 @@ const SHADER : String =
   #|      let across = normalize(cross(sideX - around, sideY - around));
   #|      outward = select(-across, across, dot(across, inside) >= 0.0);
   #|    }
-  #|    var outDir = refract(inside, -outward, 1.5);
+  #|    var outDir = refract(inside, -outward, uniforms.ior);
   #|    if (dot(outDir, outDir) < 0.5) { outDir = inside; }
   #|    return vec4f(sceneHit(exitPoint, outDir), ahead, 1.0);
   #|  }

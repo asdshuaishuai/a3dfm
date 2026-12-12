@@ -138,6 +138,7 @@ pub(all) struct Entity {
   emissive : Float
   opacity : Float
   transmission : Float
+  ior : Float
   specular : Float
   opacityMode : String
   absorption : Float
@@ -1157,6 +1158,11 @@ pub fn plan_group_key(words : JsInt32Array, base : Int32) -> (Int32, Int32) {
   let w = i32_get(words, base + @core.ENT_ANISOTROPY_ROTATION)
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
+  let ior = i32_get(words, base + @core.ENT_IOR)
+  if ior != 1.5F.reinterpret_as_int() {
+    lo = mix_low(lo, ior)
+    hi = hi * 0x1E3779B1 + ior
+  }
   let w = fixed_point(i32_get(words, base + @core.ENT_UV_SCALE_X)).reinterpret_as_int()
   lo = mix_low(lo, w)
   hi = hi * 0x1E3779B1 + w
@@ -1259,6 +1265,7 @@ pub fn read_entity(
   let pattern = word(view, cursor + @core.ENT_PATTERN)
   let pattern_scale = float_word(view, cursor + @core.ENT_PATTERN_SCALE)
   let clearcoat = float_word(view, cursor + @core.ENT_CLEARCOAT)
+  let ior = float_word(view, cursor + @core.ENT_IOR)
   let specular = float_word(view, cursor + @core.ENT_SPECULAR)
   let opacity_mode = word(view, cursor + @core.ENT_OPACITY_MODE)
   let height_scale = float_word(view, cursor + @core.ENT_HEIGHT_SCALE)
@@ -1313,6 +1320,7 @@ pub fn read_entity(
     metallicTextureId: metallic_texture_id,
     opacity,
     transmission,
+    ior,
     absorption,
     specular,
     opacityMode: opacity_mode_name(opacity_mode),

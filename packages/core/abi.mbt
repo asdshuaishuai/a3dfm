@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 70
+pub const PROTOCOL_VERSION : Int32 = 71
 
 ///|
-pub const PLAN_VERSION : Int32 = 71
+pub const PLAN_VERSION : Int32 = 72
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -76,7 +76,7 @@ pub const INPUT_ADDRESS : Int32 = 524_288
 pub const PLAN_ADDRESS : Int32 = 1_048_576
 
 ///|
-pub const PARTICLE_ADDRESS : Int32 = 2_376_192
+pub const PARTICLE_ADDRESS : Int32 = 2_392_576
 
 ///|
 pub const ML_INPUT_ADDRESS : Int32 = 2_883_584
@@ -268,7 +268,10 @@ pub const ENT_ANISOTROPY_ROTATION : Int32 = 74
 pub const ENT_TEX_LIGHT_RAMP : Int32 = 75
 
 ///|
-pub const ENT_BONE_BASE : Int32 = 76
+pub const ENT_IOR : Int32 = 76
+
+///|
+pub const ENT_BONE_BASE : Int32 = 77
 
 ///|
 pub const ENTITY_WORDS : Int32 = ENT_BONE_BASE + 1

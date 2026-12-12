@@ -496,7 +496,7 @@ fn create_webgpu_renderer_state(
         "refraction",
         to_js(
           if renderer.quality_refraction > 0.5 {
-            "two-interface-far-depth"
+            "two-interface-far-depth-material-ior"
           } else {
             "off"
           },
@@ -973,6 +973,7 @@ fn write_uniform(
   )
   float_set(data, 73, from_js(js_get(draw, "opacity")))
   float_set(data, 74, from_js(js_get(draw, "transmission")))
+  float_set(data, 75, from_js(js_get(draw, "ior")))
   float_set(
     data,
     WGPU_U_SKY,

@@ -237,7 +237,7 @@ test("the API schema is the single source of truth for what the core accepts", (
     assert.ok(names.includes(required), required);
   }
   // every command a batch accepts is in the table: an agent cannot use what the reference does not say
-  const batchMethods = ["absorption", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skeleton", "skin", "spaceTime", "spawn", "subdivide", "strand", "drape", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget"];
+  const batchMethods = ["absorption", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial", "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack", "collider", "color", "delete", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "ior", "label", "lamp", "light", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode", "paint", "parent", "releaseMesh", "releaseTexture", "roughnessTexture", "rotate", "scale", "scatter", "skeleton", "skin", "spaceTime", "spawn", "subdivide", "strand", "drape", "spawnMesh", "specular", "texture", "track", "transmission", "uploadMesh", "uploadProceduralTexture", "uploadTexture", "uvTransform", "vertexColours", "worldBudget"];
   assert.deepEqual(batchMethods.filter((method) => !names.includes(method)), []);
   engine.reset(2);
   const mesh = engine.buildMesh({ kind: "box" });
@@ -260,6 +260,7 @@ test("the API schema is the single source of truth for what the core accepts", (
       return [[64], 0];
     },
     material: (target) => [[target, { metallic: 0, roughness: 0.5, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 }], 1],
+    ior: (target) => [[target, 1.5], 1],
     shell: (target) => [[target, { edge: 0, rim: 0 }], 1],
     lamp: (target) => [[{ target, color: 0xffffff, intensity: 1 }], 0],
     spaceTime: (target) => [[{ target, radius: 0.5 }], 0],
@@ -395,7 +396,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
   const perVertex = (quad) => Array.from({ length: mesh.vertexCount }, () => quad).flat();
   const bindings = ["texture", "normalTexture", "roughnessTexture", "metallicTexture", "emissiveTexture", "aoTexture", "heightTexture", "lightRamp"];
   const positional = [
-    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "outline", "uvTransform", "opacity", "transmission", "absorption", "heightScale", "specular", "lineWidth", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
+    ...["move", "scale", "rotate", "parent", "delete", "label", "material", "outline", "uvTransform", "opacity", "transmission", "ior", "absorption", "heightScale", "specular", "lineWidth", "opacityMode", "color", "bakeMesh", "vertexColours", "skin", "clearSkin", "clearLamp", "clearEmitter", "clearSpaceTime", "clearCelestial", "clearScatter"].map((name) => {
       const second = {
         parent: (t, u) => [t, u],
         move: (t) => [t, [0, 1, 0]],
@@ -407,6 +408,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
         uvTransform: (t) => [t, { scale: [1, 1], offset: [0, 0] }],
         opacity: (t) => [t, 0.5],
         transmission: (t) => [t, 0],
+        ior: (t) => [t, 1.5],
         absorption: (t) => [t, 0],
         heightScale: (t) => [t, 0.1],
         specular: (t) => [t, 1],

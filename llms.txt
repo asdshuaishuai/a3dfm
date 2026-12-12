@@ -186,6 +186,12 @@ a hidden entity is a pose: it keeps its transform, tracks, children, lamp and co
 sets entity absorption: id, 0..1.
 Keys: id: integer; absorption: number [0, 1].
 
+### engine.ior({ ... })
+
+sets the index of refraction a transmissive material bends light by: id, 1.0..2.5 (1.5 is the default glass-like value).
+Keys: id: integer; ior: number [1, 2.5].
+the value is used at both interfaces of a transmissive surface and changes the total-internal-reflection angle; only a non-default value enters the state, install, plan or snapshot hash and the instance group key; the internal scattering is the material's scatter.
+
 ## light: key light, lamps, environment (exposure, grading, sky, haze, stars, lens)
 
 ### engine.lamp({ ... })

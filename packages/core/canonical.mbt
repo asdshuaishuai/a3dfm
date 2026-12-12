@@ -102,6 +102,9 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
       put(entity.emissive)
       put(entity.opacity)
       put(entity.transmission)
+      if entity.ior != IOR_DEFAULT {
+        put(entity.ior)
+      }
       put(entity.specular)
       put(entity.opacity_mode)
       put(entity.ao_texture_id)

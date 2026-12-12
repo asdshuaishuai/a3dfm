@@ -216,6 +216,13 @@ let observed_fields : Array[ObservedField] = [
     identity: false,
   },
   ObservedField::{
+    name: "ior",
+    offset: @core.ENT_IOR,
+    count: 1,
+    kind: OBS_NUMBER,
+    identity: false,
+  },
+  ObservedField::{
     name: "absorption",
     offset: @core.ENT_ABSORPTION,
     count: 1,
@@ -719,6 +726,7 @@ fn observed_is_float(offset : Int32) -> Bool {
   offset == @core.ENT_PATTERN_SCALE ||
   offset == @core.ENT_CLEARCOAT ||
   (offset >= @core.ENT_OPACITY && offset <= @core.ENT_SPECULAR) ||
+  offset == @core.ENT_IOR ||
   offset == @core.ENT_HEIGHT_SCALE ||
   offset == @core.ENT_SCATTER ||
   offset == @core.ENT_SHELL_EDGE ||
@@ -1114,6 +1122,8 @@ fn observed_default(offset : Int32) -> Int32 {
     0xFFFFFF
   } else if offset == @core.ENT_ROUGHNESS {
     OBS_ONE / 2
+  } else if offset == @core.ENT_IOR {
+    OBS_ONE + OBS_ONE / 2
   } else {
     0
   }

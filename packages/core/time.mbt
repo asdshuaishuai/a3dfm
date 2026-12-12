@@ -2015,6 +2015,9 @@ pub fn Entity::snapshot_hash(self : Entity) -> UInt64 {
     ] {
     hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
   }
+  if self.ior != IOR_DEFAULT {
+    hash = hash_u64(hash, self.ior.reinterpret_as_uint().to_uint64())
+  }
   if self.shading != SHADING_PBR {
     hash = hash_u64(hash, self.shading.reinterpret_as_uint().to_uint64())
     hash = hash_u64(hash, self.toon_softness.reinterpret_as_uint().to_uint64())
@@ -2210,6 +2213,7 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   field("transmission", fn(entity : Entity) {
     Entity::{ ..entity, transmission: ONE / 2, }
   })
+  field("ior", fn(entity : Entity) { Entity::{ ..entity, ior: 2 * ONE, } })
   field("specular", fn(entity : Entity) { Entity::{ ..entity, specular: 0, } })
   field("opacity_mode", fn(entity : Entity) {
     Entity::{ ..entity, opacity_mode: 2, }
@@ -2297,7 +2301,7 @@ test "the snapshot hash moves with every field of an entity and every scalar of 
   })
   // every field of an entity but `alive`: a field added to the entity is
   // added here and to Entity::snapshot_hash
-  assert_eq(touched.length(), 42)
+  assert_eq(touched.length(), 43)
   // a deleted entity is gone from it
   let whole = world.copy()
   assert_eq(world.delete_entity(first), ERR_NONE)

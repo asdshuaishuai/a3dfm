@@ -300,7 +300,7 @@ const REFRACTION_SOURCE : String =
   #|// where it did not (an open sheet, or the ray leaves the silhouette) it is one
   #|// interface: a look along the bent ray, and the scene's own depth says how thick
   #|vec4 refractThrough(vec3 world, vec3 n, vec3 v) {
-  #|  vec3 inside = refract(-v, n, 1.0 / 1.5);
+  #|  vec3 inside = refract(-v, n, 1.0 / uIor);
   #|  float behind = 0.0;
   #|  float ahead = 0.0;
   #|  float stride = 0.04;
@@ -340,7 +340,7 @@ const REFRACTION_SOURCE : String =
   #|      vec3 across = normalize(cross(sideX - around, sideY - around));
   #|      outward = dot(across, inside) >= 0.0 ? across : -across;
   #|    }
-  #|    vec3 outDir = refract(inside, -outward, 1.5);
+  #|    vec3 outDir = refract(inside, -outward, uIor);
   #|    if (dot(outDir, outDir) < 0.5) outDir = inside;
   #|    return vec4(sceneHit(exitPoint, outDir), ahead, 1.0);
   #|  }
@@ -369,6 +369,7 @@ const FRAGMENT_SOURCE : String =
   #|uniform float uMetallicFlag;
   #|uniform float uOpacity;
   #|uniform float uTransmission;
+  #|uniform float uIor;
   #|uniform float uSky;
   #|uniform float uShadowSoftness;
   #|uniform int uFillCount;
@@ -1590,6 +1591,7 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|uniform vec3 uCameraPosition;
   #|uniform float uSpecular;
   #|uniform float uTransmission;
+  #|uniform float uIor;
   #|uniform float uSky;
   #|uniform int uOpacityMode;
   #|layout(location = 0) out vec4 outMaterial;

@@ -483,6 +483,11 @@ fn draw_color_group(
   )
   gl_uniform1f(
     gl,
+    js_get(to_js(uniforms), "uIor"),
+    from_js(js_get(draw, "ior")),
+  )
+  gl_uniform1f(
+    gl,
     js_get(to_js(uniforms), "uAbsorption"),
     from_js(js_get(draw, "absorption")),
   )

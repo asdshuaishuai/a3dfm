@@ -321,7 +321,7 @@ test("the batch methods are exactly the scene commands", () => {
   assert.deepEqual(allowed, [
     "absorption", "anchor", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial",
     "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
-    "collider", "color", "delete", "drape", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture",
+    "collider", "color", "delete", "drape", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "ior",
     "label", "lamp", "light", "lightRamp", "lineWidth", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",
     "outline", "paint", "parent", "releaseMesh", "releaseTexture", "rotate", "roughnessTexture", "scale", "scatter", "shell", "skeleton", "skin",
     "spaceTime", "spawn", "spawnMesh", "specular", "strand", "subdivide", "texture", "track", "transmission", "uploadMesh",

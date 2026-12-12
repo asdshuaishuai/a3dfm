@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (99 checks x 2 backends = 198),
+// Analytic physics and rendering oracles (100 checks x 2 backends = 200),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -2393,7 +2393,7 @@ async function pageOracles(config) {
     // the hemisphere term the shader gives a normal that faces the camera, white ambient of one
     const glassHemisphere = () => { const sky = 0.6 + 0.8 * glassSmooth(-0.15, 0.65, 0); return 0.32 + (sky - 0.32) * glassSmooth(-0.35, 0.05, 0); };
     const glassLever = (on) => (backend === "webgl2" ? glRenderer : gpu).setQuality({ refraction: on });
-    const glassScene = async ({ camera, target, slab, on, ambient = 0, scatter = 0, colour = 0xff00ff }) => {
+    const glassScene = async ({ camera, target, slab, on, ambient = 0, scatter = 0, colour = 0xff00ff, eta = 1.5 }) => {
       engine.reset(90);
       const uploaded = engine.uploadTexture({ width: 256, height: 4, pixels: glassCode, wrap: 0, filter: 1 });
       if (uploaded.code !== 0) throw new Error(`the backdrop was rejected: ${uploaded.code}`);
@@ -2404,6 +2404,7 @@ async function pageOracles(config) {
         const glass = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [1, 1, 0.25], color: colour }).lastSpawned;
         engine.material(glass, { metallic: 0, roughness: 0.2, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0, scatter });
         engine.transmission(glass, 1);
+        if (eta !== 1.5) engine.ior(glass, eta);
         engine.absorption(glass, 1);
         engine.specular(glass, 0);
       }
@@ -2432,6 +2433,26 @@ async function pageOracles(config) {
         return { shift: (rgb[0] / 0.85 - here[0]) * slope, green: rgb[1] / Math.max(rgb[2], 1e-6) };
       };
       refractionSlab[name] = { off: await read(false), on: await read(true), shiftExpected: shift, greenExpected: 0.65 * Math.exp(-length) };
+    }
+    // the same oblique slab at two other refractive indices: the bend, the path
+    // and the backdrop's apparent shift all follow asin(sin 45 / eta)
+    const refractionIor = {};
+    for (const eta of [1.25, 2.5]) {
+      const bend = Math.asin(Math.SQRT1_2 / eta);
+      const length = 0.5 / Math.cos(bend);
+      const camera = [-4 * Math.SQRT1_2, 0, 0.25 + 4 * Math.SQRT1_2];
+      const bare = await glassScene({ camera, target: glassFace, slab: false, on: false, eta });
+      const here = glassChannels(bare.shot, project(bare.plan, glassFace));
+      const aside = glassChannels(bare.shot, project(bare.plan, [1, 0, -1.25]));
+      const slope = -0.5 / (aside[0] - here[0]);
+      const frame = await glassScene({ camera, target: glassFace, slab: true, on: true, eta });
+      const rgb = glassChannels(frame.shot, project(frame.plan, glassFace));
+      refractionIor[eta] = {
+        shift: (rgb[0] / 0.85 - here[0]) * slope,
+        shiftExpected: -0.5 * (1 - Math.tan(bend)),
+        green: rgb[1] / Math.max(rgb[2], 1e-6),
+        greenExpected: 0.65 * Math.exp(-length),
+      };
     }
     const glassRead = async (on, scatter) => {
       const frame = await glassScene({ camera: [0, 0, 4.25], target: glassFace, slab: true, on, ambient: 1, scatter, colour: 0xbfbfbf });
@@ -5485,6 +5506,7 @@ async function pageOracles(config) {
       heightSearch,
       heightSelfShadow,
       refractionSlab,
+      refractionIor,
       refractionScatter,
       firstFrame,
       carryDecay: carryDecay[backend],
@@ -5881,6 +5903,15 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"refractionSlab".padEnd(17)} ${ok ? "pass" : "FAIL"}  a slab 0.5 thick (transmission 1, absorption 1, magenta) over a backdrop that codes its own x: straight on, green over blue ${straight.on.green.toFixed(4)} against the slab's own path ${straight.greenExpected.toFixed(4)} (3%), one step reading the distance to the backdrop instead ${straight.off.green.toFixed(4)} (closed form ${(0.65 * Math.exp(-1.5)).toFixed(4)}), the backdrop not moving ${(straight.on.shift * 1000).toFixed(1)} thousandths of a unit (30); at 45 degrees the path ${oblique.greenExpected.toFixed(4)} reads ${oblique.on.green.toFixed(4)} (3%) and the backdrop is seen ${(oblique.on.shift * 1000).toFixed(1)} thousandths toward the camera's side against the closed form ${(oblique.shiftExpected * 1000).toFixed(1)} (30)`);
         if (process.env.TRACE) console.log(`    refractionSlab raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.refractionIor;
+        const entries = Object.values(finding);
+        const ok = entries.length === 2 && entries.every((item) => Math.abs(item.shift - item.shiftExpected) <= 0.03 && Math.abs(item.green - item.greenExpected) <= 0.012);
+        failed ||= !ok;
+        const line = (eta) => `eta ${eta}: backdrop shift ${(finding[eta].shift * 1000).toFixed(1)} thousandths against ${(finding[eta].shiftExpected * 1000).toFixed(1)}, green over blue ${finding[eta].green.toFixed(4)} against ${finding[eta].greenExpected.toFixed(4)}`;
+        console.log(`  ${"refractionIor".padEnd(17)} ${ok ? "pass" : "FAIL"}  the oblique slab at 1.25 and 2.5: ${line(1.25)}; ${line(2.5)} (shift 30 thousandths, green 3%)`);
+        if (process.env.TRACE) console.log(`    refractionIor raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.refractionScatter;

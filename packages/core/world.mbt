@@ -72,6 +72,15 @@ pub const CAMERA_FOCAL_MIN : Int32 = ONE / 4
 pub const CAMERA_FOCAL_MAX : Int32 = 12 * ONE
 
 ///|
+pub const IOR_MIN : Int32 = ONE
+
+///|
+pub const IOR_MAX : Int32 = ONE * 5 / 2
+
+///|
+pub const IOR_DEFAULT : Int32 = ONE + ONE / 2
+
+///|
 pub struct Camera {
   position : Vec3L
   target : Vec3L
@@ -97,6 +106,7 @@ pub struct Entity {
   emissive : Int32
   opacity : Int32
   transmission : Int32
+  ior : Int32
   specular : Int32
   opacity_mode : Int32
   ao_texture_id : Int32
@@ -145,6 +155,7 @@ pub fn Entity::empty() -> Entity {
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    ior: IOR_DEFAULT,
     specular: ONE,
     opacity_mode: 0,
     ao_texture_id: 0,
@@ -1000,6 +1011,11 @@ pub fn Entity::transmission(self : Entity) -> Int32 {
 }
 
 ///|
+pub fn Entity::ior(self : Entity) -> Int32 {
+  self.ior
+}
+
+///|
 pub fn Entity::specular(self : Entity) -> Int32 {
   self.specular
 }
@@ -1309,6 +1325,7 @@ pub fn World::spawn_at(
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    ior: IOR_DEFAULT,
     specular: ONE,
     opacity_mode: 0,
     ao_texture_id: 0,
@@ -1397,6 +1414,7 @@ pub fn World::spawn_mesh_at(
     emissive: 0,
     opacity: ONE,
     transmission: 0,
+    ior: IOR_DEFAULT,
     specular: ONE,
     opacity_mode: 0,
     ao_texture_id: 0,
@@ -1717,6 +1735,21 @@ pub fn World::set_specular(self : World, id : Int32, specular : Int32) -> Int32 
   }
   let entity = self.entities[index]
   self.entities[index] = Entity::{ ..entity, specular, }
+  self.succeed()
+  ERR_NONE
+}
+
+///|
+pub fn World::set_ior(self : World, id : Int32, ior : Int32) -> Int32 {
+  let index = self.find_index(id)
+  if index < 0 {
+    return self.fail(ERR_NOT_FOUND)
+  }
+  if ior < IOR_MIN || ior > IOR_MAX {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  let entity = self.entities[index]
+  self.entities[index] = Entity::{ ..entity, ior, }
   self.succeed()
   ERR_NONE
 }
@@ -2277,6 +2310,9 @@ pub fn World::state_hash(self : World) -> UInt64 {
         hash,
         entity.transmission.reinterpret_as_uint().to_uint64(),
       )
+      if entity.ior != IOR_DEFAULT {
+        hash = hash_u64(hash, entity.ior.reinterpret_as_uint().to_uint64())
+      }
       if entity.specular != ONE {
         hash = hash_u64(hash, entity.specular.reinterpret_as_uint().to_uint64())
       }

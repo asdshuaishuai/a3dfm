@@ -871,6 +871,17 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   )
   js_set(
     api,
+    "ior",
+    to_js(fn(id_raw : JsValue, value : Float) -> Observation {
+      let id = js_whole(id_raw)
+      note_config(state, "ior", js_undefined())
+      let observation = execute_command(state, ior_command(id, value))
+      sync_last_code(api, state)
+      observation
+    }),
+  )
+  js_set(
+    api,
     "aoTexture",
     to_js(fn(id_raw : JsValue, texture_id_raw : JsValue) -> Observation {
       let id = js_whole(id_raw)

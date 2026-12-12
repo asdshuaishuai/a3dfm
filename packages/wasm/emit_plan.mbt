@@ -163,6 +163,11 @@ fn record_key(record : Int32) -> (Int32, Int32) {
     lo = mix_low(lo, word)
     hi = hi * 0x1E3779B1 + word
   }
+  let ior = load_word(record + @core.ENT_IOR)
+  if ior != f32_bits_q(@core.IOR_DEFAULT) {
+    lo = mix_low(lo, ior)
+    hi = hi * 0x1E3779B1 + ior
+  }
   for field in key_places {
     let word = f32_bits_q(load_word(record + field))
     lo = mix_low(lo, word)
@@ -1130,6 +1135,9 @@ fn drawn_contribution(
   hash = hash_i32(hash, f32_bits_q(entity.transmission()))
   hash = hash_i32(hash, f32_bits_q(entity.absorption()))
   hash = hash_i32(hash, f32_bits_q(entity.specular()))
+  if entity.ior() != @core.IOR_DEFAULT {
+    hash = hash_i32(hash, f32_bits_q(entity.ior()))
+  }
   hash = hash_i32(hash, entity.opacity_mode())
   if entity.ao_texture_id() > 0 {
     hash = hash_i32(hash, entity.ao_texture_id())

@@ -89,6 +89,7 @@ fn write_entity_at(
   put_at(record, @core.ENT_TEX_METALLIC, entity.metallic_texture_id())
   put_at(record, @core.ENT_OPACITY, f32_bits_q(entity.opacity()))
   put_at(record, @core.ENT_TRANSMISSION, f32_bits_q(entity.transmission()))
+  put_at(record, @core.ENT_IOR, f32_bits_q(entity.ior()))
   put_at(record, @core.ENT_ABSORPTION, f32_bits_q(entity.absorption()))
   put_at(record, @core.ENT_SPECULAR, f32_bits_q(entity.specular()))
   put_at(record, @core.ENT_OPACITY_MODE, entity.opacity_mode())
@@ -435,6 +436,9 @@ fn emit_install() -> UInt64 {
       hash = hash_i32(hash, f32_bits_q(entity.transmission()))
       hash = hash_i32(hash, f32_bits_q(entity.absorption()))
       hash = hash_i32(hash, f32_bits_q(entity.specular()))
+      if entity.ior() != @core.IOR_DEFAULT {
+        hash = hash_i32(hash, f32_bits_q(entity.ior()))
+      }
       hash = hash_i32(hash, entity.opacity_mode())
       if entity.ao_texture_id() > 0 {
         hash = hash_i32(hash, entity.ao_texture_id())

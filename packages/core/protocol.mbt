@@ -188,6 +188,13 @@ pub const CMD_LIGHT_RAMP : Int32 = 0x33
 pub const LIGHT_RAMP_BYTES : Int32 = 9
 
 ///|
+// the index of refraction a transmissive material bends light by
+pub const CMD_IOR : Int32 = 0x34
+
+///|
+pub const IOR_BYTES : Int32 = 9
+
+///|
 pub const CMD_SHELL : Int32 = 0x2F
 
 ///|
@@ -272,6 +279,7 @@ pub enum Command {
   MetallicTexture(Int32, Int32)
   Opacity(Int32, Int32)
   Transmission(Int32, Int32)
+  Ior(Int32, Int32)
   Specular(Int32, Int32)
   OpacityMode(Int32, Int32)
   AoTexture(Int32, Int32)
@@ -556,6 +564,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
     CMD_OPACITY => Command::Opacity(reader.i32(), reader.i32())
     CMD_TRANSMISSION => Command::Transmission(reader.i32(), reader.i32())
     CMD_SPECULAR => Command::Specular(reader.i32(), reader.i32())
+    CMD_IOR => Command::Ior(reader.i32(), reader.i32())
     CMD_OPACITY_MODE => Command::OpacityMode(reader.i32(), reader.i32())
     CMD_FRAME => Command::Frame(reader.i32(), reader.i32())
     CMD_AO_TEXTURE => Command::AoTexture(reader.i32(), reader.i32())
@@ -838,6 +847,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
     Command::Transmission(id, transmission) =>
       world.set_transmission(id, transmission)
     Command::Specular(id, specular) => world.set_specular(id, specular)
+    Command::Ior(id, ior) => world.set_ior(id, ior)
     Command::AoTexture(id, texture_id) => world.set_ao_texture(id, texture_id)
     Command::HeightTexture(id, texture_id) =>
       world.set_height_texture(id, texture_id)
@@ -1020,6 +1030,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::Opacity(_, _)
     | Command::Transmission(_, _)
     | Command::Specular(_, _)
+    | Command::Ior(_, _)
     | Command::OpacityMode(_, _)
     | Command::AoTexture(_, _)
     | Command::HeightTexture(_, _)

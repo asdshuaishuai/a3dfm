@@ -898,6 +898,19 @@ test("A3 brushes, strands and drapes are deterministic and leave the default pat
     const vertices = Array.from(mesh.vertices);
     assert.equal(vertices.length / 8, plane.vertexCount);
     assert.ok(vertices.some((_, index) => index % 8 === 1 && vertices[index] > 0.01), "the brush raised the centre");
+    // the recomputed normals face outward: the raised centre of a horizontal plane still points up
+    let top = 0;
+    for (let vertex = 1; vertex < mesh.vertexCount; vertex += 1) if (vertices[vertex * 8 + 1] > vertices[top * 8 + 1]) top = vertex;
+    assert.ok(vertices[top * 8 + 4] > 0.5, `the raised centre's normal points up (${vertices[top * 8 + 4]})`);
+    // a flattened front cap must keep its outward normal too (K1): the front-most vertex faces +z
+    const sphere = engine.buildMesh({ kind: "sphere", radius: 0.12, segments: 32, rings: 20 });
+    engine.spawnMesh({ meshId: sphere.id });
+    engine.sculpt({ meshId: sphere.id, brush: "flatten", centre: [0, 0, 0.12], radius: 0.112, strength: 0.9, direction: [0, 0, 1] });
+    const flattened = engine.installManifest().meshes.find((item) => item.id === sphere.id);
+    const points = Array.from(flattened.vertices);
+    let front = 0;
+    for (let vertex = 1; vertex < flattened.vertexCount; vertex += 1) if (points[vertex * 8 + 2] > points[front * 8 + 2]) front = vertex;
+    assert.ok(points[front * 8 + 5] > 0.5, `the flattened face's normal points forward (${points[front * 8 + 5]})`);
     return { hash: engine.meshHash(plane.id), moved: result.moved };
   };
   const a = create_agent_field(bytes);

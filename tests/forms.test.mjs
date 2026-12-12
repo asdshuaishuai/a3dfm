@@ -8,6 +8,7 @@ import buildMultiLeg from "../scripts/agent/scenes/forms/multileg.mjs";
 import buildHumanoid from "../scripts/agent/scenes/forms/humanoid.mjs";
 import buildWinged from "../scripts/agent/scenes/forms/winged.mjs";
 import buildCentaur from "../scripts/agent/scenes/forms/mixedlimbs.mjs";
+import buildPlant from "../scripts/agent/scenes/forms/plant.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);
@@ -602,6 +603,75 @@ test("the mixed-limb reference form runs a horse gait under a humanoid upper bod
   // the same declaration and tick give the same report and plan
   const again = create_agent_field(bytes);
   const second = buildCentaur(again);
+  assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
+  assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
+});
+
+test("the plant reference form sways every branch two links deep", () => {
+  const engine = create_agent_field(bytes);
+  const handle = buildPlant(engine);
+  const form = handle.spec;
+  assert.equal(engine.lastCode, 0);
+  const report = engine.skeletonReport({ target: handle.root });
+  assert.equal(report.code, 0);
+  assert.equal(report.bones, 9);
+  assert.equal(report.roots, 1);
+  assert.equal(report.joints.length, 8);
+  const observed = engine.observe().entities;
+  const entity = (id) => observed.find((item) => item.id === id);
+  assert.equal(entity(handle.parts.trunk).parentId, 0);
+  for (const branch of form.branches) {
+    assert.equal(entity(handle.parts[`${branch.key}_lower`]).parentId, handle.parts.trunk);
+    assert.equal(entity(handle.parts[`${branch.key}_upper`]).parentId, handle.parts[`${branch.key}_lower`]);
+    assert.equal(entity(handle.leaves[branch.key]).parentId, handle.parts[`${branch.key}_upper`]);
+  }
+  const reported = new Map(report.joints.map((joint) => [joint.name, joint]));
+  for (const branch of form.branches) {
+    for (const [suffix, limits] of [["lower", form.jointLimits.lower], ["upper", form.jointLimits.upper]]) {
+      const joint = reported.get(`${branch.key}_${suffix}`);
+      assert.equal(joint.type, "revolute");
+      assert.deepEqual(joint.axis, branch.axis);
+      near(joint.min, limits.min, 1e-6, `${branch.key}_${suffix} min`);
+      near(joint.max, limits.max, 1e-6, `${branch.key}_${suffix} max`);
+    }
+  }
+  // each leaf is the two-link chain of its branch, in closed form
+  const rotateAxis = (axis, angle, value) => {
+    const [x, y, z] = value;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    if (axis[0] !== 0) return [x, y * c - z * s, y * s + z * c];
+    return [x * c - y * s, x * s + y * c, z];
+  };
+  const leafAt = (branch, tick) => {
+    const lower = form.lowerAmplitude * Math.sin((2 * Math.PI * tick) / form.loopTicks + branch.phase);
+    const upper = form.upperAmplitude * Math.sin((2 * Math.PI * tick) / form.loopTicks + branch.phase - form.lag);
+    const base = [branch.base[0], 0.7 + branch.base[1], branch.base[2]];
+    const p1 = rotateAxis(branch.axis, lower, branch.local).map((value, index) => base[index] + value);
+    return rotateAxis(branch.axis, lower + upper, branch.local).map((value, index) => p1[index] + value);
+  };
+  const rest = form.branches.map((branch) => leafAt(branch, 0));
+  for (const tick of [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]) {
+    const plan = engine.renderAt(tick);
+    form.branches.forEach((branch, index) => {
+      const got = worldPosition(worldOf(plan, handle.leaves[branch.key]));
+      const want = leafAt(branch, tick);
+      for (const axis of [0, 1, 2]) near(got[axis], want[axis], 2e-3, `${branch.key} leaf ${axis} at ${tick}`);
+      near(length(subtract(got, rest[index])), 0, length(subtract(want, rest[index])) + 2e-3, `${branch.key} sway at ${tick}`);
+    });
+  }
+  // the branches actually move: the largest leaf excursion over the loop is measurable
+  let reach = 0;
+  for (const tick of [0, 15, 30, 45, 60, 75, 90, 105]) {
+    const plan = engine.renderAt(tick);
+    form.branches.forEach((branch, index) => {
+      reach = Math.max(reach, length(subtract(worldPosition(worldOf(plan, handle.leaves[branch.key])), rest[index])));
+    });
+  }
+  assert.ok(reach > 0.04, `leaf excursion ${reach}`);
+  // the same declaration and tick give the same report and plan
+  const again = create_agent_field(bytes);
+  const second = buildPlant(again);
   assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
   assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
 });

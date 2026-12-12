@@ -4,6 +4,7 @@ import { create_agent_field } from "../_build/js/release/build/packages/runtime/
 import { bytes } from "./helpers.mjs";
 import buildMechanical from "../scripts/agent/scenes/forms/mechanical.mjs";
 import buildAxial from "../scripts/agent/scenes/forms/axial.mjs";
+import buildMultiLeg from "../scripts/agent/scenes/forms/multileg.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);
@@ -235,6 +236,97 @@ test("the axial reference form carries a travelling wave down one chain", () => 
   // the same declaration and tick give the same report and plan
   const again = create_agent_field(bytes);
   const second = buildAxial(again);
+  assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
+  assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
+});
+
+test("the multi-legged reference form plants each foot on its closed-form gait target", () => {
+  const engine = create_agent_field(bytes);
+  const handle = buildMultiLeg(engine);
+  const form = handle.spec;
+  assert.equal(engine.lastCode, 0);
+  const report = engine.skeletonReport({ target: handle.root });
+  assert.equal(report.code, 0);
+  assert.equal(report.bones, 16);
+  assert.equal(report.roots, 1);
+  assert.equal(report.joints.length, 11);
+  // the trunk and the four legs keep the parents the asset declares
+  const observed = engine.observe().entities;
+  const entity = (id) => observed.find((item) => item.id === id);
+  const expectedParents = {
+    torso: 0,
+    head: "torso",
+    tail1: "torso",
+    tail2: "tail1",
+    fl_hip: "torso", fl_knee: "fl_hip", fl_foot: "fl_knee",
+    fr_hip: "torso", fr_knee: "fr_hip", fr_foot: "fr_knee",
+    bl_hip: "torso", bl_knee: "bl_hip", bl_foot: "bl_knee",
+    br_hip: "torso", br_knee: "br_hip", br_foot: "br_knee",
+  };
+  for (const [name, parent] of Object.entries(expectedParents)) {
+    assert.equal(entity(handle.parts[name]).parentId, parent === 0 ? 0 : handle.parts[parent], `${name} parent`);
+  }
+  const reported = new Map(report.joints.map((joint) => [joint.name, joint]));
+  for (const [name, joint] of Object.entries({ head: [1, 0, 0], tail1: [0, 1, 0], tail2: [0, 1, 0] })) {
+    const item = reported.get(name);
+    assert.equal(item.type, "revolute");
+    assert.deepEqual(item.axis, joint);
+  }
+  for (const leg of ["fl", "fr", "bl", "br"]) {
+    for (const [suffix, limits] of [["hip", form.jointLimits.hip], ["knee", form.jointLimits.knee]]) {
+      const joint = reported.get(`${leg}_${suffix}`);
+      assert.equal(joint.type, "revolute");
+      assert.deepEqual(joint.axis, [1, 0, 0]);
+      near(joint.min, limits.min, 1e-6, `${leg}_${suffix} min`);
+      near(joint.max, limits.max, 1e-6, `${leg}_${suffix} max`);
+    }
+  }
+  // the gait the asset promises, written once here and nowhere in the engine
+  const target = (leg, tick) => {
+    const side = leg[1] === "l" ? -1 : 1;
+    const end = leg[0] === "f" ? 1 : -1;
+    const phase = (((tick / form.loopTicks) % 1) + form.phases[leg]) % 1;
+    return [
+      side * form.hipHalfWidth,
+      form.ankleY + form.lift * Math.max(0, -Math.sin(2 * Math.PI * phase)),
+      end * form.hipHalfLength + form.stride * Math.cos(2 * Math.PI * phase),
+    ];
+  };
+  const footAt = (leg, tick) => {
+    const plan = engine.renderAt(tick);
+    const foot = worldOf(plan, handle.parts[`${leg}_foot`]);
+    return worldPosition(foot);
+  };
+  for (const tick of [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]) {
+    for (const leg of ["fl", "fr", "bl", "br"]) {
+      const want = target(leg, tick);
+      const got = footAt(leg, tick);
+      for (const axis of [0, 1, 2]) near(got[axis], want[axis], 2e-3, `${leg} foot ${axis} at ${tick}`);
+      assert.ok(got[1] >= form.ankleY - 1e-3 && got[1] <= form.ankleY + form.lift + 1e-3, `${leg} foot height at ${tick}`);
+    }
+  }
+  // between two keys the baked angles interpolate; the foot stays near the arc
+  for (const leg of ["fl", "fr", "bl", "br"]) {
+    const want = target(leg, 5);
+    const got = footAt(leg, 5);
+    near(length(subtract(got, want)), 0, 5e-2, `${leg} foot between keys`);
+  }
+  // diagonal pairs are in phase, the other diagonal is half a cycle away
+  const offsetAt = (leg, tick) => {
+    const side = leg[1] === "l" ? -1 : 1;
+    const end = leg[0] === "f" ? 1 : -1;
+    const foot = footAt(leg, tick);
+    return [foot[0] - side * form.hipHalfWidth, foot[1] - form.ankleY, foot[2] - end * form.hipHalfLength];
+  };
+  near(length(subtract(offsetAt("fl", 0), offsetAt("br", 0))), 0, 1e-3, "fl and br are the same phase");
+  near(length(subtract(offsetAt("fr", 0), offsetAt("bl", 0))), 0, 1e-3, "fr and bl are the same phase");
+  near(offsetAt("fl", 0)[2] - offsetAt("fr", 0)[2], 2 * form.stride, 2e-3, "the two diagonals are half a cycle apart");
+  // the swing foot is lifted at a quarter after the stance
+  near(footAt("fl", 90)[1], form.ankleY + form.lift, 2e-3, "swing lift");
+  near(footAt("fl", 30)[1], form.ankleY, 2e-3, "stance height");
+  // the same declaration and tick give the same report and plan
+  const again = create_agent_field(bytes);
+  const second = buildMultiLeg(again);
   assert.equal(again.skeletonReport({ target: second.root }).hashHex, report.hashHex);
   assert.equal(again.renderAt(37).hashHex, engine.renderAt(37).hashHex);
 });

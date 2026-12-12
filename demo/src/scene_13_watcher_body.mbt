@@ -2254,7 +2254,7 @@ fn watcher_hair_add(
 ) -> Unit {
   parts.push(
     watcher_strand(
-      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 8, 8, vspan,
+      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 12, 12, vspan,
     ),
   )
 }
@@ -2308,8 +2308,8 @@ fn watcher_hair_fork(
           (1.0F - t * t).clamp(min=0.0F, max=1.0F).sqrt(),
         )
       },
-      5,
-      6,
+      8,
+      10,
       from,
       1.0F,
     ),

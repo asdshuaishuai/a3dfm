@@ -782,7 +782,7 @@ fn watcher_lock(
       let out = vector_normalize(vector_cross(across, along))
       let phi = turn * a
       let (wide, deep) = shape(b.clamp(min=0.0F, max=1.0F))
-      let lobe = 1.0F + 0.07F * s_cos(3.0F * phi)
+      let lobe = 1.0F + 0.05F * s_cos(6.0F * phi)
       let thin = s_cos(phi) * wide * lobe
       let thick = s_sin(phi) * deep * lobe
       Vec3F::{
@@ -2373,6 +2373,26 @@ fn watcher_hair_parts() -> Array[WPatch] {
       0.8F,
     )
   }
+  // each face-framing strand gets a thin companion that ends a little lower:
+  // the tips split into two hairs instead of one flat blade
+  for side in [1.0F, -1.0F] {
+    for strand in 0..<3 {
+      let bearing = 0.4035F + 0.006F * Float::from_int(strand)
+      watcher_hair_add(
+        parts,
+        turns * (if side > 0.0F { bearing } else { 0.5F - bearing }),
+        1.54F,
+        1.02F + 0.035F * Float::from_int(strand),
+        -side * 0.03F,
+        -side * 0.025F,
+        0.0028F,
+        1.8F,
+        0.015F,
+        Vec3F::{ x: side * 0.006F, y: 0.0F, z: 0.004F, },
+        0.65F,
+      )
+    }
+  }
   // satellite strands: thin locks that start partway down the mass and end
   // at staggered tips, so the long hair reads as feathered layers
   for strand in 0..<10 {
@@ -2561,7 +2581,7 @@ fn watcher_hair_add(
 ) -> Unit {
   parts.push(
     watcher_strand(
-      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 16, 14, vspan,
+      theta, y0, ytip, flick, twist, radius, flat, layer, drift, 16, 18, vspan,
     ),
   )
 }

@@ -47,7 +47,7 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   let dy = py - 91.5F
   let level = s_clamp01(py / 192.0F)
   let pores = s_sin(px * 2.1F) * s_sin(py * 2.3F) * 0.5F + 0.5F
-  let mut colour = s_mix_colour(0xE9C3AD, 0xD49F8C, level * level * 0.36F)
+  let mut colour = s_mix_colour(0xE7BEA6, 0xD29A86, level * level * 0.36F)
   colour = watcher_over(colour, 0xF2CDB8, pores * 0.05F)
   // soft form: the sides of the face and the jaw fall away, the forehead sits
   // under the bangs, and the eye sockets carry their own shadow
@@ -94,6 +94,13 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     s_clamp01(-dy / 8.0F + 4.0F) *
     0.18F,
   )
+  // the nostril shadows
+  colour = watcher_over(
+    colour,
+    0x8A5A4A,
+    s_clamp01(watcher_inside((s_abs(dx) - 9.0F) / 2.2F, (dy - 36.0F) / 1.6F)) *
+    0.30F,
+  )
   let smile = dy - 65.0F + 0.03F * dx * dx
   colour = watcher_over(
     colour,
@@ -119,7 +126,14 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xFFE4D8,
-    s_clamp01(watcher_inside(dx / 5.0F, (dy - 70.0F) / 2.2F)) * 0.3F,
+    s_clamp01(watcher_inside(dx / 5.0F, (dy - 70.0F) / 2.2F)) * 0.35F,
+  )
+  colour = watcher_over(
+    colour,
+    0xE8B8AC,
+    s_clamp01(watcher_inside(dx / 8.0F, (dy - 69.0F) / 3.0F)) *
+    (0.5F + 0.5F * s_sin(38.0F * dx)) *
+    0.18F,
   )
   // the nearer eye: `out` runs from its centre toward the temple
   let out = s_abs(dx) - 62.0F
@@ -271,14 +285,22 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
       0xFFFFFF,
       s_clamp01((1.0F - glint_low) * 7.0F) * opening * 0.55F,
     )
-    // the upper lash: a thick line over the opening's top, with a wing
+    // the lid above the lash and the roots that break the lash line
+    colour = watcher_over(
+      colour,
+      0xD8A492,
+      s_clamp01(watcher_inside(out / (wide + 9.0F), (dy + 38.0F) / 5.0F)) *
+      0.16F,
+    )
     let grown = watcher_inside(out / (wide + 6.5F), (dy + 2.0F) / (half + 7.5F))
     let top = -2.0F -
       half * (1.0F - out / wide * (out / wide)).clamp(min=0.0F, max=1.0F).sqrt()
     colour = watcher_over(
       colour,
       0x2A1620,
-      s_clamp01(grown) * s_clamp01((top + 3.5F - dy) / 2.0F),
+      s_clamp01(grown) *
+      s_clamp01((top + 3.5F - dy) / 2.0F) *
+      (0.82F + 0.18F * s_sin(46.0F * out)),
     )
     let wing = dy - (-21.0F - (out - 34.0F) * 0.5F)
     let taper = 6.5F * (1.0F - (out - 30.0F) / 26.0F)

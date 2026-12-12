@@ -225,6 +225,9 @@ const W_RIG_TRACK : Int32 = 1
 const W_CAMERA_TRACK : Int32 = 30
 
 ///|
+const W_CAMERA_TARGET_TRACK : Int32 = 31
+
+///|
 const W_BLINK_TRACK : Int32 = 31
 
 ///|

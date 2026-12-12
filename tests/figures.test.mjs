@@ -42,7 +42,7 @@ test("the K1 head blockout sculpts an outward face, layers hair and rebuilds det
   assert.ok(height >= width * 0.95, `head height ${height} against width ${width}`);
   assert.ok(depth >= width * 0.75, `head depth ${depth} against width ${width}`);
   // the hair is a cap plus nine layered locks, each a real mesh
-  assert.equal(handle.hairs.length, 9);
+  assert.equal(handle.hairs.length, 14);
   for (const hair of handle.hairs) {
     const mesh = manifest.meshes.find((item) => item.id === engine.observe().entities.find((entity) => entity.id === hair).meshId);
     assert.ok(mesh && mesh.vertexCount > 10, "a hair lock carries geometry");

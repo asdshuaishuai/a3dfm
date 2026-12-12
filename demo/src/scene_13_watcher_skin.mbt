@@ -46,11 +46,25 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   let dx = Float::from_int(px) + 0.5F - 192.0F
   let dy = Float::from_int(py) + 0.5F - 91.5F
   let level = s_clamp01(Float::from_int(py) / 192.0F)
-  let mut colour = s_mix_colour(0xEEC4B2, 0xDEA28E, level * level * 0.4F)
+  let mut colour = s_mix_colour(0xF4D8C8, 0xE3B4A2, level * level * 0.32F)
+  // soft form: the sides of the face and the jaw fall away, the forehead sits
+  // under the bangs, and the eye sockets carry their own shadow
+  let side = s_smooth(s_clamp01((s_abs(dx) - 118.0F) / 64.0F))
+  colour = watcher_over(colour, 0xD9A894, side * 0.28F)
+  colour = watcher_over(
+    colour,
+    0xD8A492,
+    s_smooth(s_clamp01((level - 0.62F) / 0.3F)) * 0.22F,
+  )
+  colour = watcher_over(
+    colour,
+    0xD8A492,
+    s_smooth(s_clamp01((46.0F - Float::from_int(py)) / 46.0F)) * 0.16F,
+  )
   // the blush under the eyes
   colour = watcher_over(
     colour,
-    0xF28E8C,
+    0xF49A98,
     s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 30.0F, (dy - 30.0F) / 10.0F)) *
     0.3F,
   )
@@ -63,23 +77,36 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   let smile = dy - 65.0F - 0.03F * dx * dx
   colour = watcher_over(
     colour,
-    0xB25A60,
+    0xB85E66,
     s_clamp01((2.0F - s_abs(smile)) * 1.1F) *
     s_clamp01((12.0F - s_abs(dx)) / 3.0F) *
     0.9F,
   )
   colour = watcher_over(
     colour,
-    0xE89A96,
+    0xEEA6A0,
     s_clamp01((1.5F - s_abs(smile - 3.5F)) * 1.1F) *
     s_clamp01((8.0F - s_abs(dx)) / 3.0F) *
     0.3F,
   )
+  colour = watcher_over(
+    colour,
+    0xF2B0A6,
+    s_clamp01((1.2F - s_abs(smile - 6.0F)) * 1.4F) *
+    s_clamp01((7.0F - s_abs(dx)) / 3.0F) *
+    0.45F,
+  )
   // the nearer eye: `out` runs from its centre toward the temple
-  let out = s_abs(dx) - 60.5F
-  let wide = 36.0F
-  let half = if dy < 0.0F { 26.0F } else { 22.0F }
+  let out = s_abs(dx) - 62.0F
+  let wide = 42.0F
+  let half = if dy < 0.0F { 30.0F } else { 26.0F }
   let opening = s_clamp01(watcher_inside(out / wide, (dy + 2.0F) / half))
+  colour = watcher_over(
+    colour,
+    0xD19A88,
+    s_clamp01(watcher_inside(out / (wide + 4.0F), (dy + 8.0F) / (half + 5.0F))) *
+    0.22F,
+  )
   if shut {
     // a lash line that curves down, and its flick at the outer end
     let arc = dy - (3.0F - 0.01F * out * out)
@@ -100,24 +127,24 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   } else {
     colour = watcher_over(colour, 0xFBF6F4, opening)
     // the iris, cut by the lids, its amber dark at the top and lit below
-    let iris = out / 24.5F * (out / 24.5F) +
-      (dy - 2.0F) / 25.0F * ((dy - 2.0F) / 25.0F)
+    let iris = out / 29.0F * (out / 29.0F) +
+      (dy - 2.0F) / 29.0F * ((dy - 2.0F) / 29.0F)
     let amber = s_mix_colour(
       0x7A400E,
       0xF4BE66,
       s_clamp01((dy + 21.0F) / 44.0F),
     )
     let mut ink = watcher_over(amber, 0x2E1706, s_clamp01((iris - 0.8F) * 9.0F))
-    let pupil = out / 9.0F * (out / 9.0F) +
-      (dy - 2.0F) / 13.0F * ((dy - 2.0F) / 13.0F)
+    let pupil = out / 11.0F * (out / 11.0F) +
+      (dy - 2.0F) / 15.0F * ((dy - 2.0F) / 15.0F)
     ink = watcher_over(ink, 0x1E0E05, s_clamp01((1.0F - pupil) * 10.0F))
     colour = watcher_over(colour, ink, opening)
     // the light in the eye: a big drop high on the iris, a small one low.
     // Both sit toward the frame's left, where the key light is
-    let spark = (out - 7.0F) / 7.0F * ((out - 7.0F) / 7.0F) +
-      (dy + 3.0F) / 7.0F * ((dy + 3.0F) / 7.0F)
-    let gleam = (out + 8.0F) / 3.4F * ((out + 8.0F) / 3.4F) +
-      (dy - 13.0F) / 3.4F * ((dy - 13.0F) / 3.4F)
+    let spark = (out - 9.0F) / 8.5F * ((out - 9.0F) / 8.5F) +
+      (dy + 2.0F) / 8.5F * ((dy + 2.0F) / 8.5F)
+    let gleam = (out + 10.0F) / 4.0F * ((out + 10.0F) / 4.0F) +
+      (dy - 15.0F) / 4.0F * ((dy - 15.0F) / 4.0F)
     colour = watcher_over(
       colour,
       0xFFFFFF,
@@ -129,7 +156,7 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
       s_clamp01((1.0F - gleam) * 6.0F) * opening * 0.85F,
     )
     // the upper lash: a thick line over the opening's top, with a wing
-    let grown = watcher_inside(out / (wide + 5.5F), (dy + 2.0F) / (half + 6.5F))
+    let grown = watcher_inside(out / (wide + 6.5F), (dy + 2.0F) / (half + 7.5F))
     let top = -2.0F -
       half * (1.0F - out / wide * (out / wide)).clamp(min=0.0F, max=1.0F).sqrt()
     colour = watcher_over(
@@ -137,14 +164,14 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
       0x2A1620,
       s_clamp01(grown) * s_clamp01((top + 3.5F - dy) / 2.0F),
     )
-    let wing = dy - (-19.0F - (out - 28.0F) * 0.5F)
-    let taper = 5.5F * (1.0F - (out - 24.0F) / 24.0F)
+    let wing = dy - (-21.0F - (out - 34.0F) * 0.5F)
+    let taper = 6.5F * (1.0F - (out - 30.0F) / 26.0F)
     colour = watcher_over(
       colour,
       0x2A1620,
       s_clamp01(taper - s_abs(wing)) *
-      s_clamp01((out - 23.0F) / 3.0F) *
-      s_clamp01((48.0F - out) / 6.0F),
+      s_clamp01((out - 29.0F) / 3.0F) *
+      s_clamp01((56.0F - out) / 6.0F),
     )
     // the lower lid and the crease above the lash
     colour = watcher_over(
@@ -169,8 +196,8 @@ fn watcher_face(px : Int32, py : Int32, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0x2C2A58,
-    s_clamp01((2.3F - s_abs(dy - (-47.0F + 0.012F * out * out))) * 1.5F) *
-    s_clamp01((27.0F - s_abs(out)) / 5.0F) *
+    s_clamp01((2.5F - s_abs(dy - (-52.0F + 0.011F * out * out))) * 1.5F) *
+    s_clamp01((31.0F - s_abs(out)) / 5.0F) *
     0.9F,
   )
   colour
@@ -185,8 +212,9 @@ fn watcher_hair_texel(x : Int32, y : Int32) -> Int32 {
   let along = (Float::from_int(y) + 0.5F) / 128.0F
   // each face of a lock is lit along its middle and dark in the groove
   // where it meets its neighbours
-  let edge = s_cos(6.2831853F * across)
-  let shade = 1.0F - 0.45F * edge * edge * edge * edge
+  let edge = s_cos(6.2831853F * 4.0F * across)
+  let fine = s_cos(6.2831853F * 13.0F * across)
+  let shade = (1.0F - 0.32F * edge * edge * edge * edge) * (1.0F - 0.05F * fine)
   let base = s_mix_colour(0x656FBA, 0xBEC8F5, s_smooth(along))
   let ring = s_abs(along - 0.36F)
   let lit = s_clamp01((0.055F - ring) / 0.055F) * 0.55F

@@ -180,12 +180,12 @@ fn watcher_floor_tiles() -> JsUint8Array {
 // round that was written first and made the pointing moment the far one
 fn watcher_camera(phase : Float) -> Vec3F {
   let turn = 6.2831853F * phase
-  let bearing = 0.95F * s_sin(turn + 0.5F)
+  let bearing = 0.85F * s_sin(turn + 0.5F)
   let near = 0.5F - 0.5F * s_cos(2.0F * turn)
-  let reach = 2.6F + 0.5F * (1.0F - near)
+  let reach = 2.20F - 1.45F * near
   Vec3F::{
     x: reach * s_sin(bearing),
-    y: 1.12F - 0.14F * near,
+    y: 1.12F + 0.40F * near,
     z: reach * s_cos(bearing),
   }
 }
@@ -273,12 +273,12 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   for drawn in [body, hair, head, legs, hands] {
     watcher_skin_bind(state, drawn)
   }
-  s_mat(state, body, 0.0F, 1.0F, clearcoat=0.05F, scatter=0.06F)
-  s_mat(state, hair, 0.0F, 1.0F)
-  engine_do(state, "specular", [to_js(hair), to_js(0.22F)])
-  s_mat(state, head, 0.0F, 1.0F, scatter=0.14F)
-  s_mat(state, legs, 0.0F, 1.0F, clearcoat=0.05F, scatter=0.06F)
-  s_mat(state, hands, 0.0F, 1.0F, scatter=0.14F)
+  s_mat(state, body, 0.0F, 0.62F, clearcoat=0.18F, scatter=0.06F)
+  s_mat(state, hair, 0.0F, 0.42F, clearcoat=0.35F)
+  engine_do(state, "specular", [to_js(hair), to_js(0.35F)])
+  s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.18F)
+  s_mat(state, legs, 0.0F, 0.55F, clearcoat=0.12F, scatter=0.06F)
+  s_mat(state, hands, 0.0F, 0.60F, scatter=0.18F)
   s_mat(state, gold, 0.6F, 0.32F)
   s_mat(state, gem, 0.0F, 0.2F, emissive=1.6F)
   // the skeleton: the body's binding spawns the bones and their tracks, the
@@ -366,11 +366,11 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   ignore(
     s_place_lamp(
       state,
-      s_v(3.0F, 2.3F, 3.3F),
+      s_v(2.6F, 2.0F, 3.0F),
       0.02F,
-      0xCFDCFF,
-      0.65F,
-      "cool-fill",
+      0xFFE0C0,
+      0.72F,
+      "warm-fill",
     ),
   )
   // a rim from behind and above, off the figure's left shoulder: it draws the
@@ -381,13 +381,13 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   let start = watcher_camera(0.0F)
   engine_do(state, "cameraFocal", [
     to_js(s_pt3(start.x, start.y, start.z)),
-    to_js(s_pt3(0.0F, 1.03F, 0.0F)),
-    to_js(2.3F),
+    to_js(s_pt3(0.0F, 1.42F, 0.0F)),
+    to_js(2.1F),
   ])
   engine_do(state, "light", [to_js(s_pt3(-3.4F, 6.2F, 4.4F)), to_js(0xE4EAFF)])
   s_env(
     state,
-    exposure=0.85F,
+    exposure=0.78F,
     ambient_color=0x6E7A9C,
     ambient_intensity=0.75F,
     ambient_model="sky",
@@ -422,5 +422,25 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     "linear",
     W_LOOP,
     keys,
+  )
+  // the same near beat raises the look-at to the face, so the default tick
+  // opens on a portrait; the wide ends keep the full figure
+  let target_keys : Array[JsValue] = []
+  for step in 0..<=120 {
+    let tick = Float::from_int(step * 8)
+    let phase = tick / Float::from_int(W_LOOP)
+    let turn = 6.2831853F * phase
+    let near = 0.5F - 0.5F * s_cos(2.0F * turn)
+    target_keys.push(s_key4(tick, 0.0F, 1.03F + 0.49F * near, 0.0F))
+  }
+  s_track_keys(
+    state,
+    W_CAMERA_TARGET_TRACK,
+    0,
+    "cameraTarget",
+    "loop",
+    "linear",
+    W_LOOP,
+    target_keys,
   )
 }

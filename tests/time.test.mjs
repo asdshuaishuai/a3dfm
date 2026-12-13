@@ -927,7 +927,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   const all = create_agent_field(bytes);
   const meshes = new Set();
   const textures = new Set();
-  for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "watcher"]) {
+  for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"]) {
     assert.doesNotThrow(() => all.transact(() => headless_build_scene(all, id)), id);
     const manifest = all.installManifest();
     assert.equal(manifest.entities.length, all.observe().entityCount, `${id} manifest`);
@@ -938,43 +938,112 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   assert.ok(textures.size <= 64, `${textures.size} textures after thirteen chapters`);
 });
 
-test("no two of the watcher's tracks share an id, so the blink is still there to play", () => {
-  // engine.track replaces the track that holds an id. The blink sat on the camera target's id,
-  // was replaced before its first tick, and the eyes never closed.
+test("no two of the harbour's tracks share an id, and the city is alive: windows, walkers, boats under way, the beam and the crane", () => {
+  // engine.track replaces the track that holds an id. A gull takes five ids and a boat two: laid out
+  // from the same first id, the boats took the gulls' wing beats and the gulls took the boats' lean.
   const engine = create_agent_field(bytes);
-  engine.transact(() => headless_build_scene(engine, "watcher"));
+  engine.transact(() => headless_build_scene(engine, "city"));
   const samples = engine.sampleTracks(133);
   const ids = samples.map((sample) => sample.id);
   assert.equal(new Set(ids).size, ids.length, "track ids are distinct");
   assert.equal(ids.length, engine.observe().trackCount, "every track reports a sample");
-  const blink = samples.find((sample) => sample.property === "uvOffset");
-  assert.ok(blink, "the blink is a uvOffset track");
-  const offset = (tick) => engine.renderAt(tick).draws.find((draw) => draw.id === blink.target).uvOffset;
-  assert.deepEqual([offset(100).x, offset(100).y], [0, 0], "eyes open");
-  assert.equal(offset(133).y, 0.375, "eyes shut in the middle of a blink");
-  assert.equal(offset(139).y, 0, "eyes open again after it");
-  assert.deepEqual([offset(133 + 960).x, offset(133 + 960).y], [0, 0.375], "the blink comes back one loop later");
+  // the world carries the camera and the dusk itself: sixty-three of the default budget's sixty-four
+  assert.deepEqual(samples.filter((sample) => sample.target === 0).map((sample) => sample.property).sort(), ["ambientColor", "cameraPosition", "cameraTarget", "lightColor"]);
+  assert.equal(ids.length, 63);
+  for (let gull = 0; gull < 3; gull += 1) {
+    // a gull's place, heading, rise and fall and two wings: five tracks, none another gull's
+    const own = samples.filter((sample) => sample.id >= 10 + gull * 5 && sample.id < 10 + (gull + 1) * 5);
+    assert.equal(own.length, 5, `gull ${gull} keeps its five tracks`);
+  }
+  // Every period divides the city's loop, so the harbour is where it started a loop later: the
+  // snapshot, every draw and the particles the emitters launch
+  const start = engine.renderAt(0);
+  const again = engine.renderAt(1440);
+  assert.equal(again.snapshotHashHex, start.snapshotHashHex);
+  assert.equal(start.draws.length, again.draws.length);
+  for (let index = 0; index < start.draws.length; index += 1) {
+    assert.ok(start.draws[index].model.every((value, slot) => Math.abs(value - again.draws[index].model[slot]) < 1e-6),
+      `${start.draws[index].label} moves across the seam`);
+  }
+  // and the things on tracks do move inside the loop: a gull crosses the harbour, an island rises
+  // with its tree on it, the waterfall scrolls
+  const draw = (plan, label) => plan.draws.find((item) => item.label === label);
+  const at = (tick) => engine.renderAt(tick);
+  const gull = (plan) => [draw(plan, "gull-0").position.x, draw(plan, "gull-0").position.z];
+  assert.ok(Math.hypot(...gull(at(0)).map((value, axis) => value - gull(at(240))[axis])) > 1, "the gull flies");
+  // a child's own position is the one it was given in its parent's frame: where it stands in the
+  // world is the translation of its model matrix
+  const height = (plan, label) => draw(plan, label).model[13];
+  assert.ok(Math.abs(height(at(0), "floating-island") - height(at(300), "floating-island")) > 0.05, "the island rides its track");
+  assert.ok(Math.abs(height(at(0), "island-tree") - height(at(300), "island-tree")) > 0.05, "the tree goes with it");
+  assert.ok(Math.abs(height(at(0), "island-grass") - height(at(300), "island-grass")) > 0.05, "and the grass");
+  assert.ok(Math.abs(height(at(0), "waterfall") - height(at(300), "waterfall")) > 0.05, "and the waterfall");
+  const falls = at(0).draws.filter((item) => item.label === "waterfall");
+  assert.equal(falls.length, 3, "the waterfall is three sheets");
+  const scrolled = at(60).draws.filter((item) => item.label === "waterfall");
+  assert.ok(scrolled.every((sheet, index) => Math.abs(sheet.uvOffset.y - falls[index].uvOffset.y) > 0.3), "the water falls");
+  // The windows wake and sleep by quarters: a wall colour is a quarter, and the
+  // quarters are not in step.
+  const houses = (plan) => plan.draws.filter((item) => item.label === "house");
+  assert.equal(houses(at(0)).length, 4, "four quarters of houses");
+  const levels = (plan) => houses(plan).map((item) => item.emissive);
+  assert.equal(new Set(levels(at(0)).map((value) => value.toFixed(2))).size, 4, "the quarters are lit differently");
+  assert.ok(levels(at(700)).some((value, index) => Math.abs(value - levels(at(0))[index]) > 0.2), "and the levels change over the loop");
+  assert.ok(levels(at(1440)).every((value, index) => Math.abs(value - levels(at(0))[index]) < 1e-6), "a quarter ends where it began");
+  // Walkers: out for a quarter of their period, a wait, back, a wait; a lantern goes with each
+  const walkers = (plan) => plan.draws.filter((item) => item.label === "walker");
+  const lanterns = (plan) => plan.draws.filter((item) => item.label === "walker-lantern");
+  assert.equal(walkers(at(0)).length, 8, "eight walkers");
+  const place = (plan, index) => { const d = walkers(plan)[index]; return [d.position.x, d.position.y, d.position.z]; };
+  const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+  // the fourth walker crosses a pier in a quarter of 480 ticks, so 60 ticks in it is half way
+  assert.ok(distance(place(at(0), 3), place(at(60), 3)) > 0.5, "a walker walks");
+  assert.ok(distance(place(at(150), 3), place(at(210), 3)) < 1e-6, "and waits at the end");
+  const carried = (plan) => { const body = walkers(plan)[3].model; const lamp = lanterns(plan)[3].model; return Math.hypot(lamp[12] - body[12], lamp[13] - body[13], lamp[14] - body[14]); };
+  assert.ok(Math.abs(carried(at(0)) - carried(at(60))) < 1e-6 && carried(at(0)) > 0.1, "the lantern is carried");
+  // a boat under way goes round the harbour with its bow along the way, its sail and lantern on it
+  const sailors = (plan) => plan.draws.filter((item) => item.label === "sailing-boat");
+  assert.equal(sailors(at(0)).length, 2, "two boats under way");
+  const bow = (plan) => sailors(plan)[0];
+  assert.ok(distance([bow(at(0)).position.x, 0, bow(at(0)).position.z], [bow(at(180)).position.x, 0, bow(at(180)).position.z]) > 3, "the boat crosses the harbour");
+  assert.ok(Math.abs(bow(at(180)).rotation.y - bow(at(0)).rotation.y) > 1, "and turns as it goes");
+  const sails = (plan) => plan.draws.filter((item) => item.label === "sail");
+  assert.equal(sails(at(0)).length, 6, "a sail on every boat");
+  // the lighthouse's beam goes round three times a loop, the crane swings out and back
+  const beam = (plan) => draw(plan, "lighthouse-beam").rotation.y;
+  assert.ok(Math.abs(beam(at(120)) - beam(at(0)) + Math.PI / 2) < 1e-3, "a quarter turn in 120 ticks");
+  // half a turn in, the other way round; a draw reports its angle within ±π
+  assert.ok(Math.abs(Math.abs(beam(at(240))) - Math.PI) < 1e-3, "half a turn in 240 ticks");
+  const crane = (plan) => draw(plan, "crane").rotation.y;
+  assert.ok(Math.abs(crane(at(240)) - crane(at(0)) + 0.8) < 0.05, "the crane swings back");
+  assert.ok(Math.abs(draw(at(240), "crate").model[12] - draw(at(0), "crate").model[12]) > 0.3, "and its crate goes with it");
+  // the shooting star is a line of drops in the sky at tick 300, and nothing the rest of the time
+  const stars = (plan) => { const d = draw(plan, "shooting-star"); return Array.from(d.particleMatrices.slice(0, 25)).slice(12, 15); };
+  assert.ok(stars(at(300)).some((value, axis) => Math.abs(value - draw(at(300), "shooting-star").position[["x", "y", "z"][axis]]) > 0.5), "the star is in flight at 300");
+  for (const label of ["chimney-smoke", "fountain", "walker-lantern", "lighthouse-beam", "crane", "crate"]) {
+    assert.ok(draw(at(0), label), `${label} is in the plan`);
+  }
 });
 
-test("the page lists twelve chapters and opens the thirteenth only by its address", () => {
+test("the page lists thirteen chapters, the harbour last", () => {
   const scenes = headless_scene_list();
   assert.equal(scenes.length, 13);
-  // A hidden chapter is built and gated like the others (the test above builds it); it is left out of
-  // the list only, because its model is not yet at the precision the reference asks for
-  assert.deepEqual(scenes.filter((item) => item.hidden).map((item) => item.id), ["watcher"]);
-  // the page's cards are the listed chapters, in order
+  // nothing is hidden: every chapter the page can build is on its list
+  assert.deepEqual(scenes.filter((item) => item.hidden).map((item) => item.id), []);
+  assert.equal(scenes[12].id, "city");
+  assert.equal(scenes[12].playLength, 1440);
+  // the page's cards are the chapters, in order
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(cards, scenes.filter((item) => !item.hidden).map((item) => item.id));
-  // a step of the page lands on a listed chapter from wherever it starts: a hidden chapter is stepped
-  // over on the way past it and left by a step from inside it
+  assert.deepEqual(cards, scenes.map((item) => item.id));
+  // a step of the page wraps round the list
   for (const scene of scenes) {
     for (const delta of [-1, 1]) {
       const next = scenes[headless_scene_step(scene.index, delta)];
       assert.equal(next.hidden, false, `${scene.id}: a step of ${delta} lands on ${next.id}`);
     }
   }
-  assert.equal(scenes[headless_scene_step(11, 1)].id, "studio");
+  assert.equal(scenes[headless_scene_step(11, 1)].id, "city");
   assert.equal(scenes[headless_scene_step(12, -1)].id, "blackhole");
   assert.equal(scenes[headless_scene_step(12, 1)].id, "studio");
 });

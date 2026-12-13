@@ -74,7 +74,7 @@
 //                                        and the mass the plan carries falling by the share)
 //   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
 //   node scripts/check/gpu.mjs compare   render the thirteen showcase scenes (studio
-//                                        through watcher, each at its compareTick)
+//                                        through city, each at its compareTick)
 //                                        with WebGL2 and WebGPU, compare pixels and
 //                                        print a digest per frame
 //                                        (the second of two per backend: the
@@ -630,7 +630,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "watcher"];
+    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"];
     const leversOff = process.argv.includes("--levers-off");
     if (leversOff) console.log("levers off: both sides are read off renderers that never drew with the levers, at the page's tier without its four E6 levers (the tier the page had before 5.6d)");
     const render = (scene) => browser.evaluate(async ({ scene, leversOff, compareSource, summarizeSource }) => {

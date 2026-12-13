@@ -227,8 +227,8 @@ fn city_pieces(state : AppState) -> CityPieces {
   let stone = s_upload_bytes_cached(
     state,
     "city-stone",
-    384,
-    256,
+    768,
+    512,
     @core.TEXTURE_WRAP_CLAMP,
     fn() { city_stone_atlas() },
   )
@@ -243,8 +243,8 @@ fn city_pieces(state : AppState) -> CityPieces {
   let tower = s_upload_bytes_cached(
     state,
     "city-tower",
-    256,
-    256,
+    512,
+    512,
     @core.TEXTURE_WRAP_CLAMP,
     fn() { city_tower_atlas() },
   )
@@ -259,8 +259,8 @@ fn city_pieces(state : AppState) -> CityPieces {
   let roof = s_upload_bytes_cached(
     state,
     "city-roof",
-    128,
-    128,
+    256,
+    256,
     @core.TEXTURE_WRAP_REPEAT,
     city_roof_tiles,
   )
@@ -343,35 +343,421 @@ fn city_post(state : AppState) -> Int32 {
 }
 
 ///|
-// a boat: a hull with a rail round it, a mast and a square sail
-fn city_boat(state : AppState) -> Int32 {
-  let box = city_unit_box(state)
-  city_mesh(
-    state,
-    "city-boat",
-    city_merge_spec([
-      s_merge_part(box, s_v(0.0F, 0.09F, 0.0F), s_v(0.9F, 0.18F, 0.34F)),
-      s_merge_part(box, s_v(0.0F, 0.19F, 0.0F), s_v(1.0F, 0.04F, 0.42F)),
-      // the mast is the chapter's post, a unit tall from its foot
-      s_merge_part(city_post(state), s_v(0.04F, 0.16F, 0.0F), Vec3F::one()),
-    ]),
+// two triangles of a quad, by its corners round the rim
+fn city_triangles(
+  indices : Array[Int32],
+  a : Int32,
+  b : Int32,
+  c : Int32,
+  d : Int32,
+  e : Int32,
+  f : Int32,
+) -> Unit {
+  for index in [a, b, c, d, e, f] {
+    indices.push(index)
+  }
+}
+
+///|
+// One section of a boat's hull at `t` of the way from the stern to the bow: a half
+// ellipse from one gunwale to the other, `theta` from 0 to pi. The beam is widest a
+// little before the middle and comes to a point at the bow, the bottom is deepest
+// amidships, and the gunwale rises towards either end. `skin` is taken off the beam
+// and the depth for the inside of the shell
+fn city_hull_point(t : Float, theta : Float, skin : Float) -> Vec3F {
+  let reach = s_sin(3.1415927F * (0.12F + 0.88F * t))
+  let beam = 0.19F * reach * (0.55F + 0.45F * reach) - skin
+  let deep = 0.09F + 0.12F * s_sin(3.1415927F * t) - skin
+  let rise = 2.0F * t - 1.0F
+  let gunwale = 0.16F + 0.06F * rise * rise
+  s_v(
+    -0.5F + 1.05F * t,
+    gunwale - deep * s_sin(theta),
+    city_max(beam, 0.0F) * s_cos(theta),
   )
 }
 
 ///|
-// the boat's sail: a square of cloth hung from the mast, standing across it
-fn city_sail(state : AppState) -> Int32 {
-  city_mesh(
-    state,
-    "city-sail",
-    city_merge_spec([
-      s_merge_part(
-        city_unit_box(state),
-        Vec3F::zero(),
-        s_v(0.012F, 0.46F, 0.46F),
-      ),
-    ]),
+// the normal of the hull's surface at a point, from the surface itself, turned to
+// face away from the middle of the section (or towards it, for the inside)
+fn city_hull_normal(
+  t : Float,
+  theta : Float,
+  skin : Float,
+  inner : Bool,
+) -> Vec3F {
+  let h = 0.01F
+  let along = city_hull_point(t + h, theta, skin)
+  let back = city_hull_point(t - h, theta, skin)
+  let round = city_hull_point(t, theta + h, skin)
+  let unround = city_hull_point(t, theta - h, skin)
+  let ax = along.x - back.x
+  let ay = along.y - back.y
+  let az = along.z - back.z
+  let bx = round.x - unround.x
+  let by = round.y - unround.y
+  let bz = round.z - unround.z
+  let mut nx = ay * bz - az * by
+  let mut ny = az * bx - ax * bz
+  let mut nz = ax * by - ay * bx
+  // which way is out: from the middle of the section, at the gunwale's height
+  let here = city_hull_point(t, theta, skin)
+  let away = ny * (here.y - city_hull_point(t, 0.0F, skin).y) + nz * here.z
+  if (away < 0.0F) != inner {
+    nx = -nx
+    ny = -ny
+    nz = -nz
+  }
+  let length = city_sqrt(nx * nx + ny * ny + nz * nz)
+  if length < 0.000001F {
+    // the bow comes to a point: every direction there is along the boat
+    s_v(if inner { -1.0F } else { 1.0F }, 0.0F, 0.0F)
+  } else {
+    s_v(nx / length, ny / length, nz / length)
+  }
+}
+
+///|
+// A boat's hull: the shell lofted over nine sections, the same shell again for the
+// inside, a strip along either gunwale and the transom across the stern. The origin
+// is at the waterline amidships and the bow is towards +x: the keel lies under the
+// water and the bottom of either end is above it
+fn city_hull() -> (Array[Float], Array[Int32]) {
+  let sections = 8
+  let around = 6
+  let vertices : Array[Float] = []
+  let indices : Array[Int32] = []
+  let ring = around + 1
+  // both shells, the outside first
+  for inner in [false, true] {
+    let skin = if inner { 0.014F } else { 0.0F }
+    for i in 0..<=sections {
+      let t = Float::from_int(i) / Float::from_int(sections)
+      for j in 0..<=around {
+        let theta = 3.1415927F * Float::from_int(j) / Float::from_int(around)
+        let point = city_hull_point(t, theta, skin)
+        let normal = city_hull_normal(t, theta, skin, inner)
+        for
+          value in [
+            point.x,
+            point.y,
+            point.z,
+            normal.x,
+            normal.y,
+            normal.z,
+            t * 2.0F,
+            Float::from_int(j) / Float::from_int(around),
+          ] {
+          vertices.push(value)
+        }
+      }
+    }
+    let base = if inner { (sections + 1) * ring } else { 0 }
+    for i in 0..<sections {
+      for j in 0..<around {
+        let a = base + i * ring + j
+        let b = a + ring
+        city_triangles(indices, a, b, a + 1, a + 1, b, b + 1)
+      }
+    }
+  }
+  let outside = (sections + 1) * ring
+  // the gunwale strips, flat up, and the transom, facing the stern: their own
+  // vertices, that their normals are their own
+  let flat = fn(points : Array[Vec3F], normal : Vec3F) -> Unit {
+    let base = (vertices.length() / 8).to_int()
+    for point in points {
+      for
+        value in [
+          point.x,
+          point.y,
+          point.z,
+          normal.x,
+          normal.y,
+          normal.z,
+          0.0F,
+          0.0F,
+        ] {
+        vertices.push(value)
+      }
+    }
+    for j in 0..<(points.length() / 2 - 1) {
+      let a = base + j * 2
+      city_triangles(indices, a, a + 2, a + 1, a + 1, a + 2, a + 3)
+    }
+  }
+  for side in [0, around] {
+    let theta = 3.1415927F * Float::from_int(side) / Float::from_int(around)
+    let points : Array[Vec3F] = []
+    for i in 0..<=sections {
+      let t = Float::from_int(i) / Float::from_int(sections)
+      points.push(city_hull_point(t, theta, 0.0F))
+      points.push(city_hull_point(t, theta, 0.014F))
+    }
+    flat(points, s_v(0.0F, 1.0F, 0.0F))
+  }
+  let stern : Array[Vec3F] = []
+  for j in 0..<=around {
+    let theta = 3.1415927F * Float::from_int(j) / Float::from_int(around)
+    stern.push(city_hull_point(0.0F, theta, 0.0F))
+    stern.push(city_hull_point(0.0F, theta, 0.014F))
+  }
+  flat(stern, s_v(-1.0F, 0.0F, 0.0F))
+  ignore(outside)
+  (vertices, indices)
+}
+
+///|
+// a box for a mesh the page writes out itself: six faces of four corners, each face
+// its own so that its normal and its texture coordinates are its own
+fn city_append_box(
+  vertices : Array[Float],
+  indices : Array[Int32],
+  at : Vec3F,
+  size : Vec3F,
+) -> Unit {
+  let half = s_v(size.x / 2.0F, size.y / 2.0F, size.z / 2.0F)
+  // the face's normal, then its four corners round it
+  let faces : Array[(Vec3F, Vec3F, Vec3F, Vec3F, Vec3F)] = [
+    (
+      s_v(1.0F, 0.0F, 0.0F),
+      s_v(1.0F, -1.0F, -1.0F),
+      s_v(1.0F, 1.0F, -1.0F),
+      s_v(1.0F, 1.0F, 1.0F),
+      s_v(1.0F, -1.0F, 1.0F),
+    ),
+    (
+      s_v(-1.0F, 0.0F, 0.0F),
+      s_v(-1.0F, -1.0F, 1.0F),
+      s_v(-1.0F, 1.0F, 1.0F),
+      s_v(-1.0F, 1.0F, -1.0F),
+      s_v(-1.0F, -1.0F, -1.0F),
+    ),
+    (
+      s_v(0.0F, 1.0F, 0.0F),
+      s_v(-1.0F, 1.0F, -1.0F),
+      s_v(-1.0F, 1.0F, 1.0F),
+      s_v(1.0F, 1.0F, 1.0F),
+      s_v(1.0F, 1.0F, -1.0F),
+    ),
+    (
+      s_v(0.0F, -1.0F, 0.0F),
+      s_v(-1.0F, -1.0F, 1.0F),
+      s_v(-1.0F, -1.0F, -1.0F),
+      s_v(1.0F, -1.0F, -1.0F),
+      s_v(1.0F, -1.0F, 1.0F),
+    ),
+    (
+      s_v(0.0F, 0.0F, 1.0F),
+      s_v(-1.0F, -1.0F, 1.0F),
+      s_v(1.0F, -1.0F, 1.0F),
+      s_v(1.0F, 1.0F, 1.0F),
+      s_v(-1.0F, 1.0F, 1.0F),
+    ),
+    (
+      s_v(0.0F, 0.0F, -1.0F),
+      s_v(1.0F, -1.0F, -1.0F),
+      s_v(-1.0F, -1.0F, -1.0F),
+      s_v(-1.0F, 1.0F, -1.0F),
+      s_v(1.0F, 1.0F, -1.0F),
+    ),
+  ]
+  let uv : Array[(Float, Float)] = [
+    (0.0F, 0.0F),
+    (0.0F, 1.0F),
+    (1.0F, 1.0F),
+    (1.0F, 0.0F),
+  ]
+  for face in faces {
+    let base = (vertices.length() / 8).to_int()
+    let (normal, c0, c1, c2, c3) = face
+    for index in 0..<4 {
+      let corner = [c0, c1, c2, c3][index]
+      let (u, v) = uv[index]
+      for
+        value in [
+          at.x + corner.x * half.x,
+          at.y + corner.y * half.y,
+          at.z + corner.z * half.z,
+          normal.x,
+          normal.y,
+          normal.z,
+          u,
+          v,
+        ] {
+        vertices.push(value)
+      }
+    }
+    city_triangles(indices, base, base + 1, base + 2, base, base + 2, base + 3)
+  }
+}
+
+///|
+// a post of `sides` sides for a mesh the page writes out itself: standing on `foot`
+// and running `length` along `axis` (0, 1 or 2), from radius `low` to `high`
+fn city_append_post(
+  vertices : Array[Float],
+  indices : Array[Int32],
+  axis : Int32,
+  foot : Vec3F,
+  length : Float,
+  low : Float,
+  high : Float,
+  sides : Int32,
+) -> Unit {
+  let base = (vertices.length() / 8).to_int()
+  for step in 0..<2 {
+    for side in 0..<=sides {
+      let angle = 6.2831853F *
+        Float::from_int(side % sides) /
+        Float::from_int(sides)
+      let reach = if step == 0 { low } else { high }
+      let a = s_cos(angle) * reach
+      let b = s_sin(angle) * reach
+      let along = length * Float::from_int(step)
+      let point = match axis {
+        0 => s_v(along, a, b)
+        1 => s_v(a, along, b)
+        _ => s_v(a, b, along)
+      }
+      let normal = match axis {
+        0 => s_v(0.0F, a / reach, b / reach)
+        1 => s_v(a / reach, 0.0F, b / reach)
+        _ => s_v(a / reach, b / reach, 0.0F)
+      }
+      for
+        value in [
+          foot.x + point.x,
+          foot.y + point.y,
+          foot.z + point.z,
+          normal.x,
+          normal.y,
+          normal.z,
+          Float::from_int(side) / Float::from_int(sides),
+          Float::from_int(step),
+        ] {
+        vertices.push(value)
+      }
+    }
+  }
+  let ring = sides + 1
+  for side in 0..<sides {
+    let here = base + side
+    let next = here + ring
+    city_triangles(indices, here, next, here + 1, here + 1, next, next + 1)
+  }
+}
+
+///|
+// A boat in one mesh, the origin at the waterline amidships and the bow towards
+// +x: the hull, the thwarts across it, the mast (a unit tall from its foot, where
+// the lantern hangs), and the yard and the boom the sail hangs from, half a unit
+// long along z
+fn city_boat_mesh() -> (Array[Float], Array[Int32]) {
+  let (vertices, indices) = city_hull()
+  let box = fn(at : Vec3F, size : Vec3F) -> Unit {
+    city_append_box(vertices, indices, at, size)
+  }
+  box(s_v(-0.12F, 0.13F, 0.0F), s_v(0.06F, 0.02F, 0.3F))
+  box(s_v(0.2F, 0.13F, 0.0F), s_v(0.06F, 0.02F, 0.3F))
+  box(s_v(-0.36F, 0.1F, 0.0F), s_v(0.04F, 0.3F, 0.24F))
+  city_append_post(
+    vertices,
+    indices,
+    1,
+    s_v(0.04F, 0.16F, 0.0F),
+    1.0F,
+    0.04F,
+    0.035F,
+    6,
   )
+  city_append_post(
+    vertices,
+    indices,
+    2,
+    s_v(0.04F, 0.93F, -0.26F),
+    0.52F,
+    0.016F,
+    0.016F,
+    6,
+  )
+  city_append_post(
+    vertices,
+    indices,
+    2,
+    s_v(0.04F, 0.47F, -0.25F),
+    0.5F,
+    0.018F,
+    0.018F,
+    6,
+  )
+  (vertices, indices)
+}
+
+///|
+fn city_boat(state : AppState) -> Int32 {
+  s_upload_mesh_cached(state, "city-boat", fn() { city_boat_mesh() })
+}
+
+///|
+// the boat's sail: a sheet of cloth hung from the yard across the boat, with a
+// belly to the wind and a little narrower at the top. Its middle is the origin
+fn city_sail_cloth() -> (Array[Float], Array[Int32]) {
+  let steps = 6
+  let vertices : Array[Float] = []
+  let indices : Array[Int32] = []
+  let sheet = fn(u : Float, v : Float) -> Vec3F {
+    s_v(
+      -0.075F * s_sin(3.1415927F * u) * s_sin(3.1415927F * v),
+      (u - 0.5F) * 0.46F,
+      (v - 0.5F) * 0.46F * (1.0F - 0.2F * u),
+    )
+  }
+  for a in 0..<=steps {
+    for b in 0..<=steps {
+      let u = Float::from_int(a) / Float::from_int(steps)
+      let v = Float::from_int(b) / Float::from_int(steps)
+      let point = sheet(u, v)
+      let up = sheet(u + 0.02F, v)
+      let along = sheet(u, v + 0.02F)
+      let ax = up.x - point.x
+      let ay = up.y - point.y
+      let az = up.z - point.z
+      let bx = along.x - point.x
+      let by = along.y - point.y
+      let bz = along.z - point.z
+      let nx = ay * bz - az * by
+      let ny = az * bx - ax * bz
+      let nz = ax * by - ay * bx
+      let length = city_sqrt(nx * nx + ny * ny + nz * nz)
+      for
+        value in [
+          point.x,
+          point.y,
+          point.z,
+          nx / length,
+          ny / length,
+          nz / length,
+          v,
+          u,
+        ] {
+        vertices.push(value)
+      }
+    }
+  }
+  for a in 0..<steps {
+    for b in 0..<steps {
+      let here = a * (steps + 1) + b
+      let next = here + steps + 1
+      city_triangles(indices, here, next, here + 1, here + 1, next, next + 1)
+    }
+  }
+  (vertices, indices)
+}
+
+///|
+fn city_sail(state : AppState) -> Int32 {
+  s_upload_mesh_cached(state, "city-sail-cloth", fn() { city_sail_cloth() })
 }
 
 ///|

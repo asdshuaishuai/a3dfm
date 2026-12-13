@@ -114,6 +114,16 @@ const CITY_T2 : Float = 2.0
 const CITY_T3 : Float = 3.2
 
 ///|
+// the castle's centre and the height its walls rise from: the top of its plateau
+const CITY_CASTLE_Z : Float = 10.4
+
+///|
+const CITY_CASTLE_Y : Float = 4.3
+
+///|
+const CITY_PLATEAU : Float = 4.2
+
+///|
 // the water's ripples repeat every this many units
 const CITY_WATER_TILE : Float = 3.4F
 
@@ -246,9 +256,17 @@ fn city_mainland(x : Float, z : Float) -> Float {
 }
 
 ///|
-// the height of the ground at (x, z): the higher of the mainland and the two
-// headlands, the castle's plateau above the top terrace, and the mountain's
-// roughness behind the town
+// the height of the ground at (x, z): the higher of the mainland, the two
+// headlands and the castle's plateau, and the mountain's roughness behind the
+// town. The plateau is a mound about the castle's centre in three levels, each
+// drop short enough to lie inside a wall a unit thick (`city_revetment`): the
+// top, flat a hand's breadth under the walls; a ledge a shoulder wide; and the
+// first terrace at its foot. Where the town's own terraces are higher they take
+// over. Until 2026-12-14 it was a rise gated on the distance inland instead,
+// which was nothing at the castle's own centre: the walls stood 1.1 to 2.3
+// units over the ground. The first mound that replaced it had one long skirt,
+// and the one wall it had showed a hand's breadth of stone over a slope of bare
+// ground
 fn city_height(x : Float, z : Float) -> Float {
   let d = z - city_shore(x)
   let mut ground = city_max(
@@ -256,10 +274,13 @@ fn city_height(x : Float, z : Float) -> Float {
     city_headland(x, z, -1.0F, 4.4F, 11.0F),
   )
   ground = city_max(ground, city_headland(x, z, 1.0F, 3.8F, 17.0F))
-  let reach = city_sqrt(x * x + (z - 10.4F) * (z - 10.4F))
-  ground += 1.1F *
-    (1.0F - city_step(1.5F, 2.9F, reach)) *
-    city_step(8.4F, 9.2F, d)
+  let reach = city_sqrt(x * x + (z - CITY_CASTLE_Z) * (z - CITY_CASTLE_Z))
+  ground = city_max(
+    ground,
+    CITY_PLATEAU -
+    1.9F * city_step(3.6F, 3.9F, reach) -
+    2.7F * city_step(5.6F, 5.9F, reach),
+  )
   let mountain = city_step(11.4F, 13.6F, d)
   ground +
   (
@@ -510,6 +531,10 @@ let city_batches : Array[CityBatch] = []
 let city_static_entities : Array[(String, Int32, Int32)] = []
 
 ///|
+// the meshes the gathered decoration is merged from
+let city_part_meshes : Array[Int32] = []
+
+///|
 // the tops of the first chimneys the town places, for their smoke
 let city_chimneys : Array[Vec3F] = []
 
@@ -573,6 +598,7 @@ fn city_static(
     }
   }
   parts.push(s_merge_part(mesh, at, scale, rot~))
+  city_part_meshes.push(mesh)
 }
 
 ///|
@@ -614,6 +640,42 @@ fn city_static_flush(state : AppState) -> Unit {
     city_static_entities.push((batch.label, batch.colour, entity))
   }
   city_batches.clear()
+}
+
+///|
+// the gathered decoration is inside its batches now: a part no entity draws any more is let
+// go, and the page's cache forgets it, so a later visit builds it again. The store then holds
+// what the chapter shows: before this the harbour kept sixty-two meshes to draw forty-nine,
+// and thirteen chapters in one engine came to the last mesh of the store
+fn city_release_parts(state : AppState) -> Unit {
+  let manifest = call_engine(state, "installManifest", [])
+  let meshes = js_get(manifest, "meshes")
+  let drawn : Array[Int32] = []
+  for index in 0..<js_array_length(meshes) {
+    drawn.push(js_int(js_array_get(meshes, index), "id"))
+  }
+  let released : Array[Int32] = []
+  for id in city_part_meshes {
+    let mut kept = false
+    for other in drawn {
+      if other == id {
+        kept = true
+      }
+    }
+    let mut done = false
+    for other in released {
+      if other == id {
+        done = true
+      }
+    }
+    if kept || done {
+      continue
+    }
+    ignore(call_engine(state, "releaseMesh", [to_js(id)]))
+    released.push(id)
+  }
+  drop_cached_ids(state.mesh_cache, released)
+  city_part_meshes.clear()
 }
 
 ///|
@@ -894,9 +956,9 @@ fn city_flag(
 ///|
 // the castle on its plateau: a curtain wall with battlements, a tower at each
 // corner, a keep, a gatehouse and the tall tower that carries the crystal
-fn city_castle(state : AppState, pieces : CityPieces) -> Int32 {
-  let y = CITY_T3 + 1.1F
-  let cz = 10.4F
+fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
+  let y = CITY_CASTLE_Y
+  let cz = CITY_CASTLE_Z
   let battlement = city_mesh(
     state,
     "city-battlement",
@@ -954,6 +1016,42 @@ fn city_castle(state : AppState, pieces : CityPieces) -> Int32 {
       1.0F,
       0xC8C4BC,
     )
+  }
+  // the mound is faced in the castle's stone, as the town's terraces are in theirs: a wall
+  // flush with the top, a ledge, and a lower wall on the first terrace. Both open at the
+  // front, where the stair comes up from the harbour front
+  city_revetment(state, pieces, 4.1F, 2.2F, y + 0.1F, 0.66F, "castle-wall")
+  city_revetment(state, pieces, 5.8F, 0.3F, 2.4F, 0.66F, "castle-mound")
+  // the stair: fifteen steps from the promenade's deck to the top wall, each a block that
+  // reaches below the ground it stands on and is faced in the quay's stone, with a block of
+  // the cheek on either side a hand's breadth higher
+  for step in 0..<15 {
+    let top = y - 0.22F * Float::from_int(step + 1)
+    let z = cz - 4.725F - 0.25F * Float::from_int(step)
+    city_static(
+      city_unit_box(state),
+      s_v(0.0F, (top + 0.5F) / 2.0F, z),
+      s_v(1.0F, top - 0.5F, 0.25F),
+      Vec3F::zero(),
+      0x8A857B,
+      0.9F,
+      texture=rock,
+      uv=(2.0F, 1.0F),
+      label="castle-stair",
+    )
+    for side in [-1.0F, 1.0F] {
+      city_static(
+        city_unit_box(state),
+        s_v(side * 0.57F, (top + 0.8F) / 2.0F, z),
+        s_v(0.14F, top + 0.3F - 0.5F, 0.25F),
+        Vec3F::zero(),
+        0x8A857B,
+        0.9F,
+        texture=rock,
+        uv=(2.0F, 1.0F),
+        label="castle-stair",
+      )
+    }
   }
   // the keep and its roof
   city_stone_block(
@@ -1106,6 +1204,63 @@ fn city_merlons(state : AppState) -> Array[JsObject] {
 
 ///|
 // a lantern on a post `height` tall, standing on the ground at `at`
+
+///|
+// One ring of the mound's facing: fourteen lengths of a box a unit thick with
+// their centres `radius` from the ward's middle, standing from `bottom` to
+// `top`. The length at the front is two pieces, leaving a gap `gate_half` wide
+// on either side of the middle for the stair. A length runs a little past its
+// neighbours so the corners meet
+fn city_revetment(
+  state : AppState,
+  pieces : CityPieces,
+  radius : Float,
+  bottom : Float,
+  top : Float,
+  gate_half : Float,
+  label : String,
+) -> Unit {
+  let cz = CITY_CASTLE_Z
+  let sides = 14
+  let turn = 6.2831853F / Float::from_int(sides)
+  let piece = fn(a0 : Float, a1 : Float) -> Unit {
+    let dx = (s_sin(a1) - s_sin(a0)) * radius
+    let dz = (s_cos(a1) - s_cos(a0)) * radius
+    city_static(
+      city_unit_box(state),
+      s_v(
+        (s_sin(a0) + s_sin(a1)) * radius / 2.0F,
+        (bottom + top) / 2.0F,
+        cz + (s_cos(a0) + s_cos(a1)) * radius / 2.0F,
+      ),
+      s_v(city_sqrt(dx * dx + dz * dz) * 1.04F, top - bottom, 1.0F),
+      s_v(0.0F, s_atan2(-dz, dx), 0.0F),
+      0xB9B6AE,
+      0.86F,
+      emissive=1.2F,
+      texture=pieces.stone,
+      glow=pieces.stone_glow,
+      label~,
+    )
+  }
+  // the angle from the middle to the end of the gap
+  let gap = s_atan2(
+    gate_half,
+    city_sqrt(radius * radius - gate_half * gate_half),
+  )
+  for side in 0..<sides {
+    let a0 = turn * Float::from_int(side) - turn / 2.0F
+    let a1 = a0 + turn
+    if side * 2 == sides {
+      piece(a0, 3.1415927F - gap)
+      piece(3.1415927F + gap, a1)
+    } else {
+      piece(a0, a1)
+    }
+  }
+}
+
+///|
 fn city_lantern(
   state : AppState,
   at : Vec3F,
@@ -1525,16 +1680,20 @@ fn city_rigged_boat(
     label~,
   )
   s_mat(state, boat, 0.0F, 0.7F)
+  engine_do(state, "texture", [
+    to_js(boat),
+    to_js(s_proc_tex(state, "wood", 128, 128, 7)),
+  ])
   let sail = s_spawn_mesh(
     state,
     city_sail(state),
     s_v(0.04F, 0.7F, 0.0F),
     Vec3F::one(),
     Vec3F::zero(),
-    0xE8E0CC,
+    0xDCCFAC,
     label="sail",
   )
-  s_mat(state, sail, 0.0F, 0.9F, emissive=0.3F)
+  s_mat(state, sail, 0.0F, 0.9F, emissive=0.12F)
   let light = s_spawn_mesh(
     state,
     city_orb(state),
@@ -1916,9 +2075,15 @@ fn build_scene_13_city(state : AppState) -> Unit {
   city_batches.clear()
   city_static_entities.clear()
   city_chimneys.clear()
+  city_part_meshes.clear()
   let budget = js_object_new()
   js_set(budget, "entities", to_js(1024))
   engine_do(state, "worldBudget", [to_js(budget)])
+  // the colour maps of a city seen from up close are past the default tier's
+  // eight megabytes once the twelve chapters before it are in the store
+  let assets = js_object_new()
+  js_set(assets, "tier", to_js("hero"))
+  engine_do(state, "assetBudget", [to_js(assets)])
   let pieces = city_pieces(state)
   let wood = s_proc_tex(state, "wood", 128, 128, 7)
   let rock = s_upload_bytes_cached(
@@ -2073,7 +2238,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
     towers=true,
   )
   // the castle above the town
-  let crystal = city_castle(state, pieces)
+  let crystal = city_castle(state, pieces, rock~)
   // a lighthouse on one headland and a watchtower on the other
   let light_y = city_height(-10.4F, -1.0F)
   city_tower(
@@ -2147,6 +2312,36 @@ fn build_scene_13_city(state : AppState) -> Unit {
   ]
   for tree in trees {
     city_tree(state, tree.0, tree.1, tree.2, cypress=tree.3)
+  }
+  // the forest on the slopes round the town. From the harbour the hill behind the
+  // town fills most of the sky, and bare it read as a green cloud: cypresses give
+  // it a scale. Not on a street, not in the castle's ward, not under the snow, and
+  // not where the hill is too steep to stand
+  for index in 0..<150 {
+    let seed = Float::from_int(index)
+    let x = (city_hash(seed, 3.0F, 91.0F) - 0.5F) * 30.0F
+    let z = 1.0F + city_hash(seed, 7.0F, 92.0F) * 27.0F
+    let y = city_height(x, z)
+    let reach = city_sqrt(x * x + (z - CITY_CASTLE_Z) * (z - CITY_CASTLE_Z))
+    let dx = city_height(x + 0.4F, z) - city_height(x - 0.4F, z)
+    let dz = city_height(x, z + 0.4F) - city_height(x, z - 0.4F)
+    let slope = city_sqrt(dx * dx + dz * dz) / 0.8F
+    let on_town = s_abs(x) < 8.6F && z < 12.4F && z > -0.5F
+    if on_town ||
+      reach < 6.0F ||
+      y < CITY_T1 + 0.25F ||
+      y > 7.6F ||
+      slope > 1.5F ||
+      city_hash(seed, 11.0F, 93.0F) < 0.12F {
+      continue
+    }
+    city_tree(
+      state,
+      x,
+      z,
+      0.9F + city_hash(seed, 13.0F, 94.0F) * 0.6F,
+      cypress=true,
+    )
   }
   // lanterns down the promenade and round the square
   // more islands far behind the mountain, over the haze: a skyline of them
@@ -2565,26 +2760,38 @@ fn build_scene_13_city(state : AppState) -> Unit {
     71,
     relative=true,
   )
-  // the camera crosses the harbour and back, always on the town
-  engine_do(state, "cameraFocal", [
-    to_js(vec3_array(s_v(4.2F, 4.3F, -9.2F))),
-    to_js(vec3_array(s_v(-0.6F, 3.6F, 7.0F))),
-    to_js(2.2F),
-  ])
+  // the camera: six shots in a loop, cut from one to the next. The last key of a shot sits
+  // one tick before the first of the next, and the ease between those two is never drawn
+  let shots : Array[(Float, Vec3F, Vec3F)] = [
+    (0.0F, s_v(4.2F, 4.3F, -9.2F), s_v(-0.6F, 3.6F, 7.0F)),
+    (419.0F, s_v(0.8F, 3.6F, -10.6F), s_v(0.0F, 3.5F, 7.4F)),
+    (420.0F, s_v(5.6F, 0.9F, -3.6F), s_v(-1.0F, 1.3F, 3.2F)),
+    (659.0F, s_v(1.2F, 1.05F, -1.6F), s_v(-1.8F, 1.5F, 3.4F)),
+    (660.0F, s_v(6.4F, 1.45F, 1.5F), s_v(1.4F, 1.2F, 3.1F)),
+    (899.0F, s_v(0.6F, 1.45F, 1.5F), s_v(-5.0F, 1.3F, 3.4F)),
+    (900.0F, s_v(-1.3F, 1.9F, 2.5F), s_v(-3.2F, 1.35F, 3.9F)),
+    (1079.0F, s_v(-3.4F, 2.1F, 1.75F), s_v(-3.3F, 1.4F, 3.8F)),
+    (1080.0F, s_v(0.7F, 2.1F, 2.3F), s_v(0.0F, 3.4F, 6.8F)),
+    (1289.0F, s_v(0.1F, 5.4F, 6.2F), s_v(0.0F, 4.6F, 10.2F)),
+    (1290.0F, s_v(-1.6F, 1.6F, -3.4F), s_v(-1.0F, 3.0F, 4.0F)),
+    (1439.0F, s_v(-2.4F, 1.8F, -4.6F), s_v(-3.6F, 7.6F, 3.0F)),
+  ]
+  let camera_keys : Array[JsValue] = []
+  let target_keys : Array[JsValue] = []
+  for shot in shots {
+    let (tick, at, look) = shot
+    camera_keys.push(s_key4(tick, at.x, at.y, at.z))
+    target_keys.push(s_key4(tick, look.x, look.y, look.z))
+  }
   s_track_keys(
     state,
     CITY_TRACK_CAMERA,
     0,
     "cameraPosition",
     "loop",
-    "smooth",
+    "ease",
     CITY_LOOP,
-    [
-      s_key4(0.0F, 4.2F, 4.3F, -9.2F),
-      s_key4(480.0F, 0.8F, 3.6F, -10.6F),
-      s_key4(960.0F, -3.6F, 4.2F, -8.6F),
-      s_key4(1440.0F, 4.2F, 4.3F, -9.2F),
-    ],
+    camera_keys,
   )
   s_track_keys(
     state,
@@ -2592,14 +2799,9 @@ fn build_scene_13_city(state : AppState) -> Unit {
     0,
     "cameraTarget",
     "loop",
-    "smooth",
+    "ease",
     CITY_LOOP,
-    [
-      s_key4(0.0F, -0.6F, 3.6F, 7.0F),
-      s_key4(480.0F, 0.0F, 3.5F, 7.4F),
-      s_key4(960.0F, 0.4F, 3.6F, 7.0F),
-      s_key4(1440.0F, -0.6F, 3.6F, 7.0F),
-    ],
+    target_keys,
   )
   engine_do(state, "light", [
     to_js(vec3_array(s_v(-22.0F, 7.0F, -18.0F))),
@@ -2658,4 +2860,12 @@ fn build_scene_13_city(state : AppState) -> Unit {
     star_field=0.16F,
     grade_vignette=0.2F,
   )
+  city_release_parts(state)
+}
+
+///|
+// the height of the ground at (x, z), for a test to read
+#export_name("city_height_at")
+pub fn city_height_at(x : Float, z : Float) -> Float {
+  city_height(x, z)
 }

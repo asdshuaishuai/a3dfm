@@ -1,11 +1,14 @@
 ///|
 // The city's textures, written texel by texel once per page session: a wall atlas
 // with its windows and the same layout as a glow map, roof tiles, the stone of
-// the castle with its arrow slits, a round tower's wall, and a banner.
-const CITY_ATLAS_W : Int32 = 576
+// the castle with its arrow slits, a round tower's wall, and a banner. The city
+// walks its visitors up to its walls, so the colour maps carry twice the texels
+// a panorama alone would need (the glow maps hold soft blocks of light and stay):
+// the chapter declares the hero asset tier for them.
+const CITY_ATLAS_W : Int32 = 1152
 
 ///|
-const CITY_ATLAS_H : Int32 = 384
+const CITY_ATLAS_H : Int32 = 768
 
 ///|
 // a hash of three numbers as a fraction in [0, 1): the same numbers always give
@@ -135,13 +138,13 @@ fn city_wall_texel(u : Float, v : Float, face : Int32) -> (Int32, Int32) {
 
 ///|
 // The wall atlas: a 3 x 2 grid in the box atlas's order — +x, -x and the top on
-// the upper row; the bottom, +z and -z on the lower one — a face 192 by 128
+// the upper row; the bottom, +z and -z on the lower one — a face 384 by 256
 // texels. `share` 2 writes it at half the size.
 fn city_wall_map(share : Int32, glow : Bool) -> JsUint8Array {
   let width = CITY_ATLAS_W / share
   let height = CITY_ATLAS_H / share
-  let cell_w = 192 / share
-  let cell_h = 128 / share
+  let cell_w = 384 / share
+  let cell_h = 256 / share
   let data = js_u8_array_new(width * height * 4)
   let mut at = 0
   for py in 0..<height {
@@ -188,16 +191,16 @@ fn city_roof_texel(u : Float, v : Float) -> Int32 {
 
 ///|
 fn city_roof_tiles() -> JsUint8Array {
-  let data = js_u8_array_new(128 * 128 * 4)
+  let data = js_u8_array_new(256 * 256 * 4)
   let mut at = 0
-  for py in 0..<128 {
-    for px in 0..<128 {
+  for py in 0..<256 {
+    for px in 0..<256 {
       city_store(
         data,
         at,
         city_roof_texel(
-          (Float::from_int(px) + 0.5F) / 128.0F,
-          (Float::from_int(py) + 0.5F) / 128.0F,
+          (Float::from_int(px) + 0.5F) / 256.0F,
+          (Float::from_int(py) + 0.5F) / 256.0F,
         ),
       )
       at += 4
@@ -252,13 +255,17 @@ fn city_stone_texel(u : Float, v : Float, face : Int32) -> (Int32, Int32) {
 ///|
 // the castle's atlas in the box atlas's order, cells of 128 texels
 fn city_stone_atlas(glow~ : Bool = false) -> JsUint8Array {
-  let data = js_u8_array_new(384 * 256 * 4)
+  // the glow map at half the size: it holds soft blocks of light and nothing fine
+  let cell = if glow { 128 } else { 256 }
+  let width = 3 * cell
+  let height = 2 * cell
+  let data = js_u8_array_new(width * height * 4)
   let mut at = 0
-  for py in 0..<256 {
-    for px in 0..<384 {
-      let face = px / 128 + 3 * (py / 128)
-      let u = (Float::from_int(px % 128) + 0.5F) / 128.0F
-      let v = 1.0F - (Float::from_int(py % 128) + 0.5F) / 128.0F
+  for py in 0..<height {
+    for px in 0..<width {
+      let face = px / cell + 3 * (py / cell)
+      let u = (Float::from_int(px % cell) + 0.5F) / Float::from_int(cell)
+      let v = 1.0F - (Float::from_int(py % cell) + 0.5F) / Float::from_int(cell)
       let (colour, light) = city_stone_texel(u, v, face)
       city_store(data, at, if glow { light } else { colour })
       at += 4
@@ -271,12 +278,13 @@ fn city_stone_atlas(glow~ : Bool = false) -> JsUint8Array {
 // a round tower's wall in the cylinder atlas's order: the side on the upper
 // half with three lit windows round it, the two caps plain below
 fn city_tower_atlas(glow~ : Bool = false) -> JsUint8Array {
-  let data = js_u8_array_new(256 * 256 * 4)
+  let side = if glow { 256 } else { 512 }
+  let data = js_u8_array_new(side * side * 4)
   let mut at = 0
-  for py in 0..<256 {
-    for px in 0..<256 {
-      let u = (Float::from_int(px) + 0.5F) / 256.0F
-      let v = 1.0F - (Float::from_int(py) + 0.5F) / 256.0F
+  for py in 0..<side {
+    for px in 0..<side {
+      let u = (Float::from_int(px) + 0.5F) / Float::from_int(side)
+      let v = 1.0F - (Float::from_int(py) + 0.5F) / Float::from_int(side)
       let (colour, light) = if v < 0.5F {
         (city_shade(0x55524E, 0.9F), 0)
       } else {

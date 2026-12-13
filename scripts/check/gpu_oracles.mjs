@@ -1355,18 +1355,26 @@ async function pageOracles(config) {
     // Each pair is read under one light: the peak of the smoother plane over the peak of
     // the rougher one has to be (r / r')^4. The light is dimmed from pair to pair so that
     // every peak stays between a sixth and a third of the tone curve's range.
+    // Since 2026-12-14 the highlight's share of the light is bounded (`boundedHighlight`, both
+    // shaders) by what a roughness of a quarter gives at grazing incidence, 104 times the
+    // light's radiance: a smoother surface keeps its lobe only up to that. The share is the
+    // distribution times a quarter at normal incidence, so the peak of the plane there is the
+    // lesser of 1 / (pi r^4) and 416.
+    const peakOf = (roughness) => Math.min(1 / (Math.PI * roughness ** 4), 416);
     const highlightPair = async (level, from, to) => {
       highlightScene(engine, from, level);
       const rougher = peakRadiance(await capture(engine, backend));
       highlightScene(engine, to, level);
       const smoother = peakRadiance(await capture(engine, backend));
-      return { level, from, to, rougher, smoother, ratio: smoother / Math.max(rougher, 1e-9), expected: (from / to) ** 4 };
+      return { level, from, to, rougher, smoother, ratio: smoother / Math.max(rougher, 1e-9), expected: peakOf(to) / peakOf(from) };
     };
     const ggxHighlight = [
       await highlightPair(16, 0.4, 0.3),
       await highlightPair(8, 0.3, 0.2),
       await highlightPair(4, 0.2, 0.15),
       await highlightPair(3, 0.15, 0.12),
+      // the bound itself: a quarter against a near-mirror
+      await highlightPair(3, 0.25, 0.12),
     ];
     // a white light on a mirror: the radiance would run past what a half-float target holds,
     // so the shader clamps it and the peak has to come out white, not undefined
@@ -5913,7 +5921,8 @@ export async function runPhysics(connect, DEMO_URL) {
       {
         const pairs = entry.ggxHighlight;
         // each pair is one light: the peak of the smoother plane over the peak of the rougher
-        // one, against (r / r')^4. Both main shaders floored the distribution's denominator at
+        // one, against the lesser of (r / r')^4 and the bound. Both main shaders floored the
+        // distribution's denominator at
         // 0.0001 until 2026-12-09, which capped the peak at r^4 x 10^4: below roughness 0.274 a
         // smoother material was dimmer (against the unfixed build this reads 0.393 for 0.3 -> 0.2
         // and 0.000 for 0.2 -> 0.15, and the white light on roughness 0.05 reads 0.176).
@@ -5921,7 +5930,7 @@ export async function runPhysics(connect, DEMO_URL) {
         const mirror = entry.mirrorPeak;
         const ok = errors.every((error) => error <= 0.1) && mirror >= 0.9;
         failed ||= !ok;
-        console.log(`  ${"ggxHighlight".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light's highlight on a metal plane against the GGX peak 1 / (pi r^4), one light per pair: ${pairs.map((pair) => `${pair.from} -> ${pair.to} reads ${pair.ratio.toFixed(3)}x (closed form ${pair.expected.toFixed(3)}x)`).join("; ")}; a white light on roughness 0.05 stays white at the peak (${mirror.toFixed(3)}, the half-float clamp)`);
+        console.log(`  ${"ggxHighlight".padEnd(17)} ${ok ? "pass" : "FAIL"}  the key light's highlight on a metal plane against the GGX peak 1 / (pi r^4) bounded at what a roughness of 0.25 gives at grazing incidence, one light per pair: ${pairs.map((pair) => `${pair.from} -> ${pair.to} reads ${pair.ratio.toFixed(3)}x (closed form ${pair.expected.toFixed(3)}x)`).join("; ")}; a white light on roughness 0.05 stays white at the peak (${mirror.toFixed(3)}, the half-float clamp)`);
       }
       {
         const levels = entry.specularLevel.levels;

@@ -296,6 +296,17 @@ const SHADER : String =
   #|  return geometrySchlickGGX(max(dot(n, v), 0.0), roughness) * geometrySchlickGGX(max(dot(n, l), 0.0), roughness);
   #|}
   #|
+  #|// A direct light takes the highlight as specular * share * radiance. A point or a
+  #|// directional light on a near-mirror makes that up to a hundred and twenty-four
+  #|// thousand times the light's own radiance, at single pixels, and bloom spreads each one
+  #|// into a disc. No mirror shows a light brighter than the light: the share is bounded by
+  #|// what a roughness of a quarter gives at grazing incidence, so every rougher surface
+  #|// keeps every pixel, and a smoother one keeps its lobe up to the bound
+  #|fn boundedHighlight(specular: vec3f, share: f32, f: vec3f) -> vec3f {
+  #|  let limit = f * 104.0;
+  #|  return select(specular, limit / max(share, 0.001), any(specular * share > limit));
+  #|}
+  #|
   #|fn envBRDFApprox(roughness: f32, nDotV: f32) -> vec2f {
   #|  let r = roughness * vec4f(-1.0, -0.0275, -0.572, 0.022) + vec4f(1.0, 0.0425, 1.04, -0.04);
   #|  let a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
@@ -869,7 +880,7 @@ const SHADER : String =
   #|  if (uniforms.toon.x > 0.5) {
   #|    direct = (kd * base / 3.14159265359 * shadeDiffuse + specular * shadeSpecular) * radiance;
   #|  } else {
-  #|    direct = (kd * base / 3.14159265359 + specular) * radiance * nDotL;
+  #|    direct = (kd * base / 3.14159265359 + boundedHighlight(specular, nDotL, f)) * radiance * nDotL;
   #|  }
   #|  if (uniforms.scatter > 0.0001 && uniforms.toon.x < 0.5) {
   #|    let wrap = clamp((dot(n, l) + 0.5 * uniforms.scatter) / (1.0 + 0.5 * uniforms.scatter), 0.0, 1.0);
@@ -883,7 +894,7 @@ const SHADER : String =
   #|  let clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
   #|  let clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3f(0.04));
   #|  let clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
-  #|  direct += clearcoatSpecular * radiance * shadeSpecular * clearcoat;
+  #|  direct += boundedHighlight(clearcoatSpecular, shadeSpecular * clearcoat, clearcoatF) * radiance * shadeSpecular * clearcoat;
   #|  // a surface the light does not reach has no direct light left to shade, and
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
   #|  if (shadeDiffuse > 0.0 || shadeSpecular > 0.0 || (uniforms.scatter > 0.0001 && uniforms.toon.x < 0.5)) {
@@ -922,12 +933,12 @@ const SHADER : String =
   #|    let fillD = distributionGGX(n, fh, roughness);
   #|    let fillG = geometrySmith(n, v, fl, roughness);
   #|    let fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
-  #|    let fillSpecular = (fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    let fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * fillShadow, fillF);
   #|    let fillKd = (vec3f(1.0) - fillF) * (1.0 - metallic);
   #|    let fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
   #|    let fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
   #|    let fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3f(0.04));
-  #|    let fillCoat = (fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    let fillCoat = boundedHighlight((fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * fillShadow * clearcoat, fillCoatF);
   #|    direct = direct + (fillKd * base / 3.14159265359 + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL * fillShadow;
   #|  }
   #|  let r = reflect(-v, n);

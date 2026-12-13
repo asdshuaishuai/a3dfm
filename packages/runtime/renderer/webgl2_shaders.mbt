@@ -480,6 +480,17 @@ const FRAGMENT_SOURCE : String =
   #|float geometrySmith(vec3 n, vec3 v, vec3 l, float roughness) {
   #|  return geometrySchlickGGX(max(dot(n, v), 0.0), roughness) * geometrySchlickGGX(max(dot(n, l), 0.0), roughness);
   #|}
+  #|
+  #|// A direct light takes the highlight as specular * share * radiance. A point or a
+  #|// directional light on a near-mirror makes that up to a hundred and twenty-four
+  #|// thousand times the light's own radiance, at single pixels, and bloom spreads each one
+  #|// into a disc. No mirror shows a light brighter than the light: the share is bounded by
+  #|// what a roughness of a quarter gives at grazing incidence, so every rougher surface
+  #|// keeps every pixel, and a smoother one keeps its lobe up to the bound
+  #|vec3 boundedHighlight(vec3 specular, float share, vec3 f) {
+  #|  vec3 limit = f * 104.0;
+  #|  return any(greaterThan(specular * share, limit)) ? limit / max(share, 0.001) : specular;
+  #|}
   #|vec2 envBRDFApprox(float roughness, float nDotV) {
   #|  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
   #|  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
@@ -803,7 +814,7 @@ const FRAGMENT_TAIL : String =
   #|  if (uShading > 0.5) {
   #|    direct = (kd * base / PI * shadeDiffuse + specular * shadeSpecular) * radiance;
   #|  } else {
-  #|    direct = (kd * base / PI + specular) * radiance * nDotL;
+  #|    direct = (kd * base / PI + boundedHighlight(specular, nDotL, f)) * radiance * nDotL;
   #|  }
   #|  if (uScatter > 0.0001 && uShading < 0.5) {
   #|    float wrap = clamp((dot(n, l) + 0.5 * uScatter) / (1.0 + 0.5 * uScatter), 0.0, 1.0);
@@ -817,7 +828,7 @@ const FRAGMENT_TAIL : String =
   #|  float clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
   #|  vec3 clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3(0.04));
   #|  vec3 clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
-  #|  direct += clearcoatSpecular * radiance * shadeSpecular * clearcoat;
+  #|  direct += boundedHighlight(clearcoatSpecular, shadeSpecular * clearcoat, clearcoatF) * radiance * shadeSpecular * clearcoat;
   #|  // a surface the light does not reach has no direct light left to shade, and
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
   #|  if (shadeDiffuse > 0.0 || shadeSpecular > 0.0 || (uScatter > 0.0001 && uShading < 0.5)) {
@@ -852,12 +863,12 @@ const FRAGMENT_TAIL : String =
   #|    float fillD = distributionGGX(n, fh, roughness);
   #|    float fillG = geometrySmith(n, v, fl, roughness);
   #|    vec3 fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
-  #|    vec3 fillSpecular = (fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    vec3 fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL, fillF);
   #|    vec3 fillKd = (vec3(1.0) - fillF) * (1.0 - metallic);
   #|    float fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
   #|    float fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
   #|    vec3 fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3(0.04));
-  #|    vec3 fillCoat = (fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001);
+  #|    vec3 fillCoat = boundedHighlight((fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * clearcoat, fillCoatF);
   #|    direct += (fillKd * base / PI + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
   #|  }
   #|  vec3 r = reflect(-v, n);

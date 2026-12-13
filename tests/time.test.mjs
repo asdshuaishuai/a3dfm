@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { headless_build_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, headless_build_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -927,6 +927,16 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   const all = create_agent_field(bytes);
   const meshes = new Set();
   const textures = new Set();
+  // An upload the store refuses is not a failed command: the chapter builds without that map.
+  // The harbour's stone and tower lost their glow that way for an afternoon, when their colour
+  // maps went to twice the texels and the glow maps, written by the same functions, followed.
+  const refused = [];
+  const upload = all.uploadTexture;
+  all.uploadTexture = (config) => {
+    const out = upload(config);
+    if (out.code !== 0) refused.push(`${config.width}x${config.height}: ${out.code}`);
+    return out;
+  };
   for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"]) {
     assert.doesNotThrow(() => all.transact(() => headless_build_scene(all, id)), id);
     const manifest = all.installManifest();
@@ -936,6 +946,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   }
   assert.ok(meshes.size <= 128, `${meshes.size} meshes after thirteen chapters`);
   assert.ok(textures.size <= 64, `${textures.size} textures after thirteen chapters`);
+  assert.deepEqual(refused, [], "every texture the chapters upload is taken");
 });
 
 test("no two of the harbour's tracks share an id, and the city is alive: windows, walkers, boats under way, the beam and the crane", () => {
@@ -1023,6 +1034,62 @@ test("no two of the harbour's tracks share an id, and the city is alive: windows
   for (const label of ["chimney-smoke", "fountain", "walker-lantern", "lighthouse-beam", "crane", "crate"]) {
     assert.ok(draw(at(0), label), `${label} is in the plan`);
   }
+});
+
+test("the castle stands on a plateau of its own: flat under its walls, and the harbour floor, the beach and the terraces are what they were away from it", () => {
+  // the walls rise from 4.3: the ground is a hand's breadth under them everywhere they stand
+  for (const [x, z] of [[0, 10.4], [2, 9], [-2, 9], [2, 11.8], [-2, 11.8], [0, 9], [0, 11.8], [1.2, 9.6], [-1.4, 11.2]]) {
+    const ground = city_height_at(x, z);
+    assert.ok(ground > 4.1 && ground <= 4.3, `under the castle at ${x}, ${z}: ${ground}`);
+  }
+  // the ledge under the top wall, then the first terrace at the mound's foot; the second
+  // and the top terrace beside it; the beach and the sea floor in front of it
+  assert.ok(Math.abs(city_height_at(0, 5.45) - 2.3) < 0.02, `the ledge: ${city_height_at(0, 5.45)}`);
+  assert.ok(Math.abs(city_height_at(0, 3.6) - 0.8) < 0.02, `the first terrace: ${city_height_at(0, 3.6)}`);
+  assert.ok(Math.abs(city_height_at(-6, 8.6) - 2.0) < 0.02, `the second terrace: ${city_height_at(-6, 8.6)}`);
+  assert.ok(Math.abs(city_height_at(5.2, 11) - 3.2) < 0.02, `the top terrace beside the plateau: ${city_height_at(5.2, 11)}`);
+  assert.ok(city_height_at(0, 0.4) < -0.3, `the sea floor: ${city_height_at(0, 0.4)}`);
+  assert.ok(city_height_at(0, 3) > 0.6 && city_height_at(0, 3) < 0.85, `the promenade: ${city_height_at(0, 3)}`);
+  // the skirt falls from the plateau to the terraces around it, and only there
+  assert.ok(city_height_at(0, 14.6) > 3.4 && city_height_at(0, 14.6) < 5.0, `behind the castle: ${city_height_at(0, 14.6)}`);
+  // and the mound is faced and climbed. Its two rings share one mesh of the castle's stone:
+  // from the first terrace to the plateau, and open at the front — nothing of them stands
+  // within arm's reach of the middle line below the gate. The stair is fifteen blocks from the
+  // promenade's deck to the top wall's foot, a step lower for every block
+  const harbour = create_agent_field(bytes);
+  headless_build_scene(harbour, "city");
+  const plan = harbour.renderAt(0);
+  const manifest = harbour.installManifest();
+  const box = (label) => {
+    const draw = plan.draws.find((item) => item.label === label);
+    const vertices = manifest.meshes.find((mesh) => mesh.id === draw.meshId).vertices;
+    const span = (axis) => [Math.min(...vertices.filter((_, index) => index % 8 === axis)), Math.max(...vertices.filter((_, index) => index % 8 === axis))];
+    return { draw, vertices, x: span(0), y: span(1), z: span(2) };
+  };
+  const wall = box("castle-wall");
+  const stair = box("castle-stair");
+  // (the mesh holds six pieces of the castle's own stone besides the mound's)
+  const heights = wall.vertices.filter((_, index) => index % 8 === 1);
+  assert.ok(Math.abs(wall.y[0] - 0.3) < 0.01 && heights.some((y) => Math.abs(y - 2.4) < 0.01) && heights.some((y) => Math.abs(y - 4.3) < 0.01), `the facing runs from the first terrace to the plateau: ${wall.y}`);
+  assert.ok(Math.abs(wall.z[0] - 4.1) < 0.05, `and reaches the first terrace in front of the gate: ${wall.z[0]}`);
+  let inFront = 0;
+  for (let index = 0; index < wall.vertices.length; index += 8) {
+    if (wall.vertices[index + 2] < 6.9) {
+      inFront += 1;
+      assert.ok(Math.abs(wall.vertices[index]) > 0.5, `the facing opens at the front for the stair: ${wall.vertices[index]}`);
+    }
+  }
+  assert.ok(inFront >= 8 * 8, "eight lengths of it stand in front of the ward");
+  assert.ok(stair.vertices.length === 45 * 24 * 8, "fifteen blocks and two cheeks each");
+  assert.ok(Math.abs(stair.z[0] - 2.05) < 0.01 && Math.abs(stair.z[1] - 5.8) < 0.01, `the stair runs from the promenade to the top wall: ${stair.z}`);
+  assert.ok(Math.abs(stair.y[1] - 4.38) < 0.01 && stair.y[0] < 0.8, `and from the ground to the top of the first cheek, a hand and a half over the top step: ${stair.y}`);
+  assert.ok(Math.abs(stair.x[0] + 0.64) < 0.01 && Math.abs(stair.x[1] - 0.64) < 0.01, "a unit wide, and a cheek to either side");
+  const tops = [];
+  for (let block = 0; block < 15; block += 1) {
+    const slice = stair.vertices.slice(block * 72 * 8, (block + 1) * 72 * 8);
+    tops.push(Math.max(...slice.filter((_, index) => index % 8 === 1)));
+  }
+  assert.ok(tops.every((top, index) => index === 0 || Math.abs(tops[index - 1] - top - 0.22) < 0.005), "each a hand's breadth lower than the one behind it");
 });
 
 test("the page lists thirteen chapters, the harbour last", () => {

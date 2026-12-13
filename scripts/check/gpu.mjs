@@ -605,8 +605,12 @@ async function checkPhysics() {
 // between the backends, in percent, recorded 2026-12-09 after the additive
 // discard was fixed (SwiftShader / real GPU): forge 0.81 / 0.77, gallery 0.57 /
 // 0.57, atrium 3.38 / 3.39, pelican 2.01 / 2.07; every other chapter is under
-// 0.15. Lower one when its cause is fixed.
-const farCeilings = { forge: 0.9, gallery: 0.6, atrium: 3.6, pelican: 2.2 };
+// 0.15. Lower one when its cause is fixed. The harbour was added on 2026-12-14 at 1.86 /
+// 1.78: its lamps' highlights on the rippled water are white sparkles that land on different
+// pixels on the two backends, because the normal map's rows are ordered differently there;
+// the camera path that brought the water near the lens showed it (REN-19). The bound on a
+// direct highlight took it down from 4.62.
+const farCeilings = { forge: 0.9, gallery: 0.6, atrium: 3.6, pelican: 2.2, city: 2.0 };
 
 async function checkCompare() {
   const browser = await connect();

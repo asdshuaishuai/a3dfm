@@ -2819,6 +2819,119 @@ async function pageOracles(config) {
       maxRelError: Math.max(...roundRadii.map((r) => Math.abs(r - roundExpected) / roundExpected)),
       ratio: Math.max(...roundRadii) / Math.min(...roundRadii),
     };
+    // A subdivided ball: the 32x16 sphere cage subdivided once (2882 places, the
+    // copies its uv seam splits stored beside them) is convex, so its outline is
+    // the convex hull of its projected places. The 24 azimuths are read the way
+    // the orb's are, each against the hull's crossing on its ray. The normals
+    // come out of the subdivision summed outward, so the patch above the centre
+    // takes about twice the radiance from a light above the camera as from one
+    // below (n.l 0.906 against 0.423 for a normal 20 degrees up); the same
+    // places with their normals negated, which is how the subdivision wrote
+    // them until 2026-12-13, take neither.
+    engine.reset(93);
+    const ballCage = engine.buildMesh({ kind: "sphere", radius: 1, segments: 32, rings: 16 });
+    const ballMesh = engine.subdivide({ meshId: ballCage.id, levels: 1 });
+    const ballBody = engine.spawnMesh({ meshId: ballMesh.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
+    engine.material(ballBody, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.camera([0, 0, 3], [0, 0, 0]);
+    engine.light([0, 4, 0], 0x000000);
+    engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0 });
+    const ballPlan = engine.renderPlan();
+    const ballShot = await capture(engine, backend);
+    const ballView = new DataView(engine.exports.memory.buffer, engine.exports.mesh_address(), engine.exports.mesh_read(ballMesh.id));
+    const projected = [];
+    for (let vertex = 0; vertex < ballView.getUint32(0, true); vertex += 1) {
+      const base = 32 + vertex * 32;
+      projected.push(project(ballPlan, [ballView.getFloat32(base, true), ballView.getFloat32(base + 4, true), ballView.getFloat32(base + 8, true)]));
+    }
+    // the monotone chain over the distinct projected places
+    const distinct = [...new Map(projected.map((at) => [at.join(","), at])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const chain = (points) => {
+      const side = [];
+      for (const p of points) {
+        while (side.length >= 2 && turn(side[side.length - 2], side[side.length - 1], p) <= 0) side.pop();
+        side.push(p);
+      }
+      side.pop();
+      return side;
+    };
+    const outline = chain(distinct).concat(chain(distinct.slice().reverse()));
+    const middle = [width / 2, height / 2];
+    const hullRadius = (dx, dy) => {
+      let best = 0;
+      for (let i = 0; i < outline.length; i += 1) {
+        const a = outline[i];
+        const b = outline[(i + 1) % outline.length];
+        const ex = b[0] - a[0];
+        const ey = b[1] - a[1];
+        const den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((a[0] - middle[0]) * ey - (a[1] - middle[1]) * ex) / den;
+        const s = ((a[0] - middle[0]) * dy - (a[1] - middle[1]) * dx) / den;
+        if (t > 0 && s >= 0 && s <= 1 && t > best) best = t;
+      }
+      return best;
+    };
+    const ballRadii = [];
+    const ballExpected = [];
+    for (let step = 0; step < 24; step += 1) {
+      const angle = step * Math.PI / 12;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      let lastLit = 0;
+      for (let r = 10; r <= 180; r += 0.25) {
+        const px = Math.floor(middle[0] + dx * r);
+        const py = Math.floor(middle[1] + dy * r);
+        if (ballShot[(py * width + px) * 4] > 128) lastLit = r;
+        else if (r > lastLit + 4) break;
+      }
+      ballRadii.push(lastLit + 0.125);
+      ballExpected.push(hullRadius(dx, dy));
+    }
+    engine.material(ballBody, { emissive: 0 });
+    const ballLit = async (y) => {
+      // a quarter-bright light keeps the lit patch off the readback's ceiling
+      engine.light([0, y, 4], 0x404040);
+      const lit = await capture(engine, backend);
+      return [patchRadiance(lit, [Math.floor(middle[0]), Math.floor(middle[1]) - 40]), patchRadiance(lit, [Math.floor(middle[0]), Math.floor(middle[1]) + 40])];
+    };
+    const litAbove = await ballLit(4);
+    const litBelow = await ballLit(-4);
+    const toward = litAbove[0] + litBelow[1];
+    const away = litAbove[1] + litBelow[0];
+    // the control: the same places and triangles with the normals negated, the
+    // way the subdivision used to write them, light neither patch from either side
+    engine.delete(ballBody);
+    const stored = ballView.getUint32(0, true);
+    const inwardVertices = new Float32Array(stored * 8);
+    for (let vertex = 0; vertex < stored; vertex += 1) {
+      for (let component = 0; component < 8; component += 1) {
+        const value = ballView.getFloat32(32 + (vertex * 8 + component) * 4, true);
+        inwardVertices[vertex * 8 + component] = component >= 3 && component <= 5 ? -value : value;
+      }
+    }
+    const inwardIndices = new Uint32Array(ballView.getUint32(4, true));
+    for (let index = 0; index < inwardIndices.length; index += 1) inwardIndices[index] = ballView.getUint32(32 + stored * 32 + index * 4, true);
+    const inwardMesh = engine.uploadMesh(inwardVertices, inwardIndices);
+    const inwardBody = engine.spawnMesh({ meshId: inwardMesh.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
+    engine.material(inwardBody, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    const inwardAbove = await ballLit(4);
+    const inwardBelow = await ballLit(-4);
+    const inward = [inwardAbove[0] + inwardBelow[1], inwardAbove[1] + inwardBelow[0]];
+    const subdivBall = {
+      code: ballMesh.code,
+      stored: ballMesh.vertexCount,
+      places: outline.length > 0 ? new Set(projected.map((at) => at.join(","))).size : 0,
+      min: Math.min(...ballRadii),
+      max: Math.max(...ballRadii),
+      expected: ballExpected.reduce((sum, value) => sum + value, 0) / ballExpected.length,
+      maxError: Math.max(...ballRadii.map((radius, i) => Math.abs(radius - ballExpected[i]))),
+      toward,
+      away,
+      inward: Math.max(...inward),
+    };
+    subdivBall.lightRatio = Math.max(toward, away) / Math.max(Math.min(toward, away), 1e-9);
     // Grazing-angle shell attenuation with outward-normal front-hemisphere culling:
     // a unit white glowing orb (emissive 0.5 -> radiance 1.0, opacity 0.5, additive) viewed
     // from z = 3 over the default background (subtracted using a corner pixel). For each
@@ -5514,6 +5627,7 @@ async function pageOracles(config) {
       sceneIndirectFaces,
       sceneIndirectCentre,
       orbRoundness,
+      subdivBall,
       shellFade,
       autoExposure,
       linePrimitive,
@@ -5977,6 +6091,13 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"orbRoundness".padEnd(17)} ${ok ? "pass" : "FAIL"}  unit built-in orb at z=3 over 24 azimuths: radius ${finding.min.toFixed(2)}..${finding.max.toFixed(2)} px against exact perspective sphere ${finding.expected.toFixed(2)} px (max err ${(finding.maxRelError * 100).toFixed(2)}% <= 2%, max/min ${finding.ratio.toFixed(4)} <= 1.03)`);
         if (process.env.TRACE) console.log(`    orbRoundness raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.subdivBall;
+        const ok = finding.code === 0 && finding.maxError <= 1 && finding.lightRatio > 1.6 && finding.inward < 0.5 * finding.toward;
+        failed ||= !ok;
+        console.log(`  ${"subdivBall".padEnd(17)} ${ok ? "pass" : "FAIL"}  32x16 sphere cage subdivided once (${finding.stored} stored vertices on ${finding.places} places) at z=3 over 24 azimuths: radius ${finding.min.toFixed(2)}..${finding.max.toFixed(2)} px against the hull of its projected places ${finding.expected.toFixed(2)} px (max err ${finding.maxError.toFixed(2)} <= 1.00 px); patch 40 px above the centre lit from above ${finding.toward.toFixed(3)} against from below ${finding.away.toFixed(3)} (ratio ${finding.lightRatio.toFixed(2)} > 1.6); the same places with their normals negated read at most ${finding.inward.toFixed(3)} (< half)`);
+        if (process.env.TRACE) console.log(`    subdivBall raw ${JSON.stringify(finding)}`);
       }
       {
         const f = entry.shellFade;

@@ -208,11 +208,16 @@ test("lint readiness reports the nine rulers and warns only when asked", () => {
   const overlapped = engine.lint({ readiness: true });
   assert.equal(rulers(overlapped).uv, "missing");
   assert.ok(overlapped.findings.some((finding) => finding.code === "AF319" && finding.message.includes("uv")));
+  // the builder writes a box as 24 vertices over 8 places: its edges are uv
+  // seams, not boundary edges, so the closed box passes the topology ruler
+  assert.equal(rulers(overlapped).topology, "present");
 
   engine.delete(legacyBody);
   const atlasBox = engine.buildMesh({ kind: "box", uvLayout: "atlas" });
   engine.spawnMesh({ meshId: atlasBox.id });
-  assert.equal(rulers(engine.lint({ readiness: true })).uv, "present");
+  const boxed = rulers(engine.lint({ readiness: true }));
+  assert.equal(boxed.uv, "present");
+  assert.equal(boxed.topology, "present");
 
   const skinned = engine.buildMesh({ kind: "plane", width: 1, depth: 1, segmentsX: 2, segmentsZ: 2 });
   const skinnedBody = engine.spawnMesh({ meshId: skinned.id }).lastSpawned;

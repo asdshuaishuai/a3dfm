@@ -821,7 +821,8 @@ pub fn World::set_track_periodic_at(
   if kind == TRACK_OSCILLATE &&
     (
       key_count != 2 ||
-      !track_oscillate_valid(keys, property, relative, angles, wrap)
+      !track_oscillate_valid(keys, property, relative, angles, wrap) ||
+      (mode == TRACK_LOOP && !track_cycles_close(keys[6], length))
     ) {
     return self.fail(ERR_INVALID_VALUE)
   }
@@ -1218,6 +1219,13 @@ fn track_oscillate(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
     y: keys[1] + mul_wide(keys[4], sine),
     z: keys[2] + mul_wide(keys[5], sine),
   }
+}
+
+///|
+// An oscillating loop holds a whole number of cycles, so the value at the seam
+// is the value it started from; one that does not would jump once per loop.
+fn track_cycles_close(frequency : Int64, length : Int32) -> Bool {
+  frequency * length.to_int64() % (60L * ONE.to_int64()) == 0L
 }
 
 ///|

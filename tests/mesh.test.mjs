@@ -863,12 +863,31 @@ test("polyline and lines build native line-topology meshes with validated screen
   assert.equal(engine.query(384, 240).id, 0);
 });
 
+// the quad mesh under a triangulated Catmull-Clark result: its diagonals are not edges
+const eulerOfQuads = (report) => report.quads - (report.edges - report.triangles / 2) + report.vertices;
+
+function readMesh(engine, id) {
+  const exports = engine.exports;
+  const length = exports.mesh_read(id);
+  const view = new DataView(exports.memory.buffer, exports.mesh_address(), length);
+  const vertexCount = view.getUint32(0, true);
+  const vertices = [];
+  for (let index = 0; index < vertexCount * 8; index += 1) {
+    vertices.push(view.getFloat32(32 + index * 4, true));
+  }
+  return { vertexCount, vertices };
+}
+
 test("Catmull-Clark subdivision produces a quad mesh with a topology report", () => {
   const engine = create_agent_field(bytes);
   const box = engine.buildMesh({ kind: "box", width: 1, height: 1, depth: 1 });
   const before = engine.meshTopology(box.id);
   assert.equal(before.code, 0);
   assert.equal(before.quads, 0);
+  // the builder writes 24 vertices over 8 places: one closed box, not six open faces
+  assert.equal(before.vertices, 8);
+  assert.equal(before.edges, 18);
+  assert.equal(before.watertight, true);
   const first = engine.subdivide({ meshId: box.id, levels: 1 });
   assert.equal(first.code, 0);
   assert.ok(first.vertexCount > box.vertexCount, JSON.stringify([first.vertexCount, box.vertexCount]));
@@ -878,11 +897,142 @@ test("Catmull-Clark subdivision produces a quad mesh with a topology report", ()
   assert.ok(report.quads > 0);
   assert.equal(report.quadRatio, 1);
   assert.equal(report.manifold, true);
-  assert.equal(report.boundaryEdges, report.boundaryEdges);
+  // the box stays closed: every triangle became three quads, and the quads
+  // over 38 places still make a sphere's Euler characteristic
+  assert.equal(report.boundaryEdges, 0);
+  assert.equal(report.nonManifoldEdges, 0);
+  assert.equal(report.watertight, true);
+  assert.equal(report.quads, 36);
+  assert.equal(report.triangles, 72);
+  assert.equal(report.vertices, 38);
+  assert.equal(eulerOfQuads(report), 2);
+  // its 66 stored vertices are those 38 places, split along the uv seams
+  assert.equal(first.vertexCount, 66);
+  assert.equal(engine.meshTopology(box.id).watertight, true);
   const again = engine.subdivide({ meshId: box.id, levels: 1 });
   assert.equal(again.hashHex, first.hashHex);
   assert.equal(engine.subdivide({ meshId: box.id, levels: 0 }).code, -5);
   assert.equal(engine.subdivide({ meshId: box.id, levels: 4 }).code, -5);
+});
+
+test("a builder's seam neither splits a subdivided primitive nor reads as a boundary", () => {
+  const engine = create_agent_field(bytes);
+  const cages = [
+    [{ kind: "sphere", radius: 1, segments: 8, rings: 4 }, 2],
+    [{ kind: "torus", majorRadius: 1, minorRadius: 0.25, majorSegments: 8, minorSegments: 4 }, 0],
+    [{ kind: "cylinder", radiusBottom: 1, radiusTop: 1, height: 2, segments: 8, rows: 1 }, 2],
+  ];
+  for (const [spec, genus] of cages) {
+    const cage = engine.buildMesh(spec);
+    const before = engine.meshTopology(cage.id);
+    assert.equal(before.boundaryEdges, 0, `${spec.kind} cage is closed`);
+    assert.equal(before.watertight, true, `${spec.kind} cage is closed`);
+    for (const levels of [1, 2]) {
+      const made = engine.subdivide({ meshId: cage.id, levels });
+      assert.equal(made.code, 0, `${spec.kind} level ${levels}`);
+      const after = engine.meshTopology(made.id);
+      assert.equal(after.watertight, true, `${spec.kind} level ${levels} stays closed`);
+      assert.equal(after.quadRatio, 1, `${spec.kind} level ${levels} is all quads`);
+      assert.equal(after.quads, before.triangles * 3 * 4 ** (levels - 1));
+      assert.equal(eulerOfQuads(after), genus, `${spec.kind} level ${levels} keeps its genus`);
+    }
+  }
+
+  // the seam stays in uv: two stored vertices on one place of the middle ring,
+  // with u 0 on one side and u 1 on the other, and one outward normal per place
+  const ball = engine.buildMesh({ kind: "sphere", radius: 1, segments: 8, rings: 4 });
+  const made = engine.subdivide({ meshId: ball.id, levels: 2 });
+  const mesh = readMesh(engine, made.id);
+  const byPlace = new Map();
+  for (let vertex = 0; vertex < mesh.vertexCount; vertex += 1) {
+    const at = vertex * 8;
+    const radius = Math.hypot(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]);
+    // every rule is a convex combination, so nothing leaves the cage's ball
+    assert.ok(radius <= 1 + 1e-5, `vertex ${vertex} stays inside the cage`);
+    // the normal points out of the cage: sum (c - a) x (b - a) lit it from inside
+    const outward = mesh.vertices[at] * mesh.vertices[at + 3] + mesh.vertices[at + 1] * mesh.vertices[at + 4] + mesh.vertices[at + 2] * mesh.vertices[at + 5];
+    assert.ok(outward > 0, `vertex ${vertex} faces out`);
+    const key = mesh.vertices.slice(at, at + 3).join(",");
+    if (!byPlace.has(key)) byPlace.set(key, []);
+    byPlace.get(key).push(vertex);
+  }
+  assert.equal(byPlace.size, engine.meshTopology(made.id).vertices);
+  let split = 0;
+  let meridian = 0;
+  for (const list of byPlace.values()) {
+    if (list.length < 2) continue;
+    split += 1;
+    const normal = (vertex) => mesh.vertices.slice(vertex * 8 + 3, vertex * 8 + 6);
+    for (const other of list.slice(1)) assert.deepEqual(normal(other), normal(list[0]));
+    const us = list.map((vertex) => mesh.vertices[vertex * 8 + 6]);
+    // the middle ring's place on the meridian holds the two sides, u 0 and u 1,
+    // not one averaged coordinate
+    if (list.some((vertex) => Math.abs(mesh.vertices[vertex * 8 + 7] - 0.5) < 1e-6)) {
+      assert.deepEqual(us.slice().sort(), [0, 1]);
+      meridian += 1;
+    }
+  }
+  assert.ok(split > 20, `places with seam copies: ${split}`);
+  assert.equal(meridian, 1);
+
+  // a finer cage lands closer to the sphere it stands for: the worst |r - 1|
+  // over its places at one level is 0.1350, 0.0373 and 0.0096 for 8x4, 16x8
+  // and 32x16, which is quadratic in the cage density; more levels settle each
+  // cage near its own limit (8x4: 0.1350, 0.1522, 0.1578). Before the seam was
+  // welded that last row read 0.135, 0.156, 0.162 with the seam opening
+  const worst = (segments, rings, levels) => {
+    const cage = engine.buildMesh({ kind: "sphere", radius: 1, segments, rings });
+    const fine = engine.subdivide({ meshId: cage.id, levels });
+    const places = readMesh(engine, fine.id).vertices;
+    let max = 0;
+    for (let at = 0; at < places.length; at += 8) {
+      max = Math.max(max, Math.abs(Math.hypot(places[at], places[at + 1], places[at + 2]) - 1));
+    }
+    return max;
+  };
+  const errors = [worst(8, 4, 1), worst(16, 8, 1), worst(32, 16, 1)];
+  assert.ok(errors[0] > 0.1349 && errors[0] < 0.1351, `8x4: ${errors[0]}`);
+  assert.ok(errors[1] > 0.0372 && errors[1] < 0.0374, `16x8: ${errors[1]}`);
+  assert.ok(errors[2] > 0.0095 && errors[2] < 0.0097, `32x16: ${errors[2]}`);
+  assert.ok(errors[0] / errors[1] > 3.5, `8x4 to 16x8: ${errors[0] / errors[1]}`);
+  assert.ok(errors[1] / errors[2] > 3.5, `16x8 to 32x16: ${errors[1] / errors[2]}`);
+  const settled = [worst(8, 4, 1), worst(8, 4, 2), worst(8, 4, 3)];
+  assert.ok(settled[1] > settled[0] && settled[2] > settled[1], `levels settle upward: ${settled}`);
+  assert.ok(settled[1] - settled[0] > 2.5 * (settled[2] - settled[1]), `each level moves a third of the last: ${settled}`);
+});
+
+test("a welded cage's places, texture coordinates and indices are what they were before the weld", () => {
+  // a cage with no duplicated vertex takes the same rules in the same order as
+  // before seams were welded, so everything but the normal comes back word for
+  // word; these hashes pin the mesh with the normal summed outward
+  const engine = create_agent_field(bytes);
+  const t = (1 + Math.sqrt(5)) / 2;
+  const ico = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]
+    .map(([x, y, z]) => [x, y, z].map((value) => value / Math.hypot(x, y, z)));
+  const faces = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const tetra = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+  const grid = [];
+  for (let row = 0; row < 5; row += 1) for (let column = 0; column < 5; column += 1) grid.push([column / 4 - 0.5, Math.sin(column) * 0.1, row / 4 - 0.5]);
+  const gridFaces = [];
+  for (let row = 0; row < 4; row += 1) for (let column = 0; column < 4; column += 1) {
+    const a = row * 5 + column;
+    gridFaces.push([a, a + 1, a + 6], [a, a + 6, a + 5]);
+  }
+  const pinned = [
+    ["tetra", tetra, [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], { 1: "4452e03b936c23f4", 2: "b8c83b9f7877e856", 3: "30cbfa52bec43d7b" }],
+    ["ico", ico, faces, { 1: "ae51a72ec828ce54", 2: "176083ae1385e719", 3: "c96ef092a28711d3" }],
+    ["grid", grid, gridFaces, { 1: "879ed6fc2bde68b6", 2: "ad4e45d09ae21a81", 3: "b28d2cc51bc66ee2" }],
+  ];
+  for (const [name, positions, triangles, hashes] of pinned) {
+    const vertices = [];
+    positions.forEach(([x, y, z], index) => vertices.push(x, y, z, 0, 1, 0, index * 0.07, 1 - index * 0.07));
+    const cage = engine.uploadMesh(new Float32Array(vertices), new Uint32Array(triangles.flat()));
+    for (const [levels, hashHex] of Object.entries(hashes)) {
+      const made = engine.subdivide({ meshId: cage.id, levels: Number(levels) });
+      assert.equal(made.code, 0, `${name} level ${levels}`);
+      assert.equal(made.hashHex, hashHex, `${name} level ${levels}`);
+    }
+  }
 });
 
 test("A3 brushes, strands and drapes are deterministic and leave the default path alone", () => {

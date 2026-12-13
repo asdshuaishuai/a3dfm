@@ -217,8 +217,9 @@ fn watcher_channels() -> Array[RigChannel] {
 }
 
 ///|
-// the ids the skeleton's tracks take: the bones from 1, then the camera, the
-// blink and the lantern's light
+// the ids the skeleton's tracks take: the bones from 1, then the camera, its
+// target, the lantern's light and the blink. A track replaces whatever holds its
+// id: the blink sat on the camera target's 31 and was replaced before it played
 const W_RIG_TRACK : Int32 = 1
 
 ///|
@@ -228,7 +229,7 @@ const W_CAMERA_TRACK : Int32 = 30
 const W_CAMERA_TARGET_TRACK : Int32 = 31
 
 ///|
-const W_BLINK_TRACK : Int32 = 31
+const W_BLINK_TRACK : Int32 = 33
 
 ///|
 const W_LANTERN_TRACK : Int32 = 32

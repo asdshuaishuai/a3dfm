@@ -1,14 +1,6 @@
 ///|
 fn skeleton_part_valid(part : String) -> Bool {
-  part == "head" ||
-  part == "torso" ||
-  part == "upperLimb" ||
-  part == "lowerLimb" ||
-  part == "tail" ||
-  part == "wing" ||
-  part == "hand" ||
-  part == "foot" ||
-  part == "other"
+  bone_parts().contains(part)
 }
 
 ///|
@@ -747,7 +739,11 @@ fn skeleton_bind_state(state : EngineState, value : JsValue) -> Observation {
       return failed_command(state, @core.ERR_INVALID_VALUE)
     }
     for index in 0..<js_array_length(parts_value) {
-      parts.push(from_js(js_array_get(parts_value, index)))
+      let item = js_array_get(parts_value, index)
+      if !js_is_string(item) || !skeleton_part_valid(from_js(item)) {
+        return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
+      parts.push(from_js(item))
     }
   }
   let gate = js_string_or(js_get(to_js(config), "gate"), "none")

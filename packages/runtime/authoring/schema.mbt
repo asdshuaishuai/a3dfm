@@ -75,6 +75,15 @@ fn choice(name : String, choices : Array[String]) -> Param {
 }
 
 ///|
+// the classes a bone of a declared skeleton can belong to: a bind may limit
+// itself to some of them by name
+pub fn bone_parts() -> Array[String] {
+  [
+    "head", "torso", "upperLimb", "lowerLimb", "tail", "wing", "hand", "foot", "other",
+  ]
+}
+
+///|
 fn free(name : String) -> Param {
   Param::{
     name,
@@ -328,7 +337,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "skin",
       topic: "mesh",
       summary: "binds a mesh to bone entities: every vertex takes up to four bones with weights, and the renderer moves the vertices by where the bones are against where they were authored, so tracks on the bones deform the mesh with no mesh update per tick",
-      rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw); the bind position of a vertex is in the coordinates of the mesh (installManifest().meshes[].vertices: eight floats per vertex, x, y, z, nx, ny, nz, u, v)",
+      rule: "id is a built or uploaded mesh; bones names one to 64 existing entities in palette order (150 under the hero budget of assetBudget) (parent them to the skinned entity so it carries them); indices holds four bones per vertex as positions in that list, weights four numbers per vertex that sum above zero (they are scaled to share 1); the bind pose is the authored pose of every bone, so a bone at its authored pose leaves the mesh rigid; shadows and the depth pre-pass follow the bones; picking tests the bind pose; a bone cannot be deleted while a live mesh is skinned to it (ERR_BUSY): clearSkin first; the skin is part of the mesh content hash and of the install manifest (meshes[].bones and meshes[].skin); the palettes ride on the plan (plan.bones, boneBase per draw); the bind position of a vertex is in the coordinates of the mesh (installManifest().meshes[].vertices: eight floats per vertex, x, y, z, nx, ny, nz, u, v)",
       params: [
         whole_free("id"),
         needed(free("bones")),
@@ -347,14 +356,14 @@ fn api_schema() -> Array[CommandSchema] {
       name: "skeleton",
       topic: "mesh",
       summary: "declares a skeleton on a target entity: bones name existing entities, their parent in the same declaration, a part class and optional joint limits; the declaration is authoring input, the skin it produces is what the world hashes",
-      rule: "target is an existing entity; bones is 1..150 entries { id, parent, name, part, joint? }; ids and names are unique; parent is 0 or another bone; part is head, torso, upperLimb, lowerLimb, tail, wing, hand, foot or other; joint is { type: revolute|continuous|prismatic|screw, axis, min, max, pitch } and min <= max unless continuous; pitch is the linear travel along the axis per full turn, -4..4 (default 0.25) and only read for screw; a cycle, a missing entity or a bad field is refused; the declaration is not in the state, install or plan hash, and skeletonReport gives its content hash and each joint's type, axis, limits and screw pitch",
+      rule: "target is an existing entity; bones is 1..64 entries (150 under the hero budget of assetBudget) { id, parent, name, part, joint? }; ids and names are unique; parent is 0 or another bone; part is head, torso, upperLimb, lowerLimb, tail, wing, hand, foot or other; joint is { type: revolute|continuous|prismatic|screw, axis, min, max, pitch } and min <= max unless continuous; pitch is the linear travel along the axis per full turn, -4..4 (default 0.25) and only read for screw; a cycle, a missing entity or a bad field is refused; the declaration is not in the state, install or plan hash, and skeletonReport gives its content hash and each joint's type, axis, limits and screw pitch",
       params: [needed(whole_free("target")), needed(free("bones"))],
     },
     CommandSchema::{
       name: "bind",
       topic: "mesh",
       summary: "binds a mesh to a declared skeleton with fixed-mathematics weights: nearest bone segments, inverse-distance falloff, at most four influences, normalized to one; the result is written into the existing skin",
-      rule: "meshId is a built or uploaded mesh, target carries a skeleton; maxInfluences is 1..4 (default 4), falloff 1..4 (default 2), parts optionally limits the bone part classes; gate components keeps a weight inside the mesh connected component its bone belongs to (the air-gap gate), gate geodesic walks the triangle edges from each bone's nearest vertices and weights by surface distance, so a weight cannot jump across an air gap inside one connected component; rigidVertices 0..256 makes a component that small move as one bone; the weights are written through skin, so the mesh and install hash change and the renderer is untouched; the bind pose is the bones' authored pose; skeletonReport reads the weights back",
+      rule: "meshId is a built or uploaded mesh, target carries a skeleton; maxInfluences is 1..4 (default 4), falloff 1..4 (default 2), parts optionally limits the bind to a list of the bone part classes by name (head, torso, upperLimb, lowerLimb, tail, wing, hand, foot, other), and a misspelt one is refused rather than leaving vertices unweighted; gate components keeps a weight inside the mesh connected component its bone belongs to (the air-gap gate), gate geodesic walks the triangle edges from each bone's nearest vertices and weights by surface distance, so a weight cannot jump across an air gap inside one connected component; rigidVertices 0..256 makes a component that small move as one bone; the weights are written through skin, so the mesh and install hash change and the renderer is untouched; the bind pose is the bones' authored pose; skeletonReport reads the weights back",
       params: [
         needed(whole_free("meshId")),
         needed(whole_free("target")),
@@ -710,7 +719,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "track",
       topic: "time",
       summary: "defines or replaces a time track bound to an entity property",
-      rule: "keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units), except on a target that emits, collides or carries a field, which the track has to keep within 16 units of the anchor; relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds; an oscillate track is base + amplitude * sin(2*pi*frequency*t + phase) with frequency in (0, 64] Hz, amplitude per axis >= 0 and phase -2*pi..2*pi radians; a rate track takes from and keys [[tick, vx, vy, vz], ...] whose values are velocities per second and integrates them over ticks from the first key (the value at that tick is from), with the same reach/anchor checks; a pattern track takes keys [[tick, x, y, z], ...] with the first key at tick 0 and the last before length, requires mode loop, and interpolates from the last key back to the first across the seam, so the value (and smooth/ease tangents) are continuous through the loop; hold/shortest/slerp are not allowed on a pattern; interp is linear, smooth, hold (each segment keeps the key before it until the next key) or ease (smootherstep within the segment) for any keys and, for the keys of a rotation, also shortest (each component takes the shortest angular step from the key before it, so a key comes to read the angle nearest the previous one and 3 to -3 passes through pi; a whole turn is no turn, use linear for that) or slerp (the orientation along the shortest arc between the two keys; absolute tracks only); sampleTracks reports the velocity of a rotation as the difference taken the short way round",
+      rule: "id is 1..128 (500 under the hero budget of assetBudget); keys are [tick, x, y, z], at most 1024 of them, with ticks non-negative, at most length and strictly increasing; start plus length stays within 5184000; a lampIntensity track needs a lamp on its target, a scatterIterations or scatterDiffusivity track a scatter field (iterations 0-64 whole steps, diffusivity 0-1); an absolute track of position, cameraPosition, cameraTarget or lightPosition names world places within -1073741824..1073741824 (2^30 units), except on a target that emits, collides or carries a field, which the track has to keep within 16 units of the anchor; relative tracks add to the absolute result and carry offsets within -16..16; noise, orbit and spring values are validated over the whole range they can reach; angles: true (rotation only) reads the components as angles that may turn many times, keys up to 4096 radians, the entity receiving the same orientation modulo 2*pi; wrap: [wx, wy, wz] (position only) gives each axis a spatial period, 0 for none, so the track brings what it moves back within half a period of the authored position instead of running away from the authored position (a relative track's keys on a wrapped axis reach 32); an orbit runs clockwise seen from above (+x towards +z), phase counts ticks and yaw turns the axes of the ellipse about the vertical; a spring is the damped second-order step response from from to to: x(t) = to - (to - from) * e^(-zeta * omega * t) * (cos(omega_d * t) + zeta * omega / omega_d * sin(omega_d * t)) with omega_d = omega * sqrt(1 - zeta^2), zeta = damping and t in seconds; an oscillate track is base + amplitude * sin(2*pi*frequency*t + phase) with frequency in (0, 64] Hz, amplitude per axis >= 0 and phase -2*pi..2*pi radians, and in loop mode length * frequency has to be a multiple of 60 (a whole number of cycles, so the seam joins) or the track is rejected; a rate track takes from and keys [[tick, vx, vy, vz], ...] whose values are velocities per second and integrates them over ticks from the first key (the value at that tick is from), with the same reach/anchor checks; a pattern track takes keys [[tick, x, y, z], ...] with the first key at tick 0 and the last before length, requires mode loop, and interpolates from the last key back to the first across the seam, so the value (and smooth/ease tangents) are continuous through the loop; hold/shortest/slerp are not allowed on a pattern; interp is linear, smooth, hold (each segment keeps the key before it until the next key) or ease (smootherstep within the segment) for any keys and, for the keys of a rotation, also shortest (each component takes the shortest angular step from the key before it, so a key comes to read the angle nearest the previous one and 3 to -3 passes through pi; a whole turn is no turn, use linear for that) or slerp (the orientation along the shortest arc between the two keys; absolute tracks only); sampleTracks reports the velocity of a rotation as the difference taken the short way round",
       params: [
         needed(count("id", 1.0F, 128.0)),
         whole_free("target"),
@@ -862,14 +871,14 @@ fn api_schema() -> Array[CommandSchema] {
       name: "subdivide",
       topic: "mesh",
       summary: "subdivides a mesh with Catmull-Clark: every triangle or quad face becomes quads, one level smoothed per step; returns a new mesh { code, id, hashHex, vertexCount, indexCount, triangles, bounds }",
-      rule: "meshId is a built or uploaded triangle mesh; levels is 1..3 (default 1); the output is triangulated for the renderer but its face count is kept as quads for meshTopology; the subdiv mesh is a normal store mesh, so it can be spawned, baked, painted or skinned; the budget still caps the output vertices and indices",
+      rule: "meshId is a built or uploaded triangle mesh; levels is 1..3 (default 1); vertices that share a position are one vertex of the surface, to a hundred-thousandth of the mesh's largest extent, so a builder's uv seam, pole or hard edge neither splits nor creases the result, while each copy keeps its own texture coordinates, so the seam stays in uv; normals come out smooth and outward; the output is triangulated for the renderer but its face count is kept as quads for meshTopology; the subdiv mesh is a normal store mesh, so it can be spawned, baked, painted, skinned or unwrapped; the budget still caps the output vertices and indices",
       params: [needed(whole_free("meshId")), count("levels", 1.0F, 3.0F)],
     },
     CommandSchema::{
       name: "meshTopology",
       topic: "mesh",
       summary: "reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, and the quad ratio",
-      rule: "id is a built, uploaded or subdivided mesh; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge; the report is read-only",
+      rule: "id is a built, uploaded or subdivided mesh; vertices counts distinct positions, to a hundred-thousandth of the mesh's largest extent, so a uv seam or a duplicated hard-edge vertex is neither a boundary nor a non-manifold edge; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge, so a built box, sphere, cylinder, capsule or torus is watertight and a plane or sheet is not; the report is read-only",
       params: [whole_free("id")],
     },
     CommandSchema::{
@@ -943,14 +952,14 @@ fn api_schema() -> Array[CommandSchema] {
       name: "uploadMesh",
       topic: "mesh",
       summary: "uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }",
-      rule: "3 to 8192 vertices and 3 to 49152 indices in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists",
+      rule: "3 to 8192 vertices and 3 to 49152 indices (60000 and 360000 under the hero budget of assetBudget) in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists",
       params: [free("vertices"), free("indices")],
     },
     CommandSchema::{
       name: "uploadTexture",
       topic: "mesh",
       summary: "uploads an RGBA texture: { width, height, pixels, wrap, filter }, pixels being width * height * 4 bytes; returns { code, id, hashHex, width, height }",
-      rule: "at most 2 MiB; wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture in the lowest free id, so budget the 64 textures and 8 MiB of a scene",
+      rule: "at most 1024 on a side and 2 MiB (4096 and 64 MiB under the hero budget of assetBudget); wrap is 0 repeat or 1 clamp and filter 0 nearest or 1 linear; every call makes a new texture in the lowest free id, so budget the 64 textures and 8 MiB of a scene (96 MiB under the hero budget)",
       params: [
         count("width", 1.0F, 1024.0F),
         count("height", 1.0F, 1024.0F),

@@ -3,19 +3,6 @@
 // builders are triangles: a triangle is a valid Catmull-Clark face, and every
 // step turns each n-gon into n quads. The new mesh is a normal store mesh;
 // the quad count rides beside it for meshTopology and for editing later.
-extern "js" fn wasm_mesh_subdivide(
-  exports : JsObject,
-  id : Int32,
-  levels : Int32,
-) -> Int32 =
-  #| (exports, id, levels) => exports.mesh_subdivide(id, levels)
-
-///|
-extern "js" fn wasm_mesh_topology_report(
-  exports : JsObject,
-  id : Int32,
-) -> Int32 =
-  #| (exports, id) => exports.mesh_topology_report(id)
 
 ///|
 fn subdivide_state(state : EngineState, value : JsValue) -> MeshBuildResult {

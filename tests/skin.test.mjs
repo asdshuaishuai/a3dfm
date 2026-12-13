@@ -341,6 +341,37 @@ test("a skeleton declaration binds a mesh with fixed weights, and the declaratio
   assert.equal(cycle.lastError, -5);
 });
 
+test("a bind limits itself to bones by part class and refuses a name that is not one", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(7);
+  const root = engine.spawn({ shape: "cube", position: [0, 0, 0], scale: [0.1, 0.1, 0.1], color: 0 }).lastSpawned;
+  const bone = engine.spawn({ shape: "orb", position: [0.5, 0, -0.5], scale: [0.05, 0.05, 0.05], color: 0 }).lastSpawned;
+  engine.opacityMode(bone, "hidden");
+  const mesh = engine.uploadMesh([0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1], [0, 1, 2]);
+  engine.spawnMesh({ meshId: mesh.id });
+  assert.equal(engine.skeleton({
+    target: root,
+    bones: [{ id: bone, parent: 0, name: "a", part: "upperLimb" }],
+  }).lastError, 0);
+  const bind = (parts) => engine.bind({ meshId: mesh.id, target: root, parts });
+  assert.equal(bind(["upperLimb"]).lastError, 0);
+  assert.equal(bind(undefined).lastError, 0);
+  // a misspelt class used to match no bone and fail later with nothing named
+  const misspelt = bind(["upperlimb"]);
+  assert.equal(misspelt.lastError, -5);
+  assert.equal(misspelt.diagnostics[0].param, "parts");
+  assert.match(misspelt.diagnostics[0].message, /^every entry of parts is one of head, torso, upperLimb, lowerLimb, tail, wing, hand, foot, other; got upperlimb; did you mean upperLimb\?$/);
+  // a junk entry beside a good one used to be ignored
+  assert.equal(bind([7, "upperLimb"]).lastError, -5);
+  assert.match(engine.bind({ meshId: mesh.id, target: root, parts: [7, "upperLimb"] }).diagnostics[0].message, /got 7$/);
+  // the list itself, not its text
+  const text = bind("upperLimb");
+  assert.equal(text.lastError, -5);
+  assert.match(text.diagnostics[0].message, /^parts must be a list of the bone part classes \(head, torso, upperLimb, lowerLimb, tail, wing, hand, foot, other\) or left out; got upperLimb$/);
+  // a class no vertex has a bone in leaves weights that do not sum to one
+  assert.equal(bind(["torso"]).lastError, -5);
+});
+
 test("B1 gating keeps weights inside each mesh component and makes small components rigid", () => {
   const engine = create_agent_field(bytes);
   engine.reset(7);

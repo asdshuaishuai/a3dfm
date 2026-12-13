@@ -726,6 +726,21 @@ pub extern "js" fn wasm_mesh_read(exports : JsObject, id : Int32) -> Int32 =
   #| (exports, id) => exports.mesh_read(id)
 
 ///|
+pub extern "js" fn wasm_mesh_subdivide(
+  exports : JsObject,
+  id : Int32,
+  levels : Int32,
+) -> Int32 =
+  #| (exports, id, levels) => exports.mesh_subdivide(id, levels)
+
+///|
+pub extern "js" fn wasm_mesh_topology_report(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.mesh_topology_report(id)
+
+///|
 pub extern "js" fn wasm_mesh_bake(
   exports : JsObject,
   id : Int32,

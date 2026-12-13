@@ -9,9 +9,9 @@
 //   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
 //   node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--json]
 //                                        run one controlled improvement; the spec is a JSON file or inline JSON
-//   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 --out sheet.png
+//   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
 //                                        [--backend webgl2|webgpu] [--session ep.json]
-//                                        [--width 768] [--height 480] [--columns 3]
+//                                        [--width 768] [--height 480] [--columns 3]; the sheet goes to tmp/sheet.png
 //   node scripts/agent/agent.mjs diff actual.png reference.png [--out diff.png]
 //                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
 //   node scripts/agent/agent.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
@@ -43,8 +43,8 @@
 // line per candidate. --target overrides spec.target; it needs no browser.
 //
 // Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable.
-import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { failures, loadEngine, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText } from "./lib.mjs";
 import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
 
@@ -161,7 +161,10 @@ async function commandSheet(options) {
   };
   try {
     const frame = await renderSheet(config);
-    await writeFile(options.out ?? "sheet.png", Buffer.from(frame.png.split(",")[1], "base64"));
+    // the sheet lands under tmp/ unless a file is named: the repository root stays clean
+    const out = options.out ?? "tmp/sheet.png";
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, Buffer.from(frame.png.split(",")[1], "base64"));
     for (const entry of frame.diagnostics) for (const item of entry.diagnostics) console.log(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
     for (const item of frame.frames) console.log(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);
     if (frame.gpuErrors.length) console.log(`WebGPU errors: ${frame.gpuErrors.join(" | ")}`);

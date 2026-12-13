@@ -938,6 +938,24 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   assert.ok(textures.size <= 64, `${textures.size} textures after thirteen chapters`);
 });
 
+test("no two of the watcher's tracks share an id, so the blink is still there to play", () => {
+  // engine.track replaces the track that holds an id. The blink sat on the camera target's id,
+  // was replaced before its first tick, and the eyes never closed.
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "watcher"));
+  const samples = engine.sampleTracks(133);
+  const ids = samples.map((sample) => sample.id);
+  assert.equal(new Set(ids).size, ids.length, "track ids are distinct");
+  assert.equal(ids.length, engine.observe().trackCount, "every track reports a sample");
+  const blink = samples.find((sample) => sample.property === "uvOffset");
+  assert.ok(blink, "the blink is a uvOffset track");
+  const offset = (tick) => engine.renderAt(tick).draws.find((draw) => draw.id === blink.target).uvOffset;
+  assert.deepEqual([offset(100).x, offset(100).y], [0, 0], "eyes open");
+  assert.equal(offset(133).y, 0.375, "eyes shut in the middle of a blink");
+  assert.equal(offset(139).y, 0, "eyes open again after it");
+  assert.deepEqual([offset(133 + 960).x, offset(133 + 960).y], [0, 0.375], "the blink comes back one loop later");
+});
+
 test("the page lists twelve chapters and opens the thirteenth only by its address", () => {
   const scenes = headless_scene_list();
   assert.equal(scenes.length, 13);
@@ -1317,6 +1335,31 @@ test("an oscillate track is a deterministic sine and repeats at the seam", () =>
     frequency: 0,
     phase: 0,
   }).lastError, -5);
+
+  // a loop holds a whole number of cycles: 100 ticks at 1 Hz hold one and two
+  // thirds, so the value would jump at the seam, and the track is refused with
+  // the pair named; 120 ticks at half a cycle a second pass, and a pingpong
+  // track turns back instead of joining, so it takes the odd length
+  const odd = engine.track({
+    id: 4,
+    target: 1,
+    property: "position",
+    kind: "oscillate",
+    mode: "loop",
+    length: 100,
+    base: [0, 0, 0],
+    amplitude: [1, 0, 0],
+    frequency: 1,
+    phase: 0,
+  });
+  assert.equal(odd.lastError, -5);
+  assert.match(odd.diagnostics[0].message, /holds a whole number of cycles.*length 100 at frequency 1 Hz holds 1\.66 cycles/);
+  assert.equal(odd.diagnostics[0].param, "frequency");
+  assert.equal(engine.sampleTracks(0).some((sample) => sample.id === 4), false);
+  const whole = engine.track({ id: 4, target: 1, property: "position", kind: "oscillate", mode: "loop", length: 120, base: [0, 0, 0], amplitude: [1, 0, 0], frequency: 0.5, phase: 0 });
+  assert.equal(whole.lastError, 0);
+  const pingpong = engine.track({ id: 5, target: 1, property: "position", kind: "oscillate", mode: "pingpong", length: 100, base: [0, 0, 0], amplitude: [1, 0, 0], frequency: 1, phase: 0 });
+  assert.equal(pingpong.lastError, 0);
 });
 
 test("a rate track integrates per-second velocity and repeats at the loop seam", () => {

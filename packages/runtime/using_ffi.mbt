@@ -250,6 +250,8 @@ pub using @ffi {
   wasm_mesh_read,
   wasm_mesh_referrer,
   wasm_mesh_release,
+  wasm_mesh_subdivide,
+  wasm_mesh_topology_report,
   wasm_mesh_skin,
   wasm_mesh_skin_read,
   wasm_mesh_update,
@@ -310,6 +312,7 @@ pub using @ffi {
 pub using @authoring {
   type Finding,
   api_schema_objects,
+  bone_parts,
   colour_ok,
   diagnostics_for,
   diagnostics_schema,

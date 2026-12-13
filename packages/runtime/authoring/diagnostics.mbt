@@ -249,6 +249,38 @@ fn budget_rule(state : EngineState, config : JsValue) -> String {
 }
 
 ///|
+// An oscillate track in loop mode holds a whole number of cycles, or its value
+// jumps at the seam; the core refuses one that does not, with every parameter
+// in range, so the pair is named here. The product is the same fixed-point one
+// the track is written with.
+fn oscillate_loop_misses(config : JsValue) -> Bool {
+  let kind = config_value(config, "kind")
+  let mode = config_value(config, "mode")
+  let frequency = config_value(config, "frequency")
+  let length = config_value(config, "length")
+  if !js_is_string(kind) ||
+    (from_js(kind) : String) != "oscillate" ||
+    !js_is_string(mode) ||
+    (from_js(mode) : String) != "loop" ||
+    !js_is_number(frequency) ||
+    !js_is_number(length) {
+    return false
+  }
+  (js_float(config, "frequency") * 65_536.0F).to_int().to_int64() *
+  js_int(config, "length").to_int64() %
+  (60L * 65_536L) !=
+  0L
+}
+
+///|
+fn oscillate_loop_rule(config : JsValue) -> String {
+  let length = js_int(config, "length")
+  let frequency = js_float(config, "frequency")
+  let hundredths = (Float::from_int(length) * frequency / 60.0F * 100.0F).to_int()
+  "an oscillate track in loop mode holds a whole number of cycles, or its value jumps at the seam: length \{length} at frequency \{show_value(config_value(config, "frequency"))} Hz holds \{hundredths / 100}.\{hundredths % 100} cycles, so make length times frequency a multiple of 60"
+}
+
+///|
 pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
   let command = state.last_command
   let config = state.last_config
@@ -286,6 +318,10 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
   if code == @core.ERR_INVALID_VALUE {
     let mut explained = false
     for param in params {
+      // the parts of a bind are a list of names, not a number: said below
+      if command == "bind" && param.name == "parts" {
+        continue
+      }
       let kind : String = if js_is_undefined(config) {
         ""
       } else {
@@ -309,6 +345,50 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
         explained = true
         findings.push(range_finding(command, param, value))
       }
+    }
+    if !explained && command == "bind" {
+      let parts = config_value(config, "parts")
+      if !js_is_undefined(parts) && !js_is_null(parts) && !js_is_array(parts) {
+        explained = true
+        findings.push(Finding::{
+          code: "AF202",
+          severity: "error",
+          command,
+          param: "parts",
+          message: "parts must be a list of the bone part classes (\{bone_parts().join(", ")}) or left out; got \{show_value(parts)}",
+        })
+      } else if js_is_array(parts) {
+        for index in 0..<js_array_length(parts) {
+          let part = js_array_get(parts, index)
+          if js_is_string(part) && bone_parts().contains(from_js(part)) {
+            continue
+          }
+          explained = true
+          let hint = if js_is_string(part) {
+            suggest(from_js(part), bone_parts())
+          } else {
+            ""
+          }
+          findings.push(Finding::{
+            code: "AF202",
+            severity: "error",
+            command,
+            param: "parts",
+            message: "every entry of parts is one of \{bone_parts().join(", ")}; got \{show_value(part)}\{hint}",
+          })
+          break
+        }
+      }
+    }
+    if !explained && command == "track" && oscillate_loop_misses(config) {
+      explained = true
+      findings.push(Finding::{
+        code: "AF202",
+        severity: "error",
+        command,
+        param: "frequency",
+        message: oscillate_loop_rule(config),
+      })
     }
     if !explained && command == "worldBudget" && budget_in_range(config) {
       explained = true

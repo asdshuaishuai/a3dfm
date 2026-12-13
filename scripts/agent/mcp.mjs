@@ -37,7 +37,8 @@
 // log that exists or a log that cannot be read.
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -314,7 +315,8 @@ const TOOLS = {
     if (!Array.isArray(ticks) || ticks.some((tick) => !Number.isInteger(tick))) throw new ToolError("ticks must be an array of integers");
     if (!ticks.length) throw new ToolError("ticks needs at least one tick");
     if (args.out !== undefined && typeof args.out !== "string") throw new ToolError("out must be a file name");
-    const out = args.out ?? `sheet-${session.seq + 1}.png`;
+    // under tmp/ unless a file is named, so the working directory stays clean
+    const out = args.out ?? `tmp/sheet-${session.seq + 1}.png`;
     const backend = args.backend ?? "webgl2";
     if (!["webgl2", "webgpu"].includes(backend)) throw new ToolError("backend must be webgl2 or webgpu");
     const actions = [...session.history, ...(session.tx ? [{ method: "beginRevision", args: [] }, ...session.tx.calls] : [])];
@@ -324,6 +326,7 @@ const TOOLS = {
     const browser = await ensureBrowser();
     const frame = await renderSheet(config);
     const png = Buffer.from(frame.png.split(",")[1], "base64");
+    await mkdir(dirname(out), { recursive: true });
     await writeFile(out, png);
     const lines = [`sheet ${out} (${server}, ${browser}, ${Math.round(performance.now() - started)} ms)`];
     for (const item of frame.frames) lines.push(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);

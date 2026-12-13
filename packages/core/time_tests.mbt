@@ -2083,6 +2083,63 @@ test "an oscillate track follows sine, repeats at the loop seam and is determini
     ),
     ERR_INVALID_VALUE,
   )
+
+  // a loop holds a whole number of cycles: 100 ticks at 1 Hz hold one and two
+  // thirds, so that loop is refused where 120 ticks at half a cycle a second
+  // pass; a pingpong track turns back at its end instead of joining, so it
+  // takes the odd length
+  assert_eq(
+    world.set_track(
+      3,
+      orb,
+      TRACK_POSITION,
+      TRACK_OSCILLATE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      100,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  let slow = track_keys([0, 0, 0, ONE, 0, 0, ONE / 2, 0])
+  assert_eq(
+    world.set_track(
+      3,
+      orb,
+      TRACK_POSITION,
+      TRACK_OSCILLATE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      slow,
+      2,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_track(
+      4,
+      orb,
+      TRACK_POSITION,
+      TRACK_OSCILLATE,
+      TRACK_PINGPONG,
+      TRACK_LINEAR,
+      0,
+      100,
+      0,
+      false,
+      keys,
+      2,
+    ),
+    ERR_NONE,
+  )
 }
 
 ///|

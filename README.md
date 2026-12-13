@@ -11,7 +11,7 @@
 - **直达第 12 章 · 史瓦西黑洞**：<https://asdshuaishuai.github.io/a3dfm/?scene=blackhole>
 - **未列入目录的第 13 章 · 守望者**（精修暂停，排入 V2.1，只能按地址打开）：<https://asdshuaishuai.github.io/a3dfm/?scene=watcher>
 
-**当前版本**（Protocol 66 / Plan 67，2026-12-11）：V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；预览版 alpha 的发布在分支 `release/alpha` 上单独进行。
+**当前版本**（`dev` 分支，Protocol 71 / Plan 72，2026-12-13；`main` 仍是 V2 收尾版 Protocol 66 / Plan 67）：V2.1 进行中——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色已落到 `dev`，页面接入、门禁与遗留见 [V2.1 开发计划](docs/v2.1-dev-plan.md)；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；预览版 alpha 的发布在分支 `release/alpha` 上单独进行。
 
 ---
 
@@ -22,20 +22,23 @@
   - PBR（GGX / 清漆 / 镜面强度 / 材质散射 / 双界面折射与内散射 / 高度场的视差遮挡 / Cutout & Additive 混合）
   - 解析天空辐照度积分（按法线查表，以相机为参考）、物理天空背景与星空、大气透视（`haze`）、自动曝光、大气壳（`engine.shell`）
   - PCSS 软影、跟随可见内容的阴影盒、多盏可移动投影补光（`lampShadows`）、SSAO、参数通道加半分辨率追踪的 SSR、多级 Bloom、屏幕空间宽线
+  - 风格化着色（V2.1）：`shading: "toon"` 与 `toonSoftness`、屏幕空间描边 `engine.outline`、`lightRamp` 色阶贴图、各向异性高光、材质折射率 `engine.ior`；默认参数下每一帧与之前逐字节相同
   - 质量杠杆：后期抗锯齿与法线方差高光抗锯齿、`ssrDenoise`、`aoBilateral`、`volumeDenoise`、播放中的薄透镜景深（`environment({ aperture, focus })`）、静态多样本累积（`engine.still`）；页面三档质量加自动档
 - **程序化几何、烘焙与散射扩散**：
   - 内置 `plane / box / sphere / cylinder / capsule / torus / lathe / tube(subdivide+miter) / extrude / grid / merge / sdf / petal / ripple / polyline` 建模器；网格与贴图可以释放（`releaseMesh` / `releaseTexture`）
-  - 骨骼蒙皮（骨骼就是实体，绑定姿态即作者姿态，姿态由轨道驱动、进快照哈希）与逐顶点颜色；两个后端的主光阴影、补光阴影与深度前置通道一并蒙皮
+  - 骨骼蒙皮（骨骼就是实体，绑定姿态即作者姿态，姿态由轨道驱动、进快照哈希）与逐顶点颜色；两个后端的主光阴影、补光阴影与深度前置通道一并蒙皮；V2.1 的骨架声明 `engine.skeleton`、自动绑定 `engine.bind`（空气缝门控、测地距离权重、刚性连通块）与 `engine.skeletonReport`（关节限位与 ±30° 探针）已在引擎里，页面改用它们（K1）尚未做
   - BVH 逐顶点烘焙（AO / 曲率 / 厚度）与参数域多重网格扩散填色（`paint`，零渗色）
+  - V2.1 建模机制：资产预算两档（`engine.assetBudget`：默认档 / 主角档 6 万顶点、4096² 贴图、150 骨、500 轨）；Catmull-Clark 细分 `engine.subdivide` 与拓扑报告 `engine.meshTopology`（按位置焊接：建造器为 UV 接缝复制的顶点算同一处的一个顶点，接缝留在 UV 里，不裂也不起折痕）；雕刻笔刷 `engine.sculpt`、发丝与线缆 `engine.strand`、布料 `engine.drape`；UV 参数域 `engine.unwrap`（切缝 + LSCM + 货架装箱）与 `engine.uvCharts`
   - 发射器散点体积场（各向同性 / 各向异性 / 对流，可跨 tick 延续）与 48³ 程序化 3D 噪声体积场（体积法线着色、多次散射、Powder、半分辨率去格纹）；体积与几何互相投影
 - **时空结构与天体物质**：`engine.spaceTime` 把一段史瓦西时空挂进场景，每个像素的光线沿零测地线积分，穿过它看到的是场景自己的天空与星场；`engine.celestial` 挂上遵守天体物理规则的吸积盘（开普勒转动、相对论频移与增束、Shakura–Sunyaev 剖面、普朗克颜色）。黑洞是时空结构渲染出来的结果，不是专属组件。
 - **大世界与帧路径**：世界位置是 `Int64`（量程 ±2^30 单位），渲染原点跟随相机，交互内容住在一个可以放在任何地方的锚的 ±16 盒子里；实体预算由作者声明（四档 64 / 256 / 1024 / 4096）；计划分 `draws` 与 `culled` 两段，静止的实体帧间不重算，快照哈希按部分合成。
 - **确定性时间结构与状态时间**：
   - 整数 tick（60 Hz）闭式轨道（`keys / orbit / spring / noise / relative`）+ 事务暂存/提交/回滚 + 确定性内容哈希
   - `angles` / `wrap` 周期性轨道：一条轨道连续转任意多圈、位置按周期环绕（无尽滚动的路面）
+  - V2.1 的轨道与逆运动学：`oscillate`（正弦；`loop` 模式要求长度 × 频率是整周期，否则拒绝）、`rate`（逐拍积分的速度）、`pattern`（跨接缝回插的循环图样）；多骨链逆运动学 `engine.solveIK`（FABRIK）与 `engine.bakeIK`（把接触窗口烘焙成轨道）
   - Q16.16 定点碰撞粒子与指数间距 Checkpoint 回退；跨 tick 延续的散点场（`carry`）走同一套确定性状态时间；规范化回执（三份 SHA-256）
 - **面向 Agent 的操控接口**：
-  - 强类型原子命令与结构化诊断（`AF101`–`AF317`）、自动生成 [`llms.txt`](llms.txt)、场景 Lint、确定性 `gym` 步进与 Contact Sheet 工具。
+  - 强类型原子命令与结构化诊断（`AF101`–`AF319`）与就绪检查（`lint({ readiness: true })` 的九条尺子）、自动生成 [`llms.txt`](llms.txt)、场景 Lint、确定性 `gym` 步进与 Contact Sheet 工具。
   - 批量场景协议 `engine.applyScene({ ops })` / `engine.patchScene({ ops })`：一次调用声明整张场景或增量修改，每个 op 是 `{ method, args }`，整批在一个事务里执行、只提交一次；第一个被拒绝的 op 让整批回滚并点名是第几个，`applyScene` 连 `reset` 一起回滚（失败时原场景、tick、标签原样保留）；单次上限 512 个 op，只收会改动场景的命令。
   - 资源释放 `engine.releaseMesh(id)` / `engine.releaseTexture(id)`：释放没有实体再引用的网格或贴图，返回 `{ code, diagnostics }`；仍被引用的拒绝（`-7` / AF302，点名那个实体）。释放后的槽位被复用——下一次上传或构建取最低的空闲 id；修订内释放的资源在回滚时回来；两个渲染器只为安装清单里的资源保留 GPU 资源。页面演示换章时并不调用它：目录里的十二章共用一个资源库（66 / 128 个网格、34 / 64 张贴图、6.2 / 8 MiB），连同未列入目录的第 13 章是 78 / 128、37 / 64、7.5 / 8 MiB。
   - 规范化回执 `engine.canonicalDigest()`：三份 SHA-256——`worldSha256`（权威世界的版本化字流，每个字段不论默认与否都在）、`installSha256`（安装区加每个被引用网格与贴图的内容字节）、`planSha256`（当前 tick 的计划），由内核里的 MoonBit 实现（`packages/core/fixed/sha256.mbt`，FIPS 向量钉住）计算，同一份状态在任何平台、任何后端上是同一串字节；`applyScene` / `patchScene` 的 `canonical: true`、页面 `deliverPng()` 的回执与 MCP 的回执都带它。按需计算（小场景 3–7 ms，每 MiB 被引用的贴图字节约 50 ms），不在每帧路径上；64 位的 `stateHash` / `planHash` 仍是引擎内部的缓存键与场景的名字。流的定义见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md) §5。
@@ -43,7 +46,7 @@
   - Agent 行为基准 `node scripts/agent/bench.mjs`：十二个只有自然语言规格的任务（建模、时间结构、渲染参数、物理规则各三题）与求值状态上的闭式判据，`mcp` 与 `raw`（批量协议之前的接口形态）两种工具面对照，OpenAI 兼容端点适配器，JSON 与 Markdown 报告；`--selftest` 不联网验证十二个判据。
   - MCP 服务器 `node scripts/agent/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0，双时代（2026-07-28 的每请求 `_meta`，与 2025-11-25 的 `initialize` 握手）；七个工具的 schema 合计约 801 token（预算 1,200），规格按十个专题由 `inspect(topic)` 渐进披露；`--log` 记录会话、`--replay` 按哈希回放校验；`applyScene` 的 `canonical: true` 另带三份 SHA-256 回执，回放一并比对。
   - 受控改进 `engine.rsi(spec)`：把目标写成指标（取景距离、材质与环境字段、拾取命中、lint、物理、间隙），Objective Spec 一次给定、运行中不可改；候选一律在暂存修订上求值，接受才提交、拒绝即回滚，已发布状态、tick 与拾取选中不被触碰；声明式变异算子、确定性参数扫描（`sweep`）、带种子的偏移（`jitter`）与显式提议（`set`），预算与接受策略写在 Spec 里；同 Spec 同种子得到逐位相同的历史，无头、不读像素。入口：`node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json`、MCP 的 `rsi` 工具与页面的“静态 RSI”按钮，跑的是同一个循环。
-  - 视觉闭环与 CI 门禁：`agent.mjs diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 200 项物理判据；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
+  - 视觉闭环与 CI 门禁：`agent.mjs diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 202 项物理判据；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
 
 ---
 
@@ -75,13 +78,15 @@
 
 **V2（2026-12-04 至 12-11；Protocol 62 / Plan 66）**：五个里程碑的工作包除收尾件外都已落地——Agent 基础设施（紧凑观察、批量场景协议、MCP 服务器、资源释放、规范化回执、受控改进循环与视觉闭环）、骨骼动画落到场景、SSR 重构与每拍 CPU 降本、大世界内核（`Int64` 坐标、浮动原点、锚、四档实体预算、可见性契约与帧间增量）、多重网格 `paint`、体积法线着色与双向阴影、场的跨 tick 延续、材质与原生几何补缺、抗锯齿与降噪、CI GPU 门禁。**没有达到的如实记**：压轴角色「守望者」按参考图的精度没有达标（第 13 章未列入目录；游戏级建模是 V2 新计划的主线之一），以及几个性能验收数。剩余内容的逐条清单在[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)，各工作包的状态在 [V2 路线图 §八](docs/agentfield-v2-roadmap.md)。
 
-为避免概念混淆，明确当前 V2（Protocol 62 / Plan 66，提交 `6e41bd3`）的工程边界与实测结果：
+**V2.1（2026-12-11 起，进行中；`dev` 分支，Protocol 71 / Plan 72）**：主线是把建模手段沉淀成引擎机制。已落地：资产预算与页面换章释放、骨架声明 / 绑定 / 报告（含空气缝门控与测地距离权重）、Catmull-Clark 细分与拓扑报告、雕刻 / 发丝 / 布料建造器、UV 参数域（切缝 + LSCM）、`oscillate` / `rate` / `pattern` 轨道与逆运动学、卡通着色 / 描边 / 色阶 / 各向异性 / 折射率，以及 lint 的九条就绪尺子；2026-12-13 的审查补上了被漏测掩盖的缺陷（细分把建造器的 UV 接缝当成边界、细分法线朝内、振荡轨道循环接缝、守望者眨眼轨道被覆盖）。未做或未过：页面改用引擎的骨架 / 权重 / 雕刻 / 图集（K1，从未通过）、多边形编辑操作与折痕、3DGS（核显上一帧约为门槛的两倍，C1 暂不做）、B0 的精确率 / 召回与肢体互穿。完整状态见 [V2.1 开发计划](docs/v2.1-dev-plan.md)。
+
+为避免概念混淆，下面是 V2 收尾时（Protocol 62 / Plan 66，提交 `6e41bd3`）的工程边界与实测结果：
 
 1. **确定性真值与 PNG 回执的区别**：
    - `stateHash` / `planHash` 由 `engine.wasm` 内的 Q16.16 定点权威世界产生，跨浏览器、跨 GPU 逐位一致；内部采用高速 64 位非密码学乘法摘要（详见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md)），用于变更检测、缓存键与确定性回归，不作为密码学防篡改签名。
    - 导出的 PNG 回执中的 `output.sha256` 是对本次生成的 PNG 文件字节流计算的标准 SHA-256，用于验证交付文件完整性；跨机器复现一致性请比对同回执中的 `stateHash` 与 `planHash`。
 2. **双后端“物理一致”的精确粒度**：
-   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **100 项解析判据（双后端共 200 项，线性辐射度与几何闭式解，容差 1%–8%，0 失败）** 以及三道像素门禁：两档比对容差（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）、相差超过 48 级的像素占比的逐章棘轮（上限只下调）、重复与顺序（同一帧画两遍、隔着别的章节再画一遍，逐字节相同）。
+   - 并非跨 WebGPU / WebGL2 逐像素 bit-exact，而是通过 `scripts/check/gpu.mjs` 中的 **101 项解析判据（双后端共 202 项，线性辐射度与几何闭式解，容差 1%–8%，0 失败）** 以及三道像素门禁：两档比对容差（无贴图场景平均色差 `≤ 0.5/255` 且 `≥ 99%` 在 16 级内；带贴图场景因硬件 mip 舍入差异为 `≤ 8/255` 且 `≥ 88%` 在 16 级内）、相差超过 48 级的像素占比的逐章棘轮（上限只下调）、重复与顺序（同一帧画两遍、隔着别的章节再画一遍，逐字节相同）。
    - Agent 决策所依赖的 `applyScene()`、`patchScene()`、`observe()`、`observeText()`、`query()`、`lint()`、`checkPhysics()`、`rsi()` 与 `renderPlan()` 全部来自 `engine.wasm`，与 GPU 后端无关。
 3. **两类扩散能力的状态区分**：
    - **已交付可用**：2D 参数域几何引导边缘保持扩散填色（`engine.paint`）与 3D 散点/噪声体积场（`engine.scatter`：`isotropic / anisotropic / advect / noise`），均为纯确定性数学算子并通过双后端物理判据。
@@ -90,7 +95,7 @@
    - **空间范围**：权威坐标是 Q16.16 定点（最小步长 `1.526e-5`）；实体、相机与主光的世界位置以 `Int64` 存放，量程 ±2^30 单位，相机离开 ±16 的盒子后，计划里的位置改以吸附到整单位的相机位置为原点（V2 工作包 3.1，2026-12-06）。粒子、碰撞体与散点场写在一个 32 位的锚帧里（`engine.anchor`，±16 的盒子），锚可以放在世界任何地方；一个世界只有一个锚；分块索引与逐块的局部帧量过之后暂不做（触发条件见[下一版设计文档 §17.14](docs/agentfield-next-version-design.md)）。实体预算由作者声明（`engine.worldBudget({ entities })`，四档 64 / 256 / 1024 / 4096，不进任何哈希）。
    - **事务回滚**：`engine.transact()` 与 `beginRevision/rollbackRevision` 覆盖 `World` 状态、实体标签以及事务内新建的网格/贴图配额（失败回滚自动回收 ID 与字节配额，双后端 GPU 缓存按内容哈希校验）。
    - **数值校验**：任何不是数的值——`NaN`、`Infinity`、字符串、缺分量的向量、超出 Int32 的整数——在每条命令入口被拒绝（`-5` / `-6`）且不触碰状态，诊断点名参数（`AF202`）；在此之前 `cameraFocal([0, 6, NaN])` 会把相机放到目标正上方并返回 0。
-   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 203 项 MoonBit 内核测试 + 352 项无头 Node 桥接/协议/契约/场景回归测试（三十二个文件；含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕的闭式生成器在全部 720 个 tick 上有限且循环首尾逐位一致、引擎骨架上的鹈鹕对它逐部件不超出上界（刚体件与双眼精确）、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十三章共用一个资源库仍不超限、目录里的卡片与列出来的章节一致，七类形态参照资产（机械、轴向、多足、人形、有翼、混合肢体、植物）的关节类型/轴/限位/父级图、闭式行波、足端步态、翼尖与手端链由世界矩阵反解逐条验收，逐材质折射率的默认值/边界/分组/提交回滚与规范化哈希由桥接测试覆盖，K1 头/脸体块与 `sculpt` 重算法线的方向由几何判据覆盖，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行，CI 在 SwiftShader 上自动跑 WGSL 编译与 200 项判据。
+   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 208 项 MoonBit 内核测试 + 356 项无头 Node 桥接/协议/契约/场景回归测试（三十三个文件；含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕的闭式生成器在全部 720 个 tick 上有限且循环首尾逐位一致、引擎骨架上的鹈鹕对它逐部件不超出上界（刚体件与双眼精确）、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十三章共用一个资源库仍不超限、目录里的卡片与列出来的章节一致，七类形态参照资产（机械、轴向、多足、人形、有翼、混合肢体、植物）的关节类型/轴/限位/父级图、闭式行波、足端步态、翼尖与手端链由世界矩阵反解逐条验收，逐材质折射率的默认值/边界/分组/提交回滚与规范化哈希由桥接测试覆盖，K1 头/脸体块与 `sculpt` 重算法线的方向由几何判据覆盖，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行，CI 在 SwiftShader 上自动跑 WGSL 编译与 200 项判据。
 5. **实测性能基准**：
    - **CPU 计划求值与分组**（`node scripts/check/plan-bench.mjs`，Node 22，2026-12-11，Protocol 62 / Plan 66）：16 实体静止 `57 µs/帧`；64 实体静止 `57 µs/帧`、全动态 `225 µs/帧`；1024 实体静止 `0.46 ms/帧`、全动态 `0.93 ms/帧`；4096 实体静止 `2.0 ms/帧`。
    - **真实核显帧时间**（Intel UHD Graphics 730，768×480 `final` 档，页面档位，30 帧中位数，WebGL2 / WebGPU；Protocol 61 / Plan 65，提交 `dd235f8`，由 `node scripts/check/bench-hw.mjs` 采集，完整矩阵见[下一版设计文档附录 A.2](docs/agentfield-next-version-design.md)）：`solar` `9.9 / 19.5 ms`、`forge` `11.9 / 16.4`、`studio` `14.7 / 17.4`、`physics` `15.3 / 17.8`、`orrery` `18.9 / 19.6`、`atmosphere` `27.5 / 20.5`、`lens` `25.9 / 24.3`、`gallery` `30.0 / 27.1`、`pelican` `27.4 / 32.9`、`atrium` `39.8 / 29.3`；`blackhole`（960×600）`24.4 / 26.2`、`assembly`（1536×960）`100.8 / 72.1`。1920×1080：`studio` `52.4 / 45.0 ms`、`blackhole` `67.7 / 65.6`、`pelican` `100.8 / 65.2`、`gallery` `112.7 / 87.4`、`atrium` `122.3 / 82.5`。**如实记**：V2 路线图主线三的目标（核显 768×480 全场景 ≥ 60 fps）没有达到，里程碑里的 `gallery` ≤ 22 ms、`atrium` ≤ 18 ms 也没有达到；重反射、体积与 1080p 仍有余量，逐条见[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)。
@@ -114,7 +119,7 @@ a3dfm/
 │   └── web/                 #   静态站点入口（index.html / style.css 是源文件，其余由构建生成）
 ├── docs/                    # 中文设计与演进文档（见 docs/README.md）
 ├── scripts/                 # 工具链：dev / check / agent
-├── tests/                   # Node 领域自动化测试（352 项，三十三个文件）
+├── tests/                   # Node 领域自动化测试（356 项，三十三个文件）
 └── .github/workflows/       # deploy-pages.yml（构建、测试并发布展厅）；gpu-gate.yml（SwiftShader 上的 WGSL 编译与物理判据门禁）
 ```
 

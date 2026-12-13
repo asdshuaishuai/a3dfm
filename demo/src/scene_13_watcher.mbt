@@ -54,46 +54,6 @@ fn watcher_terrace(state : AppState) -> Unit {
     )
     s_mat(state, post, 0.0F, 0.55F)
   }
-  // the columns that hold the roof this terrace sits under: a lathe with a
-  // base and a capital
-  let profile : Array[JsValue] = []
-  for
-    point in [
-      (0.0F, 0.0F),
-      (0.27F, 0.0F),
-      (0.27F, 0.07F),
-      (0.225F, 0.11F),
-      (0.2F, 0.16F),
-      (0.185F, 2.5F),
-      (0.2F, 2.56F),
-      (0.235F, 2.62F),
-      (0.265F, 2.7F),
-      (0.27F, 2.84F),
-      (0.2F, 2.88F),
-      (0.0F, 2.9F),
-    ] {
-    profile.push(s_pt2(point.0, point.1))
-  }
-  let column_spec = js_object_new()
-  js_set(column_spec, "kind", to_js("lathe"))
-  js_set(column_spec, "segments", to_js(24))
-  js_set(column_spec, "profile", to_js(js_array_from(profile)))
-  let column = js_int(
-    call_engine(state, "buildMesh", [to_js(column_spec)]),
-    "id",
-  )
-  for side in [1.0F, -1.0F] {
-    let pillar = s_spawn_mesh(
-      state,
-      column,
-      s_v(side * 4.4F, 0.0F, -3.4F),
-      Vec3F::one(),
-      still,
-      0x3A4154,
-      label="立柱",
-    )
-    s_mat(state, pillar, 0.0F, 0.5F)
-  }
 }
 
 ///|
@@ -124,7 +84,7 @@ fn watcher_telescope(state : AppState) -> Unit {
   let tube = s_spawn_mesh(
     state,
     scope,
-    s_v(-1.555F, 0.68F, -0.814F),
+    s_v(-4.00F, 0.68F, -3.00F),
     Vec3F::one(),
     s_v(0.61F, 0.45F, 0.0F),
     0xC9A24E,
@@ -139,7 +99,7 @@ fn watcher_telescope(state : AppState) -> Unit {
     let foot = s_spawn_mesh(
       state,
       leg,
-      s_v(-1.5F + 0.36F * s_cos(turn), 0.0F, -0.7F + 0.36F * s_sin(turn)),
+      s_v(-3.945F + 0.36F * s_cos(turn), 0.0F, -2.886F + 0.36F * s_sin(turn)),
       s_v(1.0F, reach, 1.0F),
       s_v(0.0F, -turn, tilt),
       0x6A5535,
@@ -180,12 +140,12 @@ fn watcher_floor_tiles() -> JsUint8Array {
 // round that was written first and made the pointing moment the far one
 fn watcher_camera(phase : Float) -> Vec3F {
   let turn = 6.2831853F * phase
-  let bearing = 0.85F * s_sin(turn + 0.5F)
   let near = 0.5F - 0.5F * s_cos(2.0F * turn)
-  let reach = 2.20F - 1.45F * near
+  let bearing = 0.85F * s_sin(turn + 0.5F) * (1.0F - 0.30F * near)
+  let reach = 2.20F - 1.58F * near
   Vec3F::{
     x: reach * s_sin(bearing),
-    y: 1.12F + 0.40F * near,
+    y: 1.12F + 0.46F * near,
     z: reach * s_cos(bearing),
   }
 }
@@ -488,7 +448,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   }
   // the lantern hangs from the right hand, its light with it
   let hand = gem + W_HAND_R
-  let hang = Vec3F::{ x: 0.0F, y: -0.078F, z: 0.012F, }
+  let hang = Vec3F::{ x: 0.0F, y: -0.14F, z: 0.012F, }
   let lantern = s_spawn_mesh(
     state,
     meshes.lantern,
@@ -666,7 +626,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     let phase = tick / Float::from_int(W_LOOP)
     let turn = 6.2831853F * phase
     let near = 0.5F - 0.5F * s_cos(2.0F * turn)
-    target_keys.push(s_key4(tick, 0.0F, 1.03F + 0.49F * near, 0.0F))
+    target_keys.push(s_key4(tick, 0.0F, 1.03F + 0.47F * near, 0.0F))
   }
   s_track_keys(
     state,

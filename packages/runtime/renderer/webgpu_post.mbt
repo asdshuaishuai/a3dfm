@@ -186,6 +186,9 @@ priv struct GpuPost {
   mut probe_group : GpuBindGroup
   mut probe : GpuTarget
   mut probe_depth : GpuTarget
+  // a face of the round on its own: drawn whole, then copied into the atlas
+  mut probe_scratch : GpuTarget
+  mut probe_scratch_depth : GpuTarget
   // the scene's indirect light as a table: its target, the program that fills it from the
   // probe, the layout and group of the four floats that program reads, and their data
   scene_table : GpuTarget
@@ -584,7 +587,14 @@ fn ensure_probe(renderer : GpuRenderer, face : Int32) -> Unit {
   destroy_target(renderer.post.probe)
   destroy_target(renderer.post.probe_depth)
   let device = renderer.device
-  renderer.post.probe = create_target(device, face * 3, face * 2, "rgba16float")
+  // the atlas takes a copy of a face of the round, so it is a copy's destination too
+  renderer.post.probe = create_target(
+    device,
+    face * 3,
+    face * 2,
+    "rgba16float",
+    usage=0x10 | 0x04 | 0x02,
+  )
   renderer.post.probe_depth = create_target(
     device,
     face * 3,
@@ -609,6 +619,30 @@ fn ensure_probe(renderer : GpuRenderer, face : Int32) -> Unit {
 ///|
 // the depth pre-pass skins like the shadow pass: it shares the shadow layout
 // and binds each draw's own shadow bind group
+
+///|
+// the face of the round: a frame's size square in a float colour, a depth of its own; made
+// again when the face's size changes
+fn ensure_probe_scratch(renderer : GpuRenderer, face : Int32) -> Unit {
+  if renderer.post.probe_scratch.width == face {
+    return
+  }
+  destroy_target(renderer.post.probe_scratch)
+  destroy_target(renderer.post.probe_scratch_depth)
+  let device = renderer.device
+  renderer.post.probe_scratch = create_target(
+    device,
+    face,
+    face,
+    "rgba16float",
+    usage=0x10 | 0x01,
+  )
+  renderer.post.probe_scratch_depth = create_target(
+    device, face, face, "depth32float",
+  )
+}
+
+///|
 fn create_depth_pipeline(
   device : GpuDevice,
   shader : GpuShaderModule,
@@ -967,6 +1001,8 @@ fn create_gpu_post(
     probe_group,
     probe: empty_target(),
     probe_depth: empty_target(),
+    probe_scratch: empty_target(),
+    probe_scratch_depth: empty_target(),
     scene_table: create_target(device, 17, 32, "rgba16float"),
     scene_table_pipeline,
     scene_table_layout,
@@ -1967,15 +2003,9 @@ fn create_target(
   width : Int32,
   height : Int32,
   format : String,
+  usage~ : Int32 = 0x10 | 0x04,
 ) -> GpuTarget {
-  let texture = gpu_create_texture(
-    device,
-    width,
-    height,
-    format,
-    1,
-    0x10 | 0x04,
-  )
+  let texture = gpu_create_texture(device, width, height, format, 1, usage)
   GpuTarget::{
     texture: to_js(texture),
     view: to_js(gpu_texture_view(texture)),

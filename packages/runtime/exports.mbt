@@ -48,6 +48,28 @@ pub fn build_instance_groups(plan : JsValue) -> JsArray {
 }
 
 ///|
+// the tick a face of the scene probe shows at `tick` on a stride
+#export_name("probe_face_tick")
+pub fn probe_face_tick(tick : Int32, face : Int32, stride : Int32) -> Int32 {
+  @renderer.probe_face_tick(tick, face, stride)
+}
+
+///|
+// the stride a statement gets for the one it asked for, and the ticks the six faces show
+#export_name("probe_round")
+pub fn probe_round(tick : Int32, stride : Int32) -> JsObject {
+  let taken = @renderer.probe_stride_taken(stride)
+  let ticks : Array[JsValue] = []
+  for face in 0..<6 {
+    ticks.push(to_js(@renderer.probe_face_tick(tick, face, taken)))
+  }
+  let report = js_object_new()
+  js_set(report, "stride", to_js(taken))
+  js_set(report, "ticks", to_js(js_array_from(ticks)))
+  report
+}
+
+///|
 #export_name("orb_mesh")
 pub fn export_orb_mesh() -> JsObject {
   @renderer.orb_mesh()

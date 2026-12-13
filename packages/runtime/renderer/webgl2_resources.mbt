@@ -575,6 +575,16 @@ extern "js" fn gl_viewport(
   #| (gl, x, y, width, height) => gl.viewport(x, y, width, height)
 
 ///|
+extern "js" fn gl_scissor(
+  gl : Gl,
+  x : Int32,
+  y : Int32,
+  width : Int32,
+  height : Int32,
+) -> Unit =
+  #| (gl, x, y, width, height) => gl.scissor(x, y, width, height)
+
+///|
 extern "js" fn gl_clear(gl : Gl, mask : Int32) -> Unit =
   #| (gl, mask) => gl.clear(mask)
 
@@ -833,6 +843,8 @@ priv struct GlRenderer {
   mut probe_framebuffer : GlFramebuffer?
   mut probe_face : Int32
   mut probe_key : String
+  // the round the faces are drawn on
+  probe_schedule : ProbeSchedule
   ssr_param_program : GlProgram
   ssr_param_uniforms : JsObject
   ssr_trace_program : GlProgram

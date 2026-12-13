@@ -207,6 +207,8 @@ priv struct GpuRenderer {
   // was drawn for
   mut probe_key : String
   mut probe_face : Int32
+  // the round the faces are drawn on
+  probe_schedule : ProbeSchedule
   // where the probe on hand stands: the structure's centre, or the scene's own
   mut probe_centre : Vec3F
   lamp_shadow_view : JsValue

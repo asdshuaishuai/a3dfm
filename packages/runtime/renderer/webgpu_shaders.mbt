@@ -1779,6 +1779,18 @@ extern "js" fn gpu_copy_texture_to_texture(
   #| (encoder, source, destination, width, height) => encoder.copyTextureToTexture({ texture: source }, { texture: destination }, [width, height, 1])
 
 ///|
+extern "js" fn gpu_copy_texture_region(
+  encoder : GpuCommandEncoder,
+  source : JsValue,
+  destination : JsValue,
+  x : Int32,
+  y : Int32,
+  width : Int32,
+  height : Int32,
+) -> Unit =
+  #| (encoder, source, destination, x, y, width, height) => encoder.copyTextureToTexture({ texture: source }, { texture: destination, origin: [x, y, 0] }, [width, height, 1])
+
+///|
 extern "js" fn gpu_encoder_finish(
   encoder : GpuCommandEncoder,
 ) -> GpuCommandBuffer =

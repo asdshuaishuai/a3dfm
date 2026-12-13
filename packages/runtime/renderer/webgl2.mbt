@@ -347,6 +347,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     probe_framebuffer: None,
     probe_face: 0,
     probe_key: "",
+    probe_schedule: probe_schedule_new(),
     ssr_param_program,
     ssr_param_uniforms,
     ssr_trace_program,
@@ -755,6 +756,13 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
       renderer.quality_volume_denoise = quality_opt_in(config, "volumeDenoise")
       renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
+      let stride = probe_stride_of(config)
+      if stride != renderer.probe_schedule.stride {
+        renderer.probe_schedule.stride = stride
+        probe_round_reset(renderer.probe_schedule)
+        renderer.probe_schedule.base = ""
+        renderer.probe_key = ""
+      }
       let level = quality_anisotropy(config, renderer.anisotropy_max)
       if level != renderer.anisotropy {
         apply_gl_anisotropy(renderer, level)

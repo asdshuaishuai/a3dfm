@@ -469,9 +469,10 @@ fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   let width = if width < 64 { 64 } else { width }
   let height = if height < 64 { 64 } else { height }
   ignore(call_engine(state, "frameSize", [to_js(width), to_js(height)]))
-  renderer_do(state, "setQuality", [
-    to_js(quality_config(quality_current(state))),
-  ])
+  let config = quality_config(quality_current(state))
+  // the probe's round is the chapter's choice, and a statement is whole: it is named every time
+  js_set(config, "sceneIndirectStride", to_js(state.indirect_stride))
+  renderer_do(state, "setQuality", [to_js(config)])
   ignore(publish_quality(state))
   if refresh && !state.playing {
     render_frame(state, call_engine(state, "renderPlan", []))
@@ -512,6 +513,7 @@ fn publish_quality(state : AppState) -> JsValue {
   js_set(report, "auto", to_js(state.quality_auto))
   js_set(report, "resolutionScale", to_js(scale))
   js_set(report, "level", to_js(state.quality_state.level))
+  js_set(report, "sceneIndirectStride", to_js(state.indirect_stride))
   js_set(report, "frameWidth", js_get(observation, "frameWidth"))
   js_set(report, "frameHeight", js_get(observation, "frameHeight"))
   js_set(report, "baseWidth", to_js(state.frame_base_width))

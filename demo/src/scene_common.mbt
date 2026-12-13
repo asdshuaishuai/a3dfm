@@ -15,6 +15,9 @@ priv struct SceneMeta {
   still_focus : Float
   frame_scale : Float
   auto_quality : Bool
+  // how many ticks a face of the scene probe keeps: one draws all six again whenever the
+  // scene changes, six draws one face a tick (a structure reads the atlas itself and keeps one)
+  indirect_stride : Int32
   hidden : Bool
 }
 
@@ -37,6 +40,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 5.5F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -55,6 +59,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 4.8F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -73,6 +78,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 5.2F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -91,6 +97,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.0F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -109,6 +116,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.4F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -127,6 +135,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.5F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -145,6 +154,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 8.0F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -163,6 +173,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.2F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -181,6 +192,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 14.2F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -199,6 +211,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 6.5F,
       frame_scale: 2.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -217,6 +230,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 5.0F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
     SceneMeta::{
@@ -236,6 +250,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 8.0F,
       frame_scale: 1.25F,
       auto_quality: true,
+      indirect_stride: 1,
       hidden: false,
     },
     SceneMeta::{
@@ -254,6 +269,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_focus: 18.0F,
       frame_scale: 1.0F,
       auto_quality: true,
+      indirect_stride: 6,
       hidden: false,
     },
   ]
@@ -315,6 +331,7 @@ fn scene_meta_js(meta : SceneMeta) -> JsObject {
   js_set(obj, "stillFocus", to_js(meta.still_focus))
   js_set(obj, "frameScale", to_js(meta.frame_scale))
   js_set(obj, "autoQuality", to_js(meta.auto_quality))
+  js_set(obj, "indirectStride", to_js(meta.indirect_stride))
   js_set(obj, "hidden", to_js(meta.hidden))
   obj
 }

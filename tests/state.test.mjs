@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { create_agent_field, orb_mesh } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { frame_base_for, quality_level_config, quality_tier_config, simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
+import { create_agent_field, orb_mesh, probe_round } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { frame_base_for, headless_scene_list, quality_level_config, quality_tier_config, simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
 import { ABI, bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
@@ -549,6 +549,44 @@ test("the internal resolution is taken from the canvas at its own pixels, never 
   assert.deepEqual(base([0, 0], [1068, 660], 1.25), { width: 960, height: 600 });
   // a pin of nothing is no pin
   assert.deepEqual(base([0, 480], [1068, 660]), { width: 1068, height: 660 });
+});
+
+test("the scene probe's round: a stride of one shows every face the tick, a longer stride gives each face turns of its own and no face falls more than a stride behind", () => {
+  const faces = (tick, stride) => probe_round(tick, stride).ticks;
+  // nothing named, or one: every face every tick; two to five could not give every face a turn
+  for (const asked of [-3, 0, 1]) assert.equal(probe_round(300, asked).stride, 1);
+  for (const asked of [2, 4, 5]) assert.equal(probe_round(300, asked).stride, 6);
+  assert.equal(probe_round(300, 12).stride, 12);
+  assert.deepEqual(faces(300, 1), [300, 300, 300, 300, 300, 300]);
+  assert.deepEqual(faces(300, 6), [300, 295, 296, 297, 298, 299]);
+  assert.deepEqual(faces(300, 12), [300, 289, 290, 291, 292, 293]);
+  // before a face's first turn it shows the tick itself
+  assert.deepEqual(faces(0, 6), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(faces(3, 6), [0, 1, 2, 3, 3, 3]);
+  // a face's first turn is the tick of its own number, whatever the stride; from then on a
+  // tick is a face's turn when its remainder is under six, and that face shows the tick itself;
+  // every face shows its latest turn, never a stride or more back
+  for (const stride of [6, 12, 24]) {
+    for (let tick = 0; tick < 200; tick += 1) {
+      const shown = faces(tick, stride);
+      // through the first six ticks the faces that have not had a turn show the tick itself
+      const waiting = Math.max(0, 5 - tick);
+      const turn = tick % stride;
+      assert.equal(shown.filter((value) => value === tick).length, (turn < 6 ? 1 : 0) + waiting, `stride ${stride} at tick ${tick}: whose turn`);
+      if (turn < 6) assert.equal(shown[turn], tick);
+      shown.forEach((value, face) => {
+        const turn = tick - face < 0 ? tick : tick - ((tick - face) % stride);
+        assert.equal(value, turn, `stride ${stride} at tick ${tick}, face ${face}`);
+        assert.ok(tick - value >= 0 && tick - value < stride);
+      });
+    }
+  }
+});
+
+test("every chapter but the black hole draws its scene probe on a round of six: a structure reads the atlas itself and keeps the whole probe", () => {
+  const strides = headless_scene_list().map((meta) => [meta.id, meta.indirectStride]);
+  assert.equal(strides.length, 13);
+  assert.deepEqual(strides.filter(([, stride]) => stride !== 6), [["blackhole", 1]]);
 });
 
 test("rolling back a transaction reclaims staged mesh and texture quotas and clears procedural caches", async () => {

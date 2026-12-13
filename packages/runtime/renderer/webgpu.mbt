@@ -201,6 +201,7 @@ fn create_webgpu_renderer_state(
     still_shadows: false,
     probe_key: "",
     probe_face: 0,
+    probe_schedule: probe_schedule_new(),
     probe_centre: Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, },
     scene_view: js_null(),
     scene_version: 0,
@@ -447,6 +448,13 @@ fn create_webgpu_renderer_state(
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
       renderer.quality_volume_denoise = quality_opt_in(config, "volumeDenoise")
       renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
+      let stride = probe_stride_of(config)
+      if stride != renderer.probe_schedule.stride {
+        renderer.probe_schedule.stride = stride
+        probe_round_reset(renderer.probe_schedule)
+        renderer.probe_schedule.base = ""
+        renderer.probe_key = ""
+      }
       // the pipelines a lever adds are made when the lever turns on, not left to the first
       // draw that would shade with them
       if renderer.quality_refraction > 0.5 ||
@@ -1554,7 +1562,10 @@ fn probe_key_of(
 // again while the scene, the centre and the frame are the ones it was drawn
 // for. A write to a uniform buffer reaches the GPU before the whole encoder
 // runs, so every face is drawn by an encoder of its own and submitted on its
-// own; the shadow maps it reads were submitted before this pass began
+// own; the shadow maps it reads were submitted before this pass began. On a
+// stride of one the six faces are one probe (render_webgpu_probe_whole); on a
+// round only the faces whose turn this tick is are drawn, each into a face of
+// its own that is copied into the atlas (render_webgpu_probe_face)
 fn render_webgpu_probe(
   renderer : GpuRenderer,
   plan : JsValue,
@@ -1567,10 +1578,158 @@ fn render_webgpu_probe(
     js_int(plan, "height"),
     structure=plan_has_structure(plan),
   )
-  let key = probe_key_of(renderer, plan, groups, count)
-  if renderer.probe_key == key {
+  if renderer.probe_schedule.stride <= 1 {
+    let key = probe_key_of(renderer, plan, groups, count)
+    render_webgpu_probe_whole(
+      renderer, plan, light, light_vp, groups, count, key,
+    )
     return
   }
+  let tick = js_int(plan, "tick")
+  let scene = js_string(plan, "snapshotHashHex")
+  let base = probe_base_key(renderer, plan)
+  let due : Array[Int32] = []
+  for face_index in 0..<PROBE_FACES {
+    if probe_face_due(renderer.probe_schedule, face_index, tick, scene, base) {
+      due.push(face_index)
+    }
+  }
+  if due.length() == 0 {
+    return
+  }
+  ensure_probe(renderer, face)
+  renderer.probe_face = face
+  renderer.probe_centre = gpu_probe_position(renderer, plan, groups, count)
+  prepare_gpu_probe(renderer, plan)
+  for face_index in due {
+    render_webgpu_probe_face(
+      renderer, plan, light, light_vp, groups, count, face_index, face,
+    )
+    probe_face_drawn(renderer.probe_schedule, face_index, tick, scene, base)
+  }
+  renderer.probe_key = probe_round_key(renderer.probe_schedule)
+}
+
+///|
+// one face of the round: drawn into the face of its own, which the pass clears whole, then
+// copied into its place in the atlas, where the other five stay as they are
+fn render_webgpu_probe_face(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  light : JsArray,
+  light_vp : JsFloat32Array,
+  groups : Array[DrawGroup],
+  count : Int32,
+  face_index : Int32,
+  face : Int32,
+) -> Unit raise {
+  ensure_probe_scratch(renderer, face)
+  let blank = js_object_new()
+  js_set(blank, "r", to_js(0.0F))
+  js_set(blank, "g", to_js(0.0F))
+  js_set(blank, "b", to_js(0.0F))
+  js_set(blank, "a", to_js(0.0F))
+  let scene_key = "fallback-\{renderer.scene_version}"
+  let attachment = color_attachment(
+    renderer.post.probe_scratch.view,
+    js_null(),
+    blank,
+    "clear",
+    "store",
+  )
+  let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_from([attachment])))
+  js_set(
+    descriptor,
+    "depthStencilAttachment",
+    to_js(
+      depth_attachment(to_js(renderer.post.probe_scratch_depth.view), "discard"),
+    ),
+  )
+  let encoder = gpu_create_command_encoder(renderer.device)
+  let pass = gpu_begin_render_pass(encoder, descriptor)
+  draw_color_range(
+    renderer,
+    pass,
+    plan,
+    light,
+    light_vp,
+    groups,
+    0,
+    count,
+    scene_key,
+    to_js(renderer.white_texture.view),
+    0.0F,
+    false,
+    true,
+    single_sample=true,
+    probe=face_index,
+  )
+  gpu_pass_end(pass)
+  // the atlas rows run top-down, as the copy's origins do
+  gpu_copy_texture_region(
+    encoder,
+    renderer.post.probe_scratch.texture,
+    renderer.post.probe.texture,
+    face_index % 3 * face,
+    face_index / 3 * face,
+    face,
+    face,
+  )
+  gpu_queue_submit(
+    renderer.device,
+    js_array_from([to_js(gpu_encoder_finish(encoder))]),
+  )
+}
+
+///|
+// what a face of the round depends on besides the scene and the tick: the installation, the
+// size of a face and the sampler's anisotropy. The centre is not among them
+fn probe_base_key(renderer : GpuRenderer, plan : JsValue) -> String {
+  let face = probe_face_size(
+    js_int(plan, "height"),
+    structure=plan_has_structure(plan),
+  )
+  "\{js_string(plan, "installHashHex")}|\{face}|\{renderer.anisotropy}"
+}
+
+///|
+// whether this frame draws the probe: on a stride of one when what the whole probe was
+// drawn for moved, on a round when any face's turn is come
+fn gpu_probe_wanted(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  groups : Array[DrawGroup],
+) -> Bool {
+  if renderer.probe_schedule.stride <= 1 {
+    return probe_key_of(renderer, plan, groups, opaque_draw_count(groups)) !=
+      renderer.probe_key
+  }
+  probe_any_due(
+    renderer.probe_schedule,
+    js_int(plan, "tick"),
+    js_string(plan, "snapshotHashHex"),
+    probe_base_key(renderer, plan),
+  )
+}
+
+///|
+
+///|
+// the six faces at once, for the key the caller found stale
+fn render_webgpu_probe_whole(
+  renderer : GpuRenderer,
+  plan : JsValue,
+  light : JsArray,
+  light_vp : JsFloat32Array,
+  groups : Array[DrawGroup],
+  count : Int32,
+  key : String,
+) -> Unit raise {
+  let face = probe_face_size(
+    js_int(plan, "height"),
+    structure=plan_has_structure(plan),
+  )
   ensure_probe(renderer, face)
   renderer.probe_face = face
   renderer.probe_key = key
@@ -2567,8 +2726,7 @@ fn render_webgpu_plan(
       // before the probe's own encoders, and the frame goes on in a new one.
       // Only when the probe is drawn again: a frame that keeps the probe keeps
       // its one submission too
-      if probe_key_of(renderer, plan, groups, opaque_draw_count(groups)) !=
-        renderer.probe_key {
+      if gpu_probe_wanted(renderer, plan, groups) {
         let ordered = ordered_groups(plan, groups)
         let count = opaque_draw_count(ordered)
         if count > 0 {
@@ -2585,8 +2743,7 @@ fn render_webgpu_plan(
       if renderer.quality_indirect > 0.5 && !plan_has_structure(plan) {
         let ordered = ordered_groups(plan, groups)
         let count = opaque_draw_count(ordered)
-        if count > 0 &&
-          probe_key_of(renderer, plan, ordered, count) != renderer.probe_key {
+        if count > 0 && gpu_probe_wanted(renderer, plan, ordered) {
           if gpu_profile_step(renderer, "probe") {
             gpu_flush(renderer, encoder)
             return

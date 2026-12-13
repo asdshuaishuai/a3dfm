@@ -2785,6 +2785,56 @@ async function pageOracles(config) {
         return hit !== null && hit > 1e-6 ? [indirectLevel, 0, 0] : null;
       }),
     };
+    //   sceneIndirectRound: the closed room again, its six slabs taken dark from tick 18 of
+    //   every twelve by tracks, on a round of six. The slabs shimmer by a thousandth on the
+    //   way, so the scene is new every tick: a scene nothing moves in draws no face at all,
+    //   and when it changes the faces whose turns passed are drawn by that one frame. A jump
+    //   to a tick draws the six faces from that tick, as a stride of one does; by playback the
+    //   light leaves one face a tick, so the card reads the lit level through tick 17 and the
+    //   dark one from tick 23, in six falling steps, and climbs back in six from tick 24. The
+    //   stride of one reads the dark level at tick 18 already
+    const roundSlabs = () => {
+      engine.reset(90);
+      const ids = [];
+      const slab = (position, scale) => {
+        const id = engine.spawn({ shape: "cube", position, scale, color: 0xffffff }).lastSpawned;
+        engine.material(id, { metallic: 0, roughness: 1, emissive: indirectLevel / 2, pattern: 0, patternScale: 1, clearcoat: 0 });
+        engine.specular(id, 0);
+        ids.push(id);
+      };
+      slab([0, 1.025, 0], [1.05, 0.025, 1.05]);
+      slab([0, -1.025, 0], [1.05, 0.025, 1.05]);
+      slab([1.025, 0, 0], [0.025, 1.05, 1.05]);
+      slab([-1.025, 0, 0], [0.025, 1.05, 1.05]);
+      slab([0, 0, 1.025], [1.05, 1.05, 0.025]);
+      slab([0, 0, -1.025], [1.05, 1.05, 0.025]);
+      const lit = indirectLevel / 2;
+      const shimmer = [lit, lit - 0.001, lit, lit - 0.001, lit, lit - 0.001, 0.001, 0, 0.001, 0, 0.001, 0];
+      ids.forEach((id, index) => engine.track({ id: index + 1, target: id, property: "emissive", kind: "keys", mode: "loop", length: 12, keys: shimmer.map((level, tick) => [tick, level, 0, 0]) }));
+      indirectReader(roomCard.position, roomCard.rotation, roomCard.scale);
+      engine.camera(roomCamera, roomCard.position);
+      engine.light([0, 4, 0], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+    };
+    const roundRead = async (stride, ticks) => {
+      (backend === "webgl2" ? glRenderer : gpu).setQuality({ sceneIndirect: true, sceneIndirectStride: stride });
+      const readings = [];
+      for (const tick of ticks) {
+        engine.renderAt(tick);
+        const shot = await capture(engine, backend);
+        readings.push(glassChannels(shot, project(engine.renderPlan(), roomCard.position))[0]);
+      }
+      return readings;
+    };
+    roundSlabs();
+    const [roundOff, roundOn] = await roundRead(1, [6, 12]);
+    // the stride moved, so every face is due: all six are drawn from tick 12, then one a tick
+    const [roundJump] = await roundRead(6, [12]);
+    const roundPlay = await roundRead(6, [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+    roundSlabs();
+    const [roundControl] = await roundRead(1, [18]);
+    indirectLever(false);
+    const sceneIndirectRound = { off: roundOff, on: roundOn, jump: roundJump, hold: roundPlay[4], fall: roundPlay.slice(5, 11), rise: roundPlay.slice(11, 17), control: roundControl };
     // Built-in orb silhouette roundness: a unit orb at the origin viewed from z = 3 projects
     // to an exact circle of pixel radius (height / 2) * focal / sqrt(3^2 - 1). A 20-face
     // icosahedron deviates by >12% across angles; a level-2 subdivided icosphere stays within 2%.
@@ -5626,6 +5676,7 @@ async function pageOracles(config) {
       sceneIndirectRoom,
       sceneIndirectFaces,
       sceneIndirectCentre,
+      sceneIndirectRound,
       orbRoundness,
       subdivBall,
       shellFade,
@@ -6084,6 +6135,19 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"sceneIndirectCentre".padEnd(17)} ${ok ? "pass" : "FAIL"}  red cube centred in frame over a dark floor: probe moves to the camera and card reads red ${finding.on[0].toFixed(4)} against closed form ${finding.expected[0].toFixed(4)} (within 0.006; inside the cube reads ~0.325), g/b ${finding.on[1].toFixed(4)}/${finding.on[2].toFixed(4)}, lever off ${Math.max(...finding.off).toFixed(4)}`);
         if (process.env.TRACE) console.log(`    sceneIndirectCentre raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.sceneIndirectRound;
+        const near = (value, level, tolerance) => Math.abs(value - level) <= tolerance;
+        const falling = finding.fall.every((value, index) => index === 0 || value <= finding.fall[index - 1] + 0.004);
+        const rising = finding.rise.every((value, index) => index === 0 || value >= finding.rise[index - 1] - 0.004);
+        const ok = near(finding.jump, finding.on, 0.012) && near(finding.hold, finding.on, 0.012) &&
+          finding.fall[0] < finding.on - 0.02 && near(finding.fall[5], finding.off, 0.008) && falling &&
+          finding.rise[0] > finding.off + 0.02 && near(finding.rise[5], finding.on, 0.012) && rising &&
+          near(finding.control, finding.off, 0.008);
+        failed ||= !ok;
+        console.log(`  ${"sceneIndirectRound".padEnd(17)} ${ok ? "pass" : "FAIL"}  closed room whose six slabs go dark at tick 18, on a round of six: a jump to tick 12 reads ${finding.jump.toFixed(4)} against the stride of one ${finding.on.toFixed(4)}; the light leaves one face a tick (${finding.fall.map((v) => v.toFixed(3)).join(" > ")}) and comes back the same way (${finding.rise.map((v) => v.toFixed(3)).join(" < ")}); the stride of one reads ${finding.control.toFixed(4)} at tick 18, dark ${finding.off.toFixed(4)}`);
+        if (process.env.TRACE) console.log(`    sceneIndirectRound raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.orbRoundness;

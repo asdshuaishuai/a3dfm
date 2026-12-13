@@ -54,6 +54,7 @@ priv struct AppState {
   mut quality_stamp : Float
   mut quality_pinned : Bool
   mut frame_scale : Float
+  mut indirect_stride : Int32
   mut frame_pin_width : Int32
   mut frame_pin_height : Int32
   mut frame_base_width : Int32
@@ -412,6 +413,7 @@ fn load_scene(state : AppState, id : String) -> JsValue {
   state.render_graph = js_null()
   state.play_length = meta.play_length
   state.frame_scale = meta.frame_scale
+  state.indirect_stride = meta.indirect_stride
   state.shown_tick = -1
   sheet_clear(state.sheet)
   reset_stages(state)
@@ -1723,6 +1725,7 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     quality_stamp: 0.0,
     quality_pinned: false,
     frame_scale: 1.0,
+    indirect_stride: 1,
     frame_pin_width: 0,
     frame_pin_height: 0,
     frame_base_width: 768,

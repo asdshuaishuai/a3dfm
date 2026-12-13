@@ -1513,7 +1513,30 @@ fn render_gl_probe(
   let install = js_string(plan, "installHashHex")
   let key = "\{snapshot}|\{install}|\{position.x},\{position.y},\{position.z}|" +
     "\{face}|\{renderer.anisotropy}"
-  if renderer.probe_key == key {
+  // on a stride of one the six faces are one probe, drawn again when what it was drawn for
+  // moved; on a round only the faces whose turn this tick is, each clearing its own square
+  let round = renderer.probe_schedule.stride > 1
+  let tick = js_int(plan, "tick")
+  let base = "\{install}|\{face}|\{renderer.anisotropy}"
+  let due : Array[Int32] = []
+  if round {
+    for face_index in 0..<PROBE_FACES {
+      if probe_face_due(
+          renderer.probe_schedule,
+          face_index,
+          tick,
+          snapshot,
+          base,
+        ) {
+        due.push(face_index)
+      }
+    }
+  } else if renderer.probe_key != key {
+    for face_index in 0..<PROBE_FACES {
+      due.push(face_index)
+    }
+  }
+  if due.length() == 0 {
     return false
   }
   ensure_probe_resources(renderer, face)
@@ -1530,10 +1553,12 @@ fn render_gl_probe(
   gl_enable(gl, gl_const(gl, "DEPTH_TEST"))
   gl_depth_mask(gl, true)
   gl_clear_color(gl, 0.0F, 0.0F, 0.0F, 0.0F)
-  gl_clear(
-    gl,
-    gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
-  )
+  if !round {
+    gl_clear(
+      gl,
+      gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
+    )
+  }
   gl_use_program(gl, renderer.program)
   // the unit the structure pass reads the probe on holds nothing of the probe
   // while the probe is drawn into
@@ -1565,7 +1590,23 @@ fn render_gl_probe(
     to_js(js_array_from([position.x, position.y, position.z])),
   )
   renderer.in_probe = true
-  for face_index in 0..<6 {
+  for face_index in due {
+    if round {
+      // only this face's square of the atlas is cleared; the other five stay
+      gl_enable(gl, gl_const(gl, "SCISSOR_TEST"))
+      gl_scissor(
+        gl,
+        face_index % 3 * face,
+        (1 - face_index / 3) * face,
+        face,
+        face,
+      )
+      gl_clear(
+        gl,
+        gl_const(gl, "COLOR_BUFFER_BIT") | gl_const(gl, "DEPTH_BUFFER_BIT"),
+      )
+      gl_disable(gl, gl_const(gl, "SCISSOR_TEST"))
+    }
     let (x, y, z) = probe_axis(face_index)
     gl_uniform3fv(
       gl,
@@ -1634,7 +1675,20 @@ fn render_gl_probe(
     renderer.lens_focus,
     0.0F,
   )
-  renderer.probe_key = key
+  if round {
+    for face_index in due {
+      probe_face_drawn(
+        renderer.probe_schedule,
+        face_index,
+        tick,
+        snapshot,
+        base,
+      )
+    }
+    renderer.probe_key = probe_round_key(renderer.probe_schedule)
+  } else {
+    renderer.probe_key = key
+  }
   true
 }
 

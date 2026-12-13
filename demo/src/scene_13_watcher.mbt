@@ -265,6 +265,15 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     0xFFFFFF,
     label="守望者",
   )
+  let coat = s_spawn_mesh(
+    state,
+    meshes.coat,
+    still,
+    one,
+    still,
+    0xFFFFFF,
+    label="守望者的外套",
+  )
   let hair = s_spawn_mesh(
     state,
     meshes.hair,
@@ -323,8 +332,11 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
     watcher_skin_bind(state, drawn)
   }
   watcher_hair_bind(state, hair)
-  s_mat(state, body, 0.0F, 0.72F, clearcoat=0.06F, scatter=0.10F)
-  engine_do(state, "specular", [to_js(body), to_js(0.36F)])
+  watcher_coat_bind(state, coat)
+  s_mat(state, body, 0.0F, 0.80F, clearcoat=0.03F, scatter=0.06F)
+  engine_do(state, "specular", [to_js(body), to_js(0.22F)])
+  s_mat(state, coat, 0.0F, 0.72F, clearcoat=0.06F, scatter=0.10F)
+  engine_do(state, "specular", [to_js(coat), to_js(0.36F)])
   s_mat(state, hair, 0.0F, 0.58F, clearcoat=0.10F)
   engine_do(state, "specular", [to_js(hair), to_js(0.28F)])
   s_mat(state, head, 0.0F, 0.76F, clearcoat=0.02F, scatter=0.24F)
@@ -464,6 +476,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   engine_do(state, "absorption", [to_js(chest_gem), to_js(0.25F)])
   for
     shared in [
+      (meshes.coat, coat, meshes.coat_skin),
       (meshes.hair, hair, meshes.hair_skin),
       (meshes.head, head, meshes.head_skin),
       (meshes.legs, legs, meshes.legs_skin),

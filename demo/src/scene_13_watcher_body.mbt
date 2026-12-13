@@ -195,6 +195,11 @@ fn w_rect_coat() -> WRect {
 }
 
 ///|
+fn w_rect_coat_full() -> WRect {
+  watcher_rect(0, 0, 1024, 1024)
+}
+
+///|
 fn w_rect_skirt() -> WRect {
   watcher_rect(512, 768, 256, 256)
 }
@@ -1871,7 +1876,6 @@ fn watcher_body_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let top = w_rect_top()
   let skin = w_rect_skin()
-  let coat = w_rect_coat()
   let boot = w_rect_boot()
   let stack = fn(
     rings : Array[WRing],
@@ -1976,18 +1980,6 @@ fn watcher_body_parts() -> Array[WPatch] {
     w_rect_skirt(),
     W_TAG_SKIRT,
   )
-  // the long coat, open down the front: it starts over the shoulders' tops
-  // and closes in over the dress there
-  stack(
-    watcher_coat_rings(),
-    W_COAT_FROM,
-    W_COAT_TO,
-    W_COAT_FOLDS,
-    W_COAT_PLEAT,
-    96,
-    coat,
-    W_TAG_BODY,
-  )
   // the lining, seen through the open front and when the coat swings: the
   // same rings a little inside, facing in, in the dark of the hair's root
   let lining : Array[WRing] = []
@@ -2038,21 +2030,6 @@ fn watcher_body_parts() -> Array[WPatch] {
   for patch in watcher_bow(Vec3F::{ x: 0.0F, y: 1.262F, z: 0.078F, }) {
     parts.push(patch)
   }
-  // the collar, rolled round the back of the neck
-  parts.push(
-    watcher_torus(
-      Vec3F::{ x: 0.0F, y: 1.27F, z: -0.012F, },
-      Vec3F::{ x: 0.112F, y: 0.0F, z: 0.084F, },
-      0.021F,
-      W_COAT_FROM,
-      W_COAT_TO,
-      true,
-      10,
-      14,
-      coat,
-      W_TAG_BODY,
-    ),
-  )
   // an arm a side: the shoulder, the arm itself, the wide sleeve and the hand
   for side in [1.0F, -1.0F] {
     let tag = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
@@ -2064,21 +2041,6 @@ fn watcher_body_parts() -> Array[WPatch] {
         rx: half,
         rz: depth,
         fold: 0.0F,
-      }
-    }
-    let at_fold = fn(
-      y : Float,
-      half : Float,
-      depth : Float,
-      fold : Float,
-    ) -> WRing {
-      WRing::{
-        y,
-        x: side * (0.15F + (1.265F - y) * 0.19F),
-        z: (1.265F - y) * 0.11F,
-        rx: half,
-        rz: depth,
-        fold,
       }
     }
     let arm : Array[WRing] = []
@@ -2095,26 +2057,6 @@ fn watcher_body_parts() -> Array[WPatch] {
       arm.push(at(row.0, row.1, row.2))
     }
     parts.push(watcher_stack(arm, 0.0F, 1.0F, 0, 0.0F, 20, skin, tag))
-    let sleeve : Array[WRing] = []
-    for
-      row in [
-        (1.248F, 0.012F, 0.012F),
-        (1.238F, 0.04F, 0.04F),
-        (1.224F, 0.058F, 0.058F),
-        (1.208F, 0.065F, 0.064F),
-        (1.19F, 0.07F, 0.068F),
-        (1.145F, 0.062F, 0.06F),
-        (1.08F, 0.056F, 0.055F),
-        (1.035F, 0.055F, 0.054F),
-        (0.985F, 0.058F, 0.057F),
-        (0.94F, 0.07F, 0.068F),
-        (0.9F, 0.084F, 0.08F),
-        (0.878F, 0.089F, 0.085F),
-      ] {
-      let fold = if row.0 < 0.98F { 0.45F } else { 0.15F }
-      sleeve.push(at_fold(row.0, row.1, row.2, fold))
-    }
-    parts.push(watcher_stack(sleeve, 0.0F, 1.0F, 7, 0.03F, 28, coat, tag))
     let lining : Array[WRing] = []
     for
       row in [
@@ -2208,6 +2150,103 @@ fn watcher_body_parts() -> Array[WPatch] {
         skin,
         foot_tag,
       ),
+    )
+  }
+  parts
+}
+
+///|
+// the coat is its own mesh and its own 1024 sheet: the cloth, lapels, collar
+// and sleeves keep their satin material without sharing the dress's texture
+fn watcher_coat_parts() -> Array[WPatch] {
+  let parts : Array[WPatch] = []
+  let stack = fn(
+    rings : Array[WRing],
+    from : Float,
+    to : Float,
+    folds : Int32,
+    pleat : Float,
+    cols : Int32,
+    rect : WRect,
+    tag : Int32,
+  ) -> Unit {
+    parts.push(watcher_stack(rings, from, to, folds, pleat, cols, rect, tag))
+  }
+  // the long coat, open down the front: it starts over the shoulders' tops
+  // and closes in over the dress there
+  stack(
+    watcher_coat_rings(),
+    W_COAT_FROM,
+    W_COAT_TO,
+    W_COAT_FOLDS,
+    W_COAT_PLEAT,
+    96,
+    w_rect_coat_full(),
+    W_TAG_BODY,
+  )
+  // the collar, rolled round the back of the neck
+  parts.push(
+    watcher_torus(
+      Vec3F::{ x: 0.0F, y: 1.27F, z: -0.012F, },
+      Vec3F::{ x: 0.112F, y: 0.0F, z: 0.084F, },
+      0.021F,
+      W_COAT_FROM,
+      W_COAT_TO,
+      true,
+      10,
+      14,
+      w_rect_coat_full(),
+      W_TAG_BODY,
+    ),
+  )
+  for side in [1.0F, -1.0F] {
+    let tag = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
+    let at = fn(y : Float, half : Float, depth : Float) -> WRing {
+      WRing::{
+        y,
+        x: side * (0.15F + (1.265F - y) * 0.19F),
+        z: (1.265F - y) * 0.11F,
+        rx: half,
+        rz: depth,
+        fold: 0.0F,
+      }
+    }
+    let at_fold = fn(
+      y : Float,
+      half : Float,
+      depth : Float,
+      fold : Float,
+    ) -> WRing {
+      WRing::{
+        y,
+        x: side * (0.15F + (1.265F - y) * 0.19F),
+        z: (1.265F - y) * 0.11F,
+        rx: half,
+        rz: depth,
+        fold,
+      }
+    }
+    let sleeve : Array[WRing] = []
+    for
+      row in [
+        (1.248F, 0.012F, 0.012F),
+        (1.238F, 0.04F, 0.04F),
+        (1.224F, 0.058F, 0.058F),
+        (1.208F, 0.065F, 0.064F),
+        (1.19F, 0.07F, 0.068F),
+        (1.145F, 0.062F, 0.06F),
+        (1.08F, 0.056F, 0.055F),
+        (1.035F, 0.055F, 0.054F),
+        (0.985F, 0.058F, 0.057F),
+        (0.94F, 0.07F, 0.068F),
+        (0.9F, 0.084F, 0.08F),
+        (0.878F, 0.089F, 0.085F),
+      ] {
+      let fold = if row.0 < 0.98F { 0.45F } else { 0.15F }
+      sleeve.push(at_fold(row.0, row.1, row.2, fold))
+    }
+    parts.push(
+      watcher_stack(sleeve, 0.0F, 1.0F, 7, 0.03F, 28, w_rect_coat_full(), tag),
     )
   }
   parts
@@ -3361,6 +3400,7 @@ fn watcher_glass_part() -> Array[WPatch] {
 // the meshes of the figure, and the skins they were given
 priv struct WMeshes {
   body : Int32
+  coat : Int32
   hair : Int32
   head : Int32
   legs : Int32
@@ -3370,6 +3410,7 @@ priv struct WMeshes {
   lantern : Int32
   glass : Int32
   body_skin : RigSkin
+  coat_skin : RigSkin
   hair_skin : RigSkin
   head_skin : RigSkin
   legs_skin : RigSkin
@@ -3382,6 +3423,7 @@ priv struct WMeshes {
 fn watcher_meshes(state : AppState) -> WMeshes {
   let fresh = fn() -> RigSkin { rig_skin_new(W_STILL) }
   let body_skin = fresh()
+  let coat_skin = fresh()
   let hair_skin = fresh()
   let head_skin = fresh()
   let legs_skin = fresh()
@@ -3390,6 +3432,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
   let gem_skin = fresh()
   let spare = fresh()
   let body = watcher_mesh(state, watcher_body_parts(), body_skin)
+  let coat = watcher_mesh(state, watcher_coat_parts(), coat_skin)
   let hair = watcher_mesh(state, watcher_hair_parts(), hair_skin)
   let head = watcher_mesh(state, watcher_head_parts(), head_skin)
   let legs = watcher_mesh(state, watcher_leg_parts(), legs_skin)
@@ -3400,6 +3443,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
   let glass = watcher_mesh(state, watcher_glass_part(), spare)
   WMeshes::{
     body,
+    coat,
     hair,
     head,
     legs,
@@ -3409,6 +3453,7 @@ fn watcher_meshes(state : AppState) -> WMeshes {
     lantern,
     glass,
     body_skin,
+    coat_skin,
     hair_skin,
     head_skin,
     legs_skin,

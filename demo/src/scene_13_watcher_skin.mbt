@@ -738,6 +738,50 @@ fn watcher_hair_rough() -> JsUint8Array {
 }
 
 ///|
+fn watcher_coat_sheet() -> JsUint8Array {
+  let data = js_u8_array_new(1024 * 1024 * 4)
+  let mut at = 0
+  for y in 0..<1024 {
+    for x in 0..<1024 {
+      let colour = watcher_coat_texel(
+        Float::from_int(x) / 1024.0F * 128.0F,
+        Float::from_int(y) / 1024.0F * 128.0F,
+      )
+      u8_set(data, at, (colour >> 16) & 0xFF)
+      u8_set(data, at + 1, (colour >> 8) & 0xFF)
+      u8_set(data, at + 2, colour & 0xFF)
+      u8_set(data, at + 3, 255)
+      at += 4
+    }
+  }
+  data
+}
+
+///|
+fn watcher_coat_rough() -> JsUint8Array {
+  let data = js_u8_array_new(4 * 4 * 4)
+  let mut at = 0
+  for _ in 0..<16 {
+    s_atlas_store(data, at, 0.75F)
+    at += 4
+  }
+  data
+}
+
+///|
+fn watcher_coat_bind(state : AppState, entity : Int32) -> Unit {
+  let clamp = @core.TEXTURE_WRAP_CLAMP
+  let sheet = s_upload_bytes_cached(
+    state, "watcher-coat-1024", 1024, 1024, clamp, watcher_coat_sheet,
+  )
+  let rough = s_upload_bytes_cached(
+    state, "watcher-coat-rough", 4, 4, clamp, watcher_coat_rough,
+  )
+  engine_do(state, "texture", [to_js(entity), to_js(sheet)])
+  engine_do(state, "roughnessTexture", [to_js(entity), to_js(rough)])
+}
+
+///|
 // the hair has its own 1024 sheet, so the strand lines are not squeezed into
 // the 224 x 256 corner of the figure's atlas
 fn watcher_hair_bind(state : AppState, entity : Int32) -> Unit {

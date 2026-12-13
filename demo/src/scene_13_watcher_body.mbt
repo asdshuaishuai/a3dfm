@@ -1355,9 +1355,12 @@ fn watcher_finger_shape(
     let swell = 1.0F +
       0.08F * s_sin(1.5707963F * near) +
       0.06F * s_sin(1.5707963F * far)
+    let crease = 1.0F -
+      0.07F * s_clamp01(1.0F - s_abs(t - first) / 0.035F) -
+      0.06F * s_clamp01(1.0F - s_abs(t - second) / 0.03F)
     let turn = ((t - 0.9F) / 0.1F).clamp(min=0.0F, max=1.0F)
     let round = (1.0F - turn * turn).clamp(min=0.0F, max=1.0F).sqrt()
-    taper * swell * (0.08F + 0.92F * round)
+    taper * swell * crease * (0.08F + 0.92F * round)
   }
   shape
 }
@@ -2130,6 +2133,19 @@ fn watcher_body_parts() -> Array[WPatch] {
       } else {
         parts.push(ball)
       }
+    }
+    // five toenails, small pale plates on the toe box
+    for toe in [-0.022F, -0.011F, 0.0F, 0.011F, 0.022F] {
+      parts.push(
+        watcher_ball(
+          Vec3F::{ x: x + toe, y: 0.042F, z: 0.098F, },
+          Vec3F::{ x: 0.0042F, y: 0.0016F, z: 0.0058F, },
+          4,
+          8,
+          w_rect_top(),
+          foot_tag,
+        ),
+      )
     }
     parts.push(
       watcher_ball(
@@ -2958,6 +2974,24 @@ fn watcher_gold_parts() -> Array[WPatch] {
           Vec3F::{ x: 0.0046F, y: 0.0046F, z: 0.0046F, },
           4,
           8,
+          blank,
+          foot,
+        ),
+      )
+    }
+    // sole stitching: tiny gold beads around the leather rim
+    for step in 0..<14 {
+      let psi = 6.2831853F * Float::from_int(step) / 14.0F
+      parts.push(
+        watcher_ball(
+          Vec3F::{
+            x: x + 0.046F * s_cos(psi),
+            y: 0.010F,
+            z: 0.024F + 0.097F * s_sin(psi),
+          },
+          Vec3F::{ x: 0.0015F, y: 0.0015F, z: 0.0015F, },
+          3,
+          6,
           blank,
           foot,
         ),

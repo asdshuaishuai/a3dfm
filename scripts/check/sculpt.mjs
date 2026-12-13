@@ -23,7 +23,7 @@
 // Exit codes: 0 written, 2 environment unusable or no entity carries the label.
 import { mkdir, writeFile } from "node:fs/promises";
 
-import { CDP_URL, DEMO_URL, connect } from "../agent/lib.mjs";
+import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
 import { decodePng, encodePng } from "../agent/visual.mjs";
 
 const [scene, label, ...rest] = process.argv.slice(2);
@@ -56,7 +56,7 @@ try {
   await browser.send("Runtime.enable");
   await browser.send("Page.enable");
   await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
-  await browser.send("Page.navigate", { url: `${DEMO_URL}?scene=${scene}` });
+  await browser.send("Page.navigate", { url: toolUrl(`${DEMO_URL}?scene=${scene}`) });
   let ready = false;
   for (let attempt = 0; attempt < 160 && !ready; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 250));

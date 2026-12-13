@@ -18,62 +18,135 @@ priv struct Quality {
 }
 
 ///|
+// the smallest frame the page asks for, and the largest the engine lays out
+const FRAME_MIN_WIDTH : Int32 = 768
+
+///|
+const FRAME_MIN_HEIGHT : Int32 = 480
+
+///|
+const FRAME_MAX_WIDTH : Int32 = 1920
+
+///|
+const FRAME_MAX_HEIGHT : Int32 = 1080
+
+///|
+// a display's pixel ratio is followed up to here: beyond it the canvas is shown larger than
+// its own pixels, which no chapter on this engine could hold
+const FRAME_PIXEL_RATIO_MAX : Float = 2.0F
+
+///|
+fn quality_statement(
+  name : String,
+  scale : Float,
+  ssr : Bool,
+  ao : Bool,
+  bloom : Bool,
+  parallax : Bool,
+  refraction : Bool,
+  indirect : Bool,
+  antialias : Bool,
+  denoise : Bool,
+  bilateral : Bool,
+  volume_denoise : Bool,
+  anisotropy : Int32,
+  volume_resolution : Float,
+  volume_steps : Int32,
+) -> Quality {
+  Quality::{
+    name,
+    scale,
+    ssr,
+    ao,
+    bloom,
+    parallax,
+    refraction,
+    indirect,
+    antialias,
+    denoise,
+    bilateral,
+    volume_denoise,
+    anisotropy,
+    volume_resolution,
+    volume_steps,
+  }
+}
+
+///|
+// what an automatic level sends to the renderer: its resolution in sixteenths of the base,
+// and the effects of its rung. The dearest go first — the scene probe, which is drawn again
+// whenever anything moves and costs what the geometry costs rather than what the pixels
+// cost, then the reflection, then the occlusion — and the lowest rung keeps the edge filter
+// and the volume's because a lower resolution needs the first
+fn quality_at(level : Int32) -> Quality {
+  let name = quality_tier_for_level(level)
+  let scale = quality_resolution(level)
+  quality_statement(
+    name,
+    scale,
+    level >= QUALITY_REFLECTION_FROM,
+    level >= QUALITY_OCCLUSION_FROM,
+    level >= QUALITY_PREVIEW_FROM,
+    level >= QUALITY_PREVIEW_FROM,
+    level >= QUALITY_PREVIEW_FROM,
+    level >= QUALITY_INDIRECT_FROM,
+    true,
+    level >= QUALITY_REFLECTION_FROM,
+    level >= QUALITY_OCCLUSION_FROM,
+    true,
+    if level >= QUALITY_FINAL_FROM {
+      16
+    } else if level >= QUALITY_PREVIEW_FROM {
+      8
+    } else {
+      2
+    },
+    if level >= QUALITY_PREVIEW_FROM {
+      0.5F
+    } else {
+      0.25F
+    },
+    if level >= QUALITY_FINAL_FROM {
+      64
+    } else if level >= QUALITY_PREVIEW_FROM {
+      48
+    } else {
+      28
+    },
+  )
+}
+
+///|
+// a tier chosen by hand: a rung of the ladder at the tier's own resolution
 fn quality_tier(name : String) -> Quality {
   if name == "interactive" {
-    Quality::{
-      name,
-      scale: 0.5,
-      ssr: false,
-      ao: false,
-      bloom: false,
-      parallax: false,
-      refraction: false,
-      indirect: false,
-      antialias: true,
-      denoise: false,
-      bilateral: false,
-      volume_denoise: true,
-      anisotropy: 1,
-      volume_resolution: 0.25,
-      volume_steps: 28,
-    }
+    quality_rescaled(quality_at(QUALITY_LOWEST), name, 0.5F)
   } else if name == "preview" {
-    Quality::{
-      name,
-      scale: 0.75,
-      ssr: true,
-      ao: false,
-      bloom: true,
-      parallax: true,
-      refraction: true,
-      indirect: true,
-      antialias: true,
-      denoise: true,
-      bilateral: false,
-      volume_denoise: true,
-      anisotropy: 4,
-      volume_resolution: 0.5,
-      volume_steps: 40,
-    }
+    quality_rescaled(quality_at(QUALITY_PREVIEW_FROM + 2), name, 0.75F)
   } else {
-    Quality::{
-      name: "final",
-      scale: 1.0,
-      ssr: true,
-      ao: true,
-      bloom: true,
-      parallax: true,
-      refraction: true,
-      indirect: true,
-      antialias: true,
-      denoise: true,
-      bilateral: true,
-      volume_denoise: true,
-      anisotropy: 16,
-      volume_resolution: 0.5,
-      volume_steps: 64,
-    }
+    quality_rescaled(quality_at(QUALITY_FULL), "final", 1.0F)
   }
+}
+
+///|
+fn quality_rescaled(tier : Quality, name : String, scale : Float) -> Quality {
+  quality_statement(
+    name,
+    scale,
+    tier.ssr,
+    tier.ao,
+    tier.bloom,
+    tier.parallax,
+    tier.refraction,
+    tier.indirect,
+    tier.antialias,
+    tier.denoise,
+    tier.bilateral,
+    tier.volume_denoise,
+    tier.anisotropy,
+    tier.volume_resolution,
+    tier.volume_steps,
+  )
 }
 
 ///|
@@ -86,22 +159,35 @@ const QUALITY_FAST_MS : Float = 20.0
 const QUALITY_WINDOW : Int32 = 12
 
 ///|
-// the automatic mode settles the internal resolution in sixteenths of the full one
+// the automatic mode settles the internal resolution in sixteenths of the base, and never
+// below its half: under that an effect goes, not the pixels. Until 2026-12-14 it went down
+// to the quarter of a 768x480 frame, which stretched over the canvas was the blur the
+// visitor saw
 const QUALITY_FULL : Int32 = 16
 
 ///|
-const QUALITY_LOWEST : Int32 = 4
+const QUALITY_LOWEST : Int32 = 8
 
 ///|
 const QUALITY_DOWN : Int32 = 2
 
 ///|
-// the effects follow the resolution: below half the preview set, below three eighths
-// the interactive set
-const QUALITY_FINAL_FROM : Int32 = 8
+// the scene probe from here, the reflection from here, the occlusion from here; below the
+// preview set every optional effect is off
+const QUALITY_INDIRECT_FROM : Int32 = 15
 
 ///|
-const QUALITY_PREVIEW_FROM : Int32 = 6
+const QUALITY_REFLECTION_FROM : Int32 = 13
+
+///|
+const QUALITY_OCCLUSION_FROM : Int32 = 11
+
+///|
+const QUALITY_PREVIEW_FROM : Int32 = 10
+
+///|
+// a tier is named by its level: the final set without the scene probe is still final
+const QUALITY_FINAL_FROM : Int32 = 13
 
 ///|
 // a level is climbed without two fast windows behind it only this slowly
@@ -276,18 +362,116 @@ fn quality_scale(state : AppState) -> Float {
 }
 
 ///|
+// the whole statement of the moment: a rung of the ladder when the level follows the
+// frame time, the tier chosen by hand otherwise
+fn quality_current(state : AppState) -> Quality {
+  if state.quality_auto {
+    quality_at(state.quality_state.level)
+  } else {
+    quality_tier(state.quality)
+  }
+}
+
+///|
+fn frame_four(value : Float) -> Int32 {
+  (value / 4.0F).floor().to_int() * 4
+}
+
+///|
+// the canvas in its own pixels, in whole fours
+fn canvas_pixels(canvas : JsObject) -> (Int32, Int32) {
+  let size = canvas_client_size(canvas)
+  let ratio = window_device_pixel_ratio()
+  let ratio = if ratio > FRAME_PIXEL_RATIO_MAX {
+    FRAME_PIXEL_RATIO_MAX
+  } else if ratio < 1.0F {
+    1.0F
+  } else {
+    ratio
+  }
+  (
+    frame_four(js_float(to_js(size), "width") * ratio),
+    frame_four(js_float(to_js(size), "height") * ratio),
+  )
+}
+
+///|
+// never over what the engine lays out: a larger canvas keeps its shape at the largest frame
+fn frame_clamp(size : (Int32, Int32)) -> (Int32, Int32) {
+  let width = Float::from_int(size.0)
+  let height = Float::from_int(size.1)
+  let mut fit = 1.0F
+  if width > Float::from_int(FRAME_MAX_WIDTH) {
+    fit = Float::from_int(FRAME_MAX_WIDTH) / width
+  }
+  if height * fit > Float::from_int(FRAME_MAX_HEIGHT) {
+    fit = Float::from_int(FRAME_MAX_HEIGHT) / height
+  }
+  (frame_four(width * fit), frame_four(height * fit))
+}
+
+///|
+// the base the internal resolution is taken from. A pinned size (the tools, or the address's
+// frame=) and a chapter that asks for a frame scale are the 768x480 frame scaled, as the page
+// always drew them: that scale is a supersampling, not a display size. Otherwise the base is
+// the canvas at its own pixels, and never under 768x480
+fn frame_base_for(
+  pinned : (Int32, Int32),
+  client : (Int32, Int32),
+  frame_scale : Float,
+) -> (Int32, Int32) {
+  let is_pinned = pinned.0 > 0 && pinned.1 > 0
+  if is_pinned || frame_scale != 1.0F {
+    let asked = if is_pinned {
+      pinned
+    } else {
+      (FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT)
+    }
+    return frame_clamp(
+      (
+        (Float::from_int(asked.0) * frame_scale / 4.0F).round().to_int() * 4,
+        (Float::from_int(asked.1) * frame_scale / 4.0F).round().to_int() * 4,
+      ),
+    )
+  }
+  let width = if client.0 > FRAME_MIN_WIDTH {
+    client.0
+  } else {
+    FRAME_MIN_WIDTH
+  }
+  let height = if client.1 > FRAME_MIN_HEIGHT {
+    client.1
+  } else {
+    FRAME_MIN_HEIGHT
+  }
+  frame_clamp(
+    (frame_four(Float::from_int(width)), frame_four(Float::from_int(height))),
+  )
+}
+
+///|
+fn frame_base(state : AppState) -> (Int32, Int32) {
+  frame_base_for(
+    (state.frame_pin_width, state.frame_pin_height),
+    canvas_pixels(state.canvas),
+    state.frame_scale,
+  )
+}
+
+///|
 fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
-  let tier = quality_tier(state.quality)
-  let width = (768.0F * quality_scale(state) * state.frame_scale / 4.0F)
-    .round()
-    .to_int() *
-    4
-  let height = (480.0F * quality_scale(state) * state.frame_scale / 4.0F)
-    .round()
-    .to_int() *
-    4
+  let base = frame_base(state)
+  state.frame_base_width = base.0
+  state.frame_base_height = base.1
+  let scale = quality_scale(state)
+  let width = (Float::from_int(base.0) * scale / 4.0F).round().to_int() * 4
+  let height = (Float::from_int(base.1) * scale / 4.0F).round().to_int() * 4
+  let width = if width < 64 { 64 } else { width }
+  let height = if height < 64 { 64 } else { height }
   ignore(call_engine(state, "frameSize", [to_js(width), to_js(height)]))
-  renderer_do(state, "setQuality", [to_js(quality_config(tier))])
+  renderer_do(state, "setQuality", [
+    to_js(quality_config(quality_current(state))),
+  ])
   ignore(publish_quality(state))
   if refresh && !state.playing {
     render_frame(state, call_engine(state, "renderPlan", []))
@@ -320,7 +504,7 @@ fn quality_config(tier : Quality) -> JsObject {
 
 ///|
 fn publish_quality(state : AppState) -> JsValue {
-  let tier = quality_tier(state.quality)
+  let tier = quality_current(state)
   let observation = call_engine(state, "observe", [])
   let scale = quality_scale(state)
   let report = js_object_new()
@@ -330,6 +514,13 @@ fn publish_quality(state : AppState) -> JsValue {
   js_set(report, "level", to_js(state.quality_state.level))
   js_set(report, "frameWidth", js_get(observation, "frameWidth"))
   js_set(report, "frameHeight", js_get(observation, "frameHeight"))
+  js_set(report, "baseWidth", to_js(state.frame_base_width))
+  js_set(report, "baseHeight", to_js(state.frame_base_height))
+  js_set(
+    report,
+    "framePinned",
+    to_js(state.frame_pin_width > 0 && state.frame_pin_height > 0),
+  )
   js_set(report, "ssr", to_js(tier.ssr))
   js_set(report, "ao", to_js(tier.ao))
   js_set(report, "bloom", to_js(tier.bloom))
@@ -353,7 +544,7 @@ fn publish_quality(state : AppState) -> JsValue {
   let features : JsObject = from_js(js_get(state.renderer, "features"))
   js_set(features, "quality", to_js(report))
   let label = if state.quality_auto {
-    "（按帧时间自动，内部分辨率 \{fixed2(scale)}）"
+    "（按帧时间自动，内部分辨率 \{fixed2(scale)}，\{state.frame_base_width}×\{state.frame_base_height} 的）"
   } else {
     "（手动）"
   }
@@ -482,4 +673,82 @@ pub fn simulate_quality_model(level : Int32, model : JsValue) -> JsObject {
     ignore(quality_step(state, milliseconds))
   }
   quality_report(state)
+}
+
+///|
+// the window changed its size: the base follows the canvas again when that moved it
+fn follow_window_resize(state : AppState) -> Unit {
+  if state.frame_pin_width > 0 || state.frame_pin_height > 0 {
+    return
+  }
+  if js_is_null(state.renderer) || js_is_undefined(state.renderer) {
+    return
+  }
+  let base = frame_base(state)
+  if base.0 != state.frame_base_width || base.1 != state.frame_base_height {
+    apply_quality(state)
+  }
+}
+
+///|
+// pin the base the internal resolution is taken from, in whole fours and no larger than the
+// engine lays out; nothing (a zero) lets it follow the canvas again
+fn pin_frame_base(state : AppState, width : Int32, height : Int32) -> JsValue {
+  if width > 0 && height > 0 {
+    let pinned = frame_clamp(
+      (
+        maximum(64, frame_four(Float::from_int(width))),
+        maximum(64, frame_four(Float::from_int(height))),
+      ),
+    )
+    state.frame_pin_width = pinned.0
+    state.frame_pin_height = pinned.1
+  } else {
+    state.frame_pin_width = 0
+    state.frame_pin_height = 0
+  }
+  if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
+    apply_quality(state)
+  }
+  publish_quality(state)
+}
+
+///|
+fn maximum(low : Int32, value : Int32) -> Int32 {
+  if value < low {
+    low
+  } else {
+    value
+  }
+}
+
+///|
+// the base the internal resolution would be taken from, for a test to read
+#export_name("frame_base_for")
+pub fn frame_base_js(
+  pinned_width : Int32,
+  pinned_height : Int32,
+  client_width : Int32,
+  client_height : Int32,
+  frame_scale : Float,
+) -> JsObject {
+  let base = frame_base_for(
+    (pinned_width, pinned_height),
+    (client_width, client_height),
+    frame_scale,
+  )
+  let report = js_object_new()
+  js_set(report, "width", to_js(base.0))
+  js_set(report, "height", to_js(base.1))
+  report
+}
+
+///|
+// what an automatic level sends to the renderer, with its tier and its resolution, for a test
+#export_name("quality_level_config")
+pub fn quality_level_config(level : Int32) -> JsObject {
+  let report = quality_config(quality_at(level))
+  js_set(report, "scale", to_js(quality_resolution(level)))
+  js_set(report, "tier", to_js(quality_tier_for_level(level)))
+  report
 }

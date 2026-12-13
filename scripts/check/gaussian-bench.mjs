@@ -11,7 +11,7 @@
 // backend pays the shader compile; `frames` timed frames follow one warm-up.
 // Exit codes: 0 measured, 1 check failed, 2 environment unusable.
 
-import { CDP_URL, DEMO_URL, connect } from "../agent/lib.mjs";
+import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
 
 function usage() {
   console.error("gaussian-bench: usage: node scripts/check/gaussian-bench.mjs [--backend webgl2|webgpu|both] [--counts 100000] [--seed 1] [--frames 3]");
@@ -103,7 +103,7 @@ async function main() {
     await browser.send("Page.enable");
     await browser.send("Network.enable");
     await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
-    await browser.send("Page.navigate", { url: DEMO_URL });
+    await browser.send("Page.navigate", { url: toolUrl(DEMO_URL) });
     if (!(await pageReady(browser))) {
       console.error(`gaussian-bench: the demo page at ${DEMO_URL} did not load agentfield`);
       process.exit(2);

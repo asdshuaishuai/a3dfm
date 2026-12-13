@@ -12,6 +12,9 @@ export const RUNTIME = new URL("../../_build/js/release/build/packages/runtime/r
 export const WASM = new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url);
 export const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 export const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
+// The page takes its internal resolution from the visitor's canvas. A tool measures and
+// compares at the page's own 768x480 frame, which the address's `frame=` pins.
+export const toolUrl = (url) => `${url}${url.includes("?") ? "&" : "?"}frame=768x480`;
 
 // the order the topics are shown in; the topics themselves come from the schema
 // table (every CommandSchema row carries one)
@@ -643,7 +646,7 @@ export async function renderSheet(config, url = CDP_URL) {
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
     });
-    await browser.send("Page.navigate", { url: DEMO_URL });
+    await browser.send("Page.navigate", { url: toolUrl(DEMO_URL) });
     await new Promise((resolveWait) => setTimeout(resolveWait, 900));
     await browser.evaluate(() => {
       Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor);

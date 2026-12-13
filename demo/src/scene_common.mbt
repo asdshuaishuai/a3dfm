@@ -36,7 +36,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.0F,
       still_focus: 5.5F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -54,7 +54,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.055F,
       still_focus: 4.8F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -72,7 +72,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.02F,
       still_focus: 5.2F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -90,7 +90,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.025F,
       still_focus: 6.0F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -108,7 +108,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.02F,
       still_focus: 6.4F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -126,7 +126,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.02F,
       still_focus: 6.5F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -144,7 +144,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.0F,
       still_focus: 8.0F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -162,7 +162,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.038F,
       still_focus: 6.2F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{
@@ -180,7 +180,7 @@ fn showcase_scenes() -> Array[SceneMeta] {
       still_aperture: 0.032F,
       still_focus: 14.2F,
       frame_scale: 1.0F,
-      auto_quality: false,
+      auto_quality: true,
       hidden: false,
     },
     SceneMeta::{

@@ -29,7 +29,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { CDP_URL, DEMO_URL, connect } from "../agent/lib.mjs";
+import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
 import { compareImages, composeSideBySide, cropImage, decodePng, encodePng, resizeImage } from "../agent/visual.mjs";
 
 const DEFAULT_CROPS = {
@@ -261,7 +261,7 @@ try {
   await browser.send("Runtime.enable");
   await browser.send("Page.enable");
   await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
-  await browser.send("Page.navigate", { url: `${DEMO_URL}?scene=${scene}` });
+  await browser.send("Page.navigate", { url: toolUrl(`${DEMO_URL}?scene=${scene}`) });
   let ready = false;
   for (let attempt = 0; attempt < 160 && !ready; attempt += 1) {
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));

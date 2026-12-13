@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field, orb_mesh } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { quality_tier_config, simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
+import { frame_base_for, quality_level_config, quality_tier_config, simulate_quality_auto, simulate_quality_model } from "../_build/js/release/build/demo/src/src.js";
 import { ABI, bytes, near, scene } from "./helpers.mjs";
 
 test("Wasm exports memory and a versioned scalar ABI", () => {
@@ -400,11 +400,11 @@ test("a plan is evaluated once per tick and revision", () => {
   engine.rollbackRevision();
 });
 
-test("the page's tiers name every lever: final is everything, preview the reflection's filter, interactive the edge filter and the volume's", () => {
+test("the page's tiers name every lever: final is everything, preview keeps the occlusion's filter and the volume's, interactive the edge filter and the volume's", () => {
   const levers = ["antialias", "ssrDenoise", "aoBilateral", "volumeDenoise", "parallaxOcclusion", "refraction", "sceneIndirect"];
   const on = (tier) => levers.filter((key) => quality_tier_config(tier)[key] === true);
   assert.deepEqual(on("final"), levers);
-  assert.deepEqual(on("preview"), ["antialias", "ssrDenoise", "volumeDenoise", "parallaxOcclusion", "refraction", "sceneIndirect"]);
+  assert.deepEqual(on("preview"), ["antialias", "aoBilateral", "volumeDenoise", "parallaxOcclusion", "refraction"]);
   assert.deepEqual(on("interactive"), ["antialias", "volumeDenoise"]);
   // every opt-in lever is named, on or off, so the whole statement never falls back by accident
   for (const tier of ["interactive", "preview", "final"]) {
@@ -438,17 +438,19 @@ test("auto quality judges each window by its mean, walks the internal resolution
   // the mean is what counts, not the last frames of the window
   const stalled = simulate_quality_auto("final", [...fill(11, 55), 10]);
   assert.equal(stalled.level, 14);
-  // sustained load walks down to the quarter resolution; each tier is left only on a second slow window
+  // sustained load walks down to half the base and stops there; each tier is left only on a second slow window
   const slow = simulate_quality_auto("final", fill(8 * window, 55));
-  assert.equal(slow.level, 4);
+  assert.equal(slow.level, 8);
+  assert.equal(slow.resolution, 0.5);
   assert.equal(slow.tier, "interactive");
   assert.equal(slow.switches, 2);
-  const edge = simulate_quality_auto("final", fill(window, 55), 9);
-  assert.equal(edge.level, 9, "one slow window does not turn an effect off");
-  assert.equal(edge.tier, "final");
-  assert.equal(simulate_quality_auto("final", fill(2 * window, 55), 9).level, 7);
+  const edge = simulate_quality_auto("final", fill(window, 55), 11);
+  assert.equal(edge.level, 11, "one slow window does not turn an effect off");
+  assert.equal(edge.tier, "preview");
+  assert.equal(simulate_quality_auto("final", fill(2 * window, 55), 11).level, 9);
+  assert.equal(simulate_quality_auto("final", fill(window, 55), 14).level, 14, "leaving the final set waits for the second slow window too");
   // two fast windows raise it by a sixteenth, all the way back to the top
-  const climb = simulate_quality_auto("interactive", fill(24 * window, 12), 4);
+  const climb = simulate_quality_auto("interactive", fill(24 * window, 12), 8);
   assert.equal(climb.level, 16);
   assert.equal(climb.tier, "final");
   assert.equal(climb.switches, 2);
@@ -470,14 +472,15 @@ test("auto quality in the loop with a frame-time model settles on the highest le
   const heavy = run(16, vsync((level) => 4 + 60 * (level / 16) ** 2), 27);
   assert.equal(heavy.level, 12);
   assert.equal(heavy.ceiling, 12);
-  assert.equal(heavy.tier, "final");
-  assert.equal(heavy.switches, 0);
+  assert.equal(heavy.tier, "preview");
+  // final to preview on the way down, back up to the final set for the probe, and down again
+  assert.equal(heavy.switches, 3);
   // the 24th quiet window tries the level above; 43 ms is slow, so it goes straight back
   assert.equal(run(16, vsync((level) => 4 + 60 * (level / 16) ** 2), 26).level, 13);
   // climbing: two fast windows per level up to 10 (19.6 ms), then one level per 24 neutral windows
   const slow = (level) => 4 + 40 * (level / 16) ** 2;
-  assert.equal(run(4, slow, 14).level, 11);
-  const settled = run(4, slow, 135);
+  assert.equal(run(8, slow, 14).level, 11);
+  const settled = run(8, slow, 135);
   assert.equal(settled.level, 15);
   assert.equal(settled.ceiling, 15);
   assert.equal(settled.tier, "final");
@@ -485,7 +488,67 @@ test("auto quality in the loop with a frame-time model settles on the highest le
   // the long tail: a scene that fits every level climbs out of half resolution in sixteen windows
   const fits = run(8, vsync((level) => 4 + 12 * (level / 16) ** 2), 17);
   assert.equal(fits.level, 16);
-  assert.equal(fits.switches, 0);
+  // the climb crosses two rungs: interactive to preview, preview to the final set
+  assert.equal(fits.switches, 2);
+});
+
+test("the automatic mode gives up its effects before its pixels: the scene probe first, then the reflection, then the occlusion", () => {
+  // every level is at least half the base, and the edge filter and the volume's are never given up
+  for (let level = 8; level <= 16; level += 1) {
+    const config = quality_level_config(level);
+    assert.equal(config.scale, level / 16);
+    assert.equal(config.antialias, true);
+    assert.equal(config.volumeDenoise, true);
+    for (const key of ["ssr", "ao", "bloom", "parallaxOcclusion", "refraction", "sceneIndirect", "ssrDenoise", "aoBilateral"]) assert.equal(typeof config[key], "boolean", `${key} at ${level}`);
+  }
+  assert.equal(quality_level_config(8).scale, 0.5);
+  assert.equal(quality_level_config(16).scale, 1);
+  // the dearest effect is the first to go, and the level that gives it up is still the final set
+  assert.equal(quality_level_config(16).sceneIndirect, true);
+  assert.equal(quality_level_config(15).sceneIndirect, true);
+  assert.equal(quality_level_config(14).sceneIndirect, false);
+  assert.equal(quality_level_config(14).tier, "final");
+  assert.equal(quality_level_config(14).ssr, true);
+  assert.equal(quality_level_config(14).ao, true);
+  // each effect turns off at its own level and stays off below it
+  for (const [key, from] of [["ssr", 13], ["ssrDenoise", 13], ["ao", 11], ["aoBilateral", 11], ["bloom", 10], ["parallaxOcclusion", 10], ["refraction", 10]]) {
+    assert.equal(quality_level_config(from)[key], true, `${key} on at ${from}`);
+    assert.equal(quality_level_config(from - 1)[key], false, `${key} off at ${from - 1}`);
+  }
+  assert.equal(quality_level_config(13).tier, "final");
+  assert.equal(quality_level_config(12).tier, "preview");
+  assert.equal(quality_level_config(10).tier, "preview");
+  assert.equal(quality_level_config(9).tier, "interactive");
+  // a tier chosen by hand is a rung of the ladder at the tier's own resolution
+  const same = (tier, level) => {
+    const rung = quality_level_config(level);
+    const chosen = quality_tier_config(tier);
+    assert.equal(rung.scale, { interactive: 0.5, preview: 0.75, final: 1 }[tier]);
+    for (const key of Object.keys(chosen)) assert.deepEqual(chosen[key], rung[key], `${tier}: ${key}`);
+  };
+  same("interactive", 8);
+  same("preview", 12);
+  same("final", 16);
+});
+
+test("the internal resolution is taken from the canvas at its own pixels, never under 768x480 and never over 1920x1080; a pinned size or a chapter's own frame scale keeps the 768x480 frame it scales", () => {
+  const base = (pinned, client, scale = 1) => frame_base_for(pinned[0], pinned[1], client[0], client[1], scale);
+  // what a 1381-pixel window shows on a display of one pixel per point
+  assert.deepEqual(base([0, 0], [1068, 660]), { width: 1068, height: 660 });
+  // a small canvas still gets the page's smallest frame
+  assert.deepEqual(base([0, 0], [400, 248]), { width: 768, height: 480 });
+  // a canvas past the engine's largest frame keeps its shape at that frame
+  assert.deepEqual(base([0, 0], [3840, 2400]), { width: 1728, height: 1080 });
+  assert.deepEqual(base([0, 0], [3840, 2404]), { width: 1724, height: 1080 });
+  // pinned: what the tools measure at, whatever the window; a chapter's frame scale still applies
+  assert.deepEqual(base([768, 480], [1068, 660]), { width: 768, height: 480 });
+  assert.deepEqual(base([768, 480], [1068, 660], 1.25), { width: 960, height: 600 });
+  assert.deepEqual(base([768, 480], [1068, 660], 2), { width: 1536, height: 960 });
+  // a chapter that asks for a frame scale keeps that frame in a visitor's window too
+  assert.deepEqual(base([0, 0], [1068, 660], 2), { width: 1536, height: 960 });
+  assert.deepEqual(base([0, 0], [1068, 660], 1.25), { width: 960, height: 600 });
+  // a pin of nothing is no pin
+  assert.deepEqual(base([0, 480], [1068, 660]), { width: 1068, height: 660 });
 });
 
 test("rolling back a transaction reclaims staged mesh and texture quotas and clears procedural caches", async () => {

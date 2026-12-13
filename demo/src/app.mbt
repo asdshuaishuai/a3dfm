@@ -54,6 +54,10 @@ priv struct AppState {
   mut quality_stamp : Float
   mut quality_pinned : Bool
   mut frame_scale : Float
+  mut frame_pin_width : Int32
+  mut frame_pin_height : Int32
+  mut frame_base_width : Int32
+  mut frame_base_height : Int32
   quality_text : JsObject
   still_status : JsObject
 }
@@ -1525,6 +1529,7 @@ fn finish_setup(state : AppState) -> Unit {
   }
   dom_set_text(state.adapter_text, adapter)
   install_device_lost_listener(state)
+  window_on_resize(fn() { follow_window_resize(state) })
   engine_do(state, "setRenderer", [state.renderer])
   apply_quality(state, refresh=false)
   let api = js_object_new()
@@ -1591,6 +1596,13 @@ fn finish_setup(state : AppState) -> Unit {
   js_set(api, "quality", to_js(fn() -> JsValue { publish_quality(state) }))
   js_set(
     api,
+    "frameBase",
+    to_js(fn(width : JsValue, height : JsValue) -> JsValue {
+      pin_frame_base(state, js_int_or(width, 0), js_int_or(height, 0))
+    }),
+  )
+  js_set(
+    api,
     "still",
     to_js(fn(config : JsValue) -> JsPromise[JsValue] {
       render_page_still(state, config)
@@ -1628,7 +1640,12 @@ fn stat_element_id(name : String) -> String {
 
 ///|
 fn create_app_state() -> AppState {
-  new_app_state(document_query, url_query_param("scene"))
+  let state = new_app_state(document_query, url_query_param("scene"))
+  // frame=768x480 in the address pins the base the tools measure at
+  let pin = parse_frame_size(url_query_param("frame"))
+  state.frame_pin_width = js_int(to_js(pin), "width")
+  state.frame_pin_height = js_int(to_js(pin), "height")
+  state
 }
 
 ///|
@@ -1706,6 +1723,10 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     quality_stamp: 0.0,
     quality_pinned: false,
     frame_scale: 1.0,
+    frame_pin_width: 0,
+    frame_pin_height: 0,
+    frame_base_width: 768,
+    frame_base_height: 480,
     quality_text: query("#quality-status"),
     still_status: query("#still-status"),
     stats,

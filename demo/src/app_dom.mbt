@@ -13,6 +13,28 @@ extern "js" fn url_query_param(name : String) -> String =
   #| }
 
 ///|
+extern "js" fn parse_frame_size(text : String) -> JsObject =
+  #| (text) => {
+  #|   const match = /^(\d+)x(\d+)$/.exec(text || "");
+  #|   return match ? { width: Number(match[1]), height: Number(match[2]) } : { width: 0, height: 0 };
+  #| }
+
+///|
+extern "js" fn canvas_client_size(canvas : JsObject) -> JsObject =
+  #| (canvas) => {
+  #|   if (!canvas) return { width: 0, height: 0 };
+  #|   return { width: canvas.clientWidth || 0, height: canvas.clientHeight || 0 };
+  #| }
+
+///|
+extern "js" fn window_device_pixel_ratio() -> Float =
+  #| () => window.devicePixelRatio || 1
+
+///|
+extern "js" fn window_on_resize(callback : () -> Unit) -> Unit =
+  #| (callback) => window.addEventListener("resize", callback)
+
+///|
 extern "js" fn document_query_all(selector : String) -> JsArray =
   #| (selector) => Array.from(document.querySelectorAll(selector))
 

@@ -13,7 +13,7 @@
 import { execSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import os from "node:os";
-import { connect } from "../agent/lib.mjs";
+import { connect, toolUrl } from "../agent/lib.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -62,7 +62,7 @@ async function runBackend(webgl2) {
         source: 'Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
       });
     }
-    await waitPage(browser, DEMO_URL);
+    await waitPage(browser, toolUrl(DEMO_URL));
     const result = await browser.evaluate(async (cfg) => {
       const median = (arr) => { const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
       const fnvHex = (bytes) => {

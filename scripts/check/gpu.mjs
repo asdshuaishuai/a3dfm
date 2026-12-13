@@ -145,7 +145,10 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 
 import { runPhysics } from "./gpu_oracles.mjs";
 const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
-const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
+// The page takes its internal resolution from the visitor's canvas; every check here measures
+// and compares at the page's own 768x480 frame, which the address's `frame=` pins.
+const pinnedFrame = (url) => `${url}${url.includes("?") ? "&" : "?"}frame=768x480`;
+const DEMO_URL = pinnedFrame(process.env.DEMO_URL ?? "http://127.0.0.1:4173/");
 const MODE = process.argv[2];
 
 async function connect() {
@@ -1122,7 +1125,7 @@ async function checkPaired() {
         source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
       });
     }
-    await page.send("Page.navigate", { url });
+    await page.send("Page.navigate", { url: pinnedFrame(url) });
     let ready = false;
     let last = "";
     for (let attempt = 0; attempt < 120 && !ready; attempt += 1) {

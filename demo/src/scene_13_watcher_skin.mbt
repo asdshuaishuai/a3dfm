@@ -43,11 +43,19 @@ fn watcher_hash(column : Int32, row : Int32, salt : Int32) -> Float {
 // the way round its front and from the crown to the chin, so the eye is 67
 // texels wide and 45 tall
 fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
+  let mature = url_query_param("eyes") == "mature"
+  let refined = mature || url_query_param("eyes") == "refined"
+  let eye_centre = if mature { 55.0F } else if refined { 58.0F } else { 62.0F }
   let dx = px - 192.0F
   let dy = py - 91.5F
   let level = s_clamp01(py / 192.0F)
   let pores = s_sin(px * 2.1F) * s_sin(py * 2.3F) * 0.5F + 0.5F
-  let mut colour = s_mix_colour(0xE7BEA6, 0xD29A86, level * level * 0.36F)
+  let warm = url_query_param("skin") != "original"
+  let mut colour = if warm {
+    s_mix_colour(0xE0B49B, 0xC98F79, level * level * 0.38F)
+  } else {
+    s_mix_colour(0xE7BEA6, 0xD29A86, level * level * 0.36F)
+  }
   colour = watcher_over(colour, 0xF2CDB8, pores * 0.05F)
   // soft form: the sides of the face and the jaw fall away, the forehead sits
   // under the bangs, and the eye sockets carry their own shadow
@@ -73,7 +81,9 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xF49A98,
-    s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 30.0F, (dy - 30.0F) / 10.0F)) *
+    s_clamp01(
+      watcher_inside((s_abs(dx) - eye_centre) / 30.0F, (dy - 30.0F) / 10.0F),
+    ) *
     0.3F,
   )
   // the nose's shadow and the mouth on the middle line
@@ -148,10 +158,36 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0.18F,
   )
   // the nearer eye: `out` runs from its centre toward the temple
-  let out = s_abs(dx) - 62.0F
-  let wide = 42.0F
-  let half = if dy < 0.0F { 30.0F } else { 26.0F }
-  let opening = s_clamp01(watcher_inside(out / wide, (dy + 2.0F) / half))
+  let almond = refined || url_query_param("eyes") == "almond"
+  let out = s_abs(dx) - eye_centre
+  let wide = if refined { 38.0F } else if almond { 40.0F } else { 42.0F }
+  let half = if refined {
+    if dy < 0.0F {
+      25.0F
+    } else {
+      24.0F
+    }
+  } else if almond {
+    if dy < 0.0F {
+      27.0F
+    } else {
+      27.0F
+    }
+  } else if dy < 0.0F {
+    30.0F
+  } else {
+    26.0F
+  }
+  let shear = if refined {
+    0.08F * out
+  } else if almond {
+    0.05F * out
+  } else {
+    0.0F
+  }
+  let opening = s_clamp01(
+    watcher_inside(out / wide, (dy + 2.0F + shear) / half),
+  )
   colour = watcher_over(
     colour,
     0xD19A88,
@@ -189,7 +225,9 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xFFEFE6,
-    s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 34.0F, (dy - 31.0F) / 4.5F)) *
+    s_clamp01(
+      watcher_inside((s_abs(dx) - eye_centre) / 34.0F, (dy - 31.0F) / 4.5F),
+    ) *
     0.18F,
   )
   colour = watcher_over(
@@ -229,7 +267,9 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   colour = watcher_over(
     colour,
     0xF2B0A2,
-    s_clamp01(watcher_inside((s_abs(dx) - 62.0F) / 26.0F, (dy - 24.0F) / 6.0F)) *
+    s_clamp01(
+      watcher_inside((s_abs(dx) - eye_centre) / 26.0F, (dy - 24.0F) / 6.0F),
+    ) *
     0.08F,
   )
   colour = watcher_over(
@@ -276,19 +316,22 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     )
     // the iris, cut by the lids, blue at the rim and lit toward the lower
     // half: two thirds of the eye's height, so the sclera shows round it
-    let iris = out / 21.0F * (out / 21.0F) +
-      (dy - 2.0F) / 21.0F * ((dy - 2.0F) / 21.0F)
+    let iris_r = if mature { 17.5F } else if almond { 20.0F } else { 21.0F }
+    let iris = out / iris_r * (out / iris_r) +
+      (dy - 2.0F) / iris_r * ((dy - 2.0F) / iris_r)
     let blue = s_mix_colour(0x18224C, 0x6F9AF0, s_clamp01((dy + 21.0F) / 40.0F))
     let mut ink = watcher_over(blue, 0x0C1024, s_clamp01((iris - 0.8F) * 9.0F))
     // the iris: radial fibres and a dark limbal ring at its edge
     let iris_radius = (out * out + (dy - 2.0F) * (dy - 2.0F)).sqrt()
     let iris_angle = s_atan2(dy - 2.0F, out)
     let fibre = 0.5F + 0.5F * s_sin(11.0F * iris_angle + 0.7F)
-    let ring = s_clamp01((iris_radius / 21.0F - 0.70F) / 0.22F)
+    let ring = s_clamp01((iris_radius / iris_r - 0.70F) / 0.22F)
     ink = watcher_over(ink, 0x0A0E1E, ring * 0.5F)
     ink = watcher_over(ink, 0x9CB8FF, (1.0F - ring) * fibre * 0.24F)
-    let pupil = out / 8.0F * (out / 8.0F) +
-      (dy - 2.0F) / 11.0F * ((dy - 2.0F) / 11.0F)
+    let pupil_r = if mature { 7.0F } else { 8.0F }
+    let pupil_h = if mature { 9.5F } else { 11.0F }
+    let pupil = out / pupil_r * (out / pupil_r) +
+      (dy - 2.0F) / pupil_h * ((dy - 2.0F) / pupil_h)
     ink = watcher_over(ink, 0x05070E, s_clamp01((1.0F - pupil) * 10.0F))
     ink = watcher_over(
       ink,
@@ -326,8 +369,9 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     )
     // the light in the eye: a big drop high on the iris, a small one low.
     // Both sit toward the frame's left, where the key light is
-    let spark = (out - 7.5F) / 6.5F * ((out - 7.5F) / 6.5F) +
-      (dy + 3.0F) / 6.5F * ((dy + 3.0F) / 6.5F)
+    let spark_r = if mature { 5.5F } else { 6.5F }
+    let spark = (out - 7.5F) / spark_r * ((out - 7.5F) / spark_r) +
+      (dy + 3.0F) / spark_r * ((dy + 3.0F) / spark_r)
     let gleam = (out + 8.5F) / 3.4F * ((out + 8.5F) / 3.4F) +
       (dy - 13.0F) / 3.4F * ((dy - 13.0F) / 3.4F)
     colour = watcher_over(
@@ -356,6 +400,7 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     )
     let grown = watcher_inside(out / (wide + 6.5F), (dy + 2.0F) / (half + 7.5F))
     let top = -2.0F -
+      shear -
       half * (1.0F - out / wide * (out / wide)).clamp(min=0.0F, max=1.0F).sqrt()
     colour = watcher_over(
       colour,
@@ -377,7 +422,9 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     colour = watcher_over(
       colour,
       0x2A1620,
-      s_clamp01((1.4F - s_abs(dy - (half - 3.0F))) * 1.2F) * opening * 0.45F,
+      s_clamp01((1.4F - s_abs(dy - (-2.0F - shear + half - 3.0F))) * 1.2F) *
+      opening *
+      0.45F,
     )
     // the lower lid and the crease above the lash
     colour = watcher_over(
@@ -604,9 +651,10 @@ fn watcher_skin_texel(x : Float, y : Float) -> Int32 {
     0.02F * grain -
     0.05F * knee -
     0.03F * s_smooth(s_clamp01((along - 0.88F) / 0.12F))
-  let red = Float::from_int(0xEE) / 255.0F * shade
-  let green = Float::from_int(0xC4) / 255.0F * shade
-  let blue = Float::from_int(0xB2) / 255.0F * shade
+  let warm = url_query_param("skin") != "original"
+  let red = Float::from_int(if warm { 0xE8 } else { 0xEE }) / 255.0F * shade
+  let green = Float::from_int(if warm { 0xBA } else { 0xC4 }) / 255.0F * shade
+  let blue = Float::from_int(if warm { 0xA2 } else { 0xB2 }) / 255.0F * shade
   watcher_rgb(red, green, blue)
 }
 

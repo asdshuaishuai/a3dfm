@@ -418,6 +418,8 @@ fn s_mat(
   pattern_scale~ : Float = 1.0F,
   clearcoat~ : Float = 0.0F,
   scatter~ : Float = 0.0F,
+  shading~ : String = "",
+  toon_softness~ : Float = 0.0F,
 ) -> Unit {
   let cfg = js_object_new()
   js_set(cfg, "metallic", to_js(metallic))
@@ -427,6 +429,10 @@ fn s_mat(
   js_set(cfg, "patternScale", to_js(pattern_scale))
   js_set(cfg, "clearcoat", to_js(clearcoat))
   js_set(cfg, "scatter", to_js(scatter))
+  if shading != "" {
+    js_set(cfg, "shading", to_js(shading))
+    js_set(cfg, "toonSoftness", to_js(toon_softness))
+  }
   engine_do(state, "material", [to_js(id), to_js(cfg)])
 }
 

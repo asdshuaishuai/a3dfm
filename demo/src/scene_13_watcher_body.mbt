@@ -190,11 +190,6 @@ fn w_rect_sash() -> WRect {
 }
 
 ///|
-fn w_rect_coat() -> WRect {
-  watcher_rect(256, 768, 256, 256)
-}
-
-///|
 fn w_rect_coat_full() -> WRect {
   watcher_rect(0, 0, 1024, 1024)
 }
@@ -574,6 +569,15 @@ fn watcher_head_table() -> Array[(Float, Float, Float, Float)] {
 // features raised and sunk into it stroke by stroke. The heights are the
 // face's own in the figure's frame: the eyes at 1.478, the tip of the nose
 // at 1.438, the line of the lips at 1.394, the chin at 1.348
+fn watcher_head_scale() -> Float {
+  match url_query_param("head") {
+    "small" => 0.95F
+    "original" => 1.0F
+    _ => 1.06F
+  }
+}
+
+///|
 fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
   let rows = watcher_head_table()
   let side : Array[(Float, Float)] = []
@@ -688,7 +692,14 @@ fn watcher_head_point(theta : Float, y : Float) -> Vec3F {
     y: 0.0F,
     z: 0.010F,
   })
-  point
+  let scale = watcher_head_scale()
+  let vertical = 1.0F + (scale - 1.0F) * 0.85F
+  let slim = if url_query_param("face") == "original" { 1.0F } else { 0.94F }
+  Vec3F::{
+    x: point.x * scale * slim,
+    y: 1.34F + (point.y - 1.34F) * vertical,
+    z: point.z * scale,
+  }
 }
 
 ///|
@@ -2275,6 +2286,7 @@ fn watcher_coat_parts() -> Array[WPatch] {
 fn watcher_hair_parts() -> Array[WPatch] {
   let parts : Array[WPatch] = []
   let turns = 6.2831853F
+  let bob = url_query_param("hair") != "long"
   parts.push(WPatch::{
     rows: 8,
     cols: 72,
@@ -2307,7 +2319,12 @@ fn watcher_hair_parts() -> Array[WPatch] {
   )
   // the long hair, longest at the middle of the back and shorter toward the
   // face: an inner row to the shoulder blades, an outer one over it, staggered
-  for row in [(0.0F, 1.2F, 0.0088F, 0.0F), (0.0375F, 1.055F, 0.0094F, 0.022F)] {
+  let rows = if bob {
+    [(0.0F, 1.27F, 0.0105F, 0.0F), (0.0375F, 1.22F, 0.0110F, 0.022F)]
+  } else {
+    [(0.0F, 1.2F, 0.0088F, 0.0F), (0.0375F, 1.055F, 0.0094F, 0.022F)]
+  }
+  for row in rows {
     let (shift, reach, thick, layer) = row
     for strand in 0..<24 {
       let share = (Float::from_int(strand) + 0.5F) / 24.0F
@@ -2328,7 +2345,11 @@ fn watcher_hair_parts() -> Array[WPatch] {
         flick,
         twist,
         thick,
-        2.4F,
+        if bob {
+          2.6F
+        } else {
+          2.4F
+        },
         layer,
         Vec3F::{
           x: 0.008F * (watcher_hash(strand, 12, 92) - 0.5F),
@@ -2372,7 +2393,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
     point: fn(a : Float, b : Float) -> Vec3F {
       let theta = turns * (0.40F + 0.70F * a)
       let top = 1.603F
-      let bottom = 1.02F
+      let bottom = if bob { 1.20F } else { 1.02F }
       let y = top - (top - bottom) * b
       let nape = 1.435F
       if y >= nape {
@@ -2398,7 +2419,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
     let share = (Float::from_int(strand) + 0.5F) / 12.0F
     let theta = turns * (0.375F + 0.75F * share) + 0.056F
     let off = (theta - 1.5F * turns) / turns
-    let tip = 0.98F +
+    let tip = (if bob { 1.23F } else { 0.98F }) +
       0.03F * off * off +
       0.018F * (watcher_hash(strand, 3, 91) - 0.5F)
     watcher_hair_add(
@@ -2435,27 +2456,29 @@ fn watcher_hair_parts() -> Array[WPatch] {
   }
   // satellite strands: thin locks that start partway down the mass and end
   // at staggered tips, so the long hair reads as feathered layers
-  for strand in 0..<10 {
-    let bearing = 0.36F + 0.33F * watcher_hash(strand, 20, 100)
-    let start = 1.28F + 0.08F * watcher_hash(strand, 21, 101)
-    let tip = 1.02F + 0.12F * watcher_hash(strand, 22, 102)
-    watcher_hair_add(
-      parts,
-      turns * bearing,
-      start,
-      tip,
-      0.06F * (watcher_hash(strand, 23, 103) - 0.5F),
-      0.04F * (watcher_hash(strand, 24, 104) - 0.5F),
-      0.0040F,
-      2.0F,
-      0.06F,
-      Vec3F::{
-        x: 0.01F * (watcher_hash(strand, 25, 105) - 0.5F),
-        y: 0.0F,
-        z: 0.01F * (watcher_hash(strand, 26, 106) - 0.5F),
-      },
-      0.8F,
-    )
+  if !bob {
+    for strand in 0..<10 {
+      let bearing = 0.36F + 0.33F * watcher_hash(strand, 20, 100)
+      let start = 1.28F + 0.08F * watcher_hash(strand, 21, 101)
+      let tip = 1.02F + 0.12F * watcher_hash(strand, 22, 102)
+      watcher_hair_add(
+        parts,
+        turns * bearing,
+        start,
+        tip,
+        0.06F * (watcher_hash(strand, 23, 103) - 0.5F),
+        0.04F * (watcher_hash(strand, 24, 104) - 0.5F),
+        0.0040F,
+        2.0F,
+        0.06F,
+        Vec3F::{
+          x: 0.01F * (watcher_hash(strand, 25, 105) - 0.5F),
+          y: 0.0F,
+          z: 0.01F * (watcher_hash(strand, 26, 106) - 0.5F),
+        },
+        0.8F,
+      )
+    }
   }
   // fine strands in front of the two face-framing locks
   for side in [1.0F, -1.0F] {
@@ -2465,7 +2488,7 @@ fn watcher_hair_parts() -> Array[WPatch] {
         parts,
         turns * (if side > 0.0F { bearing } else { 0.5F - bearing }),
         1.55F,
-        1.05F + 0.04F * Float::from_int(strand),
+        (if bob { 1.22F } else { 1.05F }) + 0.04F * Float::from_int(strand),
         -side * 0.025F,
         -side * 0.02F,
         0.0035F,
@@ -2477,31 +2500,34 @@ fn watcher_hair_parts() -> Array[WPatch] {
     }
   }
   // tip wisps: very thin strands that fall past the ends of the long locks
-  for strand in 0..<10 {
-    let bearing = 0.34F + 0.32F * watcher_hash(strand, 14, 94)
-    let tip = 0.94F + 0.06F * watcher_hash(strand, 15, 95)
-    watcher_hair_add(
-      parts,
-      turns * bearing,
-      1.08F,
-      tip,
-      0.12F * (watcher_hash(strand, 16, 96) - 0.5F),
-      0.08F * (watcher_hash(strand, 17, 97) - 0.5F),
-      0.0022F,
-      1.6F,
-      0.06F,
-      Vec3F::{
-        x: 0.012F * (watcher_hash(strand, 18, 98) - 0.5F),
-        y: 0.0F,
-        z: 0.012F * (watcher_hash(strand, 19, 99) - 0.5F),
-      },
-      0.6F,
-    )
+  if !bob {
+    for strand in 0..<10 {
+      let bearing = 0.34F + 0.32F * watcher_hash(strand, 14, 94)
+      let tip = 0.94F + 0.06F * watcher_hash(strand, 15, 95)
+      watcher_hair_add(
+        parts,
+        turns * bearing,
+        1.08F,
+        tip,
+        0.12F * (watcher_hash(strand, 16, 96) - 0.5F),
+        0.08F * (watcher_hash(strand, 17, 97) - 0.5F),
+        0.0022F,
+        1.6F,
+        0.06F,
+        Vec3F::{
+          x: 0.012F * (watcher_hash(strand, 18, 98) - 0.5F),
+          y: 0.0F,
+          z: 0.012F * (watcher_hash(strand, 19, 99) - 0.5F),
+        },
+        0.6F,
+      )
+    }
   }
   // flyaways: thin strands that escape the mass, at uneven bearings
   for strand in 0..<14 {
     let bearing = 0.34F + 0.30F * watcher_hash(strand, 6, 77)
-    let tip = 1.16F + 0.22F * watcher_hash(strand, 7, 78)
+    let tip = (if bob { 1.20F } else { 1.16F }) +
+      (if bob { 0.10F } else { 0.22F }) * watcher_hash(strand, 7, 78)
     watcher_hair_add(
       parts,
       turns * bearing,

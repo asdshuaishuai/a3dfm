@@ -305,6 +305,66 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   s_mat(state, hands, 0.0F, 0.60F, scatter=0.18F)
   s_mat(state, gold, 0.85F, 0.28F)
   s_mat(state, gem, 0.0F, 0.2F, emissive=1.6F)
+  if url_query_param("shade") != "pbr" {
+    s_mat(
+      state,
+      body,
+      0.0F,
+      0.80F,
+      clearcoat=0.03F,
+      scatter=0.06F,
+      shading="toon",
+      toon_softness=0.65F,
+    )
+    s_mat(
+      state,
+      coat,
+      0.0F,
+      0.72F,
+      clearcoat=0.06F,
+      scatter=0.10F,
+      shading="toon",
+      toon_softness=0.65F,
+    )
+    s_mat(
+      state,
+      hair,
+      0.0F,
+      0.58F,
+      clearcoat=0.10F,
+      shading="toon",
+      toon_softness=0.65F,
+    )
+    s_mat(
+      state,
+      head,
+      0.0F,
+      0.76F,
+      clearcoat=0.02F,
+      scatter=0.24F,
+      shading="toon",
+      toon_softness=0.65F,
+    )
+    s_mat(
+      state,
+      legs,
+      0.0F,
+      0.55F,
+      clearcoat=0.12F,
+      scatter=0.06F,
+      shading="toon",
+      toon_softness=0.65F,
+    )
+    s_mat(
+      state,
+      hands,
+      0.0F,
+      0.60F,
+      scatter=0.18F,
+      shading="toon",
+      toon_softness=0.65F,
+    )
+  }
   // the skeleton: the body's binding spawns the bones and their tracks, the
   // other meshes take the same bones. The bones are spawned in slot order
   // from here, so the gem's id says where they begin
@@ -324,8 +384,14 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
   // lid a depth the flat sheet cannot
   let head_bone = gem + W_HEAD
   let head_rest = watcher_rest()[W_HEAD]
+  let head_scale = watcher_head_scale()
+  let head_vertical = 1.0F + (head_scale - 1.0F) * 0.85F
   for side in [-1.0F, 1.0F] {
-    let eye = Vec3F::{ x: side * 0.040F, y: 1.492F, z: 0.092F, }
+    let eye = Vec3F::{
+      x: side * 0.040F * head_scale,
+      y: 1.34F + (1.492F - 1.34F) * head_vertical,
+      z: 0.092F * head_scale,
+    }
     let lash_at = vector_sub(eye, head_rest)
     let upper : Array[Array[Float]] = [
       [lash_at.x - 0.013F, lash_at.y + 0.004F, lash_at.z + 0.001F],
@@ -354,7 +420,7 @@ fn build_scene_13_watcher(state : AppState) -> Unit {
         )
       }
       js_set(spec, "spine", to_js(js_array_from(points)))
-      js_set(spec, "radius", to_js(radius))
+      js_set(spec, "radius", to_js(radius * head_scale))
       js_set(spec, "taper", to_js(0.35F))
       js_set(spec, "sides", to_js(5))
       js_set(spec, "twist", to_js(0.0F))

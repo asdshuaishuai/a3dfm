@@ -1,9 +1,11 @@
 ///|
 fn build_scene_02_lens(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(102)])
-  let col_mesh = s_build_cylinder(state, 0.24F, 0.28F, 2.3F, 24)
-  let ring_mesh = s_build_torus(state, 0.62F, 0.14F, 36, 18)
-  let sphere_mesh = s_build_sphere(state, 0.36F, 28, 18)
+  // the camera comes within a third of the ring: the meshes are fine enough that its
+  // silhouette does not show its segments there
+  let col_mesh = s_build_cylinder(state, 0.24F, 0.28F, 2.3F, 48)
+  let ring_mesh = s_build_torus(state, 0.62F, 0.14F, 64, 28)
+  let sphere_mesh = s_build_sphere(state, 0.36F, 48, 32)
   let floor = s_spawn(
     state,
     "cube",
@@ -126,26 +128,80 @@ fn build_scene_02_lens(state : AppState) -> Unit {
   ignore(
     s_place_lamp(
       state,
-      Vec3F::{ x: -2.2F, y: 3.0F, z: 1.5F, },
+      Vec3F::{ x: -3.4F, y: 4.0F, z: 0.9F, },
       0.08F,
       0xFFD094,
       1.1F,
       "key-accent-lamp",
     ),
   )
-  s_track_keys(state, 2, 0, "cameraPosition", "pingpong", "smooth", 240, [
-    s_key4(0.0F, 0.35F, 1.58F, 5.0F),
-    s_key4(120.0F, -0.75F, 1.85F, 4.4F),
-    s_key4(240.0F, 0.55F, 1.48F, 5.3F),
-  ])
-  s_track_keys(state, 3, 0, "cameraTarget", "pingpong", "smooth", 240, [
-    s_key4(0.0F, 0.0F, 1.52F, 0.2F),
-    s_key4(120.0F, 0.0F, 1.55F, 0.2F),
-    s_key4(240.0F, 0.0F, 1.48F, 0.2F),
-  ])
+  // The camera goes once round the lens, a fifteenth of a turn every twenty ticks, near
+  // enough that the ring fills the frame's height; then it steps in under the ring and
+  // backs out to where the turn began, so the loop closes. The keys are interpolated
+  // linearly, that the turn keeps its speed; the way in and out ease by their keys, each
+  // put where a smoothstep of the way puts it
+  let camera_keys : Array[JsValue] = []
+  let target_keys : Array[JsValue] = []
+  let centre = Vec3F::{ x: 0.0F, y: 1.52F, z: 0.2F, }
+  for step in 0..<=24 {
+    let angle = 6.2831853F * Float::from_int(step) / 24.0F
+    // the camera rises a little in front of the lens and sinks behind it
+    let rise = 0.14F * s_cos(2.0F * angle)
+    camera_keys.push(
+      s_key4(
+        Float::from_int(step * 20),
+        2.7F * s_sin(angle),
+        centre.y + rise,
+        centre.z + 2.7F * s_cos(angle),
+      ),
+    )
+    target_keys.push(s_key4(Float::from_int(step * 20), 0.0F, 1.5F, centre.z))
+  }
+  let under = Vec3F::{ x: 0.45F, y: 1.05F, z: 2.2F, }
+  let across = Vec3F::{ x: -0.2F, y: 1.0F, z: 2.25F, }
+  let look = Vec3F::{ x: 0.0F, y: 1.66F, z: centre.z, }
+  let home = Vec3F::{ x: 0.0F, y: 1.5F, z: centre.z, }
+  let eased = fn(
+    from : Vec3F,
+    to : Vec3F,
+    look_from : Vec3F,
+    look_to : Vec3F,
+    start : Int32,
+    ticks : Int32,
+    steps : Int32,
+  ) -> Unit {
+    for step in 1..<=steps {
+      let t = Float::from_int(step) / Float::from_int(steps)
+      let e = s_smooth(t)
+      camera_keys.push(
+        s_key4(
+          Float::from_int(start + ticks * step / steps),
+          from.x + (to.x - from.x) * e,
+          from.y + (to.y - from.y) * e,
+          from.z + (to.z - from.z) * e,
+        ),
+      )
+      target_keys.push(
+        s_key4(
+          Float::from_int(start + ticks * step / steps),
+          look_from.x + (look_to.x - look_from.x) * e,
+          look_from.y + (look_to.y - look_from.y) * e,
+          look_from.z + (look_to.z - look_from.z) * e,
+        ),
+      )
+    }
+  }
+  eased(centre, under, home, look, 480, 120, 8)
+  // a slow drift under the ring, then out the way it came
+  eased(under, across, look, look, 600, 60, 3)
+  eased(across, centre, look, home, 660, 60, 8)
+  s_track_keys(
+    state, 2, 0, "cameraPosition", "loop", "linear", 720, camera_keys,
+  )
+  s_track_keys(state, 3, 0, "cameraTarget", "loop", "linear", 720, target_keys)
   engine_do(state, "cameraFocal", [
-    to_js(vec3_array(Vec3F::{ x: 0.35F, y: 1.58F, z: 5.0F, })),
-    to_js(vec3_array(Vec3F::{ x: 0.0F, y: 1.52F, z: 0.2F, })),
+    to_js(vec3_array(Vec3F::{ x: 0.0F, y: 1.52F, z: 2.9F, })),
+    to_js(vec3_array(Vec3F::{ x: 0.0F, y: 1.5F, z: 0.2F, })),
     to_js(1.92F),
   ])
   engine_do(state, "light", [
@@ -168,7 +224,7 @@ fn build_scene_02_lens(state : AppState) -> Unit {
     haze=0.35F,
     haze_distance=16.0F,
     grade_vignette=0.18F,
-    aperture=0.12F,
-    focus=3.0F,
+    aperture=0.1F,
+    focus=2.5F,
   )
 }

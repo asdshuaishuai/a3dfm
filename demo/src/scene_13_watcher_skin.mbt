@@ -137,6 +137,11 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
   )
   colour = watcher_over(
     colour,
+    0xFFF1E8,
+    s_clamp01(watcher_inside((dx - 3.0F) / 2.6F, (dy - 69.0F) / 1.4F)) * 0.22F,
+  )
+  colour = watcher_over(
+    colour,
     0xE8B8AC,
     s_clamp01(watcher_inside(dx / 8.0F, (dy - 69.0F) / 3.0F)) *
     (0.5F + 0.5F * s_sin(38.0F * dx)) *
@@ -152,6 +157,18 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0xD19A88,
     s_clamp01(watcher_inside(out / (wide + 4.0F), (dy + 8.0F) / (half + 5.0F))) *
     0.28F,
+  )
+  // the chin catches a small light, the jaw a softer one
+  colour = watcher_over(
+    colour,
+    0xFFF0E5,
+    s_clamp01(watcher_inside(dx / 18.0F, (dy - 94.0F) / 6.0F)) * 0.14F,
+  )
+  colour = watcher_over(
+    colour,
+    0xF8DFD0,
+    s_clamp01(watcher_inside((s_abs(dx) - 56.0F) / 30.0F, (dy - 82.0F) / 10.0F)) *
+    0.08F,
   )
   // the tear trough under each eye and the cheek's hollow
   colour = watcher_over(
@@ -220,6 +237,12 @@ fn watcher_face(px : Float, py : Float, shut : Bool) -> Int32 {
     0xFFEDE2,
     s_clamp01(watcher_inside((s_abs(dx) - 11.0F) / 4.0F, (dy - 32.0F) / 3.0F)) *
     0.10F,
+  )
+  colour = watcher_over(
+    colour,
+    0xA97768,
+    s_clamp01(watcher_inside((s_abs(dx) - 104.0F) / 30.0F, (dy - 2.0F) / 34.0F)) *
+    0.15F,
   )
   // a broad light on the forehead and the bridge
   colour = watcher_over(
@@ -459,7 +482,8 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
   let rim = if across < 0.5F { across } else { 1.0F - across }
   colour = watcher_over(colour, 0xDCB85C, 1.0F - s_clamp01(rim / 0.045F))
   // a gold scroll on the lower sleeves and a gold hem, kept off the centre
-  let scroll = s_sin(17.0F * across + 4.0F * along) * s_sin(9.0F * along + 1.3F)
+  let scroll = s_sin(21.0F * across + 4.0F * along) *
+    s_sin(11.0F * along + 1.3F)
   let band = s_smooth(s_clamp01((along - 0.52F) / 0.12F)) *
     s_smooth(s_clamp01((0.94F - along) / 0.12F))
   let edge = s_smooth(s_clamp01((across - 0.18F) / 0.08F)) *
@@ -469,8 +493,8 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
     0xE2C46A,
     s_clamp01((scroll - 0.55F) * 2.6F) * band * edge * 0.7F,
   )
-  let second = s_sin(11.0F * across - 3.0F * along + 0.4F) *
-    s_sin(14.0F * along + 0.9F)
+  let second = s_sin(13.0F * across - 3.0F * along + 0.4F) *
+    s_sin(16.0F * along + 0.9F)
   colour = watcher_over(
     colour,
     0xE2C46A,
@@ -504,7 +528,7 @@ fn watcher_coat_texel(x : Float, y : Float) -> Int32 {
     s_smooth(s_clamp01((rim - 0.03F) / 0.02F))
   let chain = 0.5F +
     0.5F *
-    s_cos(6.2831853F * 30.0F * along + 0.9F * s_sin(6.2831853F * 3.0F * across))
+    s_cos(6.2831853F * 36.0F * along + 0.9F * s_sin(6.2831853F * 3.0F * across))
   colour = watcher_over(
     colour,
     0x8A6A2A,
@@ -549,10 +573,14 @@ fn watcher_skirt_texel(x : Float, y : Float) -> Int32 {
   let fold = 0.5F + 0.5F * s_cos(6.2831853F * 12.0F * across)
   let hem = s_smooth(s_clamp01((along - 0.90F) / 0.08F))
   let thread = 0.01F * s_sin(6.2831853F * 40.0F * along)
+  let sheen = 0.02F *
+    s_sin(3.1415927F * along) *
+    (0.5F + 0.5F * s_cos(6.2831853F * 3.0F * across))
   let shade = (0.875F - 0.075F * fold) *
     (1.0F - 0.06F * along * along) *
     (1.0F - 0.08F * hem) +
-    thread
+    thread +
+    sheen
   watcher_rgb(shade, shade * 0.985F, shade)
 }
 
@@ -593,7 +621,12 @@ fn watcher_top_texel(x : Float, y : Float) -> Int32 {
     s_smooth(s_clamp01((0.006F - s_abs(x / 128.0F - 0.67F)) / 0.006F))
   let neck = s_smooth(s_clamp01((along - 0.90F) / 0.08F))
   let shade = 0.84F + 0.045F * along + weave - 0.025F * seam - 0.03F * neck
-  watcher_rgb(shade, shade * 0.992F, shade * 0.985F)
+  let mut colour = watcher_rgb(shade, shade * 0.992F, shade * 0.985F)
+  let scallop = 0.5F + 0.5F * s_cos(6.2831853F * 18.0F * (x / 128.0F))
+  let lace = s_smooth(s_clamp01((along - 0.93F) / 0.04F))
+  colour = watcher_over(colour, 0xFFFDF8, lace * scallop * 0.35F)
+  colour = watcher_over(colour, 0xE4E0E8, lace * (1.0F - scallop) * 0.18F)
+  colour
 }
 
 ///|

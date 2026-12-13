@@ -3077,6 +3077,13 @@ fn watcher_gold_parts() -> Array[WPatch] {
       ),
     )
   }
+  // a row of gold stars along the coat's hem, where the reference has its
+  // heaviest embroidery
+  for index in 0..<8 {
+    let theta = 6.2831853F * (0.44F + 0.12F * Float::from_int(index))
+    let height = 0.45F + 0.01F * watcher_hash(index, 30, 120)
+    parts.push(watcher_coat_star(theta, height, 0.011F))
+  }
   // stars embroidered over the coat and down the sleeves, each a small star
   // lying on the cloth where a fixed pattern puts it
   for index in 0..<26 {
@@ -3110,6 +3117,23 @@ fn watcher_gold_parts() -> Array[WPatch] {
         z: middle.z + (reach + 0.0015F) * out.z,
       }
       parts.push(watcher_star(seat, out, 0.016F, blank, arm))
+    }
+  }
+  // three stars around each cuff, just above the gold rings
+  for side in [1.0F, -1.0F] {
+    let arm = if side > 0.0F { W_TAG_ARM_L } else { W_TAG_ARM_R }
+    for index in 0..<3 {
+      let height = 0.905F + 0.014F * Float::from_int(index)
+      let bearing = 6.2831853F * (0.18F + 0.27F * Float::from_int(index))
+      let reach = watcher_sleeve_at(height)
+      let middle = Vec3F::{
+        x: side * (0.15F + (1.265F - height) * 0.19F),
+        y: height,
+        z: (1.265F - height) * 0.11F,
+      }
+      let out = Vec3F::{ x: s_cos(bearing), y: 0.0F, z: s_sin(bearing), }
+      let seat = vector_add(middle, vector_scale(out, reach + 0.0015F))
+      parts.push(watcher_star(seat, out, 0.010F, blank, arm))
     }
   }
   let seat = watcher_star_seat()

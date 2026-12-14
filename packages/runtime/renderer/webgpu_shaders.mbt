@@ -578,8 +578,12 @@ const SHADER : String =
   #|  let duv2 = dpdy(uv);
   #|  let determinant = duv1.x * duv2.y - duv2.x * duv1.y;
   #|  if (abs(determinant) < 0.0000001) { return normal; }
-  #|  let tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
-  #|  let bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
+  #|  // each cross product runs along its map axis times the determinant, whose sign is the
+  #|  // screen's (the frame buffer's y runs downward here and upward in GL): without the sign
+  #|  // a map mirrored on screen, or one read through GL, has its relief lit inside out
+  #|  let side = select(-1.0, 1.0, determinant > 0.0);
+  #|  let tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) * side);
+  #|  let bitangent = normalize((-dp1 * duv2.x + dp2 * duv1.x) * side);
   #|  return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
   #|}
   #|
@@ -1386,8 +1390,12 @@ const PARAM_SHADER : String =
   #|  let duv2 = dpdy(uv);
   #|  let determinant = duv1.x * duv2.y - duv2.x * duv1.y;
   #|  if (abs(determinant) < 0.0000001) { return normal; }
-  #|  let tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
-  #|  let bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
+  #|  // each cross product runs along its map axis times the determinant, whose sign is the
+  #|  // screen's (the frame buffer's y runs downward here and upward in GL): without the sign
+  #|  // a map mirrored on screen, or one read through GL, has its relief lit inside out
+  #|  let side = select(-1.0, 1.0, determinant > 0.0);
+  #|  let tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) * side);
+  #|  let bitangent = normalize((-dp1 * duv2.x + dp2 * duv1.x) * side);
   #|  return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
   #|}
   #|

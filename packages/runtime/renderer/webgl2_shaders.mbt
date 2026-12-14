@@ -694,8 +694,12 @@ const FRAGMENT_SOURCE : String =
   #|  vec2 duv2 = dFdy(uv);
   #|  float determinant = duv1.x * duv2.y - duv2.x * duv1.y;
   #|  if (abs(determinant) < 0.0000001) return normal;
-  #|  vec3 tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
-  #|  vec3 bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
+  #|  // each cross product runs along its map axis times the determinant, whose sign is the
+  #|  // screen's: with the window's y upward against a map laid out top-down the pair would
+  #|  // mirror the map on both axes, so both take the determinant's sign off
+  #|  float side = determinant > 0.0 ? 1.0 : -1.0;
+  #|  vec3 tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) * side);
+  #|  vec3 bitangent = normalize((-dp1 * duv2.x + dp2 * duv1.x) * side);
   #|  vec3 mapped = texture(uNormalTexture, uv).xyz * 2.0 - 1.0;
   #|  return normalize(mat3(tangent, bitangent, normal) * mapped);
   #|}
@@ -1631,8 +1635,12 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|  vec2 duv2 = dFdy(uv);
   #|  float determinant = duv1.x * duv2.y - duv2.x * duv1.y;
   #|  if (abs(determinant) < 0.0000001) return normal;
-  #|  vec3 tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
-  #|  vec3 bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
+  #|  // each cross product runs along its map axis times the determinant, whose sign is the
+  #|  // screen's: with the window's y upward against a map laid out top-down the pair would
+  #|  // mirror the map on both axes, so both take the determinant's sign off
+  #|  float side = determinant > 0.0 ? 1.0 : -1.0;
+  #|  vec3 tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) * side);
+  #|  vec3 bitangent = normalize((-dp1 * duv2.x + dp2 * duv1.x) * side);
   #|  vec3 mapped = texture(uNormalTexture, uv).xyz * 2.0 - 1.0;
   #|  return normalize(mat3(tangent, bitangent, normal) * mapped);
   #|}

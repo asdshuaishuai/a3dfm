@@ -21,6 +21,9 @@
 //                                        contract (direct light untouched, indirect
 //                                        diffuse darkened at a corner), the specular
 //                                        level, the cutout opacity mode,
+//                                        the frame of a normal map (a slope rising
+//                                        toward the light reads darker by
+//                                        Lambert's law, on both backends),
 //                                        anisotropic filtering, static accumulation
 //                                        (slanted-edge coverage, the depth-of-field
 //                                        blur disc, repeatability and preserved
@@ -92,6 +95,14 @@
 //                                        byte-identical, whatever the page starts
 //                                        on, and the WebGL2 side's first frame of
 //                                        a chapter is seen, as the stand-in's is
+//                                        second); --only <id,id> compares those
+//                                        chapters alone, once each; --hook "<js>"
+//                                        with it runs statements in the page once
+//                                        each chapter is loaded and neutralized,
+//                                        before it is drawn: take one thing out of
+//                                        the chapter there and return its name,
+//                                        and the report says what that did to
+//                                        the gap between the backends
 //   node scripts/check/gpu.mjs cost      what one frame of the reference scene
 //                                        costs at each shadow softness (--soft
 //                                        0,0.8), on both backends, measured after
@@ -437,6 +448,10 @@ async function pageCompare(config) {
       agentfield.engine.environment({ gradeSaturation: 1, gradeContrast: 1, gradeVignette: 0, gradeLift: 0, gradeGamma: 1, gradeGain: 1, gradeTone: 0 });
       switched.push("grading");
     }
+    // --hook: one thing taken out of the chapter after the harness' own switching, so
+    // the report names it and reads the gap without it
+    let hook = null;
+    if (config.hook) hook = await (0, eval)(`(async () => { ${config.hook} })()`);
     // --levers-off reads the WebGL2 side off a fresh renderer that never drew with the levers,
     // as the stand-in never did. The page's own renderer starts with its tier, levers on, and on
     // the real GPU it then reads a few hundred pixels one level away from a renderer that did
@@ -491,7 +506,7 @@ async function pageCompare(config) {
     window.__compareFrames = { ...(window.__compareFrames ?? {}), [config.scene]: { webgl2, webgpu } };
     const textured = plan.draws.some((draw) => [draw.textureId, draw.normalTextureId, draw.roughnessTextureId, draw.emissiveTextureId, draw.metallicTextureId].some((id) => id > 0));
     return {
-      name: `${config.scene} scene`,
+      name: `${config.scene} scene${hook ? `, ${hook}` : ""}`,
       neutralized,
       switched,
       textured,
@@ -602,33 +617,33 @@ async function checkPhysics() {
 }
 
 // The share of pixels more than 48 levels apart that each chapter still shows
-// between the backends, in percent, recorded 2026-12-09 after the additive
-// discard was fixed (SwiftShader / real GPU): forge 0.81 / 0.77, gallery 0.57 /
-// 0.57, atrium 3.38 / 3.39, pelican 2.01 / 2.07; every other chapter is under
-// 0.15. Lower one when its cause is fixed. The harbour was added on 2026-12-14 at 1.86 /
-// 1.78: its lamps' highlights on the rippled water are white sparkles that land on different
-// pixels on the two backends, because the normal map's rows are ordered differently there;
-// the camera path that brought the water near the lens showed it (REN-19). The bound on a
-// direct highlight took it down from 4.62. The ash was added the same day at 1.10 on the
-// hardware and 1.13 under SwiftShader: its cause was not isolated. The suspects are the cut edges of its leaf and grass
-// cards, read at different mip levels as the harbour's windows are, and its two fields, marched
-// at half resolution (REN-19); lower it when one of them is shown to be it.
+// between the backends, in percent. Recorded 2026-12-09 after the additive discard was fixed
+// (SwiftShader / real GPU): forge 0.81 / 0.77, gallery 0.57 / 0.57, atrium 3.38 / 3.39,
+// pelican 2.01 / 2.07; the harbour was added on 2026-12-14 at 1.86 / 1.78 and the ash the
+// same day at 1.10 / 1.13. Lowered on 2026-12-14, when the WebGL2 tangent frame of a normal map
+// was found mirrored on both axes (it had lit every relief inside out on that backend, and the
+// two backends disagreed wherever a normal map had a slope): forge 0.01 / 0.01, atrium 0.28 /
+// 0.26, city 0.09 / 0.09, yggdrasil 0.02 / 0.03. Two chapters keep a share with its cause still
+// open (REN-19): gallery 0.46 / 0.46, nearly all its screen-space reflection (0.07 with SSR
+// off), and pelican 1.61 / 1.66, the silhouettes of fine geometry, where the two backends put
+// their MSAA samples differently and WebGPU draws a non-opaque group single-sample. Lower one
+// when its cause is fixed.
 const farCeilings = {
-  forge: 0.9,
+  forge: 0.1,
   gallery: 0.6,
-  atrium: 3.6,
-  pelican: 2.2,
-  city: 2.0,
-  yggdrasil: 1.2,
+  atrium: 0.4,
+  pelican: 1.9,
+  city: 0.15,
+  yggdrasil: 0.1,
 };
 
 // The share of pixels within 16 levels of each other that a textured chapter may fall to,
-// in percent, where every other chapter keeps 88: the harbour's windows, seen from across the
-// water, are read at different mip levels on the two backends and its fine new work (lantern
-// cages, doors) sits on sub-pixels, which held it at 88.0–88.2 and took it to 87.96 under
-// SwiftShader on 2026-12-14 (88.02 on the hardware). A ratchet like the ceilings above: a
-// floor is only ever raised, when what causes that chapter's share is fixed (REN-19).
-const withinFloors = { city: 87.5 };
+// in percent, where every other chapter keeps 88. The harbour sat at 88.0–88.2 and went to
+// 87.96 under SwiftShader on 2026-12-14, and was listed at 87.5; with the WebGL2 tangent frame
+// of a normal map set right the same day its water's normals agree with WebGPU's and it reads
+// 99.22 / 99.18 (hardware / SwiftShader), so the floor is 98.5. A ratchet like the ceilings
+// above: a floor is only ever raised, when what causes that chapter's share is fixed (REN-19).
+const withinFloors = { city: 98.5 };
 
 async function checkCompare() {
   const browser = await connect();
@@ -657,16 +672,23 @@ async function checkCompare() {
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
     const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
     const leversOff = process.argv.includes("--levers-off");
+    const flagValue = (flag) => { const at = process.argv.indexOf(flag); return at < 0 ? undefined : process.argv[at + 1]; };
+    const only = flagValue("--only");
+    const hook = flagValue("--hook");
     if (leversOff) console.log("levers off: both sides are read off renderers that never drew with the levers, at the page's tier without its four E6 levers (the tier the page had before 5.6d)");
-    const render = (scene) => browser.evaluate(async ({ scene, leversOff, compareSource, summarizeSource }) => {
-      const frame = await (0, eval)(`(${compareSource})`)({ scene, leversOff });
+    const render = (scene) => browser.evaluate(async ({ scene, leversOff, hook, compareSource, summarizeSource }) => {
+      const frame = await (0, eval)(`(${compareSource})`)({ scene, leversOff, hook });
       return (0, eval)(`(${summarizeSource})`)(frame);
-    }, { scene, leversOff, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
-    for (const scene of scenes) results.push(await render(scene));
+    }, { scene, leversOff, hook, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
+    // --only names the chapters to read: they are drawn once each, since carry-over from
+    // another chapter is what the whole list is for
+    const chapters = only ? only.split(",").filter((id) => scenes.includes(id)) : scenes;
+    if (only && chapters.length === 0) { console.error(`environment: --only names no chapter of ${scenes.join(", ")}`); return 2; }
+    for (const scene of chapters) results.push(await render(scene));
     // The same chapters once more, in the opposite order, on the renderers that
     // have just drawn all of them: a chapter that then shows another picture
     // depends on what was drawn before it.
-    for (const scene of [...scenes].reverse()) again.push(await render(scene));
+    if (!only) for (const scene of [...chapters].reverse()) again.push(await render(scene));
   } finally {
     await browser.close();
   }
@@ -711,8 +733,8 @@ async function checkCompare() {
     const repeat = unrepeated(outcome);
     unrepeatCount += repeat.length;
     const other = afterAll.get(outcome.name);
-    const order = other.orderPixels ?? backends.map((_, index) => (other.digests[index] !== outcome.digests[index] ? Infinity : 0));
-    const carried = backends.filter((_, index) => order[index] > tieAllowance);
+    const order = other?.orderPixels ?? backends.map(() => 0);
+    const carried = other ? backends.filter((_, index) => order[index] > tieAllowance) : [];
     carriedCount += carried.length;
     failed ||= !same || repeat.length > 0 || carried.length > 0;
     console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinFloor}% within 16; at most ${farLimit}% of the pixels over 48 levels apart)`);
@@ -725,7 +747,7 @@ async function checkCompare() {
       // the page's: a cached "coloured" marker that outlived its mesh)
       console.log(`  features taken out of the scene: first pass ${outcome.switched.join(", ") || "none"}, opposite pass ${other.switched.join(", ") || "none"}; differing between the backends: first pass ${outcome.neutralized.join(", ") || "none"}, opposite pass ${other.neutralized.join(", ") || "none"}`);
     }
-    else if (order.some((count) => count > 0)) console.log(`  after the other chapters,${apart(order)} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+    else if (other && order.some((count) => count > 0)) console.log(`  after the other chapters,${apart(order)} pixels apart (within ${tieAllowance}: a rasterization tie)`);
     console.log(`  ${outcome.size}, draws webgl2/webgpu ${outcome.draws.join("/")}, triangles ${outcome.triangles.join("/")}, state hash ${outcome.hashes ? outcome.hashes.join(" / ") : "n/a"}`);
     console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, ${outcome.pctFar.toFixed(2)}% over 48 levels apart, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
     console.log(`  pixel digest webgl2/webgpu ${outcome.digests.join(" / ")}`);

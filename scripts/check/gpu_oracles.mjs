@@ -469,6 +469,34 @@ async function pageOracles(config) {
     engine.environment({ ambientIntensity: 0, exposure: 0.5 });
     return anisotropy;
   };
+  // a camera-facing quad wearing a normal map that is one constant slope, its key light to the
+  // right and above: a slope that rises toward the light turns its normal away from it and must
+  // read darker than the flat quad by Lambert's law alone. The tangent frame comes from screen
+  // derivatives, whose y runs upward in a GL window and downward in a frame buffer, so a frame
+  // that does not follow the determinant's sign lights the relief inside out (the WebGL2 one
+  // did, on both axes, until 2026-12-14, which every strong normal map then showed between the
+  // backends). Returns the normal as the shader decodes the map.
+  const normalLight = (() => { const at = [3, 1.5, 8]; const length = Math.hypot(...at); return at.map((value) => value / length); })();
+  // the quad's u runs to the right of the screen and its v runs down it (a map's first row is
+  // its top), so a tangent-space normal (nx, ny, nz) is the world vector (nx, -ny, nz) here
+  const cosine = (normal) => normal[0] * normalLight[0] - normal[1] * normalLight[1] + normal[2] * normalLight[2];
+  const normalFrameScene = (engine, slope) => {
+    engine.reset(93);
+    const plane = engine.buildMesh({ kind: "plane", width: 6, depth: 6 });
+    const spawned = engine.spawnMesh({ meshId: plane.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 1], color: 0x808080 });
+    engine.material(spawned.lastSpawned, { metallic: 0, roughness: 1, emissive: 0, pattern: 0, patternScale: 1, clearcoat: 0 });
+    engine.specular(spawned.lastSpawned, 0);
+    const length = Math.hypot(slope[0], slope[1], 1);
+    const bytes = [slope[0] / length, slope[1] / length, 1 / length].map((value) => Math.round((value * 0.5 + 0.5) * 255));
+    const pixels = new Uint8Array(64);
+    for (let at = 0; at < 16; at += 1) pixels.set([...bytes, 255], at * 4);
+    const texture = engine.uploadTexture({ width: 4, height: 4, pixels, wrap: 1, filter: 1 });
+    engine.normalTexture(spawned.lastSpawned, texture.id);
+    engine.camera([0, 0, 5], [0, 0, 0]);
+    engine.light([3, 1.5, 8], 0xffffff);
+    engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0 });
+    return bytes.map((value) => value / 127.5 - 1);
+  };
   // a ratio that stays a finite number when the 1x rows are uniformly grey (zero gradient)
   const sharpnessRatio = (sharp, plain) => plain > 0.5 ? sharp / plain : sharp > 0.5 ? 99 : 1;
   // the mean absolute horizontal gradient of the display bytes across a band of rows
@@ -1347,6 +1375,11 @@ async function pageOracles(config) {
       anisotropy.maximum = (backend === "webgl2" ? glRenderer : gpu).features.anisotropy;
     }
     (backend === "webgl2" ? glRenderer : gpu).setQuality({ anisotropy: 1 });
+    const normalFrame = {};
+    for (const [label, slope] of [["flat", [0, 0]], ["up", [-0.5, 0]], ["um", [0.5, 0]], ["vp", [0, -0.5]], ["vm", [0, 0.5]]]) {
+      const decoded = normalFrameScene(engine, slope);
+      normalFrame[label] = { radiance: centreRadiance(await capture(engine, backend)), cosine: cosine(decoded) };
+    }
     const gloss = {};
     for (const level of [0, 0.5, 1]) {
       glossScene(engine, level);
@@ -5762,6 +5795,7 @@ async function pageOracles(config) {
       lampLevel: { measured: lamp.near, expected: lampRadiance(3, 1) },
       lampFalloff: { measured: lamp.near / lamp.far, expected: lampRadiance(3, 1) / lampRadiance(4, 1) },
       superposition: { measured: lamp.both / (near[0] + lamp.near * 0.25), expected: 1 },
+      ...Object.fromEntries(["up", "um", "vp", "vm"].map((label) => [`normal${label[0].toUpperCase()}${label.slice(1)}`, { measured: normalFrame[label].radiance / normalFrame.flat.radiance, expected: normalFrame[label].cosine / normalFrame.flat.cosine }])),
       ...mirror,
     };
   }
@@ -5815,7 +5849,7 @@ export async function runPhysics(connect, DEMO_URL) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
       if (process.env.TRACE) for (const message of outcome.gpuErrors.slice(0, 4)) console.log(`    gpu error: ${message.slice(0, 400)}`);
-      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06]]) {
+      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06], ["normalUp", 0.04], ["normalUm", 0.04], ["normalVp", 0.04], ["normalVm", 0.04]]) {
         const oracle = entry[name];
         const error = Math.abs(oracle.measured / oracle.expected - 1);
         const ok = error <= tolerance;

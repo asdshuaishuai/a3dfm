@@ -924,7 +924,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   assert.ok(start.bones.every((value, index) => Math.abs(value - again.bones[index]) < 1e-6), "a bone moves across the seam");
   // A visitor's session holds one chapter's list: the page releases what the chapter before it
   // held and the new one does not list (`headless_open_scene` is that way, without a page). The
-  // page released nothing until V2.1 1.1, step 2c, and this test built all thirteen in one
+  // page released nothing until V2.1 1.1, step 2c, and this test built all fourteen in one
   // engine; the harbour's figures, each skinned to its own mesh, took that past 128.
   const all = create_agent_field(bytes);
   // An upload the store refuses is not a failed command: the chapter builds without that map.
@@ -937,7 +937,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     if (out.code !== 0) refused.push(`${config.width}x${config.height}: ${out.code}`);
     return out;
   };
-  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"];
+  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
   const held = [];
   for (const [index, id] of ids.entries()) {
     assert.doesNotThrow(() => all.transact(() => (index === 0 ? headless_build_scene(all, id) : headless_open_scene(all, id))), id);
@@ -952,11 +952,23 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     assert.ok(all.textureTotalBytes() >= bytes, `${id}: the store counts what the chapter lists`);
     held.push({ id, meshes: listed.size, textures: textures.size, bytes });
   }
-  // the last chapter after the twelve before it is what it is alone
-  const harbour = create_agent_field(bytes);
-  headless_build_scene(harbour, "city");
-  assert.equal(held.at(-1).meshes, harbour.installManifest().meshes.length, "the harbour lists the same meshes after the others as alone");
+  // the last chapter after the thirteen before it is what it is alone
+  const alone = create_agent_field(bytes);
+  headless_build_scene(alone, "yggdrasil");
+  assert.equal(held.at(-1).meshes, alone.installManifest().meshes.length, "the ash lists the same meshes after the others as alone");
+  assert.equal(held.at(-1).textures, (alone.installManifest().textures ?? []).length, "and the same textures");
   assert.deepEqual(refused, [], "every texture the chapters upload is taken");
+  // A visitor who comes back to a chapter finds it as they left it. The harbour's ground is
+  // coloured per vertex, and the page remembered that with a bare yes that outlived the mesh: until
+  // 2026-12-14 the ground came back white, on both backends, once any chapter had released it
+  all.transact(() => headless_open_scene(all, "city"));
+  const returned = create_agent_field(bytes);
+  headless_build_scene(returned, "city");
+  const coloured = (engine) => engine.installManifest().meshes
+    .filter((mesh) => (mesh.colours ?? []).length > 0)
+    .map((mesh) => `${mesh.vertexCount}:${mesh.hashHex}`)
+    .sort();
+  assert.deepEqual(coloured(all), coloured(returned), "the harbour's coloured meshes are coloured again on the way back");
   // the per-chapter numbers, for the docs
   if (process.env.STORE_REPORT) console.log(held.map((item) => `${item.id}:${item.meshes}/${item.textures}/${item.bytes}`).join(" "));
 });
@@ -1136,13 +1148,15 @@ test("the castle stands on a plateau of its own: flat under its walls, and the h
   assert.ok(tops.every((top, index) => index === 0 || Math.abs(tops[index - 1] - top - 0.22) < 0.005), "each a hand's breadth lower than the one behind it");
 });
 
-test("the page lists thirteen chapters, the harbour last", () => {
+test("the page lists fourteen chapters, the ash last", () => {
   const scenes = headless_scene_list();
-  assert.equal(scenes.length, 13);
+  assert.equal(scenes.length, 14);
   // nothing is hidden: every chapter the page can build is on its list
   assert.deepEqual(scenes.filter((item) => item.hidden).map((item) => item.id), []);
   assert.equal(scenes[12].id, "city");
   assert.equal(scenes[12].playLength, 1440);
+  assert.equal(scenes[13].id, "yggdrasil");
+  assert.equal(scenes[13].playLength, 1440);
   // the page's cards are the chapters, in order
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
@@ -1154,9 +1168,88 @@ test("the page lists thirteen chapters, the harbour last", () => {
       assert.equal(next.hidden, false, `${scene.id}: a step of ${delta} lands on ${next.id}`);
     }
   }
-  assert.equal(scenes[headless_scene_step(11, 1)].id, "city");
-  assert.equal(scenes[headless_scene_step(12, -1)].id, "blackhole");
-  assert.equal(scenes[headless_scene_step(12, 1)].id, "studio");
+  assert.equal(scenes[headless_scene_step(12, 1)].id, "yggdrasil");
+  assert.equal(scenes[headless_scene_step(13, -1)].id, "city");
+  assert.equal(scenes[headless_scene_step(13, 1)].id, "studio");
+});
+
+test("the ash is alive and Norse: the dragon's spine and jaw follow closed forms, Ratatoskr runs the bark below the limbs, the four of the tale are drawn, and the loop closes", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "yggdrasil"));
+  const samples = engine.sampleTracks(133);
+  const ids = samples.map((sample) => sample.id);
+  assert.equal(new Set(ids).size, ids.length, "track ids are distinct");
+  assert.equal(ids.length, engine.observe().trackCount, "every track reports a sample");
+  const track = (id, tick) => engine.sampleTracks(tick).find((sample) => sample.id === id).value;
+  // Níðhöggr's spine: a yaw that travels from the skull down the tail, largest there. The first
+  // bone of the tail is track 100 and the last before the skull is 124; the wave is read at a
+  // quarter of its period, where the sine stands at one
+  const wave = 0.01309;
+  assert.ok(Math.abs(track(100, 0).y) < 1e-6, "the tail's bone starts at rest");
+  assert.ok(Math.abs(track(100, 120).y - 0.028 * 1.7 * Math.sin(wave * 120)) < 2e-3, "the tail's bone at a quarter period");
+  assert.ok(Math.abs(track(124, 120).y - 0.028 * Math.sin(wave * 120 - 24 * 0.55)) < 2e-3, "the bone before the skull, a quarter period on");
+  assert.ok(Math.abs(track(124, 120).y) < Math.abs(track(100, 120).y), "the wave is smaller near the skull");
+  // the jaw opens on the side axis of the head: at tick 72 the sine that gates it stands at one
+  const aside = Math.hypot(0.28, 1);
+  const open = 0.03 + 0.32 * Math.max(Math.sin(0.021 * 72), 0) ** 6;
+  const jaw = track(126, 72);
+  assert.ok(Math.abs(jaw.x - open * 0.28 / aside) < 3e-3 && Math.abs(jaw.z - open / aside) < 3e-3, "the jaw's turn is about the head's side axis");
+  const world = (plan, label) => {
+    const draw = plan.draws.find((item) => item.label === label);
+    assert.ok(draw, `${label} is drawn`);
+    return draw;
+  };
+  const at = (tick) => engine.renderAt(tick);
+  // the four of the tale are drawn, and the dragon's skin and horn hang on bones
+  // the four of the tale are drawn: at the tick of the Norns' well every one of them is in
+  // frame, where at the first tick the Norns, the squirrel and the eagle are out of it
+  for (const label of ["yggdrasil", "branches", "leaves", "nidhogg", "nidhogg-horn", "nidhogg-eye", "eagle-vedrfolnir", "ratatoskr", "norn", "hvergelmir", "urth-well", "aurora", "sea", "rocks", "grass", "ferns", "vines"]) {
+    world(at(760), label);
+  }
+  assert.ok(world(at(0), "nidhogg").boneBase >= 0 && world(at(0), "leaves").boneBase >= 0, "the dragon is skinned, and the crown sways on bones");
+  // the Norns stand where only the shot of their well looks
+  assert.equal(engine.observe().entities.filter((entity) => entity.label === "norn").length, 3, "three Norns at Urðarbrunnr");
+  assert.equal(at(760).draws.filter((draw) => draw.label === "norn").length, 3, "all three in their own shot");
+  assert.equal(engine.observe().scatterCount, 2, "the mist and the steam over the well");
+  assert.equal(engine.observe().lampCount, 3, "the well, the Norns' lantern and the moon's rim");
+  // a surface cut from a relief: the trunk carries what it shows, how it faces, how wet it is and its height
+  const trunk = world(at(0), "yggdrasil");
+  assert.ok(trunk.textureId > 0 && trunk.normalTextureId > 0 && trunk.roughnessTextureId > 0 && trunk.heightTextureId > 0 && trunk.heightScale > 0, "the bark's four maps");
+  assert.equal(world(at(0), "leaves").opacityMode, "cutout");
+  assert.equal(world(at(0), "nidhogg").normalTextureId > 0, true, "the dragon is in scales");
+  // Ratatoskr runs up the trunk over the first half of the loop and down over the second, below
+  // its lowest limb, and never leaves the bark: its run is a radius out from the axis and a height
+  const trunkRadius = (height) => 2.7 * (1 - Math.min(Math.max(height / 19, 0), 1)) ** 0.62 + 0.3;
+  const run = (tick) => engine.sampleTracks(tick).find((sample) => sample.id === 91).value;
+  const smooth = (t) => t * t * (3 - 2 * t);
+  for (const tick of [0, 180, 360, 540, 720, 900, 1080, 1260, 1440]) {
+    const share = tick <= 720 ? smooth(tick / 720) : smooth((1440 - tick) / 720);
+    const here = run(tick);
+    assert.ok(Math.abs(here.y - (2.6 + share * 4.4)) < 0.02, `tick ${tick}: the squirrel's height`);
+    assert.ok(Math.abs(here.x - trunkRadius(here.y) - 0.17) < 0.02, `tick ${tick}: the squirrel is a hair off the bark`);
+  }
+  assert.deepEqual(run(0), run(1440), "the squirrel is where it started a loop later");
+  assert.notDeepEqual(run(0), run(360), "and it ran");
+  // in its own shot it stands where its run and its holder's turn put it
+  const turn = engine.sampleTracks(990).find((sample) => sample.id === 90).value.y;
+  const here = run(990);
+  const model = world(at(990), "ratatoskr").model;
+  assert.ok(Math.abs(model[12] - (0.05 + here.x * Math.cos(turn))) < 0.02 &&
+    Math.abs(model[13] - here.y) < 0.02 &&
+    Math.abs(model[14] - (-2 - here.x * Math.sin(turn))) < 0.02, "the squirrel is where its run and its holder's turn put it");
+  // the dragon's skull moves as it gnaws, and everything is where it was a loop later
+  const eye = (tick) => {
+    const model = world(at(tick), "nidhogg-eye").model;
+    return [model[12], model[13], model[14]];
+  };
+  assert.ok(Math.hypot(...eye(0).map((value, axis) => value - eye(60)[axis])) > 0.005, "the skull gnaws");
+  const start = at(0);
+  const again = at(1440);
+  assert.equal(again.snapshotHashHex, start.snapshotHashHex);
+  for (let index = 0; index < start.draws.length; index += 1) {
+    assert.ok(start.draws[index].model.every((value, slot) => Math.abs(value - again.draws[index].model[slot]) < 1e-6),
+      `${start.draws[index].label} moves across the seam`);
+  }
 });
 
 test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {

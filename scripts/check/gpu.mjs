@@ -609,8 +609,18 @@ async function checkPhysics() {
 // 1.78: its lamps' highlights on the rippled water are white sparkles that land on different
 // pixels on the two backends, because the normal map's rows are ordered differently there;
 // the camera path that brought the water near the lens showed it (REN-19). The bound on a
-// direct highlight took it down from 4.62.
-const farCeilings = { forge: 0.9, gallery: 0.6, atrium: 3.6, pelican: 2.2, city: 2.0 };
+// direct highlight took it down from 4.62. The ash was added the same day at 1.10 on the
+// hardware and 1.13 under SwiftShader: its cause was not isolated. The suspects are the cut edges of its leaf and grass
+// cards, read at different mip levels as the harbour's windows are, and its two fields, marched
+// at half resolution (REN-19); lower it when one of them is shown to be it.
+const farCeilings = {
+  forge: 0.9,
+  gallery: 0.6,
+  atrium: 3.6,
+  pelican: 2.2,
+  city: 2.0,
+  yggdrasil: 1.2,
+};
 
 // The share of pixels within 16 levels of each other that a textured chapter may fall to,
 // in percent, where every other chapter keeps 88: the harbour's windows, seen from across the
@@ -645,7 +655,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"];
+    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
     const leversOff = process.argv.includes("--levers-off");
     if (leversOff) console.log("levers off: both sides are read off renderers that never drew with the levers, at the page's tier without its four E6 levers (the tier the page had before 5.6d)");
     const render = (scene) => browser.evaluate(async ({ scene, leversOff, compareSource, summarizeSource }) => {
@@ -708,7 +718,13 @@ async function checkCompare() {
     console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinFloor}% within 16; at most ${farLimit}% of the pixels over 48 levels apart)`);
     if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})`);
     else if (repeatOf(outcome).some((count) => count > 0)) console.log(`  drawn again, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
-    if (carried.length > 0) console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")}${apart(order)} pixels (then webgl2/webgpu ${other.digests.join(" / ")})`);
+    if (carried.length > 0) {
+      console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")}${apart(order)} pixels (then webgl2/webgpu ${other.digests.join(" / ")})`);
+      // what the harness itself did to the chapter in each pass, to tell its own doing from a
+      // renderer's (on 2026-12-14 both said none, and the harbour's white ground on its return was
+      // the page's: a cached "coloured" marker that outlived its mesh)
+      console.log(`  features taken out of the scene: first pass ${outcome.switched.join(", ") || "none"}, opposite pass ${other.switched.join(", ") || "none"}; differing between the backends: first pass ${outcome.neutralized.join(", ") || "none"}, opposite pass ${other.neutralized.join(", ") || "none"}`);
+    }
     else if (order.some((count) => count > 0)) console.log(`  after the other chapters,${apart(order)} pixels apart (within ${tieAllowance}: a rasterization tie)`);
     console.log(`  ${outcome.size}, draws webgl2/webgpu ${outcome.draws.join("/")}, triangles ${outcome.triangles.join("/")}, state hash ${outcome.hashes ? outcome.hashes.join(" / ") : "n/a"}`);
     console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, ${outcome.pctFar.toFixed(2)}% over 48 levels apart, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
@@ -719,7 +735,7 @@ async function checkCompare() {
     if (merelyDifferent.length > 0) console.log(`  features whose values differ between the backends (reported, not switched): ${merelyDifferent.join(", ")}`);
     for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
   }
-  console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (thirteen chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
+  console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (${results.length} chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
   return failed ? 1 : 0;
 }
 

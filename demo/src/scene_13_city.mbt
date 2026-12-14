@@ -359,12 +359,16 @@ fn city_ground_patch(
   js_set(spec, "depth", to_js(depth))
   js_set(spec, "heightScale", to_js(1.0F))
   js_set(spec, "heights", to_js(js_array_from(heights)))
-  let id = city_mesh(state, key, spec)
+  let id = s_mesh(state, key, spec)
+  // the marker holds the mesh it coloured, not a yes: when the page releases that
+  // mesh on the way to another chapter the marker goes with it, and a visitor who
+  // comes back finds the ground coloured again (a bare yes outlived the mesh, and
+  // the harbour's ground came back white)
   let coloured_key = key + "-coloured"
   let coloured = js_get(to_js(state.mesh_cache), coloured_key)
   if js_is_undefined(coloured) || js_is_null(coloured) {
     engine_do(state, "vertexColours", [to_js(id), to_js(js_array_from(colours))])
-    js_set(state.mesh_cache, coloured_key, to_js(1))
+    js_set(state.mesh_cache, coloured_key, to_js(id))
   }
   let ground = s_spawn_mesh(
     state,
@@ -512,202 +516,6 @@ fn city_water(state : AppState) -> Int32 {
 }
 
 ///|
-priv struct CityBatch {
-  key : String
-  label : String
-  colour : Int32
-  roughness : Float
-  emissive : Float
-  clearcoat : Float
-  texture : Int32
-  glow : Int32
-  uv_x : Float
-  uv_y : Float
-  parts : Array[JsObject]
-}
-
-///|
-// the chapter's static decoration, gathered while the chapter is placed
-let city_batches : Array[CityBatch] = []
-
-///|
-// what the gathered decoration became, by label and colour: the tracks that
-// drive some of it need the entity
-let city_static_entities : Array[(String, Int32, Int32)] = []
-
-///|
-// the meshes the gathered decoration is merged from
-let city_part_meshes : Array[Int32] = []
-
-///|
-// the tops of the first chimneys the town places, for their smoke
-let city_chimneys : Array[Vec3F] = []
-
-///|
-// the entity one label and colour of the gathered decoration became, 0 if none
-fn city_static_id(label : String, colour : Int32) -> Int32 {
-  let mut found = 0
-  for (name, tint, entity) in city_static_entities {
-    if name == label && tint == colour {
-      found = entity
-    }
-  }
-  found
-}
-
-///|
-// One piece of decoration that never moves on its own — a house, a lantern, a
-// tree — gathered with everything that shares its material, to be drawn as one
-// mesh at the end: five hundred entities are five hundred records in every
-// frame's plan, and six times that in the scene probe.
-fn city_static(
-  mesh : Int32,
-  at : Vec3F,
-  scale : Vec3F,
-  rot : Vec3F,
-  colour : Int32,
-  roughness : Float,
-  emissive~ : Float = 0.0F,
-  clearcoat~ : Float = 0.0F,
-  texture~ : Int32 = 0,
-  glow~ : Int32 = 0,
-  uv~ : (Float, Float) = (1.0F, 1.0F),
-  label~ : String,
-) -> Unit {
-  let (uv_x, uv_y) = uv
-  let key = "\{colour}|\{roughness}|\{emissive}|\{clearcoat}|\{texture}|\{glow}|\{uv_x}|\{uv_y}"
-  let mut found = None
-  for batch in city_batches {
-    if batch.key == key {
-      found = Some(batch.parts)
-    }
-  }
-  let parts = match found {
-    Some(list) => list
-    None => {
-      let made : Array[JsObject] = []
-      city_batches.push(CityBatch::{
-        key,
-        label,
-        colour,
-        roughness,
-        emissive,
-        clearcoat,
-        texture,
-        glow,
-        uv_x,
-        uv_y,
-        parts: made,
-      })
-      made
-    }
-  }
-  parts.push(s_merge_part(mesh, at, scale, rot~))
-  city_part_meshes.push(mesh)
-}
-
-///|
-// the gathered decoration: one entity per material, over a mesh the engine merges
-fn city_static_flush(state : AppState) -> Unit {
-  city_static_entities.clear()
-  for batch in city_batches {
-    let id = city_mesh(
-      state,
-      "city-static-\{batch.key}",
-      city_merge_spec(batch.parts),
-    )
-    let entity = s_spawn_mesh(
-      state,
-      id,
-      Vec3F::zero(),
-      Vec3F::one(),
-      Vec3F::zero(),
-      batch.colour,
-      label=batch.label,
-    )
-    s_mat(
-      state,
-      entity,
-      0.0F,
-      batch.roughness,
-      emissive=batch.emissive,
-      clearcoat=batch.clearcoat,
-    )
-    if batch.texture > 0 {
-      engine_do(state, "texture", [to_js(entity), to_js(batch.texture)])
-    }
-    if batch.glow > 0 {
-      engine_do(state, "emissiveTexture", [to_js(entity), to_js(batch.glow)])
-    }
-    if batch.uv_x != 1.0F || batch.uv_y != 1.0F {
-      s_uv(state, entity, batch.uv_x, batch.uv_y, 0.0F, 0.0F)
-    }
-    city_static_entities.push((batch.label, batch.colour, entity))
-  }
-  city_batches.clear()
-}
-
-///|
-// the gathered decoration is inside its batches now: a part no entity draws any more is let
-// go, and the page's cache forgets it, so a later visit builds it again. The store then holds
-// what the chapter shows: before this the harbour kept sixty-two meshes to draw forty-nine,
-// and thirteen chapters in one engine came to the last mesh of the store
-fn city_release_parts(state : AppState) -> Unit {
-  let manifest = call_engine(state, "installManifest", [])
-  let meshes = js_get(manifest, "meshes")
-  let drawn : Array[Int32] = []
-  for index in 0..<js_array_length(meshes) {
-    drawn.push(js_int(js_array_get(meshes, index), "id"))
-  }
-  let released : Array[Int32] = []
-  for id in city_part_meshes {
-    let mut kept = false
-    for other in drawn {
-      if other == id {
-        kept = true
-      }
-    }
-    let mut done = false
-    for other in released {
-      if other == id {
-        done = true
-      }
-    }
-    if kept || done {
-      continue
-    }
-    ignore(call_engine(state, "releaseMesh", [to_js(id)]))
-    released.push(id)
-  }
-  drop_cached_ids(state.mesh_cache, released)
-  city_part_meshes.clear()
-}
-
-///|
-// a box of the unit mesh with its centre at `at`
-fn city_box(
-  state : AppState,
-  at : Vec3F,
-  size : Vec3F,
-  yaw : Float,
-  colour : Int32,
-  label : String,
-  rough~ : Float = 0.85F,
-) -> Int32 {
-  let id = s_spawn_mesh(
-    state,
-    city_unit_box(state),
-    at,
-    size,
-    s_v(0.0F, yaw, 0.0F),
-    colour,
-    label~,
-  )
-  s_mat(state, id, 0.0F, rough)
-  id
-}
-
-///|
 // a house at `pos`, standing on the ground there: its body `width` by `height`
 // by `depth`, its roof rising `rise` above it
 fn city_place_house(
@@ -723,7 +531,7 @@ fn city_place_house(
   wall : Int32,
   roof : Int32,
 ) -> Unit {
-  city_static(
+  s_static(
     house.body,
     s_v(pos.x, pos.y + height / 2.0F, pos.z),
     s_v(width, height, depth),
@@ -741,7 +549,7 @@ fn city_place_house(
   } else {
     s_v(width * house.roof_fit + over, rise, depth * house.roof_fit + over)
   }
-  city_static(
+  s_static(
     house.roof,
     s_v(pos.x, pos.y + height, pos.z),
     scale,
@@ -760,8 +568,8 @@ fn city_place_house(
   let front = pos.z - depth / 2.0F
   let along = pos.x +
     (city_hash(width, depth, 31.0F) - 0.5F) * (width - door_w - 0.08F)
-  let box = city_unit_box(state)
-  city_static(
+  let box = s_unit_box(state)
+  s_static(
     box,
     s_v(along, pos.y + (door_h + 0.024F) / 2.0F, front - 0.006F),
     s_v(door_w + 0.024F, door_h + 0.024F, 0.012F),
@@ -770,7 +578,7 @@ fn city_place_house(
     0.85F,
     label="door-frame",
   )
-  city_static(
+  s_static(
     box,
     s_v(along, pos.y + door_h / 2.0F, front - 0.014F),
     s_v(door_w, door_h, 0.012F),
@@ -779,7 +587,7 @@ fn city_place_house(
     0.85F,
     label="door",
   )
-  city_static(
+  s_static(
     box,
     s_v(along, pos.y + 0.008F, front - 0.03F),
     s_v(door_w + 0.06F, 0.016F, 0.06F),
@@ -789,8 +597,8 @@ fn city_place_house(
     label="door-step",
   )
   if city_hash(pos.x, pos.z, 33.0F) < 0.5F {
-    city_static(
-      city_orb(state),
+    s_static(
+      s_orb(state),
       s_v(along + door_w / 2.0F + 0.03F, pos.y + door_h + 0.035F, front - 0.02F),
       s_v(0.02F, 0.02F, 0.02F),
       Vec3F::zero(),
@@ -806,8 +614,8 @@ fn city_place_house(
         s_v(pos.x + 0.3F * width, pos.y + 1.3F * height, pos.z - 0.24F * depth),
       )
     }
-    city_static(
-      city_unit_box(state),
+    s_static(
+      s_unit_box(state),
       s_v(pos.x + 0.3F * width, pos.y + 1.14F * height, pos.z - 0.24F * depth),
       s_v(0.1F * width, 0.3F * height, 0.1F * width),
       s_v(0.0F, yaw, 0.0F),
@@ -905,8 +713,8 @@ fn city_terrace_wall(
     let za = city_shore(a) + d
     let zb = city_shore(b) + d
     let length = city_sqrt((b - a) * (b - a) + (za - zb) * (za - zb))
-    city_static(
-      city_unit_box(state),
+    s_static(
+      s_unit_box(state),
       s_v((a + b) / 2.0F, level + 0.575F, (za + zb) / 2.0F),
       s_v(length, 1.35F, 0.22F),
       s_v(0.0F, s_atan2(za - zb, b - a), 0.0F),
@@ -931,11 +739,11 @@ fn city_tower(
   spire : Float,
   tint : Int32,
 ) -> Unit {
-  city_static(
-    city_mesh(
+  s_static(
+    s_mesh(
       state,
       "city-tower-wall",
-      city_cylinder_spec(0.5F, 0.5F, 1.0F, 14, atlas=true),
+      s_cylinder_spec(0.5F, 0.5F, 1.0F, 14, atlas=true),
     ),
     s_v(pos.x, pos.y + height / 2.0F, pos.z),
     s_v(radius * 2.0F, height, radius * 2.0F),
@@ -947,7 +755,7 @@ fn city_tower(
     glow=pieces.tower_glow,
     label="tower",
   )
-  city_static(
+  s_static(
     city_spire(state),
     s_v(pos.x, pos.y + height, pos.z),
     s_v(radius * 2.7F, spire, radius * 2.7F),
@@ -971,7 +779,7 @@ fn city_flag(
 ) -> Unit {
   let pole = s_spawn_mesh(
     state,
-    city_post(state),
+    s_post(state),
     at,
     s_v(0.12F, 0.3F, 0.12F),
     Vec3F::zero(),
@@ -1012,13 +820,13 @@ fn city_flag(
 fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
   let y = CITY_CASTLE_Y
   let cz = CITY_CASTLE_Z
-  let battlement = city_mesh(
+  let battlement = s_mesh(
     state,
     "city-battlement",
-    city_merge_spec(city_merlons(state)),
+    s_merge_spec(city_merlons(state)),
   )
   let crenellate = fn(length : Float, at : Vec3F, yaw : Float) -> Unit {
-    city_static(
+    s_static(
       battlement,
       at,
       s_v(length, 1.0F, 0.16F),
@@ -1081,8 +889,8 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
   for step in 0..<15 {
     let top = y - 0.22F * Float::from_int(step + 1)
     let z = cz - 4.725F - 0.25F * Float::from_int(step)
-    city_static(
-      city_unit_box(state),
+    s_static(
+      s_unit_box(state),
       s_v(0.0F, (top + 0.5F) / 2.0F, z),
       s_v(1.0F, top - 0.5F, 0.25F),
       Vec3F::zero(),
@@ -1093,8 +901,8 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
       label="castle-stair",
     )
     for side in [-1.0F, 1.0F] {
-      city_static(
-        city_unit_box(state),
+      s_static(
+        s_unit_box(state),
         s_v(side * 0.57F, (top + 0.8F) / 2.0F, z),
         s_v(0.14F, top + 0.3F - 0.5F, 0.25F),
         Vec3F::zero(),
@@ -1113,11 +921,11 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
     s_v(1.3F, 1.9F, 1.1F),
     s_v(0.2F, y + 0.95F, cz + 0.25F),
   )
-  city_static(
-    city_mesh(
+  s_static(
+    s_mesh(
       state,
       "city-roof-pyramid",
-      city_cylinder_spec(0.7071068F, 0.0F, 1.0F, 4),
+      s_cylinder_spec(0.7071068F, 0.0F, 1.0F, 4),
     ),
     s_v(0.2F, y + 1.9F, cz + 0.25F),
     s_v(1.5F, 0.85F, 1.3F),
@@ -1142,8 +950,8 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
     s_v(1.0F, 1.0F, 0.34F),
     s_v(0.0F, y + 0.5F, cz - 1.4F),
   )
-  city_static(
-    city_unit_box(state),
+  s_static(
+    s_unit_box(state),
     s_v(0.0F, y + 0.26F, cz - 1.575F),
     s_v(0.36F, 0.52F, 0.012F),
     Vec3F::zero(),
@@ -1161,7 +969,7 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
       0.45F,
       0xC8C4BC,
     )
-    city_static(
+    s_static(
       city_sheet(state),
       s_v(side * 0.28F, y + 0.74F, cz - 1.59F),
       s_v(0.14F, 0.42F, 1.0F),
@@ -1193,7 +1001,7 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
   let tip = y + 3.0F + 1.7F
   let crystal = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     s_v(-0.7F, tip + 0.13F, cz + 0.6F),
     s_v(0.14F, 0.22F, 0.14F),
     Vec3F::zero(),
@@ -1203,7 +1011,7 @@ fn city_castle(state : AppState, pieces : CityPieces, rock~ : Int32) -> Int32 {
   s_mat(state, crystal, 0.0F, 0.2F, emissive=3.0F)
   let halo = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     s_v(-0.7F, tip + 0.13F, cz + 0.6F),
     s_v(0.6F, 0.6F, 0.6F),
     Vec3F::zero(),
@@ -1225,8 +1033,8 @@ fn city_stone_block(
   at : Vec3F,
   yaw~ : Float = 0.0F,
 ) -> Unit {
-  city_static(
-    city_unit_box(state),
+  s_static(
+    s_unit_box(state),
     at,
     size,
     s_v(0.0F, yaw, 0.0F),
@@ -1246,7 +1054,7 @@ fn city_merlons(state : AppState) -> Array[JsObject] {
   for index in 0..<16 {
     parts.push(
       s_merge_part(
-        city_unit_box(state),
+        s_unit_box(state),
         s_v(Float::from_int(index) / 16.0F - 0.46875F, 0.045F, 0.0F),
         s_v(1.0F / 36.0F, 0.09F, 1.0F),
       ),
@@ -1279,8 +1087,8 @@ fn city_revetment(
   let piece = fn(a0 : Float, a1 : Float) -> Unit {
     let dx = (s_sin(a1) - s_sin(a0)) * radius
     let dz = (s_cos(a1) - s_cos(a0)) * radius
-    city_static(
-      city_unit_box(state),
+    s_static(
+      s_unit_box(state),
       s_v(
         (s_sin(a0) + s_sin(a1)) * radius / 2.0F,
         (bottom + top) / 2.0F,
@@ -1317,7 +1125,7 @@ fn city_revetment(
 // a lantern's cage about a light at the origin: a plate under it, a cap over it
 // and four bars between
 fn city_lantern_cage(state : AppState) -> Int32 {
-  let box = city_unit_box(state)
+  let box = s_unit_box(state)
   let bars : Array[JsObject] = [
     s_merge_part(box, s_v(0.0F, 0.006F, 0.0F), s_v(0.09F, 0.012F, 0.09F)),
     s_merge_part(box, s_v(0.0F, 0.114F, 0.0F), s_v(0.11F, 0.016F, 0.11F)),
@@ -1333,7 +1141,7 @@ fn city_lantern_cage(state : AppState) -> Int32 {
       )
     }
   }
-  city_mesh(state, "city-lantern-cage", city_merge_spec(bars))
+  s_mesh(state, "city-lantern-cage", s_merge_spec(bars))
 }
 
 ///|
@@ -1343,8 +1151,8 @@ fn city_lantern(
   height : Float,
   warm~ : Int32 = 0xFFA040,
 ) -> Unit {
-  city_static(
-    city_post(state),
+  s_static(
+    s_post(state),
     s_v(at.x, at.y + height / 2.0F, at.z),
     s_v(1.0F, height, 1.0F),
     Vec3F::zero(),
@@ -1357,7 +1165,7 @@ fn city_lantern(
   // one mesh, a part of its batch per lantern: a merge holds two hundred and
   // fifty-six parts, and six each was over
   let top = at.y + height
-  city_static(
+  s_static(
     city_lantern_cage(state),
     s_v(at.x, top, at.z),
     Vec3F::one(),
@@ -1366,8 +1174,8 @@ fn city_lantern(
     0.85F,
     label="lantern-cage",
   )
-  city_static(
-    city_orb(state),
+  s_static(
+    s_orb(state),
     s_v(at.x, top + 0.06F, at.z),
     s_v(0.042F, 0.05F, 0.042F),
     Vec3F::zero(),
@@ -1392,7 +1200,7 @@ fn city_tree(
   let leaves : Array[Int32] = [0x4C7E3A, 0x3E7444]
   let leaf = leaves[(city_hash(x, z, 61.0F) * 2.0F).to_int()]
   if cypress {
-    city_static(
+    s_static(
       city_cypress(state),
       s_v(x, y - 0.02F, z),
       s_v(scale, scale, scale),
@@ -1402,8 +1210,8 @@ fn city_tree(
       label="cypress",
     )
   } else {
-    city_static(
-      city_post(state),
+    s_static(
+      s_post(state),
       s_v(x, y + 0.2F * scale, z),
       s_v(scale, 0.5F * scale, scale),
       Vec3F::zero(),
@@ -1411,7 +1219,7 @@ fn city_tree(
       0.9F,
       label="trunk",
     )
-    city_static(
+    s_static(
       city_crown(state),
       s_v(x, y + 0.62F * scale, z),
       s_v(0.8F * scale, 0.74F * scale, 0.8F * scale),
@@ -1467,7 +1275,7 @@ fn city_island(
   s_mat(state, tree, 0.0F, 0.88F)
   let light = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     s_v(0.52F, 0.34F, -0.3F),
     s_v(0.065F, 0.065F, 0.065F),
     Vec3F::zero(),
@@ -1487,7 +1295,7 @@ fn city_island(
     ] {
     let shard = s_spawn_mesh(
       state,
-      city_orb(state),
+      s_orb(state),
       s_v(dx, -drop, dz),
       s_v(size, size * 1.7F, size),
       Vec3F::zero(),
@@ -1585,7 +1393,7 @@ fn city_pier(
   let length = z_from - z_to
   // the deck is its own entity: the planks repeat along it and the two piers are
   // not the same length
-  let deck = city_box(
+  let deck = s_box(
     state,
     s_v(x, 0.6F, z_to + length / 2.0F),
     s_v(0.9F, 0.07F, length),
@@ -1600,8 +1408,8 @@ fn city_pier(
   for index in 0..<posts {
     let z = z_to + Float::from_int(index) * 0.6F
     for side in [-1.0F, 1.0F] {
-      city_static(
-        city_post(state),
+      s_static(
+        s_post(state),
         s_v(x + side * 0.4F, 0.2F, z),
         s_v(1.1F, 1.0F, 1.1F),
         Vec3F::zero(),
@@ -1667,15 +1475,9 @@ fn city_cargo(
   let (mesh, scale, yaw, colour, label) = if kind == 0 {
     (city_barrel(state), s_v(size, size * 1.2F, size), 0.0F, 0x9A7450, "barrel")
   } else {
-    (
-      city_unit_box(state),
-      s_v(size, size * 0.8F, size),
-      0.4F,
-      0x8A6A48,
-      "crate",
-    )
+    (s_unit_box(state), s_v(size, size * 0.8F, size), 0.4F, 0x8A6A48, "crate")
   }
-  city_static(
+  s_static(
     mesh,
     s_v(at.x, at.y + scale.y / 2.0F, at.z),
     scale,
@@ -1693,18 +1495,18 @@ fn city_cargo(
 // foot, so the jib swings out over the water and back; `yaw` is where it points
 // in the middle of its swing.
 fn city_crane(state : AppState, at : Vec3F, yaw : Float, wood : Int32) -> Unit {
-  let crane = city_mesh(
+  let crane = s_mesh(
     state,
     "city-crane",
-    city_merge_spec([
-      s_merge_part(city_post(state), Vec3F::zero(), s_v(1.0F, 1.3F, 1.0F)),
+    s_merge_spec([
+      s_merge_part(s_post(state), Vec3F::zero(), s_v(1.0F, 1.3F, 1.0F)),
       s_merge_part(
-        city_unit_box(state),
+        s_unit_box(state),
         s_v(0.0F, 1.26F, 0.4F),
         s_v(0.05F, 0.05F, 1.0F),
       ),
       s_merge_part(
-        city_unit_box(state),
+        s_unit_box(state),
         s_v(0.0F, 1.0F, 0.78F),
         s_v(0.012F, 0.52F, 0.012F),
       ),
@@ -1723,7 +1525,7 @@ fn city_crane(state : AppState, at : Vec3F, yaw : Float, wood : Int32) -> Unit {
   // the crate hangs from the rope, in the crane's own frame
   let crate = s_spawn_mesh(
     state,
-    city_unit_box(state),
+    s_unit_box(state),
     s_v(0.0F, 0.42F, 0.78F),
     s_v(0.16F, 0.128F, 0.16F),
     s_v(0.0F, 0.4F, 0.0F),
@@ -1786,7 +1588,7 @@ fn city_rigged_boat(
   s_mat(state, sail, 0.0F, 0.9F, emissive=0.12F)
   let light = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     s_v(0.06F, 1.16F, 0.0F),
     s_v(0.06F, 0.06F, 0.06F),
     Vec3F::zero(),
@@ -1878,7 +1680,7 @@ fn city_quarter(
   track : Int32,
   keys : Array[JsValue],
 ) -> Unit {
-  let houses = city_static_id("house", tint)
+  let houses = s_static_id("house", tint)
   if houses > 0 {
     s_track_keys(
       state,
@@ -1897,17 +1699,17 @@ fn city_quarter(
 // the lighthouse's beam: light that leaves the lamp wide and thins to nothing
 // four and a half units out, each way, going round three times a loop
 fn city_lighthouse_beam(state : AppState, at : Vec3F) -> Unit {
-  let cone = city_mesh(
+  let cone = s_mesh(
     state,
     "city-beam-cone",
-    city_cylinder_spec(0.12F, 0.0F, 1.0F, 8),
+    s_cylinder_spec(0.12F, 0.0F, 1.0F, 8),
   )
   let beam = s_spawn_mesh(
     state,
-    city_mesh(
+    s_mesh(
       state,
       "city-beam",
-      city_merge_spec([
+      s_merge_spec([
         s_merge_part(
           cone,
           s_v(0.5F, 0.0F, 0.0F),
@@ -1948,10 +1750,7 @@ fn city_lighthouse_beam(state : AppState, at : Vec3F) -> Unit {
     "loop",
     "linear",
     480,
-    [
-      s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(480.0F, 0.0F, -city_turns(1.0F), 0.0F),
-    ],
+    [s_key4(0.0F, 0.0F, 0.0F, 0.0F), s_key4(480.0F, 0.0F, -s_turns(1.0F), 0.0F)],
     angles=true,
   )
 }
@@ -1961,7 +1760,7 @@ fn city_lighthouse_beam(state : AppState, at : Vec3F) -> Unit {
 fn city_smoke(state : AppState, at : Vec3F, seed : Int32) -> Unit {
   let puff = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     at,
     s_v(0.042F, 0.042F, 0.042F),
     Vec3F::zero(),
@@ -1989,7 +1788,7 @@ fn city_smoke(state : AppState, at : Vec3F, seed : Int32) -> Unit {
 fn city_fountain(state : AppState, at : Vec3F) -> Unit {
   let drop = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     at,
     s_v(0.022F, 0.022F, 0.022F),
     Vec3F::zero(),
@@ -2025,7 +1824,7 @@ fn city_shooting_star(
 ) -> Unit {
   let star = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     at,
     s_v(0.09F, 0.09F, 0.09F),
     Vec3F::zero(),
@@ -2062,8 +1861,8 @@ fn city_light_string(state : AppState, from : Vec3F, to : Vec3F) -> Unit {
   for index in 1..<=count {
     let share = Float::from_int(index) / Float::from_int(count + 1)
     let sag = 0.07F * s_sin(share * 3.1415927F)
-    city_static(
-      city_orb(state),
+    s_static(
+      s_orb(state),
       s_v(
         from.x + (to.x - from.x) * share,
         from.y + (to.y - from.y) * share - sag,
@@ -2090,10 +1889,10 @@ fn city_awning(
   cloth : Int32,
   wood : Int32,
 ) -> Unit {
-  let post = city_post(state)
-  let box = city_unit_box(state)
+  let post = s_post(state)
+  let box = s_unit_box(state)
   for side in [-1.0F, 1.0F] {
-    city_static(
+    s_static(
       post,
       s_v(at.x + side * width * 0.46F, at.y, at.z - 0.15F),
       s_v(0.7F, 0.36F, 0.7F),
@@ -2102,7 +1901,7 @@ fn city_awning(
       0.85F,
       label="stall-post",
     )
-    city_static(
+    s_static(
       post,
       s_v(at.x + side * width * 0.46F, at.y, at.z + 0.15F),
       s_v(0.7F, 0.3F, 0.7F),
@@ -2112,7 +1911,7 @@ fn city_awning(
       label="stall-post",
     )
   }
-  city_static(
+  s_static(
     box,
     s_v(at.x, at.y + 0.33F, at.z),
     s_v(width, 0.012F, 0.33F),
@@ -2129,7 +1928,7 @@ fn city_awning(
       width / 2.0F +
       (Float::from_int(index) + 0.5F) * width / Float::from_int(count)
     let plain = index % 2 == 1
-    city_static(
+    s_static(
       box,
       s_v(x, at.y + 0.335F, at.z - 0.162F),
       s_v(width / Float::from_int(count), 0.05F, 0.008F),
@@ -2144,7 +1943,7 @@ fn city_awning(
       label="awning-skirt",
     )
   }
-  city_static(
+  s_static(
     box,
     s_v(at.x, at.y + 0.07F, at.z + 0.02F),
     s_v(width * 0.9F, 0.14F, 0.24F),
@@ -2156,7 +1955,7 @@ fn city_awning(
   )
   // what is for sale: three crates and two piles of oranges
   for index in 0..<3 {
-    city_static(
+    s_static(
       box,
       s_v(
         at.x - width * 0.3F + Float::from_int(index) * width * 0.3F,
@@ -2173,8 +1972,8 @@ fn city_awning(
   }
   for pile in 0..<2 {
     for orange in 0..<3 {
-      city_static(
-        city_orb(state),
+      s_static(
+        s_orb(state),
         s_v(
           at.x -
           width * 0.12F +
@@ -2191,8 +1990,8 @@ fn city_awning(
       )
     }
   }
-  city_static(
-    city_orb(state),
+  s_static(
+    s_orb(state),
     s_v(at.x + width * 0.3F, at.y + 0.29F, at.z - 0.1F),
     s_v(0.028F, 0.034F, 0.028F),
     Vec3F::zero(),
@@ -2207,7 +2006,7 @@ fn city_awning(
 // a bench: a seat, a back on its -z side, and two legs of iron. It joins the
 // batches the posts and the gate already fill
 fn city_bench(state : AppState, at : Vec3F, yaw : Float) -> Unit {
-  let box = city_unit_box(state)
+  let box = s_unit_box(state)
   let turned = fn(dx : Float, dz : Float) -> Vec3F {
     s_v(
       at.x + dx * s_cos(yaw) + dz * s_sin(yaw),
@@ -2218,7 +2017,7 @@ fn city_bench(state : AppState, at : Vec3F, yaw : Float) -> Unit {
   let seat = turned(0.0F, 0.0F)
   let back = turned(0.0F, -0.045F)
   let facing = s_v(0.0F, yaw, 0.0F)
-  city_static(
+  s_static(
     box,
     s_v(seat.x, at.y + 0.06F, seat.z),
     s_v(0.34F, 0.016F, 0.09F),
@@ -2227,7 +2026,7 @@ fn city_bench(state : AppState, at : Vec3F, yaw : Float) -> Unit {
     0.85F,
     label="bench",
   )
-  city_static(
+  s_static(
     box,
     s_v(back.x, at.y + 0.105F, back.z),
     s_v(0.34F, 0.07F, 0.012F),
@@ -2238,7 +2037,7 @@ fn city_bench(state : AppState, at : Vec3F, yaw : Float) -> Unit {
   )
   for side in [-1.0F, 1.0F] {
     let leg = turned(side * 0.14F, 0.0F)
-    city_static(
+    s_static(
       box,
       s_v(leg.x, at.y + 0.026F, leg.z),
       s_v(0.016F, 0.052F, 0.08F),
@@ -2279,13 +2078,13 @@ fn city_moorings(state : AppState, ties : Array[(Vec3F, Vec3F)]) -> Unit {
     )
     parts.push(
       s_merge_part(
-        city_mesh(state, "city-rope-\{index}", spec),
+        s_mesh(state, "city-rope-\{index}", spec),
         Vec3F::zero(),
         Vec3F::one(),
       ),
     )
-    city_static(
-      city_post(state),
+    s_static(
+      s_post(state),
       s_v(post.x, post.y + 0.035F, post.z),
       s_v(2.4F, 0.07F, 2.4F),
       Vec3F::zero(),
@@ -2293,8 +2092,8 @@ fn city_moorings(state : AppState, ties : Array[(Vec3F, Vec3F)]) -> Unit {
       0.85F,
       label="bollard",
     )
-    city_static(
-      city_orb(state),
+    s_static(
+      s_orb(state),
       s_v(post.x, post.y + 0.072F, post.z),
       s_v(0.045F, 0.03F, 0.045F),
       Vec3F::zero(),
@@ -2303,8 +2102,8 @@ fn city_moorings(state : AppState, ties : Array[(Vec3F, Vec3F)]) -> Unit {
       label="bollard",
     )
   }
-  city_static(
-    city_mesh(state, "city-ropes", city_merge_spec(parts)),
+  s_static(
+    s_mesh(state, "city-ropes", s_merge_spec(parts)),
     Vec3F::zero(),
     Vec3F::one(),
     Vec3F::zero(),
@@ -2317,10 +2116,10 @@ fn city_moorings(state : AppState, ties : Array[(Vec3F, Vec3F)]) -> Unit {
 ///|
 fn build_scene_13_city(state : AppState) -> Unit {
   engine_do(state, "reset", [to_js(113)])
-  city_batches.clear()
-  city_static_entities.clear()
+  s_static_batches.clear()
+  s_static_entities.clear()
   city_chimneys.clear()
-  city_part_meshes.clear()
+  s_static_parts.clear()
   let budget = js_object_new()
   js_set(budget, "entities", to_js(1024))
   engine_do(state, "worldBudget", [to_js(budget)])
@@ -2350,7 +2149,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
   city_build_ground(state, detail)
   let water = city_water(state)
   // the quay along the shore and the promenade behind it
-  let quay = city_box(
+  let quay = s_box(
     state,
     s_v(0.0F, (CITY_T1 - 0.15F - 0.4F) / 2.0F, 2.0F),
     s_v(16.0F, CITY_T1 + 0.25F, 0.2F),
@@ -2360,7 +2159,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
   )
   engine_do(state, "texture", [to_js(quay), to_js(rock)])
   s_uv(state, quay, 16.0F, 2.0F, 0.0F, 0.0F)
-  let walk = city_box(
+  let walk = s_box(
     state,
     s_v(0.0F, CITY_T1 - 0.08F, 2.55F),
     s_v(16.0F, 0.1F, 1.3F),
@@ -2370,11 +2169,11 @@ fn build_scene_13_city(state : AppState) -> Unit {
   )
   engine_do(state, "texture", [to_js(walk), to_js(rock)])
   s_uv(state, walk, 16.0F, 1.3F, 0.0F, 0.0F)
-  city_static(
-    city_mesh(
+  s_static(
+    s_mesh(
       state,
       "city-tower-wall-centred",
-      city_cylinder_spec(0.5F, 0.5F, 1.0F, 12, atlas=true),
+      s_cylinder_spec(0.5F, 0.5F, 1.0F, 12, atlas=true),
     ),
     s_v(-3.2F, CITY_T1 + 0.08F, 3.9F),
     s_v(0.44F, 0.2F, 0.44F),
@@ -2781,10 +2580,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
     "loop",
     "linear",
     240,
-    [
-      s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(240.0F, 0.0F, 0.0F, city_turns(-1.0F)),
-    ],
+    [s_key4(0.0F, 0.0F, 0.0F, 0.0F), s_key4(240.0F, 0.0F, 0.0F, s_turns(-1.0F))],
     angles=true,
   )
   // three islands float above the harbour; chips of rock float beside them
@@ -2972,7 +2768,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
   // lanterns that rise from the end of a pier, and fireflies over the town
   let spark = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     s_v(-3.2F, 1.3F, -1.9F),
     s_v(0.06F, 0.06F, 0.06F),
     Vec3F::zero(),
@@ -2996,7 +2792,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
   engine_do(state, "emitter", [to_js(rising)])
   let fly = s_spawn_mesh(
     state,
-    city_orb(state),
+    s_orb(state),
     s_v(-1.0F, 3.6F, 7.0F),
     s_v(0.016F, 0.016F, 0.016F),
     Vec3F::zero(),
@@ -3067,7 +2863,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
     )
   }
   // everything that was gathered along the way, one mesh per material
-  city_static_flush(state)
+  s_static_flush(state)
   // The town's windows wake and sleep by quarters: a wall colour is a quarter,
   // and its houses stand in every street, so the lights come and go all over
   // the town at once.
@@ -3235,7 +3031,7 @@ fn build_scene_13_city(state : AppState) -> Unit {
     star_field=0.16F,
     grade_vignette=0.2F,
   )
-  city_release_parts(state)
+  s_release_parts(state)
 }
 
 ///|

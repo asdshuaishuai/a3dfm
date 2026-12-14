@@ -29,7 +29,7 @@ priv struct CityPieces {
 ///|
 // a built mesh kept for the chapter: the engine answers a repeated spec with
 // the mesh that exists, and the page keeps its id at hand
-fn city_mesh(state : AppState, key : String, spec : JsObject) -> Int32 {
+fn s_mesh(state : AppState, key : String, spec : JsObject) -> Int32 {
   let cached = js_get(to_js(state.mesh_cache), key)
   if !(js_is_undefined(cached) || js_is_null(cached)) {
     return from_js(cached)
@@ -37,14 +37,14 @@ fn city_mesh(state : AppState, key : String, spec : JsObject) -> Int32 {
   let result = call_engine(state, "buildMesh", [to_js(spec)])
   let id = js_int(result, "id")
   if id <= 0 {
-    abort("city: could not build \{key}: \{json_stringify(result)}")
+    abort("could not build \{key}: \{json_stringify(result)}")
   }
   js_set(state.mesh_cache, key, to_js(id))
   id
 }
 
 ///|
-fn city_box_spec(
+fn s_box_spec(
   width : Float,
   height : Float,
   depth : Float,
@@ -62,7 +62,7 @@ fn city_box_spec(
 }
 
 ///|
-fn city_cylinder_spec(
+fn s_cylinder_spec(
   bottom : Float,
   top : Float,
   height : Float,
@@ -83,7 +83,7 @@ fn city_cylinder_spec(
 
 ///|
 // a lathe about y: its profile as (radius, height) pairs from the bottom up
-fn city_lathe_spec(profile : Array[Float], segments : Int32) -> JsObject {
+fn s_lathe_spec(profile : Array[Float], segments : Int32) -> JsObject {
   let spec = js_object_new()
   let points : Array[JsValue] = []
   for index in 0..<(profile.length() / 2) {
@@ -96,7 +96,7 @@ fn city_lathe_spec(profile : Array[Float], segments : Int32) -> JsObject {
 }
 
 ///|
-fn city_extrude_spec(polygon : Array[JsValue], height : Float) -> JsObject {
+fn s_extrude_spec(polygon : Array[JsValue], height : Float) -> JsObject {
   let spec = js_object_new()
   js_set(spec, "kind", to_js("extrude"))
   js_set(spec, "height", to_js(height))
@@ -105,7 +105,7 @@ fn city_extrude_spec(polygon : Array[JsValue], height : Float) -> JsObject {
 }
 
 ///|
-fn city_torus_spec(
+fn s_torus_spec(
   major : Float,
   minor : Float,
   major_segments : Int32,
@@ -121,7 +121,7 @@ fn city_torus_spec(
 }
 
 ///|
-fn city_merge_spec(parts : Array[JsObject]) -> JsObject {
+fn s_merge_spec(parts : Array[JsObject]) -> JsObject {
   let spec = js_object_new()
   js_set(spec, "kind", to_js("merge"))
   js_set(spec, "parts", to_js(js_array_from(parts)))
@@ -130,15 +130,15 @@ fn city_merge_spec(parts : Array[JsObject]) -> JsObject {
 
 ///|
 // a plain unit box with its centre at the origin
-fn city_unit_box(state : AppState) -> Int32 {
-  city_mesh(state, "city-unit-box", city_box_spec(1.0F, 1.0F, 1.0F))
+fn s_unit_box(state : AppState) -> Int32 {
+  s_mesh(state, "city-unit-box", s_box_spec(1.0F, 1.0F, 1.0F))
 }
 
 ///|
 // a unit box with the wall atlas, its centre at the origin: a house on its own,
 // the lower and the upper storey of one that jetties out, and a chimney
 fn city_wall_box(state : AppState) -> Int32 {
-  city_mesh(state, "city-wall-box", city_box_spec(1.0F, 1.0F, 1.0F, atlas=true))
+  s_mesh(state, "city-wall-box", s_box_spec(1.0F, 1.0F, 1.0F, atlas=true))
 }
 
 ///|
@@ -149,39 +149,39 @@ fn city_wall_box(state : AppState) -> Int32 {
 // ridge runs across instead of along, and one with a chimney at its side.
 fn city_house(state : AppState, kind : Int32) -> CityHouse {
   let box = city_wall_box(state)
-  let gable = city_mesh(
+  let gable = s_mesh(
     state,
     "city-roof-gable",
-    city_extrude_spec(
+    s_extrude_spec(
       [s_pt2(-0.5F, 0.0F), s_pt2(0.5F, 0.0F), s_pt2(0.0F, 1.0F)],
       1.0F,
     ),
   )
-  let pyramid = city_mesh(
+  let pyramid = s_mesh(
     state,
     "city-roof-pyramid",
-    city_cylinder_spec(0.7071068F, 0.0F, 1.0F, 4),
+    s_cylinder_spec(0.7071068F, 0.0F, 1.0F, 4),
   )
-  let cone = city_mesh(
+  let cone = s_mesh(
     state,
     "city-roof-cone",
-    city_cylinder_spec(0.58F, 0.0F, 1.0F, 12),
+    s_cylinder_spec(0.58F, 0.0F, 1.0F, 12),
   )
   let body = match kind {
     1 =>
-      city_mesh(
+      s_mesh(
         state,
         "city-house-body-1",
-        city_merge_spec([
+        s_merge_spec([
           s_merge_part(box, s_v(0.0F, -0.225F, 0.0F), s_v(1.0F, 0.55F, 1.0F)),
           s_merge_part(box, s_v(0.0F, 0.275F, 0.0F), s_v(0.84F, 0.45F, 0.84F)),
         ]),
       )
     3 =>
-      city_mesh(
+      s_mesh(
         state,
         "city-tower-wall-centred",
-        city_cylinder_spec(0.5F, 0.5F, 1.0F, 12, atlas=true),
+        s_cylinder_spec(0.5F, 0.5F, 1.0F, 12, atlas=true),
       )
     _ => box
   }
@@ -305,13 +305,13 @@ fn city_pieces(state : AppState) -> CityPieces {
 
 ///|
 // a low sphere, a lantern or a bead when it is drawn small
-fn city_orb(state : AppState) -> Int32 {
+fn s_orb(state : AppState) -> Int32 {
   let spec = js_object_new()
   js_set(spec, "kind", to_js("sphere"))
   js_set(spec, "radius", to_js(0.5F))
   js_set(spec, "segments", to_js(6))
   js_set(spec, "rings", to_js(4))
-  city_mesh(state, "city-orb", spec)
+  s_mesh(state, "city-orb", spec)
 }
 
 ///|
@@ -321,16 +321,16 @@ fn city_crown(state : AppState) -> Int32 {
   js_set(spec, "radius", to_js(0.5F))
   js_set(spec, "segments", to_js(7))
   js_set(spec, "rings", to_js(5))
-  city_mesh(state, "city-crown", spec)
+  s_mesh(state, "city-crown", spec)
 }
 
 ///|
 // a cypress: narrow at the foot, widest a third of the way up, a point on top
 fn city_cypress(state : AppState) -> Int32 {
-  city_mesh(
+  s_mesh(
     state,
     "city-cypress",
-    city_lathe_spec(
+    s_lathe_spec(
       [0.03F, 0.0F, 0.15F, 0.14F, 0.14F, 0.42F, 0.08F, 0.78F, 0.0F, 1.12F],
       7,
     ),
@@ -338,13 +338,13 @@ fn city_cypress(state : AppState) -> Int32 {
 }
 
 ///|
-fn city_post(state : AppState) -> Int32 {
-  city_mesh(state, "city-post", city_cylinder_spec(0.04F, 0.035F, 1.0F, 6))
+fn s_post(state : AppState) -> Int32 {
+  s_mesh(state, "city-post", s_cylinder_spec(0.04F, 0.035F, 1.0F, 6))
 }
 
 ///|
 // two triangles of a quad, by its corners round the rim
-fn city_triangles(
+fn s_triangles(
   indices : Array[Int32],
   a : Int32,
   b : Int32,
@@ -457,7 +457,7 @@ fn city_hull() -> (Array[Float], Array[Int32]) {
       for j in 0..<around {
         let a = base + i * ring + j
         let b = a + ring
-        city_triangles(indices, a, b, a + 1, a + 1, b, b + 1)
+        s_triangles(indices, a, b, a + 1, a + 1, b, b + 1)
       }
     }
   }
@@ -483,7 +483,7 @@ fn city_hull() -> (Array[Float], Array[Int32]) {
     }
     for j in 0..<(points.length() / 2 - 1) {
       let a = base + j * 2
-      city_triangles(indices, a, a + 2, a + 1, a + 1, a + 2, a + 3)
+      s_triangles(indices, a, a + 2, a + 1, a + 1, a + 2, a + 3)
     }
   }
   for side in [0, around] {
@@ -588,7 +588,7 @@ fn city_append_box(
         vertices.push(value)
       }
     }
-    city_triangles(indices, base, base + 1, base + 2, base, base + 2, base + 3)
+    s_triangles(indices, base, base + 1, base + 2, base, base + 2, base + 3)
   }
 }
 
@@ -644,7 +644,7 @@ fn city_append_post(
   for side in 0..<sides {
     let here = base + side
     let next = here + ring
-    city_triangles(indices, here, next, here + 1, here + 1, next, next + 1)
+    s_triangles(indices, here, next, here + 1, here + 1, next, next + 1)
   }
 }
 
@@ -749,7 +749,7 @@ fn city_sail_cloth() -> (Array[Float], Array[Int32]) {
     for b in 0..<steps {
       let here = a * (steps + 1) + b
       let next = here + steps + 1
-      city_triangles(indices, here, next, here + 1, here + 1, next, next + 1)
+      s_triangles(indices, here, next, here + 1, here + 1, next, next + 1)
     }
   }
   (vertices, indices)
@@ -763,12 +763,8 @@ fn city_sail(state : AppState) -> Int32 {
 ///|
 // a water wheel standing in the x-y plane, turning about z
 fn city_wheel(state : AppState) -> Int32 {
-  let rim = city_mesh(
-    state,
-    "city-wheel-rim",
-    city_torus_spec(0.3F, 0.026F, 20, 5),
-  )
-  let box = city_unit_box(state)
+  let rim = s_mesh(state, "city-wheel-rim", s_torus_spec(0.3F, 0.026F, 20, 5))
+  let box = s_unit_box(state)
   let standing = s_v(1.5707963F, 0.0F, 0.0F)
   let parts : Array[JsObject] = [
     s_merge_part(rim, s_v(0.0F, 0.0F, -0.08F), Vec3F::one(), rot=standing),
@@ -781,20 +777,20 @@ fn city_wheel(state : AppState) -> Int32 {
         box,
         Vec3F::zero(),
         s_v(0.6F, 0.022F, 0.2F),
-        rot=s_v(0.0F, 0.0F, city_turns(Float::from_int(spoke) / 8.0F)),
+        rot=s_v(0.0F, 0.0F, s_turns(Float::from_int(spoke) / 8.0F)),
       ),
     )
   }
-  city_mesh(state, "city-wheel", city_merge_spec(parts))
+  s_mesh(state, "city-wheel", s_merge_spec(parts))
 }
 
 ///|
 // a spire with the concave sweep of a storybook tower
 fn city_spire(state : AppState) -> Int32 {
-  city_mesh(
+  s_mesh(
     state,
     "city-spire",
-    city_lathe_spec(
+    s_lathe_spec(
       [
         0.5F, 0.0F, 0.44F, 0.1F, 0.34F, 0.28F, 0.24F, 0.5F, 0.14F, 0.74F, 0.05F,
         0.92F, 0.0F, 1.0F,
@@ -951,15 +947,15 @@ fn city_rock_mesh(
 ///|
 // a barrel: the cylinder the chapter already builds, as its own mesh
 fn city_barrel(state : AppState) -> Int32 {
-  city_mesh(state, "city-barrel", city_cylinder_spec(0.42F, 0.46F, 1.0F, 10))
+  s_mesh(state, "city-barrel", s_cylinder_spec(0.42F, 0.46F, 1.0F, 10))
 }
 
 ///|
 fn city_island_grass(state : AppState) -> Int32 {
-  city_mesh(
+  s_mesh(
     state,
     "city-island-grass",
-    city_lathe_spec(
+    s_lathe_spec(
       [0.0F, 0.19F, 0.62F, 0.175F, 0.96F, 0.13F, 1.02F, 0.09F, 0.0F, 0.08F],
       14,
     ),
@@ -968,18 +964,18 @@ fn city_island_grass(state : AppState) -> Int32 {
 
 ///|
 // a fraction of a turn as radians
-fn city_turns(turns : Float) -> Float {
+fn s_turns(turns : Float) -> Float {
   turns * 6.2831855F
 }
 
 ///|
 // a sheet that stands up: the plane is built lying in x-z
 fn city_sheet(state : AppState) -> Int32 {
-  let lying = city_mesh(state, "city-sheet-lying", js_object_with_kind_plane())
-  city_mesh(
+  let lying = s_mesh(state, "city-sheet-lying", js_spec_plane())
+  s_mesh(
     state,
     "city-sheet",
-    city_merge_spec([
+    s_merge_spec([
       s_merge_part(
         lying,
         Vec3F::zero(),
@@ -991,7 +987,7 @@ fn city_sheet(state : AppState) -> Int32 {
 }
 
 ///|
-fn js_object_with_kind_plane() -> JsObject {
+fn js_spec_plane() -> JsObject {
   let spec = js_object_new()
   js_set(spec, "kind", to_js("plane"))
   js_set(spec, "width", to_js(1.0F))

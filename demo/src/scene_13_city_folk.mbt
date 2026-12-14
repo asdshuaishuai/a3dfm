@@ -201,15 +201,7 @@ fn folk_grid(mesh : FolkMesh, rings : Int32, sides : Int32) -> Unit {
     for side in 0..<sides {
       let here = base + ring * (sides + 1) + side
       let next = here + sides + 1
-      city_triangles(
-        mesh.indices,
-        here,
-        next,
-        here + 1,
-        here + 1,
-        next,
-        next + 1,
-      )
+      s_triangles(mesh.indices, here, next, here + 1, here + 1, next, next + 1)
     }
   }
 }
@@ -383,7 +375,7 @@ fn folk_box(
         0.0F,
       )
     }
-    city_triangles(
+    s_triangles(
       mesh.indices,
       base,
       base + 1,

@@ -11,7 +11,7 @@ import { create_agent_field } from "../../_build/js/release/build/packages/runti
 import { headless_build_scene } from "../../_build/js/release/build/demo/src/src.js";
 
 const bytes = new Uint8Array(await readFile(new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url)));
-const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"];
+const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
 const pad = (text, width) => String(text).padStart(width);
 
 function caps() {

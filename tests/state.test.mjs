@@ -585,7 +585,7 @@ test("the scene probe's round: a stride of one shows every face the tick, a long
 
 test("every chapter but the black hole draws its scene probe on a round of six: a structure reads the atlas itself and keeps the whole probe", () => {
   const strides = headless_scene_list().map((meta) => [meta.id, meta.indirectStride]);
-  assert.equal(strides.length, 13);
+  assert.equal(strides.length, 14);
   assert.deepEqual(strides.filter(([, stride]) => stride !== 6), [["blackhole", 1]]);
 });
 

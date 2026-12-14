@@ -272,6 +272,25 @@ fn showcase_scenes() -> Array[SceneMeta] {
       indirect_stride: 6,
       hidden: false,
     },
+    SceneMeta::{
+      index: 13,
+      id: "yggdrasil",
+      code: "14",
+      title: "黑龙尼德霍格与世界之树",
+      tags: "蒙皮的龙 · 世界之树 · 根源之井 · 扩散填充的树冠 · 符文 · 拉塔托斯克",
+      summary: "世界之树从根源之井里长出来，树冠是一片扩散出来的场；黑龙尼德霍格盘在树根上啃噬树干，符文绕着树干转，松鼠在树干上上下奔走，鹰在树梢盘旋。镜头从岸上绕树一周，推到龙首，再沿着树干仰视树冠。",
+      animated: true,
+      play_length: 1440,
+      default_tick: 360,
+      compare_tick: 360,
+      still_samples: 16,
+      still_aperture: 0.5F,
+      still_focus: 14.0F,
+      frame_scale: 1.0F,
+      auto_quality: true,
+      indirect_stride: 6,
+      hidden: false,
+    },
   ]
 }
 

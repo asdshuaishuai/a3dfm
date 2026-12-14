@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1251,6 +1251,103 @@ test("the ash is alive and Norse: the dragon's spine and jaw follow closed forms
     assert.ok(start.draws[index].model.every((value, slot) => Math.abs(value - again.draws[index].model[slot]) < 1e-6),
       `${start.draws[index].label} moves across the seam`);
   }
+});
+
+test("the eagle skin is one atlas per map: every albedo texel opaque, the head white and the body brown, the bill yellow and glossier than the feathers, the eye the glossiest, each row of the wing darker than the one before, the ramp rows flat, the normal map a unit field", () => {
+  const albedo = new Uint8Array(eag_skin_debug(0));
+  const normal = new Uint8Array(eag_skin_debug(1));
+  const roughness = new Uint8Array(eag_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 512 * 4);
+  assert.equal(normal.length, 512 * 256 * 4);
+  assert.equal(roughness.length, 512 * 256 * 4);
+  let leastAlpha = 255;
+  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+  assert.equal(leastAlpha, 255);
+  // The atlases are stored bottom row first, and a region is a rectangle x, y from the bottom,
+  // width, height, with a three-texel gutter; the roughness is at half the resolution.
+  const regions = { body: [0, 256, 512, 256], head: [0, 64, 256, 192], bill: [384, 160, 240, 96] };
+  const average = (map, half, [x, y, w, h], channel) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y + 6; row < y + h - 6; row += 2) {
+      for (let column = x + 6; column < x + w - 6; column += 2) {
+        const at = ((half ? row >> 1 : row) * (half ? 512 : 1024) + (half ? column >> 1 : column)) * 4 + channel;
+        sum += map[at];
+        count += 1;
+      }
+    }
+    return sum / count;
+  };
+  const light = (rect) => (average(albedo, false, rect, 0) + average(albedo, false, rect, 1) + average(albedo, false, rect, 2)) / 3;
+  const headLight = light(regions.head);
+  const bodyLight = light(regions.body);
+  assert.ok(headLight > 170, `the head reads white (${headLight.toFixed(0)})`);
+  assert.ok(bodyLight < headLight * 0.3, `the body reads dark brown (${bodyLight.toFixed(0)} against ${headLight.toFixed(0)})`);
+  assert.ok(average(albedo, false, regions.body, 0) > average(albedo, false, regions.body, 2) * 1.6, "brown: well more red than blue");
+  assert.ok(average(albedo, false, regions.bill, 0) > average(albedo, false, regions.bill, 2) + 70, "the bill's red stands over its blue");
+  assert.ok(average(albedo, false, regions.bill, 1) > average(albedo, false, regions.bill, 2) + 50, "and its green too: yellow");
+  // four bands of feather up the wing's rectangle, b from its floor: coverts, greater coverts,
+  // secondaries, primaries, each darker than the one before
+  const band = (index) => [640, 256 + 64 * index, 384, 64];
+  for (let index = 1; index < 4; index += 1) {
+    assert.ok(light(band(index)) < light(band(index - 1)), `band ${index} (${light(band(index)).toFixed(0)}) is darker than band ${index - 1} (${light(band(index - 1)).toFixed(0)})`);
+  }
+  assert.ok(light(band(3)) < light(band(0)) * 0.7, "the primaries are much darker than the coverts");
+  // roughness
+  const bodyRough = average(roughness, true, regions.body, 0) / 255;
+  const billRough = average(roughness, true, regions.bill, 0) / 255;
+  let leastEye = 255;
+  for (let row = 163; row < 253; row += 1) {
+    for (let column = 819; column < 909; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
+  }
+  assert.ok(bodyRough > 0.8, `the feathers are dull (${bodyRough.toFixed(2)})`);
+  assert.ok(billRough < 0.5, `the bill is glossier than the feathers (${billRough.toFixed(2)})`);
+  assert.ok(leastEye <= 0.13 * 255 + 1, `the eye's iris is the glossiest thing on the bird (${leastEye})`);
+  // the ramp block is 112 x 72 texels at (912, 160); its rows are four texels tall and start three
+  // texels above the block's floor: the lid's row is white, its margin's row dark
+  const ramp = (row) => {
+    const at = ((163 + row * 4 + 2) * 1024 + 968) * 4;
+    return albedo[at] + albedo[at + 1] + albedo[at + 2];
+  };
+  assert.ok(ramp(0) > 600, `the lid's row is white (${ramp(0)})`);
+  assert.ok(ramp(1) < 150, `its margin's row is dark (${ramp(1)})`);
+  // every normal a unit vector that faces out of its surface
+  let worst = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const x = (normal[at] - 127.5) / 127.5;
+    const y = (normal[at + 1] - 127.5) / 127.5;
+    const z = (normal[at + 2] - 127.5) / 127.5;
+    assert.ok(z > 0, `a normal turned into its surface at texel ${at / 4}`);
+    worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
+  }
+  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+});
+
+test("the ash's eagle is one mesh off the sculpting pipeline turned to face along its limb, its three maps bound, and the moon climbs to the crown", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "yggdrasil"));
+  const plan = engine.renderAt(1380);
+  const draw = plan.draws.find((item) => item.label === "eagle-vedrfolnir");
+  assert.ok(draw, "the eagle is drawn at the last shot");
+  assert.ok(draw.textureId > 0 && draw.normalTextureId > 0 && draw.roughnessTextureId > 0, "its albedo, normal and roughness maps are bound");
+  const manifest = engine.installManifest();
+  const mesh = manifest.meshes.find((item) => item.id === draw.meshId) ?? manifest.meshes[draw.meshId - 1];
+  assert.equal(mesh.vertexCount, 6289, "vertices");
+  assert.equal(mesh.indexCount, 30456, "indices");
+  // the first column of the model is where the rest frame's ahead ends up: level, along the
+  // fifth limb's heading, the turn the limb's own angle gives
+  const turn = 2.2;
+  assert.ok(Math.abs(draw.model[0] - Math.cos(turn)) < 2e-3 && Math.abs(draw.model[2] - Math.sin(turn)) < 2e-3 && Math.abs(draw.model[1]) < 1e-4, `the eagle faces along its limb (${draw.model[0].toFixed(3)}, ${draw.model[1].toFixed(3)}, ${draw.model[2].toFixed(3)})`);
+  // the moon holds over the island for the first four legs and has climbed for the last two
+  const moon = (tick) => {
+    const sample = engine.sampleTracks(tick).find((item) => item.id === 6).value;
+    return [sample.x, sample.y, sample.z];
+  };
+  const low = moon(0);
+  const high = moon(1200);
+  assert.ok(Math.abs(low[0] + 9) < 1e-3 && Math.abs(low[1] - 12) < 1e-3 && Math.abs(low[2] - 6) < 1e-3, `the moon over the island (${low.join(", ")})`);
+  assert.deepEqual(moon(860), low, "it holds until the camera leaves the Norns");
+  assert.ok(high[1] > low[1] + 6, `it has climbed by the eagle's shot (${high[1].toFixed(2)})`);
 });
 
 test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {

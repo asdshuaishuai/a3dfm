@@ -63,18 +63,20 @@ fn ygg_trunk_radius(height : Float) -> Float {
 }
 
 ///|
-// bark: long plates over deep fissures. A jittered lattice gives the plates,
-// twenty-two round the tile and two along it, so each is eleven
-// times as long as it is wide, with shoulders rounded to a flattish top; fibres run along them. The tile's fine
-// detail is laid on when its maps are made
+// bark: long plates over narrow furrows. A jittered lattice gives the plates,
+// twenty-four round the tile and three along it, about three times as long as
+// they are wide on the bole, with flattish tops and short shoulders; fibres run
+// along them, and every plate is pushed out by its own share, so no two catch
+// the light alike. The tile's fine detail is laid on when its maps are made
 fn ygg_bark_relief(u : Float, v : Float) -> Float {
-  let (heart, rim) = o_plate(u, v, 22, 2, 3.0F)
-  let plate = s_smooth(rim / 0.22F)
-  let crown = city_max(1.0F - heart * 0.9F, 0.0F)
-  let fibre = o_fbm(u * 2.0F, v * 0.5F, 24.0F, 11.0F, 2)
+  let (heart, rim, own) = o_plate(u, v, 24, 3, 3.0F)
+  let plate = s_smooth(rim / 0.1F)
+  let crown = city_max(1.0F - heart * 0.85F, 0.0F)
+  let fibre = o_fbm(u * 3.0F, v * 0.4F, 24.0F, 11.0F, 2)
   let sway = o_fbm(u, v, 6.0F, 5.0F, 3)
-  plate * (0.35F + 0.5F * crown + 0.15F * sway + (fibre - 0.5F) * 0.2F) +
-  (1.0F - plate) * 0.05F
+  plate * (0.34F + 0.3F * crown + 0.2F * own + 0.16F * sway) +
+  (fibre - 0.5F) * 0.18F +
+  (1.0F - plate) * 0.12F
 }
 
 ///|
@@ -83,8 +85,10 @@ fn ygg_bark_detail(u : Float, v : Float) -> Float {
 }
 
 ///|
-// ash bark: grey-brown plates, dark where the fissures shut out the sky, moss
-// in what is shut in, the ridges rubbed pale and lichen on their tops
+// ash bark: dark grey-brown plates, each a shade of its own, darker where the
+// fissures shut out the sky, moss in what is shut in, the ridges rubbed pale
+// and lichen on their tops. Dark on purpose: under a moon it is the light
+// that separates the plates, not the colour
 fn ygg_bark_shade(
   u : Float,
   v : Float,
@@ -95,28 +99,27 @@ fn ygg_bark_shade(
   _upward : Float,
 ) -> (Int32, Int32, Int32, Int32) {
   let tone = city_max(city_min(h, 1.0F), 0.0F)
+  let (_, _, own) = o_plate(u, v, 24, 3, 3.0F)
   let shut = 1.0F - sky
   let moss = o_fbm(u, v, 7.0F, 23.0F, 2)
   let lichen = o_noise(u, v, 11, 31)
   let speck = o_noise(u, v, 96, 19) - 0.5F
-  let green = city_min(city_max(moss - 0.45F, 0.0F) * 3.8F * shut * shut, 1.0F)
+  let green = city_min(city_max(moss - 0.42F, 0.0F) * 3.4F * shut, 1.0F)
   let wear = city_min(city_max(0.0F - bend, 0.0F) * 2.0F, 1.0F) * tone
-  let pale = city_min(city_max(lichen - 0.76F, 0.0F) * 3.2F * tone, 1.0F)
-  let mut r = (34.0F + tone * 52.0F + speck * 22.0F) *
-    (1.0F - 0.55F * shut * shut)
-  let mut g = (34.0F + tone * 50.0F + speck * 21.0F) *
-    (1.0F - 0.5F * shut * shut)
-  let mut b = (33.0F + tone * 46.0F + speck * 20.0F) *
-    (1.0F - 0.55F * shut * shut)
-  r = r + (46.0F - r) * green
-  g = g + (72.0F - g) * green
+  let pale = city_min(city_max(lichen - 0.8F, 0.0F) * 3.0F * tone, 1.0F)
+  let base = 19.0F + tone * 30.0F + own * 15.0F
+  let mut r = (base + speck * 14.0F + 3.0F) * (1.0F - 0.5F * shut * shut)
+  let mut g = (base + speck * 14.0F + 1.0F) * (1.0F - 0.45F * shut * shut)
+  let mut b = (base + speck * 12.0F + 4.0F) * (1.0F - 0.5F * shut * shut)
+  r = r + (40.0F - r) * green
+  g = g + (62.0F - g) * green
   b = b + (36.0F - b) * green
-  r = r + (150.0F - r) * pale
-  g = g + (152.0F - g) * pale
-  b = b + (142.0F - b) * pale
-  r = r + (128.0F - r) * wear * 0.5F
-  g = g + (126.0F - g) * wear * 0.5F
-  b = b + (120.0F - b) * wear * 0.5F
+  r = r + (108.0F - r) * pale
+  g = g + (112.0F - g) * pale
+  b = b + (100.0F - b) * pale
+  r = r + (96.0F - r) * wear * 0.45F
+  g = g + (96.0F - g) * wear * 0.45F
+  b = b + (92.0F - b) * wear * 0.45F
   (o_byte(r / 255.0F), o_byte(g / 255.0F), o_byte(b / 255.0F), 255)
 }
 
@@ -151,7 +154,7 @@ fn ygg_rock_relief(u : Float, v : Float) -> Float {
     4,
   )
   let bed = 0.5F + 0.5F * s_sin(3.1415927F * (v * 14.0F + (warp - 0.5F) * 6.0F))
-  let (_, rim) = o_plate(u, v, 6, 6, 53.0F)
+  let (_, rim, _) = o_plate(u, v, 6, 6, 53.0F)
   let crack = s_smooth(rim / 0.12F)
   broad * 0.66F + bed * 0.2F + crack * 0.07F
 }
@@ -168,8 +171,8 @@ fn ygg_lying(across : Float, upward : Float) -> Float {
 }
 
 ///|
-// wet basalt: blue-grey, dark in the pits, moss in what is shut in, and pale
-// dust or frost wherever a face lies flat
+// wet basalt: dark blue-grey, darker in the pits, moss in what is shut in,
+// and a little pale dust wherever a face lies flat
 fn ygg_rock_shade(
   u : Float,
   v : Float,
@@ -191,15 +194,17 @@ fn ygg_rock_shade(
   let dust = ygg_lying(across, upward) *
     (0.35F + 0.65F * tone) *
     city_min(city_max(0.5F - shut, 0.0F) * 2.5F, 1.0F)
-  let mut r = (40.0F + tone * 60.0F + speck * 22.0F) * (1.0F - 0.55F * pit)
-  let mut g = (44.0F + tone * 62.0F + speck * 22.0F) * (1.0F - 0.5F * pit)
-  let mut b = (52.0F + tone * 66.0F + speck * 24.0F) * (1.0F - 0.5F * pit)
-  r = r + (50.0F - r) * green
-  g = g + (78.0F - g) * green
-  b = b + (52.0F - b) * green
-  r = r + (150.0F - r) * dust * 0.7F
-  g = g + (158.0F - g) * dust * 0.7F
-  b = b + (172.0F - b) * dust * 0.7F
+  let mut r = (25.0F + tone * 34.0F + speck * 14.0F) * (1.0F - 0.55F * pit)
+  let mut g = (28.0F + tone * 37.0F + speck * 14.0F) * (1.0F - 0.5F * pit)
+  let mut b = (34.0F + tone * 42.0F + speck * 15.0F) * (1.0F - 0.5F * pit)
+  r = r + (44.0F - r) * green
+  g = g + (70.0F - g) * green
+  b = b + (48.0F - b) * green
+  // dark on purpose: under the moon a wet stone is told by what it reflects,
+  // and a pale one reads as snow
+  r = r + (98.0F - r) * dust * 0.45F
+  g = g + (104.0F - g) * dust * 0.45F
+  b = b + (116.0F - b) * dust * 0.45F
   (o_byte(r / 255.0F), o_byte(g / 255.0F), o_byte(b / 255.0F), 255)
 }
 
@@ -357,14 +362,20 @@ fn ygg_leaflet(
       o_pow(s_sin(share * 3.1415927F), 0.75F) *
       (1.0F - 0.22F * tooth)
     if o_abs(across) < half {
-      let r = 52.0F + shade * 22.0F
-      let g = 92.0F + shade * 28.0F
-      let b = 46.0F + shade * 14.0F
+      // dark at the foot and along the edge, palest just off the rib, mottled,
+      // with the side veins leaving the rib at a slant
+      let edge = city_min((half - o_abs(across)) / 0.035F, 1.0F)
+      let mottle = o_noise(dx + 0.5F, dy, 64, 77)
+      let vein = o_abs(s_sin((along - o_abs(across) * 1.4F) * 150.0F))
+      let lit = (0.7F + 0.3F * share) *
+        (0.82F + 0.36F * mottle) *
+        (0.6F + 0.4F * s_smooth(edge))
+      let rib = city_min(city_max(0.5F - vein * 9.0F, 0.0F) * 2.0F, 1.0F)
+      let r = (30.0F + shade * 16.0F) * lit + rib * 10.0F
+      let g = (56.0F + shade * 20.0F) * lit + rib * 14.0F
+      let b = (40.0F + shade * 12.0F) * lit + rib * 8.0F
       if o_abs(across) < 0.004F {
-        return o_rgb(r / 255.0F + 0.16F, g / 255.0F + 0.16F, b / 255.0F + 0.08F)
-      }
-      if half - o_abs(across) < 0.009F {
-        return o_rgb(r / 255.0F * 0.7F, g / 255.0F * 0.72F, b / 255.0F * 0.7F)
+        return o_rgb(r / 255.0F + 0.1F, g / 255.0F + 0.11F, b / 255.0F + 0.05F)
       }
       return o_rgb(r / 255.0F, g / 255.0F, b / 255.0F)
     }
@@ -419,7 +430,11 @@ fn ygg_leaf_tint(index : Int32) -> Int32 {
   let share = Float::from_int(index)
   let v = 0.6F + 0.4F * city_hash(share, 1.0F, 1.0F)
   let warm = city_hash(share, 2.0F, 1.0F)
-  o_rgb(v * (0.84F + 0.24F * warm), v * (0.96F + 0.04F * warm), v * 0.78F)
+  // one leaf in six has turned: the ash's yellow
+  if warm > 0.84F {
+    return o_rgb(v * 1.3F, v * 1.02F, v * 0.5F)
+  }
+  o_rgb(v * (0.8F + 0.22F * warm), v * (0.96F + 0.04F * warm), v * 0.86F)
 }
 
 ///|
@@ -441,9 +456,9 @@ fn ygg_grass_card() -> JsUint8Array {
         let half = 0.022F * (1.0F - along) + 0.0015F
         if o_abs(dx - centre) < half {
           colour = o_rgb(
-            (40.0F + along * 74.0F) * (0.8F + tone * 0.4F) / 255.0F,
-            (72.0F + along * 78.0F) * (0.8F + tone * 0.4F) / 255.0F,
-            (40.0F + along * 34.0F) * (0.8F + tone * 0.4F) / 255.0F,
+            (26.0F + along * 54.0F) * (0.8F + tone * 0.4F) / 255.0F,
+            (48.0F + along * 70.0F) * (0.8F + tone * 0.4F) / 255.0F,
+            (36.0F + along * 34.0F) * (0.8F + tone * 0.4F) / 255.0F,
           )
         }
       }
@@ -502,34 +517,36 @@ fn ygg_foam_card() -> JsUint8Array {
   o_pixels(256, fn(u : Float, v : Float) -> (Int32, Int32, Int32, Int32) {
     let streak = o_fbm(u, v * 0.25F, 8.0F, 83.0F, 3)
     let lace = o_fbm(u, v, 20.0F, 89.0F, 3)
-    let level = s_smooth((streak * 0.6F + lace * 0.4F - 0.52F) / 0.2F)
-    (208, 224, 232, o_byte(level * 0.9F))
+    let level = s_smooth((streak * 0.6F + lace * 0.4F - 0.6F) / 0.16F)
+    (196, 212, 220, o_byte(level * 0.85F))
   })
 }
 
 ///|
-// the northern lights: a thin bright foot, green, and rays that rise from it
-// and fade, violet higher up, with gaps where the curtain is thin
+// the northern lights: broad curtains with dark gaps between them, each with
+// a thin bright green foot, rays inside a curtain that thin out with height
+// and turn violet. Seen from the island the band is minified many times
+// over, so the curtains carry the picture and the rays are its grain: a card
+// of rays alone averaged into one pale band with an edge
 fn ygg_aurora_card() -> JsUint8Array {
   o_pixels(256, fn(u : Float, v : Float) -> (Int32, Int32, Int32, Int32) {
-    let foot = 0.08F + 0.14F * city_tiled_noise(u, 0.3F, 6.0F, 97.0F)
+    let curtain = o_fbm(u, 0.3F, 5.0F, 97.0F, 2)
+    let gate = s_smooth((curtain - 0.42F) / 0.22F)
+    let foot = 0.05F + 0.1F * o_noise(u, 0.3F, 7, 99)
     let above = v - foot
-    let ray = city_tiled_noise(u, 0.3F, 64.0F, 101.0F) * 0.55F +
-      city_tiled_noise(u, 0.3F, 20.0F, 103.0F) * 0.45F
-    let glow = if above < 0.0F {
+    let ray = o_fbm(u, above * 0.25F, 48.0F, 101.0F, 2)
+    let fine = o_noise(u, above * 0.12F, 96, 103)
+    let shape = if above < 0.0F {
       0.0F
     } else {
-      let edge = s_smooth(above / 0.025F)
-      let fade = (1.0F - s_smooth((above - 0.1F) / 0.55F)) *
-        (0.15F + 0.85F * ray)
-      let shaft = s_smooth((ray - 0.45F) / 0.25F) *
-        (1.0F - s_smooth((above - 0.05F) / 0.7F)) *
-        0.8F
-      city_min(edge * (fade * 0.6F + shaft * 0.7F), 0.8F)
+      let rise = s_smooth(above / 0.02F)
+      let fade = 1.0F - s_smooth((above - 0.06F) / 0.62F)
+      rise * fade * (0.25F + 0.75F * ray) * (0.7F + 0.3F * fine)
     }
+    let glow = city_min(gate * shape, 0.85F)
     let climb = s_smooth(above / 0.5F)
     (
-      o_byte(glow * (0.3F + 0.3F * climb)),
+      o_byte(glow * (0.25F + 0.35F * climb)),
       o_byte(glow * (0.95F - 0.6F * climb)),
       o_byte(glow * (0.6F + 0.3F * climb)),
       o_byte(glow * 0.75F),
@@ -543,7 +560,7 @@ fn ygg_ground_colour(x : Float, z : Float, y : Float) -> Int32 {
   let moss = o_fbm((x + 16.0F) / 32.0F, (z + 16.0F) / 32.0F, 14.0F, 61.0F, 3)
   let wet = s_smooth((YGG_SEA + 0.9F - y) / 0.9F)
   let green = city_max(moss - 0.46F, 0.0F) * 1.8F * (1.0F - wet)
-  let tone = 0.82F - wet * 0.42F
+  let tone = 0.66F - wet * 0.3F
   o_rgb(
     tone * (1.0F - green * 0.55F),
     tone * (1.0F - green * 0.15F),
@@ -593,6 +610,9 @@ fn ygg_ground(state : AppState, rock : YggMaps) -> Int32 {
     label="ground",
   )
   ygg_wear(state, id, rock, 0.0F, clearcoat=0.12F)
+  // half the dielectric sheen: at the full one the wet ground outshines the
+  // stone and the root under the moon, and its speckle is all the eye reads
+  engine_do(state, "specular", [to_js(id), to_js(0.5F)])
   id
 }
 
@@ -611,8 +631,10 @@ fn ygg_sea(state : AppState) -> Int32 {
     call_engine(state, "uploadProceduralTexture", [to_js(cfg)]),
     "id",
   )
+  // the sheet runs out far beyond where the haze has made it the sky's own
+  // colour: one that stops nearer leaves its edge as a line across the horizon
   let mesh = s_upload_mesh_cached(state, "ygg-sea", fn() {
-    let half = 96.0F
+    let half = 600.0F
     let t = half / 1.9F
     let vertices : Array[Float] = [
       -half,
@@ -709,8 +731,12 @@ fn ygg_disc(
 }
 
 ///|
-// the water of the two wells: Hvergelmir seethes with foam over it and a
-// ripple of its own, Urðarbrunnr lies pale and still
+// the water of the two wells: both dark under the moon, with a highlight the
+// ripples break up (a flat mirror here would give back the analytic sky and
+// nothing else, which is a pale disc with an edge: there is no screen-space
+// reflection in this chapter), Hvergelmir
+// seethes with foam lit like anything else over it and a ripple of its own,
+// Urðarbrunnr lies still
 fn ygg_wells(state : AppState) -> Unit {
   let cfg = js_object_new()
   js_set(cfg, "kind", to_js("waterNormal"))
@@ -729,10 +755,10 @@ fn ygg_wells(state : AppState) -> Unit {
     s_v(YGG_WELL_X, YGG_SEA, YGG_WELL_Z),
     Vec3F::one(),
     Vec3F::zero(),
-    0x123440,
+    0x132A31,
     label="hvergelmir",
   )
-  s_mat(state, well, 0.0F, 0.03F, clearcoat=1.0F)
+  s_mat(state, well, 0.0F, 0.14F, clearcoat=0.6F)
   engine_do(state, "normalTexture", [to_js(well), to_js(seethe)])
   s_track_keys(state, 4, well, "uvOffset", "loop", "linear", YGG_LOOP, [
     s_key4(0.0F, 0.0F, 0.0F, 0.0F),
@@ -755,10 +781,11 @@ fn ygg_wells(state : AppState) -> Unit {
     0xFFFFFF,
     label="foam",
   )
-  s_mat(state, foam, 0.0F, 0.6F, emissive=0.7F)
+  // foam the moon lights, blended like anything else: additive and lit from
+  // within it was a lamp in the ground, a pale disc with an edge
+  s_mat(state, foam, 0.0F, 0.75F, emissive=0.12F, scatter=0.3F)
   engine_do(state, "texture", [to_js(foam), to_js(foam_id)])
-  engine_do(state, "opacity", [to_js(foam), to_js(0.55F)])
-  engine_do(state, "opacityMode", [to_js(foam), to_js("additive")])
+  engine_do(state, "opacity", [to_js(foam), to_js(0.9F)])
   s_track_keys(state, 5, foam, "uvOffset", "loop", "linear", YGG_LOOP, [
     s_key4(0.0F, 0.0F, 0.0F, 0.0F),
     s_key4(Float::from_int(YGG_LOOP), 1.0F, -1.0F, 0.0F),
@@ -770,10 +797,10 @@ fn ygg_wells(state : AppState) -> Unit {
     s_v(YGG_URD_X, floor + 0.42F, YGG_URD_Z),
     Vec3F::one(),
     Vec3F::zero(),
-    0xAEBEBA,
+    0x162A31,
     label="urth-well",
   )
-  s_mat(state, urd, 0.0F, 0.06F, emissive=0.05F, clearcoat=0.6F)
+  s_mat(state, urd, 0.0F, 0.1F, clearcoat=0.5F)
   engine_do(state, "normalTexture", [to_js(urd), to_js(seethe)])
 }
 
@@ -1002,6 +1029,48 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
 }
 
 ///|
+// where the camera ends to look at the eagle on its perch, facing along
+// `heading`: the far stop two and a half units out on the bird's right and the
+// near one a little round towards its front, so the bird fills a quarter of
+// the frame and then more than half; and what both look at. The crown leaves
+// the perch and both lines of sight open
+fn ygg_eagle_stops(perch : Vec3F, heading : Vec3F) -> (Vec3F, Vec3F, Vec3F) {
+  let lift = s_v(0.0F, 1.0F, 0.0F)
+  let right = o_norm(o_cross(heading, lift))
+  let far = o_add(
+    o_add(o_add(perch, o_scale(heading, 0.15F)), o_scale(right, 2.3F)),
+    o_scale(lift, 0.85F),
+  )
+  let near = o_add(
+    o_add(o_add(perch, o_scale(heading, 0.95F)), o_scale(right, 1.25F)),
+    o_scale(lift, 0.62F),
+  )
+  let look = o_add(o_add(perch, o_scale(heading, 0.08F)), o_scale(lift, 0.6F))
+  (far, near, look)
+}
+
+///|
+// what the crown's leaves keep clear of: the eagle's perch and a little air
+// round the bird, then a chain of points down each line of sight
+fn ygg_eagle_clear(perch : Vec3F, heading : Vec3F) -> Array[Vec3F] {
+  let lift = s_v(0.0F, 1.0F, 0.0F)
+  let (far, near, _) = ygg_eagle_stops(perch, heading)
+  let keep : Array[Vec3F] = [
+    perch,
+    o_add(perch, o_scale(heading, 0.6F)),
+    o_sub(o_add(perch, o_scale(heading, 0.6F)), o_scale(lift, 0.3F)),
+    o_add(perch, o_scale(lift, 0.7F)),
+    o_add(o_sub(perch, o_scale(heading, 0.3F)), o_scale(lift, 0.4F)),
+  ]
+  for stop in [far, near] {
+    for step in 1..<=5 {
+      keep.push(o_lerp(stop, perch, Float::from_int(step) / 6.0F))
+    }
+  }
+  keep
+}
+
+///|
 // the crown: twelve limbs that leave the trunk in two tiers, each with three that
 // leave it and two from each of those, in one mesh that sways on a bone at the
 // foot of each limb; their leaves and the vines under them sway with
@@ -1027,6 +1096,25 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
   let tips : Array[Vec3F] = []
   let headings : Array[Vec3F] = []
   let bark_of = fn(_share : Float) -> Int32 { YGG_BOUGH_COLOUR }
+  // the eagle's limb is the fifth: its tip, worked out ahead of the loop, is
+  // where the bird perches, and the leaves keep clear of it and of the lines
+  // the last two shots look along
+  let eagle_heading = s_v(s_cos(turns[4]), 0.0F, s_sin(turns[4]))
+  let eagle_foot = o_add(
+    s_v(0.05F, lifts[4], -2.0F),
+    o_scale(eagle_heading, ygg_trunk_radius(lifts[4]) * 0.5F),
+  )
+  let eagle_perch = o_add(
+    o_add(
+      eagle_foot,
+      o_add(
+        o_scale(eagle_heading, reaches[4]),
+        s_v(0.0F, climbs[4] * 0.9F, 0.0F),
+      ),
+    ),
+    s_v(0.0F, 0.08F, 0.0F),
+  )
+  let open = ygg_eagle_clear(eagle_perch, eagle_heading)
   for index in 0..<12 {
     let share = Float::from_int(index)
     let turn = turns[index]
@@ -1103,6 +1191,8 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
         31 + index * 11 + part,
         ygg_leaf_tint,
         both=true,
+        keep=open,
+        clear=0.62F,
       )
       o_cards(
         leaves,
@@ -1114,6 +1204,8 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
         97 + index * 11 + part,
         ygg_leaf_tint,
         both=true,
+        keep=open,
+        clear=0.62F,
       )
       for twig in 0..<2 {
         let aside = way + (if twig == 0 { 0.6F } else { -0.6F })
@@ -1149,6 +1241,8 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
           151 + index * 9 + part * 2 + twig,
           ygg_leaf_tint,
           both=true,
+          keep=open,
+          clear=0.62F,
         )
       }
     }
@@ -1206,7 +1300,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
     0xFFFFFF,
     label="leaves",
   )
-  s_mat(state, crown, 0.0F, 0.55F, scatter=0.7F)
+  s_mat(state, crown, 0.0F, 0.55F, scatter=0.4F, emissive=0.05F)
   engine_do(state, "texture", [to_js(crown), to_js(leaf_id)])
   engine_do(state, "opacityMode", [to_js(crown), to_js("cutout")])
   let vines_mesh = folk_mesh_id(state, "ygg-vines", vines)
@@ -1219,7 +1313,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
     0xFFFFFF,
     label="vines",
   )
-  s_mat(state, hang, 0.0F, 0.6F, scatter=0.4F)
+  s_mat(state, hang, 0.0F, 0.6F, scatter=0.25F)
   engine_do(state, "texture", [to_js(hang), to_js(vine_id)])
   engine_do(state, "opacityMode", [to_js(hang), to_js("cutout")])
   let bones : Array[JsValue] = [to_js(limbs)]
@@ -1322,7 +1416,7 @@ fn ygg_grass(state : AppState) -> Unit {
     0xFFFFFF,
     label="grass",
   )
-  s_mat(state, tufts, 0.0F, 0.6F, scatter=0.45F)
+  s_mat(state, tufts, 0.0F, 0.6F, scatter=0.3F)
   engine_do(state, "texture", [to_js(tufts), to_js(grass_id)])
   engine_do(state, "opacityMode", [to_js(tufts), to_js("cutout")])
   let ferns_mesh = folk_mesh_id(state, "ygg-ferns", ferns)
@@ -1335,7 +1429,7 @@ fn ygg_grass(state : AppState) -> Unit {
     0xFFFFFF,
     label="ferns",
   )
-  s_mat(state, brakes, 0.0F, 0.55F, scatter=0.45F)
+  s_mat(state, brakes, 0.0F, 0.55F, scatter=0.3F)
   engine_do(state, "texture", [to_js(brakes), to_js(leaf_id)])
   engine_do(state, "opacityMode", [to_js(brakes), to_js("cutout")])
   let bones : Array[JsValue] = [to_js(tufts)]
@@ -1353,37 +1447,6 @@ fn ygg_grass(state : AppState) -> Unit {
   }
   folk_skin(state, tufts_mesh, bones, grass)
   folk_skin(state, ferns_mesh, bones, ferns)
-}
-
-///|
-// one triangular face of a stone round `centre`: three vertices of its own,
-// facing flat out from it. A face with no area is left out
-fn ygg_facet(
-  mesh : FolkMesh,
-  centre : Vec3F,
-  a : Vec3F,
-  b : Vec3F,
-  c : Vec3F,
-  colour : Int32,
-) -> Unit {
-  let raw = o_cross(o_sub(b, a), o_sub(c, a))
-  let reach = o_length(raw)
-  if reach < 0.00000001F {
-    return
-  }
-  let facing = o_scale(raw, 1.0F / reach)
-  let base = (mesh.vertices.length() / 8).to_int()
-  let rim = if o_dot(facing, o_sub(a, centre)) < 0.0F {
-    [c, b, a]
-  } else {
-    [a, b, c]
-  }
-  let maps = [(0.0F, 0.0F), (1.0F, 0.0F), (0.5F, 1.0F)]
-  for index in 0..<3 {
-    let (u, v) = maps[index]
-    o_vertex(mesh, rim[index], facing, colour, 0, 0, 0.0F, u, v)
-    mesh.indices.push(base + index)
-  }
 }
 
 ///|
@@ -1441,20 +1504,6 @@ fn ygg_clear(x : Float, z : Float, reach : Float, spine : Array[Vec3F]) -> Bool 
 // wide, turned, spread and set down
 fn ygg_rocks(state : AppState, rock : YggMaps, spine : Array[Vec3F]) -> Unit {
   let mesh = folk_mesh_new()
-  let skin = fn(theta : Float, phi : Float, seed : Float) -> Vec3F {
-    let nx = s_sin(theta) * s_cos(phi)
-    let ny = s_cos(theta)
-    let nz = s_sin(theta) * s_sin(phi)
-    let broad = city_noise(nx * 1.6F + 4.0F, nz * 1.6F + ny * 1.1F, 1.0F, seed)
-    let fine = city_noise(
-      nz * 2.6F + 9.0F,
-      ny * 2.4F - nx * 1.5F,
-      1.0F,
-      seed + 7.0F,
-    )
-    let reach = 0.48F + broad * 0.68F + (fine - 0.5F) * 0.26F
-    s_v(nx * reach, ny * reach, nz * reach)
-  }
   let place = fn(
     at : Vec3F,
     scale : Vec3F,
@@ -1463,40 +1512,37 @@ fn ygg_rocks(state : AppState, rock : YggMaps, spine : Array[Vec3F]) -> Unit {
     rings : Int32,
     sides : Int32,
   ) -> Unit {
-    let turn = s_cos(yaw)
-    let bend = s_sin(yaw)
-    let foot = s_v(at.x, at.y - scale.y * 0.2F, at.z)
-    let lay = fn(point : Vec3F) -> Vec3F {
-      let across = point.x * scale.x
-      let deep = point.z * scale.z
-      o_add(
-        foot,
-        s_v(
-          across * turn + deep * bend,
-          point.y * scale.y,
-          deep * turn - across * bend,
-        ),
-      )
-    }
-    let seed = if city_hash(at.x, at.z, 1.0F) > 0.5F { 5.0F } else { 9.0F }
-    for ring in 0..<rings {
-      let theta0 = 3.1415927F * Float::from_int(ring) / Float::from_int(rings)
-      let theta1 = 3.1415927F *
-        Float::from_int(ring + 1) /
-        Float::from_int(rings)
-      for side in 0..<sides {
-        let phi0 = 6.2831853F * Float::from_int(side) / Float::from_int(sides)
-        let phi1 = 6.2831853F *
-          Float::from_int(side + 1) /
-          Float::from_int(sides)
-        let a = skin(theta0, phi0, seed)
-        let b = skin(theta1, phi0, seed)
-        let c = skin(theta0, phi1, seed)
-        let d = skin(theta1, phi1, seed)
-        ygg_facet(mesh, foot, lay(a), lay(b), lay(c), colour)
-        ygg_facet(mesh, foot, lay(b), lay(d), lay(c), colour)
-      }
-    }
+    let seed = 3.0F + city_hash(at.x * 3.1F, at.z * 2.7F, 1.0F) * 30.0F
+    // a stone is one smooth blob a field of its angles pushes in and out, so
+    // its map lies over the whole of it and the light runs round it: separate
+    // flat faces read as a cut gem however fine the map
+    o_blob(
+      mesh,
+      s_v(at.x, at.y - scale.y * 0.2F, at.z),
+      scale,
+      yaw,
+      rings + 4,
+      sides + 8,
+      fn(theta : Float, phi : Float) -> Float {
+        let nx = s_sin(theta) * s_cos(phi)
+        let ny = s_cos(theta)
+        let nz = s_sin(theta) * s_sin(phi)
+        let broad = city_noise(
+          nx * 1.6F + 4.0F,
+          nz * 1.6F + ny * 1.1F,
+          1.0F,
+          seed,
+        )
+        let fine = city_noise(
+          nz * 2.6F + 9.0F,
+          ny * 2.4F - nx * 1.5F,
+          1.0F,
+          seed + 7.0F,
+        )
+        0.5F + broad * 0.56F + (fine - 0.5F) * 0.2F
+      },
+      tint=fn(_ring : Int32) -> Int32 { colour },
+    )
   }
   // round the seething well, on the side the root does not come in from
   for index in 0..<13 {
@@ -1670,7 +1716,7 @@ fn ygg_aurora(state : AppState) -> Unit {
     0xFFFFFF,
     label="aurora",
   )
-  s_mat(state, id, 0.0F, 1.0F, emissive=0.9F)
+  s_mat(state, id, 0.0F, 1.0F, emissive=0.6F)
   engine_do(state, "emissiveTexture", [to_js(id), to_js(card)])
   engine_do(state, "opacityMode", [to_js(id), to_js("additive")])
   s_track_keys(state, 8, id, "uvOffset", "loop", "linear", YGG_LOOP, [
@@ -1882,15 +1928,14 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   let lift = s_v(0.0F, 1.0F, 0.0F)
   let crown_side = s_v(-7.8F, 15.2F, 0.5F)
   let crown_look = s_v(2.0F, 15.5F, -2.5F)
-  let eagle_far = o_add(
-    o_add(perch, o_scale(heading, 3.2F)),
-    o_scale(lift, 0.9F),
-  )
-  let eagle_near = o_add(
-    o_add(perch, o_scale(heading, 2.7F)),
-    o_scale(lift, 0.75F),
-  )
-  let eagle_look = o_add(perch, o_scale(lift, 0.6F))
+  // the eagle from its right, a little above it, the far stop off its beam
+  // and the near one round towards its front: a bird is read in profile, and
+  // head on it is a ball with a spike. The crown's stop stands behind the
+  // bird on this same side, so the camera comes round it and never through it
+  let eagle_right = o_norm(o_cross(heading, lift))
+  // two and a half units out at the far stop and one and two thirds at the
+  // near one, so the bird fills a quarter of the frame and then more than half
+  let (eagle_far, eagle_near, eagle_look) = ygg_eagle_stops(perch, heading)
   let legs : Array[(Float, Int32, Vec3F, Vec3F, Vec3F, Vec3F)] = [
     (0.0F, 300, near, nearer, look, look),
     (300.0F, 340, nearer, wide, look, dragon),
@@ -1938,6 +1983,27 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
     YGG_LOOP,
     camera_keys,
   )
+  // The moon rises with the camera. The key is a point light that falls off
+  // with the square of its distance, so no one place lights both the ground
+  // and a crown fifteen units above it: from the ground's place the eagle is
+  // lit from below and three times over, from the crown's the island goes
+  // dark. It holds for the first four legs and climbs while the camera does,
+  // to the upper left in front of the crown, twelve units from the eagle.
+  let moon_low = s_v(-9.0F, 12.0F, 6.0F)
+  // over the last shot's shoulder, the camera's side of the bird and a little
+  // in front of it, eleven units from it: the face and the near flank take the
+  // light, the white of the head is the brightest thing in the frame and
+  // nothing is clipped
+  let moon_high = o_add(
+    o_add(o_add(perch, o_scale(lift, 8.0F)), o_scale(eagle_right, 7.0F)),
+    o_scale(heading, 3.5F),
+  )
+  s_track_keys(state, 6, 0, "lightPosition", "loop", "smooth", YGG_LOOP, [
+    s_key4(0.0F, moon_low.x, moon_low.y, moon_low.z),
+    s_key4(860.0F, moon_low.x, moon_low.y, moon_low.z),
+    s_key4(1160.0F, moon_high.x, moon_high.y, moon_high.z),
+    s_key4(Float::from_int(YGG_LOOP), moon_high.x, moon_high.y, moon_high.z),
+  ])
   s_track_keys(
     state,
     2,
@@ -1954,8 +2020,8 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
     to_js(1.5F),
   ])
   engine_do(state, "light", [
-    to_js(vec3_array(s_v(-13.0F, 17.0F, 9.0F))),
-    to_js(0xAFC2E6),
+    to_js(vec3_array(s_v(-9.0F, 12.0F, 6.0F))),
+    to_js(0xD6E2FA),
   ])
   ignore(
     s_place_lamp(
@@ -2003,20 +2069,20 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
 // tier steps down on that machine either way
 fn ygg_environment() -> JsObject {
   let env = js_object_new()
-  js_set(env, "exposure", to_js(1.7F))
+  js_set(env, "exposure", to_js(1.5F))
   js_set(env, "ambientColor", to_js(0x5E7096))
-  js_set(env, "ambientIntensity", to_js(0.85F))
+  js_set(env, "ambientIntensity", to_js(0.55F))
   js_set(env, "ambientModel", to_js("sky"))
-  js_set(env, "skyBackground", to_js(0.55F))
-  js_set(env, "shadowSoftness", to_js(0.85F))
+  js_set(env, "skyBackground", to_js(0.35F))
+  js_set(env, "shadowSoftness", to_js(0.5F))
   js_set(env, "ssrStrength", to_js(0.0F))
-  js_set(env, "aoStrength", to_js(0.65F))
+  js_set(env, "aoStrength", to_js(0.9F))
   js_set(env, "aoRadius", to_js(0.8F))
   js_set(env, "bloomStrength", to_js(0.2F))
   js_set(env, "bloomThreshold", to_js(1.3F))
   js_set(env, "lampShadows", to_js(0.0F))
-  js_set(env, "haze", to_js(0.45F))
-  js_set(env, "hazeDistance", to_js(24.0F))
+  js_set(env, "haze", to_js(0.95F))
+  js_set(env, "hazeDistance", to_js(48.0F))
   js_set(env, "starField", to_js(0.3F))
   js_set(env, "gradeSaturation", to_js(0.9F))
   js_set(env, "gradeContrast", to_js(1.1F))

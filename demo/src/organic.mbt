@@ -439,6 +439,8 @@ fn o_cards(
   lean~ : Float = 1.6F,
   tall~ : Float = 1.0F,
   both~ : Bool = false,
+  keep~ : Array[Vec3F] = [],
+  clear~ : Float = 0.0F,
 ) -> Unit {
   for index in 0..<count {
     let a = city_hash(Float::from_int(seed), Float::from_int(index), 1.0F)
@@ -459,6 +461,17 @@ fn o_cards(
         direction.z * reach.z * reach_by,
       ),
     )
+    // a card that would stand within `clear` of a point of `keep` is left
+    // out: what something perches on, or a line of sight to it, stays open
+    let mut blocked = false
+    for point in keep {
+      if o_length(o_sub(point, at)) < clear {
+        blocked = true
+      }
+    }
+    if blocked {
+      continue
+    }
     let facing = o_norm(s_v(e * 2.0F - 1.0F, lean + f, (d - 0.5F) * 2.0F))
     let right = o_norm(o_cross(facing, s_v(0.21F, 1.0F, 0.17F)))
     let upward = o_cross(right, facing)
@@ -785,7 +798,7 @@ fn o_plate(
   across : Int32,
   along : Int32,
   seed : Float,
-) -> (Float, Float) {
+) -> (Float, Float, Float) {
   let wide = Float::from_int(across)
   let deep = Float::from_int(along)
   let x = u * wide
@@ -794,6 +807,7 @@ fn o_plate(
   let row = y.floor()
   let mut best = 9.0F
   let mut second = 9.0F
+  let mut plate = 0.0F
   for dj in -1..<=1 {
     for di in -1..<=1 {
       let cx = column + Float::from_int(di)
@@ -809,12 +823,71 @@ fn o_plate(
       if d < best {
         second = best
         best = d
+        plate = o_hash(wx.to_int(), wy.to_int(), grain + 2)
       } else if d < second {
         second = d
       }
     }
   }
-  (best, second - best)
+  (best, second - best, plate)
+}
+
+///|
+// a blob: a sphere's grid, every vertex of it shared by its neighbours and
+// pushed in or out by a field of its two angles, shaded smooth off that field
+// and carrying one map over the whole of it. `rings` from pole to pole,
+// `sides` round
+fn o_blob(
+  mesh : FolkMesh,
+  at : Vec3F,
+  scale : Vec3F,
+  yaw : Float,
+  rings : Int32,
+  sides : Int32,
+  field : (Float, Float) -> Float,
+  tint~ : (Int32) -> Int32,
+) -> Unit {
+  let turn = s_cos(yaw)
+  let bend = s_sin(yaw)
+  let point = fn(theta : Float, phi : Float) -> Vec3F {
+    let reach = field(theta, phi)
+    let nx = s_sin(theta) * s_cos(phi) * reach
+    let deep = s_sin(theta) * s_sin(phi) * reach
+    let across = nx * scale.x
+    let full = deep * scale.z
+    s_v(
+      at.x + across * turn + full * bend,
+      at.y + s_cos(theta) * reach * scale.y,
+      at.z + full * turn - across * bend,
+    )
+  }
+  for ring in 0..<=rings {
+    let theta = 3.1415927F * Float::from_int(ring) / Float::from_int(rings)
+    let colour = tint(ring)
+    for side in 0..<=sides {
+      let phi = 6.2831853F * Float::from_int(side) / Float::from_int(sides)
+      let here = point(theta, phi)
+      let mut facing = o_cross(
+        o_sub(point(theta, phi + 0.01F), point(theta, phi - 0.01F)),
+        o_sub(point(theta + 0.01F, phi), point(theta - 0.01F, phi)),
+      )
+      if o_dot(facing, o_sub(here, at)) < 0.0F {
+        facing = o_scale(facing, -1.0F)
+      }
+      o_vertex(
+        mesh,
+        here,
+        o_norm(facing),
+        colour,
+        0,
+        0,
+        0.0F,
+        Float::from_int(side) / Float::from_int(sides),
+        Float::from_int(ring) / Float::from_int(rings),
+      )
+    }
+  }
+  folk_grid(mesh, rings, sides)
 }
 
 ///|

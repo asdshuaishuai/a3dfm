@@ -687,12 +687,13 @@ fn s_sink_upload(
   state : AppState,
   key : String,
   build : (MeshSink) -> Unit,
+  capacity~ : Int32 = 6000,
 ) -> Int32 {
   let cached = js_get(to_js(state.mesh_cache), key)
   if !(js_is_undefined(cached) || js_is_null(cached)) {
     return from_js(cached)
   }
-  let counting = s_sink_new(6000 * 8, true)
+  let counting = s_sink_new(capacity * 8, true)
   build(counting)
   let data = js_f32_array_new(counting.cursor)
   let sink = MeshSink::{ data, cursor: 0, indices: [], indexed: false, }

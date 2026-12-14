@@ -532,35 +532,15 @@ fn o_at(
   column : Int32,
   row : Int32,
 ) -> Float {
-  let wrap = fn(value : Int32) -> Int32 {
-    let rest = value % side
-    if rest < 0 {
-      rest + side
-    } else {
-      rest
-    }
+  let mut across = column % side
+  if across < 0 {
+    across = across + side
   }
-  field[wrap(row) * side + wrap(column)]
-}
-
-///|
-// the slope of a relief at a texel, across and up the map
-fn o_slope(
-  field : Array[Float],
-  side : Int32,
-  column : Int32,
-  row : Int32,
-) -> (Float, Float) {
-  let unit = 1.0F / Float::from_int(side)
-  let across = (
-      o_at(field, side, column + 1, row) - o_at(field, side, column - 1, row)
-    ) /
-    (2.0F * unit)
-  let upward = (
-      o_at(field, side, column, row + 1) - o_at(field, side, column, row - 1)
-    ) /
-    (2.0F * unit)
-  (across, upward)
+  let mut along = row % side
+  if along < 0 {
+    along = along + side
+  }
+  field[along * side + across]
 }
 
 ///|
@@ -577,59 +557,50 @@ fn o_byte(value : Float) -> Int32 {
 }
 
 ///|
-// A map from what each texel shows of a relief: where it is, how high it is
-// and how it slopes
-fn o_map(
-  side : Int32,
-  field : Array[Float],
-  shade : (Float, Float, Float, Float, Float) -> (Int32, Int32, Int32, Int32),
-) -> JsUint8Array {
-  let data = js_u8_array_new(side * side * 4)
-  let unit = 1.0F / Float::from_int(side)
-  for row in 0..<side {
-    let v = (Float::from_int(row) + 0.5F) * unit
-    for column in 0..<side {
-      let u = (Float::from_int(column) + 0.5F) * unit
-      let (across, upward) = o_slope(field, side, column, row)
-      let (r, g, b, a) = shade(
-        u,
-        v,
-        o_at(field, side, column, row),
-        across,
-        upward,
-      )
-      let at = (row * side + column) * 4
-      u8_set(data, at, r)
-      u8_set(data, at + 1, g)
-      u8_set(data, at + 2, b)
-      u8_set(data, at + 3, a)
-    }
-  }
-  data
+// noise in 0..1 that tiles over the unit square, in `octaves` octaves from
+// `cells` lattice points to a side
+
+///|
+// an integer hash to 0..1: multiplications that wrap and shifts that mix
+fn o_hash(across : Int32, along : Int32, seed : Int32) -> Float {
+  let mut mixed = across * 374761393 + along * 668265263 + seed * 2135248149
+  mixed = (mixed ^ (mixed >> 13)) * 1274126177
+  mixed = mixed ^ (mixed >> 16)
+  Float::from_int(mixed & 16777215) / 16777216.0F
 }
 
 ///|
-// the normal map of a relief, written the way the engine writes its own
-fn o_normal_map(
-  side : Int32,
-  field : Array[Float],
-  strength : Float,
-) -> JsUint8Array {
-  o_map(side, field, fn(
-    _u : Float,
-    _v : Float,
-    _h : Float,
-    across : Float,
-    upward : Float,
-  ) {
-    let x = 0.0F - across * strength
-    let y = 0.0F - upward * strength
-    let length = (x * x + y * y + 1.0F).sqrt()
-    let channel = fn(value : Float) -> Int32 {
-      o_byte((value / length + 1.0F) * 0.5F)
-    }
-    (channel(x), channel(y), 255, 255)
-  })
+// the lattice point under a coordinate, wrapped to the lattice's side
+fn o_cell(at : Int32, cells : Int32) -> Int32 {
+  let rest = at % cells
+  if rest < 0 {
+    rest + cells
+  } else {
+    rest
+  }
+}
+
+///|
+// value noise in 0..1 on a lattice of `cells` points to a side, smooth at
+// every point of it, that tiles over the unit square
+fn o_noise(u : Float, v : Float, cells : Int32, seed : Int32) -> Float {
+  let x = u * Float::from_int(cells)
+  let y = v * Float::from_int(cells)
+  let column = x.floor().to_int()
+  let row = y.floor().to_int()
+  let rest_x = x - x.floor()
+  let rest_y = y - y.floor()
+  let ease_x = rest_x * rest_x * (3.0F - 2.0F * rest_x)
+  let ease_y = rest_y * rest_y * (3.0F - 2.0F * rest_y)
+  let here = o_cell(column, cells)
+  let next = o_cell(column + 1, cells)
+  let low = o_cell(row, cells)
+  let high = o_cell(row + 1, cells)
+  let near = o_hash(here, low, seed) +
+    (o_hash(next, low, seed) - o_hash(here, low, seed)) * ease_x
+  let far = o_hash(here, high, seed) +
+    (o_hash(next, high, seed) - o_hash(here, high, seed)) * ease_x
+  near + (far - near) * ease_y
 }
 
 ///|
@@ -644,14 +615,13 @@ fn o_fbm(
 ) -> Float {
   let mut sum = 0.0F
   let mut weight = 0.0F
-  let mut reach = cells
+  let mut reach = cells.to_int()
+  let base = seed.to_int()
   let mut amplitude = 1.0F
   for octave in 0..<octaves {
-    sum = sum +
-      city_tiled_noise(u, v, reach, seed + Float::from_int(octave) * 7.0F) *
-      amplitude
+    sum = sum + o_noise(u, v, reach, base + octave * 17) * amplitude
     weight = weight + amplitude
-    reach = reach * 2.0F
+    reach = reach * 2
     amplitude = amplitude * 0.5F
   }
   sum / weight
@@ -698,4 +668,350 @@ fn o_pixels(
 // a colour from three channels in 0..1
 fn o_rgb(r : Float, g : Float, b : Float) -> Int32 {
   (o_byte(r) << 16) | (o_byte(g) << 8) | o_byte(b)
+}
+
+///|
+// A skin pushed out by a relief: a vertex moves along its normal by `depth`
+// times how far the relief stands above its middle, read where the vertex
+// falls in the map. With rings close enough the relief shows in the silhouette
+fn o_relief_skin(
+  mesh : FolkMesh,
+  stations : Array[OrganicStation],
+  sides : Int32,
+  repeat : Float,
+  tint~ : (Int32) -> Int32,
+  around~ : Float = 1.0F,
+  relief~ : (Float, Float) -> Float,
+  depth~ : Float,
+) -> Unit {
+  for index in 0..<stations.length() {
+    let station = stations[index]
+    let colour = tint(index)
+    for side in 0..<=sides {
+      let angle = 6.2831853F * Float::from_int(side) / Float::from_int(sides)
+      let across = s_cos(angle)
+      let upward = s_sin(angle)
+      let facing = o_norm(
+        o_add(
+          o_scale(
+            station.side,
+            across / (if station.wide > 0.001F { station.wide } else { 0.001F }),
+          ),
+          o_scale(
+            station.up,
+            upward / (if station.high > 0.001F { station.high } else { 0.001F }),
+          ),
+        ),
+      )
+      let u = around * Float::from_int(side) / Float::from_int(sides)
+      let v = station.distance / repeat
+      let lift = (relief(u, v) - 0.5F) * depth
+      o_vertex(
+        mesh,
+        o_add(
+          o_add(
+            station.at,
+            o_add(
+              o_scale(station.side, across * station.wide),
+              o_scale(station.up, upward * station.high),
+            ),
+          ),
+          o_scale(facing, lift),
+        ),
+        facing,
+        colour,
+        station.first,
+        station.second,
+        station.share,
+        u,
+        v,
+      )
+    }
+  }
+  folk_grid(mesh, stations.length() - 1, sides)
+}
+
+///|
+// a limb whose skin a relief pushes out
+fn o_limb_relief(
+  mesh : FolkMesh,
+  points : Array[Vec3F],
+  count : Int32,
+  radius : (Float) -> Float,
+  sides : Int32,
+  repeat : Float,
+  flat~ : Float = 1.0F,
+  around~ : Float = 1.0F,
+  relief~ : (Float, Float) -> Float,
+  depth~ : Float,
+  tint~ : (Float) -> Int32,
+) -> Unit {
+  let joints = o_path(points, count)
+  let wides : Array[Float] = []
+  let highs : Array[Float] = []
+  let (firsts, seconds, shares) = o_rigid(count)
+  for index in 0..<count {
+    let t = if count > 1 {
+      Float::from_int(index) / Float::from_int(count - 1)
+    } else {
+      0.0F
+    }
+    let reach = radius(t)
+    wides.push(reach)
+    highs.push(reach * flat)
+  }
+  let stations = o_stations(joints, wides, highs, firsts, seconds, shares)
+  let ring = stations.length()
+  o_relief_skin(
+    mesh,
+    stations,
+    sides,
+    repeat,
+    tint=fn(index : Int32) -> Int32 {
+      tint(Float::from_int(index) / Float::from_int(ring - 1))
+    },
+    around~,
+    relief~,
+    depth~,
+  )
+}
+
+///|
+// The plate a point of a jittered lattice lies on: how far it is from the
+// lattice's nearest point, and from the line between two (nothing on the line)
+fn o_plate(
+  u : Float,
+  v : Float,
+  across : Int32,
+  along : Int32,
+  seed : Float,
+) -> (Float, Float) {
+  let wide = Float::from_int(across)
+  let deep = Float::from_int(along)
+  let x = u * wide
+  let y = v * deep
+  let column = x.floor()
+  let row = y.floor()
+  let mut best = 9.0F
+  let mut second = 9.0F
+  for dj in -1..<=1 {
+    for di in -1..<=1 {
+      let cx = column + Float::from_int(di)
+      let cy = row + Float::from_int(dj)
+      let wx = (cx % wide + wide) % wide
+      let wy = (cy % deep + deep) % deep
+      let grain = seed.to_int()
+      let px = cx + o_hash(wx.to_int(), wy.to_int(), grain)
+      let py = cy + o_hash(wx.to_int(), wy.to_int(), grain + 1)
+      let dx = x - px
+      let dy = y - py
+      let d = (dx * dx + dy * dy).sqrt()
+      if d < best {
+        second = best
+        best = d
+      } else if d < second {
+        second = d
+      }
+    }
+  }
+  (best, second - best)
+}
+
+///|
+// The field at twice the side: every sample of it, between its neighbours,
+// raised by a fine `detail` read where it falls in the map, so one map carries
+// two scales of a surface
+fn o_refined(
+  field : Array[Float],
+  side : Int32,
+  detail : (Float, Float) -> Float,
+) -> Array[Float] {
+  let fine = side * 2
+  let span = Float::from_int(side)
+  let out : Array[Float] = []
+  for row in 0..<fine {
+    let v = (Float::from_int(row) + 0.5F) / Float::from_int(fine)
+    let fy = v * span - 0.5F
+    let y0 = fy.floor()
+    for column in 0..<fine {
+      let u = (Float::from_int(column) + 0.5F) / Float::from_int(fine)
+      let fx = u * span - 0.5F
+      let x0 = fx.floor()
+      let rest_x = fx - x0
+      let rest_y = fy - y0
+      let at_x = x0.to_int()
+      let at_y = y0.to_int()
+      let low = o_at(field, side, at_x, at_y)
+      let near = low + (o_at(field, side, at_x + 1, at_y) - low) * rest_x
+      let high = o_at(field, side, at_x, at_y + 1)
+      let far = high + (o_at(field, side, at_x + 1, at_y + 1) - high) * rest_x
+      out.push(near + (far - near) * rest_y + detail(u, v))
+    }
+  }
+  out
+}
+
+///|
+// how much of its sky a point of a relief sees: the steepest rise of the
+// ground round it, in six directions, each as far as `reach` samples
+fn o_sky(
+  field : Array[Float],
+  side : Int32,
+  column : Int32,
+  row : Int32,
+  reach : Float,
+) -> Float {
+  let here = o_at(field, side, column, row)
+  let mut open = 1.0F
+  let steps_x = [1.0F, 0.5F, -0.5F, -1.0F, -0.5F, 0.5F]
+  let steps_y = [0.0F, 0.8660254F, 0.8660254F, 0.0F, -0.8660254F, -0.8660254F]
+  for turn in 0..<6 {
+    let step_x = steps_x[turn]
+    let step_y = steps_y[turn]
+    let mut steepest = 0.0F
+    for stride in 1..<=3 {
+      let run = Float::from_int(stride * stride) * reach
+      let rise = o_at(
+          field,
+          side,
+          (Float::from_int(column) + step_x * run + 0.5F).floor().to_int(),
+          (Float::from_int(row) + step_y * run + 0.5F).floor().to_int(),
+        ) -
+        here
+      let slope = rise / run
+      if slope > steepest {
+        steepest = slope
+      }
+    }
+    open = open * (1.0F - city_min(steepest * 30.0F, 0.8F))
+  }
+  open
+}
+
+///|
+// a relief's bend at a texel: below zero on a ridge, above zero in a pit
+fn o_bend(
+  field : Array[Float],
+  side : Int32,
+  column : Int32,
+  row : Int32,
+) -> Float {
+  (
+    o_at(field, side, column + 1, row) +
+    o_at(field, side, column - 1, row) +
+    o_at(field, side, column, row + 1) +
+    o_at(field, side, column, row - 1) -
+    4.0F * o_at(field, side, column, row)
+  ) *
+  4.0F
+}
+
+///|
+// A map from what each texel shows of a relief and of what is round it: where
+// it is, how high it stands, how much sky it sees, whether it is a ridge or a
+// pit, and how it slopes across and up the map
+fn o_layered(
+  field : Array[Float],
+  shade : (Float, Float, Float, Float, Float, Float, Float) -> (
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+  ),
+) -> JsUint8Array {
+  let side = Float::from_int(field.length()).sqrt().to_int()
+  let data = js_u8_array_new(side * side * 4)
+  let unit = 1.0F / Float::from_int(side)
+  let reach = Float::from_int(side) / 100.0F
+  let half = side / 2
+  let skies : Array[Float] = []
+  for sky_row in 0..<half {
+    for sky_column in 0..<half {
+      skies.push(o_sky(field, side, sky_column * 2, sky_row * 2, reach))
+    }
+  }
+  for row in 0..<side {
+    let v = (Float::from_int(row) + 0.5F) * unit
+    let sky_y = city_max(
+      city_min(Float::from_int(row) * 0.5F - 0.25F, Float::from_int(half - 2)),
+      0.0F,
+    )
+    let sky_row = sky_y.floor().to_int()
+    for column in 0..<side {
+      let u = (Float::from_int(column) + 0.5F) * unit
+      let sky_x = city_max(
+        city_min(
+          Float::from_int(column) * 0.5F - 0.25F,
+          Float::from_int(half - 2),
+        ),
+        0.0F,
+      )
+      let sky_column = sky_x.floor().to_int()
+      let sky_low = skies[sky_row * half + sky_column] +
+        (
+          skies[sky_row * half + sky_column + 1] -
+          skies[sky_row * half + sky_column]
+        ) *
+        (sky_x - sky_x.floor())
+      let sky_high = skies[(sky_row + 1) * half + sky_column] +
+        (
+          skies[(sky_row + 1) * half + sky_column + 1] -
+          skies[(sky_row + 1) * half + sky_column]
+        ) *
+        (sky_x - sky_x.floor())
+      let sky = sky_low + (sky_high - sky_low) * (sky_y - sky_y.floor())
+      let here = o_at(field, side, column, row)
+      let across = (
+          o_at(field, side, column + 1, row) -
+          o_at(field, side, column - 1, row)
+        ) /
+        (2.0F * unit)
+      let upward = (
+          o_at(field, side, column, row + 1) -
+          o_at(field, side, column, row - 1)
+        ) /
+        (2.0F * unit)
+
+      let bend = o_bend(field, side, column, row)
+      let (r, g, b, a) = shade(u, v, here, sky, bend, across, upward)
+      let at = (row * side + column) * 4
+      u8_set(data, at, r)
+      u8_set(data, at + 1, g)
+      u8_set(data, at + 2, b)
+      u8_set(data, at + 3, a)
+    }
+  }
+  data
+}
+
+///|
+// the normal map of a relief at two scales, written the way the engine writes
+// its own
+fn o_normals(field : Array[Float], strength : Float) -> JsUint8Array {
+  let side = Float::from_int(field.length()).sqrt().to_int()
+  let data = js_u8_array_new(side * side * 4)
+  let unit = 1.0F / Float::from_int(side)
+  for row in 0..<side {
+    for column in 0..<side {
+      let across = (
+          o_at(field, side, column + 1, row) -
+          o_at(field, side, column - 1, row)
+        ) /
+        (2.0F * unit)
+      let upward = (
+          o_at(field, side, column, row + 1) -
+          o_at(field, side, column, row - 1)
+        ) /
+        (2.0F * unit)
+      let x = 0.0F - across * strength
+      let y = 0.0F - upward * strength
+      let length = (x * x + y * y + 1.0F).sqrt()
+      let at = (row * side + column) * 4
+      u8_set(data, at, o_byte((x / length + 1.0F) * 0.5F))
+      u8_set(data, at + 1, o_byte((y / length + 1.0F) * 0.5F))
+      u8_set(data, at + 2, 255)
+      u8_set(data, at + 3, 255)
+    }
+  }
+  data
 }

@@ -63,158 +63,225 @@ fn ygg_trunk_radius(height : Float) -> Float {
 }
 
 ///|
-// bark: long ridges up the trunk between deep fissures, the fissures broken
-// across here and there, a fine grain over all
+// bark: long plates over deep fissures. A jittered lattice gives the plates,
+// twenty-two round the tile and two along it, so each is eleven
+// times as long as it is wide, with shoulders rounded to a flattish top; fibres run along them. The tile's fine
+// detail is laid on when its maps are made
 fn ygg_bark_relief(u : Float, v : Float) -> Float {
-  let wander = city_tiled_noise(u, v, 3.0F, 3.0F)
-  let stripe = o_abs(s_sin(3.1415927F * (u * 18.0F + (wander - 0.5F) * 0.6F)))
-  let broken = city_tiled_noise(u, v, 5.0F, 7.0F)
-  let fissure = 0.07F + 0.07F * broken
-  let ridge = s_smooth((stripe - fissure) / 0.2F)
-  let swell = o_fbm(u, v * 0.5F, 6.0F, 5.0F, 3)
-  let grain = o_fbm(u, v * 0.25F, 40.0F, 11.0F, 3)
-  ridge * (0.55F + 0.45F * swell) + (grain - 0.5F) * 0.22F
+  let (heart, rim) = o_plate(u, v, 22, 2, 3.0F)
+  let plate = s_smooth(rim / 0.22F)
+  let crown = city_max(1.0F - heart * 0.9F, 0.0F)
+  let fibre = o_fbm(u * 2.0F, v * 0.5F, 24.0F, 11.0F, 2)
+  let sway = o_fbm(u, v, 6.0F, 5.0F, 3)
+  plate * (0.35F + 0.5F * crown + 0.15F * sway + (fibre - 0.5F) * 0.2F) +
+  (1.0F - plate) * 0.05F
 }
 
 ///|
-// ash bark is grey and green with moss in its fissures, and pale where lichen
-// has taken the ridges
+fn ygg_bark_detail(u : Float, v : Float) -> Float {
+  (o_fbm(u, v, 96.0F, 17.0F, 2) - 0.5F) * 0.12F
+}
+
+///|
+// ash bark: grey-brown plates, dark where the fissures shut out the sky, moss
+// in what is shut in, the ridges rubbed pale and lichen on their tops
 fn ygg_bark_shade(
   u : Float,
   v : Float,
   h : Float,
+  sky : Float,
+  bend : Float,
   _across : Float,
   _upward : Float,
 ) -> (Int32, Int32, Int32, Int32) {
   let tone = city_max(city_min(h, 1.0F), 0.0F)
-  let moss = o_fbm(u, v, 7.0F, 23.0F, 3)
-  let lichen = city_tiled_noise(u, v, 11.0F, 31.0F)
-  let speck = o_fbm(u, v, 48.0F, 19.0F, 2) - 0.5F
-  let green = city_min(
-    city_max(moss - 0.48F, 0.0F) * 2.4F * (1.0F - tone),
-    1.0F,
-  )
+  let shut = 1.0F - sky
+  let moss = o_fbm(u, v, 7.0F, 23.0F, 2)
+  let lichen = o_noise(u, v, 11, 31)
+  let speck = o_noise(u, v, 96, 19) - 0.5F
+  let green = city_min(city_max(moss - 0.45F, 0.0F) * 3.8F * shut * shut, 1.0F)
+  let wear = city_min(city_max(0.0F - bend, 0.0F) * 2.0F, 1.0F) * tone
   let pale = city_min(city_max(lichen - 0.76F, 0.0F) * 3.2F * tone, 1.0F)
-  let mut r = 34.0F + tone * 54.0F + speck * 22.0F
-  let mut g = 32.0F + tone * 49.0F + speck * 20.0F
-  let mut b = 30.0F + tone * 42.0F + speck * 18.0F
-  r = r + (44.0F - r) * green
-  g = g + (68.0F - g) * green
-  b = b + (34.0F - b) * green
-  r = r + (156.0F - r) * pale
-  g = g + (158.0F - g) * pale
-  b = b + (146.0F - b) * pale
+  let mut r = (34.0F + tone * 52.0F + speck * 22.0F) *
+    (1.0F - 0.55F * shut * shut)
+  let mut g = (34.0F + tone * 50.0F + speck * 21.0F) *
+    (1.0F - 0.5F * shut * shut)
+  let mut b = (33.0F + tone * 46.0F + speck * 20.0F) *
+    (1.0F - 0.55F * shut * shut)
+  r = r + (46.0F - r) * green
+  g = g + (72.0F - g) * green
+  b = b + (36.0F - b) * green
+  r = r + (150.0F - r) * pale
+  g = g + (152.0F - g) * pale
+  b = b + (142.0F - b) * pale
+  r = r + (128.0F - r) * wear * 0.5F
+  g = g + (126.0F - g) * wear * 0.5F
+  b = b + (120.0F - b) * wear * 0.5F
   (o_byte(r / 255.0F), o_byte(g / 255.0F), o_byte(b / 255.0F), 255)
 }
 
 ///|
-// bark is wet on its ridges and dry in its fissures
+// a ridge is dry and rubbed smooth, a fissure damp and dull
 fn ygg_bark_dry(
   _u : Float,
   _v : Float,
   h : Float,
+  sky : Float,
+  bend : Float,
   _across : Float,
   _upward : Float,
 ) -> Float {
-  0.74F + (1.0F - city_max(city_min(h, 1.0F), 0.0F)) * 0.22F
+  let tone = city_max(city_min(h, 1.0F), 0.0F)
+  let wear = city_min(city_max(0.0F - bend, 0.0F) * 2.0F, 1.0F)
+  city_max(
+    0.7F + (1.0F - tone) * 0.22F + (1.0F - sky) * 0.1F - wear * 0.16F,
+    0.5F,
+  )
 }
 
 ///|
-// stone: broad swells, folds cut by crevices, a fine grain
+// stone: swells bent out of true, bedded in bands, cracked where plates part
 fn ygg_rock_relief(u : Float, v : Float) -> Float {
-  let broad = o_fbm(u, v, 5.0F, 41.0F, 4)
-  let fold = o_fbm(u, v, 9.0F, 43.0F, 3)
-  let crevice = 1.0F - o_abs(fold * 2.0F - 1.0F)
-  let fine = o_fbm(u, v, 24.0F, 53.0F, 2)
-  broad * 0.78F + fold * 0.14F + crevice * 0.1F + (fine - 0.5F) * 0.06F
+  let warp = o_fbm(u, v, 4.0F, 41.0F, 3)
+  let broad = o_fbm(
+    u + (warp - 0.5F) * 0.25F,
+    v + (warp - 0.5F) * 0.25F,
+    4.0F,
+    43.0F,
+    4,
+  )
+  let bed = 0.5F + 0.5F * s_sin(3.1415927F * (v * 14.0F + (warp - 0.5F) * 6.0F))
+  let (_, rim) = o_plate(u, v, 6, 6, 53.0F)
+  let crack = s_smooth(rim / 0.12F)
+  broad * 0.66F + bed * 0.2F + crack * 0.07F
 }
 
 ///|
-// wet basalt, blue-grey, with moss in its hollows
+fn ygg_rock_detail(u : Float, v : Float) -> Float {
+  (o_fbm(u, v, 80.0F, 59.0F, 2) - 0.5F) * 0.14F
+}
+
+///|
+// a face flat enough to hold dust or frost, read off how little it slopes
+fn ygg_lying(across : Float, upward : Float) -> Float {
+  s_smooth((3.0F - o_abs(across) - o_abs(upward)) / 2.5F)
+}
+
+///|
+// wet basalt: blue-grey, dark in the pits, moss in what is shut in, and pale
+// dust or frost wherever a face lies flat
 fn ygg_rock_shade(
   u : Float,
   v : Float,
   h : Float,
-  _across : Float,
-  _upward : Float,
+  sky : Float,
+  _bend : Float,
+  across : Float,
+  upward : Float,
 ) -> (Int32, Int32, Int32, Int32) {
-  let tone = city_max(city_min(h, 1.1F), 0.0F)
-  let moss = o_fbm(u, v, 6.0F, 67.0F, 3)
-  let speck = o_fbm(u, v, 40.0F, 71.0F, 2) - 0.5F
-  let green = city_min(city_max(moss - 0.5F, 0.0F) * 2.4F * (1.0F - tone), 1.0F)
-  let mut r = 38.0F + tone * 58.0F + speck * 22.0F
-  let mut g = 42.0F + tone * 60.0F + speck * 22.0F
-  let mut b = 50.0F + tone * 64.0F + speck * 24.0F
-  r = r + (52.0F - r) * green
-  g = g + (80.0F - g) * green
-  b = b + (54.0F - b) * green
+  let tone = city_max(city_min(h, 1.1F), 0.0F) / 1.1F
+  let shut = 1.0F - sky
+  let moss = o_fbm(u, v, 6.0F, 67.0F, 2)
+  let speck = o_noise(u, v, 80, 71) - 0.5F
+  let green = city_min(
+    city_max(moss - 0.5F, 0.0F) * 2.4F * (1.0F - tone) * (0.4F + 0.6F * shut),
+    1.0F,
+  )
+  let pit = city_min(shut * shut * 1.3F, 1.0F)
+  let dust = ygg_lying(across, upward) *
+    (0.35F + 0.65F * tone) *
+    city_min(city_max(0.5F - shut, 0.0F) * 2.5F, 1.0F)
+  let mut r = (40.0F + tone * 60.0F + speck * 22.0F) * (1.0F - 0.55F * pit)
+  let mut g = (44.0F + tone * 62.0F + speck * 22.0F) * (1.0F - 0.5F * pit)
+  let mut b = (52.0F + tone * 66.0F + speck * 24.0F) * (1.0F - 0.5F * pit)
+  r = r + (50.0F - r) * green
+  g = g + (78.0F - g) * green
+  b = b + (52.0F - b) * green
+  r = r + (150.0F - r) * dust * 0.7F
+  g = g + (158.0F - g) * dust * 0.7F
+  b = b + (172.0F - b) * dust * 0.7F
   (o_byte(r / 255.0F), o_byte(g / 255.0F), o_byte(b / 255.0F), 255)
 }
 
 ///|
-// the exposed faces of a sea-washed stone hold water
+// wet, so dull where water stands in the pits and on steep faces, and dry
+// where dust lies
 fn ygg_rock_dry(
   _u : Float,
   _v : Float,
-  h : Float,
-  _across : Float,
-  _upward : Float,
+  _h : Float,
+  sky : Float,
+  _bend : Float,
+  across : Float,
+  upward : Float,
 ) -> Float {
-  0.6F + (1.0F - city_max(city_min(h, 1.1F), 0.0F) / 1.1F) * 0.3F
+  city_max(
+    city_min(
+      0.66F + ygg_lying(across, upward) * 0.2F - (1.0F - sky) * 0.2F,
+      0.95F,
+    ),
+    0.4F,
+  )
 }
 
 ///|
-// The maps of a surface cut from one relief: what it shows, how it faces, how
-// wet it is, and its height for the parallax lookup
+// The maps of a surface, cut from one relief: what it shows, how it faces and
+// how wet it is. The relief is read coarse, then carried to twice the side
+// with a fine detail laid on, so one map holds both scales of a surface; and
+// what a texel shows follows from how much sky it sees and whether it is a
+// ridge or a pit. The relief itself is the geometry's: the skin is pushed out
+// by it, so there is no map of height
 fn ygg_maps(
   state : AppState,
   name : String,
-  side : Int32,
   relief : (Float, Float) -> Float,
+  detail : (Float, Float) -> Float,
   strength : Float,
-  shade : (Float, Float, Float, Float, Float) -> (Int32, Int32, Int32, Int32),
-  dry : (Float, Float, Float, Float, Float) -> Float,
+  shade : (Float, Float, Float, Float, Float, Float, Float) -> (
+    Int32,
+    Int32,
+    Int32,
+    Int32,
+  ),
+  dry : (Float, Float, Float, Float, Float, Float, Float) -> Float,
 ) -> YggMaps {
   let known = js_get(to_js(state.texture_cache), "\{name}-colour")
-  let field = if js_is_undefined(known) || js_is_null(known) {
-    o_relief(side, relief)
+  let coarse = if js_is_undefined(known) || js_is_null(known) {
+    o_relief(512, relief)
+  } else {
+    []
+  }
+  let field = if coarse.length() > 0 {
+    o_refined(coarse, 512, detail)
   } else {
     []
   }
   let wrap = @core.TEXTURE_WRAP_REPEAT
-  let grey = fn(level : Float) -> (Int32, Int32, Int32, Int32) {
-    let shade = o_byte(level)
-    (shade, shade, shade, 255)
+  let grey = fn(
+    _u : Float,
+    _v : Float,
+    h : Float,
+    sky : Float,
+    bend : Float,
+    across : Float,
+    upward : Float,
+  ) {
+    let level = o_byte(
+      city_max(city_min(dry(_u, _v, h, sky, bend, across, upward), 1.0F), 0.0F),
+    )
+    (level, level, level, 255)
   }
   YggMaps::{
-    colour: s_upload_bytes_cached(state, "\{name}-colour", side, side, wrap, fn() {
-      o_map(side, field, shade)
+    colour: s_upload_bytes_cached(state, "\{name}-colour", 1024, 1024, wrap, fn() {
+      o_layered(field, shade)
     }),
-    normal: s_upload_bytes_cached(state, "\{name}-normal", side, side, wrap, fn() {
-      o_normal_map(side, field, strength)
+    normal: s_upload_bytes_cached(state, "\{name}-normal", 1024, 1024, wrap, fn() {
+      o_normals(field, strength)
     }),
-    rough: s_upload_bytes_cached(state, "\{name}-rough", side, side, wrap, fn() {
-      o_map(side, field, fn(
-        u : Float,
-        v : Float,
-        h : Float,
-        a : Float,
-        b : Float,
-      ) {
-        grey(dry(u, v, h, a, b))
-      })
+    rough: s_upload_bytes_cached(state, "\{name}-rough", 512, 512, wrap, fn() {
+      o_layered(coarse, grey)
     }),
-    height: s_upload_bytes_cached(state, "\{name}-height", side, side, wrap, fn() {
-      o_map(side, field, fn(
-        _u : Float,
-        _v : Float,
-        h : Float,
-        _a : Float,
-        _b : Float,
-      ) {
-        grey(h)
-      })
-    }),
+    height: 0,
   }
 }
 
@@ -226,16 +293,48 @@ fn ygg_wear(
   maps : YggMaps,
   metallic : Float,
   clearcoat~ : Float = 0.0F,
-  parallax~ : Float = 0.0F,
 ) -> Unit {
   s_mat(state, id, metallic, 1.0F, clearcoat~)
   engine_do(state, "texture", [to_js(id), to_js(maps.colour)])
   engine_do(state, "normalTexture", [to_js(id), to_js(maps.normal)])
   engine_do(state, "roughnessTexture", [to_js(id), to_js(maps.rough)])
-  if parallax > 0.0F {
-    engine_do(state, "heightTexture", [to_js(id), to_js(maps.height)])
-    engine_do(state, "heightScale", [to_js(id), to_js(parallax)])
+}
+
+///|
+// What a shape keeps from the sky is read back into its colour: the engine
+// bakes how much of a hemisphere each of its vertices sees, and one that sees
+// little is darker by `shut`, as dirt and damp gather where a surface folds in
+fn ygg_cavity(
+  state : AppState,
+  id : Int32,
+  mesh : FolkMesh,
+  shut : Float,
+) -> Unit {
+  let cfg = js_object_new()
+  js_set(cfg, "ao", to_js(true))
+  js_set(cfg, "rays", to_js(6))
+  js_set(cfg, "seed", to_js(5))
+  engine_do(state, "bakeMesh", [to_js(id), to_js(cfg)])
+  let baked = call_engine(state, "meshBake", [to_js(id)])
+  let seen = js_numbers(js_get(baked, "ao"))
+  if seen.length() == 0 || seen.length() * 3 != mesh.colours.length() {
+    return
   }
+  for index in 0..<seen.length() {
+    let dim = 1.0F - shut * (1.0F - city_max(city_min(seen[index], 1.0F), 0.0F))
+    for channel in 0..<3 {
+      mesh.colours[index * 3 + channel] = mesh.colours[index * 3 + channel] *
+        dim
+    }
+  }
+  engine_do(state, "vertexColours", [
+    to_js(id),
+    to_js(
+      js_array_from(
+        mesh.colours.map(fn(value : Float) -> JsValue { to_js(value) }),
+      ),
+    ),
+  ])
 }
 
 ///|
@@ -455,7 +554,7 @@ fn ygg_ground_colour(x : Float, z : Float, y : Float) -> Int32 {
 ///|
 fn ygg_ground(state : AppState, rock : YggMaps) -> Int32 {
   let mesh = folk_mesh_new()
-  let cells = 80
+  let cells = 160
   for row in 0..<=cells {
     let z = -16.0F + 32.0F * Float::from_int(row) / Float::from_int(cells)
     for column in 0..<=cells {
@@ -742,7 +841,7 @@ const YGG_BOUGH_COLOUR : Int32 = 0xF4F0E6
 fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
   let mesh = folk_mesh_new()
   ignore(
-    o_limb(
+    o_limb_relief(
       mesh,
       [
         s_v(0.25F, -0.5F, -2.2F),
@@ -753,11 +852,13 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
         s_v(0.0F, 17.5F, -1.9F),
         s_v(0.0F, 20.0F, -2.0F),
       ],
-      30,
+      110,
       fn(share : Float) -> Float { 2.7F * o_pow(1.0F - share, 0.62F) + 0.3F },
-      40,
+      96,
       2.6F,
       around=4.0F,
+      relief=ygg_bark_relief,
+      depth=0.05F,
       tint=ygg_bark_trunk,
     ),
   )
@@ -770,7 +871,7 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
     let foot = o_add(s_v(0.0F, 0.0F, -2.0F), o_scale(out, 4.9F))
     let knee = o_add(s_v(0.0F, 0.0F, -2.0F), o_scale(out, 3.9F))
     ignore(
-      o_limb(
+      o_limb_relief(
         mesh,
         [
           o_add(s_v(0.0F, top, -2.0F), o_scale(out, 1.3F)),
@@ -778,12 +879,14 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
           s_v(knee.x, ygg_height(knee.x, knee.z) + 0.3F, knee.z),
           s_v(foot.x, ygg_height(foot.x, foot.z) + 0.05F, foot.z),
         ],
-        12,
+        30,
         fn(share : Float) -> Float { 0.2F + 0.72F * o_pow(share, 1.3F) },
-        14,
+        28,
         2.6F,
         flat=0.5F,
         around=1.0F,
+        relief=ygg_bark_relief,
+        depth=0.05F,
         tint=ygg_bark_root,
       ),
     )
@@ -826,18 +929,20 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
       run.push(s_v(x, ygg_height(x, z) + reach * 0.28F, z))
     }
     ignore(
-      o_limb(
+      o_limb_relief(
         mesh,
         run,
-        24,
+        44,
         fn(share : Float) -> Float {
           (1.03F * o_pow(1.0F - share, 0.9F) + 0.22F) *
           (1.0F + 0.06F * s_sin(share * 21.0F + bends[index]))
         },
-        20,
+        40,
         2.6F,
         flat=0.8F,
         around=1.4F,
+        relief=ygg_bark_relief,
+        depth=0.05F,
         tint=ygg_bark_root,
       ),
     )
@@ -858,7 +963,7 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
         ),
       )
       ignore(
-        o_limb(
+        o_limb_relief(
           mesh,
           [
             start,
@@ -869,26 +974,30 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
             ),
             s_v(fork.x, ygg_height(fork.x, fork.z) + 0.04F, fork.z),
           ],
-          8,
+          14,
           fn(t : Float) -> Float { 0.26F * (1.0F - t) + 0.05F },
-          10,
+          18,
           2.6F,
           flat=0.7F,
+          relief=ygg_bark_relief,
+          depth=0.03F,
           tint=ygg_bark_root,
         ),
       )
     }
   }
+  let mesh_id = folk_mesh_id(state, "ygg-trunk", mesh)
+  ygg_cavity(state, mesh_id, mesh, 0.6F)
   let id = s_spawn_mesh(
     state,
-    folk_mesh_id(state, "ygg-trunk", mesh),
+    mesh_id,
     Vec3F::zero(),
     Vec3F::one(),
     Vec3F::zero(),
     0xFFFFFF,
     label="yggdrasil",
   )
-  ygg_wear(state, id, bark, 0.0F, clearcoat=0.08F, parallax=0.05F)
+  ygg_wear(state, id, bark, 0.0F, clearcoat=0.08F)
   first
 }
 
@@ -1406,14 +1515,14 @@ fn ygg_rocks(state : AppState, rock : YggMaps, spine : Array[Vec3F]) -> Unit {
       ),
       city_hash(share, 6.0F, 1.0F) * 6.2831853F,
       0xD8DCE0,
-      12,
-      16,
+      14,
+      20,
     )
   }
   // over the shore and the island
   let mut set = 0
   for index in 0..<90 {
-    if set >= 26 {
+    if set >= 17 {
       break
     }
     let share = Float::from_int(index)
@@ -1430,8 +1539,8 @@ fn ygg_rocks(state : AppState, rock : YggMaps, spine : Array[Vec3F]) -> Unit {
         s_v(wide, high, wide * (0.7F + 0.5F * city_hash(share, 11.0F, 1.0F))),
         city_hash(share, 12.0F, 1.0F) * 6.2831853F,
         0xC8CCD0,
-        12,
-        16,
+        14,
+        20,
       )
     }
   }
@@ -1496,7 +1605,7 @@ fn ygg_rocks(state : AppState, rock : YggMaps, spine : Array[Vec3F]) -> Unit {
     0xFFFFFF,
     label="rocks",
   )
-  ygg_wear(state, id, rock, 0.0F, clearcoat=0.04F, parallax=0.04F)
+  ygg_wear(state, id, rock, 0.0F, clearcoat=0.04F)
 }
 
 ///|
@@ -1704,10 +1813,11 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   js_set(assets, "tier", to_js("hero"))
   engine_do(state, "assetBudget", [to_js(assets)])
   let bark = ygg_maps(
-    state, "ygg-bark", 512, ygg_bark_relief, 0.032F, ygg_bark_shade, ygg_bark_dry,
+    state, "ygg-bark", ygg_bark_relief, ygg_bark_detail, 0.02F, ygg_bark_shade, ygg_bark_dry,
   )
   let rock = ygg_maps(
-    state, "ygg-rock", 512, ygg_rock_relief, 0.028F, ygg_rock_shade, ygg_rock_dry,
+    state, "ygg-rock", ygg_rock_relief, ygg_rock_detail, 0.013F, ygg_rock_shade,
+    ygg_rock_dry,
   )
   ignore(ygg_ground(state, rock))
   ignore(ygg_sea(state))

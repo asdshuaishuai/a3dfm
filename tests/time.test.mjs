@@ -1212,9 +1212,10 @@ test("the ash is alive and Norse: the dragon's spine and jaw follow closed forms
   assert.equal(at(760).draws.filter((draw) => draw.label === "norn").length, 3, "all three in their own shot");
   assert.equal(engine.observe().scatterCount, 2, "the mist and the steam over the well");
   assert.equal(engine.observe().lampCount, 3, "the well, the Norns' lantern and the moon's rim");
-  // a surface cut from a relief: the trunk carries what it shows, how it faces, how wet it is and its height
+  // a surface cut from a relief, which is the geometry's own: the trunk carries what it shows,
+  // how it faces and how wet it is, and no map of height
   const trunk = world(at(0), "yggdrasil");
-  assert.ok(trunk.textureId > 0 && trunk.normalTextureId > 0 && trunk.roughnessTextureId > 0 && trunk.heightTextureId > 0 && trunk.heightScale > 0, "the bark's four maps");
+  assert.ok(trunk.textureId > 0 && trunk.normalTextureId > 0 && trunk.roughnessTextureId > 0 && trunk.heightTextureId === 0, "the bark's three maps");
   assert.equal(world(at(0), "leaves").opacityMode, "cutout");
   assert.equal(world(at(0), "nidhogg").normalTextureId > 0, true, "the dragon is in scales");
   // Ratatoskr runs up the trunk over the first half of the loop and down over the second, below

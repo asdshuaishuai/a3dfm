@@ -1665,6 +1665,34 @@ pub fn headless_build_scene(engine : JsValue, id : String) -> JsValue {
 }
 
 ///|
+// the manifest of the chapter a headless visit opened before this one
+let headless_before : Array[JsValue] = []
+
+///|
+// The page's own way from one chapter to the next, without a page: the chapter is
+// built as `headless_build_scene` builds it, and what the chapter before it held
+// and this one does not list is released, as `load_scene` does for a visitor. A
+// session holds one chapter's list
+#export_name("headless_open_scene")
+pub fn headless_open_scene(engine : JsValue, id : String) -> JsValue {
+  let state = new_app_state(headless_element, "")
+  state.engine = engine
+  let before = if headless_before.length() > 0 {
+    headless_before[0]
+  } else {
+    js_null()
+  }
+  build_showcase_scene(state, id)
+  let after = call_engine(state, "installManifest", [])
+  if !js_is_null(before) {
+    release_unused_resources(state, before, after)
+  }
+  headless_before.clear()
+  headless_before.push(after)
+  call_engine(state, "observe", [])
+}
+
+///|
 #export_name("headless_scene_list")
 pub fn headless_scene_list() -> JsArray {
   let list : Array[JsObject] = []

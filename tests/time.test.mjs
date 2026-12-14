@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, headless_build_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -781,7 +781,7 @@ const pelican = () => {
   return { engine, built, draw, at, mesh, skin };
 };
 
-test("the pelican rides a closed loop: wheels matched to the road, cranks matched to the pedals, feet on the pedals, and thirteen scenes fit the stores", () => {
+test("the pelican rides a closed loop: wheels matched to the road, cranks matched to the pedals, feet on the pedals, and every chapter fits the store on the page's way from one to the next", () => {
   const { engine, built, draw, at, mesh, skin } = pelican();
   const bird0 = draw(0, "pelican");
   // The bird rides twenty-one bones, and a bone is an entity: 42 of the chapter's own and these
@@ -922,11 +922,11 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
       `${start.draws[index].label} moves across the seam`);
   }
   assert.ok(start.bones.every((value, index) => Math.abs(value - again.bones[index]) < 1e-6), "a bone moves across the seam");
-  // The stores are never released while the page runs: a visitor who opens every chapter in turn must
-  // still get the last one. Mesh specs that two chapters share come from one helper each.
+  // A visitor's session holds one chapter's list: the page releases what the chapter before it
+  // held and the new one does not list (`headless_open_scene` is that way, without a page). The
+  // page released nothing until V2.1 1.1, step 2c, and this test built all thirteen in one
+  // engine; the harbour's figures, each skinned to its own mesh, took that past 128.
   const all = create_agent_field(bytes);
-  const meshes = new Set();
-  const textures = new Set();
   // An upload the store refuses is not a failed command: the chapter builds without that map.
   // The harbour's stone and tower lost their glow that way for an afternoon, when their colour
   // maps went to twice the texels and the glow maps, written by the same functions, followed.
@@ -937,16 +937,28 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     if (out.code !== 0) refused.push(`${config.width}x${config.height}: ${out.code}`);
     return out;
   };
-  for (const id of ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"]) {
-    assert.doesNotThrow(() => all.transact(() => headless_build_scene(all, id)), id);
+  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city"];
+  const held = [];
+  for (const [index, id] of ids.entries()) {
+    assert.doesNotThrow(() => all.transact(() => (index === 0 ? headless_build_scene(all, id) : headless_open_scene(all, id))), id);
     const manifest = all.installManifest();
     assert.equal(manifest.entities.length, all.observe().entityCount, `${id} manifest`);
-    for (const mesh of manifest.meshes) meshes.add(mesh.id);
-    for (const texture of manifest.textures ?? []) textures.add(texture.id);
+    // what is left in the store is this chapter's list and whatever no chapter lists
+    const listed = new Set(manifest.meshes.map((mesh) => mesh.id));
+    const textures = new Set((manifest.textures ?? []).map((texture) => texture.id));
+    assert.ok(listed.size <= 128, `${id}: ${listed.size} meshes`);
+    assert.ok(textures.size <= 64, `${id}: ${textures.size} textures`);
+    const bytes = (manifest.textures ?? []).reduce((sum, texture) => sum + texture.width * texture.height * 4, 0);
+    assert.ok(all.textureTotalBytes() >= bytes, `${id}: the store counts what the chapter lists`);
+    held.push({ id, meshes: listed.size, textures: textures.size, bytes });
   }
-  assert.ok(meshes.size <= 128, `${meshes.size} meshes after thirteen chapters`);
-  assert.ok(textures.size <= 64, `${textures.size} textures after thirteen chapters`);
+  // the last chapter after the twelve before it is what it is alone
+  const harbour = create_agent_field(bytes);
+  headless_build_scene(harbour, "city");
+  assert.equal(held.at(-1).meshes, harbour.installManifest().meshes.length, "the harbour lists the same meshes after the others as alone");
   assert.deepEqual(refused, [], "every texture the chapters upload is taken");
+  // the per-chapter numbers, for the docs
+  if (process.env.STORE_REPORT) console.log(held.map((item) => `${item.id}:${item.meshes}/${item.textures}/${item.bytes}`).join(" "));
 });
 
 test("no two of the harbour's tracks share an id, and the city is alive: windows, walkers, boats under way, the beam and the crane", () => {
@@ -960,7 +972,9 @@ test("no two of the harbour's tracks share an id, and the city is alive: windows
   assert.equal(ids.length, engine.observe().trackCount, "every track reports a sample");
   // the world carries the camera and the dusk itself: sixty-three of the default budget's sixty-four
   assert.deepEqual(samples.filter((sample) => sample.target === 0).map((sample) => sample.property).sort(), ["ambientColor", "cameraPosition", "cameraTarget", "lightColor"]);
-  assert.equal(ids.length, 63);
+  // a hundred and fifty-one: the sixty-three the default budget would hold, and the eight
+  // walkers' eleven bones each, on the hero tier the chapter declares
+  assert.equal(ids.length, 151);
   for (let gull = 0; gull < 3; gull += 1) {
     // a gull's place, heading, rise and fall and two wings: five tracks, none another gull's
     const own = samples.filter((sample) => sample.id >= 10 + gull * 5 && sample.id < 10 + (gull + 1) * 5);
@@ -1007,11 +1021,41 @@ test("no two of the harbour's tracks share an id, and the city is alive: windows
   assert.equal(walkers(at(0)).length, 8, "eight walkers");
   const place = (plan, index) => { const d = walkers(plan)[index]; return [d.position.x, d.position.y, d.position.z]; };
   const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]));
-  // the fourth walker crosses a pier in a quarter of 480 ticks, so 60 ticks in it is half way
-  assert.ok(distance(place(at(0), 3), place(at(60), 3)) > 0.5, "a walker walks");
-  assert.ok(distance(place(at(150), 3), place(at(210), 3)) < 1e-6, "and waits at the end");
-  const carried = (plan) => { const body = walkers(plan)[3].model; const lamp = lanterns(plan)[3].model; return Math.hypot(lamp[12] - body[12], lamp[13] - body[13], lamp[14] - body[14]); };
-  assert.ok(Math.abs(carried(at(0)) - carried(at(60))) < 1e-6 && carried(at(0)) > 0.1, "the lantern is carried");
+  // the sixth walker crosses the east pier in a quarter of 480 ticks, so 60 ticks in it is half way
+  assert.ok(distance(place(at(0), 5), place(at(60), 5)) > 0.5, "a walker walks");
+  assert.ok(distance(place(at(150), 5), place(at(210), 5)) < 1e-6, "and waits at the end");
+  // and it walks on legs. Its bones are eleven hidden entities under it on tracks from two
+  // hundred: a thigh swings, the other against it, a knee only bends back, and while it waits
+  // at the end its heading comes round by a half turn for the way back
+  const bone = (tick, track) => engine.sampleTracks(tick).find((sample) => sample.id === 200 + 5 * 12 + track).value;
+  assert.ok(Math.abs(bone(20, 7).z) > 0.3, `a thigh swings: ${bone(20, 7).z}`);
+  assert.ok(bone(20, 7).z * bone(20, 9).z < 0, "and the other thigh against it");
+  // against the closed form: a stride of 27 ticks, its size 0.6 of a radian, and a dozen ticks of
+  // coming up to the walk at each end of the leg
+  for (const tick of [2, 10, 16, 24, 40, 60, 100]) {
+    const energy = Math.min(tick, 120 - tick, 12) / 12;
+    const expected = 0.6 * energy * Math.sin(2 * Math.PI * ((tick % 27) / 27));
+    assert.ok(Math.abs(bone(tick, 7).z - expected) < 1e-3, `the swing follows the stride: ${tick} reads ${bone(tick, 7).z}, closed form ${expected}`);
+  }
+  for (const tick of [2, 9, 15, 23, 40]) {
+    assert.ok(bone(tick, 8).z <= -0.049 && bone(tick, 10).z <= -0.049, `a knee only bends back: ${bone(tick, 8).z}`);
+  }
+  assert.ok(Math.abs(bone(300, 0).y - bone(60, 0).y - Math.PI) < 1e-3, "the heading comes round for the way back");
+  assert.ok(Math.abs(bone(0, 0).y - bone(480, 0).y) < 1e-6, "and back to where it began at the loop's end");
+  // every figure is one skinned mesh: the walkers' draws carry a bone palette, and nothing else does
+  const skinned = walkers(at(0)).every((item) => item.boneBase >= 0);
+  assert.ok(skinned, "a walker is drawn through its bones");
+  assert.ok(at(0).draws.filter((item) => item.boneBase >= 0).length === 8, "and only the eight walkers are");
+  // The lantern hangs from a bone of the torso, so it stays a hand's reach of the walker at every
+  // tick and goes where the walker goes; its distance moves a little with the torso's sway
+  const world = (draw) => { const m = draw.model; return [m[12], m[13], m[14]]; };
+  for (const tick of [0, 30, 60, 90, 150, 210, 300]) {
+    const reach = distance(world(lanterns(at(tick))[5]), world(walkers(at(tick))[5]));
+    assert.ok(reach > 0.12 && reach < 0.17, `the lantern is carried: ${tick} reads ${reach}`);
+  }
+  const went = distance(world(walkers(at(60))[5]), world(walkers(at(0))[5]));
+  const carried = distance(world(lanterns(at(60))[5]), world(lanterns(at(0))[5]));
+  assert.ok(went > 0.5 && Math.abs(went - carried) < 0.02, `and goes where the walker goes: ${went} against ${carried}`);
   // a boat under way goes round the harbour with its bow along the way, its sail and lantern on it
   const sailors = (plan) => plan.draws.filter((item) => item.label === "sailing-boat");
   assert.equal(sailors(at(0)).length, 2, "two boats under way");

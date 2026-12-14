@@ -949,24 +949,6 @@ fn city_rock_mesh(
 }
 
 ///|
-// a figure the height of a house door's half: a cloak that is the chapter's
-// post cut short and wide, and a head
-fn city_walker_mesh(state : AppState) -> Int32 {
-  city_mesh(
-    state,
-    "city-walker",
-    city_merge_spec([
-      s_merge_part(city_post(state), Vec3F::zero(), s_v(2.0F, 0.24F, 2.0F)),
-      s_merge_part(
-        city_orb(state),
-        s_v(0.0F, 0.27F, 0.0F),
-        s_v(0.085F, 0.09F, 0.085F),
-      ),
-    ]),
-  )
-}
-
-///|
 // a barrel: the cylinder the chapter already builds, as its own mesh
 fn city_barrel(state : AppState) -> Int32 {
   city_mesh(state, "city-barrel", city_cylinder_spec(0.42F, 0.46F, 1.0F, 10))

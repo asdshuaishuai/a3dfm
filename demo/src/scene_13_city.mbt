@@ -104,6 +104,11 @@ const CITY_TRACK_BEAM : Int32 = 63
 const CITY_TRACK_CRANE : Int32 = 64
 
 ///|
+// the bones of the eight walkers, eleven tracks each from two hundred: the hero
+// asset tier the chapter declares holds five hundred
+const CITY_TRACK_FOLK : Int32 = 200
+
+///|
 // the three terraces the town stands on, one above the water
 const CITY_T1 : Float = 0.8
 
@@ -747,6 +752,54 @@ fn city_place_house(
     texture=pieces.roof,
     label="roof",
   )
+  // The door on the street side: a slab in a frame with a step before it, and over
+  // every other one a small lamp. All three go into batches the town already gathers
+  // a door is four fifths of one of the harbour's people, who stand 0.39
+  let door_w = city_min(width * 0.26F, 0.15F)
+  let door_h = city_min(height * 0.42F, 0.33F)
+  let front = pos.z - depth / 2.0F
+  let along = pos.x +
+    (city_hash(width, depth, 31.0F) - 0.5F) * (width - door_w - 0.08F)
+  let box = city_unit_box(state)
+  city_static(
+    box,
+    s_v(along, pos.y + (door_h + 0.024F) / 2.0F, front - 0.006F),
+    s_v(door_w + 0.024F, door_h + 0.024F, 0.012F),
+    Vec3F::zero(),
+    0x4A3826,
+    0.85F,
+    label="door-frame",
+  )
+  city_static(
+    box,
+    s_v(along, pos.y + door_h / 2.0F, front - 0.014F),
+    s_v(door_w, door_h, 0.012F),
+    Vec3F::zero(),
+    0x1A1410,
+    0.85F,
+    label="door",
+  )
+  city_static(
+    box,
+    s_v(along, pos.y + 0.008F, front - 0.03F),
+    s_v(door_w + 0.06F, 0.016F, 0.06F),
+    Vec3F::zero(),
+    0xB9B6AE,
+    0.86F,
+    label="door-step",
+  )
+  if city_hash(pos.x, pos.z, 33.0F) < 0.5F {
+    city_static(
+      city_orb(state),
+      s_v(along + door_w / 2.0F + 0.03F, pos.y + door_h + 0.035F, front - 0.02F),
+      s_v(0.02F, 0.02F, 0.02F),
+      Vec3F::zero(),
+      0xFFA040,
+      0.3F,
+      emissive=1.6F,
+      label="door-lamp",
+    )
+  }
   if house.chimney {
     if city_chimneys.length() < 2 {
       city_chimneys.push(
@@ -1261,6 +1314,29 @@ fn city_revetment(
 }
 
 ///|
+// a lantern's cage about a light at the origin: a plate under it, a cap over it
+// and four bars between
+fn city_lantern_cage(state : AppState) -> Int32 {
+  let box = city_unit_box(state)
+  let bars : Array[JsObject] = [
+    s_merge_part(box, s_v(0.0F, 0.006F, 0.0F), s_v(0.09F, 0.012F, 0.09F)),
+    s_merge_part(box, s_v(0.0F, 0.114F, 0.0F), s_v(0.11F, 0.016F, 0.11F)),
+  ]
+  for side_x in [-1.0F, 1.0F] {
+    for side_z in [-1.0F, 1.0F] {
+      bars.push(
+        s_merge_part(
+          box,
+          s_v(side_x * 0.04F, 0.06F, side_z * 0.04F),
+          s_v(0.013F, 0.104F, 0.013F),
+        ),
+      )
+    }
+  }
+  city_mesh(state, "city-lantern-cage", city_merge_spec(bars))
+}
+
+///|
 fn city_lantern(
   state : AppState,
   at : Vec3F,
@@ -1276,10 +1352,24 @@ fn city_lantern(
     0.85F,
     label="lamp-post",
   )
+  // the light in a cage: a plate under it, a cap over it and four bars, so that it
+  // reads as a lantern from a step away and not as a ball on a stick. The cage is
+  // one mesh, a part of its batch per lantern: a merge holds two hundred and
+  // fifty-six parts, and six each was over
+  let top = at.y + height
+  city_static(
+    city_lantern_cage(state),
+    s_v(at.x, top, at.z),
+    Vec3F::one(),
+    Vec3F::zero(),
+    0x1A1410,
+    0.85F,
+    label="lantern-cage",
+  )
   city_static(
     city_orb(state),
-    s_v(at.x, at.y + height + 0.03F, at.z),
-    s_v(0.07F, 0.07F, 0.07F),
+    s_v(at.x, top + 0.06F, at.z),
+    s_v(0.042F, 0.05F, 0.042F),
     Vec3F::zero(),
     warm,
     0.3F,
@@ -1724,6 +1814,29 @@ fn city_sailing_boat(
   track : Int32,
 ) -> Unit {
   let boat = city_rigged_boat(state, centre, 0.0F, 1.0F, "sailing-boat")
+  // one at the tiller, a child of the boat: the same figure on both boats
+  ignore(
+    folk_standing(
+      state,
+      "city-still-boatman",
+      [
+        (
+          folk_dress(0x2E4A5E, 0xC98E66, 2, 0x3A2A1E, 0, 0xB8422E),
+          folk_still(
+            [0.3F, 0.6F, 0.95F, 0.5F, 0.1F, 0.0F, -0.16F, 0.0F],
+            spread=0.12F,
+            head=0.7F,
+          ),
+          Vec3F::zero(),
+        ),
+      ],
+      s_v(-0.3F, 0.17F, 0.0F),
+      0.0F,
+      label="boatman",
+      scale=0.86F,
+      parent=boat,
+    ),
+  )
   let step = period / 36
   let place : Array[JsValue] = []
   let heading : Array[JsValue] = []
@@ -1754,67 +1867,6 @@ fn city_sailing_boat(
     period,
     heading,
   )
-}
-
-///|
-// One who walks a stretch of the harbour and back with a lantern: a quarter of
-// `period` each way and a quarter's wait at each end, and a step every dozen
-// ticks while walking.
-fn city_walker(
-  state : AppState,
-  from : Vec3F,
-  to : Vec3F,
-  period : Int32,
-  track : Int32,
-) -> Unit {
-  let body = s_spawn_mesh(
-    state,
-    city_walker_mesh(state),
-    from,
-    Vec3F::one(),
-    Vec3F::zero(),
-    0x26243A,
-    label="walker",
-  )
-  s_mat(state, body, 0.0F, 0.9F)
-  let light = s_spawn_mesh(
-    state,
-    city_orb(state),
-    s_v(0.11F, 0.16F, 0.03F),
-    s_v(0.05F, 0.05F, 0.05F),
-    Vec3F::zero(),
-    0xFFC070,
-    label="walker-lantern",
-  )
-  s_mat(state, light, 0.0F, 0.3F, emissive=1.8F)
-  engine_do(state, "parent", [to_js(light), to_js(body)])
-  let quarter = period / 4
-  let half = Float::from_int(quarter)
-  let keys : Array[JsValue] = []
-  let mut tick = 0
-  while tick <= period {
-    let step = tick % period
-    let (x, z, walking) = if step < quarter {
-      let share = Float::from_int(step) / half
-      (from.x + (to.x - from.x) * share, from.z + (to.z - from.z) * share, true)
-    } else if step < quarter * 2 {
-      (to.x, to.z, false)
-    } else if step < quarter * 3 {
-      let share = Float::from_int(step - quarter * 2) / half
-      (to.x + (from.x - to.x) * share, to.z + (from.z - to.z) * share, true)
-    } else {
-      (from.x, from.z, false)
-    }
-    // the step: up on every other key, level on the ones between
-    let lift = if walking {
-      0.012F * (1.0F - s_cos(Float::from_int(tick) * 0.2617994F)) / 2.0F
-    } else {
-      0.0F
-    }
-    keys.push(s_key4(Float::from_int(tick), x, from.y + lift, z))
-    tick += 12
-  }
-  s_track_keys(state, track, body, "position", "loop", "linear", period, keys)
 }
 
 ///|
@@ -2028,7 +2080,9 @@ fn city_light_string(state : AppState, from : Vec3F, to : Vec3F) -> Unit {
 }
 
 ///|
-// a market awning on the promenade: a cloth on two posts, over a table
+// A market stall on the promenade: four posts, a counter, a cloth over the top
+// sloping to the street with a skirt of the same cloth and of canvas hanging from
+// its edge, crates and fruit on the counter, and a lamp under the cloth
 fn city_awning(
   state : AppState,
   at : Vec3F,
@@ -2036,36 +2090,227 @@ fn city_awning(
   cloth : Int32,
   wood : Int32,
 ) -> Unit {
+  let post = city_post(state)
+  let box = city_unit_box(state)
+  for side in [-1.0F, 1.0F] {
+    city_static(
+      post,
+      s_v(at.x + side * width * 0.46F, at.y, at.z - 0.15F),
+      s_v(0.7F, 0.36F, 0.7F),
+      Vec3F::zero(),
+      0x4A3826,
+      0.85F,
+      label="stall-post",
+    )
+    city_static(
+      post,
+      s_v(at.x + side * width * 0.46F, at.y, at.z + 0.15F),
+      s_v(0.7F, 0.3F, 0.7F),
+      Vec3F::zero(),
+      0x4A3826,
+      0.85F,
+      label="stall-post",
+    )
+  }
   city_static(
-    city_unit_box(state),
-    s_v(at.x, at.y + 0.3F, at.z - 0.02F),
-    s_v(width, 0.015F, 0.34F),
-    s_v(0.3F, 0.0F, 0.0F),
+    box,
+    s_v(at.x, at.y + 0.33F, at.z),
+    s_v(width, 0.012F, 0.33F),
+    s_v(-0.2F, 0.0F, 0.0F),
     cloth,
     0.95F,
     emissive=0.25F,
     label="awning",
   )
-  for side in [-1.0F, 1.0F] {
+  // the skirt along the street side, the cloth and canvas by turns
+  let count = 6
+  for index in 0..<count {
+    let x = at.x -
+      width / 2.0F +
+      (Float::from_int(index) + 0.5F) * width / Float::from_int(count)
+    let plain = index % 2 == 1
     city_static(
-      city_post(state),
-      s_v(at.x + side * width * 0.44F, at.y, at.z - 0.16F),
-      s_v(0.6F, 0.2F, 0.6F),
+      box,
+      s_v(x, at.y + 0.335F, at.z - 0.162F),
+      s_v(width / Float::from_int(count), 0.05F, 0.008F),
       Vec3F::zero(),
-      0x4A3826,
-      0.85F,
-      label="awning-post",
+      if plain {
+        0xE8DCC0
+      } else {
+        cloth
+      },
+      0.95F,
+      emissive=0.25F,
+      label="awning-skirt",
     )
   }
   city_static(
-    city_unit_box(state),
-    s_v(at.x, at.y + 0.07F, at.z),
-    s_v(width * 0.8F, 0.14F, 0.22F),
+    box,
+    s_v(at.x, at.y + 0.07F, at.z + 0.02F),
+    s_v(width * 0.9F, 0.14F, 0.24F),
     Vec3F::zero(),
     0x8A6A48,
     0.8F,
     texture=wood,
     label="stall-table",
+  )
+  // what is for sale: three crates and two piles of oranges
+  for index in 0..<3 {
+    city_static(
+      box,
+      s_v(
+        at.x - width * 0.3F + Float::from_int(index) * width * 0.3F,
+        at.y + 0.17F,
+        at.z + 0.05F,
+      ),
+      s_v(0.07F, 0.055F, 0.06F),
+      s_v(0.0F, 0.2F * Float::from_int(index) - 0.2F, 0.0F),
+      0x8A6A48,
+      0.8F,
+      texture=wood,
+      label="stall-crate",
+    )
+  }
+  for pile in 0..<2 {
+    for orange in 0..<3 {
+      city_static(
+        city_orb(state),
+        s_v(
+          at.x -
+          width * 0.12F +
+          Float::from_int(pile) * width * 0.26F +
+          (Float::from_int(orange % 2) - 0.5F) * 0.024F,
+          at.y + 0.164F + Float::from_int(orange / 2) * 0.02F,
+          at.z - 0.045F,
+        ),
+        s_v(0.021F, 0.021F, 0.021F),
+        Vec3F::zero(),
+        0xE0903A,
+        0.7F,
+        label="stall-fruit",
+      )
+    }
+  }
+  city_static(
+    city_orb(state),
+    s_v(at.x + width * 0.3F, at.y + 0.29F, at.z - 0.1F),
+    s_v(0.028F, 0.034F, 0.028F),
+    Vec3F::zero(),
+    0xFFA040,
+    0.3F,
+    emissive=1.6F,
+    label="stall-lamp",
+  )
+}
+
+///|
+// a bench: a seat, a back on its -z side, and two legs of iron. It joins the
+// batches the posts and the gate already fill
+fn city_bench(state : AppState, at : Vec3F, yaw : Float) -> Unit {
+  let box = city_unit_box(state)
+  let turned = fn(dx : Float, dz : Float) -> Vec3F {
+    s_v(
+      at.x + dx * s_cos(yaw) + dz * s_sin(yaw),
+      0.0F,
+      at.z - dx * s_sin(yaw) + dz * s_cos(yaw),
+    )
+  }
+  let seat = turned(0.0F, 0.0F)
+  let back = turned(0.0F, -0.045F)
+  let facing = s_v(0.0F, yaw, 0.0F)
+  city_static(
+    box,
+    s_v(seat.x, at.y + 0.06F, seat.z),
+    s_v(0.34F, 0.016F, 0.09F),
+    facing,
+    0x4A3826,
+    0.85F,
+    label="bench",
+  )
+  city_static(
+    box,
+    s_v(back.x, at.y + 0.105F, back.z),
+    s_v(0.34F, 0.07F, 0.012F),
+    facing,
+    0x4A3826,
+    0.85F,
+    label="bench",
+  )
+  for side in [-1.0F, 1.0F] {
+    let leg = turned(side * 0.14F, 0.0F)
+    city_static(
+      box,
+      s_v(leg.x, at.y + 0.026F, leg.z),
+      s_v(0.016F, 0.052F, 0.08F),
+      facing,
+      0x1A1410,
+      0.85F,
+      label="bench",
+    )
+  }
+}
+
+///|
+// what holds a boat to a pier: a bollard on the deck and a rope from it to the
+// boat's bow. The ropes are tubes that sag a little, merged into one mesh
+fn city_moorings(state : AppState, ties : Array[(Vec3F, Vec3F)]) -> Unit {
+  let parts : Array[JsObject] = []
+  for index in 0..<ties.length() {
+    let (post, bow) = ties[index]
+    let spec = js_object_new()
+    js_set(spec, "kind", to_js("tube"))
+    js_set(spec, "radius", to_js(0.006F))
+    js_set(spec, "segments", to_js(5))
+    js_set(spec, "miter", to_js(1))
+    js_set(
+      spec,
+      "path",
+      to_js(
+        js_array_from([
+          s_pt3(post.x, post.y + 0.05F, post.z),
+          s_pt3(
+            (post.x + bow.x) / 2.0F,
+            (post.y + 0.05F + bow.y) / 2.0F - 0.045F,
+            (post.z + bow.z) / 2.0F,
+          ),
+          s_pt3(bow.x, bow.y, bow.z),
+        ]),
+      ),
+    )
+    parts.push(
+      s_merge_part(
+        city_mesh(state, "city-rope-\{index}", spec),
+        Vec3F::zero(),
+        Vec3F::one(),
+      ),
+    )
+    city_static(
+      city_post(state),
+      s_v(post.x, post.y + 0.035F, post.z),
+      s_v(2.4F, 0.07F, 2.4F),
+      Vec3F::zero(),
+      0x1A1410,
+      0.85F,
+      label="bollard",
+    )
+    city_static(
+      city_orb(state),
+      s_v(post.x, post.y + 0.072F, post.z),
+      s_v(0.045F, 0.03F, 0.045F),
+      Vec3F::zero(),
+      0x1A1410,
+      0.85F,
+      label="bollard",
+    )
+  }
+  city_static(
+    city_mesh(state, "city-ropes", city_merge_spec(parts)),
+    Vec3F::zero(),
+    Vec3F::one(),
+    Vec3F::zero(),
+    0x9A8468,
+    0.95F,
+    label="rope",
   )
 }
 
@@ -2402,6 +2647,102 @@ fn build_scene_13_city(state : AppState) -> Unit {
   city_boat_at(state, -2.15F, -1.3F, -0.15F, 1)
   city_boat_at(state, 2.35F, -0.8F, 0.25F, 2)
   city_boat_at(state, 4.45F, -0.4F, 3.0F, 3)
+  // the boats are tied: a bollard on the pier and a rope to each bow
+  city_moorings(state, [
+    (s_v(-3.2F, 0.64F, -0.3F), s_v(-3.66F, 0.2F, -0.96F)),
+    (s_v(-2.76F, 0.64F, -0.9F), s_v(-1.56F, 0.2F, -1.21F)),
+    (s_v(3.36F, 0.64F, -0.1F), s_v(2.93F, 0.2F, -0.95F)),
+    (s_v(3.86F, 0.64F, -0.1F), s_v(3.86F, 0.2F, -0.49F)),
+  ])
+  // benches on the promenade and in the square, their backs to the town
+  city_bench(state, s_v(-5.4F, 0.77F, 2.95F), 3.1415927F)
+  city_bench(state, s_v(2.6F, 0.77F, 2.95F), 3.1415927F)
+  city_bench(state, s_v(-3.9F, 0.8F, 3.95F), 3.1415927F)
+  // lanterns where people come and go: the foot and the head of the stair, the
+  // gate, the heads of both piers, and the stall
+  for side in [-1.0F, 1.0F] {
+    city_lantern(state, s_v(side * 0.8F, 0.8F, 3.75F), 0.46F)
+    city_lantern(state, s_v(side * 0.86F, 4.2F, 7.0F), 0.5F)
+    city_lantern(state, s_v(side * 0.84F, 4.2F, 8.7F), 0.5F)
+  }
+  city_lantern(state, s_v(-2.98F, 0.64F, 1.35F), 0.6F)
+  city_lantern(state, s_v(3.62F, 0.64F, 1.35F), 0.6F)
+  city_lantern(state, s_v(-3.62F, 0.77F, 2.38F), 0.7F)
+  // those who stand: two guards with spears at the gate of the castle, looking
+  // down the stair; a fisher at the end of the west pier and one who watches;
+  // the stall's keeper behind the counter
+  ignore(
+    folk_standing(
+      state,
+      "city-still-guards",
+      [
+        (
+          folk_dress(0x6E3030, 0xE6B48E, 1, 0x2A1E16, 0, 0),
+          folk_still([0.15F, 0.9F, 0.2F, 1.4F, 0.0F, 0.0F, 0.0F, 0.0F], staff=1),
+          s_v(0.0F, 0.0F, -0.46F),
+        ),
+        (
+          folk_dress(0x6E3030, 0xC98E66, 1, 0x1E1612, 0, 0),
+          folk_still(
+            [0.15F, 0.9F, 0.2F, 1.4F, 0.0F, 0.0F, 0.0F, 0.0F],
+            head=0.3F,
+            staff=1,
+          ),
+          s_v(0.0F, 0.0F, 0.46F),
+        ),
+      ],
+      s_v(0.0F, 4.2F, 8.62F),
+      1.5707963F,
+      label="guard",
+    ),
+  )
+  ignore(
+    folk_standing(
+      state,
+      "city-still-pier",
+      [
+        (
+          folk_dress(0x3E5A4E, 0xF2CCA4, 0, 0x3E5A4E, 0, 0),
+          folk_still(
+            [0.78F, 0.22F, 0.78F, 0.22F, 0.1F, 0.0F, -0.1F, 0.0F],
+            spread=0.08F,
+            staff=2,
+          ),
+          s_v(0.0F, 0.0F, -0.13F),
+        ),
+        (
+          folk_dress(0x5A4A6E, 0xE6B48E, 2, 0x4A3424, 0, 0xC24A32),
+          folk_still(
+            [0.05F, 0.6F, 0.05F, 0.6F, 0.0F, 0.0F, 0.0F, 0.0F],
+            head=0.7F,
+          ),
+          s_v(-0.2F, 0.0F, 0.19F),
+        ),
+      ],
+      s_v(-2.98F, 0.64F, -1.32F),
+      1.5707963F,
+      label="fisher",
+    ),
+  )
+  ignore(
+    folk_standing(
+      state,
+      "city-still-stall",
+      [
+        (
+          folk_dress(0x8A6A2E, 0xF2CCA4, 0, 0x8A6A2E, 0, 0x2A4A5A),
+          folk_still(
+            [0.6F, 0.55F, 0.6F, 0.55F, 0.0F, 0.0F, 0.0F, 0.0F],
+            spread=0.3F,
+          ),
+          Vec3F::zero(),
+        ),
+      ],
+      s_v(-4.2F, 0.77F, 2.94F),
+      1.5707963F,
+      label="stall-keeper",
+    ),
+  )
   // two boats under way: one lap of the harbour in twelve seconds and one in
   // twenty-four, between the piers and the mouth
   city_sailing_boat(
@@ -2493,63 +2834,97 @@ fn build_scene_13_city(state : AppState) -> Unit {
     )
   }
   // eight walkers with lanterns: the promenade, both piers, the square and the
-  // quay by the crane
+  // quay by the crane. Each one's stride is chosen for the way it covers in a
+  // second (a stride of the legs is 0.42 units), that its feet keep to the ground;
+  // its bones ride the tracks after the first two hundred
   let walk = CITY_T1 - 0.03F
   city_walker(
     state,
     s_v(-6.8F, walk, 2.42F),
     s_v(0.2F, walk, 2.42F),
-    720,
-    CITY_TRACK_WALKERS,
+    1440,
+    21,
+    CITY_TRACK_WALKERS + 0,
+    CITY_TRACK_FOLK + 0 * 12,
+    dress=folk_dress(0x4A3C64, 0xA8724C, 1, 0x1E1612, 0x3A2C50, 0),
+    scale=1.04F,
   )
   city_walker(
     state,
     s_v(-0.4F, walk, 2.42F),
     s_v(6.6F, walk, 2.42F),
-    720,
+    1440,
+    21,
     CITY_TRACK_WALKERS + 1,
+    CITY_TRACK_FOLK + 1 * 12,
+    dress=folk_dress(0x7A3E2E, 0xC89068, 1, 0x3A2A1E, 0, 0xD8A040),
+    scale=0.97F,
   )
   city_walker(
     state,
     s_v(6.4F, walk, 2.62F),
     s_v(1.0F, walk, 2.62F),
-    480,
+    1440,
+    27,
     CITY_TRACK_WALKERS + 2,
+    CITY_TRACK_FOLK + 2 * 12,
+    dress=folk_dress(0x2E6E62, 0xA87450, 2, 0x1E1612, 0x1F4A42, 0),
+    scale=1.0F,
   )
   city_walker(
     state,
     s_v(-2.98F, 0.64F, 1.6F),
     s_v(-2.98F, 0.64F, -1.6F),
-    480,
+    720,
+    24,
     CITY_TRACK_WALKERS + 3,
+    CITY_TRACK_FOLK + 3 * 12,
+    dress=folk_dress(0x5A4632, 0xF0C8A0, 0, 0x5A4632, 0, 0x2A4A5A),
+    scale=0.94F,
   )
   city_walker(
     state,
     s_v(-2.98F, 0.64F, -1.6F),
     s_v(-2.98F, 0.64F, 1.6F),
-    480,
+    720,
+    24,
     CITY_TRACK_WALKERS + 4,
+    CITY_TRACK_FOLK + 4 * 12,
+    dress=folk_dress(0x6A2E3E, 0xE0B08A, 1, 0x2A1E16, 0, 0x2A3558),
+    scale=1.02F,
   )
   city_walker(
     state,
     s_v(3.62F, 0.64F, 1.6F),
     s_v(3.62F, 0.64F, -0.2F),
     480,
+    27,
     CITY_TRACK_WALKERS + 5,
+    CITY_TRACK_FOLK + 5 * 12,
+    dress=folk_dress(0x2A4A5A, 0xC89068, 2, 0x4A3424, 0x7A6A4A, 0),
+    scale=0.98F,
   )
   city_walker(
     state,
     s_v(-4.6F, CITY_T1, 3.3F),
     s_v(-1.8F, CITY_T1, 3.3F),
     720,
+    26,
     CITY_TRACK_WALKERS + 6,
+    CITY_TRACK_FOLK + 6 * 12,
+    dress=folk_dress(0x8A6A3A, 0xF0C8A0, 0, 0x8A6A3A, 0, 0x3A4A7A),
+    scale=0.92F,
   )
   city_walker(
     state,
     s_v(-2.0F, walk, 1.45F),
     s_v(-4.4F, walk, 1.45F),
     480,
+    21,
     CITY_TRACK_WALKERS + 7,
+    CITY_TRACK_FOLK + 7 * 12,
+    dress=folk_dress(0x4A3A5A, 0xA87450, 1, 0x1E1612, 0x3A2A4A, 0),
+    scale=1.0F,
   )
   // the mist on the water
   let mist = s_spawn(

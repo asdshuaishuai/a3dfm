@@ -687,3 +687,129 @@ fn skin_tube(
     wrap_uv=true,
   )
 }
+
+///|
+// what the builders wrote into a sink as a skinned mesh: every vertex between
+// two bones by `share` of its place (all of the first where it is 0), keeping
+// the sink's uv. A part that follows one bone whole passes its slot twice. The
+// sink has to have counted its indices
+fn skin_bound(
+  sink : MeshSink,
+  first : Int32,
+  second : Int32,
+  share : (Vec3F) -> Float,
+) -> FolkMesh {
+  let mesh = folk_mesh_new()
+  for v in 0..<(sink.cursor / 8) {
+    let at = v * 8
+    let x = float_get(sink.data, at)
+    let y = float_get(sink.data, at + 1)
+    let z = float_get(sink.data, at + 2)
+    folk_vertex(
+      mesh,
+      x,
+      y,
+      z,
+      float_get(sink.data, at + 3),
+      float_get(sink.data, at + 4),
+      float_get(sink.data, at + 5),
+      0xFFFFFF,
+      first,
+      second,
+      s_clamp01(share(s_v(x, y, z))),
+    )
+    let top = mesh.vertices.length()
+    mesh.vertices[top - 2] = float_get(sink.data, at + 6)
+    mesh.vertices[top - 1] = float_get(sink.data, at + 7)
+  }
+  for index in sink.indices {
+    mesh.indices.push(index)
+  }
+  mesh
+}
+
+///|
+priv struct SkinArch {
+  wide : Float
+  crown : Float
+  belly : Float
+  deep : Float
+  wall : Float
+  edge : Float
+  round : Float
+}
+
+///|
+// The section of a jaw, a beak or a shell: an arch with thick walls, open away
+// from its crown. `a` runs round it from the middle of the inside (0) along
+// the right inner wall to the right corner (0.3), over the outside (0.5 is the
+// crown) to the left corner (0.7) and back to the middle; the lip's rounded
+// edge takes a tenth of the way on each side. The outside is as wide as
+// `wide` where it stands `belly` out of the lip plane (a neck's ring is widest
+// above the lips) and `crown` high, as square as `round` says (2 an ellipse).
+// The inside lies `deep` in toward the crown and its walls are `wall` thick.
+// Returns how far the point stands out of the lip plane and how far to the
+// side; the lower jaw of a head is the same read with the first one negated
+fn skin_arch(section : SkinArch, a : Float) -> (Float, Float) {
+  let reach = section.crown - section.belly
+  let square = if section.round > 1.5F { section.round } else { 2.0F }
+  let outside = fn(theta : Float) -> (Float, Float) {
+    let sine = s_sin(theta)
+    let cosine = s_cos(theta)
+    let r = o_pow(
+      o_pow(s_abs(sine), square) + o_pow(s_abs(cosine), square),
+      0.0F - 1.0F / square,
+    )
+    (section.belly + reach * r * sine, section.wide * r * cosine)
+  }
+  // where the outside meets the lip plane: its angle, three times refined
+  let mut corner = s_asin(0.0F - section.belly / reach)
+  for _step in 0..<3 {
+    let sine = s_sin(corner)
+    let cosine = s_cos(corner)
+    let r = o_pow(
+      o_pow(s_abs(sine), square) + o_pow(s_abs(cosine), square),
+      0.0F - 1.0F / square,
+    )
+    corner = s_asin(0.0F - section.belly / (reach * r))
+  }
+  let half = section.wide *
+    s_cos(corner) *
+    o_pow(
+      o_pow(s_abs(s_sin(corner)), square) + o_pow(s_abs(s_cos(corner)), square),
+      0.0F - 1.0F / square,
+    )
+  let wall = city_max(section.wall, 2.0F * section.edge + 0.001F)
+  let mouth = city_max(half - wall, 0.0F)
+  if a < 0.1F {
+    (section.deep, mouth * (a / 0.1F))
+  } else if a < 0.2F {
+    let turn = (a - 0.1F) * 10.0F * 1.5707963F
+    (
+      section.deep * s_cos(turn),
+      mouth + (wall - 2.0F * section.edge) * s_sin(turn),
+    )
+  } else if a < 0.3F {
+    let turn = ((a - 0.2F) * 10.0F - 0.5F) * 3.1415927F
+    (
+      0.0F - section.edge * s_cos(turn),
+      half - section.edge + section.edge * s_sin(turn),
+    )
+  } else if a < 0.7F {
+    outside(corner + (a - 0.3F) * 2.5F * (3.1415927F - 2.0F * corner))
+  } else if a < 0.8F {
+    let turn = (0.5F - (a - 0.7F) * 10.0F) * 3.1415927F
+    (
+      0.0F - section.edge * s_cos(turn),
+      0.0F - half + section.edge - section.edge * s_sin(turn),
+    )
+  } else if a < 0.9F {
+    let turn = (a - 0.8F) * 10.0F * 1.5707963F
+    (
+      section.deep * s_cos(turn),
+      0.0F - mouth - (wall - 2.0F * section.edge) * s_sin(turn),
+    )
+  } else {
+    (section.deep, 0.0F - mouth * ((1.0F - a) / 0.1F))
+  }
+}

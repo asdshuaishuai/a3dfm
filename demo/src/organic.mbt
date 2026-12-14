@@ -144,7 +144,11 @@ fn o_rigid(count : Int32) -> (Array[Int32], Array[Int32], Array[Float]) {
 ///|
 // The rings of a loft along `joints`: each carries the frame of the curve there
 // and its two radii, `wide` across and `high` up. A joint follows bone
-// `firsts[i]` and bone `seconds[i]` with a share of `shares[i]`
+// `firsts[i]` and bone `seconds[i]` with a share of `shares[i]`. The frame is
+// carried along the curve, which turns as the curve turns in depth: a limb
+// that climbs while it bends rolls over (the dragon's neck, by a third of a
+// half turn), and what was laid on its belly came out along a flank. `level`
+// keeps every ring's across axis level with the ground instead
 fn o_stations(
   joints : Array[Vec3F],
   wides : Array[Float],
@@ -152,6 +156,7 @@ fn o_stations(
   firsts : Array[Int32],
   seconds : Array[Int32],
   shares : Array[Float],
+  level~ : Bool = false,
 ) -> Array[OrganicStation] {
   let out : Array[OrganicStation] = []
   let count = joints.length()
@@ -162,10 +167,10 @@ fn o_stations(
     let after = joints[if index + 1 < count { index + 1 } else { count - 1 }]
     let along = o_norm(o_sub(after, before))
     let carried = o_sub(aside, o_scale(along, o_dot(aside, along)))
-    aside = if o_length(carried) > 0.0001F {
-      o_norm(carried)
-    } else {
+    aside = if level || o_length(carried) <= 0.0001F {
       o_level(along).0
+    } else {
+      o_norm(carried)
     }
     let reach = o_length(o_sub(after, before))
     let wide_before = wides[if index > 0 { index - 1 } else { 0 }]
@@ -203,6 +208,29 @@ fn o_stations(
     })
   }
   out
+}
+
+///|
+// The map's place round a hide whose map has a band in the middle of it (a
+// belly's plates, from 0.38 to 0.62 of the way across) and scales on either
+// side: the band must land once, on the belly, and never on a flank or the
+// back. `belly` is the angle of the belly and `band` the band's half-width in
+// turns of the ring. The band takes that arc, and the rest of the way round
+// runs through the scales on one side of the map, from one edge of the band
+// round to the other, so the scales are `across` of the map's over 0.76 of it
+// round the hide
+fn o_once(angle : Float, belly : Float, band : Float) -> Float {
+  let turn = angle - belly
+  let turn = turn - 6.2831853F * (turn / 6.2831853F).floor()
+  let turn = if turn > 3.1415927F { turn - 6.2831853F } else { turn }
+  let edge = band * 3.1415927F
+  if s_abs(turn) <= edge {
+    0.5F + turn * 0.12F / city_max(edge, 1.0e-6F)
+  } else {
+    let round = city_max(6.2831853F - 2.0F * edge, 1.0e-6F)
+    let along = if turn > 0.0F { turn - edge } else { turn + 6.2831853F - edge }
+    0.62F + 0.76F * along / round
+  }
 }
 
 ///|
@@ -311,63 +339,6 @@ fn o_skin(
     }
   }
   folk_grid(mesh, stations.length() - 1, sides)
-}
-
-///|
-// A strip lying on the stations' skin from `centre - half` round to
-// `centre + half`, lifted by `lift`: a belly's plates, the web between spines.
-// Its map runs from `u0` to `u1` across
-fn o_band(
-  mesh : FolkMesh,
-  stations : Array[OrganicStation],
-  centre : Float,
-  half : Float,
-  across : Int32,
-  colour : Int32,
-  repeat : Float,
-  u0~ : Float = 0.0F,
-  u1~ : Float = 1.0F,
-  lift~ : Float = 1.03F,
-) -> Unit {
-  for station in stations {
-    for step in 0..<=across {
-      let angle = centre -
-        half +
-        2.0F * half * Float::from_int(step) / Float::from_int(across)
-      let c = s_cos(angle)
-      let s = s_sin(angle)
-      let facing = o_norm(
-        o_add(
-          o_scale(
-            station.side,
-            c / (if station.wide > 0.001F { station.wide } else { 0.001F }),
-          ),
-          o_scale(
-            station.up,
-            s / (if station.high > 0.001F { station.high } else { 0.001F }),
-          ),
-        ),
-      )
-      o_vertex(
-        mesh,
-        o_add(
-          station.at,
-          o_add(
-            o_scale(station.side, c * station.wide * lift),
-            o_scale(station.up, s * station.high * lift),
-          ),
-        ),
-        facing,
-        colour,
-        station.first,
-        station.second,
-        station.share,
-        u0 + (u1 - u0) * Float::from_int(step) / Float::from_int(across),
-        station.distance / repeat,
-      )
-    }
-  }
-  folk_grid(mesh, stations.length() - 1, across)
 }
 
 ///|
@@ -686,7 +657,9 @@ fn o_rgb(r : Float, g : Float, b : Float) -> Int32 {
 ///|
 // A skin pushed out by a relief: a vertex moves along its normal by `depth`
 // times how far the relief stands above its middle, read where the vertex
-// falls in the map. With rings close enough the relief shows in the silhouette
+// falls in the map. With rings close enough the relief shows in the silhouette.
+// Over the last `lie` of the way the relief lies down, so the ring at the end
+// is the bare section and another skin can close onto it
 fn o_relief_skin(
   mesh : FolkMesh,
   stations : Array[OrganicStation],
@@ -696,6 +669,9 @@ fn o_relief_skin(
   around~ : Float = 1.0F,
   relief~ : (Float, Float) -> Float,
   depth~ : Float,
+  belly~ : Float = 0.0F,
+  band~ : Float = 0.0F,
+  lie~ : Float = 0.0F,
 ) -> Unit {
   for index in 0..<stations.length() {
     let station = stations[index]
@@ -716,9 +692,22 @@ fn o_relief_skin(
           ),
         ),
       )
-      let u = around * Float::from_int(side) / Float::from_int(sides)
+      let u = if band > 0.0F {
+        o_once(angle, belly, band)
+      } else {
+        around * Float::from_int(side) / Float::from_int(sides)
+      }
       let v = station.distance / repeat
-      let lift = (relief(u, v) - 0.5F) * depth
+      let standing = if lie > 0.0F {
+        s_sstep(
+          0.0F,
+          lie,
+          stations[stations.length() - 1].distance - station.distance,
+        )
+      } else {
+        1.0F
+      }
+      let lift = (relief(u, v) - 0.5F) * depth * standing
       o_vertex(
         mesh,
         o_add(

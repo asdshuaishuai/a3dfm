@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, eag_skin_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1239,9 +1239,13 @@ test("the ash is alive and Norse: the dragon's spine and jaw follow closed forms
     Math.abs(model[13] - here.y) < 0.02 &&
     Math.abs(model[14] - (-2 - here.x * Math.sin(turn))) < 0.02, "the squirrel is where its run and its holder's turn put it");
   // the dragon's skull moves as it gnaws, and everything is where it was a loop later
+  // its eyes are one skinned mesh that rides the skull's bone, so a vertex of them is read
+  // through the plan's palettes
   const eye = (tick) => {
-    const model = world(at(tick), "nidhogg-eye").model;
-    return [model[12], model[13], model[14]];
+    const plan = at(tick);
+    const draw = world(plan, "nidhogg-eye");
+    const mesh = engine.installManifest().meshes.find((item) => item.id === draw.meshId);
+    return skinned(mesh, plan, draw.boneBase, 34).slice(0, 3);
   };
   assert.ok(Math.hypot(...eye(0).map((value, axis) => value - eye(60)[axis])) > 0.005, "the skull gnaws");
   const start = at(0);
@@ -1488,6 +1492,225 @@ test("the ash's squirrel is one mesh off the sculpting pipeline that faces the w
   }
   const mesh = engine.installManifest().meshes.find((item) => item.id === look(990).meshId);
   assert.ok(mesh.vertexCount > 7000 && mesh.vertexCount < 12000, `one mesh of ${mesh.vertexCount} vertices`);
+});
+
+test("the dragon's head skin is one atlas per map: every albedo texel opaque, the hide black with a blue cast, as dark as the body's own map, the horn and the teeth the palest things on it, the mouth red and dull, the eye amber about a black slit and the glossiest thing on it, the sockets and the nostrils dark under a lighter crown, the ramp rows flat, the normal map a unit field", () => {
+  const albedo = new Uint8Array(nid_skin_debug(0));
+  const normal = new Uint8Array(nid_skin_debug(1));
+  const roughness = new Uint8Array(nid_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 512 * 4);
+  assert.equal(normal.length, 512 * 256 * 4);
+  assert.equal(roughness.length, 512 * 256 * 4);
+  let leastAlpha = 255;
+  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+  assert.equal(leastAlpha, 255);
+  // The atlases are stored bottom row first, and a region is a rectangle x, y from the bottom,
+  // width, height, with a three-texel gutter; the roughness is at half the resolution.
+  const regions = { skull: [0, 256, 512, 256], jaw: [512, 256, 320, 256], horn: [832, 256, 192, 256], palate: [0, 128, 192, 128], floor: [192, 128, 160, 128], tongue: [352, 128, 128, 128], tooth: [480, 128, 96, 128], eye: [576, 128, 128, 128], ramp: [704, 128, 112, 72] };
+  const light = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const region = ([x, y, w, h]) => {
+    let sum = 0, red = 0, green = 0, blue = 0, leastRough = 255, count = 0;
+    for (let row = 3; row < h - 3; row += 1) {
+      for (let column = 3; column < w - 3; column += 1) {
+        const px = x + column, py = y + row, at = (py * 1024 + px) * 4;
+        sum += light(albedo[at], albedo[at + 1], albedo[at + 2]);
+        red += albedo[at]; green += albedo[at + 1]; blue += albedo[at + 2];
+        count += 1;
+        const half = ((py >> 1) * 512 + (px >> 1)) * 4;
+        leastRough = Math.min(leastRough, roughness[half], roughness[half + 1], roughness[half + 2]);
+      }
+    }
+    return { light: sum / count, red: red / count, green: green / count, blue: blue / count, leastRough };
+  };
+  const of = Object.fromEntries(Object.entries(regions).map(([name, rect]) => [name, region(rect)]));
+  // the hide of the skull and of the jaw: black, and blue over red
+  for (const name of ["skull", "jaw"]) {
+    assert.ok(of[name].light < 30, `${name}: the hide reads black (${of[name].light.toFixed(1)})`);
+    assert.ok(of[name].blue > of[name].red * 1.25, `${name}: blue over red (${of[name].red.toFixed(0)}, ${of[name].green.toFixed(0)}, ${of[name].blue.toFixed(0)})`);
+  }
+  // the horn and the teeth are the pale things, and everything else is well under the horn
+  assert.ok(of.horn.light > 130, `the horn reads pale (${of.horn.light.toFixed(0)})`);
+  assert.ok(of.tooth.light > 190, `the teeth read paler still (${of.tooth.light.toFixed(0)})`);
+  for (const name of ["skull", "jaw", "palate", "floor", "tongue", "eye"]) assert.ok(of[name].light < of.horn.light * 0.7, `${name} is darker than the horn (${of[name].light.toFixed(1)} against ${of.horn.light.toFixed(1)})`);
+  // the mouth is red and dull
+  for (const name of ["palate", "floor", "tongue"]) {
+    const part = of[name];
+    assert.ok(part.red > part.green * 1.8, `${name}: the mouth reads red (${part.red.toFixed(0)}, ${part.green.toFixed(0)}, ${part.blue.toFixed(0)})`);
+    assert.ok(part.leastRough > 0.5 * 255, `${name}: the mouth is dull (its glossiest texel ${part.leastRough})`);
+  }
+  // the eye is the glossiest thing on the head
+  assert.ok(of.eye.leastRough <= 0.11 * 255 + 1, `the eye's iris is glossy (its least roughness ${of.eye.leastRough})`);
+  for (const name of ["skull", "jaw", "horn", "palate", "floor", "tongue", "tooth"]) assert.ok(of[name].leastRough > 0.25 * 255, `${name} is duller than the eye (${of[name].leastRough})`);
+  // the sockets, the nostrils and the crown between them, in the skull's rectangle: `b` is the
+  // station along the snout over its length, `a` half a turn across from the palate's middle,
+  // the lips at 0.03 and 0.97 of it (NID_SKULL_SPAN wide), so 0.94 of the width
+  const skullAt = (across, along) => {
+    const [x, y, w, h] = regions.skull;
+    return (Math.round(y + 3 + along / 1.86 * (h - 6)) * 1024 + Math.round(x + 3 + (0.5 + across * 0.94 / 3.1) * (w - 6))) * 4;
+  };
+  const texel = (at) => light(albedo[at], albedo[at + 1], albedo[at + 2]);
+  const socket = Math.max(texel(skullAt(0.35, 0.36)), texel(skullAt(-0.35, 0.36)));
+  assert.ok(socket < 16, `the sockets read dark (${socket.toFixed(1)})`);
+  assert.ok(texel(skullAt(0.085, 1.675)) < 8, "and the nostril darker still");
+  assert.ok(texel(skullAt(0, 0.36)) > socket + 8, "the crown between the sockets is lighter than they are");
+  // the eye's rectangle: a black slit up the middle of the iris, amber either side of it
+  const [ex, ey, ew, eh] = regions.eye;
+  const eyeAt = (dx, dy) => (Math.round(ey + 3 + (0.5 + dy) * (eh - 6)) * 1024 + Math.round(ex + 3 + (0.5 + dx) * (ew - 6))) * 4;
+  assert.ok(texel(eyeAt(0, 0)) < 12, `the pupil reads black (${texel(eyeAt(0, 0)).toFixed(1)})`);
+  for (const side of [-0.1, 0.1]) {
+    const at = eyeAt(side, 0);
+    assert.ok(albedo[at] > 130 && albedo[at] > albedo[at + 1] * 1.4, `the iris beside the slit is amber (${albedo[at]}, ${albedo[at + 1]}, ${albedo[at + 2]})`);
+  }
+  // the ramp block's rows are four texels tall and start three texels above the block's floor:
+  // every row one flat colour
+  const [rx, ry, rw, rh] = regions.ramp;
+  for (let row = 0; row * 4 + 3 < rh; row += 1) {
+    const py = ry + 3 + row * 4 + 1;
+    const first = albedo[(py * 1024 + rx + 10) * 4];
+    for (let px = rx + 6; px < rx + rw - 6; px += 1) assert.equal(albedo[(py * 1024 + px) * 4], first, `ramp row ${row} is flat`);
+  }
+  let worst = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const length = Math.hypot(normal[at] / 255 * 2 - 1, normal[at + 1] / 255 * 2 - 1, normal[at + 2] / 255 * 2 - 1);
+    worst = Math.max(worst, Math.abs(length - 1));
+  }
+  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+});
+
+test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide's scales have lain down, and looks down at the root, and its jaw opens on a hinge: the seam closes within two millimetres at rest and while the jaw stands open, the chin drops by the closed form of its lever and comes back toward the hinge, the snout stands still in the skull's frame, the belly's plates lie under the neck behind the head and none over its back, the eyes are level, and the film opens on the head", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "yggdrasil"));
+  const manifest = engine.installManifest();
+  // the head's frame as it stands at rest: the seam on the neck, the head's ahead and side,
+  // the neck's direction back from the seam (the fourth entry's second triple), the eyes (the
+  // second and the third), and the hinge (the fifth)
+  const places = nid_head_debug();
+  const at = (index) => places.slice(index * 9, index * 9 + 3);
+  const seam = places.slice(0, 3), ahead = places.slice(3, 6), side = places.slice(6, 9), neck = places.slice(30, 33);
+  const hinge = at(4);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sub = (a, b) => a.map((value, axis) => value - b[axis]);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const up = cross(ahead, side).map((value) => value / Math.hypot(...cross(ahead, side)));
+  assert.ok(Math.abs(at(1)[1] - at(2)[1]) < 1e-4, `the eyes are level (${Math.abs(at(1)[1] - at(2)[1]).toExponential(1)} apart in height)`);
+  // it is not rolled, and it looks down at the root it gnaws: sixteen degrees under the
+  // horizon, on the heading the scene gives it (the tip of the snout lands on the gnawed root)
+  assert.ok(Math.abs(side[1]) < 1e-4, `the head is not rolled (its side ${side.map((value) => value.toFixed(4)).join(", ")})`);
+  const heading = [-1, -0.3, 0.28];
+  assert.ok(ahead.every((value, axis) => Math.abs(value - heading[axis] / Math.hypot(...heading)) < 1e-3), `the head looks down at the root (${ahead.map((value) => value.toFixed(3)).join(", ")})`);
+  const draw = (plan, label) => {
+    const found = plan.draws.find((item) => item.label === label);
+    assert.ok(found, `${label} is drawn`);
+    return found;
+  };
+  const meshOf = (label) => manifest.meshes.find((item) => item.id === draw(engine.renderAt(0), label).meshId);
+  const hide = meshOf("nidhogg"), head = meshOf("nidhogg-head");
+  assert.equal(head.vertexCount, 18136, "vertices of the head");
+  assert.equal(head.indexCount, 98628, "indices of the head");
+  assert.equal(head.bones.length, 34, "the head hangs on the dragon's 34 bones");
+  assert.equal(hide.bones.length, 34, "and so does the hide");
+  // the seam: the hide's rings are 56 sides and the wrap, 57 vertices, and its 193rd ring
+  // (the vertex 192 x 57) is the seam's, the bare section, its scales laid down over the last
+  // third of a unit; the head's vertices that lie in the seam's plane and on that ring at rest
+  // are the seam's own
+  const point = (vertices, v) => [vertices[8 * v], vertices[8 * v + 1], vertices[8 * v + 2]];
+  const ringOf = (positions, first, count) => Array.from({ length: count }, (_, k) => positions.slice(3 * (first + k), 3 * (first + k) + 3));
+  const toRing = (q, ring) => {
+    let best = Infinity;
+    for (let k = 0; k < ring.length - 1; k += 1) {
+      const ab = sub(ring[k + 1], ring[k]);
+      const t = Math.min(1, Math.max(0, dot(sub(q, ring[k]), ab) / dot(ab, ab)));
+      best = Math.min(best, Math.hypot(...sub(q, ring[k].map((value, axis) => value + ab[axis] * t))));
+    }
+    return best;
+  };
+  const seamRing = Array.from({ length: 57 }, (_, k) => point(hide.vertices, 192 * 57 + k));
+  const onRing = [];
+  for (let v = 0; v < head.vertexCount; v += 1) {
+    const q = point(head.vertices, v);
+    if (Math.abs(dot(sub(q, seam), neck)) < 1e-4 && toRing(q, seamRing) < 0.01) onRing.push(v);
+  }
+  assert.ok(onRing.length > 80, `${onRing.length} of the head's vertices stand on the seam`);
+  // the same ring, both meshes as drawn, at rest and at the tick the jaw stands widest
+  for (const tick of [0, 72]) {
+    const plan = engine.renderAt(tick);
+    const headAt = skinned(head, plan, draw(plan, "nidhogg-head").boneBase, 34);
+    const hideAt = skinned(hide, plan, draw(plan, "nidhogg").boneBase, 34);
+    const ring = ringOf(hideAt, 192 * 57, 57);
+    let worst = 0;
+    for (const v of onRing) worst = Math.max(worst, toRing([headAt[3 * v], headAt[3 * v + 1], headAt[3 * v + 2]], ring));
+    assert.ok(worst < 0.002, `tick ${tick}: the seam's farthest vertex stands ${worst.toFixed(4)} off the neck's last ring`);
+  }
+  // the jaw: the skull is rigid on slot 26, so the skull's frame is the inverse of that
+  // palette; the whole head is read in it at rest and with the jaw open
+  const read = (tick) => {
+    const plan = engine.renderAt(tick);
+    const base = draw(plan, "nidhogg-head").boneBase;
+    const skull = plan.bones.slice(16 * (base + 26), 16 * (base + 27));
+    const positions = skinned(head, plan, base, 34);
+    const inSkull = (q) => {
+      const d = sub(q, [skull[12], skull[13], skull[14]]);
+      return [skull[0] * d[0] + skull[1] * d[1] + skull[2] * d[2], skull[4] * d[0] + skull[5] * d[1] + skull[6] * d[2], skull[8] * d[0] + skull[9] * d[1] + skull[10] * d[2]];
+    };
+    return { positions, inSkull, point: (v) => inSkull([positions[3 * v], positions[3 * v + 1], positions[3 * v + 2]]) };
+  };
+  const rest = read(0), opened = read(72);
+  // the tip of the snout is the point farthest ahead of the hinge, and it does not move
+  let snout = 0, farthest = -Infinity;
+  for (let v = 0; v < head.vertexCount; v += 1) {
+    const reach = dot(sub(rest.point(v), hinge), ahead);
+    if (reach > farthest) { farthest = reach; snout = v; }
+  }
+  assert.ok(farthest > 1.7 && farthest < 2.0, `the snout stands ${farthest.toFixed(3)} ahead of the hinge`);
+  assert.ok(Math.hypot(...sub(opened.point(snout), rest.point(snout))) < 1e-4, "the snout stands still in the skull's frame while the jaw opens");
+  // the front of the chin: the lowest point of the skull's frame more than 1.5 ahead of the
+  // seam. The jaw turns about the head's side axis through the hinge, by the jaw's track
+  // (0.03 rad at rest, 0.32 more at the widest), so the chin drops by its lever times the sine
+  // of the turn and comes back toward the hinge by its lever times one minus the cosine
+  let chin = 0, lowest = Infinity;
+  for (let v = 0; v < head.vertexCount; v += 1) {
+    const q = rest.point(v);
+    if (dot(sub(q, seam), ahead) > 1.5 && dot(sub(q, seam), up) < lowest) { lowest = dot(sub(q, seam), up); chin = v; }
+  }
+  const lever = Math.hypot(...sub(rest.point(chin), hinge));
+  const turned = (0.03 + 0.32 * Math.max(Math.sin(0.021 * 72), 0) ** 6) - 0.03;
+  const drop = dot(sub(rest.point(chin), opened.point(chin)), up);
+  const back = dot(sub(rest.point(chin), opened.point(chin)), ahead);
+  assert.ok(lever > 1.3 && lever < 1.6, `the front of the chin is ${lever.toFixed(3)} from the hinge`);
+  assert.ok(Math.abs(drop - lever * Math.sin(turned)) < 0.01 * lever, `the front of the chin drops ${drop.toFixed(4)}, closed form ${(lever * Math.sin(turned)).toFixed(4)}`);
+  assert.ok(Math.abs(back - lever * (1 - Math.cos(turned))) < 0.01 * lever, `and comes back ${back.toFixed(4)} toward the hinge, closed form ${(lever * (1 - Math.cos(turned))).toFixed(4)}`);
+  // the belly's plates on the unit of the neck behind the seam: a hide vertex's sixth float is
+  // its turn about the axis, and the band of the plates is the middle of it (0.41 to 0.59)
+  let band = 0, bandUp = 0, bandAcross = 0, over = 0, others = 0, othersUp = 0;
+  const under = cross(neck, side);
+  for (let v = 0; v < 193 * 57; v += 1) {
+    const d = sub(point(hide.vertices, v), seam);
+    const along = dot(d, neck);
+    if (along > -0.3 || along < -1.3) continue;
+    const radial = sub(d, neck.map((value) => value * along));
+    const turn = ((hide.vertices[8 * v + 6] % 1) + 1) % 1;
+    const height = dot(radial, under);
+    if (turn > 0.41 && turn < 0.59) {
+      band += 1; bandUp += height; bandAcross += dot(radial, side);
+      if (height > 0.1) over += 1;
+    } else {
+      others += 1; othersUp += height;
+    }
+  }
+  assert.ok(band > 300 && bandUp / band < -0.7 && Math.abs(bandAcross / band) < 0.05, `the band's ${band} vertices lie on average ${(bandUp / band).toFixed(3)} under the neck's axis and ${(bandAcross / band).toFixed(3)} across it`);
+  assert.equal(over, 0, "and none of them over the neck's back");
+  assert.ok(othersUp / others > bandUp / band + 0.3, `the scales around it lie higher (${(othersUp / others).toFixed(3)} against ${(bandUp / band).toFixed(3)})`);
+  // the film opens on the head: the camera, track 1, stands three and a half units from the
+  // middle of the head at the first tick, hardly above the line of its lips so the jaw is seen
+  // to drop, and has closed to two and a half by tick 300
+  const middle = seam.map((value, axis) => value + ahead[axis] * 0.75);
+  const camera = (tick) => {
+    const value = engine.sampleTracks(tick).find((sample) => sample.id === 1).value;
+    return [value.x, value.y, value.z];
+  };
+  const from = (tick) => Math.hypot(...sub(camera(tick), middle));
+  assert.ok(from(0) > 3 && from(0) < 3.7, `the opening shot stands ${from(0).toFixed(3)} from the head`);
+  assert.ok(from(300) > 2.2 && from(300) < 2.8, `and has closed to ${from(300).toFixed(3)}`);
 });
 
 test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {

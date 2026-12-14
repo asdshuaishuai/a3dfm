@@ -1924,9 +1924,16 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   // well; to the trunk where the squirrel runs down it; and up to the eagle
   // and the hawk in front of the lights. The keys are linear and the easing is
   // baked into them; the loop closes on a cut
-  let look = o_add(gnaw, s_v(0.5F, 0.3F, 0.1F))
-  let near = o_add(gnaw, s_v(-1.7F, 1.5F, 3.9F))
-  let nearer = o_add(gnaw, s_v(-1.3F, 1.75F, 3.5F))
+  // the head is two and a half units out from its snout, and the shot that
+  // opens the film stands two and a half to three from the middle of it, off
+  // its snout's side and hardly above the line of its lips: the eye, the near
+  // flank, and the jaw as it drops, with the teeth along the upper lip over
+  // the lower jaw. (The first stood four and a half away, and the head was a
+  // small dark shape between the horns; the second a third higher, and the
+  // hanging jaw hid under the upper one from every tick it moved)
+  let look = o_add(gnaw, s_v(0.8F, 0.26F, -0.24F))
+  let near = o_add(gnaw, s_v(-0.45F, 0.5F, 2.75F))
+  let nearer = o_add(gnaw, s_v(0.12F, 0.44F, 1.95F))
   let wide = s_v(-9.0F, 6.5F, 14.0F)
   let dragon = s_v(2.5F, 1.5F, 5.0F)
   let norns_ground = ygg_height(YGG_URD_X, YGG_URD_Z)

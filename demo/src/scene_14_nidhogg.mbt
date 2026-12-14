@@ -4,14 +4,16 @@
 // no wings — with a crocodile's skull, horns that sweep back, and spines from
 // its back up its neck. Its hide and its horn are two meshes on the same bones
 
-const YGG_HORN_COLOUR : Int32 = 0xC9BCA0
+const YGG_HORN_COLOUR : Int32 = 0xB3A78C
 
 ///|
 // the dragon's hide: scales over most of the map and, across a band, the plates
 // of a belly. A scale is a teardrop that points down the map, its free end
 // lifted over the row behind it
 fn ygg_scale_relief(u : Float, v : Float) -> Float {
-  let across = u * 32.0F
+  // the map's scales run once round the hide where `o_once` leaves the band
+  // off (its band landed on the belly): a scale is a sixty-fourth of the map
+  let across = u * 64.0F
   let along = v * 24.0F
   let row = along.floor()
   let shift = if row % 2.0F == 1.0F { 0.5F } else { 0.0F }
@@ -37,10 +39,15 @@ fn ygg_scale_relief(u : Float, v : Float) -> Float {
     city_max(dome(row - 1.0F, true), dome(row + 1.0F, true)),
   )
   height = height + (o_fbm(u, v, 24.0F, 7.0F, 2) - 0.5F) * 0.06F
-  let band = s_smooth((u - 0.38F) / 0.02F) *
-    (1.0F - s_smooth((u - 0.6F) / 0.02F))
+  // the band is where each turn of the map is (it runs twice round the hide),
+  // so `o_once` can land it on the belly the one time
+  let turn = skin_frac(u)
+  let band = s_smooth((turn - 0.38F) / 0.02F) *
+    (1.0F - s_smooth((turn - 0.6F) / 0.02F))
   let rest = along - row
-  let plate = 0.45F + 0.35F * o_pow(s_sin(rest * 3.1415927F), 0.7F)
+  // a plate rises steeply behind the one before it and runs on flat: a step,
+  // not a wave, so the belly reads as armour and not as a smooth pipe
+  let plate = 0.36F + 0.44F * s_sstep(0.0F, 0.24F, rest)
   height * (1.0F - band) + plate * band
 }
 
@@ -62,18 +69,16 @@ fn ygg_scale_shade(
   _upward : Float,
 ) -> (Int32, Int32, Int32, Int32) {
   let grain = o_fbm(u, v, 48.0F, 13.0F, 2) - 0.5F
-  if u > 0.395F && u < 0.605F {
-    let tone = (0.2F + h * 0.13F + grain * 0.03F) * 255.0F
-    (
-      o_byte(tone / 255.0F + 0.01F),
-      o_byte(tone / 255.0F),
-      o_byte(tone / 255.0F + 0.03F),
-      255,
-    )
+  if skin_frac(u) > 0.395F && skin_frac(u) < 0.605F {
+    // and the step down from each plate to the next is a dark line
+    let along = v * 24.0F
+    let seam = s_sstep(0.0F, 0.1F, along - along.floor())
+    let tone = (0.135F + h * 0.1F + grain * 0.03F) * (0.45F + 0.55F * seam)
+    (o_byte(tone + 0.008F), o_byte(tone), o_byte(tone + 0.024F), 255)
   } else {
     let tint = o_hash(
       (v * 24.0F).floor().to_int(),
-      (u * 32.0F).floor().to_int(),
+      (u * 64.0F).floor().to_int(),
       5,
     )
     (
@@ -97,7 +102,7 @@ fn ygg_scale_dry(
   _across : Float,
   _upward : Float,
 ) -> Float {
-  if u > 0.395F && u < 0.605F {
+  if skin_frac(u) > 0.395F && skin_frac(u) < 0.605F {
     0.46F
   } else {
     0.3F +
@@ -233,7 +238,15 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
   let count = 193
   let (joints, wides, firsts, seconds, shares) = ygg_dragon_spine(gnaw)
   let highs = wides.map(fn(reach : Float) -> Float { reach * 0.94F })
-  let stations = o_stations(joints, wides, highs, firsts, seconds, shares)
+  let stations = o_stations(
+    joints,
+    wides,
+    highs,
+    firsts,
+    seconds,
+    shares,
+    level=true,
+  )
   let hide = folk_mesh_new()
   o_relief_skin(
     hide,
@@ -244,22 +257,11 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
     around=2.0F,
     relief=ygg_scale_relief,
     depth=0.016F,
-  )
-  let belly : Array[OrganicStation] = []
-  for index in 6..<count {
-    belly.push(stations[index])
-  }
-  o_band(
-    hide,
-    belly,
-    -1.5707963F,
-    0.72F,
-    6,
-    0xFFFFFF,
-    1.5F,
-    u0=0.39F,
-    u1=0.61F,
-    lift=1.015F,
+    // the map runs twice round the dragon: its band of belly plates is landed
+    // once, on the belly, and no second time along its back
+    belly=-1.5707963F,
+    band=NID_HIDE_BAND,
+    lie=NID_HIDE_LIE,
   )
   let horn = folk_mesh_new()
   // spines from a third of the way along the body up to the skull
@@ -292,164 +294,10 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
     )
     joint += 6
   }
-  // the skull, the brow and the lower jaw in the head's own frame
+  // the head's own frame, across and up: the head itself is set on further
+  // down, on the sculpting pipeline, once its bones are there
   let aside = o_norm(o_cross(world_up, forward))
   let upward = o_cross(forward, aside)
-  let skull_at = fn(along_x : Float, up_y : Float, side_z : Float) -> Vec3F {
-    o_add(
-      neck,
-      o_add(
-        o_add(o_scale(forward, along_x), o_scale(upward, up_y)),
-        o_scale(aside, side_z),
-      ),
-    )
-  }
-  let skull = [
-    (-0.3F, 0.0F, 0.38F, 0.34F),
-    (-0.05F, 0.01F, 0.46F, 0.4F),
-    (0.22F, 0.03F, 0.48F, 0.38F),
-    (0.45F, 0.01F, 0.4F, 0.3F),
-    (0.7F, -0.01F, 0.32F, 0.235F),
-    (0.98F, -0.02F, 0.27F, 0.2F),
-    (1.26F, -0.025F, 0.235F, 0.17F),
-    (1.5F, -0.02F, 0.2F, 0.15F),
-    (1.68F, -0.01F, 0.15F, 0.11F),
-    (1.8F, 0.0F, 0.07F, 0.05F),
-    (1.86F, 0.0F, 0.012F, 0.012F),
-  ]
-  ygg_section_loft(hide, skull_at, skull, 1, 26, 0.9F, boxy=0.15F)
-  let jaw = [
-    (0.1F, -0.24F, 0.36F, 0.09F),
-    (0.45F, -0.25F, 0.31F, 0.08F),
-    (0.8F, -0.25F, 0.26F, 0.07F),
-    (1.15F, -0.245F, 0.215F, 0.06F),
-    (1.45F, -0.235F, 0.165F, 0.05F),
-    (1.66F, -0.225F, 0.1F, 0.035F),
-    (1.76F, -0.22F, 0.02F, 0.015F),
-  ]
-  ygg_section_loft(hide, skull_at, jaw, 1, 27, 0.7F, boxy=0.1F)
-  for side in [1.0F, -1.0F] {
-    // the brow over each eye
-    ignore(
-      o_limb(
-        hide,
-        [
-          skull_at(0.12F, 0.2F, side * 0.3F),
-          skull_at(0.38F, 0.25F, side * 0.38F),
-          skull_at(0.6F, 0.18F, side * 0.32F),
-        ],
-        7,
-        fn(t : Float) -> Float { 0.04F + 0.035F * s_sin(t * 3.1415927F) },
-        8,
-        0.9F,
-        slot=26,
-        tint=fn(_share : Float) -> Int32 { 0xFFFFFF },
-      ),
-    )
-    // teeth along the lip and up from the jaw
-    for tooth in 0..<9 {
-      let share = Float::from_int(tooth) / 8.0F
-      let along_x = 0.5F + share * 1.2F
-      let drop = 0.19F - share * 0.06F
-      let length = 0.07F +
-        0.08F *
-        s_sin(share * 3.1415927F) *
-        (if tooth == 0 || tooth == 8 { 1.0F } else { 0.45F })
-      let wide = 0.34F - share * 0.15F
-      ygg_spike(
-        horn,
-        [
-          skull_at(along_x, 0.0F - drop + 0.02F, side * wide),
-          skull_at(
-            along_x + 0.012F,
-            0.0F - drop - length,
-            side * (wide - 0.004F),
-          ),
-        ],
-        3,
-        0.022F,
-        6,
-        YGG_HORN_COLOUR,
-        26,
-        0,
-        0.0F,
-      )
-      ygg_spike(
-        horn,
-        [
-          skull_at(along_x - 0.06F, -0.17F, side * (wide - 0.05F)),
-          skull_at(
-            along_x - 0.05F,
-            -0.17F + length * 0.6F,
-            side * (wide - 0.055F),
-          ),
-        ],
-        3,
-        0.018F,
-        6,
-        YGG_HORN_COLOUR,
-        27,
-        0,
-        0.0F,
-      )
-    }
-    // the horns: a long pair that sweeps back over the neck and a short one below
-    ignore(
-      o_limb(
-        horn,
-        [
-          skull_at(-0.08F, 0.3F, side * 0.24F),
-          skull_at(-0.42F, 0.5F, side * 0.4F),
-          skull_at(-0.82F, 0.64F, side * 0.55F),
-          skull_at(-1.2F, 0.62F, side * 0.7F),
-          skull_at(-1.5F, 0.45F, side * 0.82F),
-          skull_at(-1.66F, 0.22F, side * 0.9F),
-        ],
-        14,
-        fn(t : Float) -> Float { 0.082F * o_pow(1.0F - t, 0.9F) + 0.008F },
-        10,
-        1.0F,
-        slot=26,
-        tint=fn(_share : Float) -> Int32 { YGG_HORN_COLOUR },
-      ),
-    )
-    ignore(
-      o_limb(
-        horn,
-        [
-          skull_at(0.02F, 0.22F, side * 0.4F),
-          skull_at(-0.28F, 0.3F, side * 0.58F),
-          skull_at(-0.52F, 0.28F, side * 0.7F),
-        ],
-        7,
-        fn(t : Float) -> Float { 0.044F * o_pow(1.0F - t, 1.1F) + 0.006F },
-        8,
-        0.6F,
-        slot=26,
-        tint=fn(_share : Float) -> Int32 { YGG_HORN_COLOUR },
-      ),
-    )
-    // two spikes that sweep back from the cheek
-    for spike in 0..<2 {
-      let along_x = 0.0F - Float::from_int(spike) * 0.22F
-      ignore(
-        o_limb(
-          horn,
-          [
-            skull_at(along_x, -0.02F, side * 0.4F),
-            skull_at(along_x - 0.14F, 0.03F, side * 0.55F),
-            skull_at(along_x - 0.32F, 0.1F, side * 0.66F),
-          ],
-          5,
-          fn(t : Float) -> Float { 0.036F * (1.0F - t) + 0.004F },
-          7,
-          0.5F,
-          slot=26,
-          tint=fn(_share : Float) -> Int32 { YGG_HORN_COLOUR },
-        ),
-      )
-    }
-  }
   // the forelegs: shoulder, elbow and wrist, a hand of three fingers with claws
   let chest = joints[120]
   let facing = o_norm(o_sub(joints[122], joints[118]))
@@ -535,7 +383,7 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
   s_mat(state, crown, 0.05F, 0.45F, clearcoat=0.2F)
   // the bones: the spine, the skull, the jaw, and the three of each foreleg
   let bones : Array[JsValue] = [to_js(body)]
-  let hinge = skull_at(0.18F, -0.22F, 0.0F)
+  let hinge = nid_hinge(nid_head(stations[count - 1], forward))
   for slot in 1..<=33 {
     let (bone_at, above) = ygg_dragon_bone_place(
       slot, joints, neck, hinge, legs,
@@ -552,50 +400,9 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
   }
   folk_skin(state, hide_mesh, bones, hide)
   folk_skin(state, horn_mesh, bones, horn)
-  // the eyes: embers with a slit, and the nostrils, hung on the skull's bone
-  let skull_id : Int32 = from_js(bones[26])
-  for side in [1.0F, -1.0F] {
-    let eye_at = skull_at(0.36F, 0.13F, side * 0.47F)
-    let outward = o_norm(
-      o_add(
-        o_add(o_scale(aside, side), o_scale(forward, 0.35F)),
-        o_scale(upward, 0.2F),
-      ),
-    )
-    let eye = s_spawn_mesh(
-      state,
-      s_build_sphere(state, 0.5F, 24, 14),
-      o_sub(eye_at, neck),
-      s_v(0.075F, 0.075F, 0.075F),
-      Vec3F::zero(),
-      0xFF8A1E,
-      label="nidhogg-eye",
-    )
-    s_mat(state, eye, 0.0F, 0.12F, emissive=2.0F)
-    engine_do(state, "parent", [to_js(eye), to_js(skull_id)])
-    let slit = s_spawn(
-      state,
-      "orb",
-      o_sub(o_add(eye_at, o_scale(outward, 0.068F)), neck),
-      s_v(0.009F, 0.05F, 0.009F),
-      Vec3F::zero(),
-      0x050505,
-      label="nidhogg-slit",
-    )
-    s_mat(state, slit, 0.0F, 0.2F)
-    engine_do(state, "parent", [to_js(slit), to_js(skull_id)])
-    let nostril = s_spawn(
-      state,
-      "orb",
-      o_sub(skull_at(1.56F, 0.07F, side * 0.1F), neck),
-      s_v(0.024F, 0.02F, 0.024F),
-      Vec3F::zero(),
-      0x060608,
-      label="nidhogg-nostril",
-    )
-    s_mat(state, nostril, 0.0F, 0.5F)
-    engine_do(state, "parent", [to_js(nostril), to_js(skull_id)])
-  }
+  // the head: the skull, the jaw, the teeth, the horns and the eyes on the
+  // sculpting pipeline, on the bone of the skull and the bone of the jaw
+  nid_head_set(state, stations[count - 1], forward, bones)
   // the tracks: a wave down the spine, a gnawing skull, a jaw that opens
   let turns : Array[Array[JsValue]] = []
   for _slot in 0..<27 {
@@ -666,57 +473,6 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
     "linear",
     YGG_LOOP,
     turns[26],
-  )
-}
-
-///|
-// a loft whose sections are given one by one along the head's frame: how far
-// forward, how high, and its two half-widths
-fn ygg_section_loft(
-  mesh : FolkMesh,
-  frame : (Float, Float, Float) -> Vec3F,
-  sections : Array[(Float, Float, Float, Float)],
-  repeat : Float,
-  slot : Int32,
-  around : Float,
-  boxy~ : Float = 0.0F,
-) -> Unit {
-  let points : Array[Vec3F] = []
-  let wides : Array[Float] = []
-  let highs : Array[Float] = []
-  for section in sections {
-    let (along_x, up_y, wide, high) = section
-    points.push(frame(along_x, up_y, 0.0F))
-    wides.push(wide)
-    highs.push(high)
-  }
-  let count = sections.length()
-  let rings = count * 2 - 1
-  let joints = o_path(points, rings)
-  let stretch : Array[Float] = []
-  let lift : Array[Float] = []
-  for index in 0..<rings {
-    stretch.push(
-      ygg_along(wides, Float::from_int(index) / Float::from_int(rings - 1)),
-    )
-    lift.push(
-      ygg_along(highs, Float::from_int(index) / Float::from_int(rings - 1)),
-    )
-  }
-  let (firsts, seconds, shares) = o_rigid(rings)
-  for index in 0..<rings {
-    firsts[index] = slot
-    seconds[index] = slot
-  }
-  let stations = o_stations(joints, stretch, lift, firsts, seconds, shares)
-  o_skin(
-    mesh,
-    stations,
-    24,
-    repeat,
-    tint=fn(_at : Int32) -> Int32 { 0xFFFFFF },
-    around~,
-    boxy~,
   )
 }
 

@@ -30,6 +30,21 @@ const YGG_URD_Z : Float = 3.0F
 const YGG_SEA : Float = -0.35F
 
 ///|
+// where the root that runs to Hvergelmir leaves the rim of the well (the
+// ground there is the crest the arch is measured from), how far over the crest
+// it arcs, and where on it the dragon's teeth meet it
+const YGG_ARCH_X : Float = 1.1F
+
+///|
+const YGG_ARCH_Z : Float = 6.0F
+
+///|
+const YGG_ARCH_RISE : Float = 2.4F
+
+///|
+const YGG_GNAW_SHARE : Float = 0.8F
+
+///|
 const YGG_LOOP : Int32 = 1440
 
 ///|
@@ -962,7 +977,18 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
     let run : Array[Vec3F] = []
     for mark in great[index] {
       let (x, z, reach) = mark
-      run.push(s_v(x, ygg_height(x, z) + reach * 0.28F, z))
+      // the root that runs to Hvergelmir climbs off the rim of the well, arcs
+      // over its water and dives back in: Níðhöggr rises out of the seething
+      // well to gnaw it from below (Gylfaginning 15, Grímnismál 35)
+      let crest = ygg_height(YGG_ARCH_X, YGG_ARCH_Z)
+      let height = if index == 0 && z > 9.0F {
+        YGG_SEA + 0.3F
+      } else if index == 0 && z > 7.0F {
+        crest + YGG_ARCH_RISE - (z - 7.6F) * 0.3F
+      } else {
+        ygg_height(x, z) + reach * 0.28F
+      }
+      run.push(s_v(x, height, z))
     }
     ignore(
       o_limb_relief(
@@ -2133,7 +2159,11 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   ignore(ygg_ground(state, rock))
   ignore(ygg_sea(state))
   let root = ygg_trunk(state, bark)
-  let gnaw = o_add(o_spline(root, 0.5F), s_v(0.0F, 0.58F, 0.0F))
+  // the dragon gnaws the root from below, where the root arcs over the well
+  let gnaw = o_sub(
+    o_spline(root, YGG_GNAW_SHARE),
+    s_v(0.0F, ygg_root_radius(YGG_GNAW_SHARE, bend=0.0F) * 0.96F, 0.0F),
+  )
   ygg_rocks(state, rock, ygg_dragon_spine(gnaw).0)
   let crown = ygg_crown(state, bark)
   let perch = crown.at
@@ -2183,15 +2213,20 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   // and the hawk in front of the lights. The keys are linear and the easing is
   // baked into them; the loop closes on a cut
   // the head is two and a half units out from its snout, and the shot that
-  // opens the film stands two and a half to three from the middle of it, off
-  // its snout's side and hardly above the line of its lips: the eye, the near
-  // flank, and the jaw as it drops, with the teeth along the upper lip over
-  // the lower jaw. (The first stood four and a half away, and the head was a
-  // small dark shape between the horns; the second a third higher, and the
-  // hanging jaw hid under the upper one from every tick it moved)
-  let look = o_add(gnaw, s_v(0.8F, 0.26F, -0.24F))
-  let near = o_add(gnaw, s_v(-0.45F, 0.5F, 2.75F))
-  let nearer = o_add(gnaw, s_v(0.12F, 0.44F, 1.95F))
+  // opens the film stands three from the middle of it, out from its flank
+  // under the root's arch on the side the moon rises from, a little under the
+  // snout: the arch over the head, the eye, the near flank, and the jaw as it
+  // drops from under the root. (While the dragon leaned over the root and bit
+  // down into it, the shot stood off its snout's side and hardly above the
+  // line of its lips. The first of that kind stood four and a half away, and
+  // the head was a small dark shape between the horns; the second a third
+  // higher, and the hanging jaw hid under the upper one from every tick it
+  // moved. The first under the arch stood off the head's quarter on the side
+  // away from the trunk, where the root's own climb out of the rim lay
+  // across the foreground)
+  let look = o_add(gnaw, s_v(0.2F, -0.6F, -0.2F))
+  let near = o_add(gnaw, s_v(-3.2F, -0.9F, 0.0F))
+  let nearer = o_add(gnaw, s_v(-2.2F, -0.2F, 0.4F))
   let wide = s_v(-9.0F, 6.5F, 14.0F)
   let dragon = s_v(2.5F, 1.5F, 5.0F)
   let norns_ground = ygg_height(YGG_URD_X, YGG_URD_Z)
@@ -2300,10 +2335,13 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   ignore(
     s_place_lamp(
       state,
-      s_v(YGG_WELL_X, 1.2F, YGG_WELL_Z),
+      // the well's own light, a little up out of the water: it is what lights
+      // the dragon's throat and the root it gnaws, the moon being kept off
+      // them by the arch
+      s_v(YGG_WELL_X - 0.4F, 1.6F, YGG_WELL_Z - 0.2F),
       0.05F,
       0x9FD8D8,
-      1.3F,
+      2.0F,
       "well-lamp",
     ),
   )

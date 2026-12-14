@@ -71,7 +71,7 @@ const SQU_TURNS : Int32 = 1382
 ///|
 // where the squirrel stands to tell the dragon, and where it leaves the root
 // for the bark, as shares of the root's way out
-const SQU_DELIVER : Float = 0.38F
+const SQU_DELIVER : Float = 0.56F
 
 ///|
 const SQU_BARK : Float = 0.12F

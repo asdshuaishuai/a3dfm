@@ -1206,7 +1206,7 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   };
   // Níðhöggr gnaws as a reptile does: a bout of 240 ticks, five bites and a tear. A bite opens
   // the mouth slowly to 0.16 of a radian and shuts it in a snap; the tear opens it to 0.34,
-  // lifts the head off the root and wrenches it toward its own side, and the bite creeps along
+  // pulls the head off the root and wrenches it toward its own side, and the bite creeps along
   // the root from bout to bout. The jaw turns about the side axis of the head (track 126); the
   // skull takes 0.45 of the nod and the turn (125) and the eight bones of the neck the rest,
   // each a few ticks behind the one above
@@ -1216,28 +1216,35 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
     const aim = 0.022 * (aims[order] + (aims[(order + 1) % 6] - aims[order]) * sstep(208, 238, within));
     if (within < 150) {
       const bite = Math.floor(within / 30), share = (within - 30 * bite) / 30, side = bite % 2 === 0 ? 1 : -1;
-      return { order, within, gape: 0.16 * sstep(0, 0.4, share) * (1 - sstep(0.5, 0.63, share)), nod: 0.01 + 0.024 * bump(share, 0.735, 0.22), turn: aim + 0.03 * side * bump(share, 0.775, 0.225) };
+      return { order, within, gape: 0.16 * sstep(0, 0.4, share) * (1 - sstep(0.5, 0.63, share)), nod: -(0.01 + 0.024 * bump(share, 0.735, 0.22)), turn: aim + 0.03 * side * bump(share, 0.775, 0.225) };
     }
     const wrenched = sstep(166, 191, within) * (1 - sstep(205, 234, within));
     const wide = within < 195 ? sstep(150, 168, within) * (1 - sstep(181, 195, within)) : 0;
     const slack = within >= 195 ? bump(within, 210.5, 13.5) : 0;
-    return { order, within, gape: 0.34 * wide + 0.05 * slack, nod: 0.01 - 0.1 * wrenched, turn: aim + 0.26 * wrenched };
+    return { order, within, gape: 0.34 * wide + 0.05 * slack, nod: -0.01 + 0.1 * wrenched, turn: aim + 0.26 * wrenched };
   };
-  const side = [0.28, 0, 1].map((value) => value / Math.hypot(0.28, 1));
+  // the head's side axis is level and square to the heading (-0.28, 0.92, 0.28): the dragon
+  // stands in the well under the root's arch and gnaws its underside, so a nod is positive off
+  // the root
+  const side = [0.28, 0, 0.28].map((value) => value / Math.hypot(0.28, 0.28));
   for (const tick of [12, 20, 42, 50, 174, 196, 1000]) {
     // (a turn is kept to about a thousandth of a radian)
     close(vector(track(126, tick)), side.map((value) => value * gnaw(tick).gape), `tick ${tick}: the jaw's turn`, 6e-4);
   }
   const tear = gnaw(191);
-  assert.ok(Math.abs(gnaw(174).gape - 0.34) < 1e-9 && Math.abs(tear.nod + 0.09) < 1e-9 && Math.abs(tear.turn - 0.26) < 1e-9, "the tear: the mouth widest at 174, the head lifted off the root and wrenched by 191");
-  close(vector(track(125, 191)), [0.45 * tear.nod * side[0], 0.45 * tear.turn, 0.45 * tear.nod * side[2]], "the skull takes 0.45 of the nod and the turn", 6e-4);
+  assert.ok(Math.abs(gnaw(174).gape - 0.34) < 1e-9 && Math.abs(tear.nod - 0.09) < 1e-9 && Math.abs(tear.turn - 0.26) < 1e-9, "the tear: the mouth widest at 174, the head lifted off the root and wrenched by 191");
+  // the skull nods about its side and turns about its crown, which for a head that looks up is a
+  // line along the horizon
+  const looking = [-0.28, 0.92, 0.28].map((value) => value / Math.hypot(0.28, 0.92, 0.28));
+  const crown = cross(looking, side);
+  close(vector(track(125, 191)), [0, 1, 2].map((axis) => 0.45 * (tear.nod * side[axis] + tear.turn * crown[axis])), "the skull takes 0.45 of the nod and the turn", 6e-4);
   // what adds up to a whole turn of the head is the sum down the neck and the skull: the bone at
   // the seam takes a fifth, the next a seventh, and so by halves down to the body, each a few
   // ticks behind the one above; the bones below the neck stay still
   const shares = [0.2, 0.14, 0.1, 0.06, 0.03, 0.012, 0.005, 0.003], delays = [0, 3, 7, 12, 18, 25, 32, 40];
   assert.ok(Math.abs(0.45 + shares.reduce((sum, share) => sum + share, 0) - 1) < 1e-9, "the skull and the neck share the head's motion out to a whole");
-  const atTheSeam = [23, 24].map((bone) => track(99 + bone, 191).y);
-  assert.ok(atTheSeam[0] > 0.015 && atTheSeam[1] > atTheSeam[0] * 1.4, `the bone at the seam turns most (${atTheSeam.map((value) => value.toFixed(4)).join(", ")})`);
+  const atTheSeam = [23, 24].map((bone) => length(vector(track(99 + bone, 191))));
+  assert.ok(atTheSeam[0] > 0.02 && atTheSeam[1] > atTheSeam[0] * 1.3, `the bone at the seam turns most (${atTheSeam.map((value) => value.toFixed(4)).join(", ")})`);
   for (const bone of [16, 17, 18, 19]) assert.ok(length(vector(track(99 + bone, 191))) < 1e-3, `tick 191: bone ${bone}, below the neck, stays still`);
   // and the head itself turns by that sum: read between a bite and the tear through the plan's
   // palette, as the rotation it is, to the first order of its parts
@@ -1257,7 +1264,11 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
     expectedNod += share * (late.nod - was.nod);
     expectedTurn += share * (late.turn - was.turn);
   });
-  assert.ok(Math.abs(angle - Math.hypot(expectedNod, expectedTurn)) < 0.02, `the head turns by the sum of its parts between a bite and the tear (${angle.toFixed(4)} against ${Math.hypot(expectedNod, expectedTurn).toFixed(4)})`);
+  // (the parts do not add up as plain vectors when the neck rises as steeply as this one, each
+  // bone turning about a crown of its own: the head turns by more than the skull alone and by
+  // no more than the whole)
+  const skullAlone = 0.45 * Math.hypot(tear.nod - bite.nod, tear.turn - bite.turn), whole = Math.hypot(expectedNod, expectedTurn);
+  assert.ok(angle > skullAlone + 0.04 && angle < whole + 0.02, `between a bite and the tear the head turns by more than the skull alone and by no more than the whole of its parts (${angle.toFixed(4)}; the skull alone ${skullAlone.toFixed(4)}, the whole ${whole.toFixed(4)})`);
   // the coil lies still: every bone of the spine below the neck is at rest away from a tear
   for (const bone of [0, 1, 2, 3, 4, 8, 12, 16]) close(vector(track(100 + bone, 100)), [0, 0, 0], `tick 100: bone ${bone}`, 1e-6);
   // at every other tear the tail flicks toward its tip, most at the tip; the fourth bone turns
@@ -1283,7 +1294,8 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
     assert.ok(off(16) > 0.1, `tick ${tick}: the tail swings (${off(16).toFixed(3)})`);
     for (const joint of [24, 32, 64, 96, 128]) assert.ok(off(joint) < 2e-3, `tick ${tick}: the ring at joint ${joint} of the coil stands still (${off(joint).toFixed(4)})`);
   }
-  // the chips let go at every tear: bark from under the teeth, out and down to the ground
+  // the chips let go at every tear: bark from under the teeth, a tenth of a unit under the root
+  // (the chips stand at the snout, which is the root's underside), out and down into the well
   assert.ok(alive(at(200), "nidhogg-chips") > 0, "bark flies at a tear");
   assert.equal(alive(at(100), "nidhogg-chips"), 0, "and none between tears");
   // Ratatoskr's errand, from the stops the scene lays down: on its hind legs at the root beside
@@ -1299,7 +1311,7 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   const home = stop(0);
   assert.ok(home && home.ahead[1] > 0.8, "it opens on its hind legs on the root");
   close(stop(40).at, home.at, "and stands there while it speaks", 1e-6);
-  const snout = [0, 1, 2].map((axis) => world(at(0), "nidhogg-chips").model[12 + axis] - (axis === 1 ? 0.1 : 0));
+  const snout = [0, 1, 2].map((axis) => world(at(0), "nidhogg-chips").model[12 + axis] + (axis === 1 ? 0.1 : 0));
   const flat = (v) => { const n = Math.hypot(v[0], v[2]); return [v[0] / n, 0, v[2] / n]; };
   const toSnout = sub(snout, home.at);
   assert.ok(dot(flat(home.ahead), flat(toSnout)) > 0.995, `facing the dragon's snout (${toSnout.map((value) => value.toFixed(2)).join(", ")})`);
@@ -1770,7 +1782,7 @@ test("the dragon's head skin is one atlas per map: every albedo texel opaque, th
   assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
 });
 
-test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide's scales have lain down, and looks down at the root, and its jaw opens on a hinge: the seam closes within two millimetres at rest and while the jaw stands open, the chin drops by the closed form of its lever and comes back toward the hinge, the snout stands still in the skull's frame, the belly's plates lie under the neck behind the head and none over its back, the eyes are level, and the film opens on the head", () => {
+test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide's scales have lain down, and looks up at the root it gnaws from below, and its jaw opens on a hinge: the seam closes within two millimetres at rest and while the jaw stands open, the chin drops by the closed form of its lever and comes back toward the hinge, the snout stands still in the skull's frame, the belly's plates lie under the neck behind the head and none over its back, the eyes are level, and the film opens on the head", () => {
   const engine = create_agent_field(bytes);
   engine.transact(() => headless_build_scene(engine, "yggdrasil"));
   const manifest = engine.installManifest();
@@ -1786,11 +1798,14 @@ test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const up = cross(ahead, side).map((value) => value / Math.hypot(...cross(ahead, side)));
   assert.ok(Math.abs(at(1)[1] - at(2)[1]) < 1e-4, `the eyes are level (${Math.abs(at(1)[1] - at(2)[1]).toExponential(1)} apart in height)`);
-  // it is not rolled, and it looks down at the root it gnaws: sixteen degrees under the
-  // horizon, on the heading the scene gives it (the tip of the snout lands on the gnawed root)
+  // it is not rolled, and it looks up at the root it gnaws from below, where the root arcs
+  // over the well: the heading the scene gives it, the tip of the snout at the root's underside
   assert.ok(Math.abs(side[1]) < 1e-4, `the head is not rolled (its side ${side.map((value) => value.toFixed(4)).join(", ")})`);
-  const heading = [-1, -0.3, 0.28];
-  assert.ok(ahead.every((value, axis) => Math.abs(value - heading[axis] / Math.hypot(...heading)) < 1e-3), `the head looks down at the root (${ahead.map((value) => value.toFixed(3)).join(", ")})`);
+  const heading = [-0.28, 0.92, 0.28];
+  assert.ok(ahead.every((value, axis) => Math.abs(value - heading[axis] / Math.hypot(...heading)) < 1e-3), `the head looks up at the root's underside (${ahead.map((value) => value.toFixed(3)).join(", ")})`);
+  // and so it stands under the arch: over the well's water (the well is at 1.3, ., 9.2), past
+  // the rim of it and above it
+  assert.ok(seam[0] > 0.5 && seam[0] < 2.5 && seam[2] > 7 && seam[2] < 9 && seam[1] > 2.0, `the head is under the arch over the well (${seam.map((value) => value.toFixed(2)).join(", ")})`);
   const draw = (plan, label) => {
     const found = plan.draws.find((item) => item.label === label);
     assert.ok(found, `${label} is drawn`);
@@ -1890,7 +1905,9 @@ test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide
       others += 1; othersUp += height;
     }
   }
-  assert.ok(band > 300 && bandUp / band < -0.7 && Math.abs(bandAcross / band) < 0.05, `the band's ${band} vertices lie on average ${(bandUp / band).toFixed(3)} under the neck's axis and ${(bandAcross / band).toFixed(3)} across it`);
+  // (the neck rises straight to the head now, so the band's vertices stand the radius of the
+  // neck off its axis, most of it along the throat)
+  assert.ok(band > 200 && bandUp / band < -0.35 && Math.abs(bandAcross / band) < 0.05, `the band's ${band} vertices lie on average ${(bandUp / band).toFixed(3)} under the neck's axis and ${(bandAcross / band).toFixed(3)} across it`);
   assert.equal(over, 0, "and none of them over the neck's back");
   assert.ok(othersUp / others > bandUp / band + 0.3, `the scales around it lie higher (${(othersUp / others).toFixed(3)} against ${(bandUp / band).toFixed(3)})`);
   // the film opens on the head: the camera, track 1, stands three and a half units from the

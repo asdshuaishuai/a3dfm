@@ -1,12 +1,17 @@
 ///|
-// The eagle's skin: one atlas, a rectangle a part, and what each texel of a
-// part shows. The drawing plan of the sculpting pipeline (`SkinPlan`): brown
-// contour feathers over the body and the trousers, the white of a bald eagle
-// over the head and the neck with a jagged collar between, four bands of
-// feather on the wing from the coverts to the near-black primaries, a white
-// tail, a yellow bill with a pale cere and a dark nail, an amber eye with its
-// painted catchlight, scaled yellow legs and dark talons; and the hawk's
-// blue-grey.
+// The great eagle's skin, the drawing plan of the sculpting pipeline
+// (`SkinPlan`): a white-tailed sea eagle after the Norse coast, grown to the
+// bird of the myth — a pale head and neck over a dark brown body, a jagged
+// collar between them; a white tail; a yellow bill with a horn tip over a
+// yellow cere; scaly yellow legs with black talons; and the hawk's blue-grey.
+//
+// The body, the neck and the head are one surface, the axon, and read one
+// rectangle: `a` rounds it from the chest's middle (0) through the right flank
+// (1/4) and the back (1/2) to the chest again, `b` runs from the vent (0) up
+// to the bill's base (1), so where the coat changes is a place on the bird and
+// not a seam between parts. A wing feather reads its rectangle along itself,
+// and across it the band of its row, from the coverts to the near-black
+// primaries.
 
 const EAG_SKIN_W : Int32 = 1024
 
@@ -17,52 +22,52 @@ const EAG_SKIN_H : Int32 = 512
 const EAG_SK_INSET : Float = 3.0F
 
 ///|
-const EAG_SK_BODY : Int32 = 0
+const EAG_SK_AXON : Int32 = 0
 
 ///|
-const EAG_SK_NECK : Int32 = 1
+const EAG_SK_WING : Int32 = 1
 
 ///|
-const EAG_SK_WING : Int32 = 2
+const EAG_SK_TAIL : Int32 = 2
 
 ///|
-const EAG_SK_HEAD : Int32 = 3
+const EAG_SK_JAW : Int32 = 3
 
 ///|
-const EAG_SK_TAIL : Int32 = 4
+const EAG_SK_BEAK : Int32 = 4
 
 ///|
-const EAG_SK_JAW : Int32 = 5
+const EAG_SK_EYE : Int32 = 5
 
 ///|
-const EAG_SK_BEAK : Int32 = 6
+const EAG_SK_RAMP : Int32 = 6
 
 ///|
-const EAG_SK_LEG : Int32 = 7
+const EAG_SK_TROUSER : Int32 = 7
 
 ///|
-const EAG_SK_EYE : Int32 = 8
+const EAG_SK_TARSUS : Int32 = 8
 
 ///|
-const EAG_SK_RAMP : Int32 = 9
+const EAG_SK_FOOT : Int32 = 9
 
 ///|
-const EAG_SK_TARSUS : Int32 = 10
+const EAG_SK_TALON : Int32 = 10
 
 ///|
-const EAG_SK_FOOT : Int32 = 11
+const EAG_SK_HAWK : Int32 = 11
 
 ///|
-const EAG_SK_TALON : Int32 = 12
+const EAG_SK_HAWK_HEAD : Int32 = 12
 
 ///|
-const EAG_SK_HAWK : Int32 = 13
 
 ///|
-const EAG_SK_HAWK_HEAD : Int32 = 14
+// the folded wing's own face, under the feathers laid on it
+const EAG_SK_MANTLE : Int32 = 13
 
 ///|
-const EAG_SK_REGIONS : Int32 = 15
+const EAG_SK_REGIONS : Int32 = 14
 
 ///|
 // the ramp block's rows of flat colour
@@ -81,92 +86,93 @@ const EAG_RAMP_MOUTH : Int32 = 3
 const EAG_RAMP_NOSE : Int32 = 4
 
 ///|
-// the brown of the body, the white of the head, the yellow of the bill and feet
+const EAG_RAMP_CERE : Int32 = 5
+
+///|
+// the brown of the body, the pale of the head and the tail, the yellow of the
+// bill and the feet
 const EAG_BROWN : Int32 = 0x3D2C1E
 
 ///|
-const EAG_FLIGHT : Int32 = 0x2E2218
-
-///|
-const EAG_WHITE : Int32 = 0xE6E2D8
+const EAG_WHITE : Int32 = 0xD4CFC2
 
 ///|
 const EAG_YELLOW : Int32 = 0xC79C30
 
 ///|
+// where on the axon the pale of the neck takes over from the brown of the
+// chest, as a share of the way from the vent to the bill's base
+const EAG_COLLAR : Float = 0.49F
+
+///|
 // rectangle in the atlas in pixels, y from the bottom: x, y, width, height
 fn eag_skin_rect(region : Int32) -> (Int32, Int32, Int32, Int32) {
-  if region == EAG_SK_BODY {
+  if region == EAG_SK_AXON {
     (0, 256, 512, 256)
-  } else if region == EAG_SK_NECK {
-    (512, 256, 128, 256)
   } else if region == EAG_SK_WING {
-    (640, 256, 384, 256)
-  } else if region == EAG_SK_HEAD {
-    (0, 64, 256, 192)
+    (512, 256, 384, 256)
   } else if region == EAG_SK_TAIL {
-    (256, 160, 128, 96)
+    (896, 256, 128, 256)
   } else if region == EAG_SK_JAW {
-    (256, 64, 128, 96)
+    (0, 128, 128, 96)
   } else if region == EAG_SK_BEAK {
-    (384, 160, 240, 96)
-  } else if region == EAG_SK_LEG {
-    (624, 128, 192, 128)
+    (128, 128, 240, 96)
   } else if region == EAG_SK_EYE {
-    (816, 160, 96, 96)
+    (368, 128, 96, 96)
   } else if region == EAG_SK_RAMP {
-    (912, 160, 112, 72)
+    (464, 128, 112, 72)
+  } else if region == EAG_SK_TROUSER {
+    (0, 0, 128, 128)
   } else if region == EAG_SK_TARSUS {
-    (624, 0, 48, 96)
+    (128, 0, 64, 128)
   } else if region == EAG_SK_FOOT {
-    (672, 0, 96, 96)
+    (192, 0, 112, 128)
   } else if region == EAG_SK_TALON {
-    (768, 0, 96, 96)
+    (304, 0, 96, 128)
   } else if region == EAG_SK_HAWK {
-    (384, 64, 128, 96)
+    (400, 0, 128, 128)
+  } else if region == EAG_SK_HAWK_HEAD {
+    (528, 0, 112, 128)
   } else {
-    (512, 64, 112, 96)
+    (576, 128, 256, 96)
   }
 }
 
 ///|
 // how much world the rectangle's a and b axes span, and how far relief 1 lifts.
-// On a tube a runs along it and b rounds it; on a plume a runs down it and b
-// picks its band
+// The axon's a rounds it and its b runs along it; a feather reads a along
+// itself and b across its band
 fn eag_skin_metric(region : Int32) -> (Float, Float, Float) {
-  if region == EAG_SK_BODY {
-    (1.45F, 0.95F, 0.012F)
-  } else if region == EAG_SK_NECK {
-    (0.27F, 0.68F, 0.004F)
+  if region == EAG_SK_AXON {
+    (0.72F, 0.95F, 0.004F)
   } else if region == EAG_SK_WING {
-    (0.42F, 0.10F, 0.010F)
-  } else if region == EAG_SK_HEAD {
-    (0.76F, 0.62F, 0.003F)
+    (0.3F, 0.08F, 0.005F)
   } else if region == EAG_SK_TAIL {
-    (0.32F, 0.075F, 0.008F)
+    (0.3F, 0.07F, 0.006F)
   } else if region == EAG_SK_JAW {
-    (0.17F, 0.10F, 0.004F)
+    (0.07F, 0.05F, 0.002F)
   } else if region == EAG_SK_BEAK {
-    (0.25F, 0.16F, 0.005F)
-  } else if region == EAG_SK_LEG {
-    (0.17F, 0.40F, 0.008F)
+    (0.085F, 0.06F, 0.003F)
+  } else if region == EAG_SK_TROUSER {
+    (0.17F, 0.34F, 0.008F)
   } else if region == EAG_SK_TARSUS {
-    (0.17F, 0.14F, 0.003F)
+    (0.13F, 0.09F, 0.003F)
   } else if region == EAG_SK_FOOT {
     (0.11F, 0.07F, 0.003F)
   } else if region == EAG_SK_TALON {
-    (0.04F, 0.03F, 0.002F)
+    (0.045F, 0.03F, 0.001F)
   } else if region == EAG_SK_HAWK {
-    (0.30F, 0.16F, 0.003F)
+    (0.1F, 0.1F, 0.003F)
   } else if region == EAG_SK_HAWK_HEAD {
-    (0.15F, 0.12F, 0.002F)
+    (0.05F, 0.06F, 0.002F)
+  } else if region == EAG_SK_MANTLE {
+    (0.5F, 0.12F, 0.003F)
   } else {
     (1.0F, 1.0F, 0.0F)
   }
 }
 
 ///|
-// the plan: its rectangles and metrics, and its three drawings
 fn eag_skin_plan() -> SkinPlan {
   let rects : Array[(Int32, Int32, Int32, Int32)] = []
   let metrics : Array[(Float, Float, Float)] = []
@@ -187,8 +193,7 @@ fn eag_skin_plan() -> SkinPlan {
 }
 
 ///|
-// the row of the ramp a rectangle-local height falls in: rows are four texels
-// of the block's sixty-six inner ones
+// the row of the ramp a rectangle-local height falls in
 fn eag_ramp_row(b : Float) -> Int32 {
   let row = (b * 16.5F).to_int()
   if row > 15 {
@@ -210,6 +215,8 @@ fn eag_ramp_colour(row : Int32) -> Int32 {
     0x3A1512
   } else if row == EAG_RAMP_NOSE {
     0x1E160C
+  } else if row == EAG_RAMP_CERE {
+    0x8F7F52
   } else {
     0x808080
   }
@@ -233,6 +240,29 @@ fn eag_white(
 }
 
 ///|
+// the coat of the axon: the body's brown in scalloped contour feathers, the
+// pale of the neck and head above a collar whose edge the noise breaks. `a`
+// rounds it from the chest's middle and `b` runs from the vent to the bill's
+// base
+fn eag_axon_colour(a : Float, b : Float) -> Int32 {
+  let back = 0.5F - 0.5F * s_cos(6.2831853F * a)
+  let (shade, _) = skin_feather_field(a, b * 2.0F, 34, 28, 0.72F, 0.9F, 71)
+  // the breast is a shade warmer and lighter than the back
+  let coat = s_mix_colour(0x4A3626, EAG_BROWN, s_sstep(0.2F, 0.8F, back))
+  let body = skin_shade(
+    coat,
+    shade * (0.94F + 0.12F * s_value_noise(a, b, 4, 5)),
+  )
+  let pale = eag_white(a, (b - EAG_COLLAR) / (1.0F - EAG_COLLAR), 26, 40, 73)
+  let collar = s_sstep(
+    EAG_COLLAR - 0.02F,
+    EAG_COLLAR + 0.05F,
+    b + 0.03F * (s_value_noise(b, a, 8, 13) - 0.5F),
+  )
+  s_mix_colour(body, pale, collar)
+}
+
+///|
 // the four bands of a wing feather across b, a running down the feather from
 // its root: the coverts are the body's brown, the greater coverts a shade
 // darker, the secondaries darken toward their tips and the primaries end near
@@ -245,13 +275,13 @@ fn eag_wing_parts(a : Float, b : Float) -> (Int32, Float, Float, Float) {
   let within = b * 4.0F - Float::from_int(band)
   let c = within - 0.5F
   let base = if band == 0 {
-    s_mix_colour(0x4A3626, 0x3A2A1C, s_sstep(0.55F, 1.0F, a))
+    s_mix_colour(0x624A35, 0x4A3629, s_sstep(0.55F, 1.0F, a))
   } else if band == 1 {
-    s_mix_colour(0x40301F, 0x2E2216, s_sstep(0.6F, 1.0F, a))
+    s_mix_colour(0x4E3A2A, 0x32261C, s_sstep(0.6F, 1.0F, a))
   } else if band == 2 {
-    s_mix_colour(0x35281C, EAG_FLIGHT, s_sstep(0.3F, 0.75F, a))
+    s_mix_colour(0x3C2E22, 0x2A2019, s_sstep(0.3F, 0.75F, a))
   } else {
-    s_mix_colour(EAG_FLIGHT, 0x17120E, s_sstep(0.25F, 0.8F, a))
+    s_mix_colour(0x2E241B, 0x1A1511, s_sstep(0.25F, 0.8F, a))
   }
   let inside = s_sstep(0.0F, 0.09F, s_abs(within - 0.5F) + 0.41F)
   (
@@ -264,36 +294,33 @@ fn eag_wing_parts(a : Float, b : Float) -> (Int32, Float, Float, Float) {
 
 ///|
 fn eag_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
-  if region == EAG_SK_BODY {
-    let (shade, _) = skin_feather_field(a, b, 34, 22, 0.72F, 0.9F, 71)
-    skin_shade(EAG_BROWN, shade * (0.94F + 0.12F * s_value_noise(a, b, 4, 5)))
-  } else if region == EAG_SK_NECK {
-    // the collar where the white of the neck meets the brown of the body,
-    // its edge broken by the noise
-    let collar = s_sstep(
-      0.1F,
-      0.24F,
-      a + 0.05F * (s_value_noise(b, a, 8, 13) - 0.5F),
-    )
-    let (shade, _) = skin_feather_field(b, a, 26, 10, 0.5F, 0.55F, 73)
-    s_mix_colour(skin_shade(EAG_BROWN, shade), EAG_WHITE, collar)
-  } else if region == EAG_SK_HEAD {
-    eag_white(a, b, 24, 20, 79)
+  if region == EAG_SK_AXON {
+    // the cere, the bare skin the bill grows out of
+    s_mix_colour(eag_axon_colour(a, b), 0x8F7F52, s_sstep(0.988F, 1.0F, b))
   } else if region == EAG_SK_WING {
     let (base, shaft, barbs, inside) = eag_wing_parts(a, b)
-    skin_shade(base, (0.5F + 0.5F * inside) * (1.0F + 0.16F * shaft) + barbs)
+    // a covert has a pale fringe round its tip
+    let fringe = s_sstep(0.9F, 0.97F, a) *
+      (1.0F - s_sstep(0.985F, 1.0F, a)) *
+      (1.0F - s_sstep(0.5F, 0.54F, b))
+    skin_shade(
+      s_mix_colour(base, 0x8A7358, fringe * 0.6F),
+      (0.68F + 0.32F * inside) * (1.0F + 0.3F * shaft) + barbs,
+    )
   } else if region == EAG_SK_TAIL {
+    // a runs out a feather: the white shades to a grey-brown tip, with a pale
+    // shaft and a faint bar or two
     let c = b - 0.5F
+    let bars = 0.04F * s_cos(56.55F * a + 1.0F) * s_sstep(0.2F, 0.5F, a)
     skin_shade(
       s_mix_colour(EAG_WHITE, 0xB9B4A8, a * a * 0.7F),
-      1.0F +
-      0.05F * skin_fall(c, 0.06F) +
-      0.02F * s_sin(100.531F * (s_abs(c) - 0.3F * a)),
+      1.0F + 0.05F * skin_fall(c, 0.06F) - bars,
     )
   } else if region == EAG_SK_BEAK {
     let edge = if b < 0.5F { b } else { 1.0F - b }
     let base = s_mix_colour(0xD9B24A, EAG_YELLOW, s_sstep(0.04F, 0.16F, a))
-    // the tomium, the cutting edge, pale; a dark nail over the hook
+    // the tomium, the cutting edge, pale; a dark nail over the hook; the cere
+    // a grey yellow at the root
     let pale = s_mix_colour(
       base,
       0xE6CC7C,
@@ -302,7 +329,7 @@ fn eag_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
     let grooves = s_sin(
       138.23F * b + 2.0F * s_value_noise(a * 4.0F, b * 3.0F, 8, 3),
     )
-    s_mix_colour(
+    let horn = s_mix_colour(
       skin_shade(
         pale,
         1.0F - 0.13F * skin_fall(b - 0.5F, 0.05F) + 0.03F * grooves,
@@ -310,13 +337,21 @@ fn eag_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
       0x4E3A0E,
       s_sstep(0.86F, 0.93F, a),
     )
+    s_mix_colour(horn, 0x8F7F52, 0.6F * (1.0F - s_sstep(0.0F, 0.07F, a)))
   } else if region == EAG_SK_JAW {
     s_mix_colour(0xB98C2C, 0x2A1210, s_sstep(0.72F, 0.98F, b))
-  } else if region == EAG_SK_LEG {
-    let (shade, _) = skin_feather_field(b, a, 18, 8, 0.6F, 0.8F, 83)
-    skin_shade(EAG_BROWN, shade)
   } else if region == EAG_SK_EYE {
     eag_eye_colour(a, b)
+  } else if region == EAG_SK_MANTLE {
+    // the folded wing's own face: small coverts in rows that run with the
+    // chord (`b`), darkest toward the trailing edge
+    let (shade, _) = skin_feather_field(a, b, 22, 9, 0.6F, 0.8F, 75)
+    skin_shade(s_mix_colour(0x624A35, 0x34281E, s_sstep(0.25F, 0.9F, b)), shade)
+  } else if region == EAG_SK_TROUSER {
+    // the thigh's feathering hangs in long streaks down the leg (`a`)
+    let streaks = s_value_noise(b, a * 0.25F, 24, 83) - 0.5F
+    let broad = s_value_noise(b, a * 0.08F, 6, 85) - 0.5F
+    skin_shade(EAG_BROWN, 1.0F + 0.22F * streaks + 0.16F * broad)
   } else if region == EAG_SK_TARSUS {
     let (dome, _, _) = skin_scales(b, a, 6, 14)
     skin_shade(s_mix_colour(0x8E6E20, EAG_YELLOW, dome), 0.92F + 0.08F * dome)
@@ -379,12 +414,18 @@ fn eag_eye_colour(a : Float, b : Float) -> Int32 {
 
 ///|
 fn eag_skin_relief(region : Int32, a : Float, b : Float) -> Float {
-  if region == EAG_SK_BODY {
-    skin_feather_field(a, b, 34, 22, 0.72F, 0.9F, 71).1
-  } else if region == EAG_SK_NECK {
-    skin_feather_field(b, a, 26, 10, 0.5F, 0.45F, 73).1
-  } else if region == EAG_SK_HEAD {
-    skin_feather_field(a, b, 24, 20, 0.5F, 0.45F, 79).1
+  if region == EAG_SK_AXON {
+    let body = skin_feather_field(a, b * 2.0F, 34, 28, 0.72F, 0.5F, 71).1
+    let pale = skin_feather_field(
+        a,
+        (b - EAG_COLLAR) / (1.0F - EAG_COLLAR),
+        26,
+        40,
+        0.5F,
+        0.45F,
+        73,
+      ).1
+    body + (pale - body) * s_sstep(EAG_COLLAR - 0.02F, EAG_COLLAR + 0.05F, b)
   } else if region == EAG_SK_WING {
     0.5F +
     0.4F * eag_wing_parts(a, b).1 -
@@ -398,8 +439,10 @@ fn eag_skin_relief(region : Int32, a : Float, b : Float) -> Float {
     0.06F * s_sin(138.23F * b + 2.0F * s_value_noise(a * 4.0F, b * 3.0F, 8, 3))
   } else if region == EAG_SK_JAW {
     0.5F + 0.15F * (1.0F - s_sstep(0.0F, 0.3F, b))
-  } else if region == EAG_SK_LEG {
-    skin_feather_field(b, a, 18, 8, 0.6F, 0.8F, 83).1
+  } else if region == EAG_SK_MANTLE {
+    skin_feather_field(a, b, 22, 9, 0.6F, 0.8F, 75).1
+  } else if region == EAG_SK_TROUSER {
+    0.5F + 0.5F * (s_value_noise(b, a * 0.25F, 24, 83) - 0.5F)
   } else if region == EAG_SK_TARSUS {
     skin_scales(b, a, 6, 14).0
   } else if region == EAG_SK_FOOT {
@@ -438,13 +481,12 @@ fn eag_skin_rough(region : Int32, a : Float, b : Float) -> Float {
   } else if region == EAG_SK_TAIL || region == EAG_SK_HAWK_HEAD {
     0.85F
   } else if region == EAG_SK_RAMP {
-    if eag_ramp_row(b) == EAG_RAMP_HAWK_BEAK {
-      0.3F
+    let row = eag_ramp_row(b)
+    if row == EAG_RAMP_HAWK_BEAK || row == EAG_RAMP_CERE {
+      0.4F
     } else {
       0.8F
     }
-  } else if region == EAG_SK_HEAD {
-    0.9F
   } else {
     0.86F
   }

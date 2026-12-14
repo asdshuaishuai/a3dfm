@@ -9,18 +9,20 @@
 // to it, turned on the spot to face along its branch
 fn ygg_eagle(state : AppState, perch : Vec3F, heading : Vec3F) -> Unit {
   let plan = eag_skin_plan()
-  let mesh = s_sink_upload(state, "ygg-eagle", capacity=9000, fn(
+  let mesh = s_sink_upload(state, "ygg-eagle", capacity=16000, fn(
     sink : MeshSink,
   ) {
     eag_bird_write(sink, plan)
   })
-  // the rest frame runs ahead along +x; a turn about y carries it onto the heading
+  // the rest frame runs ahead along +x; a turn about y carries it onto the
+  // heading. The bird is built the size of a sea eagle and set out EAG_SIZE
+  // times over: the eagle of the myth, from the top of the branch up
   let yaw = s_atan2(0.0F - heading.z, heading.x)
   let id = s_spawn_mesh(
     state,
     mesh,
     perch,
-    Vec3F::one(),
+    s_v(EAG_SIZE, EAG_SIZE, EAG_SIZE),
     s_v(0.0F, yaw, 0.0F),
     0xFFFFFF,
     label="eagle-vedrfolnir",
@@ -45,149 +47,28 @@ fn ygg_ratatoskr(state : AppState) -> Unit {
     label="ratatoskr-run",
   )
   engine_do(state, "opacityMode", [to_js(holder), to_js("hidden")])
-  let mesh = folk_mesh_new()
-  let back = fn(_share : Float) -> Int32 { 0xB0501E }
-  let head = fn(_share : Float) -> Int32 { 0xC8602A }
-  let ear = fn(_share : Float) -> Int32 { 0x8A3E18 }
-  let dark = fn(_share : Float) -> Int32 { 0x0A0806 }
-  let cream = fn(_share : Float) -> Int32 { 0xF2E8D4 }
-  let half = 3.1415927F
-  // the body: hips above, shoulders below
-  let body = o_limb(
-    mesh,
-    [
-      s_v(0.0F, 0.3F, 0.0F),
-      s_v(0.0F, 0.16F, 0.0F),
-      s_v(0.0F, 0.02F, 0.0F),
-      s_v(0.0F, -0.1F, 0.0F),
-    ],
-    16,
-    fn(t : Float) -> Float { 0.085F + 0.025F * s_sin(t * half) },
-    16,
-    0.4F,
-    tint=back,
-  )
-  o_band(mesh, body, half, 1.15F, 4, 0xF2E8D4, 0.2F, lift=1.012F)
-  // a round head on a short neck, its muzzle down the bark
-  ignore(
-    o_limb(
-      mesh,
-      [
-        s_v(0.0F, -0.08F, 0.0F),
-        s_v(-0.005F, -0.17F, 0.0F),
-        s_v(-0.02F, -0.26F, 0.0F),
-        s_v(-0.045F, -0.3F, 0.0F),
-      ],
-      12,
-      fn(t : Float) -> Float { 0.03F + 0.05F * s_sin(t * half) },
-      16,
-      0.2F,
-      tint=head,
-    ),
-  )
-  ignore(
-    o_limb(
-      mesh,
-      [s_v(-0.045F, -0.3F, 0.0F), s_v(-0.05F, -0.318F, 0.0F)],
-      3,
-      fn(_t : Float) -> Float { 0.014F },
-      8,
-      0.1F,
-      tint=fn(_share : Float) -> Int32 { 0x2A1A14 },
-    ),
-  )
-  // the tail rises over its back, thick, with a white tip
-  ignore(
-    o_limb(
-      mesh,
-      [
-        s_v(0.03F, 0.31F, 0.0F),
-        s_v(0.11F, 0.42F, 0.0F),
-        s_v(0.19F, 0.57F, 0.0F),
-        s_v(0.22F, 0.74F, 0.0F),
-        s_v(0.2F, 0.9F, 0.0F),
-        s_v(0.14F, 1.0F, 0.0F),
-      ],
-      20,
-      fn(t : Float) -> Float { 0.02F + 0.12F * s_sin(t * half) },
-      16,
-      0.3F,
-      flat=0.8F,
-      tint=fn(t : Float) -> Int32 {
-        if t > 0.72F {
-          0xF4EEE0
-        } else {
-          0xC8602A
-        }
-      },
-    ),
-  )
-  for side in [1.0F, -1.0F] {
-    // ears with tufts, standing up from the top of the head
-    ignore(
-      o_limb(
-        mesh,
-        [
-          s_v(0.045F, -0.13F, side * 0.05F),
-          s_v(0.075F, -0.1F, side * 0.07F),
-          s_v(0.085F, -0.065F, side * 0.08F),
-        ],
-        6,
-        fn(t : Float) -> Float { 0.03F * (1.0F - t) + 0.004F },
-        10,
-        0.1F,
-        tint=ear,
-      ),
-    )
-    ignore(
-      o_limb(
-        mesh,
-        [s_v(-0.035F, -0.2F, side * 0.06F), s_v(-0.04F, -0.2F, side * 0.08F)],
-        3,
-        fn(_t : Float) -> Float { 0.017F },
-        10,
-        0.1F,
-        tint=dark,
-      ),
-    )
-    // the forelegs short and pale, the hind legs long and bent, feet on the bark
-    ignore(
-      o_limb(
-        mesh,
-        [s_v(-0.01F, -0.09F, side * 0.055F), s_v(-0.07F, -0.13F, side * 0.07F)],
-        5,
-        fn(t : Float) -> Float { 0.02F - 0.006F * t },
-        8,
-        0.1F,
-        tint=cream,
-      ),
-    )
-    ignore(
-      o_limb(
-        mesh,
-        [
-          s_v(0.0F, 0.24F, side * 0.065F),
-          s_v(-0.06F, 0.3F, side * 0.08F),
-          s_v(-0.1F, 0.22F, side * 0.085F),
-        ],
-        7,
-        fn(t : Float) -> Float { 0.03F - 0.012F * t },
-        8,
-        0.1F,
-        tint=back,
-      ),
-    )
-  }
+  // made the way the pelican was: every part a surface through rings reading
+  // its own rectangle of one skin, in a rest frame of its own (ahead, up,
+  // right) whose origin is the middle of its hold on the bark, turned a quarter
+  // turn about its right axis: its back faces out from the trunk and its head
+  // runs down it, and at twice its size its paws are on the bark
+  let plan = squ_skin_plan()
+  let mesh = s_sink_upload(state, "ygg-squirrel", capacity=9000, fn(
+    sink : MeshSink,
+  ) {
+    squ_animal_write(sink, plan)
+  })
   let squirrel = s_spawn_mesh(
     state,
-    folk_mesh_id(state, "ygg-ratatoskr", mesh),
+    mesh,
     Vec3F::zero(),
     s_v(2.0F, 2.0F, 2.0F),
-    Vec3F::zero(),
+    s_v(0.0F, 0.0F, -1.5707963F),
     0xFFFFFF,
     label="ratatoskr",
   )
-  s_mat(state, squirrel, 0.0F, 0.8F, scatter=0.35F)
+  s_mat(state, squirrel, 0.0F, 0.85F, scatter=0.25F)
+  skin_bind(state, plan, "ygg-squirrel-skin", squirrel)
   engine_do(state, "parent", [to_js(squirrel), to_js(holder)])
   // the turn begins where the trunk faces the shot that looks at it
   let turns : Array[JsValue] = []
@@ -228,5 +109,35 @@ fn ygg_ratatoskr(state : AppState) -> Unit {
     "linear",
     YGG_LOOP,
     runs,
+  )
+  // It faces the way it runs: head up the trunk over the first half of the
+  // loop and head down over the second. On bark a squirrel turns about the
+  // line straight out of the bark, its back to the bark's outside all the way
+  // round, so the turn is the roll about that line — the first angle of its
+  // rest frame's turn — from half a turn (head up) to none (head down). It
+  // turns where its run has come to rest, at the top and at the foot
+  let facings : Array[JsValue] = []
+  // The last angle is the turn about the line along the bark that lays the
+  // belly against the trunk's taper (`SQU_TILT`): with the roll at half a turn
+  // it is subtracted from the quarter turn, with the roll at none added to it
+  for
+    (tick, roll, lean) in [
+      (0, SQU_FACE_UP, -SQU_TILT),
+      (690, SQU_FACE_UP, -SQU_TILT),
+      (735, 0.0F, SQU_TILT),
+      (1410, 0.0F, SQU_TILT),
+      (YGG_LOOP, SQU_FACE_UP, -SQU_TILT),
+    ] {
+    facings.push(s_key4(Float::from_int(tick), roll, 0.0F, -1.5707963F + lean))
+  }
+  s_track_keys(
+    state,
+    92,
+    squirrel,
+    "rotation",
+    "loop",
+    "linear",
+    YGG_LOOP,
+    facings,
   )
 }

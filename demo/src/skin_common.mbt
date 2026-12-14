@@ -416,3 +416,274 @@ fn skin_scales(
     cb,
   )
 }
+
+///|
+// The axon of a creature: one surface from its hinder end to its nose, read
+// from a table of stations — where the spine passes and how tall and how wide
+// the section is there — through splines, `steps` rings between two stations.
+// `a` rounds it from the belly (0) through the right side (1/4) and the back
+// (1/2) to the belly again, `b` runs along it. A head is the front of this
+// surface and not a part set on a neck, and what makes it a head are strokes
+// on it. The first squirrel had an egg, a tube and a cone set end to end, and
+// the bare model showed every seam of them
+priv struct SkinAxon {
+  spine : Array[Vec3F]
+  up : Array[Vec3F]
+  side : Array[Vec3F]
+  tall : Array[Float]
+  wide : Array[Float]
+}
+
+///|
+fn skin_axon(stations : Array[(Vec3F, Vec3F)], steps : Int32) -> SkinAxon {
+  let spine : Array[Vec3F] = []
+  let girth : Array[Vec3F] = []
+  for (at, size) in stations {
+    spine.push(at)
+    girth.push(size)
+  }
+  let count = (spine.length() - 1) * steps + 1
+  let points = s_spline(spine, count)
+  let (up, side) = s_frames(points, s_v(0.0F, 1.0F, 0.0F))
+  let tall : Array[Float] = []
+  let wide : Array[Float] = []
+  for size in s_spline(girth, count) {
+    tall.push(s_abs(size.x))
+    wide.push(s_abs(size.y))
+  }
+  SkinAxon::{ spine: points, up, side, tall, wide, }
+}
+
+///|
+// a point of the axon before any stroke: `a` rounds it from the belly and `b`
+// runs along it, between two rings where it falls
+fn skin_axon_base(axon : SkinAxon, a : Float, b : Float) -> Vec3F {
+  let last = axon.spine.length() - 1
+  let reach = Float::from_int(last)
+  let at = s_clamp01(b) * reach
+  let i = if at >= reach { last - 1 } else { at.to_int() }
+  let turn = 6.2831853F * a - 1.5707963F
+  let sine = s_sin(turn)
+  let cosine = s_cos(turn)
+  let ring = fn(k : Int32) -> Vec3F {
+    vector_add(
+      axon.spine[k],
+      vector_add(
+        vector_scale(axon.up[k], axon.tall[k] * sine),
+        vector_scale(axon.side[k], axon.wide[k] * cosine),
+      ),
+    )
+  }
+  s_lerp(ring(i), ring(i + 1), at - Float::from_int(i))
+}
+
+///|
+// the outward normal of the axon at a point of its coat, after its strokes,
+// taken from its own slope and turned away from its spine
+fn skin_axon_normal(
+  axon : SkinAxon,
+  stroke : (Vec3F) -> Vec3F,
+  a : Float,
+  b : Float,
+) -> Vec3F {
+  let e = 0.004F
+  let here = stroke(skin_axon_base(axon, a, b))
+  let around = vector_sub(
+    stroke(skin_axon_base(axon, a + e, b)),
+    stroke(skin_axon_base(axon, a - e, b)),
+  )
+  let along = vector_sub(
+    stroke(skin_axon_base(axon, a, b + e)),
+    stroke(skin_axon_base(axon, a, b - e)),
+  )
+  let mut normal = vector_normalize(vector_cross(around, along))
+  let inward = vector_sub(here, skin_axon_base(axon, a, b))
+  if s_dot(normal, inward) < 0.0F {
+    normal = vector_scale(normal, -1.0F)
+  }
+  normal
+}
+
+///|
+// the axon written as one closed loft reading `region` of a plan's skin: `a`
+// rounds it and `b` runs along it, `sides` points to a ring
+fn skin_axon_loft(
+  sink : MeshSink,
+  plan : SkinPlan,
+  axon : SkinAxon,
+  region : Int32,
+  sides : Int32,
+  stroke : (Vec3F) -> Vec3F,
+) -> Unit {
+  let rings : Array[Array[Vec3F]] = []
+  let backs : Array[Vec3F] = []
+  let last = axon.spine.length() - 1
+  for i in 0..<=last {
+    let ring : Array[Vec3F] = []
+    for j in 0..<sides {
+      ring.push(
+        stroke(
+          skin_axon_base(
+            axon,
+            Float::from_int(j) / Float::from_int(sides),
+            Float::from_int(i) / Float::from_int(last),
+          ),
+        ),
+      )
+    }
+    rings.push(ring)
+    backs.push(axon.spine[i])
+  }
+  skin_loft(sink, rings, backs, fn(i : Int32, j : Int32) {
+    skin_uv(
+      plan,
+      region,
+      Float::from_int(j) / Float::from_int(sides),
+      Float::from_int(i) / Float::from_int(last),
+    )
+  })
+}
+
+///|
+// one feather as solid geometry: a thin lens, four points round and the first
+// again to close it, lofted along the line `path` draws from the feather's root
+// to its tip. `path` gives, at each share of the way, the point on the spine,
+// the axis across the vane and the vane's outward normal. The vane is narrow
+// at its root, fullest two fifths along and rounds to a point; its spine
+// stands a little proud of its edges on the outer face and less on the inner,
+// so it is shaded right from both sides. It is thin: a feather stood proud of
+// its edges by a fifth of its width read as a row of pillows on a wing It reads `region` of a plan's skin, `a`
+// running down it and `b` across its band
+fn skin_vane(
+  sink : MeshSink,
+  plan : SkinPlan,
+  region : Int32,
+  path : (Float) -> (Vec3F, Vec3F, Vec3F),
+  half : Float,
+  a_from~ : Float = 0.0F,
+  a_to~ : Float = 1.0F,
+  b_from~ : Float = 0.0F,
+  b_to~ : Float = 1.0F,
+  rows~ : Int32 = 5,
+) -> Unit {
+  let rings : Array[Array[Vec3F]] = []
+  let backs : Array[Vec3F] = []
+  for k in 0..<=rows {
+    let s = Float::from_int(k) / Float::from_int(rows)
+    let (centre, across, normal) = path(s)
+    // fullest at 0.45, then an ellipse's arc to the point
+    let spread = if s < 0.45F {
+      0.55F + 0.45F * s_smooth(s / 0.45F)
+    } else {
+      let t = (s - 0.45F) / 0.55F
+      (1.0F - t * t).sqrt()
+    }
+    let width = half * spread + 0.0004F
+    let edge = vector_sub(centre, vector_scale(across, width))
+    rings.push([
+      edge,
+      vector_add(centre, vector_scale(normal, width * 0.07F)),
+      vector_add(centre, vector_scale(across, width)),
+      vector_sub(centre, vector_scale(normal, width * 0.04F)),
+      edge,
+    ])
+    backs.push(vector_sub(centre, normal))
+  }
+  s_loft(sink, rings, backs, false, fn(i : Int32, j : Int32) {
+    skin_uv(
+      plan,
+      region,
+      a_from + (a_to - a_from) * Float::from_int(i) / Float::from_int(rows),
+      b_from + (b_to - b_from) * Float::from_int(j) / 4.0F,
+    )
+  })
+}
+
+///|
+// a limb as one tube through stations of place and radius: both splines read
+// the same stations, so the limb bends and swells together and has no joint
+// where one part was set on another. It reads `region` of a plan's skin, `a`
+// from `a_from` to `a_to` along it
+fn skin_limb(
+  sink : MeshSink,
+  plan : SkinPlan,
+  stations : Array[(Vec3F, Float)],
+  count : Int32,
+  sides : Int32,
+  region : Int32,
+  a_from~ : Float = 0.0F,
+  a_to~ : Float = 1.0F,
+  reference~ : Vec3F = s_v(0.0F, 0.0F, 1.0F),
+) -> Unit {
+  let places : Array[Vec3F] = []
+  let sizes : Array[Vec3F] = []
+  for (at, radius) in stations {
+    places.push(at)
+    sizes.push(s_v(radius, 0.0F, 0.0F))
+  }
+  let points = s_spline(places, count)
+  let radii : Array[Float] = []
+  for size in s_spline(sizes, count) {
+    radii.push(s_abs(size.x))
+  }
+  skin_tube(
+    sink,
+    plan,
+    points,
+    radii,
+    sides,
+    region,
+    reference~,
+    a_from~,
+    a_to~,
+  )
+}
+
+///|
+// a closed loft that reads one region of a plan's skin round its ring: the
+// ring's seam is written twice (`wrap_uv` of `s_loft`), so the skin meets
+// itself where the ring closes
+fn skin_loft(
+  sink : MeshSink,
+  rings : Array[Array[Vec3F]],
+  backs : Array[Vec3F],
+  uv : (Int32, Int32) -> (Float, Float),
+) -> Unit {
+  s_loft(sink, rings, backs, true, uv, wrap_uv=true)
+}
+
+///|
+// a tube round a spine, its frame off a reference direction clear of the first
+// leg, reading one region of a plan's skin: a runs along it, b rounds it and
+// meets itself, the seam being written twice (`wrap_uv` of `s_loft`)
+fn skin_tube(
+  sink : MeshSink,
+  plan : SkinPlan,
+  points : Array[Vec3F],
+  radii : Array[Float],
+  sides : Int32,
+  region : Int32,
+  reference~ : Vec3F = s_v(0.0F, 0.0F, 1.0F),
+  a_from~ : Float = 0.0F,
+  a_to~ : Float = 1.0F,
+) -> Unit {
+  let (axis_a, axis_b) = s_frames(points, reference)
+  let last = points.length() - 1
+  s_tube(
+    sink,
+    points,
+    axis_a,
+    axis_b,
+    radii,
+    sides,
+    fn(i : Int32, j : Int32) {
+      skin_uv(
+        plan,
+        region,
+        a_from + (a_to - a_from) * Float::from_int(i) / Float::from_int(last),
+        Float::from_int(j) / Float::from_int(sides),
+      )
+    },
+    wrap_uv=true,
+  )
+}

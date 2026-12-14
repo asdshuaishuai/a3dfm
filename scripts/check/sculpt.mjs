@@ -5,7 +5,10 @@
 // and sky, stars, bloom, occlusion and reflections are off; the part is then
 // read at the frame's full size from four bearings (front, three quarters,
 // side, from below). Each bearing is written as a PNG and the four together as
-// one sheet.
+// one sheet. The light is a point source that falls off with the square of its
+// distance, so a part that does not sit near the origin needs `--light` near
+// itself: a squirrel that runs a trunk three units out reads as a silhouette
+// under the default one.
 //
 // It is the modelling step's check: what a form is before hair, cloth or light
 // stand over it. The first head of chapter 13 had a 54-degree wedge missing
@@ -13,12 +16,14 @@
 //
 // usage: CDP_URL=http://127.0.0.1:9334 node scripts/check/sculpt.mjs <scene> <label> [--out tmp/sculpt/head]
 //        [--eye x,y,z] [--aim x,y,z] [--focal 3.4] [--views front,three,side,below] [--keep label,label]
+//        [--light x,y,z]
 //   <label>    the label of the entities to draw; entities carrying another label are hidden
 //   --eye      where the front bearing looks from, in world units (default 0,1.465,0.66)
 //   --aim      what it looks at (default 0,1.462,0)
 //   --focal    the lens (default 3.4): at the default distance the frame is 0.39 tall
 //   --views    the bearings to read: front, three, side, below (the default), back, above
 //   --keep     labels of other entities to leave drawn
+//   --light    where the even light stands, in world units (default 1.4,2.4,2.4)
 // Needs the demo server (DEMO_URL) and a verification browser (CDP_URL), like gpu.mjs.
 // Exit codes: 0 written, 2 environment unusable or no entity carries the label.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -27,22 +32,22 @@ import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
 import { decodePng, encodePng } from "../agent/visual.mjs";
 
 const [scene, label, ...rest] = process.argv.slice(2);
-const options = { out: `tmp/sculpt/${label ?? "part"}`, eye: [0, 1.465, 0.66], aim: [0, 1.462, 0], focal: 3.4, views: ["front", "three", "side", "below"], keep: [] };
+const options = { out: `tmp/sculpt/${label ?? "part"}`, eye: [0, 1.465, 0.66], aim: [0, 1.462, 0], focal: 3.4, views: ["front", "three", "side", "below"], keep: [], light: [1.4, 2.4, 2.4] };
 for (let at = 0; at < rest.length; at += 2) {
   const name = rest[at];
-  if (!["--out", "--eye", "--aim", "--focal", "--views", "--keep"].includes(name) || rest[at + 1] === undefined) {
+  if (!["--out", "--eye", "--aim", "--focal", "--views", "--keep", "--light"].includes(name) || rest[at + 1] === undefined) {
     console.error(`sculpt: unknown or incomplete option ${name ?? ""}`);
     process.exit(2);
   }
   const value = rest[at + 1];
   if (name === "--out") options.out = value;
-  else if (name === "--eye" || name === "--aim") options[name.slice(2)] = value.split(",").map(Number);
+  else if (name === "--eye" || name === "--aim" || name === "--light") options[name.slice(2)] = value.split(",").map(Number);
   else if (name === "--focal") options.focal = Number(value);
   else if (name === "--views") options.views = value.split(",");
   else options.keep = value.split(",").filter(Boolean);
 }
-if (!scene || !label || options.eye.some(Number.isNaN) || options.aim.some(Number.isNaN) || Number.isNaN(options.focal)) {
-  console.error("sculpt: usage: node scripts/check/sculpt.mjs <scene> <label> [--out dir] [--eye x,y,z] [--aim x,y,z] [--focal f] [--views a,b] [--keep a,b]");
+if (!scene || !label || options.eye.some(Number.isNaN) || options.aim.some(Number.isNaN) || options.light.some(Number.isNaN) || Number.isNaN(options.focal)) {
+  console.error("sculpt: usage: node scripts/check/sculpt.mjs <scene> <label> [--out dir] [--eye x,y,z] [--aim x,y,z] [--focal f] [--views a,b] [--keep a,b] [--light x,y,z]");
   process.exit(2);
 }
 
@@ -75,7 +80,7 @@ try {
     }
     if (found === 0) return { missing: true, seen: engine.observe().entities.map((entity) => entity.label).filter(Boolean) };
     for (const lamp of engine.observe().lamps ?? []) engine.clearLamp(lamp.id);
-    engine.light([1.4, 2.4, 2.4], 0x9aa2b2);
+    engine.light(config.light, 0x9aa2b2);
     // exposure 0.6: a bare part is often the lightest thing in its chapter (skin,
     // white cloth), and at the exposure that suits the chapter the light clips it to
     // white and the form goes with it; at 0.6 it reads like clay

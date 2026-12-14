@@ -78,12 +78,16 @@ fn s_peak(dir : Vec3F, toward : Vec3F, power : Int32) -> Float {
 }
 
 ///|
-// value noise on a lattice that tiles with the unit square
+// value noise on a lattice that tiles with the unit square, and so repeats
+// itself across it: a coordinate a little under 0 reads the lattice a little
+// under 1. (Its lattice point is the floor: truncating toward zero read a
+// negative coordinate off the wrong cell, and a normal map sampled across the
+// seam of a wrapping part carried a line of wrong normals down it.)
 fn s_value_noise(u : Float, v : Float, cells : Int32, seed : Int32) -> Float {
   let x = u * Float::from_int(cells)
   let y = v * Float::from_int(cells)
-  let i = x.to_int()
-  let j = y.to_int()
+  let i = x.floor().to_int()
+  let j = y.floor().to_int()
   let fx = s_smooth(x - Float::from_int(i))
   let fy = s_smooth(y - Float::from_int(j))
   let wrap = fn(k : Int32) -> Int32 { (k % cells + cells) % cells }
@@ -422,15 +426,27 @@ fn s_spline(control : Array[Vec3F], count : Int32) -> Array[Vec3F] {
 // behind an open sheet, so winding never matters. `uv(i, j)` gives the texture
 // coordinates of ring i, point j. A ring may collapse to a point (a pole, a tip)
 // and then carries the one normal of that point, taken from the neighbouring ring.
+//
+// A closed loft whose `uv` runs from 0 to 1 round the ring (a skin's rectangle
+// wrapped round a part) is lofted with `wrap_uv`: its first point is written a
+// second time at the rectangle's far edge, with the same position and normal.
+// Without it the band that closes the ring interpolates from the far edge of
+// the rectangle back to the near one, and shows the whole rectangle squeezed
+// into one band: a dark line down the belly of the first squirrel, and the
+// underside of every bird before it. A `uv` that is not round the ring (a disc
+// read from its centre) needs none of this, and neither does an open sheet.
 fn s_loft(
   sink : MeshSink,
   rings : Array[Array[Vec3F]],
   backs : Array[Vec3F],
   closed : Bool,
   uv : (Int32, Int32) -> (Float, Float),
+  wrap_uv~ : Bool = false,
 ) -> Unit {
   let rows = rings.length()
   let sides = rings[0].length()
+  let wrapped = closed && wrap_uv
+  let stride = if wrapped { sides + 1 } else { sides }
   let base = sink.cursor / 8
   let squared = fn(v : Vec3F) -> Float { v.x * v.x + v.y * v.y + v.z * v.z }
   // the tangent along ring `row` at point `j`
@@ -448,6 +464,7 @@ fn s_loft(
   for i in 0..<rows {
     let before = if i > 0 { i - 1 } else { 0 }
     let after = if i < rows - 1 { i + 1 } else { rows - 1 }
+    let mut lead = s_v(0.0F, 0.0F, 0.0F)
     for j in 0..<sides {
       let here = rings[i][j]
       let along = vector_sub(rings[after][j], rings[before][j])
@@ -485,18 +502,37 @@ fn s_loft(
       if s_dot(normal, vector_sub(here, backs[i])) < 0.0F {
         normal = vector_scale(normal, -1.0F)
       }
+      if j == 0 {
+        lead = normal
+      }
       let (u, v) = uv(i, j)
       s_sink_vertex(sink, here, normal, u, v)
+    }
+    if wrapped {
+      let (u, v) = uv(i, sides)
+      s_sink_vertex(sink, rings[i][0], lead, u, v)
     }
   }
   let span = if closed { sides } else { sides - 1 }
   for i in 0..<(rows - 1) {
     for j in 0..<span {
-      let jp = if j + 1 < sides { j + 1 } else { 0 }
-      let a = base + i * sides + j
-      let b = base + i * sides + jp
-      let c = base + (i + 1) * sides + jp
-      let d = base + (i + 1) * sides + j
+      // the point after j round the ring: the seam's second copy where there is
+      // one, the first point again where a ring simply closes
+      let jp = if wrapped {
+        j + 1
+      } else if closed {
+        if j + 1 < sides {
+          j + 1
+        } else {
+          0
+        }
+      } else {
+        j + 1
+      }
+      let a = base + i * stride + j
+      let b = base + i * stride + jp
+      let c = base + (i + 1) * stride + jp
+      let d = base + (i + 1) * stride + j
       s_sink_tri(sink, a, b, c)
       s_sink_tri(sink, a, c, d)
     }
@@ -514,6 +550,7 @@ fn s_tube(
   radii : Array[Float],
   sides : Int32,
   uv : (Int32, Int32) -> (Float, Float),
+  wrap_uv~ : Bool = false,
 ) -> Unit {
   let rings : Array[Array[Vec3F]] = []
   for i in 0..<spine.length() {
@@ -521,7 +558,7 @@ fn s_tube(
       s_ring(spine[i], axis_a[i], axis_b[i], radii[i], radii[i], sides, 2),
     )
   }
-  s_loft(sink, rings, spine, true, uv)
+  s_loft(sink, rings, spine, true, uv, wrap_uv~)
 }
 
 ///|

@@ -1035,36 +1035,45 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
 // the frame and then more than half; and what both look at. The crown leaves
 // the perch and both lines of sight open
 fn ygg_eagle_stops(perch : Vec3F, heading : Vec3F) -> (Vec3F, Vec3F, Vec3F) {
+  // the bird is `EAG_SIZE` times a sea eagle: its head stands 1.8 over the
+  // branch, half a length ahead of it. The far stop reads the whole bird from
+  // its right, a little ahead of it and above; the near stop its head and
+  // shoulders from the right front, which is the heroic bearing
   let lift = s_v(0.0F, 1.0F, 0.0F)
   let right = o_norm(o_cross(heading, lift))
   let far = o_add(
-    o_add(o_add(perch, o_scale(heading, 0.15F)), o_scale(right, 2.3F)),
-    o_scale(lift, 0.85F),
+    o_add(o_add(perch, o_scale(heading, 0.9F)), o_scale(right, 4.4F)),
+    o_scale(lift, 2.2F),
   )
   let near = o_add(
-    o_add(o_add(perch, o_scale(heading, 0.95F)), o_scale(right, 1.25F)),
-    o_scale(lift, 0.62F),
+    o_add(o_add(perch, o_scale(heading, 2.3F)), o_scale(right, 1.7F)),
+    o_scale(lift, 1.9F),
   )
-  let look = o_add(o_add(perch, o_scale(heading, 0.08F)), o_scale(lift, 0.6F))
+  let look = o_add(o_add(perch, o_scale(heading, 0.55F)), o_scale(lift, 1.6F))
   (far, near, look)
 }
 
 ///|
-// what the crown's leaves keep clear of: the eagle's perch and a little air
-// round the bird, then a chain of points down each line of sight
+// what the crown's leaves keep clear of: the eagle's perch and air round the
+// bird, a unit and a half of it — the bird is `EAG_SIZE` times a sea eagle —
+// then a chain of points down each line of sight, from a stop to the head it
+// looks at, close enough that no card can hang between two of them
 fn ygg_eagle_clear(perch : Vec3F, heading : Vec3F) -> Array[Vec3F] {
   let lift = s_v(0.0F, 1.0F, 0.0F)
-  let (far, near, _) = ygg_eagle_stops(perch, heading)
+  let right = o_norm(o_cross(heading, lift))
+  let (far, near, look) = ygg_eagle_stops(perch, heading)
   let keep : Array[Vec3F] = [
     perch,
     o_add(perch, o_scale(heading, 0.6F)),
-    o_sub(o_add(perch, o_scale(heading, 0.6F)), o_scale(lift, 0.3F)),
-    o_add(perch, o_scale(lift, 0.7F)),
-    o_add(o_sub(perch, o_scale(heading, 0.3F)), o_scale(lift, 0.4F)),
+    o_add(o_add(perch, o_scale(heading, 0.5F)), o_scale(lift, 1.7F)),
+    o_add(perch, o_scale(lift, 1.0F)),
+    o_add(o_add(perch, o_scale(lift, 1.0F)), o_scale(right, 0.45F)),
+    o_sub(o_add(perch, o_scale(lift, 1.0F)), o_scale(right, 0.45F)),
+    o_add(o_sub(perch, o_scale(heading, 0.7F)), o_scale(lift, 0.45F)),
   ]
   for stop in [far, near] {
-    for step in 1..<=5 {
-      keep.push(o_lerp(stop, perch, Float::from_int(step) / 6.0F))
+    for step in 0..<12 {
+      keep.push(o_lerp(stop, look, Float::from_int(step) / 12.0F))
     }
   }
   keep
@@ -1192,7 +1201,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
         ygg_leaf_tint,
         both=true,
         keep=open,
-        clear=0.62F,
+        clear=0.8F,
       )
       o_cards(
         leaves,
@@ -1205,7 +1214,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
         ygg_leaf_tint,
         both=true,
         keep=open,
-        clear=0.62F,
+        clear=0.8F,
       )
       for twig in 0..<2 {
         let aside = way + (if twig == 0 { 0.6F } else { -0.6F })
@@ -1242,7 +1251,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
           ygg_leaf_tint,
           both=true,
           keep=open,
-          clear=0.62F,
+          clear=0.8F,
         )
       }
     }

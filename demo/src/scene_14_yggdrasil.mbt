@@ -865,6 +865,15 @@ const YGG_BOUGH_COLOUR : Int32 = 0xF4F0E6
 // the ash's bole: the trunk, eight buttresses round its foot, and the three
 // great roots, each lying on the ground it runs over. It is one mesh. The
 // points of the root that runs to Hvergelmir come back for the dragon
+
+///|
+// the radius of a great root `share` of the way out from the trunk
+fn ygg_root_radius(share : Float, bend~ : Float) -> Float {
+  (1.03F * o_pow(1.0F - share, 0.9F) + 0.22F) *
+  (1.0F + 0.06F * s_sin(share * 21.0F + bend))
+}
+
+///|
 fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
   let mesh = folk_mesh_new()
   ignore(
@@ -960,10 +969,7 @@ fn ygg_trunk(state : AppState, bark : YggMaps) -> Array[Vec3F] {
         mesh,
         run,
         44,
-        fn(share : Float) -> Float {
-          (1.03F * o_pow(1.0F - share, 0.9F) + 0.22F) *
-          (1.0F + 0.06F * s_sin(share * 21.0F + bends[index]))
-        },
+        fn(share : Float) -> Float { ygg_root_radius(share, bend=bends[index]) },
         40,
         2.6F,
         flat=0.8F,
@@ -1084,7 +1090,28 @@ fn ygg_eagle_clear(perch : Vec3F, heading : Vec3F) -> Array[Vec3F] {
 // leave it and two from each of those, in one mesh that sways on a bone at the
 // foot of each limb; their leaves and the vines under them sway with
 // them. Where the eagle perches, and the way it looks, come back
-fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
+
+///|
+// the radius of a limb of the crown `share` of the way out from the trunk
+fn ygg_limb_radius(share : Float) -> Float {
+  0.56F * o_pow(1.0F - share, 0.85F) + 0.07F
+}
+
+///|
+// where the eagle perches: the place, the way the limb runs out, the limb
+// itself, and the bone the wind turns it on with the track that turns the
+// bone. The bone stands at the limb's foot, so what hangs on it is placed
+// against the foot
+priv struct YggPerch {
+  at : Vec3F
+  heading : Vec3F
+  limb : Array[Vec3F]
+  wind : Int32
+  sway : Int32
+}
+
+///|
+fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
   let turns = [
     0.35F, 1.7F, 1.25F, 3.5F, 2.2F, 5.0F, 3.1F, 0.9F, 4.0F, 2.7F, 4.9F, 5.75F,
   ]
@@ -1113,7 +1140,22 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
     s_v(0.05F, lifts[4], -2.0F),
     o_scale(eagle_heading, ygg_trunk_radius(lifts[4]) * 0.5F),
   )
-  let eagle_perch = o_add(
+  let eagle_limb = [
+    eagle_foot,
+    o_add(
+      eagle_foot,
+      o_add(
+        o_scale(eagle_heading, reaches[4] * 0.38F),
+        s_v(0.0F, climbs[4] * 0.6F, 0.0F),
+      ),
+    ),
+    o_add(
+      eagle_foot,
+      o_add(
+        o_scale(eagle_heading, reaches[4] * 0.74F),
+        s_v(0.0F, climbs[4] * 0.97F, 0.0F),
+      ),
+    ),
     o_add(
       eagle_foot,
       o_add(
@@ -1121,8 +1163,8 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
         s_v(0.0F, climbs[4] * 0.9F, 0.0F),
       ),
     ),
-    s_v(0.0F, 0.08F, 0.0F),
-  )
+  ]
+  let eagle_perch = o_add(eagle_limb[3], s_v(0.0F, 0.08F, 0.0F))
   let open = ygg_eagle_clear(eagle_perch, eagle_heading)
   for index in 0..<12 {
     let share = Float::from_int(index)
@@ -1156,7 +1198,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
         mesh,
         limb,
         14,
-        fn(t : Float) -> Float { 0.56F * o_pow(1.0F - t, 0.85F) + 0.07F },
+        ygg_limb_radius,
         14,
         2.2F,
         around=1.6F,
@@ -1326,6 +1368,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
   engine_do(state, "texture", [to_js(hang), to_js(vine_id)])
   engine_do(state, "opacityMode", [to_js(hang), to_js("cutout")])
   let bones : Array[JsValue] = [to_js(limbs)]
+  let mut eagle_wind = 0
   for index in 0..<12 {
     let bone = ygg_bone(state, limbs, feet[index], "wind")
     bones.push(to_js(bone))
@@ -1337,11 +1380,20 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> (Vec3F, Vec3F) {
       2.6F,
       400 + index,
     )
+    if index == 4 {
+      eagle_wind = bone
+    }
   }
   folk_skin(state, limbs_mesh, bones, mesh)
   folk_skin(state, leaves_mesh, bones, leaves)
   folk_skin(state, vines_mesh, bones, vines)
-  (o_add(tips[4], s_v(0.0F, 0.08F, 0.0F)), headings[4])
+  YggPerch::{
+    at: eagle_perch,
+    heading: headings[4],
+    limb: eagle_limb,
+    wind: eagle_wind,
+    sway: 14,
+  }
 }
 
 ///|
@@ -1793,68 +1845,272 @@ fn ygg_field(
 }
 
 ///|
-// the three Norns at Urðarbrunnr, hooded, one of them pouring the water of the
-// well over the root from a horn
+// a drinking horn: a cone that widens from its point, along +y of its own frame
+fn ygg_horn_mesh() -> FolkMesh {
+  let mesh = folk_mesh_new()
+  folk_tube(
+    mesh,
+    [
+      (0.0F, 0.004F, 0.004F),
+      (0.03F, 0.011F, 0.011F),
+      (0.065F, 0.019F, 0.019F),
+      (0.1F, 0.027F, 0.027F),
+    ],
+    0.0F,
+    0.0F,
+    10,
+    0xE8DCC4,
+    FOLK_ROOT,
+    FOLK_ROOT,
+    0.0F,
+    1.0F,
+  )
+  mesh
+}
+
+///|
+// the Norns' day, in ticks of its cycle: the pourer stoops to the well, fills
+// her horn, stands up with it and pours it out over the root of the ash
+const YGG_NORN_CYCLE : Int32 = 480
+
+///|
+// how far into its cycle the Norns' day stands at the first tick: set so
+// that the pour falls while the shot of the well stands nearest, its camera
+// arrived and not yet away for the trunk
+const YGG_NORN_LAG : Int32 = 36
+
+///|
+let ygg_norn_pose : Array[(Int32, Array[Float])] = [
+  (0, [0.0F, 0.0F, 0.0F, 0.05F, 0.1F, 0.05F, 0.1F]),
+  (200, [0.0F, 0.0F, 0.0F, 0.05F, 0.1F, 0.05F, 0.1F]),
+  (290, [-0.3F, -0.8F, 0.55F, 0.3F, 0.1F, -0.35F, 0.1F]),
+  (325, [-0.3F, -0.8F, 0.55F, 0.3F, 0.1F, -0.35F, 0.1F]),
+  (345, [-0.3F, -0.8F, 0.55F, 0.3F, 0.1F, 0.45F, 0.25F]),
+  (360, [0.0F, -0.05F, 0.0F, 0.1F, 0.15F, 1.4F, 0.3F]),
+  (390, [0.0F, 0.1F, -0.25F, 0.1F, 0.15F, 0.2F, 0.3F]),
+  (420, [0.0F, 0.1F, -0.25F, 0.1F, 0.15F, 0.2F, 0.3F]),
+  (470, [0.0F, 0.0F, 0.0F, 0.05F, 0.1F, 0.05F, 0.1F]),
+]
+
+///|
+// the pourer's pose at a tick of the cycle: seven turns, of the hips, the
+// torso, the head, the left arm's two bones and the right's, each read between
+// the rows of the table
+fn ygg_norn_turns(within : Int32) -> Array[Float] {
+  let out : Array[Float] = []
+  let last = ygg_norn_pose.length() - 1
+  let mut k = 0
+  while k < last - 1 && within >= ygg_norn_pose[k + 1].0 {
+    k += 1
+  }
+  let (from, a) = ygg_norn_pose[k]
+  let (to, b) = ygg_norn_pose[k + 1]
+  let share = city_max(
+    city_min(Float::from_int(within - from) / Float::from_int(to - from), 1.0F),
+    0.0F,
+  )
+  let share = s_smooth(share)
+  for bone in 0..<7 {
+    out.push(a[bone] + (b[bone] - a[bone]) * share)
+  }
+  out
+}
+
+///|
+// The three Norns at Urðarbrunnr, hooded. Two stand; the third does what the
+// Norns do there every day (Gylfaginning 16): she takes water of the well in
+// her horn and pours it out over the root of the ash that runs to the well,
+// with the clay that lies about it, so that its limbs do not wither nor rot.
+// She is on her bones, that she stoops and rises; the water leaves her horn
+// as she pours, white as the film within an eggshell
 fn ygg_norns(state : AppState) -> Unit {
   let robes = [0x3A3430, 0x2C3338, 0x26222A]
   let scarves = [0x8C7C68, 0x5C6C78, 0x6A5A66]
   let marks = [
     (YGG_URD_X - 1.6F, YGG_URD_Z - 0.9F),
-    (YGG_URD_X + 1.1F, YGG_URD_Z - 0.6F),
+    // the pourer at the rim on the south side, where the root does not arch
+    // over her and she faces its end in the water
+    (YGG_URD_X + 0.75F, YGG_URD_Z + 1.05F),
     (YGG_URD_X - 0.6F, YGG_URD_Z + 1.6F),
   ]
   for index in 0..<3 {
     let (x, z) = marks[index]
     let y = ygg_height(x, z)
     let yaw = s_atan2(0.0F - (YGG_URD_Z - z), YGG_URD_X - x)
-    let still = if index == 1 {
-      folk_still([1.45F, 0.55F, 1.45F, 0.55F, 0.0F, 0.0F, 0.0F, 0.0F])
-    } else {
-      folk_still([0.05F, 0.1F, 0.05F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F], head=0.4F)
+    let dress = folk_dress(
+      robes[index],
+      0xD2BDA8,
+      0,
+      0xE4DED4,
+      0,
+      scarves[index],
+    )
+    if index == 1 {
+      ygg_norn_pourer(state, dress, s_v(x, y, z), yaw)
+      continue
     }
+    let still = folk_still(
+      [0.05F, 0.1F, 0.05F, 0.1F, 0.0F, 0.0F, 0.0F, 0.0F],
+      head=0.4F,
+    )
     let norn = folk_standing(
       state,
       "ygg-norn-\{index}",
-      [
-        (
-          folk_dress(robes[index], 0xD2BDA8, 0, 0xE4DED4, 0, scarves[index]),
-          still,
-          Vec3F::zero(),
-        ),
-      ],
+      [(dress, still, Vec3F::zero())],
       s_v(x, y, z),
       yaw,
       label="norn",
       scale=1.7F,
     )
-    if index == 1 {
-      // the stream from her horn falls into the well
-      let forward = s_v(s_cos(yaw), 0.0F, 0.0F - s_sin(yaw))
-      let horn = o_add(s_v(x, y + 0.5F, z), o_scale(forward, 0.42F))
-      let stream = s_spawn(
-        state,
-        "orb",
-        horn,
-        s_v(0.012F, 0.024F, 0.012F),
-        s_v(0.0F, yaw, 0.0F),
-        0xDDEBE6,
-        label="norn-stream",
-      )
-      s_mat(state, stream, 0.0F, 0.1F, emissive=0.7F)
-      let jet = js_object_new()
-      js_set(jet, "target", to_js(stream))
-      js_set(jet, "count", to_js(30))
-      js_set(jet, "speed", to_js(0.35F))
-      js_set(jet, "spread", to_js(0.12F))
-      js_set(jet, "tilt", to_js(-0.55F))
-      js_set(jet, "gravity", to_js(0.012F))
-      js_set(jet, "life", to_js(48))
-      js_set(jet, "period", to_js(48))
-      js_set(jet, "seed", to_js(9))
-      js_set(jet, "floor", to_js(y - 0.3F))
-      engine_do(state, "emitter", [to_js(jet)])
-    }
     ignore(norn)
+  }
+}
+
+///|
+// a turn about z of the figure's own frame
+fn ygg_turn(x : Float, y : Float, angle : Float) -> (Float, Float) {
+  (x * s_cos(angle) - y * s_sin(angle), x * s_sin(angle) + y * s_cos(angle))
+}
+
+///|
+// where the mouth of the pourer's horn stands and the way it points in the
+// world, in a pose of the table: the right arm read out from the hips, a
+// figure `scale` times the size of its own frame and turned `yaw` at `at`
+fn ygg_norn_mouth(
+  at : Vec3F,
+  yaw : Float,
+  scale : Float,
+  pose : Array[Float],
+) -> (Vec3F, Vec3F) {
+  let read = fn(x : Float, y : Float) -> (Float, Float) {
+    // the forearm's turn, the upper arm's, the torso's and the hips'
+    let (x, y) = ygg_turn(x, y, pose[6])
+    let (x, y) = ygg_turn(x, y - 0.069F, pose[5])
+    let (x, y) = ygg_turn(x, y + 0.112F, pose[1])
+    // the hips' turn is about the hips, not about the feet
+    let (x, y) = ygg_turn(x, y, pose[0])
+    (x, y + 0.185F)
+  }
+  // the mouth in the forearm's frame: the horn's place at the hand and its
+  // length forward; the way it points is that frame's own +x
+  let (x, y) = read(0.127F, -0.082F)
+  let (dx, dy) = read(1.0F, 0.0F)
+  let facing = s_v(s_cos(yaw), 0.0F, 0.0F - s_sin(yaw))
+  let lift = s_v(0.0F, 1.0F, 0.0F)
+  let along = fn(a : Float, b : Float) -> Vec3F {
+    o_add(o_scale(facing, a), o_scale(lift, b))
+  }
+  (o_add(at, o_scale(along(x, y), scale)), o_norm(along(dx, dy)))
+}
+
+///|
+// the one who pours: a figure on her bones, a horn in her right hand and the
+// water at its mouth while she pours, and her day on eleven tracks
+fn ygg_norn_pourer(
+  state : AppState,
+  dress : FolkDress,
+  at : Vec3F,
+  yaw : Float,
+) -> Unit {
+  let figure = folk_figure(dress)
+  let mesh = folk_mesh_id(state, "ygg-norn-pourer", figure)
+  let body = s_spawn_mesh(
+    state,
+    mesh,
+    at,
+    s_v(1.7F, 1.7F, 1.7F),
+    s_v(0.0F, yaw, 0.0F),
+    0xFFFFFF,
+    label="norn",
+  )
+  s_mat(state, body, 0.0F, 0.9F)
+  let skeleton = folk_skeleton(state, body)
+  folk_skin(state, mesh, skeleton, figure)
+  // the horn stands in her fist with its mouth forward; the water leaves the
+  // mouth the way it points
+  let fore : Int32 = from_js(skeleton[7])
+  let horn = s_spawn_mesh(
+    state,
+    folk_mesh_id(state, "ygg-norn-horn", ygg_horn_mesh()),
+    s_v(0.022F, -0.082F, 0.0F),
+    Vec3F::one(),
+    s_v(0.0F, 0.0F, -1.5707963F),
+    0xFFFFFF,
+    label="norn-horn",
+  )
+  s_mat(state, horn, 0.0F, 0.35F, clearcoat=0.3F)
+  engine_do(state, "parent", [to_js(horn), to_js(fore)])
+  // the water stands where the mouth is while she pours, and goes the way the
+  // mouth points then: an emitter launches from its own entity's authored
+  // place, which for a child is its place against its parent, so it cannot
+  // hang on the horn and follow it
+  let (mouth_at, mouth_way) = ygg_norn_mouth(at, yaw, 1.7F, ygg_norn_turns(400))
+  let mouth = s_spawn(
+    state,
+    "orb",
+    mouth_at,
+    s_v(0.022F, 0.022F, 0.022F),
+    rig_euler(
+      rig_rot_frame(
+        mouth_way,
+        o_cross(s_v(s_sin(yaw), 0.0F, s_cos(yaw)), mouth_way),
+        s_v(s_sin(yaw), 0.0F, s_cos(yaw)),
+      ),
+    ),
+    0xF2F4EE,
+    label="norn-stream",
+  )
+  s_mat(state, mouth, 0.0F, 0.1F, emissive=0.9F)
+  let jet = js_object_new()
+  js_set(jet, "target", to_js(mouth))
+  js_set(jet, "count", to_js(70))
+  js_set(jet, "speed", to_js(1.4F))
+  js_set(jet, "spread", to_js(0.16F))
+  js_set(jet, "tilt", to_js(0.0F))
+  js_set(jet, "gravity", to_js(2.2F))
+  js_set(jet, "life", to_js(48))
+  js_set(jet, "period", to_js(YGG_NORN_CYCLE))
+  js_set(jet, "seed", to_js(9))
+  js_set(jet, "floor", to_js(at.y - 0.3F))
+  js_set(jet, "burst", to_js(22))
+  js_set(jet, "phase", to_js(394 - YGG_NORN_LAG))
+  engine_do(state, "emitter", [to_js(jet)])
+  // her day: the fling falls where the shot of the well is nearest
+  let turns : Array[Array[JsValue]] = []
+  for _bone in 0..<11 {
+    turns.push([])
+  }
+  let mut tick = 0
+  while tick <= YGG_LOOP {
+    let pose = ygg_norn_turns((tick + YGG_NORN_LAG) % YGG_NORN_CYCLE)
+    let t = Float::from_int(tick)
+    let breathe = 0.012F * s_sin(t * 0.0314159F)
+    turns[0].push(s_key4(t, 0.0F, 0.0F, pose[0]))
+    turns[1].push(s_key4(t, breathe, 0.0F, pose[1] + breathe))
+    turns[2].push(s_key4(t, 0.0F, 0.0F, pose[2]))
+    turns[3].push(s_key4(t, 0.0F, 0.0F, pose[3]))
+    turns[4].push(s_key4(t, 0.0F, 0.0F, pose[4]))
+    turns[5].push(s_key4(t, 0.0F, 0.0F, pose[5]))
+    turns[6].push(s_key4(t, 0.0F, 0.0F, pose[6]))
+    // her legs stand, a little apart, as the others' do
+    for bone in 7..<11 {
+      turns[bone].push(
+        s_key4(t, 0.0F, 0.0F, if bone % 2 == 1 { 0.05F } else { 0.1F }),
+      )
+    }
+    tick += 3
+  }
+  for bone in 0..<11 {
+    s_track_keys(
+      state,
+      40 + bone,
+      from_js(skeleton[if bone == 0 { 0 } else { bone + 1 }]),
+      "rotation",
+      "loop",
+      "linear",
+      YGG_LOOP,
+      turns[bone],
+    )
   }
 }
 
@@ -1879,8 +2135,10 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   let root = ygg_trunk(state, bark)
   let gnaw = o_add(o_spline(root, 0.5F), s_v(0.0F, 0.58F, 0.0F))
   ygg_rocks(state, rock, ygg_dragon_spine(gnaw).0)
-  let (perch, heading) = ygg_crown(state, bark)
-  ygg_eagle(state, perch, heading)
+  let crown = ygg_crown(state, bark)
+  let perch = crown.at
+  let heading = crown.heading
+  ygg_eagle(state, crown)
   ygg_grass(state)
   ygg_wells(state)
   ygg_norns(state)
@@ -1918,7 +2176,7 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
     14,
   )
   ygg_dragon(state, root, gnaw)
-  ygg_ratatoskr(state)
+  ygg_ratatoskr(state, root, gnaw, crown)
   // The camera: a long look at the dragon's head where it gnaws; back and up
   // over its whole coil and the seething well; round to the Norns at their
   // well; to the trunk where the squirrel runs down it; and up to the eagle
@@ -1955,9 +2213,9 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   let legs : Array[(Float, Int32, Vec3F, Vec3F, Vec3F, Vec3F)] = [
     (0.0F, 300, near, nearer, look, look),
     (300.0F, 340, nearer, wide, look, dragon),
-    (640.0F, 220, wide, norns, dragon, norn_look),
-    (860.0F, 100, norns, bark_watch, norn_look, bark_look),
-    (1040.0F, 120, bark_watch, crown_side, bark_look, crown_look),
+    (640.0F, 190, wide, norns, dragon, norn_look),
+    (830.0F, 230, norns, bark_watch, norn_look, bark_look),
+    (1060.0F, 100, bark_watch, crown_side, bark_look, crown_look),
     (1160.0F, 220, crown_side, eagle_far, crown_look, eagle_look),
     (1380.0F, 60, eagle_far, eagle_near, eagle_look, eagle_look),
   ]

@@ -27,19 +27,6 @@ const SQU_AXON_STEPS : Int32 = 4
 const SQU_AXON_SIDES : Int32 = 36
 
 ///|
-// the roll of the rest frame that turns the squirrel's head from down the
-// trunk to up it, about the line straight out of the bark
-const SQU_FACE_UP : Float = 3.1415927F
-
-///|
-// The trunk is wider below than above, and the squirrel's belly is flat: set
-// level, the paws ahead of its middle stood this far off the bark and those
-// behind sank into it. So it leans the upper end of itself toward the axis by
-// the trunk's own slope, and which way that is in its rest frame follows from
-// which way it faces
-const SQU_TILT : Float = 0.1F
-
-///|
 // the rings and the points round each of the tail's plume
 const SQU_TAIL_RINGS : Int32 = 41
 
@@ -474,7 +461,7 @@ fn squ_animal_ear(sink : MeshSink, plan : SkinPlan, side : Float) -> Unit {
 // read as a sleeve cut off flat. The first squirrel also had a thigh for a
 // tube set on the flank, and from every bearing it read as a sleeve stuck on
 // the body
-fn squ_animal_leg(sink : MeshSink, plan : SkinPlan, side : Float) -> Unit {
+fn squ_animal_foreleg(sink : MeshSink, plan : SkinPlan, side : Float) -> Unit {
   let s = side
   skin_limb(
     sink,
@@ -518,6 +505,13 @@ fn squ_animal_leg(sink : MeshSink, plan : SkinPlan, side : Float) -> Unit {
       SQU_SK_TOE,
     )
   }
+}
+
+///|
+// the hind leg of one side: a thigh that leaves the haunch, a shin back down
+// the flank and a long foot forward along the bark
+fn squ_animal_hindleg(sink : MeshSink, plan : SkinPlan, side : Float) -> Unit {
+  let s = side
   skin_limb(
     sink,
     plan,
@@ -576,8 +570,11 @@ fn squ_animal_leg(sink : MeshSink, plan : SkinPlan, side : Float) -> Unit {
 // and sinks by a quarter, so the silhouette is broken without a card, and
 // spikes rooted in the surface carry it on. A smooth plume read as a
 // croissant. A row of tufts down the squirrel's back breaks that outline too
-fn squ_animal_tail(sink : MeshSink, plan : SkinPlan, axon : SkinAxon) -> Unit {
-  let spine = s_spline(
+
+///|
+// the line the plume runs along, from the rump up and forward over the back
+fn squ_tail_spine() -> Array[Vec3F] {
+  s_spline(
     [
       s_v(-0.19F, 0.09F, 0.0F),
       s_v(-0.31F, 0.135F, 0.0F),
@@ -588,6 +585,34 @@ fn squ_animal_tail(sink : MeshSink, plan : SkinPlan, axon : SkinAxon) -> Unit {
     ],
     SQU_TAIL_RINGS,
   )
+}
+
+///|
+// how far along the plume a point of it is: the ring its surface stands nearest
+fn squ_tail_share(point : Vec3F) -> Float {
+  let spine = squ_tail_spine()
+  let mut best = 0
+  let mut least = 1.0e9F
+  for i in 0..<spine.length() {
+    let reach = o_length(o_sub(point, spine[i]))
+    if reach < least {
+      least = reach
+      best = i
+    }
+  }
+  Float::from_int(best) / Float::from_int(SQU_TAIL_RINGS - 1)
+}
+
+///|
+// `back` takes the tufts that stand down the squirrel's back: they belong to
+// the body and not to the plume
+fn squ_animal_tail(
+  sink : MeshSink,
+  plan : SkinPlan,
+  axon : SkinAxon,
+  back~ : MeshSink,
+) -> Unit {
+  let spine = squ_tail_spine()
   let radius = fn(s : Float) -> Float {
     0.002F +
     0.1F * o_pow(s_sin(3.1415927F * s), 0.7F) +
@@ -664,7 +689,7 @@ fn squ_animal_tail(sink : MeshSink, plan : SkinPlan, axon : SkinAxon) -> Unit {
       vector_scale(normal, 0.004F),
     )
     squ_spike(
-      sink,
+      back,
       plan,
       root,
       vector_normalize(
@@ -679,13 +704,106 @@ fn squ_animal_tail(sink : MeshSink, plan : SkinPlan, axon : SkinAxon) -> Unit {
 }
 
 ///|
-fn squ_animal_write(sink : MeshSink, plan : SkinPlan) -> Unit {
+// The squirrel's bones, in the order its skin names them: the animal itself,
+// which is the root, the head, the root of the plume and its middle, and a
+// foreleg and a hindleg on either side (`side` +1 and -1 of the rest frame)
+const SQU_B_ROOT : Int32 = 0
+
+///|
+const SQU_B_HEAD : Int32 = 1
+
+///|
+const SQU_B_PLUME : Int32 = 2
+
+///|
+const SQU_B_TIP : Int32 = 3
+
+///|
+const SQU_B_FORE_A : Int32 = 4
+
+///|
+const SQU_B_FORE_B : Int32 = 5
+
+///|
+const SQU_B_HIND_A : Int32 = 6
+
+///|
+const SQU_B_HIND_B : Int32 = 7
+
+///|
+// one whole squirrel, twice its size, on its bones: every part is written into
+// a sink of its own and bound there. A leg follows its bone whole, turning
+// about its shoulder or its hip, and its first ring is inside the body, so
+// the turn does not open it. The body gives from its own bone to the head's
+// over the neck and the plume from its root's bone to its middle's. Returns
+// the animal
+fn squ_animal_bound(
+  state : AppState,
+  plan : SkinPlan,
+) -> (Int32, Array[JsValue]) {
   let axon = squ_axon()
-  squ_animal_axon(sink, plan, axon)
+  let body = s_sink_new(60000, true)
+  squ_animal_axon(body, plan, axon)
   for side in [1.0F, -1.0F] {
-    squ_animal_eye(sink, plan, side, 0.0F)
-    squ_animal_ear(sink, plan, side)
-    squ_animal_leg(sink, plan, side)
+    squ_animal_eye(body, plan, side, 0.0F)
+    squ_animal_ear(body, plan, side)
   }
-  squ_animal_tail(sink, plan, axon)
+  let plume = s_sink_new(120000, true)
+  squ_animal_tail(plume, plan, axon, back=body)
+  let fore_a = s_sink_new(40000, true)
+  squ_animal_foreleg(fore_a, plan, 1.0F)
+  let fore_b = s_sink_new(40000, true)
+  squ_animal_foreleg(fore_b, plan, -1.0F)
+  let hind_a = s_sink_new(40000, true)
+  squ_animal_hindleg(hind_a, plan, 1.0F)
+  let hind_b = s_sink_new(40000, true)
+  squ_animal_hindleg(hind_b, plan, -1.0F)
+  let skin = skin_bound(body, SQU_B_ROOT, SQU_B_HEAD, fn(point : Vec3F) {
+    s_sstep(0.135F, 0.215F, point.x)
+  })
+  folk_merge(
+    skin,
+    skin_bound(plume, SQU_B_PLUME, SQU_B_TIP, fn(point : Vec3F) {
+      s_sstep(0.3F, 0.55F, squ_tail_share(point))
+    }),
+  )
+  for
+    (part, slot) in [
+      (fore_a, SQU_B_FORE_A),
+      (fore_b, SQU_B_FORE_B),
+      (hind_a, SQU_B_HIND_A),
+      (hind_b, SQU_B_HIND_B),
+    ] {
+    folk_merge(skin, skin_bound(part, slot, slot, fn(_point : Vec3F) { 0.0F }))
+  }
+  let mesh = folk_mesh_id(state, "ygg-squirrel", skin)
+  let squirrel = s_spawn_mesh(
+    state,
+    mesh,
+    Vec3F::zero(),
+    s_v(2.0F, 2.0F, 2.0F),
+    Vec3F::zero(),
+    0xFFFFFF,
+    label="ratatoskr",
+  )
+  s_mat(state, squirrel, 0.0F, 0.85F, scatter=0.25F)
+  skin_bind(state, plan, "ygg-squirrel-skin", squirrel)
+  let spine = squ_tail_spine()
+  let bones : Array[JsValue] = [to_js(squirrel)]
+  for
+    (slot, at) in [
+      (SQU_B_HEAD, s_v(0.185F, 0.052F, 0.0F)),
+      (SQU_B_PLUME, spine[0]),
+      (SQU_B_TIP, spine[16]),
+      (SQU_B_FORE_A, s_v(0.1F, 0.012F, 0.04F)),
+      (SQU_B_FORE_B, s_v(0.1F, 0.012F, -0.04F)),
+      (SQU_B_HIND_A, s_v(-0.075F, -0.012F, 0.055F)),
+      (SQU_B_HIND_B, s_v(-0.075F, -0.012F, -0.055F)),
+    ] {
+    ignore(slot)
+    let bone = ygg_bone(state, squirrel, at, "squirrel-bone")
+    bones.push(to_js(bone))
+  }
+  folk_skin(state, mesh, bones, skin)
+  (squirrel, bones)
 }

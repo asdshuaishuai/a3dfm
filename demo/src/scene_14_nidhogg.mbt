@@ -230,6 +230,122 @@ fn ygg_dragon_spine(
 }
 
 ///|
+// Níðhöggr's gnawing. A bout is five bites and a tear; the loop holds six
+// bouts, and the bite creeps along the root over them and comes back
+const YGG_GNAW_BOUT : Float = 240.0F
+
+///|
+// how far each bout moves the bite along the root, as a turn of the skull
+const YGG_GNAW_CREEP : Float = 0.022F
+
+///|
+let ygg_gnaw_aims : Array[Float] = [0.0F, 1.0F, 2.0F, 3.0F, 1.0F, 0.0F]
+
+///|
+// how the head's nod and turn are shared out: the skull takes `YGG_SKULL_SHARE`
+// of each and the bones of the neck the rest, from the one at the seam down,
+// each a few ticks later than the one above it, as a rope is dragged by its
+// end. Every bone of the spine turns all that stands beyond it on the chain,
+// whose root is the tip of the tail, so what adds up to a whole turn of the
+// head is the sum down the neck and the skull
+const YGG_SKULL_SHARE : Float = 0.45F
+
+///|
+let ygg_neck_share : Array[Float] = [
+  0.2F, 0.14F, 0.1F, 0.06F, 0.03F, 0.012F, 0.005F, 0.003F,
+]
+
+///|
+let ygg_neck_delay : Array[Int32] = [0, 3, 7, 12, 18, 25, 32, 40]
+
+///|
+// a vector turned about the upright, as a bone is by the y of its track
+fn ygg_turn_up(turn : Float, v : Vec3F) -> Vec3F {
+  s_v(
+    v.x * s_cos(turn) + v.z * s_sin(turn),
+    v.y,
+    0.0F - v.x * s_sin(turn) + v.z * s_cos(turn),
+  )
+}
+
+///|
+// the tail's flick, its first three bones: the fourth turns back through their
+// sum and is moved by `ygg_tail_held`, so that the tail wags and nothing beyond
+// it stirs. The chain is read from the tip: each bone turns all beyond it
+// about its own joint, so the fourth's joint lands where the three turns carry
+// it; the place that brings it back to where it stood is read through the
+// third bone's turn, the second's and the first's, because its place is given
+// in the frame of the third. (The first version moved it by the first-order
+// sum of the three turns in the world's own axes, which is the frame of none
+// of its fathers, and the body rode the flick a quarter of a unit.)
+fn ygg_tail_held(joints : Array[Vec3F], flicks : Array[Float]) -> Vec3F {
+  let back = fn(turn : Float, v : Vec3F) -> Vec3F {
+    ygg_turn_up(0.0F - turn, v)
+  }
+  let step1 = o_sub(joints[8], joints[0])
+  let step2 = o_sub(joints[16], joints[8])
+  let step3 = o_sub(joints[24], joints[16])
+  let a = o_sub(back(flicks[0], o_sub(joints[24], joints[0])), step1)
+  let b = o_sub(back(flicks[1], a), step2)
+  o_sub(back(flicks[2], b), step3)
+}
+
+///|
+// where a tick falls in the gnawing: the bout of the loop and how far into it
+fn ygg_gnaw_phase(tick : Float) -> (Float, Float) {
+  let whole = Float::from_int(YGG_LOOP)
+  let turned = tick - (tick / whole).floor() * whole
+  let bout = (turned / YGG_GNAW_BOUT).floor()
+  (bout % (whole / YGG_GNAW_BOUT), turned - bout * YGG_GNAW_BOUT)
+}
+
+///|
+// The gnawing at a tick: the gape of the jaw, the nod of the skull (the snout
+// down) and its turn (toward the head's own side, along the root). A reptile
+// opens its mouth slowly and shuts it fast, so a bite is a slow gape, a hold
+// and a snap; the work is done as the teeth meet, the skull pressed down and
+// sheared across the bark, to one side and the other by turns. The bout ends
+// in a tear: the mouth wide, the head lifted and wrenched off the root toward
+// its own side with what it holds; then the head settles a little further
+// along the root
+fn ygg_gnaw(tick : Float) -> (Float, Float, Float) {
+  let (order, within) = ygg_gnaw_phase(tick)
+  let here = ygg_gnaw_aims[order.to_int()]
+  let next = ygg_gnaw_aims[((order + 1.0F) % 6.0F).to_int()]
+  let aim = YGG_GNAW_CREEP *
+    (here + (next - here) * s_sstep(208.0F, 238.0F, within))
+  if within < 150.0F {
+    let bite = (within / 30.0F).floor()
+    let share = (within - bite * 30.0F) / 30.0F
+    let gape = s_sstep(0.0F, 0.4F, share) * (1.0F - s_sstep(0.5F, 0.63F, share))
+    let side = if bite % 2.0F == 0.0F { 1.0F } else { -1.0F }
+    (
+      0.16F * gape,
+      0.01F + 0.024F * s_bump(share, 0.735F, 0.22F),
+      aim + 0.03F * side * s_bump(share, 0.775F, 0.225F),
+    )
+  } else {
+    let wrenched = s_sstep(166.0F, 191.0F, within) *
+      (1.0F - s_sstep(205.0F, 234.0F, within))
+    let wide = if within < 195.0F {
+      s_sstep(150.0F, 168.0F, within) * (1.0F - s_sstep(181.0F, 195.0F, within))
+    } else {
+      0.0F
+    }
+    let slack = if within >= 195.0F {
+      s_bump(within, 210.5F, 13.5F)
+    } else {
+      0.0F
+    }
+    (
+      0.34F * wide + 0.05F * slack,
+      0.01F - 0.1F * wrenched,
+      aim + 0.26F * wrenched,
+    )
+  }
+}
+
+///|
 fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
   ignore(root)
   let forward = o_norm(s_v(-1.0F, -0.3F, 0.28F))
@@ -297,7 +413,6 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
   // the head's own frame, across and up: the head itself is set on further
   // down, on the sculpting pipeline, once its bones are there
   let aside = o_norm(o_cross(world_up, forward))
-  let upward = o_cross(forward, aside)
   // the forelegs: shoulder, elbow and wrist, a hand of three fingers with claws
   let chest = joints[120]
   let facing = o_norm(o_sub(joints[122], joints[118]))
@@ -403,14 +518,27 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
   // the head: the skull, the jaw, the teeth, the horns and the eyes on the
   // sculpting pipeline, on the bone of the skull and the bone of the jaw
   nid_head_set(state, stations[count - 1], forward, bones)
-  // the tracks: a wave down the spine, a gnawing skull, a jaw that opens
+  // The tracks. The body lies still on the ground it was laid over: a bone
+  // of the spine turns all that stands beyond it on the chain, whose root is
+  // the tip of the tail, so nothing turns below the neck but the tail's flick,
+  // and that is closed again by the fourth bone, turned back through the sum
+  // of the flick and moved by what the flick carried it, so the body does not
+  // move. The head does the work (the gnawing above): the neck takes its share
+  // of the skull's nod and turn, bending about the line across its own way
+  // and the head's side, so a steep part of it bends and does not twist; a
+  // swallow runs down the throat after every tear
   let turns : Array[Array[JsValue]] = []
   for _slot in 0..<27 {
     turns.push([])
   }
+  let held : Array[JsValue] = []
   let mut tick = 0
   while tick <= YGG_LOOP {
     let t = Float::from_int(tick)
+    let (order, within) = ygg_gnaw_phase(t)
+    let light = if order % 2.0F == 0.0F { 1.0F } else { 0.45F }
+    let mut sum = 0.0F
+    let flicks : Array[Float] = []
     for bone in 0..<25 {
       let joint = bone * 8
       let after = if joint + 1 < count { joint + 1 } else { count - 1 }
@@ -418,30 +546,66 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
         o_sub(joints[after], joints[if joint > 0 { joint - 1 } else { 0 }]),
       )
       let (aside_here, _) = o_level(way)
-      let swell = 1.0F + Float::from_int(24 - bone) / 24.0F * 0.7F
-      let yaw = 0.028F *
-        swell *
-        s_sin(t * 0.01309F - Float::from_int(bone) * 0.55F)
-      let pitch = 0.007F * s_sin(t * 0.00436F + Float::from_int(bone) * 0.2F)
+      let mut yaw = 0.0F
+      let mut nod = 0.0F
+      let mut turn = Vec3F::zero()
+      if bone < 3 {
+        // the tail flicks toward its tip at every other tear: the wave sets out
+        // from its root and reaches the tip a fifth of a second on, and the tip
+        // travels furthest
+        let flick = (1.0F - Float::from_int(bone) / 3.0F) *
+          0.3F *
+          light *
+          s_bump(within, 194.0F - Float::from_int(bone) * 6.0F, 20.0F)
+        yaw = flick
+        sum += flick
+        flicks.push(flick)
+      } else if bone == 3 {
+        yaw = 0.0F - sum
+        let kept = ygg_tail_held(joints, flicks)
+        held.push(s_key4(t, kept.x, kept.y, kept.z))
+      } else if bone >= 17 {
+        let reach = 24 - bone
+        let share = ygg_neck_share[reach]
+        let (_, late_nod, late_turn) = ygg_gnaw(
+          t - Float::from_int(ygg_neck_delay[reach]),
+        )
+        nod += share * late_nod +
+          0.035F * s_bump(within, 204.0F + Float::from_int(reach) * 6.0F, 8.0F)
+        turn = o_scale(o_norm(o_cross(way, aside_here)), share * late_turn)
+      }
       turns[bone].push(
-        s_key4(t, pitch * aside_here.x, yaw, pitch * aside_here.z),
+        s_key4(
+          t,
+          nod * aside_here.x + turn.x,
+          yaw + turn.y,
+          nod * aside_here.z + turn.z,
+        ),
       )
     }
-    let gnawing = 0.06F * s_sin(t * 0.21F) * (0.5F + 0.5F * s_sin(t * 0.013F))
-    let look = 0.2F * s_sin(t * 0.0043F + 2.0F) * s_sin(t * 0.0043F + 2.0F)
+    let (gape, nod, turn) = ygg_gnaw(t)
     turns[25].push(
       s_key4(
         t,
-        gnawing * aside.x + look * 0.3F * upward.x,
-        look,
-        gnawing * aside.z + look * 0.3F * upward.z,
+        YGG_SKULL_SHARE * nod * aside.x,
+        YGG_SKULL_SHARE * turn,
+        YGG_SKULL_SHARE * nod * aside.z,
       ),
     )
-    let open = city_max(s_sin(t * 0.021F), 0.0F)
-    let open = open * open * open * open * open * open * 0.32F + 0.03F
-    turns[26].push(s_key4(t, open * aside.x, 0.0F, open * aside.z))
-    tick += 8
+    turns[26].push(s_key4(t, gape * aside.x, 0.0F, gape * aside.z))
+    tick += 2
   }
+  s_track_keys(
+    state,
+    127,
+    from_js(bones[4]),
+    "position",
+    "loop",
+    "linear",
+    YGG_LOOP,
+    held,
+    relative=true,
+  )
   for slot in 1..<=25 {
     s_track_keys(
       state,
@@ -474,6 +638,32 @@ fn ygg_dragon(state : AppState, root : Array[Vec3F], gnaw : Vec3F) -> Unit {
     YGG_LOOP,
     turns[26],
   )
+  // the chips let go at every tear: a burst of bark from under the teeth,
+  // out and down to the ground
+  let chips = s_spawn(
+    state,
+    "cube",
+    o_add(gnaw, s_v(0.0F, 0.1F, 0.0F)),
+    s_v(0.022F, 0.009F, 0.015F),
+    s_v(0.3F, 0.7F, 0.9F),
+    0x3E3020,
+    label="nidhogg-chips",
+  )
+  s_mat(state, chips, 0.0F, 0.9F)
+  let bite = js_object_new()
+  js_set(bite, "target", to_js(chips))
+  js_set(bite, "count", to_js(12))
+  js_set(bite, "speed", to_js(1.5F))
+  js_set(bite, "spread", to_js(0.7F))
+  js_set(bite, "tilt", to_js(0.35F))
+  js_set(bite, "gravity", to_js(5.0F))
+  js_set(bite, "life", to_js(72))
+  js_set(bite, "period", to_js(240))
+  js_set(bite, "seed", to_js(5))
+  js_set(bite, "floor", to_js(ygg_height(gnaw.x, gnaw.z) - 0.02F))
+  js_set(bite, "burst", to_js(5))
+  js_set(bite, "phase", to_js(191))
+  engine_do(state, "emitter", [to_js(bite)])
 }
 
 ///|

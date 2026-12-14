@@ -240,6 +240,87 @@ test "a scene a million units away places everything the same way around its cam
 }
 
 ///|
+// a child's place is against its parent, and the parent already stands in the
+// frame of the render origin: the origin comes off a root's position once and
+// never off a child's, or every child, and every bone a skinned mesh hangs
+// on, is thrown off by the origin the moment the camera leaves the home box
+test "a child stands on its parent the same way wherever the render origin is" {
+  let world = World::new()
+  world.reset(5U)
+  let parent = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: ONE, y: 2 * ONE, z: -ONE, },
+    Vec3::{ x: 2 * ONE, y: ONE, z: ONE, },
+    Vec3::{ x: 0, y: PI / 2, z: 0, },
+    0xFFFFFF,
+  )
+  let child = world.spawn(
+    SHAPE_CUBE,
+    Vec3::{ x: ONE, y: 0, z: 0, },
+    Vec3::{ x: ONE, y: 3 * ONE, z: ONE, },
+    Vec3::{ x: PI / 4, y: 0, z: 0, },
+    0x808080,
+  )
+  let grandchild = world.spawn_at(
+    SHAPE_ORB,
+    spot(0, 2 * ONE, 0),
+    Vec3::{ x: ONE, y: ONE, z: ONE, },
+    Vec3::zero(),
+    0x808080,
+  )
+  assert_eq(world.set_parent(child, parent), ERR_NONE)
+  assert_eq(world.set_parent(grandchild, child), ERR_NONE)
+  assert_eq(
+    world.set_camera_at(spot(0, 2 * ONE, 6 * ONE), spot(0, 2 * ONE, 0)),
+    ERR_NONE,
+  )
+  assert_true(same_wide(world.render_origin(), Vec3L::zero()))
+  let near = world.world_matrices()
+  // the camera a few thousand units away: the origin follows it onto the grid
+  let shift = Vec3L::{
+    x: 1024L * 65_536L,
+    y: -2048L * 65_536L,
+    z: 4096L * 65_536L,
+  }
+  assert_eq(
+    world.set_camera_at(
+      shift.plus(Vec3::{ x: 0, y: 2 * ONE, z: 6 * ONE, }),
+      shift.plus(Vec3::{ x: 0, y: 2 * ONE, z: 0, }),
+    ),
+    ERR_NONE,
+  )
+  // the origin is the camera's own place on the unit grid
+  assert_true(
+    same_wide(
+      world.render_origin(),
+      shift.plus(Vec3::{ x: 0, y: 2 * ONE, z: 6 * ONE, }),
+    ),
+  )
+  let far = world.world_matrices()
+  let kept = FixedArray::makei(world.used, fn(_ : Int32) {
+    Mat4::{ values: FixedArray::make(16, 7.0F), }
+  })
+  world.write_world_matrices(world.render_origin(), kept)
+  let moved = [1024.0F, -2046.0F, 4102.0F]
+  for id in [parent, child, grandchild] {
+    let index = world.find_index(id)
+    // the turn and the scale are the same to the bit
+    for offset in 0..<12 {
+      assert_eq(
+        far[index].values[offset].reinterpret_as_int(),
+        near[index].values[offset].reinterpret_as_int(),
+      )
+    }
+    // and the place is the same less the origin
+    for axis in 0..<3 {
+      let expected = near[index].values[12 + axis] - moved[axis]
+      assert_true((far[index].values[12 + axis] - expected).abs() < 0.001F)
+      assert_true((kept[index].values[12 + axis] - expected).abs() < 0.001F)
+    }
+  }
+}
+
+///|
 test "on the canonical stream a wide axis is the marker and its two words, a narrow one the word it always was" {
   let words : Array[Int32] = []
   let put = fn(word : Int32) -> Unit { words.push(word) }

@@ -1,12 +1,26 @@
 ///|
-// the matrix of one entity in the render frame of an origin: what places it
-// is its world position less that origin, narrowed only after the difference
+// the matrix of one entity about its own place, in the render frame of an
+// origin: what places a root is its world position less that origin, narrowed
+// only after the difference. A child's place is against its parent, which
+// already stands in the frame of the origin, so none comes off it: the parent
+// of a chain is the one entity the origin is taken from
 fn matrix_from(entity : Entity, origin : Vec3L) -> Mat4 {
   Mat4::from_trs_q(
     entity.position.offset(origin),
     entity.scale,
     entity.rotation,
   )
+}
+
+///|
+// the slot of the entity a chain goes up to next, or none when the entity is
+// where the chain starts: no parent, a parent that is gone, or a chain too
+// deep for the capacity
+fn chain_parent(world : World, entity : Entity, depth : Int32) -> Int32 {
+  if entity.parent_id == 0 || depth >= world.capacity {
+    return -1
+  }
+  world.find_index(entity.parent_id)
 }
 
 ///|
@@ -22,14 +36,11 @@ fn evaluate_world(
   origin : Vec3L,
 ) -> Mat4 {
   let entity = world.entities[index]
-  let local_matrix = matrix_from(entity, origin)
-  if entity.parent_id == 0 || depth >= world.capacity {
-    return local_matrix
-  }
-  let parent_index = world.find_index(entity.parent_id)
+  let parent_index = chain_parent(world, entity, depth)
   if parent_index < 0 {
-    return local_matrix
+    return matrix_from(entity, origin)
   }
+  let local_matrix = matrix_from(entity, Vec3L::zero())
   evaluate_world(world, parent_index, depth + 1, origin).multiply(local_matrix)
 }
 
@@ -51,18 +62,13 @@ fn evaluate_into(
     return matrices[index]
   }
   let entity = world.entities[index]
-  let local_matrix = matrix_from(entity, origin)
-  let matrix = if entity.parent_id == 0 || depth >= world.capacity {
-    local_matrix
+  let parent_index = chain_parent(world, entity, depth)
+  let matrix = if parent_index < 0 {
+    matrix_from(entity, origin)
   } else {
-    let parent_index = world.find_index(entity.parent_id)
-    if parent_index < 0 {
-      local_matrix
-    } else {
-      evaluate_into(world, parent_index, depth + 1, matrices, done, origin).multiply(
-        local_matrix,
-      )
-    }
+    evaluate_into(world, parent_index, depth + 1, matrices, done, origin).multiply(
+      matrix_from(entity, Vec3L::zero()),
+    )
   }
   matrices[index] = matrix
   done[index] = true
@@ -104,27 +110,29 @@ fn write_evaluate(
     return matrices[index]
   }
   let entity = world.entities[index]
+  let parent_index = chain_parent(world, entity, depth)
   write_trs_q(
     matrices[index].values,
-    entity.position.offset(origin),
+    if parent_index < 0 {
+      entity.position.offset(origin)
+    } else {
+      entity.position.offset(Vec3L::zero())
+    },
     entity.scale,
     entity.rotation,
   )
   let placed = matrices[index]
-  if entity.parent_id != 0 && depth < world.capacity {
-    let parent_index = world.find_index(entity.parent_id)
-    if parent_index >= 0 {
-      let product = write_evaluate(
-        world,
-        parent_index,
-        depth + 1,
-        matrices,
-        done,
-        origin,
-      ).multiply(placed)
-      for offset in 0..<16 {
-        placed.values[offset] = product.values[offset]
-      }
+  if parent_index >= 0 {
+    let product = write_evaluate(
+      world,
+      parent_index,
+      depth + 1,
+      matrices,
+      done,
+      origin,
+    ).multiply(placed)
+    for offset in 0..<16 {
+      placed.values[offset] = product.values[offset]
     }
   }
   done[index] = true

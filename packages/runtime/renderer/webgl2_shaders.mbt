@@ -743,7 +743,9 @@ const FRAGMENT_TAIL : String =
   #|  vec3 v = normalize(uCameraPosition - vWorldPosition);
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
   #|  vec4 texel = texture(uTexture, uv);
+  #|#ifdef CUTOUT
   #|  if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
+  #|#endif
   #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
   #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
   #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);

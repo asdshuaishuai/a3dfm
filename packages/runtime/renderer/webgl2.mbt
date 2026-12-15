@@ -268,7 +268,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     canvas: from_js(canvas),
     gl,
     program,
-    main_variants: FixedArray::makei(16, fn(index) {
+    main_variants: FixedArray::makei(32, fn(index) {
       if index == 0 {
         Some(MainVariant::{ program, uniforms, })
       } else {
@@ -1223,6 +1223,7 @@ fn render_color(
   let mut has_transmission = false
   let mut has_alpha = false
   let mut has_shell = false
+  let mut has_cutout = false
   for group in groups {
     let opacity : Float = from_js(js_get(group.first, "opacity"))
     let transmission : Float = from_js(js_get(group.first, "transmission"))
@@ -1230,6 +1231,9 @@ fn render_color(
     let shell = draw_is_shell(group.first)
     if shell {
       has_shell = true
+    }
+    if mode == "cutout" {
+      has_cutout = true
     }
     if mode == "additive" ||
       ((opacity < 0.9999 || shell) && mode == "auto") ||
@@ -1250,7 +1254,14 @@ fn render_color(
   let has_aa = renderer.quality_aa > 0.5
   render_outline_mask(renderer, plan, groups, width, height)
   // opaque draws always use the lean non-refractive program; refractive draws switch lazily in the transparent batch
-  select_main_program(renderer, false, indirect, has_shell, specular_aa=has_aa)
+  select_main_program(
+    renderer,
+    false,
+    indirect,
+    has_shell,
+    specular_aa=has_aa,
+    cutout=has_cutout,
+  )
   let environment = js_get(plan, "environment")
   let ao_strength : Float = from_js(js_get(environment, "aoStrength")) *
     renderer.quality_ao
@@ -1477,6 +1488,7 @@ fn render_color(
             indirect,
             has_shell,
             specular_aa=has_aa,
+            cutout=has_cutout,
           )
           upload_main_frame_uniforms(
             renderer, plan, light_vp, width, height, ao_strength, has_ao, linear,
@@ -1538,6 +1550,7 @@ fn render_color(
             indirect,
             has_shell,
             specular_aa=has_aa,
+            cutout=has_cutout,
           )
           upload_main_frame_uniforms(
             renderer, plan, light_vp, width, height, ao_strength, has_ao, linear,

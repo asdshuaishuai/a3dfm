@@ -111,6 +111,10 @@ const SHADER : String =
   #|override parallaxSearch: bool = false;
   #|// compiled into a pipeline only when antialias is enabled: clamps GGX roughness by screen-space normal variance
   #|override specularAA: bool = false;
+  #|// compiled into a pipeline only for a cutout draw, and only for a shell: every other
+  #|// pipeline holds no discard, so its fragments are depth-tested before they are shaded
+  #|override cutoutPass: bool = false;
+  #|override shellPass: bool = false;
   #|
   #|struct Uniforms {
   #|  position: vec4f,
@@ -795,7 +799,7 @@ const SHADER : String =
   #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
   #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
   #|  let texel = textureSample(baseTexture, baseSampler, uv);
-  #|  if (uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity * texel.a < 0.5) {
+  #|  if (cutoutPass && uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity * texel.a < 0.5) {
   #|    discard;
   #|  }
   #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
@@ -1054,7 +1058,7 @@ const SHADER : String =
   #|    surface = mix(surface, tinted, weight);
   #|  }
   #|  var outOpacity = uniforms.opacity;
-  #|  if (uniforms.shell.x > 0.0001 || uniforms.shell.y > 0.0001) {
+  #|  if (shellPass && (uniforms.shell.x > 0.0001 || uniforms.shell.y > 0.0001)) {
   #|    // front-facing by outward geometric normal: independent of triangle winding, removes
   #|    // double blending on closed transparent shells and aligns smoothly with mu -> 0 at the limb
   #|    let mu = dot(normalize(input.normal), v);

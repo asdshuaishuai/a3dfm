@@ -605,6 +605,8 @@ fn create_color_pipeline(
   indirect~ : Bool = false,
   parallax~ : Bool = false,
   specular_aa~ : Bool = false,
+  cutout~ : Bool = false,
+  shell~ : Bool = false,
 ) -> GpuRenderPipeline {
   let vertex = js_object_new()
   js_set(vertex, "module", to_js(shader_module))
@@ -655,8 +657,8 @@ fn create_color_pipeline(
   js_set(fragment, "module", to_js(shader_module))
   js_set(fragment, "entryPoint", to_js("fragmentMain"))
   js_set(fragment, "targets", to_js(js_array_from([target])))
-  if refractive || indirect || parallax || specular_aa {
-    // the pipeline's constants: refraction, scene indirect light, parallax occlusion search, and specular AA
+  if refractive || indirect || parallax || specular_aa || cutout || shell {
+    // the pipeline's constants: refraction, scene indirect light, parallax occlusion search, specular AA, and the two that hold a discard
     let constants = js_object_new()
     if refractive {
       js_set(constants, "refractive", to_js(true))
@@ -669,6 +671,12 @@ fn create_color_pipeline(
     }
     if specular_aa {
       js_set(constants, "specularAA", to_js(true))
+    }
+    if cutout {
+      js_set(constants, "cutoutPass", to_js(true))
+    }
+    if shell {
+      js_set(constants, "shellPass", to_js(true))
     }
     js_set(fragment, "constants", to_js(constants))
   }
@@ -821,6 +829,8 @@ fn create_color_pipelines(
   indirect : Bool,
   parallax~ : Bool = false,
   specular_aa~ : Bool = false,
+  cutout~ : Bool = false,
+  shell~ : Bool = false,
 ) -> ColorPipelines {
   ColorPipelines::{
     plain: create_color_pipeline(
@@ -836,6 +846,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     blended: create_color_pipeline(
       device,
@@ -850,6 +862,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     additive: create_color_pipeline(
       device,
@@ -865,6 +879,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     hdr: create_color_pipeline(
       device,
@@ -879,6 +895,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     hdr_blended: create_color_pipeline(
       device,
@@ -893,6 +911,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     hdr_additive: create_color_pipeline(
       device,
@@ -908,6 +928,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     single: create_color_pipeline(
       device,
@@ -923,6 +945,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     single_blended: create_color_pipeline(
       device,
@@ -938,6 +962,8 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
     single_additive: create_color_pipeline(
       device,
@@ -954,25 +980,32 @@ fn create_color_pipelines(
       indirect~,
       parallax~,
       specular_aa~,
+      cutout~,
+      shell~,
     ),
   }
 }
 
 ///|
-// the colour pipelines a draw shades by, out of sixteen sets that differ by the module's four
-// constants (refraction, scene indirect light, parallax occlusion search, specular
-// antialiasing); each is made lazily
+// the colour pipelines a draw shades by, out of forty-eight sets that differ by the module's
+// six constants (refraction, scene indirect light, parallax occlusion search, specular
+// antialiasing, and whether the pipeline holds a cutout's or a shell's discard); each is
+// made lazily
 fn color_pipelines_of(
   renderer : GpuRenderer,
   refractive : Bool,
   indirect : Bool,
   parallax~ : Bool = false,
   specular_aa~ : Bool = false,
+  cutout~ : Bool = false,
+  shell~ : Bool = false,
 ) -> ColorPipelines {
   let index = (if specular_aa { 8 } else { 0 }) +
     (if parallax { 4 } else { 0 }) +
     (if indirect { 2 } else { 0 }) +
-    (if refractive { 1 } else { 0 })
+    (if refractive { 1 } else { 0 }) +
+    (if cutout { 16 } else { 0 }) +
+    (if shell { 32 } else { 0 })
   match renderer.color_variants[index] {
     Some(set) => set
     None => {
@@ -985,6 +1018,8 @@ fn color_pipelines_of(
         indirect,
         parallax~,
         specular_aa~,
+        cutout~,
+        shell~,
       )
       renderer.color_variants[index] = Some(set)
       set

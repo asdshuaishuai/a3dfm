@@ -135,7 +135,7 @@ fn create_webgpu_renderer_state(
     outline_layout,
     outline_pipeline_layout,
     light_ramp_fallback,
-    color_variants: FixedArray::makei(16, fn(index) {
+    color_variants: FixedArray::makei(48, fn(index) {
       if index == 0 {
         Some(color)
       } else {
@@ -1307,8 +1307,8 @@ fn color_attachment(
 
 ///|
 // the pipeline a draw's main pass uses: the parameter pass's, or one of the
-// colour sets chosen by blend mode, refraction, indirect light, parallax and
-// specular antialiasing
+// colour sets chosen by blend mode, refraction, indirect light, parallax, specular
+// antialiasing, and whether the draw kills fragments (a cutout, a shell)
 fn color_pipeline_for(
   renderer : GpuRenderer,
   draw : JsValue,
@@ -1339,7 +1339,19 @@ fn color_pipeline_for(
       js_int(draw, "heightTextureId") > 0 &&
       js_float(draw, "heightScale") > 0.0001
     let specular_aa = renderer.quality_aa > 0.5
-    color_pipelines_of(renderer, refractive, indirect, parallax~, specular_aa~)
+    // a draw that kills fragments gets a pipeline that holds its discard, and every other
+    // draw one that holds none: its fragments are depth-tested before they are shaded
+    let cutout = js_string(draw, "opacityMode") == "cutout"
+    let shell = draw_is_shell(draw)
+    color_pipelines_of(
+      renderer,
+      refractive,
+      indirect,
+      parallax~,
+      specular_aa~,
+      cutout~,
+      shell~,
+    )
   }
   color_pipeline(set, blended, hdr, single_sample)
 }

@@ -1050,8 +1050,9 @@ fn volume_fragment_source(flags : Int32) -> String {
 }
 
 ///|
-// the main fragment shader by its four defines: refraction's two branches, the scene's
-// indirect light, grazing-angle shell attenuation and specular antialiasing, each behind
+// the main fragment shader by its five defines: refraction's two branches, the scene's
+// indirect light, grazing-angle shell attenuation, specular antialiasing and the cutout's
+// discard, each behind
 // its own, which go after the version line; the search's functions come with refraction's.
 // The lean program has none and is what the frame had before the levers existed
 fn variant_fragment_source(
@@ -1059,6 +1060,7 @@ fn variant_fragment_source(
   indirect : Bool,
   shell : Bool,
   specular_aa : Bool,
+  cutout~ : Bool = false,
 ) -> String {
   let version = "#version 300 es\n"
   let mut defines = ""
@@ -1073,6 +1075,9 @@ fn variant_fragment_source(
   }
   if specular_aa {
     defines = defines + "#define SPECULAR_AA\n"
+  }
+  if cutout {
+    defines = defines + "#define CUTOUT\n"
   }
   // the search's functions come after the ones they read (the projection, the depth, the
   // far depth's) and before the main that reads them
@@ -1094,8 +1099,9 @@ priv struct MainVariant {
 }
 
 ///|
-// the main program of the frame: sixteen differ by the four defines (refraction, scene
-// indirect light, grazing-angle shell attenuation, specular antialiasing); each is made
+// the main program of the frame: thirty-two differ by the five defines (refraction, scene
+// indirect light, grazing-angle shell attenuation, specular antialiasing, the cutout's
+// discard, which a frame without a cutout draw goes without); each is made
 // the first time a frame asks for it. All are asked for their uniforms by the same names,
 // and the frame's per-frame uploads go to whichever is current
 fn select_main_program(
@@ -1104,8 +1110,10 @@ fn select_main_program(
   indirect : Bool,
   shell : Bool,
   specular_aa~ : Bool = false,
+  cutout~ : Bool = false,
 ) -> Unit raise {
-  let index = (if specular_aa { 8 } else { 0 }) +
+  let index = (if cutout { 16 } else { 0 }) +
+    (if specular_aa { 8 } else { 0 }) +
     (if shell { 4 } else { 0 }) +
     (if indirect { 2 } else { 0 }) +
     (if refractive { 1 } else { 0 })
@@ -1114,7 +1122,7 @@ fn select_main_program(
     let program = create_program(
       gl,
       vertex_source(),
-      variant_fragment_source(refractive, indirect, shell, specular_aa),
+      variant_fragment_source(refractive, indirect, shell, specular_aa, cutout~),
     )
     let uniforms = uniform_map(gl, program, colour_uniform_names())
     gl_use_program(gl, program)

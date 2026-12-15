@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, eag_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1630,13 +1630,17 @@ test("the ash's squirrel is one mesh off the sculpting pipeline on eight bones: 
   // a camera of the test's own, three and a half units off the squirrel on the side of the
   // trunk it runs on, so it is drawn at every tick read, on ids past everything the chapter uses
   const used = engine.sampleTracks(0).map((sample) => sample.id);
-  const base = Math.max(...used, 63) + 1;
+  // (an id is at most 128 and the chapter's run to 127, so the two it leaves are taken)
+  const free = [];
+  for (let id = 1; id <= 128 && free.length < 2; id += 1) if (!used.includes(id)) free.push(id);
+  const base = free[0];
+  const next = free[1];
   const pose = (tick) => { const p = Array.from(squ_pose_debug(tick)); return { at: p.slice(0, 3), facing: p.slice(3, 6), behind: p.slice(6, 9), speed: p[9] }; };
   const look = (tick) => {
     const at = pose(tick).at;
     const eye = [at[0] + 0.5, at[1] + 0.7, at[2] + 3.5];
     engine.track({ id: base, target: 0, property: "cameraPosition", kind: "keys", mode: "loop", interp: "linear", length: 1440, keys: [[0, ...eye], [1440, ...eye]] });
-    engine.track({ id: base + 1, target: 0, property: "cameraTarget", kind: "keys", mode: "loop", interp: "linear", length: 1440, keys: [[0, ...at], [1440, ...at]] });
+    engine.track({ id: next, target: 0, property: "cameraTarget", kind: "keys", mode: "loop", interp: "linear", length: 1440, keys: [[0, ...at], [1440, ...at]] });
     const draw = engine.renderAt(tick).draws.find((item) => item.label === "ratatoskr");
     assert.ok(draw, `the squirrel is drawn at tick ${tick}`);
     return draw;
@@ -1713,6 +1717,270 @@ test("the ash's squirrel is one mesh off the sculpting pipeline on eight bones: 
   }
   assert.ok(widest < 2e-3, `the worst gap from the first-order turn is ${widest.toFixed(4)}`);
 });
+
+test("the ash's four harts stand on the limbs of its crown and bite the shoots off them: one mesh on seven bones, level on the level outer third of a limb with its hooves on the bark, riding the wind with it; over its cycle of browsing its head is down at its shoot for longer than it looks about, its ears go out and back with its head down and forward while it looks, a hindleg rests by turns, its tail swings and comes back; none stands behind the squirrel in the squirrel's own shot, and harts are on the camera on the climb and at the eagle's", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "yggdrasil"));
+  const names = ["Dáinn", "Dvalinn", "Duneyrr", "Duraþrór"];
+  const bases = [22, 30, 51, 59];
+  const places = Array.from(hrt_places_debug());
+  const place = (index) => {
+    const p = places.slice(index * 22, index * 22 + 22);
+    return { limb: p[0], share: p[2] / 1000, foot: p.slice(3, 6), ahead: p.slice(6, 9), up: p.slice(9, 12), right: p.slice(12, 15), bare: p.slice(15, 18), radius: p[18] / 1000, limbFoot: p.slice(19, 22) };
+  };
+  const vector = (value) => [value.x, value.y, value.z];
+  const track = (id, tick) => engine.sampleTracks(tick).find((sample) => sample.id === id);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const sub = (a, b) => a.map((value, axis) => value - b[axis]);
+  const length = (a) => Math.hypot(...a);
+  const column = (model, index) => [model[4 * index], model[4 * index + 1], model[4 * index + 2]];
+  const at = (tick) => engine.renderAt(tick);
+  const close = (actual, expected, what, tolerance = 1e-4) => assert.ok(actual.every((value, slot) => Math.abs(value - expected[slot]) < tolerance), `${what} (${actual.map((value) => value.toFixed(4)).join(", ")} against ${expected.map((value) => value.toFixed(4)).join(", ")})`);
+  // four harts and six bones under each: the head, two ears, two hindlegs and the tail. The
+  // forelegs have no bone, since a hart stands on them, and one mesh of the same make each (a
+  // mesh carries one skin)
+  const entities = engine.observe().entities;
+  const harts = entities.filter((entity) => entity.label === "hart");
+  assert.equal(harts.length, 4, "four harts");
+  assert.equal(entities.filter((entity) => entity.label === "hart-bone").length, 24, "six bones under each");
+  const manifest = engine.installManifest();
+  // (the mesh a hart wears is read back from its draws over the chapter, since a hart out of the camera is not drawn)
+  const worn = new Set();
+  for (const tick of [0, 20, 100, 240, 300, 480, 700, 1100, 1340]) for (const draw of at(tick).draws) if (harts.some((hart) => hart.id === draw.id)) worn.add(draw.meshId);
+  const meshes = [...worn].map((id) => manifest.meshes.find((mesh) => mesh.id === id));
+  assert.equal(meshes.length, 4, "a mesh of its own each");
+  for (const mesh of meshes) {
+    assert.ok(mesh.vertexCount > 5800 && mesh.vertexCount < 7000, `one mesh of ${mesh.vertexCount} vertices`);
+    assert.equal(mesh.bones.length, 7, "on seven bones");
+    assert.equal(mesh.vertexCount, meshes[0].vertexCount, "alike");
+  }
+  // where they stand: four limbs of the crown, none of them one that runs toward the squirrel
+  // before the eagle (the second and the seventh), between the forks at 0.66 and 0.9 of the way
+  // out, where the limb is level; the soles of the hooves on the crown of the bark, a little
+  // above it, since the bark falls away to either side
+  assert.deepEqual([0, 1, 2, 3].map((index) => place(index).limb), [11, 0, 5, 1], "the limbs they stand on");
+  for (let index = 0; index < 4; index += 1) {
+    const here = place(index);
+    assert.ok(here.share > 0.7 && here.share < 0.9, `${names[index]} stands between the forks (${here.share})`);
+    assert.ok(Math.abs(here.ahead[1]) < 0.17 && Math.abs(length(here.ahead) - 1) < 1e-5, `${names[index]}: the limb is level where it stands (${here.ahead.map((value) => value.toFixed(3)).join(", ")})`);
+    assert.ok(here.up[1] > 0.98 && Math.abs(dot(here.ahead, here.up)) < 1e-5, `${names[index]}: upright off the limb`);
+    close(here.right, cross(here.ahead, here.up), `${names[index]}: its right is ahead across up`);
+    close(here.foot, here.bare.map((value, axis) => value + here.up[axis] * (here.radius + 0.035)), `${names[index]}: its hooves on the bark`, 2e-3);
+    assert.ok(here.radius > 0.2 && here.radius < 0.26, `the limb is ${here.radius.toFixed(3)} across under it`);
+  }
+  // the frame of each: the way it faces along the limb, upright off it, turned by nothing but the
+  // wind and the breath (the breath is a relative track: an absolute one replaced the frame with
+  // a turn near zero, and every hart stood along the world)
+  const world = (plan, draw) => [draw.model[12] + plan.origin.x, draw.model[13] + plan.origin.y, draw.model[14] + plan.origin.z];
+  let framed = 0;
+  for (const tick of [0, 100, 240, 300, 1436]) {
+    const plan = at(tick);
+    for (let index = 0; index < 4; index += 1) {
+      const draw = plan.draws.find((item) => item.id === harts[index].id);
+      if (!draw) continue;
+      framed += 1;
+      const here = place(index);
+      close(column(draw.model, 0).map((value) => value / 1.3), here.ahead, `tick ${tick}: ${names[index]} faces along its limb`, 0.06);
+      close(column(draw.model, 1).map((value) => value / 1.3), here.up, `tick ${tick}: ${names[index]} is upright off the limb`, 0.06);
+    }
+  }
+  assert.ok(framed >= 8, `the frames of ${framed} harts read`);
+  // it rides the wind with its limb: the limb turns about its foot on the wind's track (10 and
+  // the limb), so its place is its place on the still limb, turned, to the first order
+  let widest = 0;
+  for (const [index, ticks] of [[3, [620, 632, 644, 656, 668, 680, 692, 704, 716, 728, 740, 752]], [1, [620, 660, 700, 740]]]) {
+    for (const tick of ticks) {
+      const plan = at(tick);
+      const here = place(index);
+      const turn = vector(track(10 + here.limb, tick).value);
+      const expected = here.foot.map((value, axis) => value + cross(turn, sub(here.foot, here.limbFoot))[axis]);
+      const got = world(plan, plan.draws.find((draw) => draw.id === harts[index].id));
+      widest = Math.max(widest, length(sub(got, expected)));
+      close(got, expected, `tick ${tick}: ${names[index]} rides the wind with its limb`, 3e-3);
+    }
+  }
+  assert.ok(widest < 2.5e-3, `the worst gap from the first-order turn is ${widest.toFixed(4)}`);
+  // on the camera: the squirrel's own shot (590 to 780) has a hart at its left edge and one low
+  // under the eagle, and none behind the squirrel; the climb has one at the right; the eagle's
+  // close shot two
+  const sight = (plan, draw, lift = 1.2) => {
+    const origin = [plan.origin.x, plan.origin.y, plan.origin.z];
+    const eye = [plan.camera.position.x + origin[0], plan.camera.position.y + origin[1], plan.camera.position.z + origin[2]];
+    const target = [plan.camera.target.x + origin[0], plan.camera.target.y + origin[1], plan.camera.target.z + origin[2]];
+    const forward = sub(target, eye).map((value) => value / length(sub(target, eye)));
+    const right = cross(forward, [0, 1, 0]).map((value) => value / length(cross(forward, [0, 1, 0])));
+    const up = cross(right, forward);
+    // (a hart is level, so its middle is a matter of height above its hooves)
+    const point = world(plan, draw);
+    point[1] += lift;
+    const d = sub(point, eye);
+    const z = dot(d, forward);
+    return { x: dot(d, right) / z, y: dot(d, up) / z, z };
+  };
+  const inFrame = (seen) => seen.z > 0 && Math.abs(seen.x) * 1.5 * 0.625 < 0.95 && Math.abs(seen.y) * 1.5 < 0.95;
+  // (a hart is behind the squirrel when it is in line with it and its hooves are lower than the
+  // squirrel's head: then its antlers rise over the squirrel's back, as if they were the squirrel's)
+  for (const tick of [600, 620, 640, 660, 680, 700, 720, 740, 760]) {
+    const plan = at(tick);
+    const squirrelDraw = plan.draws.find((draw) => draw.label === "ratatoskr");
+    const squirrel = sight(plan, squirrelDraw);
+    const squirrelTop = world(plan, squirrelDraw)[1] + 1.2;
+    for (let index = 0; index < 4; index += 1) {
+      const draw = plan.draws.find((item) => item.id === harts[index].id);
+      if (!draw) continue;
+      const seen = sight(plan, draw);
+      const behind = Math.abs(seen.x - squirrel.x) < 0.25 && world(plan, draw)[1] > squirrelTop - 0.05;
+      assert.ok(!behind, `tick ${tick}: ${names[index]} is not behind the squirrel (${seen.x.toFixed(2)} against ${squirrel.x.toFixed(2)}, its hooves ${world(plan, draw)[1].toFixed(2)} against the squirrel's top at ${squirrelTop.toFixed(2)})`);
+    }
+  }
+  const onCamera = (tick, index, what, lift = 1.2) => {
+    const plan = at(tick);
+    const draw = plan.draws.find((item) => item.id === harts[index].id);
+    assert.ok(draw, `tick ${tick}: ${names[index]} is drawn`);
+    const seen = sight(plan, draw, lift);
+    assert.ok(inFrame(seen), `${what} (tick ${tick}: ${names[index]} at ${seen.x.toFixed(2)}, ${seen.y.toFixed(2)})`);
+  };
+  onCamera(700, 1, "a hart at the left edge of the squirrel's shot");
+  // (a hart low under the eagle is read at its head: its body is under the frame)
+  onCamera(700, 3, "a hart low under the eagle in the squirrel's shot", 2.6);
+  onCamera(480, 1, "a hart on the right of the climb");
+  onCamera(1340, 1, "a hart behind the eagle's shoulder");
+  onCamera(1340, 3, "a hart low under the eagle in its close shot", 2.6);
+  // eight tracks each, in the order of the pose table: the head's envelope, the tugs on top of
+  // it (relative), an ear each, the tail, a hindleg each and the breath (relative). At every key
+  // the track reads what the table says
+  for (let index = 0; index < 4; index += 1) {
+    const keys = Array.from(hrt_keys_debug(index)).map((row) => Array.from(row));
+    const table = (tick) => Array.from(hrt_pose_debug(index, tick));
+    for (let part = 0; part < 8; part += 1) {
+      const id = bases[index] + part;
+      const sample = track(id, 100);
+      assert.equal(sample.property, "rotation", `${names[index]}: track ${part} turns`);
+      assert.equal(sample.relative, part === 1 || part === 7, `${names[index]}: track ${part} ${sample.relative ? "adds" : "replaces"}`);
+      assert.ok(keys[part].length >= 6 && keys[part].length <= 40, `${names[index]}: track ${part} has ${keys[part].length} keys`);
+      for (const tick of keys[part]) close(vector(track(id, tick).value), table(tick).slice(3 * part, 3 * part + 3), `${names[index]}: track ${part} at ${tick}`);
+    }
+  }
+  // the browsing: the head is down at its shoot longer than it looks about, and reaches from a
+  // nose held high to the shoots under it; the ears go out and back with the head down and forward
+  // while it looks; a hindleg rests by turns, never both and never neither for long; the tail
+  // swings and comes back
+  const phases = [191, 97, 233, 341];
+  for (let index = 0; index < 4; index += 1) {
+    const base = bases[index];
+    const phase = phases[index];
+    let down = 0, about = 0, least = Infinity, most = -Infinity, swing = 0, earsOut = 0;
+    for (let tick = 0; tick < 1440; tick += 2) {
+      const pitch = track(base, tick).value.x;
+      least = Math.min(least, pitch);
+      most = Math.max(most, pitch);
+      if (pitch < -0.5) down += 1; else if (pitch > -0.1) about += 1;
+      const earA = vector(track(base + 2, tick).value), earB = vector(track(base + 3, tick).value);
+      // out: at least the share the head is down by, and a flick only adds
+      assert.ok(earA[0] >= 0.28 * Math.max(-pitch, 0) - 1e-6 && earB[0] <= -0.28 * Math.max(-pitch, 0) + 1e-6, `tick ${tick}: its ears go out with its head down (${earA[0].toFixed(2)}, ${earB[0].toFixed(2)} at a pitch of ${pitch.toFixed(2)})`);
+      if (pitch < -0.9) {
+        earsOut += 1;
+        assert.ok(earA[2] > 0.2 && earB[2] > 0.2, `tick ${tick}: with its head down its ears are back (${earA[2].toFixed(2)}, ${earB[2].toFixed(2)})`);
+      }
+      swing = Math.max(swing, Math.abs(track(base + 4, tick).value.x));
+    }
+    assert.ok(earsOut > 80 && least < -0.95 && most > 0.1, `${names[index]}: its nose from ${least.toFixed(2)} to ${most.toFixed(2)}, down at the shoots on ${earsOut} reads`);
+    assert.ok(down > about * 1.4, `${names[index]}: down at the shoot for ${down} reads and looking about for ${about}`);
+    assert.ok(swing > 0.5, `${names[index]}: its tail swings (${swing.toFixed(2)})`);
+    close(vector(track(base + 4, phase).value), [0, 0, 0], `${names[index]}: and comes back`);
+    // while it looks about, the first sixty ticks of its cycle, its ears are forward
+    for (let over = 0; over <= 60; over += 10) {
+      const earA = vector(track(base + 2, (phase + over) % 480).value), earB = vector(track(base + 3, (phase + over) % 480).value);
+      assert.ok(Math.abs(earA[0]) < 0.12 && earA[2] < -0.1 && Math.abs(earB[0]) < 0.12 && earB[2] < -0.1, `${names[index]}: while it looks about its ears are forward (${earA.map((value) => value.toFixed(2)).join(", ")})`);
+    }
+    // the legs change at 440 and 480 of the cycle and again 480 later, with a ramp of 40: away
+    // from those one hindleg rests and the other bears
+    for (let over = 0; over < 1440; over += 10) {
+      if (over % 480 > 425 && over % 480 < 495) continue;
+      const rests = [track(base + 5, (over + phase) % 1440).value.z, track(base + 6, (over + phase) % 1440).value.z];
+      const one = Math.abs(rests[0] - 0.14) < 1e-4 && Math.abs(rests[1]) < 1e-4;
+      const other = Math.abs(rests[1] - 0.14) < 1e-4 && Math.abs(rests[0]) < 1e-4;
+      assert.ok(one || other, `tick ${over}: one hindleg rests (${rests.map((value) => value.toFixed(3)).join(", ")})`);
+    }
+  }
+});
+
+
+test("the hart skin is one atlas per map: every albedo texel opaque, the back darker than the flank and the belly cream, the rump's patch pale, the muzzle dark and smoother than the coat, the legs darker toward black hooves, the tail cream under and bay over, the ear's cup darker than its back, the antler pale bone dark at its burr, the eye black and the glossiest thing on it, the normal map a unit field", () => {
+  const albedo = new Uint8Array(hrt_skin_debug(0));
+  const normal = new Uint8Array(hrt_skin_debug(1));
+  const roughness = new Uint8Array(hrt_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 512 * 4);
+  assert.equal(normal.length, 512 * 256 * 4);
+  assert.equal(roughness.length, 512 * 256 * 4);
+  let leastAlpha = 255;
+  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+  assert.equal(leastAlpha, 255);
+  // the axon's rectangle is 576 x 256 at the atlas's left and top: `a` rounds the hart from its belly
+  // (the rectangle's left edge) through its right flank to its back (the middle) and its left
+  // flank to its belly again, and `b` runs from the rump (the bottom) to the nose (the top)
+  const light = ([x, y, w, h]) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        const at = (row * 1024 + column) * 4;
+        sum += (albedo[at] + albedo[at + 1] + albedo[at + 2]) / 3;
+        count += 1;
+      }
+    }
+    return sum / count;
+  };
+  const rough = ([x, y, w, h]) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        sum += roughness[((row >> 1) * 512 + (column >> 1)) * 4];
+        count += 1;
+      }
+    }
+    return sum / count / 255;
+  };
+  const belly = light([6, 340, 8, 50]);
+  const back = light([276, 340, 24, 50]);
+  const flank = light([150, 340, 24, 50]);
+  assert.ok(belly > 160, `the belly reads cream (${belly.toFixed(0)})`);
+  assert.ok(Math.abs(light([562, 340, 8, 50]) - belly) < 12, "the coat is one across its seam");
+  assert.ok(back < flank * 0.8 && flank < belly * 0.6, `the back reads the darkest bay (${back.toFixed(0)}), the flank between (${flank.toFixed(0)})`);
+  assert.ok(light([150, 262, 24, 16]) > flank * 1.8, `the rump's patch is pale (${light([150, 262, 24, 16]).toFixed(0)} against the flank's ${flank.toFixed(0)})`);
+  assert.ok(light([156, 433, 8, 8]) > light([156, 452, 8, 8]) * 1.4, `a pale ring of hairs round the eye (${light([156, 433, 8, 8]).toFixed(0)} against ${light([156, 452, 8, 8]).toFixed(0)})`);
+  assert.ok(light([150, 488, 20, 8]) < 80 && light([140, 508, 40, 3]) < 35, `the muzzle reads dark and the nose darker (${light([150, 488, 20, 8]).toFixed(0)}, ${light([140, 508, 40, 3]).toFixed(0)})`);
+  assert.ok(rough([140, 506, 40, 4]) < 0.5 && rough([140, 340, 40, 50]) > 0.8, `the nose is smoother than the coat (${rough([140, 506, 40, 4]).toFixed(2)} against ${rough([140, 340, 40, 50]).toFixed(2)})`);
+  // the leg's rectangle runs down the leg, the hoof's is dark and smoother, the tail's is rounded
+  // from its underside
+  assert.ok(light([582, 300, 8, 40]) > light([690, 300, 8, 40]) * 1.3, `the leg darkens toward the hoof (${light([582, 300, 8, 40]).toFixed(0)} against ${light([690, 300, 8, 40]).toFixed(0)})`);
+  assert.ok(light([712, 272, 28, 28]) < 62 && rough([712, 280, 20, 10]) < 0.55, `the hoof reads dark horn (${light([712, 272, 28, 28]).toFixed(0)}, roughness ${rough([712, 280, 20, 10]).toFixed(2)})`);
+  assert.ok(light([775, 262, 30, 20]) > 160 && light([775, 325, 30, 30]) < 90, `the tail is cream under (${light([775, 262, 30, 20]).toFixed(0)}) and bay over (${light([775, 325, 30, 30]).toFixed(0)})`);
+  // the ear's cup (a quarter of the way round its rectangle) is darker than the ear's back (three
+  // quarters); the antler is pale bone, darker at its burr (the bottom of its rectangle)
+  assert.ok(light([840, 286, 20, 10]) < light([840, 350, 20, 10]) * 0.85, `the ear's cup (${light([840, 286, 20, 10]).toFixed(0)}) is darker than its back (${light([840, 350, 20, 10]).toFixed(0)})`);
+  assert.ok(light([915, 135, 10, 80]) > 140 && light([840, 132, 10, 8]) < light([915, 135, 10, 80]) * 0.75, `the antler reads pale bone (${light([915, 135, 10, 80]).toFixed(0)}) and darker at its burr (${light([840, 132, 10, 8]).toFixed(0)})`);
+  assert.ok(rough([840, 135, 10, 80]) < 0.7, `the antler is smoother than the coat (${rough([840, 135, 10, 80]).toFixed(2)})`);
+  // the eye: a black pupil at the centre of its disc, and the glossiest thing on the hart
+  assert.ok(light([972, 300, 8, 8]) < 20, `the pupil reads black (${light([972, 300, 8, 8]).toFixed(0)})`);
+  let leastEye = 255;
+  for (let row = 259; row < 349; row += 1) {
+    for (let column = 931; column < 1021; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
+  }
+  assert.ok(leastEye <= 0.1 * 255 + 1, `the eye is the glossiest thing on the hart (${leastEye})`);
+  let worst = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const x = (normal[at] - 127.5) / 127.5;
+    const y = (normal[at + 1] - 127.5) / 127.5;
+    const z = (normal[at + 2] - 127.5) / 127.5;
+    assert.ok(z > 0, `a normal turned into its surface at texel ${at / 4}`);
+    worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
+  }
+  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+});
+
 
 test("the dragon's head skin is one atlas per map: every albedo texel opaque, the hide black with a blue cast, as dark as the body's own map, the horn and the teeth the palest things on it, the mouth red and dull, the eye amber about a black slit and the glossiest thing on it, the sockets and the nostrils dark under a lighter crown, the ramp rows flat, the normal map a unit field", () => {
   const albedo = new Uint8Array(nid_skin_debug(0));

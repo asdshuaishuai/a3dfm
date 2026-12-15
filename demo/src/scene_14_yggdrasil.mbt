@@ -1174,76 +1174,47 @@ priv struct YggPerch {
   limb : Array[Vec3F]
   wind : Int32
   sway : Int32
+  limbs : Array[Array[Vec3F]]
+  winds : Array[Int32]
 }
 
 ///|
-fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
-  let turns = [
-    0.35F, 1.7F, 1.25F, 3.5F, 2.2F, 5.0F, 3.1F, 0.9F, 4.0F, 2.7F, 4.9F, 5.75F,
-  ]
-  // the limbs of the lower tier reach further and climb less
-  let lifts = [
-    9.4F, 7.6F, 10.9F, 8.4F, 12.3F, 9.1F, 11.4F, 8.0F, 12.9F, 9.8F, 10.1F, 13.7F,
-  ]
-  let reaches = [
-    7.4F, 8.6F, 6.8F, 8.2F, 7.9F, 7.2F, 7.0F, 8.8F, 7.5F, 7.8F, 6.5F, 6.2F,
-  ]
-  let climbs = [
-    2.5F, 1.9F, 3.0F, 2.2F, 2.8F, 2.4F, 3.3F, 2.0F, 3.1F, 2.5F, 2.7F, 3.5F,
-  ]
-  let mesh = folk_mesh_new()
-  let leaves = folk_mesh_new()
-  let vines = folk_mesh_new()
-  let feet : Array[Vec3F] = []
-  let tips : Array[Vec3F] = []
-  let headings : Array[Vec3F] = []
-  let bark_of = fn(_share : Float) -> Int32 { YGG_BOUGH_COLOUR }
-  // the eagle's limb is the fifth: its tip, worked out ahead of the loop, is
-  // where the bird perches, and the leaves keep clear of it and of the lines
-  // the last two shots look along
-  let eagle_heading = s_v(s_cos(turns[4]), 0.0F, s_sin(turns[4]))
-  let eagle_foot = o_add(
-    s_v(0.05F, lifts[4], -2.0F),
-    o_scale(eagle_heading, ygg_trunk_radius(lifts[4]) * 0.5F),
-  )
-  let eagle_limb = [
-    eagle_foot,
-    o_add(
-      eagle_foot,
-      o_add(
-        o_scale(eagle_heading, reaches[4] * 0.38F),
-        s_v(0.0F, climbs[4] * 0.6F, 0.0F),
-      ),
-    ),
-    o_add(
-      eagle_foot,
-      o_add(
-        o_scale(eagle_heading, reaches[4] * 0.74F),
-        s_v(0.0F, climbs[4] * 0.97F, 0.0F),
-      ),
-    ),
-    o_add(
-      eagle_foot,
-      o_add(
-        o_scale(eagle_heading, reaches[4]),
-        s_v(0.0F, climbs[4] * 0.9F, 0.0F),
-      ),
-    ),
-  ]
-  let eagle_perch = o_add(eagle_limb[3], s_v(0.0F, 0.08F, 0.0F))
-  let open = ygg_eagle_clear(eagle_perch, eagle_heading)
+let ygg_turns : Array[Float] = [
+  0.35F, 1.7F, 1.25F, 3.5F, 2.2F, 5.0F, 3.1F, 0.9F, 4.0F, 2.7F, 4.9F, 5.75F,
+]
+
+///|
+// the limbs of the lower tier reach further and climb less
+let ygg_lifts : Array[Float] = [
+  9.4F, 7.6F, 10.9F, 8.4F, 12.3F, 9.1F, 11.4F, 8.0F, 12.9F, 9.8F, 10.1F, 13.7F,
+]
+
+///|
+let ygg_reaches : Array[Float] = [
+  7.4F, 8.6F, 6.8F, 8.2F, 7.9F, 7.2F, 7.0F, 8.8F, 7.5F, 7.8F, 6.5F, 6.2F,
+]
+
+///|
+let ygg_climbs : Array[Float] = [
+  2.5F, 1.9F, 3.0F, 2.2F, 2.8F, 2.4F, 3.3F, 2.0F, 3.1F, 2.5F, 2.7F, 3.5F,
+]
+
+///|
+// the twelve limbs of the crown, each four marks from its foot on the bole
+// out along its bearing, up and a little over at the tip
+fn ygg_limbs() -> Array[Array[Vec3F]] {
+  let limbs : Array[Array[Vec3F]] = []
   for index in 0..<12 {
-    let share = Float::from_int(index)
-    let turn = turns[index]
+    let turn = ygg_turns[index]
     let out = s_v(s_cos(turn), 0.0F, s_sin(turn))
-    let height = lifts[index]
+    let height = ygg_lifts[index]
     let foot = o_add(
       s_v(0.05F, height, -2.0F),
       o_scale(out, ygg_trunk_radius(height) * 0.5F),
     )
-    let reach = reaches[index]
-    let climb = climbs[index]
-    let limb = [
+    let reach = ygg_reaches[index]
+    let climb = ygg_climbs[index]
+    limbs.push([
       foot,
       o_add(
         foot,
@@ -1254,7 +1225,41 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
         o_add(o_scale(out, reach * 0.74F), s_v(0.0F, climb * 0.97F, 0.0F)),
       ),
       o_add(foot, o_add(o_scale(out, reach), s_v(0.0F, climb * 0.9F, 0.0F))),
-    ]
+    ])
+  }
+  limbs
+}
+
+///|
+fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
+  let limbs = ygg_limbs()
+  let mesh = folk_mesh_new()
+  let leaves = folk_mesh_new()
+  let vines = folk_mesh_new()
+  let feet : Array[Vec3F] = []
+  let tips : Array[Vec3F] = []
+  let headings : Array[Vec3F] = []
+  let bark_of = fn(_share : Float) -> Int32 { YGG_BOUGH_COLOUR }
+  // the eagle's limb is the fifth: its tip is where the bird perches, and the
+  // leaves keep clear of it and of the lines the last two shots look along
+  let eagle_limb = limbs[4]
+  let eagle_heading = s_v(s_cos(ygg_turns[4]), 0.0F, s_sin(ygg_turns[4]))
+  let eagle_perch = o_add(eagle_limb[3], s_v(0.0F, 0.08F, 0.0F))
+  // the harts stand on four of the limbs; the leaves keep clear of their
+  // bodies, and each bites at a shoot of its own off its limb
+  let harts = hrt_places(limbs)
+  let open = ygg_eagle_clear(eagle_perch, eagle_heading)
+  for hart in harts {
+    for point in hrt_clear(hart) {
+      open.push(point)
+    }
+  }
+  for index in 0..<12 {
+    let share = Float::from_int(index)
+    let turn = ygg_turns[index]
+    let out = s_v(s_cos(turn), 0.0F, s_sin(turn))
+    let limb = limbs[index]
+    let foot = limb[0]
     let slot = index + 1
     feet.push(foot)
     tips.push(limb[3])
@@ -1363,6 +1368,97 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
         )
       }
     }
+    // a hart's shoot: a twig off the top of its limb ahead of its forefeet,
+    // leaning to the side it turns to, with leaves at its end and along it
+    for hart in harts {
+      if hart.limb == index {
+        let hand = hrt_hand(hart.index)
+        let shoot = hrt_shoot(hart)
+        ignore(
+          o_limb(
+            mesh,
+            shoot,
+            7,
+            fn(t : Float) -> Float { 0.045F * (1.0F - t) + 0.012F },
+            7,
+            2.2F,
+            slot~,
+            tint=bark_of,
+          ),
+        )
+        o_cards(
+          leaves,
+          slot,
+          shoot[2],
+          s_v(1.1F, 0.7F, 1.1F),
+          0.38F,
+          44,
+          611 + hart.index * 17,
+          ygg_leaf_tint,
+          both=true,
+          keep=open,
+          clear=0.8F,
+        )
+        o_cards(
+          leaves,
+          slot,
+          o_spline(shoot, 0.62F),
+          s_v(0.8F, 0.5F, 0.8F),
+          0.34F,
+          24,
+          631 + hart.index * 17,
+          ygg_leaf_tint,
+          both=true,
+          keep=open,
+          clear=0.8F,
+        )
+        for twig in 0..<2 {
+          let start = o_spline(shoot, if twig == 0 { 0.55F } else { 1.0F })
+          let end = o_add(
+            start,
+            o_add(
+              o_scale(hart.ahead, 0.7F),
+              o_add(
+                o_scale(
+                  hart.right,
+                  hand * (if twig == 0 { 0.8F } else { -0.6F }),
+                ),
+                o_scale(hart.up, 0.6F),
+              ),
+            ),
+          )
+          ignore(
+            o_limb(
+              mesh,
+              [
+                start,
+                o_add(o_lerp(start, end, 0.5F), o_scale(hart.up, 0.15F)),
+                end,
+              ],
+              5,
+              fn(t : Float) -> Float { 0.03F * (1.0F - t) + 0.01F },
+              6,
+              2.2F,
+              slot~,
+              tint=bark_of,
+            ),
+          )
+          o_cards(
+            leaves,
+            slot,
+            end,
+            s_v(0.9F, 0.55F, 0.9F),
+            0.34F,
+            30,
+            651 + hart.index * 11 + twig,
+            ygg_leaf_tint,
+            both=true,
+            keep=open,
+            clear=0.8F,
+          )
+        }
+      }
+    }
     for vine in 0..<9 {
       let along = 0.28F + Float::from_int(vine) * 0.06F
       let hang = o_sub(o_spline(limb, along), s_v(0.0F, 1.5F, 0.0F))
@@ -1381,7 +1477,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
     }
   }
   let limbs_mesh = folk_mesh_id(state, "ygg-limbs", mesh)
-  let limbs = s_spawn_mesh(
+  let branches = s_spawn_mesh(
     state,
     limbs_mesh,
     Vec3F::zero(),
@@ -1390,7 +1486,7 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
     0xFFFFFF,
     label="branches",
   )
-  ygg_wear(state, limbs, bark, 0.0F, clearcoat=0.08F)
+  ygg_wear(state, branches, bark, 0.0F, clearcoat=0.08F)
   let leaf_id = s_upload_bytes_cached(
     state,
     "ygg-leaf",
@@ -1433,11 +1529,12 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
   s_mat(state, hang, 0.0F, 0.6F, scatter=0.25F)
   engine_do(state, "texture", [to_js(hang), to_js(vine_id)])
   engine_do(state, "opacityMode", [to_js(hang), to_js("cutout")])
-  let bones : Array[JsValue] = [to_js(limbs)]
-  let mut eagle_wind = 0
+  let bones : Array[JsValue] = [to_js(branches)]
+  let winds : Array[Int32] = []
   for index in 0..<12 {
-    let bone = ygg_bone(state, limbs, feet[index], "wind")
+    let bone = ygg_bone(state, branches, feet[index], "wind")
     bones.push(to_js(bone))
+    winds.push(bone)
     ygg_sway(
       state,
       10 + index,
@@ -1446,9 +1543,6 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
       2.6F,
       400 + index,
     )
-    if index == 4 {
-      eagle_wind = bone
-    }
   }
   folk_skin(state, limbs_mesh, bones, mesh)
   folk_skin(state, leaves_mesh, bones, leaves)
@@ -1457,8 +1551,10 @@ fn ygg_crown(state : AppState, bark : YggMaps) -> YggPerch {
     at: eagle_perch,
     heading: headings[4],
     limb: eagle_limb,
-    wind: eagle_wind,
+    wind: winds[4],
     sway: 14,
+    limbs,
+    winds,
   }
 }
 
@@ -2209,6 +2305,7 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   let perch = crown.at
   let heading = crown.heading
   ygg_eagle(state, crown)
+  ygg_harts(state, crown.limbs, crown.winds)
   ygg_grass(state)
   ygg_wells(state)
   ygg_norns(state)

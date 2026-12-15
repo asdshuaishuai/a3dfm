@@ -371,6 +371,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
     applyScene: () => ({ ops: [], seed: 1 }),
     still: () => ({}),
     paint: () => ({ meshId: mesh.id, channel: "color", resolution: 16, iterations: 0, diffusivity: 0.5, edge: 0.25, seeds: [{ u: 0.1, v: 0.1, color: 0xff0000, roughness: 0.5, height: 0.5 }] }),
+    bakeTexture: () => ({ width: 4, height: 4, program: [1, 0, 1, 0, 1, 0, 1, 1065353216] }),
     skeleton: (target) => ({ target, bones: [{ id: target, parent: 0, name: "root", part: "torso" }] }),
     bind: (target) => {
       engine.skeleton({ target, bones: [{ id: target, parent: 0, name: "root", part: "torso" }] });

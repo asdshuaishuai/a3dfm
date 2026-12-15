@@ -75,6 +75,17 @@ that is gone: neither is repaired by editing the register alone. Before a change
 brings two surfaces together, run the criteria it touches: clipping is the first thing to avoid, and a
 scene that brings surfaces together is not done until its no-clipping criteria have run.
 
+## Field textures
+
+`bakeTexture({ width, height, program })` shades a texture inside the engine from a program of
+words: a small expression language over the texel's place — constants, arithmetic, smooth steps,
+tiling value noise, fbm, cellular plates, hashes — whose last four nodes are the channels. Write
+a texture that is a pure function of its texel this way rather than looping over texels in the
+page: it is a structure, the same program is the same bytes on every backend, and it is where
+the engine does the work. `inspect({ topic: "field" })` lists the opcodes with their numbers and
+what each takes. A pattern that is not a general primitive (a window, a tile course) is written
+from the arithmetic and the masks, or left in the page.
+
 ## Common pitfalls
 
 - **Built-in shapes are two units wide.** A scale of 1 is a 2x2x2 cube, an orb of radius 1; a cylinder's

@@ -400,6 +400,13 @@ fn api_schema() -> Array[CommandSchema] {
       ],
     },
     CommandSchema::{
+      name: "bakeTexture",
+      topic: "mesh",
+      summary: "bakes a texture from a field program and returns { code, id, hashHex, width, height }: a program of words, each node an opcode and its operands, evaluated per texel of a width by height grid inside the engine, the last four nodes the red, green, blue and alpha in 0..1",
+      rule: "width and height are from 1 to 4096 and their texels' bytes must fit a texture; program is an array of at most 65536 whole numbers: a node is an opcode word (the FIELD_* constants) and as many operand words as it takes, and an operand that names a node is the index of an earlier one; a noise, an fbm and a plate name two nodes for the coordinates and carry their lattice, seed, hash and blend as words, a number being the bits of a single-precision value; the same program is the same bytes on every backend, in single precision, rounded to a byte as (clamp(x) * 255 + 0.5) floored; the opcodes are the FIELD_* constants the engine re-exports",
+      params: [whole_free("width"), whole_free("height"), free("program")],
+    },
+    CommandSchema::{
       name: "still",
       topic: "authoring",
       summary: "renders one tick on the bound renderer as a still frame: samples jittered frames of that tick averaged into a float target, with a thin lens of the given aperture focused at the focus distance",

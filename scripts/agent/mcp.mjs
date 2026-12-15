@@ -115,7 +115,7 @@ function snapshot(engine) {
 
 function createdText(created) {
   if (!created.length) return "";
-  const resource = (method) => (method === "buildMesh" || method === "uploadMesh" ? "mesh " : ["uploadTexture", "uploadProceduralTexture", "paint"].includes(method) ? "texture " : "e");
+  const resource = (method) => (method === "buildMesh" || method === "uploadMesh" ? "mesh " : ["uploadTexture", "uploadProceduralTexture", "paint", "bakeTexture"].includes(method) ? "texture " : "e");
   return `\ncreated: ${created.map((entry) => `${resource(entry.method)}${entry.id}(op ${entry.op})`).join(" ")}`;
 }
 
@@ -212,7 +212,7 @@ const TOOLS = {
       const topics = [...TOPICS.map((topic) => topic.name), "examples", "diagnostics", "lint", "criteria"];
       return { text: indexText(engine.apiSchema()), structured: { code: 0, topics }, failed: false };
     }
-    const text = topicText(engine.apiSchema(), engine.diagnosticCodes(), args.topic);
+    const text = topicText(engine.apiSchema(), engine.diagnosticCodes(), args.topic, engine.fieldOpcodes?.());
     if (text === undefined) throw new ToolError(`unknown topic "${args.topic}"; inspect() lists them`);
     return { text, structured: { code: 0, topic: args.topic }, failed: false };
   },

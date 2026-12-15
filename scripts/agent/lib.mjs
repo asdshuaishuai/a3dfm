@@ -38,6 +38,7 @@ export const EXTRA_TOPICS = [
   { name: "diagnostics", about: "what each AF code means" },
   { name: "lint", about: "framing and physics findings of the current scene" },
   { name: "criteria", about: "the numbered criteria of the four baselines and how to run them" },
+  { name: "field", about: "the opcodes of a bakeTexture program" },
 ];
 
 export function parse(argv) {
@@ -377,7 +378,33 @@ export function examplesText() {
 }
 
 // the whole reference: llms.txt is this, written to a file
-export function schemaText(schema, codes) {
+// the opcodes of a field program as the engine numbers them, and what each takes after it:
+// a node is its opcode word and then its operands, and an operand that names a node is
+// the index of an earlier one
+export function fieldOpcodesText(opcodes) {
+  if (!opcodes) return [];
+  const lines = [
+    "## Field opcodes: the nodes of a bakeTexture program",
+    "",
+    "A program is a flat array of words. Each node is its opcode and then the words it takes; a node's value is kept, and a later node names an earlier one by its index (the first node is 0), so what two nodes share is written once. A word that is a number is the bits of a single-precision value. The last four nodes are red, green, blue and alpha in 0..1, each cut to that range and rounded to a byte. Everything is single precision in the order written, so the same program is the same texture everywhere.",
+    "",
+    "- CONST value — a constant",
+    "- U, V — the texel's centre over the unit square, (across + 0.5) / width and (along + 0.5) / height; ACROSS, ALONG — its integer place",
+    "- ADD, SUB, MUL, DIV, MOD, MIN, MAX, POW, ATAN2, STEP (a: the edge, b: the value), LT, GT — a b",
+    "- NEG, ABS, FLOOR, CEIL, FRACT, SQRT, SIN, COS, EXP, SMOOTH (a smooth step of 0..1), CLAMP01 — a",
+    "- MIX (a, b, by t), CLAMP (the value, the low, the high), SSTEP (from, to, the value: a smooth step between them), SELECT (the choice: under one half a, else b) — a b c",
+    "- NOISE a b cells seed hash blend — value noise in 0..1 that tiles over the unit square, over the coordinates a and b: HASH_WRAP (0), HASH_UNSIGNED (1) or HASH_SINE (2) at the lattice points, put together row by row (BLEND_ROWS, 0) or as four terms (BLEND_TERMS, 1); cells is one or more",
+    "- FBM a b cells seed octaves hash blend — that noise in octaves (1 to 8), each twice as fine and half as loud, its seed seventeen on",
+    "- PLATE a b across along seed channel — cellular plates on an across by along lattice (1 to 256 each): channel 0 the distance to the nearest plate's point, 1 the gap to the second, 2 a number that belongs to the nearest plate",
+    "- SINHASH a b c — a hash of three numbers as a fraction in [0, 1)",
+    "",
+    ...Object.entries(opcodes).sort((left, right) => left[1] - right[1]).map(([name, code]) => `- ${name} = ${code}`),
+    "",
+  ];
+  return lines;
+}
+
+export function schemaText(schema, codes, opcodes) {
   const lines = ["# AgentField-min engine API", "", INTRO, ""];
   for (const topic of TOPICS) {
     lines.push(`## ${topic.name}: ${topic.about}`, "");
@@ -387,6 +414,7 @@ export function schemaText(schema, codes) {
   lines.push(scenesText().join("\n").trimEnd(), "");
   lines.push(repairsText().join("\n").trimEnd(), "");
   lines.push(criteriaReference());
+  lines.push(...fieldOpcodesText(opcodes));
   return lines.join("\n");
 }
 
@@ -404,8 +432,9 @@ export function diagnosticsText(codes) {
 }
 
 // one topic of the reference, as inspect(topic) returns it
-export function topicText(schema, codes, topic) {
+export function topicText(schema, codes, topic, opcodes) {
   if (topic === "examples") return examplesText();
+  if (topic === "field") return fieldOpcodesText(opcodes).join("\n").trimEnd();
   if (topic === "diagnostics") return diagnosticsText(codes);
   if (topic === "criteria") return criteriaReference().trimEnd();
   const known = TOPICS.find((item) => item.name === topic);

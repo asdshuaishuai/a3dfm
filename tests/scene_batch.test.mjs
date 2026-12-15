@@ -319,7 +319,7 @@ test("the batch methods are exactly the scene commands", () => {
     return !(result.code === -2 && result.failedOp === -1 && result.diagnostics.some((entry) => entry.code === "AF101"));
   });
   assert.deepEqual(allowed, [
-    "absorption", "anchor", "aoTexture", "assetBudget", "bakeMesh", "bind", "buildMesh", "camera", "cameraFocal", "celestial",
+    "absorption", "anchor", "aoTexture", "assetBudget", "bakeMesh", "bakeTexture", "bind", "buildMesh", "camera", "cameraFocal", "celestial",
     "clearCelestial", "clearEmitter", "clearLamp", "clearScatter", "clearSkin", "clearSpaceTime", "clearTrack",
     "collider", "color", "delete", "drape", "emissiveTexture", "emitter", "environment", "heightScale", "heightTexture", "ior",
     "label", "lamp", "light", "lightRamp", "lineWidth", "material", "metallicTexture", "move", "normalTexture", "opacity", "opacityMode",

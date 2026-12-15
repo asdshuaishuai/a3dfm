@@ -340,6 +340,12 @@ paints a texture over a mesh's parameter domain and returns { code, id, hashHex,
 Keys: meshId: integer; channel: color | roughness | height | ao | curvature | thickness; resolution: integer [16, 512]; iterations: integer [0, 64]; diffusivity: number [0, 1]; edge: number [0.03125, 4]; seamAngle: number [1, 180]; seeds.
 meshId is a built or uploaded mesh; resolution is a power of two from 16 to 512; channel picks what the texture carries: color (rgb from the seeds' color), roughness and height (grey, from the seeds' own value) are filled from one to 64 seeds [{ u, v, color, roughness, height }] with u and v from 0 to 1; ao, curvature and thickness map that baked field in grey, need bakeMesh first and take no seeds; the fill is the fixed point of an edge-preserving diffusion solved by multigrid, so the seeds' colour (or roughness or height) fills each connected chart of the layout and stops at a geometric edge: a face whose normals meet at more than seamAngle degrees carries nothing; edge is the tensor difference across a face that slows the diffusion fourfold; iterations are extra red-black half-sweeps on the finest grid after the solve (the solve is already converged, so they move nothing visible); diffusivity only scales the weights and no longer changes a converged fill; the same spec over the same mesh content returns the texture that already exists; a rebaked or updated mesh is not repainted: paint again.
 
+### engine.bakeTexture({ ... })
+
+bakes a texture from a field program and returns { code, id, hashHex, width, height }: a program of words, each node an opcode and its operands, evaluated per texel of a width by height grid inside the engine, the last four nodes the red, green, blue and alpha in 0..1.
+Keys: width: integer; height: integer; program.
+width and height are from 1 to 4096 and their texels' bytes must fit a texture; program is an array of at most 65536 whole numbers: a node is an opcode word (the FIELD_* constants) and as many operand words as it takes, and an operand that names a node is the index of an earlier one; a noise, an fbm and a plate name two nodes for the coordinates and carry their lattice, seed, hash and blend as words, a number being the bits of a single-precision value; the same program is the same bytes on every backend, in single precision, rounded to a byte as (clamp(x) * 255 + 0.5) floored; the opcodes are the FIELD_* constants the engine re-exports.
+
 ### engine.buildMesh({ ... })
 
 builds a procedural mesh inside the engine.
@@ -632,3 +638,60 @@ A rejected command changes nothing, so fix it and send the batch again. The diag
 - CC: 23 criteria (section 2.4)
 - a criterion is one of: 现有, 部分, 需补, 先红, 现无, 不排 (exists, partly there, to be added, red on purpose, absent, not scheduled); a red one is a test marked todo, and the full gate stays green
 - the register only grows: 59 entries say when each was added; a criterion is retired, relaxed or rebaselined only by another entry
+
+## Field opcodes: the nodes of a bakeTexture program
+
+A program is a flat array of words. Each node is its opcode and then the words it takes; a node's value is kept, and a later node names an earlier one by its index (the first node is 0), so what two nodes share is written once. A word that is a number is the bits of a single-precision value. The last four nodes are red, green, blue and alpha in 0..1, each cut to that range and rounded to a byte. Everything is single precision in the order written, so the same program is the same texture everywhere.
+
+- CONST value — a constant
+- U, V — the texel's centre over the unit square, (across + 0.5) / width and (along + 0.5) / height; ACROSS, ALONG — its integer place
+- ADD, SUB, MUL, DIV, MOD, MIN, MAX, POW, ATAN2, STEP (a: the edge, b: the value), LT, GT — a b
+- NEG, ABS, FLOOR, CEIL, FRACT, SQRT, SIN, COS, EXP, SMOOTH (a smooth step of 0..1), CLAMP01 — a
+- MIX (a, b, by t), CLAMP (the value, the low, the high), SSTEP (from, to, the value: a smooth step between them), SELECT (the choice: under one half a, else b) — a b c
+- NOISE a b cells seed hash blend — value noise in 0..1 that tiles over the unit square, over the coordinates a and b: HASH_WRAP (0), HASH_UNSIGNED (1) or HASH_SINE (2) at the lattice points, put together row by row (BLEND_ROWS, 0) or as four terms (BLEND_TERMS, 1); cells is one or more
+- FBM a b cells seed octaves hash blend — that noise in octaves (1 to 8), each twice as fine and half as loud, its seed seventeen on
+- PLATE a b across along seed channel — cellular plates on an across by along lattice (1 to 256 each): channel 0 the distance to the nearest plate's point, 1 the gap to the second, 2 a number that belongs to the nearest plate
+- SINHASH a b c — a hash of three numbers as a fraction in [0, 1)
+
+- HASH_WRAP = 0
+- BLEND_ROWS = 0
+- CONST = 1
+- HASH_UNSIGNED = 1
+- BLEND_TERMS = 1
+- U = 2
+- HASH_SINE = 2
+- V = 3
+- ACROSS = 4
+- ALONG = 5
+- ADD = 10
+- SUB = 11
+- MUL = 12
+- DIV = 13
+- MOD = 14
+- MIN = 15
+- MAX = 16
+- POW = 17
+- ATAN2 = 18
+- STEP = 19
+- LT = 20
+- GT = 21
+- NEG = 30
+- ABS = 31
+- FLOOR = 32
+- CEIL = 33
+- FRACT = 34
+- SQRT = 35
+- SIN = 36
+- COS = 37
+- EXP = 38
+- SMOOTH = 40
+- CLAMP01 = 41
+- MIX = 50
+- CLAMP = 51
+- SSTEP = 52
+- SELECT = 53
+- NOISE = 60
+- PLATE = 61
+- SINHASH = 62
+- FBM = 63
+- MAX_WORDS = 65536

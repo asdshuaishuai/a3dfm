@@ -64,7 +64,7 @@ async function commandSchema(options) {
   const schema = engine.apiSchema();
   const codes = engine.diagnosticCodes();
   if (options.json) console.log(JSON.stringify({ commands: schema, diagnostics: codes }, null, 2));
-  else process.stdout.write(schemaText(schema, codes));
+  else process.stdout.write(schemaText(schema, codes, engine.fieldOpcodes()));
   return 0;
 }
 

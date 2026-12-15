@@ -1205,6 +1205,39 @@ pub fn mesh_paint(spec_words : Int32) -> Int32 {
 }
 
 ///|
+
+///|
+#export_name("field_bake")
+pub fn field_bake(spec_words : Int32) -> Int32 {
+  // the width, the height, then the program's words
+  if spec_words < 3 || spec_words > @core.FIELD_MAX_WORDS + 2 {
+    return @core.ERR_MALFORMED
+  }
+  let word = fn(offset : Int32) -> Int32 {
+    memory_load_u32(MODEL_INPUT_ADDRESS + offset * 4).reinterpret_as_int()
+  }
+  let words = FixedArray::makei(spec_words - 2, fn(index : Int32) -> Int32 {
+    word(index + 2)
+  })
+  match @core.field_bake(word(0), word(1), words) {
+    Err(code) => code
+    Ok(pixels) => {
+      // one pixel is one little-endian word: red in the lowest byte
+      for index in 0..<(pixels.length() / 4) {
+        memory_store_i32(
+          TEXTURE_INPUT_ADDRESS + index * 4,
+          pixels[index * 4].to_int() |
+          (pixels[index * 4 + 1].to_int() << 8) |
+          (pixels[index * 4 + 2].to_int() << 16) |
+          (pixels[index * 4 + 3].to_int() << 24),
+        )
+      }
+      pixels.length()
+    }
+  }
+}
+
+///|
 #export_name("mesh_bake")
 pub fn mesh_bake(
   id : Int32,

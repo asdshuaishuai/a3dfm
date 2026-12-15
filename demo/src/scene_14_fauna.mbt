@@ -26,6 +26,9 @@ fn eag_neck_line() -> Vec3F {
 // down to it, and follows it a while as it goes back to the trunk. In the
 // shot of the eagle it looks back over its shoulder, down the trunk the
 // squirrel went down, and round to the front again before the loop closes.
+// The keys are set to the squirrel's errand (`scene_14_ratatoskr.mbt`): it
+// has its head turned to it from 545, while the squirrel comes out along the
+// limb (605-670) and stands before it (670-750).
 // (The first turned the head about the line of the neck, which leans up and
 // ahead: a turn about so steep an axis carries the beak up with it, and the
 // eagle looked at the sky over its back while the squirrel stood below it)
@@ -40,11 +43,11 @@ let eag_glances : Array[(Int32, Float, Float)] = [
   (330, 0.2F, -0.1F),
   (338, -0.6F, -0.25F),
   (470, -0.6F, -0.25F),
-  (490, -3.1415927F, -0.22F),
-  (640, -3.1415927F, -0.22F),
-  (672, -2.9F, -0.4F),
-  (790, -2.9F, -0.4F),
-  (812, 0.1F, 0.0F),
+  (545, -3.1415927F, -0.22F),
+  (750, -3.1415927F, -0.22F),
+  (782, -2.9F, -0.4F),
+  (840, -2.9F, -0.4F),
+  (852, 0.1F, 0.0F),
   (900, 0.1F, 0.0F),
   (916, 0.7F, 0.1F),
   (1010, 0.7F, 0.1F),

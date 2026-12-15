@@ -1315,28 +1315,31 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   const flat = (v) => { const n = Math.hypot(v[0], v[2]); return [v[0] / n, 0, v[2] / n]; };
   const toSnout = sub(snout, home.at);
   assert.ok(dot(flat(home.ahead), flat(toSnout)) > 0.995, `facing the dragon's snout (${toSnout.map((value) => value.toFixed(2)).join(", ")})`);
-  close(stop(1340).at, home.at, "home again by tick 1340", 1e-6);
+  close(stop(1350).at, home.at, "home again by tick 1350", 1e-6);
   close(stop(1440).at, home.at, "and where it started a loop later", 1e-6);
   assert.deepEqual(stop(1440).ahead, home.ahead, "facing the dragon again");
   const heading = [Math.cos(2.2), 0, Math.sin(2.2)];
-  assert.ok(Math.abs(stop(640).ahead[1] - 0.774) < 2e-3 && Math.abs(dot(stop(640).ahead, heading) - 0.633) < 2e-3, "on the eagle's limb it stands up facing back along it, to the eagle");
-  close(stop(574).at, stop(640).at, "and stands there a while", 1e-6);
-  assert.ok(stop(560) && dot(stop(560).ahead, stop(640).ahead) > 0.8 && stop(560).ahead[1] < 0.5 && stop(574) && stop(574).ahead[1] > 0.77, "it arrives running out along the limb toward the eagle and rises to face the same way, over fourteen ticks");
-  // its paws on the bark as it climbs and as it comes down: 0.17 out from the trunk's axis at
-  // every stop, and never more than that nor less than 0.11 between two, where the way round
-  // the trunk cuts the corner
+  assert.ok(Math.abs(stop(750).ahead[1] - 0.774) < 2e-3 && Math.abs(dot(stop(750).ahead, heading) - 0.633) < 2e-3, "on the eagle's limb it stands up facing out along it, to the eagle");
+  close(stop(684).at, stop(750).at, "and stands there a while", 1e-6);
+  assert.ok(stop(670) && dot(stop(670).ahead, stop(750).ahead) > 0.8 && stop(670).ahead[1] < 0.5 && stop(684) && stop(684).ahead[1] > 0.77, "it arrives running out along the limb toward the eagle and rises to face the same way, over fourteen ticks");
+  // its paws on the bark from the foot of the ash to the top and down again: 0.17 out from the
+  // trunk's axis at every stop, and never more than that nor less than 0.11 between two, where
+  // the way round the trunk cuts the corner
   const offBark = (tick) => { const here = pose(tick).at; return Math.hypot(here[0] - 0.05, here[2] + 2) - trunkRadius(here[1]); };
-  for (const tick of [190, 450, 815, 1000, 1230]) assert.ok(Math.abs(offBark(tick) - 0.17) < 2e-3, `tick ${tick}: a hair off the bark (${offBark(tick).toFixed(4)})`);
-  for (const tick of [200, 210, 220, 230, 240, 260, 280, 300, 320, 340, 360, 380, 400, 420, 440, 1080, 1090, 1100, 1120, 1140, 1160, 1180, 1200, 1220]) {
+  for (const tick of [190, 216, 346, 560, 910, 1050, 1258]) assert.ok(Math.abs(offBark(tick) - 0.17) < 2e-3, `tick ${tick}: a hair off the bark (${offBark(tick).toFixed(4)})`);
+  for (const tick of [370, 390, 410, 430, 450, 470, 490, 510, 530, 550, 920, 940, 960, 980, 1000, 1020, 1040, 1120, 1140, 1160, 1180, 1200, 1220, 1240]) {
     assert.ok(offBark(tick) > 0.11 && offBark(tick) < 0.1705, `tick ${tick}: a hair off the bark (${offBark(tick).toFixed(4)})`);
   }
-  assert.ok(pose(300).speed > 2 && pose(300).at[1] > 4 && pose(440).at[1] > 12, "it climbs, two and a half units a second");
-  assert.ok(pose(1000).speed === 0 && Math.abs(pose(1000).at[1] - 5.3) < 1e-3 && pose(1074).speed === 0, "and stops half way down, in the shot of the trunk, from tick 1000 to 1075");
-  assert.ok(pose(1150).speed > 0.5 && pose(1150).at[1] < pose(1075).at[1] - 0.3, "then goes on down");
+  // it stands at the foot of the ash from 190 to 360, looking along the bark, and the shot of
+  // the trunk is there for the whole climb
+  assert.ok(pose(250).speed === 0 && pose(340).speed === 0 && pose(250).at[1] < 3.1, "a look at the foot of the ash first");
+  assert.ok(pose(450).speed > 2 && pose(450).at[1] > 4 && pose(550).at[1] > 12, "then it climbs, three units a second, in the shot of the trunk");
+  assert.ok(pose(1050).speed === 0 && Math.abs(pose(1050).at[1] - 5.3) < 1e-3 && pose(1114).speed === 0, "and stops half way down, in the shot of the trunk, from tick 1050 to 1115");
+  assert.ok(pose(1200).speed > 0.5 && pose(1200).at[1] < pose(1115).at[1] - 0.3, "then goes on down");
   // in the shot of the trunk it is where its track puts it
-  const here = vector(track(90, 990));
-  close([0, 1, 2].map((axis) => world(at(990), "ratatoskr").model[12 + axis]), here, "tick 990: the squirrel is drawn where its track puts it");
-  assert.ok(here[1] > 5.5 && here[1] < 9, "coming down the trunk in its shot");
+  const here = vector(track(90, 1060));
+  close([0, 1, 2].map((axis) => world(at(1060), "ratatoskr").model[12 + axis]), here, "tick 1060: the squirrel is drawn where its track puts it");
+  assert.ok(Math.abs(here[1] - 5.3) < 0.01, "stopped half way down the trunk in its shot");
   // the Norns: three at Urðarbrunnr, and one of them with a horn. Her day is 480 ticks and
   // stands 36 back, so that the pour falls where the shot of the well is nearest: her right
   // arm is down and back as she stoops to fill the horn, up with it at 798, and forward as the
@@ -1356,7 +1359,8 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   assert.equal(alive(at(800), "norn-stream"), 0, "no water before the horn tips");
   assert.ok(alive(at(860), "norn-stream") > 10 && alive(at(880), "norn-stream") > 10, "the well's water falls on the root while the shot of the well stands there");
   assert.equal(alive(at(940), "norn-stream"), 0, "and has run out");
-  assert.equal(at(760).draws.filter((draw) => draw.label === "norn").length, 3, "all three in their own shot");
+  assert.ok(world(at(700), "eagle") && world(at(700), "ratatoskr"), "the squirrel before the eagle is on the camera at 700");
+  assert.equal(at(860).draws.filter((draw) => draw.label === "norn").length, 3, "all three in their own shot");
   // the eagle's head is a bone at the top of its neck, turned by a track of its own about the
   // upright through it: with the squirrel out on its limb the head is turned right round and
   // down to it, and before the loop closes it is forward again
@@ -1366,11 +1370,14 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
     const m = draw.model;
     const bone = plan.bones.slice(16 * (draw.boneBase + 1), 16 * (draw.boneBase + 2));
     const direction = [0, 1, 2].map((axis) => m[axis] * bone[0] + m[4 + axis] * bone[1] + m[8 + axis] * bone[2]);
-    // the top of its neck, where the head turns: in the rest frame 0.175 ahead and 0.74 up
-    const pivot = [0, 1, 2].map((axis) => m[12 + axis] + m[axis] * 0.175 + m[4 + axis] * 0.74);
+    // the top of its neck, where the head turns: in the rest frame 0.175 ahead and 0.74 up. The
+    // camera is up at the crown here, past the box the world origin covers, so the plan's place
+    // is read against the plan's own origin
+    const origin = [plan.origin.x, plan.origin.y, plan.origin.z];
+    const pivot = [0, 1, 2].map((axis) => m[12 + axis] + origin[axis] + m[axis] * 0.175 + m[4 + axis] * 0.74);
     return { direction: direction.map((value) => value / length(direction)), pivot };
   };
-  for (const tick of [584, 600, 630]) {
+  for (const tick of [690, 710, 740]) {
     const { direction, pivot } = beak(tick);
     const to = sub(vector(track(90, tick)), pivot);
     assert.ok(dot(direction, to) / length(to) > 0.98, `tick ${tick}: the eagle's head is turned right round and down to the squirrel on its limb (${(Math.acos(dot(direction, to) / length(to)) * 180 / Math.PI).toFixed(1)} degrees off)`);
@@ -1378,10 +1385,11 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   assert.ok(dot(beak(0).direction, heading) > 0.999, "forward at the first tick");
   assert.ok(dot(beak(1436).direction, heading) > 0.999, "and forward again before the loop closes");
   assert.ok(dot(beak(1340).direction, heading) < -0.6 && beak(1340).direction[1] < -0.3, "in its own shot it looks back over its shoulder and down the trunk the squirrel went down");
-  // the four of the tale are drawn, and the dragon's skin and horn hang on bones: at the tick of
-  // the Norns' well every one of them is in frame
-  for (const label of ["yggdrasil", "branches", "leaves", "nidhogg", "nidhogg-horn", "nidhogg-eye", "eagle", "ratatoskr", "norn", "hvergelmir", "urth-well", "aurora", "sea", "rocks", "grass", "ferns", "vines"]) {
-    world(at(760), label);
+  // the four of the tale are drawn, and the dragon's skin and horn hang on bones: the dragon
+  // where it gnaws at the first tick, the eagle and the squirrel on the limb at 700, the Norns
+  // at their well at 860
+  for (const [tick, labels] of [[20, ["yggdrasil", "branches", "leaves", "nidhogg", "nidhogg-horn", "nidhogg-eye", "ratatoskr", "hvergelmir", "aurora", "sea", "rocks", "grass", "ferns", "vines"]], [700, ["eagle", "ratatoskr", "yggdrasil", "branches", "leaves", "vines", "aurora", "sea"]], [860, ["norn", "norn-horn", "norn-stream", "urth-well", "rocks", "grass", "ferns"]]]) {
+    for (const label of labels) world(at(tick), label);
   }
   assert.ok(world(at(0), "nidhogg").boneBase >= 0 && world(at(0), "leaves").boneBase >= 0, "the dragon is skinned, and the crown sways on bones");
   assert.equal(engine.observe().scatterCount, 2, "the mist and the steam over the well");
@@ -1504,7 +1512,7 @@ test("the ash's eagle is one mesh off the sculpting pipeline, grown to the eagle
   let widest = 0;
   for (let tick = 0; tick <= 1440; tick += 10) widest = Math.max(widest, Math.hypot(...cross(wind(tick), arm)));
   assert.ok(widest > 0.15, `the wind carries the limb's tip a hand's breadth and more either way (${widest.toFixed(3)}), which is why the bird hangs on its bone`);
-  for (const tick of [1200, 1300, 1380, 1436]) {
+  for (const tick of [1250, 1300, 1380, 1436]) {
     const here = engine.renderAt(tick);
     const bird = here.draws.find((item) => item.label === "eagle");
     assert.ok(bird, `the eagle is drawn at tick ${tick}`);
@@ -1524,8 +1532,15 @@ test("the ash's eagle is one mesh off the sculpting pipeline, grown to the eagle
   };
   const low = moon(0);
   const high = moon(1200);
+  // and while the squirrel stands before the eagle (its shot, 590-740) the moon stands over the
+  // bird's right shoulder as it does for the bird's own shot, then comes back down before the
+  // camera is at the Norns
+  const mid = moon(650);
+  const shoulder = [0, 6, 0].map((value, axis) => tip[axis] + value + [-heading[2], 0, heading[0]][axis] * 7.5 - heading[axis]);
+  assert.ok(mid.every((value, axis) => Math.abs(value - shoulder[axis]) < 0.02), `the moon over the eagle's right shoulder while the squirrel stands before it (${mid.map((value) => value.toFixed(2)).join(", ")} against ${shoulder.map((value) => value.toFixed(2)).join(", ")})`);
+  assert.deepEqual(moon(830), low, "and back over the island before the camera reaches the Norns' well at 840");
   assert.ok(Math.abs(low[0] + 9) < 1e-3 && Math.abs(low[1] - 12) < 1e-3 && Math.abs(low[2] - 6) < 1e-3, `the moon over the island (${low.join(", ")})`);
-  assert.deepEqual(moon(860), low, "it holds until the camera leaves the Norns");
+  assert.ok(moon(830).every((value, axis) => Math.abs(value - low[axis]) < 1e-3), "it is back over the island at 830, and climbs again for the eagle's own shot");
   assert.ok(high[1] > low[1] + 6, `it has climbed by the eagle's shot (${high[1].toFixed(2)})`);
 });
 
@@ -1636,7 +1651,7 @@ test("the ash's squirrel is one mesh off the sculpting pipeline on eight bones: 
   // the model's first column is where the rest frame's ahead ends up, twice a unit long; on the
   // bark it points the way the squirrel goes, tipped toward the trunk's axis by the slope it
   // leans to keep its belly on the bark, and its second column is the way out of the bark
-  for (const [tick, sign, what] of [[300, 1, "climbing, its head points up the trunk"], [990, -1, "descending, its head points down it"], [1150, -1, "and lower down"]]) {
+  for (const [tick, sign, what] of [[450, 1, "climbing, its head points up the trunk"], [980, -1, "descending, its head points down it"], [1180, -1, "and lower down"]]) {
     const model = look(tick).model;
     const here = pose(tick);
     const nose = column(model, 0);
@@ -1671,24 +1686,24 @@ test("the ash's squirrel is one mesh off the sculpting pipeline on eight bones: 
   assert.ok(Math.abs(track(96, 20).z - 0.9) < 1e-4 && Math.abs(track(98, 20).z + 0.25) < 1e-4, "on its hindlegs its forepaws are to its chest and its hindlegs planted");
   assert.ok(Math.abs(track(94, 20).z + 0.5) < 1e-4 && Math.abs(track(95, 20).z + 0.35) < 1e-4, "its plume raised");
   let foreHigh = -Infinity, foreLow = Infinity, hindHigh = -Infinity, hindLow = Infinity;
-  for (let tick = 280; tick <= 340; tick += 2) {
+  for (let tick = 400; tick <= 460; tick += 2) {
     foreHigh = Math.max(foreHigh, track(96, tick).z); foreLow = Math.min(foreLow, track(96, tick).z);
     hindHigh = Math.max(hindHigh, track(98, tick).z); hindLow = Math.min(hindLow, track(98, tick).z);
   }
   assert.ok(foreHigh > 0.3 && foreLow < -0.1 && hindHigh > 0.35 && hindLow < -0.15, `bounding, the forelegs swing (${foreLow.toFixed(3)} to ${foreHigh.toFixed(3)}) and the hindlegs kick (${hindLow.toFixed(3)} to ${hindHigh.toFixed(3)})`);
   // on the eagle's limb it goes where the wind takes the limb: the limb's turn about its foot,
-  // the wind's own track (14), carries its place. Standing before the eagle from 584 to 632 it
+  // the wind's own track (14), carries its place. Standing before the eagle from 690 to 744 it
   // has no bound to lift it, and rises on its hindlegs by a constant, so its place is its place
   // on the still limb, turned, and that rise
   const turn = 2.2;
   const heading = [Math.cos(turn), 0, Math.sin(turn)];
   const trunkRadius = (height) => 2.7 * (1 - Math.min(Math.max(height / 19, 0), 1)) ** 0.62 + 0.3;
   const foot = [0.05 + 0.5 * trunkRadius(12.3) * heading[0], 12.3, -2 + 0.5 * trunkRadius(12.3) * heading[2]];
-  const still = pose(584);
+  const still = pose(690);
   const rise = still.facing[1];
   const stand = 0.17 * rise + 0.14 * Math.sqrt(1 - rise * rise);
   let widest = 0;
-  for (let tick = 584; tick <= 632; tick += 6) {
+  for (let tick = 690; tick <= 744; tick += 6) {
     const w = vector(track(14, tick));
     const arm = sub(still.at, foot);
     const expected = still.at.map((value, axis) => value + cross(w, arm)[axis] + (axis === 1 ? stand : 0));
@@ -1911,8 +1926,9 @@ test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide
   assert.equal(over, 0, "and none of them over the neck's back");
   assert.ok(othersUp / others > bandUp / band + 0.3, `the scales around it lie higher (${(othersUp / others).toFixed(3)} against ${(bandUp / band).toFixed(3)})`);
   // the film opens on the head: the camera, track 1, stands three and a half units from the
-  // middle of the head at the first tick, hardly above the line of its lips so the jaw is seen
-  // to drop, and has closed to two and a half by tick 300
+  // middle of the head at the first tick, a little under the snout under the root's arch so the
+  // jaw is seen to drop, and has closed to two and a half by tick 240, before it leaves for the
+  // coil
   const middle = seam.map((value, axis) => value + ahead[axis] * 0.75);
   const camera = (tick) => {
     const value = engine.sampleTracks(tick).find((sample) => sample.id === 1).value;
@@ -1920,7 +1936,7 @@ test("Níðhöggr's head stands unrolled on the neck's last ring, where the hide
   };
   const from = (tick) => Math.hypot(...sub(camera(tick), middle));
   assert.ok(from(0) > 3 && from(0) < 3.7, `the opening shot stands ${from(0).toFixed(3)} from the head`);
-  assert.ok(from(300) > 2.2 && from(300) < 2.8, `and has closed to ${from(300).toFixed(3)}`);
+  assert.ok(from(240) > 2.2 && from(240) < 2.8, `and has closed to ${from(240).toFixed(3)}`);
 });
 
 test("the skinned bird follows its closed form: every piece within its bound at every tick sampled, the eyes and the rigid pieces exactly", () => {

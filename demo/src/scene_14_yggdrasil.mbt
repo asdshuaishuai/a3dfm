@@ -1086,6 +1086,32 @@ fn ygg_eagle_stops(perch : Vec3F, heading : Vec3F) -> (Vec3F, Vec3F, Vec3F) {
 }
 
 ///|
+// where the squirrel stands before the eagle, a little way back along its
+// limb, and the shot of the two of them: the camera out on the bird's right
+// and a little toward its tip, the look two thirds of the way on to the bird,
+// so the eagle is read in profile with its head turned right round and the
+// squirrel faces it from the right of the frame; the nearer stop a fifth again
+// nearer. (The first looked at the squirrel alone, and the eagle hung cut in
+// two at the frame's edge)
+
+///|
+fn ygg_audience(perch : Vec3F, heading : Vec3F) -> (Vec3F, Vec3F, Vec3F, Vec3F) {
+  let lift = s_v(0.0F, 1.0F, 0.0F)
+  let right = o_norm(o_cross(heading, lift))
+  let at = o_add(o_sub(perch, o_scale(heading, 3.86F)), o_scale(lift, 0.2F))
+  let look = o_add(o_add(at, o_scale(lift, 0.7F)), o_scale(heading, 1.9F))
+  let far = o_add(
+    o_add(o_add(at, o_scale(right, 5.6F)), o_scale(heading, 1.1F)),
+    o_scale(lift, 1.2F),
+  )
+  let near = o_add(
+    o_add(o_add(at, o_scale(right, 4.7F)), o_scale(heading, 0.9F)),
+    o_scale(lift, 1.1F),
+  )
+  (at, far, near, look)
+}
+
+///|
 // what the crown's leaves keep clear of: the eagle's perch and air round the
 // bird, a unit and a half of it — the bird is `EAG_SIZE` times a sea eagle —
 // then a chain of points down each line of sight, from a stop to the head it
@@ -1107,6 +1133,20 @@ fn ygg_eagle_clear(perch : Vec3F, heading : Vec3F) -> Array[Vec3F] {
     for step in 0..<12 {
       keep.push(o_lerp(stop, look, Float::from_int(step) / 12.0F))
     }
+  }
+  // and the shot of the squirrel before the eagle: its line in to the
+  // squirrel, on to the bird, and the nearer stop's
+  let (_, audience_far, audience_near, audience_look) = ygg_audience(
+    perch, heading,
+  )
+  for stop in [audience_far, audience_near] {
+    for step in 0..<12 {
+      keep.push(o_lerp(stop, audience_look, Float::from_int(step) / 12.0F))
+    }
+  }
+  let bird = o_add(perch, o_scale(lift, 1.2F))
+  for step in 0..<8 {
+    keep.push(o_lerp(audience_look, bird, Float::from_int(step) / 8.0F))
   }
   keep
 }
@@ -2207,11 +2247,15 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   )
   ygg_dragon(state, root, gnaw)
   ygg_ratatoskr(state, root, gnaw, crown)
-  // The camera: a long look at the dragon's head where it gnaws; back and up
-  // over its whole coil and the seething well; round to the Norns at their
-  // well; to the trunk where the squirrel runs down it; and up to the eagle
-  // and the hawk in front of the lights. The keys are linear and the easing is
-  // baked into them; the loop closes on a cut
+  // The camera: a long look at the dragon's head where it gnaws, the squirrel
+  // telling it something on the root; back over its whole coil and the
+  // seething well; to the foot of the trunk, where the squirrel looks along
+  // the bark and climbs, and up after it; out on the eagle's limb, where the
+  // squirrel stands before the eagle and the eagle turns its head to it; round
+  // to the Norns at their well; to the trunk again, where the squirrel comes
+  // down and stops half way; up round the trunk to the eagle and the hawk in
+  // front of the lights. The keys are linear and the easing is baked into
+  // them; the loop closes on a cut
   // the head is two and a half units out from its snout, and the shot that
   // opens the film stands three from the middle of it, out from its flank
   // under the root's arch on the side the moon rises from, a little under the
@@ -2234,6 +2278,13 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   let norn_look = s_v(YGG_URD_X - 0.1F, norns_ground + 0.5F, YGG_URD_Z + 0.1F)
   let bark_watch = s_v(-5.2F, 5.8F, 2.4F)
   let bark_look = s_v(0.0F, 5.3F, -2.0F)
+  // the same side of the trunk, raised and tilted up to follow the climb
+  let bark_high = s_v(-5.2F, 7.6F, 2.4F)
+  let bark_high_look = s_v(0.0F, 10.2F, -2.0F)
+  // the squirrel before the eagle, and the shot of the two of them
+  let (_, audience_cam, audience_near, audience_look) = ygg_audience(
+    perch, heading,
+  )
   let lift = s_v(0.0F, 1.0F, 0.0F)
   let crown_side = s_v(-7.8F, 15.2F, 0.5F)
   let crown_look = s_v(2.0F, 15.5F, -2.5F)
@@ -2246,12 +2297,21 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   // near one, so the bird fills a quarter of the frame and then more than half
   let (eagle_far, eagle_near, eagle_look) = ygg_eagle_stops(perch, heading)
   let legs : Array[(Float, Int32, Vec3F, Vec3F, Vec3F, Vec3F)] = [
-    (0.0F, 300, near, nearer, look, look),
-    (300.0F, 340, nearer, wide, look, dragon),
-    (640.0F, 190, wide, norns, dragon, norn_look),
-    (830.0F, 230, norns, bark_watch, norn_look, bark_look),
-    (1060.0F, 100, bark_watch, crown_side, bark_look, crown_look),
-    (1160.0F, 220, crown_side, eagle_far, crown_look, eagle_look),
+    (0.0F, 240, near, nearer, look, look),
+    (240.0F, 80, nearer, wide, look, dragon),
+    (320.0F, 70, wide, bark_watch, dragon, bark_look),
+    (390.0F, 120, bark_watch, bark_high, bark_look, bark_high_look),
+    (510.0F, 80, bark_high, audience_cam, bark_high_look, audience_look),
+    (590.0F, 150, audience_cam, audience_near, audience_look, audience_look),
+    // from the limb the camera rises to the eagle's own far stop, which is
+    // over the crown and clear of it, and goes down to the well from there:
+    // straight down from the limb, or from the stop behind the bird, the way
+    // lies through the leaves and the limbs of the tier below
+    (740.0F, 45, audience_near, eagle_far, audience_look, eagle_look),
+    (785.0F, 55, eagle_far, norns, eagle_look, norn_look),
+    (840.0F, 220, norns, bark_watch, norn_look, bark_look),
+    (1060.0F, 90, bark_watch, crown_side, bark_look, crown_look),
+    (1150.0F, 230, crown_side, eagle_far, crown_look, eagle_look),
     (1380.0F, 60, eagle_far, eagle_near, eagle_look, eagle_look),
   ]
   let camera_keys : Array[JsValue] = []
@@ -2299,6 +2359,13 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   // dark. It holds for the first four legs and climbs while the camera does,
   // to the upper left in front of the crown, twelve units from the eagle.
   let moon_low = s_v(-9.0F, 12.0F, 6.0F)
+  // over the eagle's right shoulder, nine units from its head, while the
+  // squirrel stands before it: the same lighting as its own shot later, come
+  // early for that one, and away again before the camera is at the Norns
+  let moon_mid = o_add(
+    o_add(o_add(perch, o_scale(lift, 6.0F)), o_scale(eagle_right, 7.5F)),
+    o_scale(heading, -1.0F),
+  )
   // over the last shot's shoulder, the camera's side of the bird and a little
   // in front of it, eleven units from it: the face and the near flank take the
   // light, the white of the head is the brightest thing in the frame and
@@ -2309,7 +2376,10 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   )
   s_track_keys(state, 6, 0, "lightPosition", "loop", "smooth", YGG_LOOP, [
     s_key4(0.0F, moon_low.x, moon_low.y, moon_low.z),
-    s_key4(860.0F, moon_low.x, moon_low.y, moon_low.z),
+    s_key4(440.0F, moon_low.x, moon_low.y, moon_low.z),
+    s_key4(560.0F, moon_mid.x, moon_mid.y, moon_mid.z),
+    s_key4(720.0F, moon_mid.x, moon_mid.y, moon_mid.z),
+    s_key4(830.0F, moon_low.x, moon_low.y, moon_low.z),
     s_key4(1160.0F, moon_high.x, moon_high.y, moon_high.z),
     s_key4(Float::from_int(YGG_LOOP), moon_high.x, moon_high.y, moon_high.z),
   ])

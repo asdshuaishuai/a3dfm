@@ -23,50 +23,56 @@ const SQU_OFF_BARK : Float = 0.17F
 
 ///|
 // the errand's stops in ticks of the loop: telling the dragon, the run to the
-// trunk, the climb, the limb, the eagle, and the way back
+// trunk, the climb, the limb, the eagle, and the way back. They are set to the
+// shots: the camera is at the foot of the trunk when the climb begins and
+// follows it up, and out on the eagle's limb when the squirrel comes along it
 const SQU_TOLD : Int32 = 40
 
 ///|
 const SQU_AT_BARK : Int32 = 190
 
 ///|
-const SQU_AT_TOP : Int32 = 450
+// at the foot of the ash it looks along the bark before it goes up
+const SQU_CLIMBS : Int32 = 360
 
 ///|
-const SQU_OUT : Int32 = 495
+const SQU_AT_TOP : Int32 = 560
 
 ///|
-const SQU_AT_EAGLE : Int32 = 560
+const SQU_OUT : Int32 = 605
 
 ///|
-const SQU_LEAVES : Int32 = 640
+const SQU_AT_EAGLE : Int32 = 670
 
 ///|
-const SQU_BACK_OUT : Int32 = 690
+const SQU_LEAVES : Int32 = 750
 
 ///|
-const SQU_OFF_LIMB : Int32 = 800
+const SQU_BACK_OUT : Int32 = 800
 
 ///|
-const SQU_DOWN : Int32 = 815
+const SQU_OFF_LIMB : Int32 = 895
 
 ///|
-const SQU_AT_MID : Int32 = 1000
+const SQU_DOWN : Int32 = 910
 
 ///|
-const SQU_DOWN_AGAIN : Int32 = 1075
+const SQU_AT_MID : Int32 = 1050
 
 ///|
-const SQU_AT_FOOT : Int32 = 1230
+const SQU_DOWN_AGAIN : Int32 = 1115
 
 ///|
-const SQU_TO_ROOT : Int32 = 1258
+const SQU_AT_FOOT : Int32 = 1258
 
 ///|
-const SQU_ARRIVES : Int32 = 1340
+const SQU_TO_ROOT : Int32 = 1283
 
 ///|
-const SQU_TURNS : Int32 = 1382
+const SQU_ARRIVES : Int32 = 1350
+
+///|
+const SQU_TURNS : Int32 = 1388
 
 ///|
 // where the squirrel stands to tell the dragon, and where it leaves the root
@@ -281,9 +287,14 @@ fn squ_errand(
     squ_root_place(root, SQU_DELIVER + (SQU_BARK - SQU_DELIVER) * share, -1.0F)
   })
   // off the root onto the bark, and up it
+  // at the foot of the ash it looks along the bark, the way it will turn as it
+  // climbs, and up it goes
   let (bark_at, upward, bark_back) = squ_trunk_place(SQU_FOOT, 1.37F, 1.0F)
+  let (_, along, _) = squ_trunk_place(SQU_FOOT, 1.37F, 0.0F)
   stops.push(squ_stop(SQU_AT_BARK, bark_at, upward, bark_back))
-  squ_run(stops, SQU_AT_BARK, SQU_AT_TOP, 12, skip=true, fn(share : Float) {
+  stops.push(squ_stop(SQU_AT_BARK + 26, bark_at, along, bark_back))
+  stops.push(squ_stop(SQU_CLIMBS - 14, bark_at, upward, bark_back))
+  squ_run(stops, SQU_CLIMBS, SQU_AT_TOP, 12, skip=true, fn(share : Float) {
     let height = SQU_FOOT + (SQU_TOP - SQU_FOOT) * share
     squ_trunk_place(height, squ_between(squ_climb_turns, height), 1.0F)
   })
@@ -507,8 +518,19 @@ fn ygg_ratatoskr(
       1.0F -
       s_sstep(Float::from_int(SQU_TOLD - 5), Float::from_int(SQU_TOLD + 25), t),
     )
-    let at_eagle = s_sstep(556.0F, 580.0F, t) *
-      (1.0F - s_sstep(635.0F, 665.0F, t))
+    let at_eagle = s_sstep(
+        Float::from_int(SQU_AT_EAGLE - 34),
+        Float::from_int(SQU_AT_EAGLE - 10),
+        t,
+      ) *
+      (
+        1.0F -
+        s_sstep(
+          Float::from_int(SQU_LEAVES - 5),
+          Float::from_int(SQU_LEAVES + 25),
+          t,
+        )
+      )
     let upright = city_min(at_dragon + at_eagle, 1.0F)
     let look = still *
       (1.0F - upright) *

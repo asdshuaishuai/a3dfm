@@ -6,12 +6,33 @@ fn parse_hex(hex : String) -> Int32 {
 }
 
 ///|
+// the linear colour of every hex string asked for so far
+let linear_colour_memory : Map[String, (Float, Float, Float)] = Map([])
+
+///|
 fn linear_color_values(hex : String) -> Array[Float] {
-  let value = parse_hex(hex)
-  let red = Float::from_int((value >> 16) & 0xFF) / 255.0F
-  let green = Float::from_int((value >> 8) & 0xFF) / 255.0F
-  let blue = Float::from_int(value & 0xFF) / 255.0F
-  [@math.powf(red, 2.2F), @math.powf(green, 2.2F), @math.powf(blue, 2.2F)]
+  // remembered by its string: a frame asks for a colour once per draw per pass, and
+  // a scene has a few dozen of them (a track that changes one every tick is bounded
+  // by the table being started again when it grows)
+  match linear_colour_memory.get(hex) {
+    Some(colour) => [colour.0, colour.1, colour.2]
+    None => {
+      let value = parse_hex(hex)
+      let red = Float::from_int((value >> 16) & 0xFF) / 255.0F
+      let green = Float::from_int((value >> 8) & 0xFF) / 255.0F
+      let blue = Float::from_int(value & 0xFF) / 255.0F
+      let colour = (
+        @math.powf(red, 2.2F),
+        @math.powf(green, 2.2F),
+        @math.powf(blue, 2.2F),
+      )
+      if linear_colour_memory.length() >= 4096 {
+        linear_colour_memory.clear()
+      }
+      linear_colour_memory[hex] = colour
+      [colour.0, colour.1, colour.2]
+    }
+  }
 }
 
 ///|

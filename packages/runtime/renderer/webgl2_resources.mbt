@@ -745,6 +745,8 @@ priv struct GlInstance {
   buffer : GlBuffer
   count : Int32
   mut snapshot : String
+  // the plan the snapshot was last taken for: the passes of one frame ask the same
+  mut plan : JsValue
 }
 
 ///|
@@ -2292,6 +2294,7 @@ fn renderer_light_ramp_texture(
 ///|
 fn create_gl_instance(
   renderer : GlRenderer,
+  plan : JsValue,
   mesh : GpuMesh,
   group : DrawGroup,
   snapshot : String,
@@ -2374,7 +2377,13 @@ fn create_gl_instance(
     gl_vertex_attrib_divisor(gl, location, 1)
   }
   gl_bind_vao(gl, js_null())
-  GlInstance::{ vao, buffer, count: group_instance_count(group), snapshot, }
+  GlInstance::{
+    vao,
+    buffer,
+    count: group_instance_count(group),
+    snapshot,
+    plan,
+  }
 }
 
 ///|
@@ -2395,6 +2404,9 @@ fn ensure_gl_instance(
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
     let instance : GlInstance = from_js(cached)
+    if js_same_object(instance.plan, plan) {
+      return instance
+    }
     for index in 0..<renderer.instance_order.length() {
       if renderer.instance_order[index] == key {
         ignore(renderer.instance_order.remove(index))
@@ -2419,11 +2431,13 @@ fn ensure_gl_instance(
         )
         instance.snapshot = snapshot
       }
+      instance.plan = plan
       return instance
     }
   }
   let instance = create_gl_instance(
     renderer,
+    plan,
     renderer_mesh(renderer, group.first),
     group,
     snapshot,

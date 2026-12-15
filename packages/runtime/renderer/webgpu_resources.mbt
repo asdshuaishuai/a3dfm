@@ -87,6 +87,8 @@ priv struct WebGpuInstance {
   buffer : GpuBuffer
   count : Int32
   mut snapshot : String
+  // the plan the snapshot was last taken for: the passes of one frame ask the same
+  mut plan : JsValue
 }
 
 ///|
@@ -1375,6 +1377,7 @@ fn create_gpu_flat_normal_texture(device : GpuDevice) -> WebGpuTexture {
 ///|
 fn create_gpu_instance(
   renderer : GpuRenderer,
+  plan : JsValue,
   group : DrawGroup,
   snapshot : String,
 ) -> WebGpuInstance {
@@ -1385,7 +1388,12 @@ fn create_gpu_instance(
     0x20 | 0x8,
   )
   gpu_queue_write_buffer_float(renderer.device, buffer, 0, values)
-  WebGpuInstance::{ buffer, count: group_instance_count(group), snapshot, }
+  WebGpuInstance::{
+    buffer,
+    count: group_instance_count(group),
+    snapshot,
+    plan,
+  }
 }
 
 ///|
@@ -1412,6 +1420,9 @@ fn ensure_gpu_instance(
   let cached = js_get(to_js(renderer.instance_entries), key)
   if !js_is_undefined(cached) && !js_is_null(cached) {
     let instance : WebGpuInstance = from_js(cached)
+    if js_same_object(instance.plan, plan) {
+      return instance
+    }
     for index in 0..<renderer.instance_order.length() {
       if renderer.instance_order[index] == key {
         ignore(renderer.instance_order.remove(index))
@@ -1435,10 +1446,11 @@ fn ensure_gpu_instance(
         )
         instance.snapshot = snapshot
       }
+      instance.plan = plan
       return instance
     }
   }
-  let instance = create_gpu_instance(renderer, group, snapshot)
+  let instance = create_gpu_instance(renderer, plan, group, snapshot)
   js_set(renderer.instance_entries, key, to_js(instance))
   renderer.instance_order.push(key)
   if renderer.instance_order.length() > INSTANCE_CACHE_LIMIT {

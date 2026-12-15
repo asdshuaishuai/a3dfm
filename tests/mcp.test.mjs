@@ -68,7 +68,7 @@ function direct(tick = 0) {
   return { state: engine.observe().stateHashHex, plan: plan.hashHex, install: plan.installHashHex, created: batch.created, canonical: { version: digest.version, staged: digest.staged, tick: digest.tick, code: digest.code, world: digest.worldSha256, install: digest.installSha256, plan: digest.planSha256 } };
 }
 
-test("a modern client discovers the server and lists seven tools inside the token budget", async () => {
+test("a modern client discovers the server and lists eight tools inside the token budget", async () => {
   const client = start();
   try {
     const discovered = await client.send("server/discover", modern);
@@ -80,7 +80,7 @@ test("a modern client discovers the server and lists seven tools inside the toke
     const listed = await client.send("tools/list", modern);
     assert.equal(listed.result.resultType, "complete");
     const tools = listed.result.tools;
-    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet", "criteria"]);
     for (const tool of tools) {
       assert.match(tool.name, /^[A-Za-z0-9_.-]{1,128}$/);
       assert.equal(tool.inputSchema.type, "object");
@@ -112,10 +112,10 @@ test("a legacy client shakes hands and gets the same tools without _meta", async
     client.notify("notifications/initialized");
     assert.equal((await client.send("ping", {})).id, client.seq);
     const listed = await client.send("tools/list", {});
-    assert.equal(listed.result.tools.length, 7);
+    assert.equal(listed.result.tools.length, 8);
     assert.equal(listed.result.nextCursor, undefined);
     // a request without a params field at all is a listing too
-    assert.equal((await client.send("tools/list")).result.tools.length, 7);
+    assert.equal((await client.send("tools/list")).result.tools.length, 8);
     const built = await call(client, "applyScene", { ops: stage }, {});
     assert.equal(built.isError, false);
     assert.ok(built.structuredContent.planHash);

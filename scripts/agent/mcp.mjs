@@ -1,5 +1,5 @@
 // The engine as an MCP server over stdio: a Node process that runs the headless
-// runtime (runtime.js + engine.wasm, no browser) and exposes seven tools. Zero
+// runtime (runtime.js + engine.wasm, no browser) and exposes eight tools. Zero
 // dependencies: JSON-RPC 2.0, one message per line.
 //
 //   node scripts/agent/mcp.mjs [--log session.jsonl]    serve a client on stdin/stdout
@@ -15,7 +15,8 @@
 // topic, worked examples, lint), tx (stage, then commit or rollback), gym (move
 // time), rsi (one controlled improvement run of a spec) and sheet (a contact
 // sheet; it starts the verification browser and the demo server when they are
-// not up).
+// not up) and criteria (the numbered criteria of the four baselines: listed, run,
+// or written up as a receipt).
 //
 // Protocol revisions. The server is dual-era (MCP 2026-07-28): a request that
 // carries params._meta["io.modelcontextprotocol/protocolVersion"] is served
@@ -43,6 +44,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CDP_URL, DEMO_URL, TOPICS, answering, indexText, loadEngine, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
+import { CRITERIA, byId, select } from "./criteria/registry.mjs";
+import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, composeSideBySide, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage, resizeImage } from "./visual.mjs";
 
 const MODERN = "2026-07-28";
@@ -78,6 +81,7 @@ const TOOL_LIST = [
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
   { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings automatically on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
   { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
+  { name: "criteria", description: "The numbered criteria of the four baselines: TM time structure, PH physics, MO motion, CC contact and collision. list: ids and states, by ids, prefix or status. run: the tests and oracles behind them, each pass, fail, todo (red on purpose) or absent; a pixel criterion needs the verification browser. receipt: all of them with the commit, the tree and the environment.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "run", "receipt"] }, ids: { type: "array", items: { type: "string" } }, prefix: { type: "string" }, status: { type: "string" } }, additionalProperties: false } },
 ];
 
 const MUTATING = new Set(["applyScene", "tx", "gym", "rsi"]);
@@ -205,7 +209,7 @@ const TOOLS = {
       return { text: lines.join("\n"), structured: { code: 0, lint, physics }, failed: false };
     }
     if (args.topic === undefined) {
-      const topics = [...TOPICS.map((topic) => topic.name), "examples", "diagnostics", "lint"];
+      const topics = [...TOPICS.map((topic) => topic.name), "examples", "diagnostics", "lint", "criteria"];
       return { text: indexText(engine.apiSchema()), structured: { code: 0, topics }, failed: false };
     }
     const text = topicText(engine.apiSchema(), engine.diagnosticCodes(), args.topic);
@@ -353,6 +357,30 @@ const TOOLS = {
       structured: { code: failed ? -1 : 0, out, ticks: frame.frames.map((item) => item.tick), lint: frame.frames.map((item) => item.lint), gpuErrors: frame.gpuErrors, ...(visual ? { visual } : {}) },
       failed,
       image: args.image === true ? { type: "image", data: png.toString("base64"), mimeType: "image/png" } : undefined,
+    };
+  },
+  // the criteria of the four baselines by ids, by family prefix or by state: listed,
+  // run, or run in full and written up as a receipt; nothing here changes the scene
+  async criteria(session, args) {
+    const action = args.action ?? "list";
+    if (!["list", "run", "receipt"].includes(action)) throw new ToolError("action is list, run or receipt");
+    const ids = args.ids === undefined ? [] : args.ids;
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new ToolError("ids is an array of criterion ids");
+    for (const id of ids) if (!byId(id)) throw new ToolError(`there is no criterion ${id}`);
+    for (const key of ["prefix", "status"]) if (args[key] !== undefined && typeof args[key] !== "string") throw new ToolError(`${key} is a string`);
+    const chosen = select({ ids, prefix: args.prefix, status: args.status, all: action === "receipt" });
+    const selection = CRITERIA.filter((criterion) => chosen.includes(criterion));
+    if (action === "list") return { text: listText(selection), structured: { action, listed: selection.length }, failed: false };
+    if (!selection.length) throw new ToolError("name criteria by ids, by a family prefix (TM, PH, MO, CC) or by status");
+    const outcome = await runCriteria(selection, { browser: Boolean(process.env.CDP_URL) });
+    if (action === "receipt") {
+      const receipt = await makeReceipt(outcome);
+      return { text: JSON.stringify(receipt, null, 1), structured: receipt, failed: outcome.summary.fail > 0 };
+    }
+    return {
+      text: runText(outcome),
+      structured: { action, summary: outcome.summary, results: outcome.results.map(({ id, result, ms, reason }) => ({ id, result, ms: Math.round(ms), ...(reason ? { reason } : {}) })) },
+      failed: outcome.summary.fail > 0,
     };
   },
 };

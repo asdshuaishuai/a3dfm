@@ -621,3 +621,14 @@ A rejected command changes nothing, so fix it and send the batch again. The diag
 - `AF314 nothing in view`
   the scene is fine and the camera looks the wrong way: camera takes position, then target, both world positions within -1073741824..1073741824. Run inspect lint after placing the camera.
   `{"method":"camera","args":[[0,1,8],[0,1,0]]}`
+
+## Criteria: the numbered checks of the four baselines
+
+`npm run agent -- criteria list [--prefix TM] [--status 现有]` names them, `criteria run <id|prefix|all>` runs the tests and oracles behind them, `criteria receipt` writes what a run read (commit, tree, environment, every result), and `criteria doc` prints the four tables the baselines document carries. The MCP server has the same as its `criteria` tool. The statements are in `docs/baselines-and-repair-workflow.md` (section 2), in Chinese.
+
+- TM: 12 criteria (section 2.1)
+- PH: 14 criteria (section 2.2)
+- MO: 10 criteria (section 2.3)
+- CC: 23 criteria (section 2.4)
+- a criterion is one of: 现有, 部分, 需补, 先红, 现无, 不排 (exists, partly there, to be added, red on purpose, absent, not scheduled); a red one is a test marked todo, and the full gate stays green
+- the register only grows: 59 entries say when each was added; a criterion is retired, relaxed or rebaselined only by another entry

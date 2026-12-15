@@ -1,6 +1,6 @@
 ---
 name: a3dfm-scene-authoring
-description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi and sheet.
+description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi, sheet and criteria.
 ---
 
 # AgentField-min scene authoring
@@ -61,6 +61,19 @@ never leaves the scene worse than it found it, and it stops at the goal, the thr
 `history` says what each candidate did and why one was rejected (`score`, `pareto`, `hard: inView`,
 `refused`); `best.planHash` is the plan hash the next `observe` reports. It scores structure (picking,
 lint, physics), never pixels, so it needs no `sheet`. For quick deterministic repair of framing (`AF312`–`AF316`) and physics (`floating`/`overlap`) findings without writing a full spec, pass `{ autoRepair: true }`.
+
+## Criteria
+
+The four baselines — time structure (`TM`), physics (`PH`), motion (`MO`), contact and collision (`CC`) —
+are numbered criteria, each with a state: exists, partly there, to be added, red on purpose, absent or not
+scheduled. `criteria` with `{ action: "list" }` names them (by `ids`, a family `prefix` or a `status`);
+`{ action: "run" }` with the same names runs the tests and oracles behind them and answers `pass`, `fail`,
+`todo` (red on purpose), `absent`, or `needs-browser` for a pixel criterion; `{ action: "receipt" }` runs
+all of them and returns the reading with the commit, the tree and the environment. The command line is
+`npm run agent -- criteria list|run|receipt|doc`. A `fail` is the engine, or a register that names a test
+that is gone: neither is repaired by editing the register alone. Before a change that moves, collides or
+brings two surfaces together, run the criteria it touches: clipping is the first thing to avoid, and a
+scene that brings surfaces together is not done until its no-clipping criteria have run.
 
 ## Common pitfalls
 

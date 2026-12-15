@@ -8,6 +8,8 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { criteriaReference } from "./criteria/run.mjs";
+
 export const RUNTIME = new URL("../../_build/js/release/build/packages/runtime/runtime.js", import.meta.url);
 export const WASM = new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url);
 export const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
@@ -35,6 +37,7 @@ export const EXTRA_TOPICS = [
   { name: "examples", about: "worked scenes as applyScene ops, and common diagnostics with their fix" },
   { name: "diagnostics", about: "what each AF code means" },
   { name: "lint", about: "framing and physics findings of the current scene" },
+  { name: "criteria", about: "the numbered criteria of the four baselines and how to run them" },
 ];
 
 export function parse(argv) {
@@ -383,6 +386,7 @@ export function schemaText(schema, codes) {
   lines.push(...diagnosticLines(codes));
   lines.push(scenesText().join("\n").trimEnd(), "");
   lines.push(repairsText().join("\n").trimEnd(), "");
+  lines.push(criteriaReference());
   return lines.join("\n");
 }
 
@@ -403,6 +407,7 @@ export function diagnosticsText(codes) {
 export function topicText(schema, codes, topic) {
   if (topic === "examples") return examplesText();
   if (topic === "diagnostics") return diagnosticsText(codes);
+  if (topic === "criteria") return criteriaReference().trimEnd();
   const known = TOPICS.find((item) => item.name === topic);
   if (!known) return undefined;
   const lines = [`## ${known.name}: ${known.about}`, ""];

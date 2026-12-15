@@ -18,6 +18,15 @@
 //                                        [--out frame.png] [--diff-out diff.png]
 //                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
 //   node scripts/agent/agent.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
+//   node scripts/agent/agent.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
+//                                        the criteria of the four baselines (docs/baselines-and-repair-workflow.md)
+//   node scripts/agent/agent.mjs criteria run <id|TM|PH|MO|CC|all> [...] [--status 现有] [--browser] [--json]
+//                                        the tests and oracles behind them; a pixel criterion needs --browser
+//                                        and the verification browser (CDP_URL, DEMO_URL); exit 1 on a failure
+//   node scripts/agent/agent.mjs criteria receipt [--out file.json] [--browser]
+//                                        what a run of all of them read: commit, tree, environment, every result
+//   node scripts/agent/agent.mjs criteria doc
+//                                        the four tables the baselines document carries, printed from the register
 //
 // A scene file default-exports one function of the engine:
 //
@@ -46,6 +55,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { failures, loadEngine, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText } from "./lib.mjs";
+import { CRITERIA, FAMILIES, select, tables } from "./criteria/registry.mjs";
+import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
 
 async function commandSchema(options) {
@@ -257,11 +268,44 @@ async function commandRepair(options) {
   return result.after.lintErrors > 0 || result.after.physicsCount > 0 ? 1 : 0;
 }
 
-const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair };
+// the criteria of the four baselines by id, by family (TM, PH, MO, CC), by state or all:
+// listed, run, or run and written up as a receipt
+async function commandCriteria(options) {
+  const [action = "list", ...names] = options.positionals;
+  if (action === "doc") {
+    console.log(tables());
+    return 0;
+  }
+  if (!["list", "run", "receipt"].includes(action)) throw new Error(`criteria has list, run, receipt and doc, not ${action}`);
+  const families = names.filter((name) => FAMILIES.some((family) => family.code === name));
+  const ids = names.filter((name) => name !== "all" && !families.includes(name));
+  for (const id of ids) if (!CRITERIA.some((criterion) => criterion.id === id)) throw new Error(`there is no criterion ${id}`);
+  const chosen = select({ ids, status: options.status, all: action === "receipt" || names.includes("all") });
+  const selection = CRITERIA.filter((criterion) => chosen.includes(criterion) || families.includes(criterion.family));
+  if (action === "list") {
+    if (options.json) console.log(JSON.stringify(selection.map(({ id, family, statement, method, tolerance, status, note, runs }) => ({ id, family, statement, method, tolerance, status, note, runs })), null, 2));
+    else console.log(listText(selection));
+    return 0;
+  }
+  if (!selection.length) throw new Error(`criteria ${action} needs an id, a family (TM, PH, MO, CC), --status or all`);
+  const outcome = await runCriteria(selection, { browser: Boolean(options.browser || process.env.CDP_URL) });
+  if (action === "receipt") {
+    const receipt = await makeReceipt(outcome);
+    if (options.out) {
+      await mkdir(dirname(resolve(options.out)), { recursive: true });
+      await writeFile(options.out, JSON.stringify(receipt, null, 2) + "\n");
+      console.log(`receipt written to ${options.out}: ${runText(outcome).split("\n").at(-1)}`);
+    } else console.log(JSON.stringify(receipt, null, 2));
+  } else if (options.json) console.log(JSON.stringify(outcome, null, 2));
+  else console.log(runText(outcome));
+  return outcome.summary.fail > 0 ? 1 : 0;
+}
+
+const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair, criteria: commandCriteria };
 
 const { command, options } = parse(process.argv.slice(2));
 if (!commands[command]) {
-  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|rsi|sheet|diff|visual|repair> ... (see the header of this file)");
+  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|rsi|sheet|diff|visual|repair|criteria> ... (see the header of this file)");
   process.exit(2);
 }
 try {

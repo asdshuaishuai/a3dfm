@@ -1,5 +1,5 @@
 // The two tool surfaces a model can author a scene through. `mcp` is the
-// server's seven tools with the reference reached by inspect(topic), in process:
+// server's eight tools with the reference reached by inspect(topic), in process:
 // the same callTool the stdio server runs. `raw` is the control, the surface as
 // it was before the batch protocol, the compact observation and the topics: one
 // generic tool that runs any engine method and answers with its whole result

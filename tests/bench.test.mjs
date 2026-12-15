@@ -119,18 +119,18 @@ test("the judges pass every reference and fail every near miss on the check writ
   }
 });
 
-test("a model builds three columns through the seven tools in one round and the judge passes it", async () => {
+test("a model builds three columns through the eight tools in one round and the judge passes it", async () => {
   const result = await drive(task("m1").script, "m1");
   assert.equal(result.passed, true, JSON.stringify(result.checks));
   assert.deepEqual([result.rounds, result.calls, result.refused], [2, 1, 0]);
-  // what the endpoint was asked: the seven tools, no temperature, the instructions and the task
+  // what the endpoint was asked: the eight tools, no temperature, the instructions and the task
   const [first, second] = result.requests;
   assert.equal(first.url, "/v1/chat/completions");
   assert.equal(first.authorization, "Bearer test-key");
   assert.equal(first.body.model, "fake");
   assert.equal(first.body.temperature, 0);
   assert.equal(first.body.tool_choice, "auto");
-  assert.deepEqual(first.body.tools.map((tool) => tool.function.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet"]);
+  assert.deepEqual(first.body.tools.map((tool) => tool.function.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet", "criteria"]);
   assert.ok(first.body.messages[0].content.includes(task("m1").spec));
   assert.ok(first.body.messages[0].content.includes("inspect({ topic })"));
   assert.deepEqual(first.body.messages.map((message) => message.role), ["system"]);

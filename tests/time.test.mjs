@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, serp_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1970,6 +1970,225 @@ test("the hart skin is one atlas per map: every albedo texel opaque, the back da
     for (let column = 931; column < 1021; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
   }
   assert.ok(leastEye <= 0.1 * 255 + 1, `the eye is the glossiest thing on the hart (${leastEye})`);
+  let worst = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const x = (normal[at] - 127.5) / 127.5;
+    const y = (normal[at + 1] - 127.5) / 127.5;
+    const z = (normal[at + 2] - 127.5) / 127.5;
+    assert.ok(z > 0, `a normal turned into its surface at texel ${at / 4}`);
+    worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
+  }
+  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+});
+
+
+test("the ash's serpents lie in the tree as Grímnismál 34 has them: one climbs the bole in a long S beside the squirrel's way and raises its forebody off the bark, two lie along the tops of limbs and ride the wind with them; each is one mesh on a chain of bones (two of the neck, the head's and the tongue's), over a cycle of 480 ticks the head turns one way and then the other with the turn shared down the chain, and the tongue flicks out four times; and one is on the camera beside the climbing squirrel", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "yggdrasil"));
+  const bases = [67, 71, 75];
+  const phases = [0, 137, 251];
+  const places = Array.from(serp_places_debug());
+  const paths = Array.from(serp_paths_debug());
+  const place = (index) => {
+    const p = places.slice(index * 21, index * 21 + 21);
+    return { bole: p[0] === 1, limb: p[1], from: p[2] / 1000, rise: p[3] / 1000, turn: p[4] / 1000, tail: p.slice(6, 9), lift: p.slice(9, 12), skull: p.slice(12, 15), snout: p.slice(15, 18), facing: p.slice(18, 21) };
+  };
+  const points = (index) => {
+    const out = [];
+    const base = index * 97 * 3;
+    for (let k = 0; k < 97; k += 1) out.push(paths.slice(base + 3 * k, base + 3 * k + 3));
+    return out;
+  };
+  const vector = (value) => [value.x, value.y, value.z];
+  const track = (id, tick) => engine.sampleTracks(tick).find((sample) => sample.id === id);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const sub = (a, b) => a.map((value, axis) => value - b[axis]);
+  const length = (a) => Math.hypot(...a);
+  const close = (actual, expected, what, tolerance = 1e-4) => assert.ok(actual.every((value, slot) => Math.abs(value - expected[slot]) < tolerance), `${what} (${actual.map((value) => value.toFixed(4)).join(", ")} against ${expected.map((value) => value.toFixed(4)).join(", ")})`);
+  const at = (tick) => engine.renderAt(tick);
+  // three serpents, four bones under each in a chain (the two of the neck, the head's and the
+  // tongue's), and one mesh of the same make each
+  const entities = engine.observe().entities;
+  const serpents = entities.filter((entity) => entity.label === "serpent");
+  assert.equal(serpents.length, 3, "three serpents");
+  assert.equal(entities.filter((entity) => entity.label === "serpent-bone").length, 12, "four bones under each");
+  const worn = new Set();
+  for (const tick of [0, 420, 700]) for (const draw of at(tick).draws) if (serpents.some((serpent) => serpent.id === draw.id)) worn.add(draw.meshId);
+  const meshes = [...worn].map((id) => engine.installManifest().meshes.find((mesh) => mesh.id === id));
+  assert.equal(meshes.length, 3, "a mesh of its own each");
+  for (const mesh of meshes) {
+    assert.ok(mesh.vertexCount > 1500 && mesh.vertexCount < 2400, `one mesh of ${mesh.vertexCount} vertices`);
+    assert.equal(mesh.bones.length, 5, "on five bones: its own, two of the neck, the head's and the tongue's");
+    assert.equal(mesh.vertexCount, meshes[0].vertexCount, "alike");
+  }
+  // where they lie: the first on the bole, in the face its shots look at and to the left of the
+  // squirrel's way round it (78 to 140 degrees); the others along the tops of the fourth and the
+  // third limbs, from where their tops have come out of the bole to before their first fork
+  assert.deepEqual([0, 1, 2].map((index) => place(index).bole), [true, false, false]);
+  assert.deepEqual([1, 2].map((index) => place(index).limb), [3, 2], "the limbs they lie along");
+  for (const index of [1, 2]) {
+    const here = place(index);
+    assert.ok(here.from > 0.12 && here.from + here.rise < 0.4, `limb ${here.limb}: from ${here.from.toFixed(2)} to ${(here.from + here.rise).toFixed(2)}, out of the bole and before the fork`);
+  }
+  const bole = points(0);
+  const trunkRadius = (height) => 2.7 * (1 - Math.min(Math.max(height / 19, 0), 1)) ** 0.62 + 0.3;
+  const line = (x, marks) => { let out = marks[0][1]; for (let k = 0; k < marks.length - 1; k += 1) { const [x0, y0] = marks[k]; const [x1, y1] = marks[k + 1]; if (x >= x0) out = y0 + (y1 - y0) * Math.min(Math.max((x - x0) / (x1 - x0), 0), 1); } return out; };
+  const axle = (height) => [line(height, [[-0.5, 0.25], [3, -0.12], [7, 0.15], [11, -0.18], [14.5, 0.08]]), line(height, [[-0.5, -2.2], [3, -2.0], [7, -1.9], [11, -2.1], [14.5, -2.0]])];
+  let widest = 0;
+  for (let k = 0; k <= 69; k += 1) {
+    const [x, y, z] = bole[k];
+    const axis = axle(y);
+    const reach = Math.hypot(x - axis[0], z - axis[1]) - trunkRadius(y);
+    widest = Math.max(widest, Math.abs(reach - 0.09));
+    const bearing = Math.atan2(z - axis[1], x - axis[0]);
+    assert.ok(bearing > 2.5 && bearing < 3.3, `sample ${k}: left of the squirrel's way (${(bearing * 180 / Math.PI).toFixed(0)} degrees)`);
+  }
+  assert.ok(widest < 0.035, `the body lies on the bark, a belly's height above the bole's spine (the worst gap ${widest.toFixed(3)})`);
+  const [snout, lift] = [place(0).snout, place(0).lift];
+  assert.ok(snout[1] - lift[1] > 0.8 && Math.hypot(snout[0] - axle(snout[1])[0], snout[2] - axle(snout[1])[1]) - trunkRadius(snout[1]) > 0.5, `the forebody rises off the bark (${(snout[1] - lift[1]).toFixed(2)} up)`);
+  // it is clear of the squirrel on the bark, on the way up and on the way down
+  const world = (plan, draw) => [draw.model[12] + plan.origin.x, draw.model[13] + plan.origin.y, draw.model[14] + plan.origin.z];
+  let nearest = Infinity;
+  for (const tick of [400, 420, 440, 460, 480, 500, 520, 540, 560, 940, 970, 1000, 1030, 1060, 1100, 1140, 1180, 1220, 1250]) {
+    const plan = at(tick);
+    const squirrel = plan.draws.find((draw) => draw.label === "ratatoskr");
+    if (!squirrel) continue;
+    const here = world(plan, squirrel);
+    for (const point of bole) nearest = Math.min(nearest, length(sub(here, point)));
+  }
+  assert.ok(nearest > 0.45, `the squirrel never comes nearer the serpent than ${nearest.toFixed(2)}`);
+  // the two on the limbs ride the wind with them: the limb turns about its foot on the wind's
+  // track (10 and the limb), so a point of the serpent is its place on the still limb, turned
+  const turns = [0.35, 1.7, 1.25, 3.5, 2.2, 5.0, 3.1, 0.9, 4.0, 2.7, 4.9, 5.75];
+  const lifts = [9.4, 7.6, 10.9, 8.4, 12.3, 9.1, 11.4, 8.0, 12.9, 9.8, 10.1, 13.7];
+  let worst = 0;
+  for (const index of [1, 2]) {
+    const limb = place(index).limb;
+    const heading = [Math.cos(turns[limb]), 0, Math.sin(turns[limb])];
+    const foot = [0.05 + 0.5 * trunkRadius(lifts[limb]) * heading[0], lifts[limb], -2 + 0.5 * trunkRadius(lifts[limb]) * heading[2]];
+    const tail = points(index)[0];
+    for (const tick of [620, 652, 684, 716, 748]) {
+      const plan = at(tick);
+      const turn = vector(track(10 + limb, tick).value);
+      const expected = tail.map((value, axis) => value + cross(turn, sub(tail, foot))[axis]);
+      const draw = plan.draws.find((item) => item.id === serpents[index].id);
+      assert.ok(draw, `tick ${tick}: the serpent on limb ${limb} is drawn`);
+      const m = draw.model;
+      const got = [0, 1, 2].map((axis) => m[axis] * tail[0] + m[4 + axis] * tail[1] + m[8 + axis] * tail[2] + m[12 + axis] + [plan.origin.x, plan.origin.y, plan.origin.z][axis]);
+      worst = Math.max(worst, length(sub(got, expected)));
+    }
+  }
+  assert.ok(worst < 3e-3, `the worst gap from the first-order turn is ${worst.toFixed(4)}`);
+  // on the camera: beside the climbing squirrel on the bole, and along the limb at the top left
+  const sight = (plan, point) => {
+    const origin = [plan.origin.x, plan.origin.y, plan.origin.z];
+    const eye = [plan.camera.position.x + origin[0], plan.camera.position.y + origin[1], plan.camera.position.z + origin[2]];
+    const target = [plan.camera.target.x + origin[0], plan.camera.target.y + origin[1], plan.camera.target.z + origin[2]];
+    const forward = sub(target, eye).map((value) => value / length(sub(target, eye)));
+    const right = cross(forward, [0, 1, 0]).map((value) => value / length(cross(forward, [0, 1, 0])));
+    const up = cross(right, forward);
+    const d = sub(point, eye);
+    const z = dot(d, forward);
+    return { x: dot(d, right) / z, y: dot(d, up) / z, z };
+  };
+  const inFrame = (seen) => seen.z > 0 && Math.abs(seen.x) * 1.5 * 0.625 < 0.95 && Math.abs(seen.y) * 1.5 < 0.95;
+  for (const [tick, index, point, what] of [[420, 0, place(0).lift, "the serpent on the bole, beside the climbing squirrel"], [480, 0, place(0).skull, "its raised head"], [480, 1, points(1)[40], "the serpent along the limb at the top left"]]) {
+    const seen = sight(at(tick), point);
+    assert.ok(inFrame(seen), `${what} is on the camera at ${tick} (${seen.x.toFixed(2)}, ${seen.y.toFixed(2)})`);
+    const squirrel = sight(at(tick), world(at(tick), at(tick).draws.find((draw) => draw.label === "ratatoskr")));
+    if (tick === 420) assert.ok(seen.x < squirrel.x - 0.15, "to the left of the squirrel");
+  }
+  // four tracks each: the first neck bone, the second and the head turn, the tongue's scale; at
+  // every key the track reads what the table says. The chain adds the shares: the three turns
+  // together swing the forebody one way and then the other, and come back
+  for (let index = 0; index < 3; index += 1) {
+    const keys = Array.from(serp_keys_debug(index)).map((row) => Array.from(row));
+    const table = (tick) => Array.from(serp_pose_debug(index, tick));
+    for (let part = 0; part < 4; part += 1) {
+      const id = bases[index] + part;
+      assert.equal(track(id, 100).property, part === 3 ? "scale" : "rotation", `serpent ${index}: track ${part}`);
+      for (const tick of keys[part]) close(vector(track(id, tick).value), table(tick).slice(3 * part, 3 * part + 3), `serpent ${index}: track ${part} at ${tick}`);
+    }
+    const turn = (over) => [0, 1, 2].map((axis) => [0, 1, 2].reduce((sum, part) => sum + vector(track(bases[index] + part, (over + phases[index]) % 480).value)[axis], 0));
+    assert.ok(length(turn(96)) > 0.25 && length(turn(300)) > 0.25 && dot(turn(96), turn(300)) < 0, `serpent ${index}: the head turns one way and then the other (${turn(96).map((value) => value.toFixed(2)).join(", ")} against ${turn(300).map((value) => value.toFixed(2)).join(", ")})`);
+    close(turn(0), [0, 0, 0], `serpent ${index}: and comes back`, 1e-4);
+    let out = 0;
+    for (let tick = 0; tick < 1440; tick += 1) if (track(bases[index] + 3, tick).value.x > 0.5) out += 1;
+    assert.ok(out >= 54 && out <= 84, `serpent ${index}: its tongue is out on ${out} ticks of three cycles (six ticks at each of four flicks)`);
+    assert.ok(track(bases[index] + 3, (50 + phases[index]) % 480).value.x <= 0.02 + 1e-4 && track(bases[index] + 3, (54 + phases[index]) % 480).value.x > 0.99, `serpent ${index}: a flick is out between 52 and 57`);
+  }
+});
+
+
+test("the serpent skin is one atlas per map: every albedo texel opaque, the back a darker olive than the flanks with darker blotches still, the belly pale, the head darker on top with a dark mouth line, the eye amber about a black slit and the glossiest thing on it, the tongue dark red, the body glossier than the hart's coat, the normal map a unit field", () => {
+  const albedo = new Uint8Array(serp_skin_debug(0));
+  const normal = new Uint8Array(serp_skin_debug(1));
+  const roughness = new Uint8Array(serp_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 256 * 4);
+  assert.equal(normal.length, 512 * 128 * 4);
+  assert.equal(roughness.length, 512 * 128 * 4);
+  let leastAlpha = 255;
+  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+  assert.equal(leastAlpha, 255);
+  // the body's rectangle is 760 x 250 at the atlas's left: `a` rounds the serpent from its belly
+  // (the rectangle's left edge) through one side and the back (the middle) to its belly again, and
+  // `b` runs from the tail (the bottom) to the snout (the top)
+  const light = ([x, y, w, h], least = false) => {
+    let sum = 0;
+    let count = 0;
+    let low = 255;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        const at = (row * 1024 + column) * 4;
+        const value = (albedo[at] + albedo[at + 1] + albedo[at + 2]) / 3;
+        sum += value;
+        count += 1;
+        low = Math.min(low, value);
+      }
+    }
+    return least ? low : sum / count;
+  };
+  const rough = ([x, y, w, h], least = false) => {
+    let sum = 0;
+    let count = 0;
+    let low = 255;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        const value = roughness[((row >> 1) * 512 + (column >> 1)) * 4];
+        sum += value;
+        count += 1;
+        low = Math.min(low, value);
+      }
+    }
+    return least ? low : sum / count / 255;
+  };
+  const belly = light([4, 60, 6, 120]);
+  const back = light([376, 60, 8, 120]);
+  const flank = light([188, 60, 8, 120]);
+  assert.ok(belly > 140, `the belly reads pale (${belly.toFixed(0)})`);
+  assert.ok(Math.abs(light([750, 60, 6, 120]) - belly) < 12, "the coat is one across its seam");
+  assert.ok(back < flank * 0.8 && flank < belly * 0.55, `the back reads the darkest olive (${back.toFixed(0)}), the flank between (${flank.toFixed(0)})`);
+  assert.ok(light([360, 100, 40, 60], true) < 42, `blotches darker still down the back (${light([360, 100, 40, 60], true).toFixed(0)})`);
+  assert.ok(light([376, 228, 8, 8]) < flank, `the head is darker on top (${light([376, 228, 8, 8]).toFixed(0)})`);
+  let mouth = 255;
+  for (let column = 120; column < 640; column += 1) mouth = Math.min(mouth, light([column, 230, 1, 1]));
+  assert.ok(mouth < 22, `the mouth line reads dark (${mouth.toFixed(0)})`);
+  // the eye: a black slit at the centre of its disc, amber about it, and the glossiest thing on
+  // the serpent; the tongue dark red
+  assert.ok(light([808, 213, 4, 4]) < 15, `the slit reads black (${light([808, 213, 4, 4]).toFixed(0)})`);
+  let amber = 0;
+  for (let row = 180; row < 251; row += 1) {
+    for (let column = 776; column < 845; column += 1) {
+      const at = (row * 1024 + column) * 4;
+      if (albedo[at] > 110 && albedo[at + 2] < 60) amber += 1;
+    }
+  }
+  assert.ok(amber > 1500, `amber about it (${amber} texels)`);
+  assert.ok(rough([776, 180, 68, 70], true) <= 0.1 * 255 + 1, `the eye is the glossiest thing on the serpent (${rough([776, 180, 68, 70], true)})`);
+  const tongue = (800 * 4 + 30 * 1024 * 4);
+  assert.ok(albedo[tongue] > albedo[tongue + 2] * 2 && light([800, 30, 30, 20]) < 60, `the tongue reads dark red (${albedo[tongue]}, ${albedo[tongue + 1]}, ${albedo[tongue + 2]})`);
+  assert.ok(rough([100, 60, 200, 120]) > 0.5 && rough([100, 60, 200, 120]) < 0.62, `the body carries a wet sheen (${rough([100, 60, 200, 120]).toFixed(2)})`);
   let worst = 0;
   for (let at = 0; at < normal.length; at += 4) {
     const x = (normal[at] - 127.5) / 127.5;

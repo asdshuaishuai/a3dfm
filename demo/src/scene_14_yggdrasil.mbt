@@ -2306,6 +2306,7 @@ fn build_scene_14_yggdrasil(state : AppState) -> Unit {
   let heading = crown.heading
   ygg_eagle(state, crown)
   ygg_harts(state, crown.limbs, crown.winds)
+  ygg_serpents(state, crown.limbs, crown.winds)
   ygg_grass(state)
   ygg_wells(state)
   ygg_norns(state)

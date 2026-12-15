@@ -255,6 +255,7 @@ pub struct World {
   mut celestial : Celestial
   mut launch : FixedArray[Vec3L]
   mut launch_turn : FixedArray[Vec3]
+  mut launch_size : FixedArray[Vec3]
   // the origin of the frame the 32-bit integer math runs in: an evaluation
   // parameter and not state, because an integer translation changes no result
   mut anchor : Vec3L
@@ -280,6 +281,7 @@ pub fn World::new() -> World {
     celestial: Celestial::empty(),
     launch: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3L::zero()),
     launch_turn: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3::zero()),
+    launch_size: FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3::zero()),
     anchor: Vec3L::zero(),
     launch_state: FixedArray::make(ENTITY_CAPACITY_DEFAULT, 0),
     sim_state: None,
@@ -402,6 +404,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.celestial = Celestial::empty()
   self.launch = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3L::zero())
   self.launch_turn = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3::zero())
+  self.launch_size = FixedArray::make(ENTITY_CAPACITY_DEFAULT, Vec3::zero())
   self.launch_state = FixedArray::make(ENTITY_CAPACITY_DEFAULT, 0)
   self.sim_state = None
 }
@@ -468,6 +471,7 @@ pub fn World::set_capacity(self : World, count : Int32) -> Int32 {
   self.scatters = resized(self.scatters, tier, Scatter::empty())
   self.launch = resized(self.launch, tier, Vec3L::zero())
   self.launch_turn = resized(self.launch_turn, tier, Vec3::zero())
+  self.launch_size = resized(self.launch_size, tier, Vec3::zero())
   self.launch_state = resized(self.launch_state, tier, 0)
   self.capacity = tier
   self.index_rebuild()
@@ -505,9 +509,11 @@ pub fn World::copy(self : World) -> World {
   }
   let launch = FixedArray::make(self.capacity, Vec3L::zero())
   let launch_turn = FixedArray::make(self.capacity, Vec3::zero())
+  let launch_size = FixedArray::make(self.capacity, Vec3::zero())
   for i in 0..<self.used {
     launch[i] = self.launch[i]
     launch_turn[i] = self.launch_turn[i]
+    launch_size[i] = self.launch_size[i]
   }
   let launch_state = FixedArray::make(self.capacity, 0)
   for i in 0..<self.used {
@@ -529,6 +535,7 @@ pub fn World::copy(self : World) -> World {
     celestial: self.celestial,
     launch,
     launch_turn,
+    launch_size,
     launch_state,
     sim_state: None,
     anchor: self.anchor,

@@ -249,6 +249,22 @@ pub fn World::particle_flight(
   item : Int32,
   tick : Int32,
 ) -> ParticleFlight {
+  self.particle_flight_from(index, item, tick, self.launch_frames(index))
+}
+
+///|
+// The flight of a particle. A root launches from its own pose of the birth
+// tick as it always did. An emitter on a chain launches from where the chain
+// stands then, which is what `frames` keeps for the particles of a pass
+// (`launch.mbt`); it is None for a root, which keeps nothing, and nothing of
+// what a root does is another thing
+pub fn World::particle_flight_from(
+  self : World,
+  index : Int32,
+  item : Int32,
+  tick : Int32,
+  frames : LaunchFrames?,
+) -> ParticleFlight {
   let emitter = self.emitters[index]
   let dead = fn(origin : Vec3) -> ParticleFlight {
     ParticleFlight::{
@@ -267,11 +283,22 @@ pub fn World::particle_flight(
     birth = emitter.period - emitter.phase - birth
   }
   let age = ((tick + birth) % emitter.period + emitter.period) % emitter.period
-  let (origin, launch) = self.launch_pose(index, tick - age)
   let life = mul_round(
     particle_rand(item, 1, seed) / 4 + 3 * ONE / 4,
     emitter.life,
   )
+  // the frame an emitter on a chain leaves from is that of the birth tick. A
+  // particle past its life draws nothing: it stands on the mouth as it is at
+  // the tick read, the one frame every such particle of the emitter shares,
+  // and so the one worked out for them all
+  let (origin, turn) = match frames {
+    Some(held) =>
+      self.launch_frame(held, if age > life { tick } else { tick - age })
+    None => {
+      let (origin, launch) = self.launch_pose(index, tick - age)
+      (origin, Yaw(launch.y))
+    }
+  }
   if age > life {
     return dead(origin)
   }
@@ -286,11 +313,11 @@ pub fn World::particle_flight(
   let axis_y = cos_q(emitter.tilt)
   let axis_ring = mul_round(axis_y, ring)
   let axis_side = mul_round(axis_x, ring)
-  let direction = Vec3::{
+  let direction = turn.turned(Vec3::{
     x: mul_round(axis_x, cos_rho) + axis_ring,
     y: mul_round(axis_y, cos_rho) - axis_side,
     z: ring_z,
-  }.rotate(Vec3::{ x: 0, y: launch.y, z: 0, })
+  })
   let speed = mul_round(
     particle_rand(item, 4, seed) * 3 / 5 + 7 * ONE / 10,
     emitter.speed,
@@ -319,7 +346,28 @@ pub fn World::particle(
   item : Int32,
   tick : Int32,
 ) -> (Int32, Int32, Int32, Int32) {
-  let (x, y, z, weight, _, _, _) = self.particle_state(index, item, tick)
+  let (x, y, z, weight, _, _, _) = self.particle_state_from(
+    index,
+    item,
+    tick,
+    self.launch_frames(index),
+  )
+  (x, y, z, weight)
+}
+
+///|
+// a particle as `particle` gives it, with what a pass over the emitter's
+// particles keeps (`particle_flight_from`)
+pub fn World::particle_from(
+  self : World,
+  index : Int32,
+  item : Int32,
+  tick : Int32,
+  frames : LaunchFrames?,
+) -> (Int32, Int32, Int32, Int32) {
+  let (x, y, z, weight, _, _, _) = self.particle_state_from(
+    index, item, tick, frames,
+  )
   (x, y, z, weight)
 }
 
@@ -330,6 +378,17 @@ pub fn World::particle_state(
   item : Int32,
   tick : Int32,
 ) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32) {
+  self.particle_state_from(index, item, tick, self.launch_frames(index))
+}
+
+///|
+pub fn World::particle_state_from(
+  self : World,
+  index : Int32,
+  item : Int32,
+  tick : Int32,
+  frames : LaunchFrames?,
+) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32) {
   let emitter = self.emitters[index]
   if emitter.collide {
     match self.sim_state {
@@ -337,7 +396,7 @@ pub fn World::particle_state(
       None => ()
     }
   }
-  let flight = self.particle_flight(index, item, tick)
+  let flight = self.particle_flight_from(index, item, tick, frames)
   let travel = mul_round(flight.speed, flight.seconds)
   let fall = mul_round(
       flight.gravity,
@@ -405,8 +464,9 @@ pub fn World::particle_hash(self : World, tick : Int32) -> UInt64 {
     if !self.emitters[slot].alive {
       continue
     }
+    let frames = self.launch_frames(slot)
     for item in 0..<self.emitters[slot].count {
-      let (x, y, z, scale) = self.particle(slot, item, tick)
+      let (x, y, z, scale) = self.particle_from(slot, item, tick, frames)
       hash = hash_u64(hash, x.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, y.reinterpret_as_uint().to_uint64())
       hash = hash_u64(hash, z.reinterpret_as_uint().to_uint64())

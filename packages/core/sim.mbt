@@ -360,6 +360,14 @@ pub fn World::sim_author_hash(self : World) -> UInt64 {
       hash = hash_u64(hash, collider.flags.reinterpret_as_uint().to_uint64())
     }
   }
+  // the entities the emitters of the simulation hang on: an emitter on a
+  // child is born where they stand and sent the way they are turned
+  let above = self.launch_above(fn(slot : Int32) -> Bool {
+    self.emitters[slot].alive && self.emitters[slot].collide
+  })
+  for at in above {
+    hash = hash_launch_above(hash, self.entities[at])
+  }
   for track in self.tracks {
     if !track.alive {
       continue
@@ -371,7 +379,8 @@ pub fn World::sim_author_hash(self : World) -> UInt64 {
     let affects = (
         self.emitters[target_slot].alive && self.emitters[target_slot].collide
       ) ||
-      self.colliders[target_slot].alive
+      self.colliders[target_slot].alive ||
+      above.contains(target_slot)
     if !affects {
       continue
     }
@@ -461,6 +470,14 @@ fn World::field_author_hash(self : World, hash : UInt64) -> UInt64 {
     }
   }
   mixed = hash_u64(mixed, self.emitter_hash())
+  // the entities the emitters hang on: the place and the way their samples
+  // take are of the chain
+  let above = self.launch_above(fn(slot : Int32) -> Bool {
+    self.emitters[slot].alive
+  })
+  for at in above {
+    mixed = hash_launch_above(mixed, self.entities[at])
+  }
   for track in self.tracks {
     if !track.alive {
       continue
@@ -545,8 +562,7 @@ fn sim_spawn_slot(
   cursor : Int32,
 ) -> Unit {
   let emitter = evaluated.emitters[slot]
-  let entity = evaluated.entities[slot]
-  let at = evaluated.entity_anchored(slot)
+  let (at, turn) = sim_launch(evaluated, slot)
   let seed = emitter.seed
   let life = mul_round(
     particle_rand(item, 1, seed) / 4 + 3 * ONE / 4,
@@ -563,11 +579,11 @@ fn sim_spawn_slot(
   let axis_y = cos_q(emitter.tilt)
   let axis_ring = mul_round(axis_y, ring)
   let axis_side = mul_round(axis_x, ring)
-  let direction = Vec3::{
+  let direction = turn.turned(Vec3::{
     x: mul_round(axis_x, cos_rho) + axis_ring,
     y: mul_round(axis_y, cos_rho) - axis_side,
     z: ring_z,
-  }.rotate(Vec3::{ x: 0, y: entity.rotation.y, z: 0, })
+  })
   let speed = mul_round(
     particle_rand(item, 4, seed) * 3 / 5 + 7 * ONE / 10,
     emitter.speed,

@@ -999,13 +999,15 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
     let scale = Float::from_int(entity.scale().x) * 0.0000152587890625F
     let stretch = Float::from_int(emitter.stretch()) * 0.0000152587890625F
     let per = entity_triangles(entity)
+    // what an emitter on a chain keeps for this pass: nothing for a root
+    let frames = world.launch_frames(slot)
     for item in 0..<emitter.count() {
       if cursor + layers * 25 > PARTICLE_CAPACITY {
         break
       }
       for layer in 0..<layers {
         let moment = tick - layer
-        let (raw_x, raw_y, raw_z, fade) = world.particle(
+        let (raw_x, raw_y, raw_z, fade) = world.particle_from(
           slot,
           item,
           if moment < 0 {
@@ -1013,6 +1015,7 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
           } else {
             moment
           },
+          frames,
         )
         let (x, y, z) = framed(raw_x, raw_y, raw_z)
         let ghost = Float::from_int(layer)
@@ -1021,7 +1024,7 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
           0.0000152587890625F *
           (1.0F - ghost * 0.28F)
         if stretch > 0.0F && fade > 0 {
-          let (raw_px, raw_py, raw_pz, _) = world.particle(
+          let (raw_px, raw_py, raw_pz, _) = world.particle_from(
             slot,
             item,
             if moment < 1 {
@@ -1029,6 +1032,7 @@ fn emit_particles(world : @core.World, tick : Int32) -> Int32 {
             } else {
               moment - 1
             },
+            frames,
           )
           let (px, py, pz) = framed(raw_px, raw_py, raw_pz)
           let dx = Float::from_int(x - px) * 0.0000152587890625F

@@ -1021,9 +1021,10 @@ fn scatter_splat(
     65536.0F /
     Float::from_int(n)
   let emitter = world.emitters[index]
+  let frames = world.launch_frames(index)
   for item in 0..<emitter.count {
-    let (x, y, z, weight, vel_x, vel_y, vel_z) = world.particle_state(
-      index, item, tick,
+    let (x, y, z, weight, vel_x, vel_y, vel_z) = world.particle_state_from(
+      index, item, tick, frames,
     )
     if weight <= 0 {
       continue

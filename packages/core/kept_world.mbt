@@ -21,6 +21,7 @@ pub fn World::restore_into(self : World, target : World, whole : Bool) -> Bool {
     target.scatters = FixedArray::make(self.capacity, Scatter::empty())
     target.launch = FixedArray::make(self.capacity, Vec3L::zero())
     target.launch_turn = FixedArray::make(self.capacity, Vec3::zero())
+    target.launch_size = FixedArray::make(self.capacity, Vec3::zero())
     target.launch_state = FixedArray::make(self.capacity, 0)
     whole = true
   }
@@ -77,6 +78,7 @@ pub fn World::restore_into(self : World, target : World, whole : Bool) -> Bool {
         target.scatters[slot] = self.scatters[slot]
         target.launch[slot] = self.launch[slot]
         target.launch_turn[slot] = self.launch_turn[slot]
+        target.launch_size[slot] = self.launch_size[slot]
         target.launch_state[slot] = self.launch_state[slot]
       } else {
         target.entities[slot] = Entity::empty()
@@ -86,6 +88,7 @@ pub fn World::restore_into(self : World, target : World, whole : Bool) -> Bool {
         target.scatters[slot] = Scatter::empty()
         target.launch[slot] = Vec3L::zero()
         target.launch_turn[slot] = Vec3::zero()
+        target.launch_size[slot] = Vec3::zero()
         target.launch_state[slot] = 0
       }
     }
@@ -106,6 +109,7 @@ pub fn World::restore_into(self : World, target : World, whole : Bool) -> Bool {
         target.scatters[index] = self.scatters[index]
         target.launch[index] = self.entities[index].position()
         target.launch_turn[index] = self.entities[index].rotation()
+        target.launch_size[index] = self.entities[index].scale()
       }
     }
   }
@@ -135,6 +139,7 @@ pub fn World::evaluate_kept(self : World, tick : Int32, fresh : Bool) -> Unit {
     for slot in 0..<self.used {
       self.launch[slot] = self.entities[slot].position()
       self.launch_turn[slot] = self.entities[slot].rotation()
+      self.launch_size[slot] = self.entities[slot].scale()
       self.launch_state[slot] = if tracked[slot] { 2 } else { 1 }
     }
   }
@@ -196,6 +201,9 @@ fn kept_difference(a : World, b : World, tick : Int32) -> String {
       a.launch_turn[slot].x != b.launch_turn[slot].x ||
       a.launch_turn[slot].y != b.launch_turn[slot].y ||
       a.launch_turn[slot].z != b.launch_turn[slot].z ||
+      a.launch_size[slot].x != b.launch_size[slot].x ||
+      a.launch_size[slot].y != b.launch_size[slot].y ||
+      a.launch_size[slot].z != b.launch_size[slot].z ||
       a.launch_state[slot] != b.launch_state[slot] {
       return "the authored pose " + slot.to_string()
     }

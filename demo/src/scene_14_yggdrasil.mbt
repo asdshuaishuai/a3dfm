@@ -2129,43 +2129,6 @@ fn ygg_norns(state : AppState) -> Unit {
 }
 
 ///|
-// a turn about z of the figure's own frame
-fn ygg_turn(x : Float, y : Float, angle : Float) -> (Float, Float) {
-  (x * s_cos(angle) - y * s_sin(angle), x * s_sin(angle) + y * s_cos(angle))
-}
-
-///|
-// where the mouth of the pourer's horn stands and the way it points in the
-// world, in a pose of the table: the right arm read out from the hips, a
-// figure `scale` times the size of its own frame and turned `yaw` at `at`
-fn ygg_norn_mouth(
-  at : Vec3F,
-  yaw : Float,
-  scale : Float,
-  pose : Array[Float],
-) -> (Vec3F, Vec3F) {
-  let read = fn(x : Float, y : Float) -> (Float, Float) {
-    // the forearm's turn, the upper arm's, the torso's and the hips'
-    let (x, y) = ygg_turn(x, y, pose[6])
-    let (x, y) = ygg_turn(x, y - 0.069F, pose[5])
-    let (x, y) = ygg_turn(x, y + 0.112F, pose[1])
-    // the hips' turn is about the hips, not about the feet
-    let (x, y) = ygg_turn(x, y, pose[0])
-    (x, y + 0.185F)
-  }
-  // the mouth in the forearm's frame: the horn's place at the hand and its
-  // length forward; the way it points is that frame's own +x
-  let (x, y) = read(0.127F, -0.082F)
-  let (dx, dy) = read(1.0F, 0.0F)
-  let facing = s_v(s_cos(yaw), 0.0F, 0.0F - s_sin(yaw))
-  let lift = s_v(0.0F, 1.0F, 0.0F)
-  let along = fn(a : Float, b : Float) -> Vec3F {
-    o_add(o_scale(facing, a), o_scale(lift, b))
-  }
-  (o_add(at, o_scale(along(x, y), scale)), o_norm(along(dx, dy)))
-}
-
-///|
 // the one who pours: a figure on her bones, a horn in her right hand and the
 // water at its mouth while she pours, and her day on eleven tracks
 fn ygg_norn_pourer(
@@ -2202,26 +2165,20 @@ fn ygg_norn_pourer(
   )
   s_mat(state, horn, 0.0F, 0.35F, clearcoat=0.3F)
   engine_do(state, "parent", [to_js(horn), to_js(fore)])
-  // the water stands where the mouth is while she pours, and goes the way the
-  // mouth points then: an emitter launches from its own entity's authored
-  // place, which for a child is its place against its parent, so it cannot
-  // hang on the horn and follow it
-  let (mouth_at, mouth_way) = ygg_norn_mouth(at, yaw, 1.7F, ygg_norn_turns(400))
+  // the water hangs on the mouth of the horn and leaves it the way the horn
+  // points: an emitter on a child launches from where the chain stands at the
+  // tick its particle is born, and its cone is turned by every turn of the
+  // chain, so the water follows her arm
   let mouth = s_spawn(
     state,
     "orb",
-    mouth_at,
+    s_v(0.0F, 0.105F, 0.0F),
     s_v(0.022F, 0.022F, 0.022F),
-    rig_euler(
-      rig_rot_frame(
-        mouth_way,
-        o_cross(s_v(s_sin(yaw), 0.0F, s_cos(yaw)), mouth_way),
-        s_v(s_sin(yaw), 0.0F, s_cos(yaw)),
-      ),
-    ),
+    Vec3F::zero(),
     0xF2F4EE,
     label="norn-stream",
   )
+  engine_do(state, "parent", [to_js(mouth), to_js(horn)])
   s_mat(state, mouth, 0.0F, 0.1F, emissive=0.9F)
   let jet = js_object_new()
   js_set(jet, "target", to_js(mouth))
@@ -2230,10 +2187,12 @@ fn ygg_norn_pourer(
   js_set(jet, "spread", to_js(0.16F))
   js_set(jet, "tilt", to_js(0.0F))
   js_set(jet, "gravity", to_js(2.2F))
-  js_set(jet, "life", to_js(48))
+  // seventy five ticks of flight bring the slowest of it down to the water
+  js_set(jet, "life", to_js(104))
   js_set(jet, "period", to_js(YGG_NORN_CYCLE))
   js_set(jet, "seed", to_js(9))
-  js_set(jet, "floor", to_js(at.y - 0.3F))
+  // what falls runs out on the water of the well
+  js_set(jet, "floor", to_js(ygg_height(YGG_URD_X, YGG_URD_Z) + 0.45F))
   js_set(jet, "burst", to_js(22))
   js_set(jet, "phase", to_js(394 - YGG_NORN_LAG))
   engine_do(state, "emitter", [to_js(jet)])
@@ -2272,6 +2231,9 @@ fn ygg_norn_pourer(
       "linear",
       YGG_LOOP,
       turns[bone],
+      // the turn of the hips is hers: an absolute track on her body would
+      // take the way she faces, toward the well, away with it
+      relative=bone == 0,
     )
   }
 }

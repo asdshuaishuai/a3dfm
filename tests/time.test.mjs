@@ -1343,7 +1343,8 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   // the Norns: three at Urðarbrunnr, and one of them with a horn. Her day is 480 ticks and
   // stands 36 back, so that the pour falls where the shot of the well is nearest: her right
   // arm is down and back as she stoops to fill the horn, up with it at 798, and forward as the
-  // water leaves it from 838
+  // water leaves it from 838. The water hangs on the mouth of the horn and leaves it the way
+  // the horn points
   assert.equal(engine.observe().entities.filter((entity) => entity.label === "norn").length, 3, "three Norns at Urðarbrunnr");
   assert.equal(engine.observe().entities.filter((entity) => entity.label === "norn-horn").length, 1, "one horn among them");
   const rows = [[0, [0, 0, 0, 0.05, 0.1, 0.05, 0.1]], [200, [0, 0, 0, 0.05, 0.1, 0.05, 0.1]], [290, [-0.3, -0.8, 0.55, 0.3, 0.1, -0.35, 0.1]], [325, [-0.3, -0.8, 0.55, 0.3, 0.1, -0.35, 0.1]], [345, [-0.3, -0.8, 0.55, 0.3, 0.1, 0.45, 0.25]], [360, [0, -0.05, 0, 0.1, 0.15, 1.4, 0.3]], [390, [0, 0.1, -0.25, 0.1, 0.15, 0.2, 0.3]], [420, [0, 0.1, -0.25, 0.1, 0.15, 0.2, 0.3]], [470, [0, 0, 0, 0.05, 0.1, 0.05, 0.1]]];
@@ -1356,9 +1357,77 @@ test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its
   };
   for (const tick of [771, 798, 810, 858, 900, 1002]) close([track(45, tick).z], [arm(tick)], `tick ${tick}: her right arm`);
   assert.ok(arm(771) < -0.3 && arm(798) > 0.9 && arm(858) < 0.25, "down into the well, up with the horn, forward over the root");
+  // the turn of her hips is a track on her own body, and a relative one: an absolute track
+  // took the way she was set to face, toward the well, away with it
+  assert.equal(engine.sampleTracks(300).find((sample) => sample.id === 40).relative, true, "the turn of her hips adds to the way she was set");
+  const hornEntity = engine.observe().entities.find((entity) => entity.label === "norn-horn");
+  const streamEntity = engine.observe().entities.find((entity) => entity.label === "norn-stream");
+  assert.equal(streamEntity.parentId, hornEntity.id, "the water hangs on the horn");
   assert.equal(alive(at(800), "norn-stream"), 0, "no water before the horn tips");
-  assert.ok(alive(at(860), "norn-stream") > 10 && alive(at(880), "norn-stream") > 10, "the well's water falls on the root while the shot of the well stands there");
-  assert.equal(alive(at(940), "norn-stream"), 0, "and has run out");
+  assert.ok(alive(at(860), "norn-stream") > 10 && alive(at(880), "norn-stream") > 10, "the well's water is in the air while the shot of the well stands there");
+  // the mouth of the horn is where the chain of her arm puts it: the water, a child of the
+  // horn, stands on it at every tick, through the swing and the pour and after it
+  const drawOf = (wanted, id) => wanted.draws.find((draw) => draw.id === id);
+  const mouthOf = (draw) => [0, 1, 2].map((axis) => draw.model[4 + axis] * 0.105 + draw.model[12 + axis]);
+  for (const tick of [812, 826, 840, 852, 864, 880, 900]) {
+    const here = at(tick);
+    const held = drawOf(here, hornEntity.id);
+    const water = drawOf(here, streamEntity.id);
+    assert.ok(held && water, `tick ${tick}: the horn and its water are drawn`);
+    close([water.model[12], water.model[13], water.model[14]], mouthOf(held), `tick ${tick}: the water stands on the mouth of the horn`, 1e-4);
+  }
+  // raised to pour, the horn points forward over the water of the well and up, and every drop
+  // has left the mouth that way: a drop's flight read back, with the fall taken out of it,
+  // lies inside the cone of the horn's own way, at a speed the emitter's own law allows
+  const pouring = 854;
+  const raised = drawOf(at(pouring), hornEntity.id);
+  const pourWay = [raised.model[4], raised.model[5], raised.model[6]];
+  const pourUnit = pourWay.map((value) => value / length(pourWay));
+  const pourMouth = mouthOf(raised);
+  const toWell = flat([-9.6 - pourMouth[0], 0, 3.0 - pourMouth[2]]);
+  assert.ok(dot(flat(pourUnit), toWell) > 0.95, `the horn points over the water of the well (${dot(flat(pourUnit), toWell).toFixed(3)})`);
+  assert.ok(pourUnit[1] > 0.4 && pourUnit[1] < 0.7, `its mouth up and forward (${Math.asin(pourUnit[1]).toFixed(2)} above the flat)`);
+  const isDrawn = (tick, k) => { const m = drawOf(at(tick), streamEntity.id).particleMatrices; return Math.hypot(m[25 * k], m[25 * k + 1], m[25 * k + 2]) > 1e-6; };
+  // the matrices are a view on the engine's memory that the next tick overwrites: copied before
+  // the ticks before it are read
+  const pourDrops = Float32Array.from(drawOf(at(pouring), streamEntity.id).particleMatrices);
+  let widest = 0;
+  let slowest = Infinity;
+  let fastest = 0;
+  let read = 0;
+  for (let k = 0; k < drawOf(at(pouring), streamEntity.id).particleCount; k += 1) {
+    if (!isDrawn(pouring, k)) continue;
+    // the tick the drop was born is the first it is drawn at
+    let born = pouring;
+    while (born > 820 && isDrawn(born - 1, k)) born -= 1;
+    const seconds = (pouring - born) / 60;
+    if (seconds < 0.1) continue;
+    const place = [pourDrops[25 * k + 12], pourDrops[25 * k + 13], pourDrops[25 * k + 14]];
+    const thrown = sub(place, pourMouth).map((value, axis) => value / seconds + (axis === 1 ? 2.2 * seconds / 2 : 0));
+    const speed = length(thrown);
+    widest = Math.max(widest, Math.acos(Math.min(1, dot(thrown, pourUnit) / speed)));
+    slowest = Math.min(slowest, speed);
+    fastest = Math.max(fastest, speed);
+    read += 1;
+  }
+  // the births are spread over the twenty two ticks of the burst, so at 854 half the drops are six ticks old or more
+  assert.ok(read > 25, `${read} drops read back`);
+  assert.ok(widest < 0.2, `every drop left the mouth inside the cone of the horn's way (the widest ${widest.toFixed(3)} rad against its spread 0.16)`);
+  assert.ok(slowest > 0.95 && fastest < 1.86, `at the speeds the emitter's law gives (${slowest.toFixed(2)} to ${fastest.toFixed(2)})`);
+  // it comes down on the water of the well, inside its white stones, and has run out
+  const landing = Float32Array.from(drawOf(at(912), streamEntity.id).particleMatrices);
+  let lowest = Infinity;
+  let where = null;
+  for (let k = 0; k < drawOf(at(912), streamEntity.id).particleCount; k += 1) {
+    if (Math.hypot(landing[25 * k], landing[25 * k + 1], landing[25 * k + 2]) < 1e-6) continue;
+    if (landing[25 * k + 13] < lowest) {
+      lowest = landing[25 * k + 13];
+      where = [landing[25 * k + 12], landing[25 * k + 14]];
+    }
+  }
+  assert.ok(where && lowest < pourMouth[1] - 0.7, `the water comes down (${lowest.toFixed(2)} against the mouth at ${pourMouth[1].toFixed(2)})`);
+  assert.ok(Math.hypot(where[0] + 9.6, where[1] - 3.0) < 1.1, `over the water of the well (${where.map((value) => value.toFixed(2)).join(", ")})`);
+  assert.equal(alive(at(960), "norn-stream"), 0, "and has run out");
   assert.ok(world(at(700), "eagle") && world(at(700), "ratatoskr"), "the squirrel before the eagle is on the camera at 700");
   assert.equal(at(860).draws.filter((draw) => draw.label === "norn").length, 3, "all three in their own shot");
   // the eagle's head is a bone at the top of its neck, turned by a track of its own about the

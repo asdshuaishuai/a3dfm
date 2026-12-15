@@ -5,6 +5,7 @@ priv struct Quality {
   ssr : Bool
   ao : Bool
   bloom : Bool
+  soft_shadows : Bool
   parallax : Bool
   refraction : Bool
   indirect : Bool
@@ -42,6 +43,7 @@ fn quality_statement(
   ssr : Bool,
   ao : Bool,
   bloom : Bool,
+  soft_shadows : Bool,
   parallax : Bool,
   refraction : Bool,
   indirect : Bool,
@@ -59,6 +61,7 @@ fn quality_statement(
     ssr,
     ao,
     bloom,
+    soft_shadows,
     parallax,
     refraction,
     indirect,
@@ -76,8 +79,9 @@ fn quality_statement(
 // what an automatic level sends to the renderer: its resolution in sixteenths of the base,
 // and the effects of its rung. The dearest go first — the scene probe, which is drawn again
 // whenever anything moves and costs what the geometry costs rather than what the pixels
-// cost, then the reflection, then the occlusion — and the lowest rung keeps the edge filter
-// and the volume's because a lower resolution needs the first
+// cost, then the soft shadows — the dearest pixels of all, a blocker search behind every
+// penumbra, on the top rung alone — then the reflection, then the occlusion — and the lowest
+// rung keeps the edge filter and the volume's because a lower resolution needs the first
 fn quality_at(level : Int32) -> Quality {
   let name = quality_tier_for_level(level)
   let scale = quality_resolution(level)
@@ -87,6 +91,7 @@ fn quality_at(level : Int32) -> Quality {
     level >= QUALITY_REFLECTION_FROM,
     level >= QUALITY_OCCLUSION_FROM,
     level >= QUALITY_PREVIEW_FROM,
+    level >= QUALITY_SOFT_FROM,
     level >= QUALITY_PREVIEW_FROM,
     level >= QUALITY_PREVIEW_FROM,
     level >= QUALITY_INDIRECT_FROM,
@@ -136,6 +141,7 @@ fn quality_rescaled(tier : Quality, name : String, scale : Float) -> Quality {
     tier.ssr,
     tier.ao,
     tier.bloom,
+    tier.soft_shadows,
     tier.parallax,
     tier.refraction,
     tier.indirect,
@@ -172,9 +178,14 @@ const QUALITY_LOWEST : Int32 = 8
 const QUALITY_DOWN : Int32 = 2
 
 ///|
-// the scene probe from here, the reflection from here, the occlusion from here; below the
+// the scene probe from here, the soft shadows from here (the top rung alone: a step down
+// is two levels, and the ash at the level below the top still read 38 of the 40 ms a slow
+// window is judged by), the reflection from here, the occlusion from here; below the
 // preview set every optional effect is off
 const QUALITY_INDIRECT_FROM : Int32 = 15
+
+///|
+const QUALITY_SOFT_FROM : Int32 = 16
 
 ///|
 const QUALITY_REFLECTION_FROM : Int32 = 13
@@ -490,6 +501,7 @@ fn quality_config(tier : Quality) -> JsObject {
   js_set(config, "ssr", to_js(tier.ssr))
   js_set(config, "ao", to_js(tier.ao))
   js_set(config, "bloom", to_js(tier.bloom))
+  js_set(config, "softShadows", to_js(tier.soft_shadows))
   js_set(config, "parallaxOcclusion", to_js(tier.parallax))
   js_set(config, "refraction", to_js(tier.refraction))
   js_set(config, "sceneIndirect", to_js(tier.indirect))
@@ -526,6 +538,7 @@ fn publish_quality(state : AppState) -> JsValue {
   js_set(report, "ssr", to_js(tier.ssr))
   js_set(report, "ao", to_js(tier.ao))
   js_set(report, "bloom", to_js(tier.bloom))
+  js_set(report, "softShadows", to_js(tier.soft_shadows))
   js_set(report, "parallaxOcclusion", to_js(tier.parallax))
   js_set(report, "refraction", to_js(tier.refraction))
   js_set(report, "sceneIndirect", to_js(tier.indirect))

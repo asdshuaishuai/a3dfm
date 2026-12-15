@@ -177,6 +177,7 @@ priv struct GpuRenderer {
   mut quality_ssr : Float
   mut quality_ao : Float
   mut quality_bloom : Float
+  mut quality_soft : Float
   mut quality_parallax : Float
   mut quality_refraction : Float
   mut quality_aa : Float

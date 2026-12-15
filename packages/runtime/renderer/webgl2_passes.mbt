@@ -499,7 +499,8 @@ fn draw_color_group(
   gl_uniform1f(
     gl,
     js_get(to_js(uniforms), "uShadowSoftness"),
-    from_js(js_get(js_get(plan, "environment"), "shadowSoftness")),
+    from_js(js_get(js_get(plan, "environment"), "shadowSoftness")) *
+    renderer.quality_soft,
   )
   gl_uniform3fv(
     gl,

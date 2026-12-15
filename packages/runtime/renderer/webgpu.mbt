@@ -173,6 +173,7 @@ fn create_webgpu_renderer_state(
     quality_ssr: 1.0,
     quality_ao: 1.0,
     quality_bloom: 1.0,
+    quality_soft: 1.0,
     quality_parallax: 0.0,
     quality_refraction: 0.0,
     quality_aa: 0.0,
@@ -266,6 +267,7 @@ fn create_webgpu_renderer_state(
   js_set(quality, "ssr", to_js(true))
   js_set(quality, "ao", to_js(true))
   js_set(quality, "bloom", to_js(true))
+  js_set(quality, "softShadows", to_js(true))
   js_set(quality, "frameMs", to_js(0.0))
   js_set(quality, "switches", to_js(0))
   js_set(features, "quality", to_js(quality))
@@ -441,6 +443,7 @@ fn create_webgpu_renderer_state(
       renderer.quality_ssr = quality_flag(config, "ssr")
       renderer.quality_ao = quality_flag(config, "ao")
       renderer.quality_bloom = quality_flag(config, "bloom")
+      renderer.quality_soft = quality_flag(config, "softShadows")
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       renderer.quality_refraction = quality_opt_in(config, "refraction")
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")
@@ -988,11 +991,12 @@ fn write_uniform(
     from_js(js_get(js_get(plan, "environment"), "skyStrength")),
   )
   float_set(data, WGPU_U_SKY + 1, from_js(js_get(draw, "absorption")))
-  float_set(
-    data,
-    WGPU_U_SKY + 2,
-    from_js(js_get(js_get(plan, "environment"), "shadowSoftness")),
+  // the soft shadows are the scene's own unless the quality lever gives them up
+  let scene_softness = from_js(
+    js_get(js_get(plan, "environment"), "shadowSoftness"),
   )
+  let shadow_softness = scene_softness * renderer.quality_soft
+  float_set(data, WGPU_U_SKY + 2, shadow_softness)
   let lamps = js_get(plan, "lamps")
   let lamp_count = js_array_length(lamps)
   for index in 0..<lamp_count {

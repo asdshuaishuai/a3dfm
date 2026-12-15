@@ -311,6 +311,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     quality_ssr: 1.0,
     quality_ao: 1.0,
     quality_bloom: 1.0,
+    quality_soft: 1.0,
     quality_parallax: 0.0,
     quality_refraction: 0.0,
     quality_indirect: 0.0,
@@ -555,6 +556,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(quality, "ssr", to_js(true))
   js_set(quality, "ao", to_js(true))
   js_set(quality, "bloom", to_js(true))
+  js_set(quality, "softShadows", to_js(true))
   js_set(quality, "frameMs", to_js(0.0))
   js_set(quality, "switches", to_js(0))
   js_set(features, "quality", to_js(quality))
@@ -749,6 +751,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_ssr = quality_flag(config, "ssr")
       renderer.quality_ao = quality_flag(config, "ao")
       renderer.quality_bloom = quality_flag(config, "bloom")
+      renderer.quality_soft = quality_flag(config, "softShadows")
       renderer.quality_parallax = quality_opt_in(config, "parallaxOcclusion")
       renderer.quality_refraction = quality_opt_in(config, "refraction")
       renderer.quality_indirect = quality_opt_in(config, "sceneIndirect")

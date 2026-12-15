@@ -406,10 +406,16 @@ test("the page's tiers name every lever: final is everything, preview keeps the 
   assert.deepEqual(on("final"), levers);
   assert.deepEqual(on("preview"), ["antialias", "aoBilateral", "volumeDenoise", "parallaxOcclusion", "refraction"]);
   assert.deepEqual(on("interactive"), ["antialias", "volumeDenoise"]);
+  // the soft shadows are the dearest pixels of a lit frame, dearer than the reflection and the
+  // occlusion together: the two lower tiers shade with the shadow map's own filter, and the
+  // automatic mode keeps them on its top rung alone
+  assert.equal(quality_tier_config("final").softShadows, true);
+  assert.equal(quality_tier_config("preview").softShadows, false);
+  assert.equal(quality_tier_config("interactive").softShadows, false);
   // every opt-in lever is named, on or off, so the whole statement never falls back by accident
   for (const tier of ["interactive", "preview", "final"]) {
     const config = quality_tier_config(tier);
-    for (const key of [...levers, "ssr", "ao", "bloom"]) assert.equal(typeof config[key], "boolean", `${tier}: ${key}`);
+    for (const key of [...levers, "ssr", "ao", "bloom", "softShadows"]) assert.equal(typeof config[key], "boolean", `${tier}: ${key}`);
     assert.equal(config.antialias, true);
     // a filter never runs without the effect it filters
     if (config.aoBilateral) assert.equal(config.ao, true);
@@ -492,14 +498,14 @@ test("auto quality in the loop with a frame-time model settles on the highest le
   assert.equal(fits.switches, 2);
 });
 
-test("the automatic mode gives up its effects before its pixels: the scene probe first, then the reflection, then the occlusion", () => {
+test("the automatic mode gives up its effects before its pixels: the scene probe first, then the soft shadows, then the reflection, then the occlusion", () => {
   // every level is at least half the base, and the edge filter and the volume's are never given up
   for (let level = 8; level <= 16; level += 1) {
     const config = quality_level_config(level);
     assert.equal(config.scale, level / 16);
     assert.equal(config.antialias, true);
     assert.equal(config.volumeDenoise, true);
-    for (const key of ["ssr", "ao", "bloom", "parallaxOcclusion", "refraction", "sceneIndirect", "ssrDenoise", "aoBilateral"]) assert.equal(typeof config[key], "boolean", `${key} at ${level}`);
+    for (const key of ["ssr", "ao", "bloom", "softShadows", "parallaxOcclusion", "refraction", "sceneIndirect", "ssrDenoise", "aoBilateral"]) assert.equal(typeof config[key], "boolean", `${key} at ${level}`);
   }
   assert.equal(quality_level_config(8).scale, 0.5);
   assert.equal(quality_level_config(16).scale, 1);
@@ -510,8 +516,9 @@ test("the automatic mode gives up its effects before its pixels: the scene probe
   assert.equal(quality_level_config(14).tier, "final");
   assert.equal(quality_level_config(14).ssr, true);
   assert.equal(quality_level_config(14).ao, true);
+  assert.equal(quality_level_config(14).softShadows, false);
   // each effect turns off at its own level and stays off below it
-  for (const [key, from] of [["ssr", 13], ["ssrDenoise", 13], ["ao", 11], ["aoBilateral", 11], ["bloom", 10], ["parallaxOcclusion", 10], ["refraction", 10]]) {
+  for (const [key, from] of [["ssr", 13], ["ssrDenoise", 13], ["softShadows", 16], ["ao", 11], ["aoBilateral", 11], ["bloom", 10], ["parallaxOcclusion", 10], ["refraction", 10]]) {
     assert.equal(quality_level_config(from)[key], true, `${key} on at ${from}`);
     assert.equal(quality_level_config(from - 1)[key], false, `${key} off at ${from - 1}`);
   }

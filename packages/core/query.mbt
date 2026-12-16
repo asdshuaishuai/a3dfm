@@ -202,31 +202,68 @@ fn query_sphere_affine(
 }
 
 ///|
-fn float_subtract(a : Array[Float], b : Array[Float]) -> Array[Float] {
-  [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-///|
 fn float_dot(a : Array[Float], b : Array[Float]) -> Float {
   a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 ///|
-fn float_cross(a : Array[Float], b : Array[Float]) -> Array[Float] {
-  [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
+// whether the ray in the mesh's own frame reaches the mesh's box at all. The
+// box is grown by a margin and only the ray's forward half counts (a hit has
+// to be ahead of the camera), so a triangle the test would accept never goes
+// out with its mesh
+fn query_mesh_reachable(
+  mesh : Mesh,
+  local_origin : Array[Float],
+  local_direction : Array[Float],
+) -> Bool {
+  let bounds = mesh.bounds
+  let low = [
+    bounds.min_x - 0.0001F,
+    bounds.min_y - 0.0001F,
+    bounds.min_z - 0.0001F,
   ]
+  let high = [
+    bounds.max_x + 0.0001F,
+    bounds.max_y + 0.0001F,
+    bounds.max_z + 0.0001F,
+  ]
+  let mut near_t = 0.0F
+  let mut far_t = 1.0E30F
+  for axis in 0..<3 {
+    let origin = local_origin[axis]
+    let direction = local_direction[axis]
+    if direction > -0.000000000001F && direction < 0.000000000001F {
+      if origin < low[axis] || origin > high[axis] {
+        return false
+      }
+    } else {
+      let inverse = 1.0F / direction
+      let mut first = (low[axis] - origin) * inverse
+      let mut second = (high[axis] - origin) * inverse
+      if first > second {
+        let held = first
+        first = second
+        second = held
+      }
+      if first > near_t {
+        near_t = first
+      }
+      if second < far_t {
+        far_t = second
+      }
+      if near_t > far_t {
+        return false
+      }
+    }
+  }
+  true
 }
 
 ///|
-fn mesh_vertex(mesh : Mesh, index : Int32) -> Array[Float] {
-  let cursor = index * MESH_VERTEX_FLOATS
-  [mesh.vertices[cursor], mesh.vertices[cursor + 1], mesh.vertices[cursor + 2]]
-}
-
-///|
+// The nearest the ray comes to a triangle of the mesh, as the world's fixed
+// points; 0 when it meets none. The mesh's box says first whether the ray
+// reaches the mesh at all, and a triangle is then tested in scalars: the
+// arithmetic the test always had, in its order, so that a hit is the same hit
 fn query_mesh(
   store : MeshStore,
   model : Mat4,
@@ -239,41 +276,69 @@ fn query_mesh(
     Some(mesh) => mesh
     None => return 0
   }
-  if mesh.is_lines() {
+  if mesh.is_lines() ||
+    !query_mesh_reachable(mesh, local_origin, local_direction) {
     return 0
   }
   let mut nearest = FAR
+  let origin_x = local_origin[0]
+  let origin_y = local_origin[1]
+  let origin_z = local_origin[2]
+  let direction_x = local_direction[0]
+  let direction_y = local_direction[1]
+  let direction_z = local_direction[2]
+  let vertices = mesh.vertices
+  let indices = mesh.indices
   for triangle in 0..<(mesh.index_count() / 3) {
     let cursor = triangle * 3
-    let v0 = mesh_vertex(mesh, mesh.indices[cursor].reinterpret_as_int())
-    let v1 = mesh_vertex(mesh, mesh.indices[cursor + 1].reinterpret_as_int())
-    let v2 = mesh_vertex(mesh, mesh.indices[cursor + 2].reinterpret_as_int())
-    let edge1 = float_subtract(v1, v0)
-    let edge2 = float_subtract(v2, v0)
-    let p = float_cross(local_direction, edge2)
-    let determinant = float_dot(edge1, p)
+    let a = indices[cursor].reinterpret_as_int() * MESH_VERTEX_FLOATS
+    let b = indices[cursor + 1].reinterpret_as_int() * MESH_VERTEX_FLOATS
+    let c = indices[cursor + 2].reinterpret_as_int() * MESH_VERTEX_FLOATS
+    let v0x = vertices[a]
+    let v0y = vertices[a + 1]
+    let v0z = vertices[a + 2]
+    let v1x = vertices[b]
+    let v1y = vertices[b + 1]
+    let v1z = vertices[b + 2]
+    let v2x = vertices[c]
+    let v2y = vertices[c + 1]
+    let v2z = vertices[c + 2]
+    let edge1x = v1x - v0x
+    let edge1y = v1y - v0y
+    let edge1z = v1z - v0z
+    let edge2x = v2x - v0x
+    let edge2y = v2y - v0y
+    let edge2z = v2z - v0z
+    let px = direction_y * edge2z - direction_z * edge2y
+    let py = direction_z * edge2x - direction_x * edge2z
+    let pz = direction_x * edge2y - direction_y * edge2x
+    let determinant = edge1x * px + edge1y * py + edge1z * pz
     if determinant > -0.000001F && determinant < 0.000001F {
       continue
     }
     let inverse = 1.0F / determinant
-    let offset = float_subtract(local_origin, v0)
-    let u = float_dot(offset, p) * inverse
+    let offset_x = origin_x - v0x
+    let offset_y = origin_y - v0y
+    let offset_z = origin_z - v0z
+    let u = (offset_x * px + offset_y * py + offset_z * pz) * inverse
     if u < 0.0F || u > 1.0F {
       continue
     }
-    let q = float_cross(offset, edge1)
-    let v = float_dot(local_direction, q) * inverse
+    let qx = offset_y * edge1z - offset_z * edge1y
+    let qy = offset_z * edge1x - offset_x * edge1z
+    let qz = offset_x * edge1y - offset_y * edge1x
+    let v = (direction_x * qx + direction_y * qy + direction_z * qz) * inverse
     if v < 0.0F || u + v > 1.0F {
       continue
     }
-    let distance = float_dot(edge2, q) * inverse
+    let distance = (edge2x * qx + edge2y * qy + edge2z * qz) * inverse
     if distance <= 0.0F {
       continue
     }
     let hit = [
-      v0[0] + edge1[0] * u + edge2[0] * v,
-      v0[1] + edge1[1] * u + edge2[1] * v,
-      v0[2] + edge1[2] * u + edge2[2] * v,
+      v0x + edge1x * u + edge2x * v,
+      v0y + edge1y * u + edge2y * v,
+      v0z + edge1z * u + edge2z * v,
     ]
     let hit_distance = world_distance(model, world_origin, hit)
     if hit_distance > 0 && hit_distance < nearest {

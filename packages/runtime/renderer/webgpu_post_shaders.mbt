@@ -2197,3 +2197,113 @@ const VOLUME_DENOISE_SHADER : String =
   #|  return select(centre, sum / weights, weights > 1e-5);
   #|}
   #|
+
+///|
+// The declared history's pass on WebGPU (temporal.mbt has its rules; the WebGL2
+// twin is TEMPORAL_FRAGMENT_SOURCE). It reads the shaded frame at the plan's size,
+// the camera depth the depth pre-pass laid down, and the frame before this one at
+// the output size; it writes the frame as it is shown. The depth pre-pass projects
+// the way the shadow program does, at the pixel centres and without the frame's
+// shift, so the texel nearest a pixel is the one whose depth stands for it
+const TEMPORAL_SHADER : String =
+  #|struct TemporalUniform {
+  #|  previousViewProjection: mat4x4f,
+  #|  inverseViewProjection: mat4x4f,
+  #|  sceneTexel: vec2f,
+  #|  jitter: vec2f,
+  #|  weight: f32,
+  #|};
+  #|
+  #|@group(0) @binding(0) var<uniform> temporal: TemporalUniform;
+  #|
+  #|@group(1) @binding(1) var source: texture_2d<f32>;
+  #|@group(1) @binding(6) var sceneDepth: texture_depth_2d;
+  #|@group(1) @binding(7) var postSampler: sampler;
+  #|@group(1) @binding(8) var history: texture_2d<f32>;
+  #|
+  #|struct PostVertexOutput {
+  #|  @builtin(position) position: vec4f,
+  #|  @location(0) uv: vec2f,
+  #|};
+  #|
+  #|@vertex
+  #|fn postVertex(@builtin(vertex_index) index: u32) -> PostVertexOutput {
+  #|  let p = vec2f(f32((index << 1) & 2), f32(index & 2));
+  #|  var output: PostVertexOutput;
+  #|  output.position = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  #|  output.uv = p;
+  #|  return output;
+  #|}
+  #|
+  #|fn temporalWeight(distance: f32) -> f32 {
+  #|  let d = abs(distance);
+  #|  if (d < 1.0) {
+  #|    return 1.5 * d * d * d - 2.5 * d * d + 1.0;
+  #|  }
+  #|  if (d < 2.0) {
+  #|    return -0.5 * d * d * d + 2.5 * d * d - 4.0 * d + 2.0;
+  #|  }
+  #|  return 0.0;
+  #|}
+  #|
+  #|fn sceneColour(uv: vec2f) -> vec3f {
+  #|  // the post convention: the frame's rows run the other way here
+  #|  return textureSampleLevel(source, postSampler, vec2f(uv.x, 1.0 - uv.y), 0.0).rgb;
+  #|}
+  #|
+  #|@fragment
+  #|fn temporalFragment(input: PostVertexOutput) -> @location(0) vec4f {
+  #|  let uv = input.uv;
+  #|  // where the output pixel truly sits on the shaded grid, the frame's own shift taken off
+  #|  let place = uv / temporal.sceneTexel - vec2f(0.5) + temporal.jitter;
+  #|  let cell = floor(place);
+  #|  let within = fract(place);
+  #|  var current = vec3f(0.0);
+  #|  var total = 0.0;
+  #|  for (var y: i32 = -1; y <= 2; y += 1) {
+  #|    for (var x: i32 = -1; x <= 2; x += 1) {
+  #|      let weight = temporalWeight(f32(x) - within.x) * temporalWeight(f32(y) - within.y);
+  #|      current += sceneColour((cell + vec2f(f32(x), f32(y)) + vec2f(0.5)) * temporal.sceneTexel) * weight;
+  #|      total += weight;
+  #|    }
+  #|  }
+  #|  current = current / total;
+  #|  // the shaded samples round the one this pixel reads may not let the frame before it out of their range
+  #|  var low = current;
+  #|  var high = current;
+  #|  for (var y: i32 = -1; y <= 1; y += 1) {
+  #|    for (var x: i32 = -1; x <= 1; x += 1) {
+  #|      let held = sceneColour((cell + vec2f(f32(x), f32(y)) + vec2f(0.5)) * temporal.sceneTexel);
+  #|      low = min(low, held);
+  #|      high = max(high, held);
+  #|    }
+  #|  }
+  #|  // the depth is laid down at the pixel centres, unshifted, one texel to a shaded
+  #|  // sample: the texel this pixel lies in is the one whose depth stands for it
+  #|  let depthSize = vec2i(textureDimensions(sceneDepth));
+  #|  let depthPixel = clamp(
+  #|    vec2i(floor(uv * vec2f(depthSize))),
+  #|    vec2i(0),
+  #|    depthSize - vec2i(1),
+  #|  );
+  #|  let depth = textureLoad(
+  #|    sceneDepth,
+  #|    vec2i(depthPixel.x, depthSize.y - 1 - depthPixel.y),
+  #|    0,
+  #|  );
+  #|  // the pixel is put back into the world where it is shown, with the depth of the sample nearest it
+  #|  let world = temporal.inverseViewProjection * vec4f(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  #|  let before = temporal.previousViewProjection * vec4f(world.xyz / world.w, 1.0);
+  #|  var beforeUv = before.xy / before.w * 0.5 + 0.5;
+  #|  if (depth >= 0.99999 || before.w <= 0.0 || beforeUv.x < 0.0 || beforeUv.x > 1.0 || beforeUv.y < 0.0 || beforeUv.y > 1.0) {
+  #|    beforeUv = uv;
+  #|  }
+  #|  var colour = current;
+  #|  // the first frame after a reset keeps nothing, and does not read what it would keep
+  #|  if (temporal.weight > 0.0) {
+  #|    let held = textureSampleLevel(history, postSampler, vec2f(beforeUv.x, 1.0 - beforeUv.y), 0.0).rgb;
+  #|    colour = mix(current, clamp(held, low, high), temporal.weight);
+  #|  }
+  #|  return vec4f(colour, 1.0);
+  #|}
+  #|

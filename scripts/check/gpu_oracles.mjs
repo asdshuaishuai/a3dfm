@@ -1,4 +1,4 @@
-// Analytic physics and rendering oracles (100 checks x 2 backends = 200),
+// Analytic physics and rendering oracles (111 checks x 2 backends = 222),
 // split from scripts/check/gpu.mjs (V2 work package 5.5 / E7).
 import { writeFile } from "node:fs/promises";
 
@@ -5694,12 +5694,92 @@ async function pageOracles(config) {
       // how many of the other centres moved when the last cube was hidden
       moved: manyLit.reds.filter((value, index) => index < 195 && value !== manyHidden.reds[index]).length,
     };
+    // The declared history (next-version design §17.49): the scene shaded at half the
+    // size it is shown at and rebuilt from the frames before it. Three slabs turned off
+    // the axes on a floor, so every edge crosses pixels at a slope and what separates the
+    // rebuilt frame from the full one is the coverage of those edges alone. A still scene:
+    // the plan is the same at every tick, so a frame differs from another only by what
+    // the history holds
+    const temporalStage = () => {
+      engine.reset(119);
+      engine.spawn({ shape: "cube", position: [0, -0.05, 0], scale: [6, 0.05, 6], color: 0x808080 });
+      engine.spawn({ shape: "cube", position: [-1.2, 0.65, 0], rotation: [0, 0.5, 0], scale: [0.7, 0.7, 0.7], color: 0xc04030 });
+      engine.spawn({ shape: "cube", position: [0.9, 0.4, -0.6], rotation: [0, -0.35, 0], scale: [0.45, 0.45, 0.9], color: 0x3060c0 });
+      engine.spawn({ shape: "orb", position: [0.1, 0.4, 1.1], scale: [0.4, 0.4, 0.4], color: 0xd8d0c0 });
+      engine.camera([0, 1.6, 4.2], [0, 0.4, 0]);
+      engine.light([3, 6, 4], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.35, bloomStrength: 0, shadowSoftness: 0 });
+    };
+    const temporalRenderer = backend === "webgl2" ? glRenderer : gpu;
+    const temporalLever = (on) => {
+      temporalRenderer.setOutputSize(on ? 768 : 0, on ? 480 : 0);
+      temporalRenderer.setQuality({ temporalUp: on });
+    };
+    const temporalDraw = async (tick) => {
+      engine.renderAt(tick);
+      return capture(engine, backend);
+    };
+    // the mean distance of two frames over their pixels, and the most a channel's mean stands from the other frame's
+    const temporalGap = (p, q) => {
+      let sum = 0;
+      for (let i = 0; i < p.length; i += 4) sum += (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2])) / 3;
+      return sum / (p.length / 4);
+    };
+    const temporalShift = (p, q) => {
+      let worst = 0;
+      for (let c = 0; c < 3; c += 1) {
+        let sum = 0;
+        for (let i = c; i < p.length; i += 4) sum += p[i] - q[i];
+        worst = Math.max(worst, Math.abs(sum / (p.length / 4)));
+      }
+      return worst;
+    };
+    temporalStage();
+    // the history off: the frame is shaded and shown at the full size
+    temporalLever(false);
+    engine.frameSize(768, 480);
+    const temporalFull = await temporalDraw(10);
+    // on: shaded at half the size, shown at the full one. The first frame has nothing behind it
+    temporalLever(true);
+    engine.frameSize(384, 240);
+    const temporalFirst = await temporalDraw(10);
+    const temporalFeature = temporalRenderer.features.temporalUp;
+    const temporalCountFirst = temporalRenderer.historyFrames();
+    let temporalSettled = temporalFirst;
+    for (let frame = 0; frame < 16; frame += 1) temporalSettled = await temporalDraw(10);
+    const temporalCountSettled = temporalRenderer.historyFrames();
+    // a jump is a new film: the frame after it is a first frame again, whatever stood before
+    const temporalAfterSeek = await temporalDraw(900);
+    const temporalCountSeek = temporalRenderer.historyFrames();
+    // and the first film again from its first frame to its seventeenth: the same film
+    const temporalAgain = await temporalDraw(10);
+    for (let frame = 0; frame < 15; frame += 1) await temporalDraw(10);
+    const temporalReplay = await temporalDraw(10);
+    // off again, at the full size: the plain frame, as it was before the history came on
+    temporalLever(false);
+    engine.frameSize(768, 480);
+    const temporalOff = await temporalDraw(10);
+    const temporal = {
+      feature: temporalFeature,
+      depth: temporalRenderer.features.temporalDepth,
+      first: temporalGap(temporalFull, temporalFirst),
+      settled: temporalGap(temporalFull, temporalSettled),
+      firstShift: temporalShift(temporalFull, temporalFirst),
+      settledShift: temporalShift(temporalFull, temporalSettled),
+      // the first frame of a film is always the same frame, and depends on nothing that stood before it
+      rest: Math.max(maxDiff(temporalFirst, temporalAfterSeek), maxDiff(temporalFirst, temporalAgain)),
+      replay: maxDiff(temporalSettled, temporalReplay),
+      off: maxDiff(temporalFull, temporalOff),
+      // the frames the history holds after the first frame of a film, its seventeenth, and a jump
+      counts: [temporalCountFirst, temporalCountSettled, temporalCountSeek],
+    };
     results[backend] = {
       farOrigin,
       skyAzimuth,
       culling,
       shadowFit,
       manyDraws,
+      temporal,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain), filtered: filteredEdge.absolute, filteredShift: maxDiff(stillFiltered, stillAa) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
@@ -6425,6 +6505,27 @@ export async function runPhysics(connect, DEMO_URL) {
         const ok = name === "stillRepeat" ? finding.measured <= finding.limit : Math.abs(finding.measured / finding.expected - 1) <= 0.02;
         failed ||= !ok;
         console.log(`  ${name.padEnd(17)} ${ok ? "pass" : "FAIL"}  ${text} ${finding.measured.toFixed(3)}${name === "stillLevel" ? ` against ${finding.expected.toFixed(3)}` : ""}`);
+      }
+      {
+        // The declared history, four findings off one measurement (next-version design §17.49)
+        const finding = entry.temporal;
+        if (process.env.TRACE) console.log(`  temporal raw ${JSON.stringify(finding)}`);
+        const leverOn = finding.feature === "taa-upsample" && ["main-pass-resolved", "pre-pass-centres"].includes(finding.depth);
+        const named = {
+          temporalRest: leverOn && finding.rest <= 0,
+          // the history brings the frame no nearer a tint of its own: the mean of a channel moves no farther from the full frame's than the first frame's did
+          temporalConverge: finding.settled <= finding.first * 1.02 && finding.settledShift <= finding.firstShift + 0.05,
+          temporalReplay: finding.replay <= 0,
+          temporalReset: finding.counts[0] === 1 && finding.counts[1] === 17 && finding.counts[2] === 1,
+          // and the lever off is the frame every frame took before
+          temporalOff: finding.off <= 0,
+        };
+        for (const [name, ok] of Object.entries(named)) failed ||= !ok;
+        console.log(`  ${"temporalRest".padEnd(17)} ${named.temporalRest ? "pass" : "FAIL"}  the scene shaded at half the size and shown at the full one: the first frame of a film is byte-identical to the first frame of the film drawn before and after a jump (largest difference ${finding.rest}), features.temporalUp ${finding.feature}, the depth ${finding.depth}`);
+        console.log(`  ${"temporalConverge".padEnd(17)} ${named.temporalConverge ? "pass" : "FAIL"}  the same tick drawn seventeen times: the mean distance from the full frame ${finding.settled.toFixed(3)} levels against ${finding.first.toFixed(3)} on the first frame (no farther), the mean of a channel stands ${finding.settledShift.toFixed(3)} levels from the full frame's, ${finding.firstShift.toFixed(3)} on the first frame (no more than 0.05 farther)`);
+        console.log(`  ${"temporalReplay".padEnd(17)} ${named.temporalReplay ? "pass" : "FAIL"}  the film drawn twice from its first frame: the seventeenth frame byte-identical (largest difference ${finding.replay})`);
+        console.log(`  ${"temporalReset".padEnd(17)} ${named.temporalReset ? "pass" : "FAIL"}  frames the history holds: ${finding.counts.join(" / ")} after the first frame, the seventeenth and a jump (1 / 17 / 1)`);
+        console.log(`  ${"temporalOff".padEnd(17)} ${named.temporalOff ? "pass" : "FAIL"}  the lever off again after the film, the full size back: the plain frame byte-identical to the one before the history came on (largest difference ${finding.off})`);
       }
       for (const [name, text, below] of [["cutoutAbove", "card at 0.6 under cutout, wall light left over", true], ["aoIndirect", "occluded corner under ambient light alone, with occlusion over without", true], ["lampShadow", "point under the card, lamp light left over the no-lamp level", true], ["lampLit", "point beside the shadow, shift relative to the lamp level", true], ["ambientHemisphere", "wall seen from above over level, hemisphere model", true], ["ambientMonotonic", "block top over side, sky model", false]]) {
         const finding = entry[name];

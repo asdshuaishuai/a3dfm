@@ -470,6 +470,14 @@ fn frame_base(state : AppState) -> (Int32, Int32) {
 }
 
 ///|
+// a tier that shades under the base size shows the base size: the declared history
+// rebuilds the frame there (next-version design §17.49). The final tier shades what
+// it shows and keeps the path every frame took before
+fn quality_temporal(tier : Quality) -> Bool {
+  tier.scale < 1.0F
+}
+
+///|
 fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   let base = frame_base(state)
   state.frame_base_width = base.0
@@ -480,6 +488,14 @@ fn apply_quality(state : AppState, refresh~ : Bool = true) -> Unit {
   let width = if width < 64 { 64 } else { width }
   let height = if height < 64 { 64 } else { height }
   ignore(call_engine(state, "frameSize", [to_js(width), to_js(height)]))
+  // the size the frame is shown at: the base size where the history rebuilds the
+  // frame, and otherwise none, which is the shaded size
+  let shown = if quality_temporal(quality_current(state)) {
+    (base.0, base.1)
+  } else {
+    (0, 0)
+  }
+  renderer_do(state, "setOutputSize", [to_js(shown.0), to_js(shown.1)])
   let config = quality_config(quality_current(state))
   // the probe's round is the chapter's choice, and a statement is whole: it is named every time
   js_set(config, "sceneIndirectStride", to_js(state.indirect_stride))
@@ -512,6 +528,7 @@ fn quality_config(tier : Quality) -> JsObject {
   js_set(config, "anisotropy", to_js(tier.anisotropy))
   js_set(config, "volumeResolution", to_js(tier.volume_resolution))
   js_set(config, "volumeSteps", to_js(tier.volume_steps))
+  js_set(config, "temporalUp", to_js(quality_temporal(tier)))
   config
 }
 
@@ -554,12 +571,19 @@ fn publish_quality(state : AppState) -> JsValue {
     js_get(to_js(features), "volumeResolution"),
   )
   js_set(report, "volumeSteps", js_get(to_js(features), "volumeSteps"))
+  // the declared history: whether this tier rebuilds the frame from the frames before
+  // it, and how many of them the frame shown keeps behind it
+  js_set(report, "temporalUp", to_js(quality_temporal(tier)))
+  js_set(report, "historyFrames", call_renderer(state, "historyFrames", []))
   js_set(report, "frameMs", to_js(state.quality_state.frame_ms))
   js_set(report, "switches", to_js(state.quality_state.switches))
   let features : JsObject = from_js(js_get(state.renderer, "features"))
   js_set(features, "quality", to_js(report))
+  // what the lower rungs gain: a frame shaded under the base size is rebuilt from
+  // the frames before it, so it shows no stair edge and no shimmer
+  let history = if quality_temporal(tier) { "，时间升采样" } else { "" }
   let label = if state.quality_auto {
-    "（按帧时间自动，内部分辨率 \{fixed2(scale)}，\{state.frame_base_width}×\{state.frame_base_height} 的）"
+    "（按帧时间自动，内部分辨率 \{fixed2(scale)}，\{state.frame_base_width}×\{state.frame_base_height} 的\{history}）"
   } else {
     "（手动）"
   }

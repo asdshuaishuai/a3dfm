@@ -199,6 +199,10 @@ priv struct GpuRenderer {
   mut haze_distance : Float
   mut jitter_x : Float
   mut jitter_y : Float
+  // the declared history (temporal.mbt has its rules), and where the frame before
+  // this one drew the world from
+  temporal : TemporalState
+  temporal_previous : FixedArray[Float]
   mut lens_x : Float
   mut lens_y : Float
   mut lens_focus : Float

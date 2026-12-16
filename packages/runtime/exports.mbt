@@ -166,6 +166,39 @@ pub fn temporal_frame(
 }
 
 ///|
+#export_name("temporal_wanted")
+pub fn temporal_wanted(
+  state : @renderer.TemporalState,
+  still : Bool,
+  width : Int32,
+  height : Int32,
+) -> Bool {
+  @renderer.temporal_wanted(state, still, width, height)
+}
+
+///|
+#export_name("temporal_begin")
+pub fn temporal_begin(
+  state : @renderer.TemporalState,
+  tick : Int32,
+  install : String,
+  output_width : Int32,
+  output_height : Int32,
+  scene_width : Int32,
+  scene_height : Int32,
+) -> Bool {
+  @renderer.temporal_begin(
+    state, tick, install, output_width, output_height, scene_width, scene_height,
+  )
+}
+
+///|
+#export_name("temporal_weight")
+pub fn temporal_weight(state : @renderer.TemporalState) -> Float {
+  @renderer.temporal_weight(state)
+}
+
+///|
 #export_name("temporal_jitter")
 pub fn temporal_jitter(index : Int32) -> JsArray {
   let (x, y) = @renderer.temporal_jitter(index)

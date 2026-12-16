@@ -2418,6 +2418,7 @@ fn present_scene(
   linear : Bool,
   lens~ : Bool = false,
   filtered~ : Bool = true,
+  temporal~ : Bool = false,
 ) -> Unit raise {
   let gl = renderer.gl
   let environment = js_get(plan, "environment")
@@ -2444,8 +2445,9 @@ fn present_scene(
   }
   profile_mark(renderer, "bloom")
   // a still is accumulated from jittered samples and needs no edge filter: presenting
-  // it through one would only blur the coverage the samples already got right
-  let run_aa = renderer.quality_aa > 0.5 && filtered
+  // it through one would only blur the coverage the samples already got right; so is
+  // a frame rebuilt from the history
+  let run_aa = renderer.quality_aa > 0.5 && filtered && !temporal
   if run_aa {
     ensure_aa_target(renderer, width, height)
     gl_bind_framebuffer(
@@ -2487,7 +2489,14 @@ fn present_scene(
   )
   gl_bind_vao(gl, to_js(renderer.present_vao))
   gl_active_texture(gl, gl_const(gl, "TEXTURE0"))
-  if renderer.scene_texture is Some(texture) {
+  if temporal {
+    // the frame as the history rebuilt it, at the size it is shown at
+    gl_bind_texture(
+      gl,
+      gl_const(gl, "TEXTURE_2D"),
+      to_js(renderer.temporal_texture.unwrap()),
+    )
+  } else if renderer.scene_texture is Some(texture) {
     gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
   }
   gl_uniform1i(gl, js_get(to_js(uniforms), "uSceneColor"), 0)

@@ -315,6 +315,16 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     aa_framebuffer: None,
     aa_width: 0,
     aa_height: 0,
+    temporal: temporal_state_new(),
+    temporal_program: None,
+    temporal_uniforms: None,
+    temporal_texture: None,
+    temporal_framebuffer: None,
+    temporal_history: None,
+    temporal_history_framebuffer: None,
+    temporal_width: 0,
+    temporal_height: 0,
+    temporal_previous: FixedArray::make(16, 0.0F),
     quality_ao_bilateral: 0.0,
     ao_bilateral: None,
     ao_full_texture: None,
@@ -737,6 +747,25 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(api, "getError", to_js(fn() -> Int32 { gl_get_error(renderer.gl) }))
   js_set(
     api,
+    "setOutputSize",
+    to_js(fn(width : JsValue, height : JsValue) -> Unit {
+      renderer.temporal.output_width = js_int_or(width, 0)
+      renderer.temporal.output_height = js_int_or(height, 0)
+    }),
+  )
+  js_set(
+    api,
+    "historyFrames",
+    to_js(fn() -> Int32 {
+      if renderer.temporal.enabled {
+        renderer.temporal.frames
+      } else {
+        0
+      }
+    }),
+  )
+  js_set(
+    api,
     "setProfile",
     to_js(fn(enabled : Bool) -> Unit { renderer.profile = enabled }),
   )
@@ -760,6 +789,15 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
       renderer.quality_volume_denoise = quality_opt_in(config, "volumeDenoise")
       renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
+      renderer.temporal.enabled = quality_opt_in(config, "temporalUp") > 0.5
+      js_set(
+        renderer.features,
+        "temporalUp",
+        to_js(if renderer.temporal.enabled { "taa-upsample" } else { "off" }),
+      )
+      // the depth the history is rebuilt from: this backend's main pass is
+      // multisampled, and its own depth, resolved, is what the pass reads
+      js_set(renderer.features, "temporalDepth", to_js("main-pass-resolved"))
       let stride = probe_stride_of(config)
       if stride != renderer.probe_schedule.stride {
         renderer.probe_schedule.stride = stride
@@ -1231,8 +1269,39 @@ fn render_color(
   let gl = renderer.gl
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
-  js_set(renderer.canvas, "width", to_js(width))
-  js_set(renderer.canvas, "height", to_js(height))
+  let temporal = temporal_active(renderer, width, height)
+  if temporal {
+    // whether the history starts over is decided before anything is drawn, so the
+    // shaded frame is sampled at the first of the rules' places in a pixel whenever
+    // it is a film's first frame; the depth laid down first follows it, and the
+    // history is rebuilt from where each sample truly was
+    ignore(
+      temporal_begin(
+        renderer.temporal,
+        js_int(plan, "tick"),
+        js_string(plan, "installHashHex"),
+        renderer.temporal.output_width,
+        renderer.temporal.output_height,
+        width,
+        height,
+      ),
+    )
+    let (jitter_x, jitter_y) = temporal_jitter(renderer.temporal.frames)
+    renderer.jitter_x = jitter_x
+    renderer.jitter_y = jitter_y
+  }
+  let shown_width = if temporal {
+    renderer.temporal.output_width
+  } else {
+    width
+  }
+  let shown_height = if temporal {
+    renderer.temporal.output_height
+  } else {
+    height
+  }
+  js_set(renderer.canvas, "width", to_js(shown_width))
+  js_set(renderer.canvas, "height", to_js(shown_height))
   gl_viewport(gl, 0, 0, width, height)
   profile_mark(renderer, "start")
   let groups = ordered_groups(plan, groups)
@@ -1378,7 +1447,8 @@ fn render_color(
     has_lens ||
     has_auto_exposure ||
     has_aa ||
-    indirect
+    indirect ||
+    temporal
   let linear = offscreen && renderer.hdr
   if renderer.present_only {
     if has_bloom {
@@ -1643,6 +1713,9 @@ fn render_color(
       }
       resolve_color(renderer, width, height)
       profile_mark(renderer, "resolve")
+      if temporal {
+        run_temporal_gl(renderer, plan, width, height)
+      }
       if renderer.still {
         accumulate_frame(renderer, width, height)
       } else {
@@ -1657,12 +1730,13 @@ fn render_color(
         present_scene(
           renderer,
           plan,
-          width,
-          height,
+          shown_width,
+          shown_height,
           has_bloom,
           bloom_strength,
           linear,
           lens=has_lens,
+          temporal~,
         )
       }
     }
@@ -1673,6 +1747,11 @@ fn render_color(
   gl_disable(gl, gl_const(gl, "BLEND"))
   gl_depth_mask(gl, true)
   gl_bind_vao(gl, js_null())
+  if temporal {
+    // the shift was this frame's alone
+    renderer.jitter_x = 0.0
+    renderer.jitter_y = 0.0
+  }
 }
 
 ///|

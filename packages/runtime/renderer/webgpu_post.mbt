@@ -90,7 +90,11 @@ const POST_PASS_SSR_DENOISE_SECOND : Int32 = 27
 const POST_PASS_VOLUME_DENOISE : Int32 = 28
 
 ///|
-const POST_PASS_COUNT : Int32 = 29
+// the declared history: the frame lifted to the output size and mixed with the one before it
+const POST_PASS_TEMPORAL : Int32 = 29
+
+///|
+const POST_PASS_COUNT : Int32 = 30
 
 ///|
 const POST_UNIFORM_FLOATS : Int32 = 96
@@ -206,6 +210,12 @@ priv struct GpuPost {
   luma_down : GpuTarget
   luma_avg : GpuTarget
   mut aa_frame : GpuTarget
+  // the declared history's frame and the frame before it, at the output size
+  temporal_pipeline : GpuRenderPipeline
+  mut temporal_first : GpuTarget
+  mut temporal_second : GpuTarget
+  // which of the two the frame before this one wrote
+  mut temporal_history_second : Bool
   mut groups : JsObject
   mut version : Int32
   mut width : Int32
@@ -1030,6 +1040,16 @@ fn create_gpu_post(
     luma_down: create_target(device, 16, 16, "rgba16float"),
     luma_avg: create_target(device, 1, 1, "rgba16float"),
     aa_frame: empty_target(),
+    temporal_pipeline: create_post_pipeline(
+      device,
+      gpu_create_shader_module(device, TEMPORAL_SHADER),
+      "temporalFragment",
+      "rgba16float",
+      post_pipeline_layout,
+    ),
+    temporal_first: empty_target(),
+    temporal_second: empty_target(),
+    temporal_history_second: false,
     ao_full: empty_target(),
     groups: js_object_new(),
     version: 0,

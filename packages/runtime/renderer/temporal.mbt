@@ -44,6 +44,25 @@ pub fn temporal_state_new() -> TemporalState {
 }
 
 ///|
+// Whether the frame drawn for a plan of this size goes through the history: the
+// lever is on, this is no still, an output size was named, it is not the plan's
+// own size, and it is not smaller than the plan on either side (the history lifts
+// a frame; to shade more than is shown is the still path's business, not this
+// one's). Both renderers ask this one question, so they answer it alike
+pub fn temporal_wanted(
+  state : TemporalState,
+  still : Bool,
+  width : Int32,
+  height : Int32,
+) -> Bool {
+  state.enabled &&
+  !still &&
+  state.output_width >= width &&
+  state.output_height >= height &&
+  (state.output_width != width || state.output_height != height)
+}
+
+///|
 // How much of the frame before this one the rebuilt frame keeps: nothing for
 // the first frame after a reset, half of the second, and at most fifteen
 // sixteenths
@@ -59,10 +78,12 @@ pub fn temporal_history_weight(frames : Int32) -> Float {
 }
 
 ///|
-// The weight the frame drawn now gives the frame before it. The history starts
-// over when the installation changed, when either size changed, or when the
-// tick did not move on by exactly nothing or one: a seek is a new film
-pub fn temporal_frame(
+// The first half of a frame's decision, taken before the frame is drawn: whether
+// the history starts over. It does when the installation changed, when either size
+// changed, or when the tick did not move on by exactly nothing or one: a seek is a
+// new film. The jitter is chosen after it, so the first frame of a film is sampled
+// in the same place whatever stood before it
+pub fn temporal_begin(
   state : TemporalState,
   tick : Int32,
   install : String,
@@ -70,11 +91,11 @@ pub fn temporal_frame(
   output_height : Int32,
   scene_width : Int32,
   scene_height : Int32,
-) -> Float {
+) -> Bool {
   if !state.enabled {
     state.frames = 0
     state.tick = tick
-    return 0.0F
+    return true
   }
   let moved = state.tick < 0 ||
     tick < state.tick ||
@@ -92,10 +113,42 @@ pub fn temporal_frame(
     state.scene_width = scene_width
     state.scene_height = scene_height
   }
+  // the frame to come is what the next one is measured against
+  state.tick = tick
+  moved
+}
+
+///|
+// The second half: how much of the frame before this one the frame drawn now
+// keeps, and the count of the frames of this film so far
+pub fn temporal_weight(state : TemporalState) -> Float {
   let weight = temporal_history_weight(state.frames)
   state.frames += 1
-  state.tick = tick
   weight
+}
+
+///|
+// A whole frame's decision in one call, for a caller that draws nothing first: the
+// history starts over as `temporal_begin` says, and the weight is what the frames
+// since then give. With the history off a frame is not counted at all
+pub fn temporal_frame(
+  state : TemporalState,
+  tick : Int32,
+  install : String,
+  output_width : Int32,
+  output_height : Int32,
+  scene_width : Int32,
+  scene_height : Int32,
+) -> Float {
+  ignore(
+    temporal_begin(
+      state, tick, install, output_width, output_height, scene_width, scene_height,
+    ),
+  )
+  if !state.enabled {
+    return 0.0F
+  }
+  temporal_weight(state)
 }
 
 ///|

@@ -3117,6 +3117,80 @@ const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+
+///|
+// The declared history: the shaded frame at the plan's size is lifted to the
+// output size (a Catmull-Rom read of the four by four shaded pixels around each
+// one), the frame before is found again through the depth and the camera of that
+// frame, and the two are mixed by the weight the rules give. The history may
+// not leave the range of the nine shaded pixels around the one it is read for,
+// so something that moved is not dragged after itself
+const TEMPORAL_FRAGMENT_SOURCE : String =
+  #|#version 300 es
+  #|precision highp float;
+  #|in vec2 vUv;
+  #|uniform sampler2D uScene;
+  #|uniform sampler2D uDepth;
+  #|uniform sampler2D uHistory;
+  #|uniform mat4 uInverseViewProjection;
+  #|uniform mat4 uPreviousViewProjection;
+  #|uniform vec2 uSceneTexel;
+  #|uniform vec2 uJitter;
+  #|uniform float uWeight;
+  #|out vec4 outColor;
+  #|float temporalWeight(float distance) {
+  #|  float d = abs(distance);
+  #|  if (d < 1.0) return 1.5 * d * d * d - 2.5 * d * d + 1.0;
+  #|  if (d < 2.0) return -0.5 * d * d * d + 2.5 * d * d - 4.0 * d + 2.0;
+  #|  return 0.0;
+  #|}
+  #|void main() {
+  #|  // where the output pixel truly sits on the shaded grid, the frame's own shift taken off
+  #|  vec2 place = vUv / uSceneTexel - 0.5 + uJitter;
+  #|  vec2 cell = floor(place);
+  #|  vec2 within = fract(place);
+  #|  vec3 current = vec3(0.0);
+  #|  float total = 0.0;
+  #|  for (int y = -1; y <= 2; y++) {
+  #|    for (int x = -1; x <= 2; x++) {
+  #|      float weight = temporalWeight(float(x) - within.x) * temporalWeight(float(y) - within.y);
+  #|      vec2 uv = (cell + vec2(float(x), float(y)) + 0.5) * uSceneTexel;
+  #|      current += textureLod(uScene, uv, 0.0).rgb * weight;
+  #|      total += weight;
+  #|    }
+  #|  }
+  #|  current /= total;
+  #|  vec3 low = current;
+  #|  vec3 high = current;
+  #|  for (int y = -1; y <= 1; y++) {
+  #|    for (int x = -1; x <= 1; x++) {
+  #|      vec2 uv = (cell + vec2(float(x), float(y)) + 0.5) * uSceneTexel;
+  #|      vec3 held = textureLod(uScene, uv, 0.0).rgb;
+  #|      low = min(low, held);
+  #|      high = max(high, held);
+  #|    }
+  #|  }
+  #|  // the depth here is the main pass's own, shifted with the frame: the shaded
+  #|  // sample nearest this pixel is the texel the colour was centred on
+  #|  vec2 depthUv = (cell + 0.5) * uSceneTexel;
+  #|  float depth = textureLod(uDepth, depthUv, 0.0).r;
+  #|  // the pixel is put back into the world where it is shown, with the depth of the shaded sample nearest it
+  #|  vec4 world = uInverseViewProjection * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  #|  vec4 before = uPreviousViewProjection * vec4(world.xyz / world.w, 1.0);
+  #|  vec2 beforeUv = before.xy / before.w * 0.5 + 0.5;
+  #|  if (depth >= 0.99999 || before.w <= 0.0 || beforeUv.x < 0.0 || beforeUv.x > 1.0 || beforeUv.y < 0.0 || beforeUv.y > 1.0) {
+  #|    beforeUv = vUv;
+  #|  }
+  #|  // the first frame after a reset keeps nothing, and does not read what it would keep
+  #|  vec3 colour = current;
+  #|  if (uWeight > 0.0) {
+  #|    vec3 history = textureLod(uHistory, beforeUv, 0.0).rgb;
+  #|    colour = mix(current, clamp(history, low, high), uWeight);
+  #|  }
+  #|  outColor = vec4(colour, 1.0);
+  #|}
+
+///|
 const POST_AA_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;

@@ -193,6 +193,8 @@ fn create_webgpu_renderer_state(
     haze_distance: 10.0,
     jitter_x: 0.0,
     jitter_y: 0.0,
+    temporal: temporal_state_new(),
+    temporal_previous: FixedArray::make(16, 0.0F),
     lens_x: 0.0,
     lens_y: 0.0,
     lens_focus: 1.0,
@@ -438,6 +440,25 @@ fn create_webgpu_renderer_state(
   js_set(api, "setProfile", to_js(fn(_enabled : Bool) -> Unit {  }))
   js_set(
     api,
+    "setOutputSize",
+    to_js(fn(width : JsValue, height : JsValue) -> Unit {
+      renderer.temporal.output_width = js_int_or(width, 0)
+      renderer.temporal.output_height = js_int_or(height, 0)
+    }),
+  )
+  js_set(
+    api,
+    "historyFrames",
+    to_js(fn() -> Int32 {
+      if renderer.temporal.enabled {
+        renderer.temporal.frames
+      } else {
+        0
+      }
+    }),
+  )
+  js_set(
+    api,
     "setQuality",
     to_js(fn(config : JsValue) -> Unit {
       renderer.quality_ssr = quality_flag(config, "ssr")
@@ -451,6 +472,15 @@ fn create_webgpu_renderer_state(
       renderer.quality_denoise = quality_opt_in(config, "ssrDenoise")
       renderer.quality_volume_denoise = quality_opt_in(config, "volumeDenoise")
       renderer.quality_ao_bilateral = quality_opt_in(config, "aoBilateral")
+      renderer.temporal.enabled = quality_opt_in(config, "temporalUp") > 0.5
+      js_set(
+        renderer.features,
+        "temporalUp",
+        to_js(if renderer.temporal.enabled { "taa-upsample" } else { "off" }),
+      )
+      // the depth the history is rebuilt from: the depth pre-pass, at the pixel
+      // centres and without the frame's shift
+      js_set(renderer.features, "temporalDepth", to_js("pre-pass-centres"))
       let stride = probe_stride_of(config)
       if stride != renderer.probe_schedule.stride {
         renderer.probe_schedule.stride = stride
@@ -636,6 +666,18 @@ fn publish_gpu_anisotropy(renderer : GpuRenderer) -> Unit {
 }
 
 ///|
+// the canvas shows the output size: the plan's own, or the size the history is
+// rebuilt at, whichever the frame is drawn for
+fn resize_canvas(renderer : GpuRenderer, width : Int32, height : Int32) -> Unit {
+  if js_int(to_js(renderer.canvas), "width") == width &&
+    js_int(to_js(renderer.canvas), "height") == height {
+    return
+  }
+  js_set(renderer.canvas, "width", to_js(width))
+  js_set(renderer.canvas, "height", to_js(height))
+}
+
+///|
 fn resize_renderer(
   renderer : GpuRenderer,
   width : Int32,
@@ -646,8 +688,7 @@ fn resize_renderer(
   }
   renderer.width = width
   renderer.height = height
-  js_set(renderer.canvas, "width", to_js(width))
-  js_set(renderer.canvas, "height", to_js(height))
+  resize_canvas(renderer, width, height)
   if !js_is_null(renderer.depth_texture) {
     let texture : GpuTexture = from_js(renderer.depth_texture)
     gpu_texture_destroy(texture)
@@ -1944,6 +1985,13 @@ fn render_webgpu_color(
     renderer.sky_model = 1.0F
   }
   renderer.sky_scale = js_float(plan, "skyScale")
+  // the declared history, for a plan of this size: it decides before any path returns
+  let temporal = temporal_wanted(
+    renderer.temporal,
+    renderer.still,
+    js_int(plan, "width"),
+    js_int(plan, "height"),
+  )
   if !has_transmission &&
     !has_ao &&
     !has_bloom &&
@@ -1956,6 +2004,7 @@ fn render_webgpu_color(
     !has_lens &&
     !has_auto_exposure &&
     !has_aa &&
+    !temporal &&
     !renderer.still {
     if gpu_profile_step(renderer, "color") {
       gpu_flush(renderer, encoder)
@@ -2013,7 +2062,8 @@ fn render_webgpu_color(
     renderer.ao_key = "white"
     to_js(renderer.white_texture.view)
   }
-  if has_transmission || has_ao || has_ssr || has_volume || has_lens {
+  // the history finds where a pixel stood in the frame before it from the depth
+  if has_transmission || has_ao || has_ssr || has_volume || has_lens || temporal {
     if gpu_profile_step(renderer, "depth") {
       gpu_flush(renderer, encoder)
       return
@@ -2343,6 +2393,22 @@ fn render_webgpu_color(
       )
     }
   }
+  // what the frame presents: the scene as it was drawn, or the history's rebuild of
+  // it at the output size; bloom and the lens are gathered from the scene as it was
+  // drawn, at the plan's size
+  let mut shown_view = final_view
+  let mut shown_key = final_key
+  if temporal {
+    if gpu_profile_step(renderer, "temporal") {
+      gpu_flush(renderer, encoder)
+      return
+    }
+    let (view, key) = render_webgpu_temporal(
+      renderer, encoder, plan, final_view, final_key, width, height,
+    )
+    shown_view = view
+    shown_key = key
+  }
   if renderer.still {
     // one sample of a still frame: its linear colour joins the accumulation, nothing is presented
     post_write(renderer, POST_PASS_ACCUMULATE, [renderer.still_weight])
@@ -2401,18 +2467,20 @@ fn render_webgpu_color(
     gpu_flush(renderer, encoder)
     return
   }
+  // a frame rebuilt from jittered samples needs no edge filter over it
   render_webgpu_present(
     renderer,
     encoder,
     plan,
-    final_view,
+    shown_view,
     to_js(gpu_current_texture_view(renderer.context)),
     load_op,
     "store",
     0.0F,
     bloom_strength,
-    final_key,
+    shown_key,
     lens=has_lens,
+    filtered=!temporal,
   )
 }
 
@@ -2673,6 +2741,22 @@ fn render_webgpu_plan(
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
   resize_renderer(renderer, width, height)
+  // the canvas shows the output size the history is rebuilt at, where there is one
+  let temporal = temporal_wanted(
+    renderer.temporal,
+    renderer.still,
+    width,
+    height,
+  )
+  if temporal {
+    resize_canvas(
+      renderer,
+      renderer.temporal.output_width,
+      renderer.temporal.output_height,
+    )
+  } else {
+    resize_canvas(renderer, width, height)
+  }
   let mut encoder = gpu_create_command_encoder(renderer.device)
   renderer.encoder_flushed = false
   renderer.outline_mask_ready = false
@@ -2772,9 +2856,34 @@ fn render_webgpu_plan(
           renderer.encoder_flushed = false
         }
       }
+      if temporal {
+        // whether the history starts over is decided before anything is drawn, so
+        // the shaded frame is sampled at the first of the rules' places in a pixel
+        // whenever it is a film's first frame; the depth laid down first follows it,
+        // and the history is rebuilt from where each sample truly was
+        ignore(
+          temporal_begin(
+            renderer.temporal,
+            js_int(plan, "tick"),
+            js_string(plan, "installHashHex"),
+            renderer.temporal.output_width,
+            renderer.temporal.output_height,
+            width,
+            height,
+          ),
+        )
+        let (jitter_x, jitter_y) = temporal_jitter(renderer.temporal.frames)
+        renderer.jitter_x = jitter_x
+        renderer.jitter_y = jitter_y
+      }
       render_webgpu_color(
         renderer, encoder, plan, light, light_vp, pass, groups,
       )
+      if temporal {
+        // the shift was this frame's alone
+        renderer.jitter_x = 0.0
+        renderer.jitter_y = 0.0
+      }
     }
   }
   if renderer.encoder_flushed {

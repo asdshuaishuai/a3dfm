@@ -847,6 +847,18 @@ priv struct GlRenderer {
   mut aa_framebuffer : GlFramebuffer?
   mut aa_width : Int32
   mut aa_height : Int32
+  // the declared history (temporal.mbt has its rules): the frame rebuilt from the
+  // shaded one, the frame before it, and the camera that frame was drawn with
+  temporal : TemporalState
+  mut temporal_program : GlProgram?
+  mut temporal_uniforms : JsObject?
+  mut temporal_texture : GlTexture?
+  mut temporal_framebuffer : GlFramebuffer?
+  mut temporal_history : GlTexture?
+  mut temporal_history_framebuffer : GlFramebuffer?
+  mut temporal_width : Int32
+  mut temporal_height : Int32
+  temporal_previous : FixedArray[Float]
   // the occlusion without its halo, in place of its own pass, blur and linear
   // upsampling: three programs made when the lever is first on, and the full
   // resolution target the main pass reads from then

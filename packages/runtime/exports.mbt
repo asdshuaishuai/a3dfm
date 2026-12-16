@@ -136,3 +136,38 @@ pub fn create_webgpu_renderer(canvas : JsValue) -> JsPromise[JsValue] {
 pub fn create_webgl2_renderer(canvas : JsValue) -> JsValue {
   @renderer.create_webgl2_renderer(canvas)
 }
+
+///|
+#export_name("temporal_state_new")
+pub fn temporal_state_new() -> @renderer.TemporalState {
+  @renderer.temporal_state_new()
+}
+
+///|
+#export_name("temporal_history_weight")
+pub fn temporal_history_weight(frames : Int32) -> Float {
+  @renderer.temporal_history_weight(frames)
+}
+
+///|
+#export_name("temporal_frame")
+pub fn temporal_frame(
+  state : @renderer.TemporalState,
+  tick : Int32,
+  install : String,
+  output_width : Int32,
+  output_height : Int32,
+  scene_width : Int32,
+  scene_height : Int32,
+) -> Float {
+  @renderer.temporal_frame(
+    state, tick, install, output_width, output_height, scene_width, scene_height,
+  )
+}
+
+///|
+#export_name("temporal_jitter")
+pub fn temporal_jitter(index : Int32) -> JsArray {
+  let (x, y) = @renderer.temporal_jitter(index)
+  js_array_from([to_js(x), to_js(y)])
+}

@@ -108,6 +108,7 @@ pub fn Sha256::digest(Self) -> FixedArray[Byte]
 pub fn Sha256::hex(FixedArray[Byte]) -> String
 pub fn Sha256::new() -> Self
 pub fn Sha256::update_byte(Self, Byte) -> Unit
+pub fn Sha256::update_bytes(Self, FixedArray[Byte], Int32, Int32) -> Unit
 pub fn Sha256::update_double(Self, Float) -> Unit
 pub fn Sha256::update_word(Self, Int32) -> Unit
 

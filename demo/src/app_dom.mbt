@@ -191,6 +191,27 @@ extern "js" fn png_delivery_ffi(
   #| }
 
 ///|
+// a WebGL2 canvas hands its drawing to the compositor at the end of the task that drew
+// it and keeps none, so its image is taken in that task; the digest is made after
+extern "js" fn png_capture_ffi(canvas : JsObject) -> JsObject =
+  #| (canvas) => {
+  #|   const url = canvas.toDataURL("image/png");
+  #|   const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (value) => value.charCodeAt(0));
+  #|   return { blob: new Blob([bytes], { type: "image/png" }), bytes, mime: "image/png" };
+  #| }
+
+///|
+extern "js" fn png_digest_ffi(
+  delivery : JsObject,
+  complete : (JsObject) -> JsValue,
+) -> JsPromise[JsValue] =
+  #| async (delivery, complete) => {
+  #|   const digest = await crypto.subtle.digest("SHA-256", delivery.bytes);
+  #|   delivery.sha256 = Array.from(new Uint8Array(digest)).map((value) => value.toString(16).padStart(2, "0")).join("");
+  #|   return complete(delivery);
+  #| }
+
+///|
 extern "js" fn download_file(blob : JsValue, filename : String) -> Unit =
   #| (blob, filename) => {
   #|   const url = URL.createObjectURL(blob);

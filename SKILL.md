@@ -86,6 +86,15 @@ the engine does the work. `inspect({ topic: "field" })` lists the opcodes with t
 what each takes. A pattern that is not a general primitive (a window, a tile course) is written
 from the arithmetic and the masks, or left in the page.
 
+## Stored scenes
+
+A chapter that is expensive to model can be written out once and loaded afterwards:
+
+- `engine.exportBundle(note)` returns `{ code, bytes, words, ms }`: `bytes` is what a file keeps, `note` a string that comes back on loading.
+- `engine.importBundle(bytes)` returns `{ code, note, observation, ms, hostMs, diagnostics }`. It replaces the whole scene and refuses what is not the bundle it claims to be, working its digests out again; the scene then stays as it was.
+- A loaded scene has the identity it had when the bundle was made: `canonicalDigest()`, `stateHashHex` and `installHashHex` are the modelled ones. `npm run bake` proves it for every chapter it writes, and a page loads a chapter from its bundle where one was baked (`agentfield.openScene`), modelling it where none was.
+- Never edit a bundle, and bake again after a change to the chapter or to the engine: a bundle speaks the protocol and plan it was made under.
+
 ## Common pitfalls
 
 - **Built-in shapes are two units wide.** A scale of 1 is a 2x2x2 cube, an orb of radius 1; a cylinder's

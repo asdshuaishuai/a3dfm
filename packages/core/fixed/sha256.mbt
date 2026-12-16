@@ -41,15 +41,23 @@ pub fn Sha256::new() -> Sha256 {
 
 ///|
 fn Sha256::compress(self : Sha256) -> Unit {
-  let block = self.block
-  let constants = sha256_k
   for index in 0..<16 {
     let base = index * 4
-    block[index] = (self.buffer[base].to_int().reinterpret_as_uint() << 24) |
+    self.block[index] = (self.buffer[base].to_int().reinterpret_as_uint() << 24) |
       (self.buffer[base + 1].to_int().reinterpret_as_uint() << 16) |
       (self.buffer[base + 2].to_int().reinterpret_as_uint() << 8) |
       self.buffer[base + 3].to_int().reinterpret_as_uint()
   }
+  self.rounds()
+  self.buffered = 0
+}
+
+///|
+// the sixty-four rounds over the block as it stands: what a run of whole blocks
+// goes through without the buffer
+fn Sha256::rounds(self : Sha256) -> Unit {
+  let block = self.block
+  let constants = sha256_k
   for index in 16..<64 {
     let late = block[index - 15]
     let soon = block[index - 2]
@@ -97,7 +105,40 @@ fn Sha256::compress(self : Sha256) -> Unit {
   self.state[5] = self.state[5] + f
   self.state[6] = self.state[6] + g
   self.state[7] = self.state[7] + h
-  self.buffered = 0
+}
+
+///|
+// a run of bytes, the same bytes as one at a time: on a block boundary whole
+// 64-byte blocks go straight into the block, which is where a texture's pixels
+// live, and the head and tail go through the buffer
+pub fn Sha256::update_bytes(
+  self : Sha256,
+  bytes : FixedArray[Byte],
+  start : Int32,
+  count : Int32,
+) -> Unit {
+  let end = start + count
+  let mut at = start
+  while at < end && self.buffered != 0 {
+    self.update_byte(bytes[at])
+    at += 1
+  }
+  while at + 64 <= end {
+    for index in 0..<16 {
+      let base = at + index * 4
+      self.block[index] = (bytes[base].to_int().reinterpret_as_uint() << 24) |
+        (bytes[base + 1].to_int().reinterpret_as_uint() << 16) |
+        (bytes[base + 2].to_int().reinterpret_as_uint() << 8) |
+        bytes[base + 3].to_int().reinterpret_as_uint()
+    }
+    self.rounds()
+    self.length += 64UL
+    at += 64
+  }
+  while at < end {
+    self.update_byte(bytes[at])
+    at += 1
+  }
 }
 
 ///|

@@ -754,19 +754,7 @@ fn digest_resources(sha : @core.Sha256, world : @core.World) -> Unit {
           sha.update_word(texture.wrap())
           sha.update_word(texture.filter())
           sha.update_word(byte_count)
-          let words = byte_count / 4
-          for index in 0..<words {
-            let base = index * 4
-            sha.update_word(
-              pixels[base].to_int() |
-              (pixels[base + 1].to_int() << 8) |
-              (pixels[base + 2].to_int() << 16) |
-              (pixels[base + 3].to_int() << 24),
-            )
-          }
-          for index in (words * 4)..<byte_count {
-            sha.update_byte(pixels[index])
-          }
+          sha.update_bytes(pixels, 0, byte_count)
         }
         None => sha.update_word(-1)
       }

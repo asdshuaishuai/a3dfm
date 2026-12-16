@@ -359,7 +359,9 @@ const FRAGMENT_SOURCE : String =
   #|uniform sampler2D uRoughnessTexture;
   #|uniform sampler2D uEmissiveTexture;
   #|uniform sampler2D uMetallicTexture;
+  #|#ifdef AO_MAP
   #|uniform sampler2D uAoMap;
+  #|#endif
   #|uniform float uAoMapFlag;
   #|uniform vec4 uHaze;
   #|uniform float uScatter;
@@ -380,13 +382,17 @@ const FRAGMENT_SOURCE : String =
   #|uniform vec3 uCameraTarget;
   #|uniform float uFocal;
   #|uniform float uAbsorption;
+  #|#ifdef SCREEN_SCENE
   #|uniform sampler2D uSceneColor;
   #|uniform sampler2D uSceneDepth;
+  #|#endif
   #|uniform vec4 uTextureFlags;
   #|in vec4 vShadowCoord;
   #|in vec4 vColour;
   #|uniform sampler2D uShadowMap;
+  #|#ifdef FIELD_SHADOW
   #|uniform sampler2D uFieldShadow;
+  #|#endif
   #|uniform float uFieldShadowOn;
   #|uniform vec3 uBaseColor;
   #|uniform vec4 uMaterial;
@@ -399,18 +405,26 @@ const FRAGMENT_SOURCE : String =
   #|uniform float uExposure;
   #|uniform vec2 uViewport;
   #|uniform float uLinear;
+  #|#ifdef SKY_TABLE
   #|uniform sampler2D uSkyTable;
+  #|#endif
   #|uniform sampler2D uSceneTable;
   #|uniform float uSkyModel;
   #|uniform float uSkyScale;
+  #|#ifdef LAMP_SHADOWS
   #|uniform highp sampler2DArray uLampShadow;
+  #|#endif
   #|uniform mat4 uLampVP[3];
   #|uniform float uLampShadows;
+  #|#ifdef SCREEN_OCCLUSION
   #|uniform sampler2D uAoTexture;
+  #|#endif
   #|uniform float uAoStrength;
   #|uniform float uSpecular;
   #|uniform vec2 uAnisotropy;
+  #|#ifdef LIGHT_RAMP
   #|uniform sampler2D uLightRamp;
+  #|#endif
   #|uniform float uLightRampFlag;
   #|uniform int uOpacityMode;
   #|out vec4 outColor;
@@ -431,6 +445,7 @@ const FRAGMENT_SOURCE : String =
   #|  float cameraZ = max(dot(relative, forward), 0.0001);
   #|  return vec3(dot(relative, right) * uFocal * uViewport.y / uViewport.x, dot(relative, up) * uFocal, cameraZ) / cameraZ;
   #|}
+  #|#ifdef SCREEN_SCENE
   #|float ssrGap(vec3 world) {
   #|  return ssrDepth(world) - transmission_depth(texture(uSceneDepth, ssrProject(world).xy * 0.5 + 0.5).r);
   #|}
@@ -462,6 +477,7 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  return vec4(0.0);
   #|}
+  #|#endif
   #|vec3 fresnelSchlick(float cosTheta, vec3 f0) {
   #|  return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
   #|}
@@ -504,6 +520,7 @@ const FRAGMENT_SOURCE : String =
   #|float ssrEdge(vec2 uv) {
   #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
   #|}
+  #|#ifdef SCREEN_SCENE
   #|vec4 ssrSample(vec4 hit) {
   #|  vec2 uv = ssrProject(hit.xyz).xy * 0.5 + 0.5;
   #|  float weight = ssrEdge(uv);
@@ -538,6 +555,7 @@ const FRAGMENT_SOURCE : String =
   #|  }
   #|  return vec4(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
   #|}
+  #|#endif
   #|const vec4 shadowDisk[16] = vec4[16](
   #|  vec4(0.064059438f, 0.164761611f, 0.176776695f, 0.031250000f),
   #|  vec4(-0.274582547f, -0.135478504f, 0.306186218f, 0.093750000f),
@@ -625,11 +643,13 @@ const FRAGMENT_SOURCE : String =
   #|    return 1.0;
   #|  }
   #|  float visibility = shadowInBox(projected, normal, lightDirection);
+  #|#ifdef FIELD_SHADOW
   #|  // what the fields that cast keep of the key light on their way to this
   #|  // point, read where the map above was read
   #|  if (uFieldShadowOn > 0.5) {
   #|    visibility *= textureLod(uFieldShadow, projected.xy, 0.0).r;
   #|  }
+  #|#endif
   #|  return visibility;
   #|}
   #|float shadowInBox(vec3 projected, vec3 normal, vec3 lightDirection) {
@@ -711,6 +731,7 @@ const FRAGMENT_TAIL : String =
   #|  vec2 uv = vUv;
   #|  vec3 n = normalize(mix(vNormal, perturbNormal(normalize(vNormal), vWorldPosition, uv), uTextureFlags.y));
   #|  float heightVisibility = 1.0;
+  #|#ifdef HEIGHT_MAP
   #|  if (uHeightScale > 0.0) {
   #|    vec3 nGeo = normalize(vNormal);
   #|    vec3 dp1 = dFdx(vWorldPosition);
@@ -740,15 +761,16 @@ const FRAGMENT_TAIL : String =
   #|      n = normalize(mix(bumped, perturbNormal(bumped, vWorldPosition, uv), uTextureFlags.y));
   #|    }
   #|  }
+  #|#endif
   #|  vec3 v = normalize(uCameraPosition - vWorldPosition);
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
   #|  vec4 texel = texture(uTexture, uv);
-  #|#ifdef CUTOUT
-  #|  if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
-  #|#endif
   #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
   #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
   #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
+  #|#ifdef CUTOUT
+  #|if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
+  #|#endif
   #|#ifdef SPECULAR_AA
   #|  vec3 dndu = dFdx(n);
   #|  vec3 dndv = dFdy(n);
@@ -804,11 +826,13 @@ const FRAGMENT_TAIL : String =
   #|  if (uShading > 0.5) {
   #|    float soft = max(uToonSoftness, 0.001);
   #|    float threshold = 0.5;
+  #|#ifdef LIGHT_RAMP
   #|    if (uLightRampFlag > 0.5) {
   #|      vec3 localLight = normalize(vLocalLight);
   #|      vec2 rampUv = vec2(atan(localLight.x, localLight.z) / (2.0 * PI) + 0.5, clamp(localLight.y * 0.5 + 0.5, 0.0, 1.0));
   #|      threshold = texture(uLightRamp, rampUv).r;
   #|    }
+  #|#endif
   #|    float edge0 = threshold - 0.5 * soft;
   #|    float edge1 = threshold + 0.5 * soft;
   #|    float spec0 = 0.9 - 0.5 * soft;
@@ -848,6 +872,7 @@ const FRAGMENT_TAIL : String =
   #|    float fillAttenuation = 1.0 / max(1.0 + 0.12 * fillDistance * fillDistance, 0.001);
   #|    vec3 fillRadiance = uFillColor[i] * 30.0 * fillAttenuation * uFillIntensity[i];
   #|    float fillNDotL = max(dot(n, fl), 0.0);
+  #|#ifdef LAMP_SHADOWS
   #|    // the same for a lamp: no light on the surface, no shadow to look up
   #|    if (fillNDotL > 0.0 && uLampShadows > 0.0001) {
   #|      float drop = uFillPosition[i].y - vWorldPosition.y;
@@ -864,6 +889,7 @@ const FRAGMENT_TAIL : String =
   #|        fillRadiance *= mix(1.0, lampVisibility / 9.0, uLampShadows);
   #|      }
   #|    }
+  #|#endif
   #|    vec3 fhv = v + fl;
   #|    vec3 fh = dot(fhv, fhv) < 1e-8 ? n : normalize(fhv);
   #|    float fillD = distributionGGX(n, fh, roughness);
@@ -894,6 +920,7 @@ const FRAGMENT_TAIL : String =
   #|  vec3 fenv = clamp(f0 * envAB.x + envAB.y, 0.0, 1.0);
   #|  vec3 diffuseLight = environment;
   #|  vec3 specularLight = environment;
+  #|#ifdef SKY_TABLE
   #|  if (uSkyModel > 0.5) {
   #|    vec2 level = n.xz;
   #|    vec2 toward = normalize((uLightPosition - uCameraPosition).xz + vec2(1e-5, 0.0));
@@ -901,6 +928,7 @@ const FRAGMENT_TAIL : String =
   #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5);
   #|    diffuseLight = texture(uSkyTable, tableUv).rgb * uSkyScale;
   #|  }
+  #|#endif
   #|#ifdef SCENE_INDIRECT
   #|  // the scene's own light by normal, from the table the probe was integrated into,
   #|  // indexed by world azimuth and height: it takes the sky term's place by the share
@@ -910,6 +938,7 @@ const FRAGMENT_TAIL : String =
   #|  vec4 indirect = texture(uSceneTable, vec2((16.0 * (indirectPhi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5));
   #|  diffuseLight = mix(diffuseLight, indirect.rgb, indirect.a);
   #|#endif
+  #|#ifdef SCREEN_SCENE
   #|  if (uSsr > 0.0001 && roughness < 0.7) {
   #|    vec4 cone = ssrCone(vWorldPosition, normalize(vNormal), v, roughness);
   #|    // the scene the ray read already carries the exposure, and this colour is
@@ -917,12 +946,19 @@ const FRAGMENT_TAIL : String =
   #|    float carried = uLinear > 0.5 ? max(uExposure, 0.0001) : 1.0;
   #|    specularLight = mix(environment, cone.rgb / carried, clamp(uSsr * cone.a, 0.0, 1.0));
   #|  }
+  #|#endif
   #|  vec3 diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3(1.0) - fenv);
+  #|#ifdef SCREEN_OCCLUSION
   #|  float screenOcclusion = mix(1.0, texture(uAoTexture, gl_FragCoord.xy / uViewport).r, uAoStrength);
+  #|#else
+  #|float screenOcclusion = 1.0;
+  #|#endif
   #|  float occlusion = screenOcclusion;
+  #|#ifdef AO_MAP
   #|  if (uAoMapFlag > 0.5) {
   #|    occlusion = min(screenOcclusion, texture(uAoMap, uv).r);
   #|  }
+  #|#endif
   #|  diffuseAlbedo *= occlusion;
   #|#ifdef SCENE_INDIRECT
   #|  // the diffuse part reads the table, the specular one keeps the analytic sky
@@ -955,6 +991,7 @@ const FRAGMENT_TAIL : String =
   #|  vec3 lit = color * uExposure;
   #|  vec3 exposed = min(lit, vec3(60000.0));
   #|  vec3 surface = uLinear > 0.5 ? exposed : toSrgb(acesFilm(exposed));
+  #|#ifdef SCREEN_SCENE
   #|  if (uTransmission > 0.0001) {
   #|    vec2 offset = n.xy * uTransmission * 24.0 / uViewport;
   #|    vec2 sceneUv = clamp(gl_FragCoord.xy / uViewport + offset, 0.001, 0.999);
@@ -983,6 +1020,7 @@ const FRAGMENT_TAIL : String =
   #|    }
   #|    surface = mix(surface, tinted, weight);
   #|  }
+  #|#endif
   #|  float outOpacity = uOpacity;
   #|#ifdef SHELL
   #|  if (uShell.x > 0.0001 || uShell.y > 0.0001) {

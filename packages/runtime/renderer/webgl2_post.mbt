@@ -1168,8 +1168,15 @@ fn ensure_overlay_resources(
 }
 
 ///|
-// one float a texel: the share of its shading a transmissive surface keeps
-fn ssr_scalar_texture(gl : Gl, width : Int32, height : Int32) -> GlTexture {
+// one float a texel: the share of its shading a transmissive surface keeps. R16F where
+// that format renders (the float colour extension), RGBA16F where only the half-float
+// one is had, which renders that format alone; the texel's red is read either way
+fn ssr_scalar_texture(
+  gl : Gl,
+  width : Int32,
+  height : Int32,
+  single : Bool,
+) -> GlTexture {
   let texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE6"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
@@ -1177,11 +1184,19 @@ fn ssr_scalar_texture(gl : Gl, width : Int32, height : Int32) -> GlTexture {
     gl,
     gl_const(gl, "TEXTURE_2D"),
     0,
-    gl_const(gl, "R16F"),
+    if single {
+      gl_const(gl, "R16F")
+    } else {
+      gl_const(gl, "RGBA16F")
+    },
     width,
     height,
     0,
-    gl_const(gl, "RED"),
+    if single {
+      gl_const(gl, "RED")
+    } else {
+      gl_const(gl, "RGBA")
+    },
     gl_const(gl, "HALF_FLOAT"),
   )
   for name in ["TEXTURE_WRAP_S", "TEXTURE_WRAP_T"] {
@@ -1254,7 +1269,7 @@ fn ensure_ssr_resources(
   let material = ssr_colour_texture(gl, width, height)
   let frame = ssr_colour_texture(gl, width, height)
   let shading = ssr_colour_texture(gl, width, height)
-  let extra = ssr_scalar_texture(gl, width, height)
+  let extra = ssr_scalar_texture(gl, width, height, renderer.single_float)
   let trace = ssr_colour_texture(gl, ssr_half(width), ssr_half(height))
   let meta = ssr_colour_texture(gl, ssr_half(width), ssr_half(height))
   let depth = gl_create_texture(gl)
@@ -1607,7 +1622,12 @@ fn ensure_ssr_denoise_resources(
   let half_height = ssr_half(height)
   let texture = ssr_colour_texture(gl, half_width, half_height)
   let temporary = ssr_colour_texture(gl, half_width, half_height)
-  let roughness = ssr_scalar_texture(gl, half_width, half_height)
+  let roughness = ssr_scalar_texture(
+    gl,
+    half_width,
+    half_height,
+    renderer.single_float,
+  )
   let framebuffer = gl_create_framebuffer(gl)
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), to_js(framebuffer))
   gl_framebuffer_texture_2d(
@@ -2299,8 +2319,8 @@ fn ensure_auto_exposure_targets(renderer : GlRenderer) -> Unit raise {
     return
   }
   let gl = renderer.gl
-  let (down_tex, down_fb) = create_color_target(gl, 16, 16, true)
-  let (avg_tex, avg_fb) = create_color_target(gl, 1, 1, true)
+  let (down_tex, down_fb) = create_color_target(gl, 16, 16, renderer.hdr)
+  let (avg_tex, avg_fb) = create_color_target(gl, 1, 1, renderer.hdr)
   renderer.luma_down_texture = Some(down_tex)
   renderer.luma_down_framebuffer = Some(down_fb)
   renderer.luma_avg_texture = Some(avg_tex)

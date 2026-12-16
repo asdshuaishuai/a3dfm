@@ -440,6 +440,20 @@ fn api_schema() -> Array[CommandSchema] {
       params: [],
     },
     CommandSchema::{
+      name: "exportBundle",
+      topic: "authoring",
+      summary: "writes the scene as it stands to bytes, for storage: { code, bytes, words, diagnostics, ms }, bytes a Uint8Array",
+      rule: "the bundle is the world, the mesh and texture stores with their content, the tick, the three canonical digests and the labels; `note` is a string the page keeps with the scene and gets back from importBundle; refused (ERR_BUSY) while a revision is staged and over the texture window's 64 MiB (ERR_CAPACITY); a bundle is a build product: bake it once (npm run bake) and load it wherever the page is deployed, and a scene loaded from it has the identity it had when it was made",
+      params: [free("note")],
+    },
+    CommandSchema::{
+      name: "importBundle",
+      topic: "authoring",
+      summary: "makes a bundle's bytes the scene, whole: { code, note, observation, diagnostics, ms, hostMs }",
+      rule: "the engine reads the stream back and works its digests out again: a bundle that is not one, is cut short, names another protocol or plan, or does not reproduce its own digests is refused (ERR_MALFORMED) and the scene stays as it was; a staged revision is ERR_BUSY; the labels and the note come back with it, and the loaded scene's stateHashHex, installHashHex and canonical digests are the ones it had when the bundle was made",
+      params: [free("bytes")],
+    },
+    CommandSchema::{
       name: "patchScene",
       topic: "authoring",
       summary: "patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name",

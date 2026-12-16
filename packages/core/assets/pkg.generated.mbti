@@ -14,15 +14,105 @@ pub const BAKE_CURVATURE : Int32 = 2
 
 pub const BAKE_THICKNESS : Int32 = 4
 
+pub const BUNDLE_MAGIC : Int32 = 0x31424641
+
+pub const BUNDLE_VERSION : Int32 = 1
+
 pub const ERR_CAPACITY : Int32 = -3
 
 pub const ERR_INVALID_VALUE : Int32 = -5
+
+pub const ERR_MALFORMED : Int32 = -1
 
 pub const ERR_NONE : Int32 = 0
 
 pub const ERR_NOT_FOUND : Int32 = -4
 
 pub const ERR_UNKNOWN_COMMAND : Int32 = -2
+
+pub const FIELD_ABS : Int32 = 31
+
+pub const FIELD_ACROSS : Int32 = 4
+
+pub const FIELD_ADD : Int32 = 10
+
+pub const FIELD_ALONG : Int32 = 5
+
+pub const FIELD_ATAN2 : Int32 = 18
+
+pub const FIELD_BLEND_ROWS : Int32 = 0
+
+pub const FIELD_BLEND_TERMS : Int32 = 1
+
+pub const FIELD_CEIL : Int32 = 33
+
+pub const FIELD_CLAMP : Int32 = 51
+
+pub const FIELD_CLAMP01 : Int32 = 41
+
+pub const FIELD_CONST : Int32 = 1
+
+pub const FIELD_COS : Int32 = 37
+
+pub const FIELD_DIV : Int32 = 13
+
+pub const FIELD_EXP : Int32 = 38
+
+pub const FIELD_FBM : Int32 = 63
+
+pub const FIELD_FLOOR : Int32 = 32
+
+pub const FIELD_FRACT : Int32 = 34
+
+pub const FIELD_GT : Int32 = 21
+
+pub const FIELD_HASH_SINE : Int32 = 2
+
+pub const FIELD_HASH_UNSIGNED : Int32 = 1
+
+pub const FIELD_HASH_WRAP : Int32 = 0
+
+pub const FIELD_LT : Int32 = 20
+
+pub const FIELD_MAX : Int32 = 16
+
+pub const FIELD_MAX_WORDS : Int32 = 65536
+
+pub const FIELD_MIN : Int32 = 15
+
+pub const FIELD_MIX : Int32 = 50
+
+pub const FIELD_MOD : Int32 = 14
+
+pub const FIELD_MUL : Int32 = 12
+
+pub const FIELD_NEG : Int32 = 30
+
+pub const FIELD_NOISE : Int32 = 60
+
+pub const FIELD_PLATE : Int32 = 61
+
+pub const FIELD_POW : Int32 = 17
+
+pub const FIELD_SELECT : Int32 = 53
+
+pub const FIELD_SIN : Int32 = 36
+
+pub const FIELD_SINHASH : Int32 = 62
+
+pub const FIELD_SMOOTH : Int32 = 40
+
+pub const FIELD_SQRT : Int32 = 35
+
+pub const FIELD_SSTEP : Int32 = 52
+
+pub const FIELD_STEP : Int32 = 19
+
+pub const FIELD_SUB : Int32 = 11
+
+pub const FIELD_U : Int32 = 2
+
+pub const FIELD_V : Int32 = 3
 
 pub const MAX_BAKE_RAYS : Int32 = 64
 
@@ -142,6 +232,32 @@ pub const TEXTURE_WRAP_REPEAT : Int32 = 0
 
 pub fn build_noise_texture(Int32, Int32) -> FixedArray[Byte]
 
+pub fn bundle_float_word(Float) -> Int32
+
+pub fn bundle_put_wide((Int32) -> Unit, Int64) -> Unit
+
+pub fn field_bake(Int32, Int32, FixedArray[Int32]) -> Result[FixedArray[Byte], Int32]
+
+pub fn field_compile(FixedArray[Int32]) -> Result[ArrayView[FieldOp], Int32]
+
+pub fn field_cosine(Float) -> Float
+
+pub fn field_fbm(Float, Float, Float, Float, Int32, Int32, Int32) -> Float
+
+pub fn field_hash_sine(Float, Float, Float) -> Float
+
+pub fn field_hash_unsigned(Int32, Int32, Int32) -> Float
+
+pub fn field_hash_wrap(Int32, Int32, Int32) -> Float
+
+pub fn field_noise(Float, Float, Float, Float, Int32, Int32) -> Float
+
+pub fn field_plate(Float, Float, Int32, Int32, Float, Int32) -> Float
+
+pub fn field_sine(Float) -> Float
+
+pub fn field_word_float(Int32) -> Float
+
 pub fn hash_u64(UInt64, UInt64) -> UInt64
 
 pub fn mesh_fbm(Float, Float, Int32) -> Float
@@ -175,6 +291,22 @@ pub fn tile_worley3(Float, Float, Float, Int32, Int32) -> Float
 // Errors
 
 // Types and methods
+pub(all) struct BundleCursor {
+  mut at : Int32
+  mut failed : Bool
+}
+pub fn BundleCursor::new() -> Self
+pub fn BundleCursor::wide(Self, BundleSource) -> Int64
+pub fn BundleCursor::word(Self, BundleSource) -> Int32
+
+pub(all) struct BundleSource {
+  length : Int32
+  load : (Int32) -> Int32
+}
+pub fn BundleSource::of(ArrayView[Int32]) -> Self
+
+type FieldOp
+
 pub(all) struct Mesh {
   id : Int32
   vertices : FixedArray[Float]
@@ -228,8 +360,10 @@ pub struct MeshStore {
 }
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
+pub fn MeshStore::bundle_words(Self) -> Array[Int32]
 pub fn MeshStore::changes(Self) -> Int32
 pub fn MeshStore::charts(Self, Int32) -> FixedArray[Int32]
+pub fn MeshStore::clear(Self) -> Unit
 pub fn MeshStore::clear_skins(Self) -> Int32
 pub fn MeshStore::copy_bake(Self, Int32, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::copy_colours(Self, Int32, Int32, FixedArray[Int32]) -> Int32
@@ -237,9 +371,12 @@ pub fn MeshStore::count(Self) -> Int32
 pub fn MeshStore::forget(Self, Int32) -> Unit
 pub fn MeshStore::get(Self, Int32) -> Mesh?
 pub fn MeshStore::insert(Self, FixedArray[Float], FixedArray[UInt32], topology? : Int32, quads? : Int32) -> Int32
+pub fn MeshStore::install(Self, Int32, FixedArray[Float], FixedArray[UInt32], MeshBake?, FixedArray[Int32], FixedArray[Int32], FixedArray[Int32], topology? : Int32, quads? : Int32, charts? : FixedArray[Int32]) -> Int32
 pub fn MeshStore::live(Self) -> Int32
 pub fn MeshStore::new() -> Self
 pub fn MeshStore::quads(Self, Int32) -> Int32
+pub fn MeshStore::quads_of(Self, Int32) -> Int32
+pub fn MeshStore::read_bundle(Self, BundleSource, BundleCursor) -> Int32
 pub fn MeshStore::release(Self, Int32) -> Int32
 pub fn MeshStore::restore(Self, Mesh) -> Unit
 pub fn MeshStore::set_charts(Self, Int32, FixedArray[Int32]) -> Int32
@@ -250,6 +387,7 @@ pub fn MeshStore::topology(Self, Int32) -> MeshTopology?
 pub fn MeshStore::truncate(Self, Int32) -> Unit
 pub fn MeshStore::update(Self, Int32, FixedArray[Float]) -> Int32
 pub fn MeshStore::upload(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
+pub fn MeshStore::write_bundle(Self, (Int32) -> Unit) -> Int32
 
 pub(all) struct MeshTopology {
   vertices : Int32
@@ -293,6 +431,7 @@ pub struct Texture {
 }
 pub fn Texture::filter(Self) -> Int32
 pub fn Texture::height(Self) -> Int32
+pub fn Texture::id(Self) -> Int32
 pub fn Texture::parameter_hash(Self) -> UInt64
 pub fn Texture::pixels(Self) -> FixedArray[Byte]
 pub fn Texture::width(Self) -> Int32
@@ -304,17 +443,22 @@ pub struct TextureStore {
   mut total_bytes : Int32
   mut changes : Int32
 }
+pub fn TextureStore::bundle_words(Self) -> Array[Int32]
 pub fn TextureStore::changes(Self) -> Int32
+pub fn TextureStore::clear(Self) -> Unit
 pub fn TextureStore::count(Self) -> Int32
 pub fn TextureStore::forget(Self, Int32) -> Unit
 pub fn TextureStore::get(Self, Int32) -> Texture?
+pub fn TextureStore::install(Self, Int32, Int32, Int32, Int32, Int32, FixedArray[Byte]) -> Int32
 pub fn TextureStore::live(Self) -> Int32
 pub fn TextureStore::new() -> Self
+pub fn TextureStore::read_bundle(Self, BundleSource, BundleCursor) -> Int32
 pub fn TextureStore::release(Self, Int32) -> Int32
 pub fn TextureStore::restore(Self, Texture) -> Unit
 pub fn TextureStore::total_bytes(Self) -> Int32
 pub fn TextureStore::truncate(Self, Int32) -> Unit
 pub fn TextureStore::upload(Self, Int32, Int32, Int32, Int32, FixedArray[Byte]) -> Int32
+pub fn TextureStore::write_bundle(Self, (Int32) -> Unit) -> Int32
 
 // Type aliases
 pub using @fixed {type Mat4}

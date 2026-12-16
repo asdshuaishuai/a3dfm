@@ -45,6 +45,11 @@ pub using @fixed {
 
 ///|
 pub using @assets {
+  BUNDLE_MAGIC,
+  BUNDLE_VERSION,
+  bundle_put_wide,
+  type BundleCursor,
+  type BundleSource,
   FIELD_MAX_WORDS,
   FIELD_CONST,
   FIELD_U,

@@ -58,6 +58,12 @@ jobs:
           head -n 3 demo/web/NOTICE
           ls -lh demo/web/ demo/web/licenses
 
+      - name: Bake the chapters
+        # every chapter as it stands, so a visitor loads it instead of waiting
+        # for the page to model it again; each bundle is read back and judged
+        # by its digests before it is written
+        run: npm run bake
+
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

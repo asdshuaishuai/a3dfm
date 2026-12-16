@@ -4,6 +4,10 @@
 //
 //   node scripts/check/browser.mjs software    SwiftShader, the determinism reference (port 9333)
 //   node scripts/check/browser.mjs hardware    this machine's real GPU (port 9334)
+//   node scripts/check/browser.mjs vulkan     the real GPU with WebGL2 through ANGLE on Vulkan
+//                                             too (port 9335): the shader path of Windows
+//                                             and Android drivers, where Mesa's is the
+//                                             exception on this machine
 //   node scripts/check/browser.mjs <mode> --stop
 //
 // Start a mode, then point the checks at the port it printed:
@@ -21,10 +25,12 @@
 //
 // The software mode forces ANGLE onto SwiftShader for both backends, so pixels
 // are reproducible across runs; its digests are the reference for "the default
-// frame is byte-identical". The hardware mode uses ANGLE on the real GPU and
-// Dawn's Vulkan backend; it needs the user's display session (DISPLAY) and
-// gives different, GPU-specific digests. Judge a change against the record of
-// the environment it was measured in.
+// frame is byte-identical". The hardware mode uses ANGLE on the desktop GL of
+// the real GPU and Dawn's Vulkan backend; the vulkan mode takes ANGLE to Vulkan
+// as well. Both need the user's display session (DISPLAY) and give different,
+// GPU-specific digests. Judge a change against the record of the environment it
+// was measured in. None of the three is Metal or D3D: what every device
+// guarantees is asserted without a browser by tests/portability.test.mjs.
 //
 // Exit codes: 0 ready (or stopped), 1 bad usage, 2 the browser did not come up.
 
@@ -40,6 +46,10 @@ const MODES = {
   hardware: {
     port: 9334,
     flags: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-features=Vulkan", "--use-angle=gl"],
+  },
+  vulkan: {
+    port: 9335,
+    flags: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-features=Vulkan", "--use-gl=angle", "--use-angle=vulkan"],
   },
 };
 
@@ -88,7 +98,7 @@ async function start(mode) {
     console.error("no browser: set CHROME or install Chrome for Testing / chromium");
     process.exit(2);
   }
-  if (mode === "hardware" && !process.env.DISPLAY) console.error("warning: DISPLAY is not set; ANGLE may fall back to software on the real GPU flags");
+  if (mode !== "software" && !process.env.DISPLAY) console.error("warning: DISPLAY is not set; ANGLE may fall back to software on the real GPU flags");
   stop(mode);
   mkdirSync("/tmp", { recursive: true });
   const dir = mkdtempSync(`/tmp/agentfield-browser-${mode}-`);
@@ -122,7 +132,7 @@ async function start(mode) {
 
 const [mode, flag] = process.argv.slice(2);
 if (!mode || !MODES[mode] || (flag && flag !== "--stop")) {
-  console.error("usage: node scripts/check/browser.mjs <software|hardware> [--stop]");
+  console.error("usage: node scripts/check/browser.mjs <software|hardware|vulkan> [--stop]");
   process.exit(1);
 }
 if (flag === "--stop") stop(mode);

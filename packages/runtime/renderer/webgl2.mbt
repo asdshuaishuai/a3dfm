@@ -5,11 +5,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     return js_null()
   }
   let gl : Gl = from_js(context)
-  let program = create_program(
-    gl,
-    vertex_source(),
-    variant_fragment_source(false, false, false, false),
-  )
+  let program = create_program(gl, vertex_source(), variant_fragment_source(0))
   let shadow_program = create_program(
     gl,
     shadow_vertex_source(),
@@ -268,13 +264,9 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     canvas: from_js(canvas),
     gl,
     program,
-    main_variants: FixedArray::makei(32, fn(index) {
-      if index == 0 {
-        Some(MainVariant::{ program, uniforms, })
-      } else {
-        None
-      }
-    }),
+    main_variants: main_variant_map(program, uniforms),
+    frame_optional: 0,
+    unit_drop_text: "none yet",
     line_program: None,
     line_uniforms: None,
     outline_program: None,
@@ -491,6 +483,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     frame_textures: [],
     frame_shapes: [],
     hdr,
+    single_float: gl_single_float_targets(gl),
     linear_clear,
     profile_target,
     profile: false,
@@ -577,6 +570,14 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "outline", to_js("screen-space-backface-shell"))
   js_set(features, "anisotropicSpecular", to_js("ggx-anisotropy"))
   js_set(features, "lightRamp", to_js("direction-threshold-map"))
+  // the fragment texture units this device reports, and what a frame gave up of its
+  // optional maps to stay within the sixteen every device guarantees
+  let reported_units : Int32 = from_js(
+    gl_get_parameter(gl, gl_const(gl, "MAX_TEXTURE_IMAGE_UNITS")),
+  )
+  js_set(features, "textureUnits", to_js(reported_units))
+  let no_drops : Array[JsValue] = []
+  js_set(features, "textureUnitDrops", to_js(js_array_from(no_drops)))
   js_set(features, "still", to_js("accumulate-rgba16float"))
   js_set(api, "backend", to_js("webgl2"))
   js_set(api, "features", to_js(features))
@@ -1208,6 +1209,19 @@ fn upload_main_frame_uniforms(
 }
 
 ///|
+
+///|
+// the main programs a renderer starts with: the lean one
+fn main_variant_map(
+  program : GlProgram,
+  uniforms : JsObject,
+) -> Map[Int32, MainVariant] {
+  let variants : Map[Int32, MainVariant] = Map([])
+  variants[0] = MainVariant::{ program, uniforms, }
+  variants
+}
+
+///|
 fn render_color(
   renderer : GlRenderer,
   plan : JsValue,
@@ -1256,6 +1270,44 @@ fn render_color(
     renderer.hdr
   let has_aa = renderer.quality_aa > 0.5
   render_outline_mask(renderer, plan, groups, width, height)
+  // what the frame's draws and environment ask of the main program, in optional maps,
+  // fitted to the texture units every device guarantees; a map the frame never reads
+  // is not compiled in, and one over the units is given up and declared
+  let asked_environment = js_get(plan, "environment")
+  let mut optional = 0
+  if field_shadow_count(plan) > 0 {
+    optional = optional | MAIN_FIELD_SHADOW
+  }
+  if js_float(asked_environment, "lampShadows") > 0.0001F {
+    optional = optional | MAIN_LAMP_SHADOWS
+  }
+  let asked_occlusion : Float = from_js(js_get(asked_environment, "aoStrength"))
+  if asked_occlusion * renderer.quality_ao > 0.0F {
+    optional = optional | MAIN_SCREEN_OCCLUSION
+  }
+  if js_float(asked_environment, "ssrStrength") * renderer.quality_ssr > 0.0001F ||
+    has_transmission {
+    optional = optional | MAIN_SCREEN_SCENE
+  }
+  let asked_sky = js_get(plan, "skyTable")
+  if !js_is_null(asked_sky) && !js_is_undefined(asked_sky) {
+    optional = optional | MAIN_SKY_TABLE
+  }
+  for group in groups {
+    let draw = group.first
+    if js_int(draw, "aoTextureId") > 0 {
+      optional = optional | MAIN_AO_MAP
+    }
+    if js_float(draw, "heightScale") > 0.0F {
+      optional = optional | MAIN_HEIGHT
+    }
+    if js_int(draw, "lightRampTextureId") > 0 {
+      optional = optional | MAIN_LIGHT_RAMP
+    }
+  }
+  renderer.frame_optional = fit_main_units(
+    renderer, has_transmission, indirect, optional,
+  )
   // opaque draws always use the lean non-refractive program; refractive draws switch lazily in the transparent batch
   select_main_program(
     renderer,

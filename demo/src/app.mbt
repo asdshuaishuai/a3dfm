@@ -398,6 +398,15 @@ fn release_unused_resources(
 
 ///|
 fn load_scene(state : AppState, id : String) -> JsValue {
+  scene_load(state, id, fn() -> Unit {
+    ignore(transact(state, fn() -> Unit { build_showcase_scene(state, id) }))
+  })
+}
+
+///|
+// what `load_scene` does around the moment a chapter's state is made: `install`
+// is what makes it, by modelling the chapter or by loading its bundle
+fn scene_load(state : AppState, id : String, install : () -> Unit) -> JsValue {
   stop_playback(state)
   let active = call_engine(state, "observeActive", [])
   if js_bool(active, "staged") {
@@ -420,7 +429,7 @@ fn load_scene(state : AppState, id : String) -> JsValue {
   reset_stages(state)
   set_stage(state, "write", "done")
   sync_scene_chrome(state, meta)
-  ignore(transact(state, fn() -> Unit { build_showcase_scene(state, meta.id) }))
+  install()
   apply_page_style(state)
   scene_quality_default(state, meta.auto_quality)
   if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
@@ -452,12 +461,12 @@ fn load_scene(state : AppState, id : String) -> JsValue {
 fn step_scene(state : AppState, delta : Int32) -> Unit {
   let current = find_scene(state.current_scene)
   let list = showcase_scenes()
-  ignore(load_scene(state, list[scene_step_index(current.index, delta)].id))
+  open_scene(state, list[scene_step_index(current.index, delta)].id)
 }
 
 ///|
 fn restart(state : AppState) -> Unit {
-  ignore(load_scene(state, state.current_scene))
+  open_scene(state, state.current_scene)
 }
 
 ///|
@@ -923,6 +932,11 @@ fn complete_png_delivery(
   js_set(receipt, "diffusion", state.diffusion_result)
   js_set(receipt, "installation", js_get(plan, "installation"))
   js_set(receipt, "selectedId", to_js(js_int(plan, "selectedId")))
+  // what the device raised that nothing caught, asked for now: a receipt from a
+  // visitor's device says so where a machine of ours cannot see it
+  ignore(call_renderer(state, "collectErrors", []))
+  js_set(receipt, "deviceErrors", js_get(state.renderer, "deviceErrors"))
+  js_set(receipt, "bundle", bundle_report_js())
   js_set(receipt, "backend", js_get(state.renderer, "backend"))
   js_set(receipt, "features", js_get(state.renderer, "features"))
   js_set(receipt, "adapter", js_get(state.renderer, "adapterInfo"))
@@ -971,15 +985,24 @@ fn complete_png_delivery(
 fn deliver_png(state : AppState) -> JsPromise[JsValue] {
   set_stage(state, "deliver", "active")
   let plan = draw_state(state, false)
+  // a WebGL2 canvas is not preserved, so its image is taken in this task; the WebGPU
+  // one is read once its work is done
+  let taken : JsObject? = if js_string(state.renderer, "backend") == "webgl2" {
+    Some(png_capture_ffi(state.canvas))
+  } else {
+    None
+  }
   let finished = call_renderer(state, "finish", [])
   js_promise_then(
     to_js(finished),
     fn(_ : JsValue) -> JsValue {
-      to_js(
-        png_delivery_ffi(state.canvas, fn(delivery : JsObject) -> JsValue {
-          complete_png_delivery(state, plan, delivery)
-        }),
-      )
+      let complete = fn(delivery : JsObject) -> JsValue {
+        complete_png_delivery(state, plan, delivery)
+      }
+      match taken {
+        Some(image) => to_js(png_digest_ffi(image, complete))
+        None => to_js(png_delivery_ffi(state.canvas, complete))
+      }
     },
     fn(error : JsValue) -> JsValue {
       js_throw(error)
@@ -1549,6 +1572,12 @@ fn finish_setup(state : AppState) -> Unit {
     to_js(fn(id : String) -> JsValue { load_scene(state, id) }),
   )
   js_set(api, "currentScene", to_js(fn() -> String { state.current_scene }))
+  js_set(
+    api,
+    "openScene",
+    to_js(fn(id : String) -> Unit { open_scene(state, id) }),
+  )
+  js_set(api, "lastBundle", to_js(fn() -> JsValue { bundle_report_js() }))
   js_set(api, "restart", to_js(fn() -> Unit { restart(state) }))
   js_set(
     api,
@@ -1622,7 +1651,7 @@ fn finish_setup(state : AppState) -> Unit {
     to_js(fn() -> JsPromise[JsValue] { deliver_png(state) }),
   )
   window_set_agentfield(to_js(api))
-  ignore(load_scene(state, state.current_scene))
+  bundles_then_open(state, state.current_scene)
 }
 
 ///|
@@ -1832,9 +1861,7 @@ fn setup_button_events(state : AppState) -> Unit {
   for i in 0..<js_array_length(to_js(cards)) {
     let card : JsObject = from_js(js_array_get(to_js(cards), i))
     let id = dom_get_dataset(card, "scene")
-    dom_on(card, "click", fn(_ : JsValue) -> Unit {
-      ignore(load_scene(state, id))
-    })
+    dom_on(card, "click", fn(_ : JsValue) -> Unit { open_scene(state, id) })
   }
   let tabs = document_query_all(".tab-btn")
   for i in 0..<js_array_length(to_js(tabs)) {

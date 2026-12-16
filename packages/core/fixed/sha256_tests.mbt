@@ -91,3 +91,36 @@ test "a word after an odd number of bytes is the same four bytes" {
     digest, "8c4438ec38d1435e30956ff616ea0a9371999ad27460fb78c67a537701fb693d",
   )
 }
+
+///|
+test "a run of bytes is the same bytes one at a time, wherever it starts and ends" {
+  let bytes : FixedArray[Byte] = FixedArray::makei(1000, fn(
+    index : Int32,
+  ) -> Byte {
+    ((index * 37 + 11) % 256).to_byte()
+  })
+  for
+    (head, start, count) in [
+      (0, 0, 1000),
+      (1, 0, 999),
+      (3, 5, 700),
+      (64, 64, 64),
+      (5, 990, 10),
+      (63, 0, 65),
+      (7, 3, 0),
+    ] {
+    let one = Sha256::new()
+    let run = Sha256::new()
+    for _ in 0..<head {
+      one.update_byte(b'\x5A')
+      run.update_byte(b'\x5A')
+    }
+    for index in start..<(start + count) {
+      one.update_byte(bytes[index])
+    }
+    run.update_bytes(bytes, start, count)
+    one.update_byte(b'\xA5')
+    run.update_byte(b'\xA5')
+    assert_eq(Sha256::hex(run.digest()), Sha256::hex(one.digest()))
+  }
+}

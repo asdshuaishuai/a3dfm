@@ -61,6 +61,11 @@ const GL_UNIT_SCENE_TABLE : Int32 = 17
 const GL_UNIT_LIGHT_RAMP : Int32 = 18
 
 ///|
+// the fragment texture units every WebGL2 device guarantees (D3D11 and Metal allow
+// sixteen a stage): the programs are kept within them whatever this one reports
+const PORTABLE_TEXTURE_UNITS : Int32 = 16
+
+///|
 #external
 priv type GlShader
 
@@ -155,6 +160,25 @@ extern "js" fn gl_get_program_parameter(
 ///|
 extern "js" fn gl_get_program_info_log(gl : Gl, program : GlProgram) -> String =
   #| (gl, program) => gl.getProgramInfoLog(program)
+
+///|
+// the texture units a linked program's fragment stage reads: its active sampler
+// uniforms, less the ones the vertex source declares, which are the vertex stage's
+extern "js" fn gl_fragment_texture_units(
+  gl : Gl,
+  program : GlProgram,
+  vertex : String,
+) -> Int32 =
+  #| (gl, program, vertex) => {
+  #|   const kinds = new Set([gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_CUBE_SHADOW, gl.INT_SAMPLER_2D, gl.INT_SAMPLER_3D, gl.INT_SAMPLER_CUBE, gl.INT_SAMPLER_2D_ARRAY, gl.UNSIGNED_INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_3D, gl.UNSIGNED_INT_SAMPLER_CUBE, gl.UNSIGNED_INT_SAMPLER_2D_ARRAY]);
+  #|   const vertexNames = new Set((vertex.match(/sampler\w*\s+[A-Za-z_][A-Za-z0-9_]*/g) ?? []).map((entry) => entry.trim().split(/\s+/).pop()));
+  #|   let count = 0;
+  #|   for (let index = 0; index < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); index++) {
+  #|     const active = gl.getActiveUniform(program, index);
+  #|     if (kinds.has(active.type) && !vertexNames.has(active.name.replace(/\[0\]$/, ""))) count += active.size;
+  #|   }
+  #|   return count;
+  #| }
 
 ///|
 extern "js" fn gl_get_uniform_location(
@@ -351,6 +375,12 @@ extern "js" fn gl_tex_image_2d_null(
 ///|
 extern "js" fn gl_colour_buffer_float(gl : Gl) -> Bool =
   #| (gl) => Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"))
+
+///|
+// whether the single-channel float targets render too: the half-float extension makes
+// RGBA16F alone renderable, the float one every float format
+extern "js" fn gl_single_float_targets(gl : Gl) -> Bool =
+  #| (gl) => Boolean(gl.getExtension("EXT_color_buffer_float"))
 
 ///|
 extern "js" fn gl_tex_image_2d_float_null(
@@ -760,10 +790,13 @@ priv struct GlVolumeVariant {
 priv struct GlRenderer {
   canvas : JsObject
   gl : Gl
-  // the main program of the frame and its uniform locations; the sixteen programs by
-  // the four defines, the lean one first
+  // the main program of the frame and its uniform locations; every combination of
+  // the defines the frames have asked for, the lean one first
   mut program : GlProgram
-  main_variants : FixedArray[MainVariant?]
+  main_variants : Map[Int32, MainVariant]
+  // the optional maps the frame asks the main program for, fitted to the device
+  mut frame_optional : Int32
+  mut unit_drop_text : String
   mut line_program : GlProgram?
   mut line_uniforms : JsObject?
   mut outline_program : GlProgram?
@@ -993,6 +1026,7 @@ priv struct GlRenderer {
   frame_textures : Array[GlTexture]
   frame_shapes : Array[Int32]
   hdr : Bool
+  single_float : Bool
   linear_clear : Array[Float]
   profile_target : GlFramebuffer
   mut profile : Bool
@@ -1053,47 +1087,184 @@ fn volume_fragment_source(flags : Int32) -> String {
 }
 
 ///|
-// the main fragment shader by its five defines: refraction's two branches, the scene's
-// indirect light, grazing-angle shell attenuation, specular antialiasing and the cutout's
-// discard, each behind
-// its own, which go after the version line; the search's functions come with refraction's.
-// The lean program has none and is what the frame had before the levers existed
-fn variant_fragment_source(
-  refractive : Bool,
-  indirect : Bool,
-  shell : Bool,
-  specular_aa : Bool,
-  cutout~ : Bool = false,
-) -> String {
-  let version = "#version 300 es\n"
-  let mut defines = ""
+// the main program's optional maps, one define each. A frame whose scene has none of a
+// feature compiles without the map it reads, so a program holds no more texture units
+// than the frame uses: every device guarantees sixteen in the fragment stage, and a
+// program over them fails to link where a driver keeps to the guarantee, although one
+// with room to spare, like Mesa's thirty-two, links it
+const MAIN_HEIGHT : Int32 = 32
+
+///|
+const MAIN_AO_MAP : Int32 = 64
+
+///|
+const MAIN_SCREEN_OCCLUSION : Int32 = 128
+
+///|
+const MAIN_FIELD_SHADOW : Int32 = 256
+
+///|
+const MAIN_SKY_TABLE : Int32 = 512
+
+///|
+const MAIN_LAMP_SHADOWS : Int32 = 1024
+
+///|
+const MAIN_LIGHT_RAMP : Int32 = 2048
+
+///|
+const MAIN_SCREEN_SCENE : Int32 = 4096
+
+///|
+// the fragment texture units a main program reads: the five maps of a draw and the key
+// light's shadow, then one per optional map, the scene's colour and depth for the
+// reflection and the refraction, the far depth and the indirect table
+fn main_units(key : Int32) -> Int32 {
+  let refractive = (key & 1) != 0
+  let mut count = 6
   if refractive {
-    defines = defines + "#define REFRACTION\n"
+    count = count + 3
   }
-  if indirect {
-    defines = defines + "#define SCENE_INDIRECT\n"
+  if (key & 2) != 0 {
+    count = count + 1
   }
-  if shell {
-    defines = defines + "#define SHELL\n"
+  if (key & MAIN_SCREEN_SCENE) != 0 && !refractive {
+    count = count + 2
   }
-  if specular_aa {
-    defines = defines + "#define SPECULAR_AA\n"
+  for
+    bit in [
+      MAIN_HEIGHT,
+      MAIN_AO_MAP,
+      MAIN_SCREEN_OCCLUSION,
+      MAIN_FIELD_SHADOW,
+      MAIN_SKY_TABLE,
+      MAIN_LAMP_SHADOWS,
+      MAIN_LIGHT_RAMP,
+    ] {
+    if (key & bit) != 0 {
+      count = count + 1
+    }
   }
-  if cutout {
-    defines = defines + "#define CUTOUT\n"
-  }
-  // the search's functions come after the ones they read (the projection, the depth, the
-  // far depth's) and before the main that reads them
-  version +
-  defines +
-  FRAGMENT_HEAD[version.length():].to_owned() +
-  HEIGHT_SEARCH_SOURCE +
-  FRAGMENT_SOURCE +
-  (if refractive { REFRACTION_SOURCE } else { "" }) +
-  FRAGMENT_TAIL
+  count
 }
 
 ///|
+// what a frame gives up when its main program asks for more fragment texture units than
+// every device guarantees, the least of the shading first; what a transmissive surface
+// and the scene's indirect light are made of is not on the list
+fn main_drops() -> Array[(Int32, String)] {
+  [
+    (MAIN_LIGHT_RAMP, "lightRamp"),
+    (MAIN_FIELD_SHADOW, "fieldShadow"),
+    (MAIN_AO_MAP, "aoMap"),
+    (MAIN_SKY_TABLE, "skyTable"),
+    (MAIN_SCREEN_OCCLUSION, "occlusion"),
+    (MAIN_HEIGHT, "heightMap"),
+    (MAIN_LAMP_SHADOWS, "lampShadows"),
+    (MAIN_SCREEN_SCENE, "screenScene"),
+  ]
+}
+
+///|
+// the frame's optional maps fitted to the guaranteed units, for the opaque program and
+// the refractive one alike; what was given up is declared with the features
+fn fit_main_units(
+  renderer : GlRenderer,
+  refractive : Bool,
+  indirect : Bool,
+  optional : Int32,
+) -> Int32 {
+  let indirect_bit = if indirect { 2 } else { 0 }
+  let mut kept = optional
+  let dropped : Array[String] = []
+  for entry in main_drops() {
+    let (bit, name) = entry
+    let opaque_units = main_units(indirect_bit | kept)
+    let refractive_units = if refractive {
+      main_units(1 | indirect_bit | kept)
+    } else {
+      opaque_units
+    }
+    if opaque_units <= PORTABLE_TEXTURE_UNITS &&
+      refractive_units <= PORTABLE_TEXTURE_UNITS {
+      break
+    }
+    if (kept & bit) != 0 {
+      kept = kept - bit
+      dropped.push(name)
+    }
+  }
+  let text = dropped.join(",")
+  if text != renderer.unit_drop_text {
+    renderer.unit_drop_text = text
+    let names : Array[JsValue] = []
+    for name in dropped {
+      names.push(to_js(name))
+    }
+    js_set(renderer.features, "textureUnitDrops", to_js(js_array_from(names)))
+  }
+  kept
+}
+
+///|
+// the main fragment shader by the defines of its key: refraction's two branches, the
+// scene's indirect light, grazing-angle shell attenuation, specular antialiasing and
+// the cutout's discard, each behind its own, then the frame's optional maps; all go
+// after the version line. The search's functions come with refraction's, and the height
+// map's with its map. The lean program has none and is what the frame had before the
+// levers existed
+fn variant_fragment_source(key : Int32) -> String {
+  let version = "#version 300 es\n"
+  let mut defines = ""
+  if (key & 1) != 0 {
+    defines = defines + "#define REFRACTION\n"
+  }
+  if (key & 2) != 0 {
+    defines = defines + "#define SCENE_INDIRECT\n"
+  }
+  if (key & 4) != 0 {
+    defines = defines + "#define SHELL\n"
+  }
+  if (key & 8) != 0 {
+    defines = defines + "#define SPECULAR_AA\n"
+  }
+  if (key & 16) != 0 {
+    defines = defines + "#define CUTOUT\n"
+  }
+  if (key & MAIN_HEIGHT) != 0 {
+    defines = defines + "#define HEIGHT_MAP\n"
+  }
+  if (key & MAIN_AO_MAP) != 0 {
+    defines = defines + "#define AO_MAP\n"
+  }
+  if (key & MAIN_SCREEN_OCCLUSION) != 0 {
+    defines = defines + "#define SCREEN_OCCLUSION\n"
+  }
+  if (key & MAIN_FIELD_SHADOW) != 0 {
+    defines = defines + "#define FIELD_SHADOW\n"
+  }
+  if (key & MAIN_SKY_TABLE) != 0 {
+    defines = defines + "#define SKY_TABLE\n"
+  }
+  if (key & MAIN_LAMP_SHADOWS) != 0 {
+    defines = defines + "#define LAMP_SHADOWS\n"
+  }
+  if (key & MAIN_LIGHT_RAMP) != 0 {
+    defines = defines + "#define LIGHT_RAMP\n"
+  }
+  // the scene on screen feeds the reflection and the refraction alike: a refractive
+  // program always reads it
+  if (key & 1) != 0 || (key & MAIN_SCREEN_SCENE) != 0 {
+    defines = defines + "#define SCREEN_SCENE\n"
+  }
+  version +
+  defines +
+  FRAGMENT_HEAD[version.length():].to_owned() +
+  (if (key & MAIN_HEIGHT) != 0 { HEIGHT_SEARCH_SOURCE } else { "" }) +
+  FRAGMENT_SOURCE +
+  (if (key & 1) != 0 { REFRACTION_SOURCE } else { "" }) +
+  FRAGMENT_TAIL
+}
 
 ///|
 priv struct MainVariant {
@@ -1102,11 +1273,10 @@ priv struct MainVariant {
 }
 
 ///|
-// the main program of the frame: thirty-two differ by the five defines (refraction, scene
-// indirect light, grazing-angle shell attenuation, specular antialiasing, the cutout's
-// discard, which a frame without a cutout draw goes without); each is made
-// the first time a frame asks for it. All are asked for their uniforms by the same names,
-// and the frame's per-frame uploads go to whichever is current
+// the main program of the frame: one for every combination of the defines the frames
+// have asked for, made the first time one asks. All are asked for their uniforms by the
+// same names, a map the program went without has no location and the upload to it is
+// dropped, and the frame's uploads go to whichever is current
 fn select_main_program(
   renderer : GlRenderer,
   refractive : Bool,
@@ -1115,25 +1285,26 @@ fn select_main_program(
   specular_aa~ : Bool = false,
   cutout~ : Bool = false,
 ) -> Unit raise {
-  let index = (if cutout { 16 } else { 0 }) +
+  let key = renderer.frame_optional +
+    (if cutout { 16 } else { 0 }) +
     (if specular_aa { 8 } else { 0 }) +
     (if shell { 4 } else { 0 }) +
     (if indirect { 2 } else { 0 }) +
     (if refractive { 1 } else { 0 })
-  if renderer.main_variants[index] is None {
+  if renderer.main_variants.get(key) is None {
     let gl = renderer.gl
     let program = create_program(
       gl,
       vertex_source(),
-      variant_fragment_source(refractive, indirect, shell, specular_aa, cutout~),
+      variant_fragment_source(key),
     )
     let uniforms = uniform_map(gl, program, colour_uniform_names())
     gl_use_program(gl, program)
     gl_uniform1i(gl, js_get(to_js(uniforms), "uBones"), GL_UNIT_BONES)
     gl_uniform1i(gl, js_get(to_js(uniforms), "uLightRamp"), GL_UNIT_LIGHT_RAMP)
-    renderer.main_variants[index] = Some(MainVariant::{ program, uniforms, })
+    renderer.main_variants[key] = MainVariant::{ program, uniforms, }
   }
-  let variant = renderer.main_variants[index].unwrap()
+  let variant = renderer.main_variants.get(key).unwrap()
   renderer.program = variant.program
   renderer.uniforms = variant.uniforms
 }
@@ -1531,6 +1702,14 @@ fn create_program(
   if !gl_get_program_parameter(gl, program, gl_const(gl, "LINK_STATUS")) {
     let message = gl_get_program_info_log(gl, program)
     raise bridge_error("WebGL2 program link failed: \{message}")
+  }
+  // a device with room to spare links a program over the guaranteed units; one that
+  // keeps to them refuses it, so the count is read back and judged here on every device
+  let units = gl_fragment_texture_units(gl, program, vertex)
+  if units > PORTABLE_TEXTURE_UNITS {
+    raise bridge_error(
+      "WebGL2 program reads \{units} fragment texture units, over the \{PORTABLE_TEXTURE_UNITS} every device guarantees",
+    )
   }
   program
 }

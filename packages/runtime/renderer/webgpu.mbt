@@ -2061,7 +2061,9 @@ fn render_webgpu_color(
     to_js(
       depth_attachment(
         to_js(renderer.depth_view),
-        if has_transmission || has_overlay {
+        // stored whenever a later pass loads it: the composite's depth test against a
+        // discarded attachment is undefined, and a frame with a volume composites too
+        if has_transmission || has_overlay || has_volume {
           "store"
         } else {
           store_op

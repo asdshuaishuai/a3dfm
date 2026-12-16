@@ -473,6 +473,18 @@ every op runs on a staged revision that is committed once at the end; the first 
 returns the canonical SHA-256 digests of the active state, for a receipt: { version, protocol, staged, tick, sequence, code, worldSha256, installSha256, planSha256, ms }.
 the world digest is the authoritative world as a versioned word stream; the install digest is the install region followed by the bytes of every mesh and texture it references; the plan digest is the plan at the current tick; the call renders once, so it costs a plan evaluation and a pass over the installed bytes; code is the plan's, and below 0 the plan did not render (its digest then covers the header only) while the diagnostics say why.
 
+### engine.exportBundle({ ... })
+
+writes the scene as it stands to bytes, for storage: { code, bytes, words, diagnostics, ms }, bytes a Uint8Array.
+Keys: note.
+the bundle is the world, the mesh and texture stores with their content, the tick, the three canonical digests and the labels; `note` is a string the page keeps with the scene and gets back from importBundle; refused (ERR_BUSY) while a revision is staged and over the texture window's 64 MiB (ERR_CAPACITY); a bundle is a build product: bake it once (npm run bake) and load it wherever the page is deployed, and a scene loaded from it has the identity it had when it was made.
+
+### engine.importBundle({ ... })
+
+makes a bundle's bytes the scene, whole: { code, note, observation, diagnostics, ms, hostMs }.
+Keys: bytes.
+the engine reads the stream back and works its digests out again: a bundle that is not one, is cut short, names another protocol or plan, or does not reproduce its own digests is refused (ERR_MALFORMED) and the scene stays as it was; a staged revision is ERR_BUSY; the labels and the note come back with it, and the loaded scene's stateHashHex, installHashHex and canonical digests are the ones it had when the bundle was made.
+
 ### engine.patchScene({ ... })
 
 patches the current scene in one transaction: runs the ops in order, each `{ method, args }` calling the engine method of that name.

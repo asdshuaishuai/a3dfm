@@ -28,6 +28,10 @@ pub const BUDGET_HERO : Int32 = 1
 
 pub const BUDGET_TIERS : Int32 = 2
 
+pub const BUNDLE_MAGIC : Int32 = 0x31424641
+
+pub const BUNDLE_VERSION : Int32 = 1
+
 pub const CAMERA_FAR : Float = 200.0
 
 pub const CAMERA_FOCAL : Int32 = 88_474
@@ -325,6 +329,90 @@ pub const ERR_NOT_FOUND : Int32 = -4
 pub const ERR_SIM_BUDGET : Int32 = -8
 
 pub const ERR_UNKNOWN_COMMAND : Int32 = -2
+
+pub const FIELD_ABS : Int32 = 31
+
+pub const FIELD_ACROSS : Int32 = 4
+
+pub const FIELD_ADD : Int32 = 10
+
+pub const FIELD_ALONG : Int32 = 5
+
+pub const FIELD_ATAN2 : Int32 = 18
+
+pub const FIELD_BLEND_ROWS : Int32 = 0
+
+pub const FIELD_BLEND_TERMS : Int32 = 1
+
+pub const FIELD_CEIL : Int32 = 33
+
+pub const FIELD_CLAMP : Int32 = 51
+
+pub const FIELD_CLAMP01 : Int32 = 41
+
+pub const FIELD_CONST : Int32 = 1
+
+pub const FIELD_COS : Int32 = 37
+
+pub const FIELD_DIV : Int32 = 13
+
+pub const FIELD_EXP : Int32 = 38
+
+pub const FIELD_FBM : Int32 = 63
+
+pub const FIELD_FLOOR : Int32 = 32
+
+pub const FIELD_FRACT : Int32 = 34
+
+pub const FIELD_GT : Int32 = 21
+
+pub const FIELD_HASH_SINE : Int32 = 2
+
+pub const FIELD_HASH_UNSIGNED : Int32 = 1
+
+pub const FIELD_HASH_WRAP : Int32 = 0
+
+pub const FIELD_LT : Int32 = 20
+
+pub const FIELD_MAX : Int32 = 16
+
+pub const FIELD_MAX_WORDS : Int32 = 65536
+
+pub const FIELD_MIN : Int32 = 15
+
+pub const FIELD_MIX : Int32 = 50
+
+pub const FIELD_MOD : Int32 = 14
+
+pub const FIELD_MUL : Int32 = 12
+
+pub const FIELD_NEG : Int32 = 30
+
+pub const FIELD_NOISE : Int32 = 60
+
+pub const FIELD_PLATE : Int32 = 61
+
+pub const FIELD_POW : Int32 = 17
+
+pub const FIELD_SELECT : Int32 = 53
+
+pub const FIELD_SIN : Int32 = 36
+
+pub const FIELD_SINHASH : Int32 = 62
+
+pub const FIELD_SMOOTH : Int32 = 40
+
+pub const FIELD_SQRT : Int32 = 35
+
+pub const FIELD_SSTEP : Int32 = 52
+
+pub const FIELD_STEP : Int32 = 19
+
+pub const FIELD_SUB : Int32 = 11
+
+pub const FIELD_U : Int32 = 2
+
+pub const FIELD_V : Int32 = 3
 
 pub const FRAME_HEIGHT : Int32 = 480
 
@@ -1040,6 +1128,10 @@ pub fn budget_tracks(Int32) -> Int32
 
 pub fn build_noise_texture(Int32, Int32) -> FixedArray[Byte]
 
+pub fn bundle_cursor() -> @assets.BundleCursor
+
+pub fn bundle_put_wide((Int32) -> Unit, Int64) -> Unit
+
 pub fn clamp(Int32, Int32, Int32) -> Int32
 
 pub fn cos_q(Int32) -> Int32
@@ -1063,6 +1155,10 @@ pub fn diffusion_noise_correlated(FixedArray[Float], Int32, Int32, UInt32, Float
 pub fn div(Int32, Int32) -> Int32
 
 pub fn entity_tier(Int32) -> Int32
+
+pub fn field_bake(Int32, Int32, FixedArray[Int32]) -> Result[FixedArray[Byte], Int32]
+
+pub fn field_word_float(Int32) -> Float
 
 pub fn fixed_float(Int32) -> Float
 
@@ -1426,6 +1522,16 @@ pub struct LampCone {
   z : Float
 }
 pub fn LampCone::holds(Self, Float, Float, Float, Float) -> Bool
+
+pub struct LaunchFrames {
+  links : Array[LaunchLink]
+  held : FixedArray[Bool]
+  ticks : FixedArray[Int32]
+  places : FixedArray[@fixed.Vec3]
+  turns : FixedArray[Array[@fixed.Vec3]]
+}
+
+type LaunchLink
 
 pub struct ParticleFlight {
   origin : @fixed.Vec3
@@ -1799,6 +1905,7 @@ pub struct World {
   mut celestial : Celestial
   mut launch : FixedArray[@fixed.Vec3L]
   mut launch_turn : FixedArray[@fixed.Vec3]
+  mut launch_size : FixedArray[@fixed.Vec3]
   mut anchor : @fixed.Vec3L
   mut launch_state : FixedArray[Int32]
   mut sim_state : ParticleSimState?
@@ -1817,6 +1924,8 @@ pub fn World::attach_sim(Self, ParticleSimState?) -> Unit
 pub fn World::auto_exposure(Self) -> Int32
 pub fn World::bloom_strength(Self) -> Int32
 pub fn World::bloom_threshold(Self) -> Int32
+pub fn World::bundle_references(Self, @assets.MeshStore, @assets.TextureStore) -> Int32
+pub fn World::bundle_words(Self) -> Array[Int32]
 pub fn World::camera(Self) -> Camera
 pub fn World::camera_position_anchored(Self) -> @fixed.Vec3
 pub fn World::camera_position_framed(Self) -> @fixed.Vec3
@@ -1883,6 +1992,7 @@ pub fn World::lamp_hash(Self) -> UInt64
 pub fn World::lamp_shadows(Self) -> Int32
 pub fn World::last_error(Self) -> Int32
 pub fn World::last_spawned(Self) -> Int32
+pub fn World::launch_frames(Self, Int32) -> LaunchFrames?
 pub fn World::launch_pose(Self, Int32, Int32) -> (@fixed.Vec3, @fixed.Vec3)
 pub fn World::light_color(Self) -> Int32
 pub fn World::light_position(Self) -> @fixed.Vec3L
@@ -1900,14 +2010,18 @@ pub fn World::note_query(Self, Int32) -> Unit
 pub fn World::palette_slot_limit(Self) -> Int32
 pub fn World::particle(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32)
 pub fn World::particle_flight(Self, Int32, Int32, Int32) -> ParticleFlight
+pub fn World::particle_flight_from(Self, Int32, Int32, Int32, LaunchFrames?) -> ParticleFlight
+pub fn World::particle_from(Self, Int32, Int32, Int32, LaunchFrames?) -> (Int32, Int32, Int32, Int32)
 pub fn World::particle_hash(Self, Int32) -> UInt64
 pub fn World::particle_state(Self, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+pub fn World::particle_state_from(Self, Int32, Int32, Int32, LaunchFrames?) -> (Int32, Int32, Int32, Int32, Int32, Int32, Int32)
 pub fn World::particle_total(Self) -> Int32
 pub fn World::physics_report(Self, Int32, FixedArray[@fixed.Mat4], @assets.MeshStore?, FixedArray[Int32]) -> Int32
 pub fn World::placed(Self, @fixed.Vec3) -> @fixed.Vec3L
 pub fn World::query(Self, Int32, Int32, Int32, Int32) -> Int32
 pub fn World::query_id(Self) -> Int32
 pub fn World::query_meshes(Self, @assets.MeshStore, Int32, Int32, Int32, Int32) -> Int32
+pub fn World::read_bundle(Self, @assets.BundleSource, @assets.BundleCursor) -> Int32
 pub fn World::render_origin(Self) -> @fixed.Vec3L
 pub fn World::reset(Self, UInt32) -> Unit
 pub fn World::restore_into(Self, Self, Bool) -> Bool
@@ -2001,6 +2115,10 @@ pub fn World::world_matrix(Self, Int32) -> @fixed.Mat4
 pub fn World::write_world_matrices(Self, @fixed.Vec3L, FixedArray[@fixed.Mat4]) -> Unit
 
 // Type aliases
+pub using @assets {type BundleCursor}
+
+pub using @assets {type BundleSource}
+
 pub using @ml {type DiffusionNetwork}
 
 pub using @fixed {type Mat4}

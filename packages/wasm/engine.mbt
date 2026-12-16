@@ -227,8 +227,10 @@ priv struct Runtime {
   mut sky_table_length : Int32
   mut sky_table_key : UInt64
   sky : @core.SkyTable
-  meshes : @core.MeshStore
-  textures : @core.TextureStore
+  // a bundle's scene is swapped in by reference, the one before kept until its
+  // digests are judged
+  mut meshes : @core.MeshStore
+  mut textures : @core.TextureStore
   mut staged_mesh_count : Int32
   mut staged_texture_count : Int32
   sim_cache : @core.SimCache

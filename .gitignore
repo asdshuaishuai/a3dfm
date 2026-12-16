@@ -17,3 +17,6 @@ demo/web/notice.html
 
 # Scratch space for agent sessions (reference clones, logs, probes); never committed
 /tmp/
+
+# every chapter as it stands, written by `npm run bake`
+demo/web/bundles/

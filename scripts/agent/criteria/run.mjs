@@ -97,14 +97,16 @@ export async function runCriteria(selection, { root = ROOT, browser = false } = 
   const results = selection.map((criterion) => {
     const entry = { id: criterion.id, family: criterion.family, status: criterion.status, method: criterion.method, result: "absent", ms: 0, tests: [], oracle: null };
     let ms = 0;
+    // a criterion may stand on more than one oracle; the one physics run is theirs together
+    const oracleRuns = criterion.runs.filter((run) => run.oracle).length;
     for (const run of criterion.runs) {
       if (run.oracle) {
-        entry.oracle = run.oracle;
+        entry.oracle = entry.oracle ? `${entry.oracle}, ${run.oracle}` : run.oracle;
         if (!oracles) {
           entry.result = "needs-browser";
           continue;
         }
-        ms += oracles.ms;
+        ms += oracles.ms / oracleRuns;
         const lines = parseOracles(oracles.text, [run.oracle])[run.oracle];
         if (!lines.length) {
           entry.result = "fail";

@@ -13,6 +13,8 @@ import { engineBytes } from "../dev/engine.mjs";
 import { criteriaReference } from "./criteria/run.mjs";
 
 export const RUNTIME = new URL("../../_build/js/release/build/packages/runtime/runtime.js", import.meta.url);
+// the page's own module: its quality tiers are the page's, not the engine's
+export const PAGE = new URL("../../_build/js/release/build/demo/src/src.js", import.meta.url);
 export const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 export const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
 // The page takes its internal resolution from the visitor's canvas. A tool measures and
@@ -40,6 +42,7 @@ export const EXTRA_TOPICS = [
   { name: "lint", about: "framing and physics findings of the current scene" },
   { name: "criteria", about: "the numbered criteria of the four baselines and how to run them" },
   { name: "field", about: "the opcodes of a bakeTexture program" },
+  { name: "quality", about: "the renderer's quality statement: every lever, and the page's tiers a sheet draws with" },
 ];
 
 export function parse(argv) {
@@ -62,6 +65,20 @@ export function parse(argv) {
 export async function loadEngine() {
   const runtime = await import(RUNTIME.href);
   return runtime.create_agent_field(await engineBytes());
+}
+
+// every lever a quality statement names, from the table the reference is written from
+export async function loadLevers() {
+  const runtime = await import(RUNTIME.href);
+  return runtime.quality_levers();
+}
+
+// the page's tiers, cheapest first: the statement each sends to the renderer and
+// the internal resolution it shades at
+export const TIERS = ["interactive", "preview", "final"];
+export async function loadTiers() {
+  const page = await import(PAGE.href);
+  return TIERS.map((name) => ({ name, scale: page.quality_tier_resolution(name), config: page.quality_tier_config(name) }));
 }
 
 export async function loadScene(path) {
@@ -404,7 +421,7 @@ export function fieldOpcodesText(opcodes) {
   return lines;
 }
 
-export function schemaText(schema, codes, opcodes) {
+export function schemaText(schema, codes, opcodes, levers, tiers) {
   const lines = ["# AgentField-min engine API", "", INTRO, ""];
   for (const topic of TOPICS) {
     lines.push(`## ${topic.name}: ${topic.about}`, "");
@@ -415,6 +432,28 @@ export function schemaText(schema, codes, opcodes) {
   lines.push(repairsText().join("\n").trimEnd(), "");
   lines.push(criteriaReference());
   lines.push(...fieldOpcodesText(opcodes));
+  lines.push(qualityText(levers, tiers));
+  return lines.join("\n");
+}
+
+// the quality statement of the renderers, from the lever table and the page's tiers
+export function qualityText(levers, tiers) {
+  const kinds = { flag: "flag: on unless the statement says false", "opt-in": "opt-in: off unless the statement says true", level: "level: a number, left where it was unless the statement names one" };
+  const lines = [
+    "## quality: the renderer's statement, `renderer.setQuality({...})`",
+    "",
+    "A statement is renderer state, not scene state: it is in no hash and `engine.reset` keeps it. It is whole: a lever it does not name is left on when it is a flag and turned off when it is an opt-in, so a run sends every lever it relies on. What a lever came to is in `renderer.features`, under the key named with it.",
+    "",
+  ];
+  for (const lever of levers) lines.push(`- ${lever.name} (${kinds[lever.kind]}): ${lever.about}${lever.feature ? `; features.${lever.feature}` : ""}`);
+  lines.push("", "The page's tiers (`agentfield.setQuality(name)`, and `quality` on a sheet):", "");
+  for (const tier of tiers) {
+    const switched = levers.filter((lever) => lever.kind !== "level");
+    const on = switched.filter((lever) => tier.config[lever.name] === true).map((lever) => lever.name);
+    const off = switched.filter((lever) => tier.config[lever.name] === false).map((lever) => lever.name);
+    lines.push(`- ${tier.name}: internal resolution ${tier.scale}, anisotropy ${tier.config.anisotropy}, fields at ${tier.config.volumeResolution} resolution in ${tier.config.volumeSteps} steps; on ${on.join(", ")}; off ${off.join(", ")}`);
+  }
+  lines.push("", "A tier that shades under the base size shows the base size: its frames are rebuilt there from the declared history (`temporalUp`). The first frame of a film keeps nothing of the frames before it and is always the same frame; the ones after it converge, keeping at most fifteen sixteenths of what stood before. A seek, another installation or another size starts a film over; a still keeps its own accumulation.", "");
   return lines.join("\n");
 }
 
@@ -432,11 +471,12 @@ export function diagnosticsText(codes) {
 }
 
 // one topic of the reference, as inspect(topic) returns it
-export function topicText(schema, codes, topic, opcodes) {
+export function topicText(schema, codes, topic, opcodes, levers, tiers) {
   if (topic === "examples") return examplesText();
   if (topic === "field") return fieldOpcodesText(opcodes).join("\n").trimEnd();
   if (topic === "diagnostics") return diagnosticsText(codes);
   if (topic === "criteria") return criteriaReference().trimEnd();
+  if (topic === "quality") return qualityText(levers, tiers).trimEnd();
   const known = TOPICS.find((item) => item.name === topic);
   if (!known) return undefined;
   const lines = [`## ${known.name}: ${known.about}`, ""];
@@ -538,6 +578,19 @@ export async function pageSheet(config) {
     if (!schedule.some((entry) => entry.tick === at)) schedule.push({ tick: at, actions: applied });
   }
   schedule.sort((left, right) => left.tick - right.tick);
+  // the statement of a page tier, as the page applies it: a tier that shades under the
+  // base size shows the base size, and the frame is laid out for the size it shades at
+  const tier = config.quality ?? "final";
+  const page = await import(`./demo.js?sheet=${Date.now()}`);
+  const renderer = config.backend === "webgl2" ? glRenderer : gpu;
+  // the tier's own statement, with the stride the page gives the scene's probe on most of its chapters
+  const statement = { ...page.quality_tier_config(tier), sceneIndirectStride: 6 };
+  renderer.setQuality(statement);
+  const scale = page.quality_tier_resolution(tier);
+  const four = (value) => Math.max(64, Math.round(value / 4) * 4);
+  engine.frameSize(four(config.width * scale), four(config.height * scale));
+  renderer.setOutputSize(scale < 1 ? config.width : 0, scale < 1 ? config.height : 0);
+  const quality = { tier, scale, temporalUp: renderer.features.temporalUp === "taa-upsample", statement };
   const sheet = document.createElement("canvas");
   const columns = Math.min(config.columns, schedule.length);
   sheet.width = columns * config.width;
@@ -574,12 +627,12 @@ export async function pageSheet(config) {
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
       const pixels = new Uint8Array(width * height * 4);
       for (let row = 0; row < height; row += 1) pixels.set(raw.subarray((height - 1 - row) * width * 4, (height - row) * width * 4), row * width * 4);
-      frames.push({ tick: at, pixels, lint });
+      frames.push({ tick: at, pixels, lint, history: renderer.historyFrames() });
     } else {
       gpu.render(plan, runtime.build_render_graph(plan));
       width = standin.width;
       height = standin.height;
-      frames.push({ tick: at, pixels: await readGpu(), lint });
+      frames.push({ tick: at, pixels: await readGpu(), lint, history: renderer.historyFrames() });
     }
     const frame = frames[frames.length - 1];
     const left = (cursor % columns) * config.width;
@@ -608,7 +661,7 @@ export async function pageSheet(config) {
     }
     cursor += 1;
   }
-  return { png: sheet.toDataURL("image/png"), frames: frames.map((frame) => ({ tick: frame.tick, lint: frame.lint })), diagnostics, gpuErrors };
+  return { png: sheet.toDataURL("image/png"), frames: frames.map((frame) => ({ tick: frame.tick, lint: frame.lint, history: frame.history })), diagnostics, gpuErrors, quality };
 }
 
 // one tab of a browser with a DevTools port, over the protocol

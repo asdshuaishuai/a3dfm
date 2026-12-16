@@ -62,6 +62,17 @@ never leaves the scene worse than it found it, and it stops at the goal, the thr
 `refused`); `best.planHash` is the plan hash the next `observe` reports. It scores structure (picking,
 lint, physics), never pixels, so it needs no `sheet`. For quick deterministic repair of framing (`AF312`–`AF316`) and physics (`floating`/`overlap`) findings without writing a full spec, pass `{ autoRepair: true }`.
 
+## Quality
+
+`sheet` draws with the statement of a page tier, named by `quality`: `final` (the default: every
+lever), `preview` (0.75x) or `interactive` (0.5x); the answer names the tier, its internal
+resolution, and how many frames of history stand behind each frame (`history`). A tier that shades
+under the base size shows the base size: its frames are rebuilt from the declared history, so use
+`interactive` to iterate on framing and `final` to judge light or to run a `gate`. The first frame of
+a film (after a seek, or a sheet's first tick) keeps nothing and is always the same frame; later ones
+converge. `inspect({ topic: "quality" })` lists every lever a statement can name and what each tier
+sets; a statement is whole, and it is renderer state: in no hash, kept by `engine.reset`.
+
 ## Criteria
 
 The four baselines — time structure (`TM`), physics (`PH`), motion (`MO`), contact and collision (`CC`) —

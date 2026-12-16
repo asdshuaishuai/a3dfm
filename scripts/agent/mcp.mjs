@@ -43,7 +43,7 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { CDP_URL, DEMO_URL, TOPICS, answering, indexText, loadEngine, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
+import { CDP_URL, DEMO_URL, EXTRA_TOPICS, TOPICS, answering, indexText, loadEngine, loadLevers, loadTiers, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
 import { CRITERIA, byId, select } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, composeSideBySide, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage, resizeImage } from "./visual.mjs";
@@ -80,7 +80,7 @@ const TOOL_LIST = [
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
   { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings automatically on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
-  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
+  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image. Drawn with a page tier's statement (quality; final by default): the answer names the tier, its internal resolution and the history frames.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, quality: { type: "string", enum: ["final", "preview", "interactive"], description: "the page tier's statement the frames are drawn with; final by default" }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
   { name: "criteria", description: "The numbered criteria of the four baselines: TM time structure, PH physics, MO motion, CC contact and collision. list: ids and states, by ids, prefix or status. run: the tests and oracles behind them, each pass, fail, todo (red on purpose) or absent; a pixel criterion needs the verification browser. receipt: all of them with the commit, the tree and the environment.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "run", "receipt"] }, ids: { type: "array", items: { type: "string" } }, prefix: { type: "string" }, status: { type: "string" } }, additionalProperties: false } },
 ];
 
@@ -209,10 +209,10 @@ const TOOLS = {
       return { text: lines.join("\n"), structured: { code: 0, lint, physics }, failed: false };
     }
     if (args.topic === undefined) {
-      const topics = [...TOPICS.map((topic) => topic.name), "examples", "diagnostics", "lint", "criteria"];
+      const topics = [...TOPICS, ...EXTRA_TOPICS].map((topic) => topic.name);
       return { text: indexText(engine.apiSchema()), structured: { code: 0, topics }, failed: false };
     }
-    const text = topicText(engine.apiSchema(), engine.diagnosticCodes(), args.topic, engine.fieldOpcodes?.());
+    const text = topicText(engine.apiSchema(), engine.diagnosticCodes(), args.topic, engine.fieldOpcodes?.(), await loadLevers(), await loadTiers());
     if (text === undefined) throw new ToolError(`unknown topic "${args.topic}"; inspect() lists them`);
     return { text, structured: { code: 0, topic: args.topic }, failed: false };
   },
@@ -323,8 +323,10 @@ const TOOLS = {
     const out = args.out ?? `tmp/sheet-${session.seq + 1}.png`;
     const backend = args.backend ?? "webgl2";
     if (!["webgl2", "webgpu"].includes(backend)) throw new ToolError("backend must be webgl2 or webgpu");
+    const quality = args.quality ?? "final";
+    if (!["final", "preview", "interactive"].includes(quality)) throw new ToolError("quality must be final, preview or interactive");
     const actions = [...session.history, ...(session.tx ? [{ method: "beginRevision", args: [] }, ...session.tx.calls] : [])];
-    const config = { source: "return (engine) => {}", steps: [{ ticks: 0, actions }], ticks: [...new Set(ticks)].sort((left, right) => left - right), backend, width: 768, height: 480, columns: Math.min(3, new Set(ticks).size), grid: false, exact: true };
+    const config = { source: "return (engine) => {}", steps: [{ ticks: 0, actions }], ticks: [...new Set(ticks)].sort((left, right) => left - right), backend, quality, width: 768, height: 480, columns: Math.min(3, new Set(ticks).size), grid: false, exact: true };
     const started = performance.now();
     const server = await ensureDemoServer();
     const browser = await ensureBrowser();
@@ -333,7 +335,8 @@ const TOOLS = {
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, png);
     const lines = [`sheet ${out} (${server}, ${browser}, ${Math.round(performance.now() - started)} ms)`];
-    for (const item of frame.frames) lines.push(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);
+    lines.push(`quality ${frame.quality.tier}: internal resolution ${frame.quality.scale}, temporalUp ${frame.quality.temporalUp}`);
+    for (const item of frame.frames) lines.push(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%, history ${item.history}${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);
     for (const entry of frame.diagnostics) for (const item of entry.diagnostics) lines.push(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
     if (frame.gpuErrors.length) lines.push(`WebGPU errors: ${frame.gpuErrors.join(" | ")}`);
     let visual = null;

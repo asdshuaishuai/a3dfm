@@ -387,7 +387,7 @@ test("gym moves time and inspect discloses the reference one topic at a time", a
     assert.equal(empty.structuredContent.tick, 0);
     const index = await call(client, "inspect", {});
     const topics = index.structuredContent.topics;
-    assert.ok(topics.includes("time") && topics.includes("examples") && topics.includes("lint"));
+    assert.ok(topics.includes("time") && topics.includes("examples") && topics.includes("lint") && topics.includes("quality"));
     for (const topic of topics) assert.ok(index.content[0].text.includes(`- ${topic}:`), topic);
     assert.match(index.content[0].text, /- time: .* \(emitter, clearTrack, clearEmitter, warmSimulation, bakeIK, solveIK, track\)/);
     const time = await call(client, "inspect", { topic: "time" });
@@ -398,6 +398,11 @@ test("gym moves time and inspect discloses the reference one topic at a time", a
     assert.match(examples.content[0].text, /## Worked scenes[\s\S]*## Self-repair/);
     const codes = await call(client, "inspect", { topic: "diagnostics" });
     assert.match(codes.content[0].text, /- AF204 \(error\)/);
+    // the quality statement: every lever from the engine's own table, and the page's tiers
+    const quality = await call(client, "inspect", { topic: "quality" });
+    assert.match(quality.content[0].text, /^## quality: the renderer's statement/);
+    assert.match(quality.content[0].text, /- temporalUp \(opt-in: off unless the statement says true\)/);
+    assert.match(quality.content[0].text, /- final: internal resolution 1, anisotropy 16, /);
     const lint = await call(client, "inspect", { topic: "lint" });
     assert.match(lint.content[0].text, /^lint tick=0 entities=0 inView=0 coverage=[\d.]+%\n(error|warning) AF311 /);
     assert.equal(lint.structuredContent.lint.entities, 0);

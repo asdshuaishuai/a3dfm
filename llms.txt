@@ -644,12 +644,12 @@ A rejected command changes nothing, so fix it and send the batch again. The diag
 
 `npm run agent -- criteria list [--prefix TM] [--status 现有]` names them, `criteria run <id|prefix|all>` runs the tests and oracles behind them, `criteria receipt` writes what a run read (commit, tree, environment, every result), and `criteria doc` prints the four tables the baselines document carries. The MCP server has the same as its `criteria` tool. The statements are in `docs/baselines-and-repair-workflow.md` (section 2), in Chinese.
 
-- TM: 12 criteria (section 2.1)
+- TM: 13 criteria (section 2.1)
 - PH: 14 criteria (section 2.2)
 - MO: 10 criteria (section 2.3)
 - CC: 23 criteria (section 2.4)
 - a criterion is one of: 现有, 部分, 需补, 先红, 现无, 不排 (exists, partly there, to be added, red on purpose, absent, not scheduled); a red one is a test marked todo, and the full gate stays green
-- the register only grows: 59 entries say when each was added; a criterion is retired, relaxed or rebaselined only by another entry
+- the register only grows: 60 entries say when each was added; a criterion is retired, relaxed or rebaselined only by another entry
 
 ## Field opcodes: the nodes of a bakeTexture program
 
@@ -707,3 +707,32 @@ A program is a flat array of words. Each node is its opcode and then the words i
 - SINHASH = 62
 - FBM = 63
 - MAX_WORDS = 65536
+
+## quality: the renderer's statement, `renderer.setQuality({...})`
+
+A statement is renderer state, not scene state: it is in no hash and `engine.reset` keeps it. It is whole: a lever it does not name is left on when it is a flag and turned off when it is an opt-in, so a run sends every lever it relies on. What a lever came to is in `renderer.features`, under the key named with it.
+
+- ssr (flag: on unless the statement says false): screen-space reflection: what is on screen, reflected by surfaces of roughness 0.7 or less in place of their indirect specular
+- ao (flag: on unless the statement says false): screen-space occlusion of indirect diffuse light alone
+- bloom (flag: on unless the statement says false): bloom, at the strength the scene's environment asks for
+- softShadows (flag: on unless the statement says false): the key light's penumbra: a blocker search and a filter whose width grows with the caster's distance, where the scene asks for soft shadows
+- parallaxOcclusion (opt-in: off unless the statement says true): a height map stepped along the view ray for its lookup shift; features.parallaxOcclusion
+- refraction (opt-in: off unless the statement says true): transmission through two interfaces, by the material's index of refraction; features.refraction
+- sceneIndirect (opt-in: off unless the statement says true): the scene's own indirect light, read from a probe of it; `sceneIndirectStride` is the ticks between two of its faces; features.sceneIndirect
+- antialias (opt-in: off unless the statement says true): an edge filter over the frame, and antialiasing of specular highlights; features.antialias
+- ssrDenoise (opt-in: off unless the statement says true): the reflection's filter across its trace; features.ssrDenoise
+- aoBilateral (opt-in: off unless the statement says true): the occlusion's joint bilateral filter; without it a blur; features.aoFilter
+- volumeDenoise (opt-in: off unless the statement says true): a joint bilateral filter over a field drawn at half the resolution; features.volumeDenoise
+- temporalUp (opt-in: off unless the statement says true): the declared history: a frame shaded under the size it is shown at (`renderer.setOutputSize`) is rebuilt there from the frames before it, by the rules of temporal.mbt; features.temporalUp
+- anisotropy (level: a number, left where it was unless the statement names one): anisotropic filtering of textures, 1 up to `features.maxAnisotropy`; it stamps the textures made after it is set; features.anisotropy
+- volumeResolution (level: a number, left where it was unless the statement names one): the resolution a field is marched at, at most 1; under 1 the field is drawn at half and lifted; features.volumeResolution
+- volumeSteps (level: a number, left where it was unless the statement names one): the steps a field's ray march takes; features.volumeSteps
+- sceneIndirectStride (level: a number, left where it was unless the statement names one): the ticks between two faces of the scene's probe; every face is due again when the stride changes
+
+The page's tiers (`agentfield.setQuality(name)`, and `quality` on a sheet):
+
+- interactive: internal resolution 0.5, anisotropy 2, fields at 0.25 resolution in 28 steps; on antialias, volumeDenoise, temporalUp; off ssr, ao, bloom, softShadows, parallaxOcclusion, refraction, sceneIndirect, ssrDenoise, aoBilateral
+- preview: internal resolution 0.75, anisotropy 8, fields at 0.5 resolution in 48 steps; on ao, bloom, parallaxOcclusion, refraction, antialias, aoBilateral, volumeDenoise, temporalUp; off ssr, softShadows, sceneIndirect, ssrDenoise
+- final: internal resolution 1, anisotropy 16, fields at 0.5 resolution in 64 steps; on ssr, ao, bloom, softShadows, parallaxOcclusion, refraction, sceneIndirect, antialias, ssrDenoise, aoBilateral, volumeDenoise; off temporalUp
+
+A tier that shades under the base size shows the base size: its frames are rebuilt there from the declared history (`temporalUp`). The first frame of a film keeps nothing of the frames before it and is always the same frame; the ones after it converge, keeping at most fifteen sixteenths of what stood before. A seek, another installation or another size starts a film over; a still keeps its own accumulation.

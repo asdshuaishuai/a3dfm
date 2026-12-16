@@ -690,6 +690,13 @@ pub fn quality_tier_config(name : String) -> JsObject {
 }
 
 ///|
+// the internal resolution a tier shades at: a tool lays a frame out the way the page does
+#export_name("quality_tier_resolution")
+pub fn quality_tier_resolution(name : String) -> Float {
+  quality_tier(name).scale
+}
+
+///|
 // the controller in the loop with a frame-time model: the model is called with the
 // current level and returns the next frame's milliseconds, or nothing to stop
 #export_name("simulate_quality_model")

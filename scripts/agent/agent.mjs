@@ -11,7 +11,9 @@
 //                                        run one controlled improvement; the spec is a JSON file or inline JSON
 //   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
 //                                        [--backend webgl2|webgpu] [--session ep.json]
+//                                        [--quality final|preview|interactive]
 //                                        [--width 768] [--height 480] [--columns 3]; the sheet goes to tmp/sheet.png
+//                                        (drawn with the statement of a page tier, final by default)
 //   node scripts/agent/agent.mjs diff actual.png reference.png [--out diff.png]
 //                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
 //   node scripts/agent/agent.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
@@ -54,7 +56,7 @@
 // Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { failures, loadEngine, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText } from "./lib.mjs";
+import { failures, loadEngine, loadLevers, loadTiers, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText, TIERS } from "./lib.mjs";
 import { CRITERIA, FAMILIES, select, tables } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
@@ -64,7 +66,7 @@ async function commandSchema(options) {
   const schema = engine.apiSchema();
   const codes = engine.diagnosticCodes();
   if (options.json) console.log(JSON.stringify({ commands: schema, diagnostics: codes }, null, 2));
-  else process.stdout.write(schemaText(schema, codes, engine.fieldOpcodes()));
+  else process.stdout.write(schemaText(schema, codes, engine.fieldOpcodes(), await loadLevers(), await loadTiers()));
   return 0;
 }
 
@@ -169,15 +171,20 @@ async function commandSheet(options) {
     height: Number(options.height ?? 480),
     columns: Number(options.columns ?? 3),
     grid: Boolean(options.grid),
+    // the statement of a page tier the frames are drawn with
+    quality: options.quality ?? "final",
   };
+  if (!TIERS.includes(config.quality)) throw new Error(`quality is one of ${TIERS.join(", ")}, not ${config.quality}`);
   try {
     const frame = await renderSheet(config);
+    const quality = frame.quality;
+    console.log(`quality ${quality.tier}: internal resolution ${quality.scale}, temporalUp ${quality.temporalUp}`);
     // the sheet lands under tmp/ unless a file is named: the repository root stays clean
     const out = options.out ?? "tmp/sheet.png";
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, Buffer.from(frame.png.split(",")[1], "base64"));
     for (const entry of frame.diagnostics) for (const item of entry.diagnostics) console.log(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
-    for (const item of frame.frames) console.log(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);
+    for (const item of frame.frames) console.log(`tick ${item.tick}: ${item.lint.entities} entities, ${item.lint.inView} in view, coverage ${(100 * item.lint.coverage).toFixed(0)}%, history ${item.history}${item.lint.findings.length ? ` ${item.lint.findings.map((finding) => finding.code).join(" ")}` : ""}`);
     if (frame.gpuErrors.length) console.log(`WebGPU errors: ${frame.gpuErrors.join(" | ")}`);
     return 0;
   } catch (error) {

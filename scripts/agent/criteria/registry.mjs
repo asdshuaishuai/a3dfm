@@ -32,6 +32,7 @@ const SEAMS = [
   [TIME, "a pattern track joins its last key back to the first at the loop seam"],
 ];
 const ORBIT = [TIME, "orbit tracks follow ellipses and loop modes wrap time"];
+const TEMPORAL = "tests/temporal.test.mjs";
 
 export const CRITERIA = [
   // 2.1 time structure
@@ -51,6 +52,12 @@ export const CRITERIA = [
     [[FRAME, "a scene a million units away plans and picks exactly as the same scene somewhere else outside the box"], [FRAME, "a jet and its field plan exactly the same a million units away, with the anchor where the scene stands"]]),
   row("TM-11", "页面纯度：一章用一份固定的动作脚本做两次 `gym` 回放，哈希序列逐位相同", "S", "逐位", "需补（新章节起；`gym` 能力已有，脚本没有）"),
   row("TM-12", "成本不退化：每章每个新 tick 的计划耗时不超过记录值的 1.10 倍", "N", "10%", "需补（把开发计划「记帧时间前后对照」的要求变成判据）"),
+  // the declared render history (next-version design §17.49): a frame may keep something of
+  // the frames before it only through it, and what it keeps is a pure function of the film
+  row("TM-13", "跨帧历史是声明的：同一序列画两遍帧逐字节相同，一部片子的首帧不取决于之前放过什么，seek 之后重来，关着逐字节不变", "N、G", "逐位；17 帧后离全分辨率帧不比首帧远", "现有",
+    [[TEMPORAL, "the history starts over on an installation, a size or a seek, and grows on a held tick"],
+     [TEMPORAL, "whether a film starts over is settled before its first frame is sampled, so a first frame never depends on what stood before it"],
+     { oracle: "temporalRest" }, { oracle: "temporalConverge" }, { oracle: "temporalReplay" }, { oracle: "temporalReset" }, { oracle: "temporalOff" }]),
 
   // 2.2 physics
   row("PH-01", "抛体的位置与时间对照闭式解，重力取发射器声明的值", "N", "1/256", "现有",
@@ -118,13 +125,15 @@ export const CRITERIA = [
 
 // the register only grows: every criterion is added here with the commit that added it, and
 // one that is retired, relaxed or given a new baseline is written here again with why
-export const HISTORY = CRITERIA.map((criterion) => ({
-  id: criterion.id,
-  at: "2026-12-16",
-  commit: null,
-  change: "added",
-  reason: "added with the register itself, on the third edition of the baselines document (F0)",
-}));
+export const HISTORY = CRITERIA.map((criterion) => criterion.id === "TM-13"
+  ? { id: criterion.id, at: "2026-12-17", commit: "1f93cb4", change: "added", reason: "the declared render history landed (next-version design §17.49): its replay, its reset and off again are a criterion of the time-structure baseline" }
+  : {
+    id: criterion.id,
+    at: "2026-12-16",
+    commit: null,
+    change: "added",
+    reason: "added with the register itself, on the third edition of the baselines document (F0)",
+  });
 
 export function byId(id) {
   return CRITERIA.find((criterion) => criterion.id === id);

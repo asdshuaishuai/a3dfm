@@ -138,6 +138,23 @@ pub fn create_webgl2_renderer(canvas : JsValue) -> JsValue {
 }
 
 ///|
+// every lever a quality statement names, with what it does and the `features` key that
+// says what came of it: the reference an agent reads is written from this table
+#export_name("quality_levers")
+pub fn quality_levers() -> JsArray {
+  let levers : Array[JsValue] = []
+  for lever in @renderer.quality_levers() {
+    let entry = js_object_new()
+    js_set(entry, "name", to_js(lever.name))
+    js_set(entry, "kind", to_js(lever.kind))
+    js_set(entry, "about", to_js(lever.about))
+    js_set(entry, "feature", to_js(lever.feature))
+    levers.push(to_js(entry))
+  }
+  js_array_from(levers)
+}
+
+///|
 #export_name("temporal_state_new")
 pub fn temporal_state_new() -> @renderer.TemporalState {
   @renderer.temporal_state_new()

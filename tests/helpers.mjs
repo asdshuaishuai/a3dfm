@@ -1,8 +1,28 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { abi_constants } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { engineBytes } from "../scripts/dev/engine.mjs";
 
-export const bytes = await readFile(new URL("../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url));
+// the engine under test: the wasm-gc build, or the one ENGINE_TARGET names
+export const bytes = await engineBytes();
+
+// Two answers are compared as the text of their JSON and two byte arrays by their
+// bytes, never through an assertion's own diff: a diff of a bundle's megabytes is
+// what took one Node process to 27 GiB and the machine down with it (2026-12-16).
+export function sameText(left, right) {
+  const a = JSON.stringify(left);
+  const b = JSON.stringify(right);
+  return a === b ? "" : `${a.slice(0, 400)} against ${b.slice(0, 400)}`;
+}
+
+export function sameBytes(left, right) {
+  if (left.byteLength !== right.byteLength) {
+    return `lengths ${left.byteLength} and ${right.byteLength}`;
+  }
+  for (let index = 0; index < left.byteLength; index += 1) {
+    if (left[index] !== right[index]) return `first apart at byte ${index}`;
+  }
+  return "";
+}
 export const ABI = abi_constants();
 
 export function scene(engine) {

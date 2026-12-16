@@ -18,7 +18,7 @@
 
 ## 核心特性
 
-- **纯 MoonBit 引擎内核与运行时**：后端无关的权威世界运行在 `engine.wasm`（Q16.16 定点数状态、单一 `agentfield.metric` 宿主导入）；渲染器、桥接与演示层全部编译为纯 ESM。
+- **纯 MoonBit 引擎内核与运行时**：后端无关的权威世界运行在引擎的 wasm 里（Q16.16 定点数状态、单一 `agentfield.metric` 宿主导入）——同一份源码构建两次，需要 WasmGC 的 `engine-gc.wasm` 与普通 WebAssembly 的 `engine.wasm`，页面按设备取其一，两者给出的摘要、计划与产物逐字节相同；渲染器、桥接与演示层全部编译为纯 ESM。
 - **双后端物理一致的现代管线（WebGPU / WebGL2）**：
   - PBR（GGX / 清漆 / 镜面强度 / 材质散射 / 双界面折射与内散射 / 高度场的视差遮挡 / Cutout & Additive 混合）
   - 解析天空辐照度积分（按法线查表，以相机为参考）、物理天空背景与星空、大气透视（`haze`）、自动曝光、大气壳（`engine.shell`）
@@ -113,7 +113,7 @@ a3dfm/
 ├── SKILL.md                  # Agent 技能文件：MCP 工作流与常见陷阱
 ├── packages/                # 引擎核心模块（纯引擎，零演示代码）
 │   ├── core/                #   后端无关权威世界（fixed / assets / ml / world / protocol / time / sim / scatter / sky）
-│   ├── wasm/                #   Wasm ABI 出口（编译为 demo/web/engine.wasm）
+│   ├── wasm/                #   Wasm ABI 出口（编译两次：demo/web/engine-gc.wasm 与 engine.wasm）
 │   └── runtime/             #   纯 JS/ESM 运行时（ffi / authoring / renderer[webgpu & webgl2] / bridge）
 ├── demo/                    # 独立演示工程与静态展厅
 │   ├── src/                 #   暗色展厅外壳与 01–14 展示章节（第 13 章是幻想城市，第 14 章是 2026-12-14 加上的黑龙尼德霍格与世界之树；编译为 demo/web/demo.js）
@@ -132,9 +132,9 @@ a3dfm/
 
 ```sh
 npm run check   # 全目标类型检查
-npm run build   # 编译 engine.wasm / runtime.js / demo.js 并复制到 demo/web/
+npm run build   # 编译 engine-gc.wasm / engine.wasm / runtime.js / demo.js 并复制到 demo/web/
 npm run dev     # 启动本地展厅服务：http://127.0.0.1:4173/
-npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构建 → Node 测试
+npm test        # 完整门禁：格式检查 → MoonBit 测试（两个 wasm 目标）→ Release 构建 → Node 测试（两个引擎构建各一遍）
 ```
 
 ---
@@ -152,7 +152,7 @@ npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构
 
 ### 第三方软件与声明
 
-发布的 `demo/web`（`engine.wasm`、`runtime.js`、`demo.js`）里有两样不属于本项目的东西。本项目的 AGPL 不能代替它们的许可义务，所以随发布物一同给出声明：
+发布的 `demo/web`（`engine-gc.wasm`、`engine.wasm`、`runtime.js`、`demo.js`）里有两样不属于本项目的东西。本项目的 AGPL 不能代替它们的许可义务，所以随发布物一同给出声明：
 
 - **MoonBit 标准库**（[moonbitlang/core](https://github.com/moonbitlang/core)）：Apache License 2.0，每个源文件带 International Digital Economy Academy 的版权头，它自己的 `NOTICE` 里是改编自 fdlibm、V8、Go、musl、FreeBSD 的那些部分的归属。按 Apache-2.0 第 4(a)、4(c)、4(d) 条，发布物附上许可证副本（`licenses/Apache-2.0.txt`）与上游 NOTICE（见 [NOTICE](NOTICE)）。
 - **MoonBit 编译器的运行时**：编译器在它生成的代码里嵌入的那部分。编译器按 MoonBit Public Source License 授权，其「编译器例外」允许嵌入部分按 MIT 传达；`NOTICE` 里引用了这条例外并附 MIT 全文。
@@ -160,5 +160,5 @@ npm test        # 完整门禁：格式检查 → MoonBit 测试 → Release 构
 声明随发布物放在三个地方：
 
 - **站点根的原文**：`LICENSE`（项目的 AGPL）、`NOTICE`（上游 NOTICE 原文、编译器例外与 MIT 全文）、`licenses/Apache-2.0.txt`。页面页脚的「许可全文」「第三方软件声明」打开的是显示同一份文字的页面（`license.html`、`notice.html`），页面上可以下载原文；「源代码」指向构建该页面的那个提交。
-- **每个发布物自身**：两个 JS 文件开头是一段许可注释，`engine.wasm` 末尾是一个名为 `license` 的自定义节（引擎忽略自定义节，去掉它之后与构建输出逐字节相同，`tests/license.test.mjs` 守着这一点）。
+- **每个发布物自身**：两个 JS 文件开头是一段许可注释，两个 `engine*.wasm` 末尾各是一个名为 `license` 的自定义节（引擎忽略自定义节，去掉它之后与构建输出逐字节相同，`tests/license.test.mjs` 守着这一点）。
 - **仓库里的参考副本**：[NOTICE](NOTICE) 与 [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)。站点上发布的那份由 `npm run build` 从**构建它的那套工具链**现场生成（`scripts/dev/licenses.mjs`），因为 `moon` 总是安装最新的标准库，不同版本的 NOTICE 不一样；`npm run licenses` 检查仓库里的副本覆盖了已安装工具链的全部声明，`node scripts/dev/licenses.mjs --write` 重新生成。

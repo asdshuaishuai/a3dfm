@@ -150,6 +150,9 @@
 //   DUMP       with physics: prefix for labelled WebGPU frames written as raw rgba
 //              (DUMP_BACKEND, DUMP_LABELS narrow it); their submissions run in a
 //              validation scope and the trace lines report it
+//   ENGINE_TARGET=wasm   run against the engine's other build, the one for a device
+//              without WasmGC; by default the engine is the build the page takes
+//              on this device (scripts/dev/engine.mjs)
 //
 // Exit codes: 0 pass, 1 check failed, 2 environment unusable.
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -285,7 +288,9 @@ async function checkWgsl() {
 // a canvas swapchain.
 async function pageCompare(config) {
   const runtime = await import(`./runtime.js?check=${Date.now()}`);
-  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?check=${Date.now()}`)).arrayBuffer());
+  // the build the page would load on this device, or the one ENGINE_TARGET names
+  const plain = `./engine.wasm?check=${Date.now()}`;
+  const engineBytes = new Uint8Array(await runtime.engine_bytes(config.engine === "wasm" ? plain : `./engine-gc.wasm?check=${Date.now()}`, plain));
   const scene = (engine) => {
     engine.reset(9);
     engine.spawn({ shape: "cube", position: [0, -0.75, 0], scale: [12, 0.5, 12], color: 0x26344a });
@@ -679,7 +684,7 @@ async function checkCompare() {
     const render = (scene) => browser.evaluate(async ({ scene, leversOff, hook, compareSource, summarizeSource }) => {
       const frame = await (0, eval)(`(${compareSource})`)({ scene, leversOff, hook });
       return (0, eval)(`(${summarizeSource})`)(frame);
-    }, { scene, leversOff, hook, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
+    }, { scene, leversOff, hook, engine: process.env.ENGINE_TARGET ?? null, compareSource: pageCompare.toString(), summarizeSource: pageSummarize.toString() });
     // --only names the chapters to read: they are drawn once each, since carry-over from
     // another chapter is what the whole list is for
     const chapters = only ? only.split(",").filter((id) => scenes.includes(id)) : scenes;
@@ -779,7 +784,9 @@ async function checkCompare() {
 // own: compare them with each other, not with the frame time.
 async function pageCost(config) {
   const runtime = await import(`./runtime.js?check=${Date.now()}`);
-  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?check=${Date.now()}`)).arrayBuffer());
+  // the build the page would load on this device, or the one ENGINE_TARGET names
+  const plain = `./engine.wasm?check=${Date.now()}`;
+  const engineBytes = new Uint8Array(await runtime.engine_bytes(config.engine === "wasm" ? plain : `./engine-gc.wasm?check=${Date.now()}`, plain));
   const scene = (engine) => {
     engine.reset(9);
     engine.spawn({ shape: "cube", position: [0, -0.75, 0], scale: [12, 0.5, 12], color: 0x26344a });
@@ -1018,7 +1025,7 @@ async function checkCost() {
     await browser.evaluate(() => {
       if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
     });
-    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate });
+    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate, engine: process.env.ENGINE_TARGET ?? null });
   } finally {
     await browser.close();
   }

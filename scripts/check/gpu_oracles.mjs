@@ -8,7 +8,9 @@ async function pageOracles(config) {
   const dumps = {};
   const scopes = [];
   const runtime = await import(`./runtime.js?oracles=${Date.now()}`);
-  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?oracles=${Date.now()}`)).arrayBuffer());
+  // the build the page would load on this device, or the one ENGINE_TARGET names
+  const plain = `./engine.wasm?oracles=${Date.now()}`;
+  const engineBytes = new Uint8Array(await runtime.engine_bytes(config.engine === "wasm" ? plain : `./engine-gc.wasm?oracles=${Date.now()}`, plain));
   const gpuErrors = [];
   const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
   let configuration = null;
@@ -5825,7 +5827,7 @@ export async function runPhysics(connect, DEMO_URL) {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    const outcome = await browser.evaluate(async ({ source, trace, dump, dumpLabels }) => (0, eval)(`(${source})`)({ trace, dump, dumpLabels }), { source: pageOracles.toString(), trace: Boolean(process.env.TRACE), dump: process.env.DUMP ? (process.env.DUMP_BACKEND ?? "webgpu") : "", dumpLabels: process.env.DUMP_LABELS ?? "" });
+    const outcome = await browser.evaluate(async ({ source, trace, dump, dumpLabels, engine }) => (0, eval)(`(${source})`)({ trace, dump, dumpLabels, engine }), { engine: process.env.ENGINE_TARGET ?? null, source: pageOracles.toString(), trace: Boolean(process.env.TRACE), dump: process.env.DUMP ? (process.env.DUMP_BACKEND ?? "webgpu") : "", dumpLabels: process.env.DUMP_LABELS ?? "" });
     if (outcome.fatal) {
       console.error(`environment: ${outcome.fatal}`);
       return 2;

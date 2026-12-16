@@ -1,13 +1,17 @@
 // What `npm run build` publishes in demo/web, and what GitHub Pages then serves as it is
-// (`.github/workflows/deploy-pages.yml`): the engine and the two build outputs, each
-// carrying its license notice, with the project's license, the third-party notices read
-// from the toolchain that built them (scripts/dev/licenses.mjs), the two pages that show
-// those texts and the page that leads back to the source they were built from.
+// (`.github/workflows/deploy-pages.yml`): the engine, built twice, and the two build
+// outputs, each carrying its license notice, with the project's license, the third-party
+// notices read from the toolchain that built them (scripts/dev/licenses.mjs), the two
+// pages that show those texts and the page that leads back to the source they were built
+// from.
 //
-// The three artifacts differ from the ones in _build only by their notice: a comment
-// above a script, a custom section at the end of the module. Every engine skips custom
-// sections, so the code published is the code that was built, byte for byte; the
-// difference is what tests/license.test.mjs checks.
+// The engine is one source built for two targets: `engine-gc.wasm` needs WasmGC and is
+// what a current browser is given, `engine.wasm` runs wherever plain WebAssembly does;
+// the page picks one when it loads (scripts/dev/engine.mjs says which, and why). The four
+// artifacts differ from the ones in _build only by their notice: a comment above a
+// script, a custom section at the end of the module. Every engine skips custom sections,
+// so the code published is the code that was built, byte for byte; the difference is what
+// tests/license.test.mjs checks.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -17,11 +21,17 @@ import { compiler, coreLibrary, publishedNotice, readCore, repository, toolchain
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const licenseSection = "license";
-export const artifacts = [
+export const engines = [
+  ["wasm-gc/release/build/packages/wasm/wasm.wasm", "engine-gc.wasm"],
   ["wasm/release/build/packages/wasm/wasm.wasm", "engine.wasm"],
+].map(([from, to]) => ({ from: join(root, "_build", from), to }));
+
+export const scripts = [
   ["js/release/build/packages/runtime/runtime.js", "runtime.js"],
   ["js/release/build/demo/src/src.js", "demo.js"],
 ].map(([from, to]) => ({ from: join(root, "_build", from), to }));
+
+export const artifacts = [...engines, ...scripts];
 
 const unsigned = (value) => {
   const bytes = [];
@@ -179,9 +189,11 @@ export async function publish({ to = join(root, "demo", "web"), core = readCore(
     const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
     written.push({ file, bytes: bytes.length, md5: createHash("md5").update(bytes).digest("hex") });
   };
-  await write(artifacts[0].to, withLicenseSection(await readFile(artifacts[0].from), `${lines.join("\n")}\n`));
-  for (const artifact of artifacts.slice(1)) {
-    await write(artifact.to, withBanner(await readFile(artifact.from, "utf8"), lines));
+  for (const engine of engines) {
+    await write(engine.to, withLicenseSection(await readFile(engine.from), `${lines.join("\n")}\n`));
+  }
+  for (const script of scripts) {
+    await write(script.to, withBanner(await readFile(script.from, "utf8"), lines));
   }
   const license = await readFile(join(root, "LICENSE"));
   const notice = `${publishedNotice({ core, toolchain: built, source })}\n`;

@@ -6,11 +6,11 @@
 //
 //   node scripts/check/budget.mjs          needs a release build first (npm run build)
 //   node scripts/check/budget.mjs --all    also list the largest meshes and textures
-import { readFile } from "node:fs/promises";
 import { create_agent_field } from "../../_build/js/release/build/packages/runtime/runtime.js";
 import { headless_build_scene } from "../../_build/js/release/build/demo/src/src.js";
+import { engineBytes } from "../dev/engine.mjs";
 
-const bytes = new Uint8Array(await readFile(new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url)));
+const bytes = await engineBytes();
 const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
 const pad = (text, width) => String(text).padStart(width);
 

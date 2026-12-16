@@ -1,15 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { artifacts, bannerOf, licenseOf, publish, sections, sourceOf, sourcePage, textPage, withBanner, withLicenseSection } from "../scripts/dev/copy-wasm.mjs";
+import { engines, scripts, bannerOf, licenseOf, publish, sections, sourceOf, sourcePage, textPage, withBanner, withLicenseSection } from "../scripts/dev/copy-wasm.mjs";
+import { engineBytes } from "../scripts/dev/engine.mjs";
 import { compiler, coreLibrary, problems, readCore, referenceNotice, repository } from "../scripts/dev/licenses.mjs";
 
 // What `npm run build` publishes carries the licenses of everything in it. The third-party
 // notices are read from the MoonBit toolchain that builds — never typed — so these tests
 // are about that reading: the toolchain's core library is the one the script knows how to
 // carry, the repository's copies carry all of it, a build is published with its licenses,
-// and the published artifacts differ from the build's only by the notice on them.
+// and the published artifacts differ from the build's only by the notice on them. The
+// engine is published twice, once per wasm target, and each keeps its own build's bytes.
 
 const root = new URL("..", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -100,8 +103,14 @@ test("a core library with a header the script does not know is refused, not publ
   }
 });
 
-test("a published engine differs from the build's only by its license section", async () => {
-  const build = readFileSync(new URL("../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url));
+test("a published engine differs from the build's only by its license section, on both wasm targets", async () => {
+  // the build that needs WasmGC and the one that does not: two files, the same exports
+  assert.deepEqual(engines.map((engine) => engine.to), ["engine-gc.wasm", "engine.wasm"]);
+  const build = readFileSync(engines[1].from);
+  const gc = readFileSync(engines[0].from);
+  assert.equal(WebAssembly.validate(gc), true, "this runtime has no WasmGC, so the gc build cannot be judged here");
+  assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(gc)).map((entry) => entry.name), WebAssembly.Module.exports(new WebAssembly.Module(build)).map((entry) => entry.name));
+  assert.notEqual(createHash("sha256").update(gc).digest("hex"), createHash("sha256").update(build).digest("hex"), "the two targets are two builds");
   const text = "a notice\n";
   const published = withLicenseSection(build, text);
   assert.equal(WebAssembly.validate(published), true);
@@ -138,8 +147,8 @@ test("a published engine differs from the build's only by its license section", 
 
 test("a published script differs from the build's only by the notice above it", async () => {
   const lines = ["first line", "second line"];
-  for (const artifact of artifacts.slice(1)) {
-    const build = readFileSync(new URL(`../_build/${artifact.from.split("/_build/")[1]}`, import.meta.url), "utf8");
+  for (const artifact of scripts) {
+    const build = readFileSync(artifact.from, "utf8");
     assert.equal(bannerOf(build), null, `${artifact.to} already carries a notice`);
     const published = withBanner(build, lines);
     assert.equal(published, `/*! first line\n * second line\n */\n${build}`, "the notice is a comment above the first line of the build");
@@ -149,12 +158,12 @@ test("a published script differs from the build's only by the notice above it", 
     assert.match(banner, /^[\x20-\x7e\n]+$/, "the notice is plain ASCII");
   }
   // the published runtime is the build's: imported as the module it is, it answers the same
-  const source = readFileSync(new URL(`../_build/${artifacts[1].from.split("/_build/")[1]}`, import.meta.url), "utf8");
+  const source = readFileSync(scripts[0].from, "utf8");
   const notices = ["a3dfm https://github.com/asdshuaishuai/a3dfm", "License: AGPL-3.0-only"];
   const module = await import(`data:text/javascript;base64,${Buffer.from(withBanner(source, notices), "utf8").toString("base64")}`);
-  const built = await import(new URL(`../_build/${artifacts[1].from.split("/_build/")[1]}`, import.meta.url).href);
+  const built = await import(scripts[0].from);
   assert.deepEqual(module.abi_constants(), built.abi_constants());
-  const bytes = new Uint8Array(readFileSync(new URL("../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url)));
+  const bytes = await engineBytes();
   const left = built.create_agent_field(bytes);
   const right = module.create_agent_field(bytes);
   left.reset(9);
@@ -168,7 +177,7 @@ test("a build is published with its license, the third-party notices and the way
   try {
     const source = { commit: "0123456789abcdef0123456789abcdef01234567", url: `${repository}/tree/0123456789abcdef0123456789abcdef01234567`, note: "" };
     const written = await publish({ to: dir, core, source, toolchain: null });
-    assert.deepEqual(written.map((entry) => entry.file), ["engine.wasm", "runtime.js", "demo.js", "LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "source.html", "license.html", "notice.html"]);
+    assert.deepEqual(written.map((entry) => entry.file), ["engine-gc.wasm", "engine.wasm", "runtime.js", "demo.js", "LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "source.html", "license.html", "notice.html"]);
     for (const entry of written) {
       assert.ok(entry.bytes > 0 && /^[0-9a-f]{32}$/.test(entry.md5), entry.file);
       assert.equal(entry.bytes, readFileSync(join(dir, entry.file)).length);
@@ -183,12 +192,14 @@ test("a build is published with its license, the third-party notices and the way
     for (const line of [...core.notice.split("\n").map((line) => line.trim()).filter(Boolean), ...core.copyrights, ...core.others, compiler.copyright, compiler.exception, "Built with: the MoonBit toolchain."]) {
       assert.ok(notice.includes(line), `the published NOTICE does not carry: ${line.slice(0, 80)}`);
     }
-    // the notice is on the artifacts themselves
-    const wasm = readFileSync(join(dir, "engine.wasm"));
-    assert.equal(Buffer.compare(licenseOf(wasm).module, readFileSync(new URL("../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url))), 0);
-    assert.match(licenseOf(wasm).text, /AGPL-3\.0-only[\s\S]*moonbitlang\/core[\s\S]*Apache License, Version 2\.0[\s\S]*MIT License/);
+    // the notice is on the artifacts themselves, each engine on its own build's bytes
+    for (const engine of engines) {
+      const wasm = readFileSync(join(dir, engine.to));
+      assert.equal(Buffer.compare(licenseOf(wasm).module, readFileSync(engine.from)), 0, engine.to);
+      assert.match(licenseOf(wasm).text, /AGPL-3\.0-only[\s\S]*moonbitlang\/core[\s\S]*Apache License, Version 2\.0[\s\S]*MIT License/);
+    }
     assert.match(bannerOf(readFileSync(join(dir, "runtime.js"), "utf8")), /see NOTICE and licenses\/Apache-2\.0\.txt/);
-    assert.ok(readFileSync(join(dir, "runtime.js"), "utf8").endsWith(readFileSync(new URL(`../_build/${artifacts[1].from.split("/_build/")[1]}`, import.meta.url), "utf8")));
+    assert.ok(readFileSync(join(dir, "runtime.js"), "utf8").endsWith(readFileSync(scripts[0].from, "utf8")));
     // the source page goes on to the commit
     const page = readFileSync(join(dir, "source.html"), "utf8");
     assert.ok(page.includes(`content="0; url=${source.url}"`) && page.includes(`href="${source.url}"`));
@@ -251,7 +262,7 @@ test("the page links to its license, its source and the notices, and the deploy 
   }
   const workflow = read(".github/workflows/deploy-pages.yml");
   assert.match(workflow, /path: demo\/web\n/);
-  for (const file of ["LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "source.html", "license.html", "notice.html"]) {
+  for (const file of ["LICENSE", "NOTICE", "licenses/Apache-2.0.txt", "source.html", "license.html", "notice.html", "engine-gc.wasm", "engine.wasm"]) {
     assert.ok(workflow.includes(`test -s "demo/web/$file"`), `the deploy does not check demo/web/$file`);
   }
   // what the copy step writes into demo/web is not kept in the repository, the way the artifacts are not

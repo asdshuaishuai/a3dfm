@@ -5,26 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { headless_build_scene, headless_export_scene } from "../_build/js/release/build/demo/src/src.js";
-import { bytes } from "./helpers.mjs";
-
-// Two answers are compared as the text of their JSON and two bundles by their
-// bytes, never through an assertion's own diff: a diff of a bundle's megabytes is
-// what took one Node process to 27 GiB and the machine down with it (2026-12-16).
-function sameText(left, right) {
-  const a = JSON.stringify(left);
-  const b = JSON.stringify(right);
-  return a === b ? "" : `${a.slice(0, 400)} against ${b.slice(0, 400)}`;
-}
-
-function sameBytes(left, right) {
-  if (left.byteLength !== right.byteLength) {
-    return `lengths ${left.byteLength} and ${right.byteLength}`;
-  }
-  for (let index = 0; index < left.byteLength; index += 1) {
-    if (left[index] !== right[index]) return `first apart at byte ${index}`;
-  }
-  return "";
-}
+import { bytes, sameBytes, sameText } from "./helpers.mjs";
 
 function identity(engine, ticks = [0, 60, 300]) {
   const digest = engine.canonicalDigest();

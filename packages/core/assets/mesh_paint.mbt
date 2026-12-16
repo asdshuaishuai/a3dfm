@@ -1715,7 +1715,9 @@ pub fn paint_surface(
     let mut at = 0
     for y in 0..<resolution {
       for x in 0..<resolution {
-        if pinned.unsafe_get(at) {
+        // a seed off the layout is in no chart: it stays a pinned source for
+        // the seam-less fill and marks nothing
+        if pinned.unsafe_get(at) && inside.unsafe_get(at) {
           seeded.unsafe_set(
             charts.unsafe_get((y + 1) * (resolution + 2) + x + 1),
             true,

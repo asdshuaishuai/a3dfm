@@ -8,10 +8,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { engineBytes } from "../dev/engine.mjs";
+
 import { criteriaReference } from "./criteria/run.mjs";
 
 export const RUNTIME = new URL("../../_build/js/release/build/packages/runtime/runtime.js", import.meta.url);
-export const WASM = new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url);
 export const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 export const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
 // The page takes its internal resolution from the visitor's canvas. A tool measures and
@@ -60,8 +61,7 @@ export function parse(argv) {
 
 export async function loadEngine() {
   const runtime = await import(RUNTIME.href);
-  const bytes = new Uint8Array(await readFile(WASM));
-  return runtime.create_agent_field(bytes);
+  return runtime.create_agent_field(await engineBytes());
 }
 
 export async function loadScene(path) {
@@ -461,7 +461,9 @@ export function indexText(schema) {
 // must stay self-contained: no import, no module-level name.
 export async function pageSheet(config) {
   const runtime = await import(`./runtime.js?sheet=${Date.now()}`);
-  const engineBytes = new Uint8Array(await (await fetch(`./engine.wasm?sheet=${Date.now()}`)).arrayBuffer());
+  // the build the page would load on this device, or the one ENGINE_TARGET names
+  const plain = `./engine.wasm?sheet=${Date.now()}`;
+  const engineBytes = new Uint8Array(await runtime.engine_bytes(config.engine === "wasm" ? plain : `./engine-gc.wasm?sheet=${Date.now()}`, plain));
   const engine = runtime.create_agent_field(engineBytes);
   const gpuErrors = [];
   const standin = { width: 0, height: 0, clientWidth: config.width, clientHeight: config.height, addEventListener() {} };
@@ -686,7 +688,7 @@ export async function renderSheet(config, url = CDP_URL) {
       Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor);
       return "ok";
     });
-    const frame = await browser.evaluate(pageSheet, config);
+    const frame = await browser.evaluate(pageSheet, { ...config, engine: process.env.ENGINE_TARGET ?? null });
     if (frame.fatal) throw new Error(frame.fatal);
     return frame;
   } finally {

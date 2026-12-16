@@ -973,14 +973,25 @@ pub extern "js" fn wasm_diffusion_denoise(
   #| (exports, length, width, height, passes, strength) => exports.diffusion_denoise(length, width, height, passes, strength)
 
 ///|
+// The engine's bytes for the device that asks: `gc_url` is the build that needs
+// WasmGC, `url` the one that runs wherever plain WebAssembly does. The first is
+// taken when this engine validates it, and otherwise the second, so a device
+// without WasmGC runs the same engine from its other build
 pub extern "js" fn load_agent_field_ffi(
+  gc_url : String,
   url : String,
-  create : (Bytes) -> JsObject,
-) -> JsPromise[JsObject] =
-  #| async (url, create) => create(await (async () => {
-  #|   const response = await fetch(url);
-  #|   if (!response.ok) throw new Error(`Unable to load engine Wasm: ${response.status}`);
-  #|   return new Uint8Array(await response.arrayBuffer());
+  create : (Bytes) -> JsValue,
+) -> JsPromise[JsValue] =
+  #| async (gcUrl, url, create) => create(await (async () => {
+  #|   const response = await fetch(gcUrl);
+  #|   if (response.ok) {
+  #|     const bytes = new Uint8Array(await response.arrayBuffer());
+  #|     if (WebAssembly.validate(bytes)) return bytes;
+  #|   }
+  #|   console.warn("engine: no WasmGC here, so the page loads the plain WebAssembly build");
+  #|   const fallback = await fetch(url);
+  #|   if (!fallback.ok) throw new Error(`Unable to load engine Wasm: ${fallback.status}`);
+  #|   return new Uint8Array(await fallback.arrayBuffer());
   #| })())
 
 ///|

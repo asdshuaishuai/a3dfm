@@ -4,7 +4,7 @@ import {
 
 pkgtype(kind: "foreign_library")
 
-supported_targets = "wasm"
+supported_targets = "wasm+wasm-gc"
 
 options(
   link: {
@@ -12,6 +12,10 @@ options(
       "export-memory-name": "memory",
       "heap-start-address": 83886080,
       "memory-limits": { "min": 1, "max": 4096 },
+    },
+    "wasm-gc": {
+      "export-memory-name": "memory",
+      "memory-limits": { "min": 1281, "max": 4096 },
     },
   },
 )

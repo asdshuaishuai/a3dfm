@@ -18,11 +18,10 @@
 // on a fresh plan every sample, because a plan is grouped only once.
 //
 //   node scripts/check/plan-bench.mjs        needs a release build first (npm run build)
-import { readFile } from "node:fs/promises";
 import { create_agent_field, build_instance_groups } from "../../_build/js/release/build/packages/runtime/runtime.js";
+import { engineBytes } from "../dev/engine.mjs";
 
-const bytes = await readFile(new URL("../../_build/wasm/release/build/packages/wasm/wasm.wasm", import.meta.url));
-const engine = create_agent_field(new Uint8Array(bytes));
+const engine = create_agent_field(await engineBytes());
 const exports = engine.exports;
 
 // up to the track limit of entities on an orbit, the rest standing where they

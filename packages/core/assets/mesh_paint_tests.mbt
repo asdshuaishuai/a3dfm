@@ -436,6 +436,38 @@ test "a chart without a seed of its own takes what the seam-less fill brings it"
 }
 
 ///|
+test "a seed off the layout lies in no chart: it marks nothing and the fill still reads it" {
+  // the gap between the two sheets is covered by nothing, so a seed there
+  // belongs to no chart: the right sheet, which has a seed of its own, takes
+  // the hard solve on its own faces and keeps its colour; the left sheet has
+  // none and takes what the seam-less fill brings, the seed in the gap included
+  let sheets = paint_two_sheets(0.03125F)
+  let n = 64
+  let painted = paint_pixels(
+    sheets,
+    None,
+    paint_spec(n, 4, 1.0F, 0.25F, PAINT_COLOR, [
+      paint_seed(0.5F, 0.5F, 0xFF0000),
+      paint_seed(0.8F, 0.5F, 0x0000FF),
+    ]),
+  )
+  // the left sheet reads the gap's red, thinned by the blue beside it (77)
+  assert_true(paint_at(painted, n, 8, 32) > 60)
+  assert_true(paint_at(painted, n, 56, 32) < 3)
+  assert_true(pixels_green(painted, n, 56, 32) < 3)
+  // with no seed on either sheet every chart takes the fill, from the gap
+  let gap_only = paint_pixels(
+    sheets,
+    None,
+    paint_spec(n, 4, 1.0F, 0.25F, PAINT_COLOR, [
+      paint_seed(0.5F, 0.5F, 0xFF0000),
+    ]),
+  )
+  assert_true(paint_at(gap_only, n, 56, 32) > 200)
+  assert_true(pixels_green(gap_only, n, 56, 32) < 3)
+}
+
+///|
 fn pixels_green(
   pixels : FixedArray[Byte],
   n : Int32,

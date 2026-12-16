@@ -936,6 +936,8 @@ fn complete_png_delivery(
   // visitor's device says so where a machine of ours cannot see it
   ignore(call_renderer(state, "collectErrors", []))
   js_set(receipt, "deviceErrors", js_get(state.renderer, "deviceErrors"))
+  // the wasm build the device took: the one that needs WasmGC, or the other one
+  js_set(receipt, "wasmTarget", js_get(state.engine, "wasmTarget"))
   js_set(receipt, "bundle", bundle_report_js())
   js_set(receipt, "backend", js_get(state.renderer, "backend"))
   js_set(receipt, "features", js_get(state.renderer, "features"))
@@ -1955,7 +1957,7 @@ fn setup_button_events(state : AppState) -> Unit {
 pub fn start_agentfield_app() -> Unit {
   let state = create_app_state()
   setup_events(state)
-  let loaded = to_js(load_agent_field("./engine.wasm"))
+  let loaded = to_js(load_agent_field("./engine-gc.wasm", "./engine.wasm"))
   let webgpu = js_promise_then(
     loaded,
     fn(engine : JsValue) -> JsValue {

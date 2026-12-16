@@ -409,6 +409,8 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   let api = js_object_new()
   js_set(api, "exports", to_js(state.exports))
   js_set(api, "lastCode", to_js(0))
+  // which of the engine's two builds this is, for a receipt to say
+  js_set(api, "wasmTarget", to_js(engine_target(bytes)))
   js_set(
     api,
     "execute",
@@ -1606,9 +1608,23 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
 }
 
 ///|
+// The engine as a page loads it: the build for the device it runs on, the one
+// that needs WasmGC where the engine validates it and the other one elsewhere
 #export_name("load_agent_field")
-pub fn load_agent_field(url : String) -> JsPromise[JsObject] {
-  load_agent_field_ffi(url, create_agent_field)
+pub fn load_agent_field(gc_url : String, url : String) -> JsPromise[JsValue] {
+  load_agent_field_ffi(gc_url, url, fn(bytes : Bytes) -> JsValue {
+    to_js(create_agent_field(bytes))
+  })
+}
+
+///|
+// The bytes `load_agent_field` would hand it, for a tool that makes engines
+// of its own from them
+#export_name("engine_bytes")
+pub fn engine_bytes(gc_url : String, url : String) -> JsPromise[JsValue] {
+  load_agent_field_ffi(gc_url, url, fn(bytes : Bytes) -> JsValue {
+    to_js(bytes)
+  })
 }
 
 ///|

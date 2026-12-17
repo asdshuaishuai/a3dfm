@@ -265,9 +265,7 @@ fn register_part_tools(api : JsObject, state : EngineState) -> Unit {
     "strand",
     to_js(fn(value : JsValue) -> MeshBuildResult {
       note_config(state, "strand", value)
-      let result = strand_state(state, value)
-      sync_last_code(api, state)
-      result
+      mesh_tool_result(api, state, "strand", strand_state(state, value))
     }),
   )
   js_set(
@@ -275,9 +273,7 @@ fn register_part_tools(api : JsObject, state : EngineState) -> Unit {
     "drape",
     to_js(fn(value : JsValue) -> MeshBuildResult {
       note_config(state, "drape", value)
-      let result = drape_state(state, value)
-      sync_last_code(api, state)
-      result
+      mesh_tool_result(api, state, "drape", drape_state(state, value))
     }),
   )
 }

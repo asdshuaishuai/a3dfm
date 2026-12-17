@@ -529,6 +529,7 @@ pub(all) struct MeshBuildResult {
   indexCount : Int32
   triangles : Int32
   bounds : JsArray
+  diagnostics : JsArray
 }
 
 ///|

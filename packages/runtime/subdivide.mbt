@@ -96,9 +96,7 @@ fn register_subdivide(api : JsObject, state : EngineState) -> Unit {
     "subdivide",
     to_js(fn(value : JsValue) -> MeshBuildResult {
       note_config(state, "subdivide", value)
-      let result = subdivide_state(state, value)
-      sync_last_code(api, state)
-      result
+      mesh_tool_result(api, state, "subdivide", subdivide_state(state, value))
     }),
   )
   js_set(

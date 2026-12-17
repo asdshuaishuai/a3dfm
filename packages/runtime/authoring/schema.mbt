@@ -10,6 +10,8 @@ priv struct Param {
   needed : Bool
   when_kind : String
   choices : Array[String]
+  items : Int32
+  shape : String
 }
 
 ///|
@@ -34,6 +36,8 @@ fn range(name : String, low : Float, high : Float) -> Param {
     needed: false,
     when_kind: "",
     choices: [],
+    items: 0,
+    shape: "",
   }
 }
 
@@ -71,6 +75,8 @@ fn choice(name : String, choices : Array[String]) -> Param {
     needed: false,
     when_kind: "",
     choices,
+    items: 0,
+    shape: "",
   }
 }
 
@@ -96,7 +102,24 @@ fn free(name : String) -> Param {
     needed: false,
     when_kind: "",
     choices: [],
+    items: 0,
+    shape: "",
   }
+}
+
+///|
+// A list of `low` to `high` entries, counted by whole numbers. `items` says
+// what an entry is: above zero a row of that many numbers (given flat as well,
+// as the same numbers one after the other), at -1 a number, at 0 anything.
+// `shape` names the entry for a message: "points [x, y, z]", "steps".
+fn list(
+  name : String,
+  low : Float,
+  high : Float,
+  items : Int32,
+  shape : String,
+) -> Param {
+  Param::{ ..range(name, low, high), whole: true, items, shape, }
 }
 
 ///|
@@ -878,15 +901,9 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "buildMesh",
       topic: "mesh",
-      summary: "builds a procedural mesh inside the engine",
-      rule: "kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; uvLayout is legacy by default (every built-in face maps the whole uv square) and atlas is an explicit opt-in for box and cylinder only (box faces each take a cell of a 3x2 grid; cylinder side takes the top half and the two caps the bottom quadrant each); idempotent by spec",
-      params: [
-        choice("kind", [
-          "plane", "box", "sphere", "cylinder", "capsule", "torus", "lathe", "tube",
-          "extrude", "grid", "merge", "sdf", "petal", "ripple", "polyline", "lines",
-        ]),
-        choice("uvLayout", ["legacy", "atlas"]),
-      ],
+      summary: "builds a procedural mesh inside the engine and returns { code, id, hashHex, topology, vertexCount, indexCount, triangles, bounds, diagnostics }",
+      rule: mesh_build_rule(),
+      params: build_shared_params(),
     },
     CommandSchema::{
       name: "subdivide",
@@ -1107,6 +1124,29 @@ fn command_schema(name : String) -> CommandSchema? {
 }
 
 ///|
+fn param_object(param : Param) -> JsObject {
+  let item = js_object_new()
+  js_set(item, "name", to_js(param.name))
+  if param.choices.length() > 0 {
+    js_set(item, "choices", to_js(js_array_from(param.choices)))
+  } else if bounded(param) {
+    js_set(item, "low", to_js(param.low))
+    js_set(item, "high", to_js(param.high))
+    js_set(item, "openLow", to_js(param.open_low))
+    js_set(item, "openHigh", to_js(param.open_high))
+    js_set(item, "whole", to_js(param.whole))
+    js_set(item, "vector", to_js(param.vector))
+    if param.shape != "" {
+      js_set(item, "items", to_js(param.items))
+      js_set(item, "list", to_js(param.shape))
+    }
+  } else if param.whole {
+    js_set(item, "whole", to_js(true))
+  }
+  item
+}
+
+///|
 fn schema_object(entry : CommandSchema) -> JsObject {
   let object = js_object_new()
   js_set(object, "name", to_js(entry.name))
@@ -1115,34 +1155,47 @@ fn schema_object(entry : CommandSchema) -> JsObject {
   js_set(object, "rule", to_js(entry.rule))
   let params : Array[JsObject] = []
   for param in entry.params {
-    let item = js_object_new()
-    js_set(item, "name", to_js(param.name))
-    if param.choices.length() > 0 {
-      js_set(item, "choices", to_js(js_array_from(param.choices)))
-    } else if bounded(param) {
-      js_set(item, "low", to_js(param.low))
-      js_set(item, "high", to_js(param.high))
-      js_set(item, "openLow", to_js(param.open_low))
-      js_set(item, "openHigh", to_js(param.open_high))
-      js_set(item, "whole", to_js(param.whole))
-      js_set(item, "vector", to_js(param.vector))
-    } else if param.whole {
-      js_set(item, "whole", to_js(true))
-    }
-    params.push(item)
+    params.push(param_object(param))
   }
   js_set(object, "params", to_js(js_array_from(params)))
+  if entry.name == "buildMesh" {
+    // the keys that depend on the kind, one list per kind
+    let kinds : Array[JsObject] = []
+    for keys in mesh_build_kinds() {
+      let kind = js_object_new()
+      js_set(kind, "name", to_js(keys.kind))
+      let own : Array[JsObject] = []
+      for param in keys.params {
+        own.push(param_object(param))
+      }
+      js_set(kind, "params", to_js(js_array_from(own)))
+      kinds.push(kind)
+    }
+    js_set(object, "kinds", to_js(js_array_from(kinds)))
+  }
   object
 }
 
 ///|
+// A Float is single precision, and as a double 0.001 reads 0.0010000000474974513:
+// a message shows the shortest decimal that is still that Float.
 fn show_number(value : Float) -> String {
   let whole = value.to_int()
   if Float::from_int(whole) == value {
-    "\{whole}"
-  } else {
-    "\{value}"
+    return "\{whole}"
   }
+  let exact = value.to_double()
+  let mut factor = 10.0
+  let mut shown = exact
+  for _ in 0..<8 {
+    let rounded = (exact * factor).round() / factor
+    if Float::from_double(rounded) == value {
+      shown = rounded
+      break
+    }
+    factor = factor * 10.0
+  }
+  "\{shown}"
 }
 
 ///|
@@ -1155,6 +1208,13 @@ fn param_rule(param : Param) -> String {
     }
   } else if param.choices.length() > 0 {
     "one of " + param.choices.join(", ")
+  } else if param.shape != "" {
+    let count = if param.low == param.high {
+      "exactly \{show_number(param.low)}"
+    } else {
+      "\{show_number(param.low)} to \{show_number(param.high)}"
+    }
+    "a list of \{count} \{param.shape}"
   } else if param.whole {
     let low = show_number(param.low)
     let high = show_number(param.high)

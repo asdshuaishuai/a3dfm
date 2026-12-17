@@ -9,15 +9,15 @@ fn cfg_int(config : JsObject, key : String, default : Int32) -> Int32 {
 }
 
 ///|
+// A flag is 0 or 1, or the boolean that reads the same. Anything else stays the
+// reserved word, which the spec then refuses: until 2026-12-17 another whole
+// number read as on, which the schema's "an integer from 0 to 1" never said.
 fn cfg_flag(config : JsObject, key : String, default : Int32) -> Int32 {
   let value = cfg_int(config, key, default)
-  // a flag that was not a number stays the reserved word, which the spec then refuses
-  if value == outside_every_range {
+  if value == outside_every_range || value < 0 || value > 1 {
     outside_every_range
-  } else if value == 0 {
-    0
   } else {
-    1
+    value
   }
 }
 
@@ -543,6 +543,7 @@ fn mesh_build_failure(code : Int32) -> MeshBuildResult {
     indexCount: 0,
     triangles: 0,
     bounds: js_array_from([0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F]),
+    diagnostics: js_array_new(),
   }
 }
 
@@ -572,6 +573,7 @@ fn mesh_info_state(state : EngineState, id : Int32) -> MeshBuildResult {
       0
     },
     bounds: mesh_bounds_view(view),
+    diagnostics: js_array_new(),
   }
 }
 
@@ -803,11 +805,37 @@ fn build_mesh_state(
 }
 
 ///|
+// What a mesh tool came to, with the findings of the call attached. These tools
+// are not protocol commands, so a refusal is explained here the way a refused
+// command is — out of the keys its schema entry or its kind lists — and is
+// recorded for the transaction the same way.
+fn mesh_tool_result(
+  api : JsObject,
+  state : EngineState,
+  command : String,
+  result : MeshBuildResult,
+) -> MeshBuildResult {
+  state.last_message = ""
+  let diagnostics = diagnostics_for(state, state.last_code)
+  state.last_diagnostics = diagnostics
+  if state.last_code < 0 {
+    note_failure(state, command)
+    if state.tx_error == 0 {
+      state.tx_error = state.last_code
+      state.tx_message = state.last_message
+    }
+  }
+  sync_last_code(api, state)
+  MeshBuildResult::{ ..result, diagnostics, }
+}
+
+///|
 fn register_mesh_build(api : JsObject, state : EngineState) -> Unit {
   js_set(
     api,
     "buildMesh",
     to_js(fn(value : JsValue) -> MeshBuildResult {
+      note_config(state, "buildMesh", value)
       let result = match mesh_build_spec(value) {
         Ok(spec) => build_mesh_state(state, spec.0, spec.1, spec.2)
         Err(code) => {
@@ -815,8 +843,7 @@ fn register_mesh_build(api : JsObject, state : EngineState) -> Unit {
           mesh_build_failure(code)
         }
       }
-      sync_last_code(api, state)
-      result
+      mesh_tool_result(api, state, "buildMesh", result)
     }),
   )
   js_set(

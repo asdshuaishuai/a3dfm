@@ -135,6 +135,9 @@ fn violates(param : Param, value : JsValue, nested : Bool) -> Bool {
     }
     return false
   }
+  if param.shape != "" {
+    return list_violates(param, value)
+  }
   if js_is_array(value) {
     for index in 0..<js_array_length(value) {
       if violates(param, js_array_get(value, index), true) {
@@ -153,6 +156,83 @@ fn violates(param : Param, value : JsValue, nested : Bool) -> Bool {
       (bounded(param) && outside(param, number))
   }
   !js_is_bool(value) && (bounded(param) || !nested)
+}
+
+///|
+fn bad_number(value : JsValue) -> Bool {
+  if !js_is_number(value) {
+    return true
+  }
+  let number : Float = from_js(value)
+  number != number
+}
+
+///|
+// The entries of a list, or -1 when it is not the list the schema says: not an
+// array, a row that is not the row it should be, a value that is not a number.
+// The points of a row list may come flat as well, the same numbers one after
+// the other, which is what the builders of lines read besides the rows.
+fn list_count(param : Param, value : JsValue) -> Int32 {
+  if !js_is_array(value) {
+    return -1
+  }
+  let length = js_array_length(value)
+  let flat = param.items > 0 &&
+    length > 0 &&
+    js_is_number(js_array_get(value, 0))
+  if flat && length % param.items != 0 {
+    return -1
+  }
+  for index in 0..<length {
+    let entry = js_array_get(value, index)
+    if param.items > 0 {
+      if flat {
+        if bad_number(entry) {
+          return -1
+        }
+      } else if !js_is_array(entry) || js_array_length(entry) != param.items {
+        return -1
+      } else {
+        for slot in 0..<param.items {
+          if bad_number(js_array_get(entry, slot)) {
+            return -1
+          }
+        }
+      }
+    } else if param.items < 0 && bad_number(entry) {
+      return -1
+    }
+  }
+  if flat {
+    length / param.items
+  } else {
+    length
+  }
+}
+
+///|
+fn list_violates(param : Param, value : JsValue) -> Bool {
+  let count = list_count(param, value)
+  if count < 0 {
+    return true
+  }
+  let counted = Float::from_int(count)
+  bounded(param) && (counted < param.low || counted > param.high)
+}
+
+///|
+// a list that is well formed and simply has the wrong number of entries says
+// how many it has; one that is not says what it is
+fn list_finding(command : String, param : Param, value : JsValue) -> Finding {
+  let count = list_count(param, value)
+  let shown = if count >= 0 { "\{count} entries" } else { show_value(value) }
+  Finding::{
+    code: "AF202",
+    severity: "error",
+    command,
+    param: param.name,
+    message: "\{param.name} must be \{param_rule(param)}; got \{shown}",
+  }
 }
 
 ///|
@@ -184,13 +264,158 @@ fn show_value(value : JsValue) -> String {
     let number : Float = from_js(value)
     show_number(number)
   } else if js_is_array(value) {
-    let parts : Array[String] = []
-    for number in js_numbers(value) {
-      parts.push(show_number(number))
+    if js_array_length(value) > 0 && js_is_array(js_array_get(value, 0)) {
+      // a list of lists: its first two entries, and how many there are
+      let parts : Array[String] = []
+      let shown = if js_array_length(value) < 2 {
+        js_array_length(value)
+      } else {
+        2
+      }
+      for index in 0..<shown {
+        parts.push(show_value(js_array_get(value, index)))
+      }
+      let more = if js_array_length(value) > 2 {
+        ", … (\{js_array_length(value)} in all)"
+      } else {
+        ""
+      }
+      "[" + parts.join(", ") + more + "]"
+    } else {
+      let parts : Array[String] = []
+      for number in js_numbers(value) {
+        parts.push(show_number(number))
+      }
+      "[" + parts.join(", ") + "]"
     }
-    "[" + parts.join(", ") + "]"
   } else {
     "an unsupported value"
+  }
+}
+
+///|
+fn config_kind(config : JsValue) -> String {
+  let kind = config_value(config, "kind")
+  if js_is_string(kind) {
+    from_js(kind)
+  } else {
+    ""
+  }
+}
+
+///|
+// The refusal of a build that no single parameter explains: an atlas layout on
+// a kind without one, the numbers of a grid against its columns and rows, a box
+// for an sdf with a side of nothing, a ripple size below what it takes (its field values
+// are read as plain numbers, so the table gives them no range), and a cylinder
+// without a radius.
+fn mesh_build_relation(config : JsValue) -> Finding? {
+  let kind = config_kind(config)
+  let layout = config_value(config, "uvLayout")
+  if js_is_string(layout) &&
+    (from_js(layout) : String) == "atlas" &&
+    kind != "box" &&
+    kind != "cylinder" {
+    return Some(Finding::{
+      code: "AF202",
+      severity: "error",
+      command: "buildMesh",
+      param: "uvLayout",
+      message: "atlas is a layout of box and cylinder only; \{kind} maps every face to the whole uv square, which is the legacy layout",
+    })
+  }
+  if kind == "grid" {
+    let heights = config_value(config, "heights")
+    if !js_is_array(heights) {
+      return None
+    }
+    let columns = js_int_or(config_value(config, "columns"), 2)
+    let rows = js_int_or(config_value(config, "rows"), 2)
+    let wanted = columns * rows
+    if columns < 2 || rows < 2 || js_array_length(heights) == wanted {
+      return None
+    }
+    Some(Finding::{
+      code: "AF202",
+      severity: "error",
+      command: "buildMesh",
+      param: "heights",
+      message: "heights holds one number for every vertex of the grid, columns times rows: \{columns} x \{rows} is \{wanted}; got \{js_array_length(heights)}",
+    })
+  } else if kind == "sdf" {
+    let bounds = config_value(config, "bounds")
+    if !js_is_array(bounds) ||
+      js_array_length(bounds) != 2 ||
+      !js_is_array(js_array_get(bounds, 0)) ||
+      !js_is_array(js_array_get(bounds, 1)) {
+      return None
+    }
+    let least = js_array_get(bounds, 0)
+    let most = js_array_get(bounds, 1)
+    for axis in 0..<3 {
+      let low : Float = from_js(js_array_get(least, axis))
+      let high : Float = from_js(js_array_get(most, axis))
+      if !(high > low) {
+        return Some(Finding::{
+          code: "AF202",
+          severity: "error",
+          command: "buildMesh",
+          param: "bounds",
+          message: "bounds is the least corner and the greatest, [[x, y, z], [x, y, z]], and every axis of the second is above the first; on axis \{axis} the second is \{show_number(high)} against \{show_number(low)}",
+        })
+      }
+    }
+    None
+  } else if kind == "ripple" {
+    for name in ["moundRadius", "ringWidth", "waveDecay", "noiseAmplitude"] {
+      let value = config_value(config, name)
+      if js_is_number(value) {
+        let number : Float = from_js(value)
+        let allowed = if name == "noiseAmplitude" {
+          number >= 0.0F
+        } else {
+          number > 0.0F
+        }
+        if !allowed {
+          let rule = if name == "noiseAmplitude" {
+            "0 or more"
+          } else {
+            "above 0"
+          }
+          return Some(Finding::{
+            code: "AF202",
+            severity: "error",
+            command: "buildMesh",
+            param: name,
+            message: "\{name} is a size of the ripple's field and must be \{rule}; got \{show_number(number)}",
+          })
+        }
+      }
+    }
+    None
+  } else if kind == "cylinder" {
+    let bottom = config_value(config, "radiusBottom")
+    let top = config_value(config, "radiusTop")
+    let is_zero = fn(value : JsValue) -> Bool {
+      if js_is_number(value) {
+        let number : Float = from_js(value)
+        number == 0.0F
+      } else {
+        false
+      }
+    }
+    if is_zero(bottom) && is_zero(top) {
+      return Some(Finding::{
+        code: "AF202",
+        severity: "error",
+        command: "buildMesh",
+        param: "radiusTop",
+        message: "a cylinder needs a radius: radiusBottom and radiusTop are both 0; one of them above 0 is a cone",
+      })
+    }
+    None
+  } else {
+    None
   }
 }
 
@@ -210,6 +435,19 @@ fn capacity_rule(state : EngineState, command : String) -> String {
     } else {
       "the entity table is full at \{@core.MAX_ENTITIES}, the largest budget a world can be given"
     }
+  } else if command == "buildMesh" {
+    // the store, or the mesh the builder would make: the tier's budget caps
+    // a mesh, and the two read the same code
+    let held = wasm_mesh_count(state.exports)
+    if held >= @core.MAX_MESHES {
+      "the mesh store is full at \{held} meshes: release one with releaseMesh"
+    } else {
+      let tier = wasm_asset_budget(state.exports)
+      "the mesh this spec builds would pass the \{@core.budget_name(tier)} asset budget, which holds a mesh of \{@core.budget_mesh_vertices(tier)} vertices and \{@core.budget_mesh_indices(tier)} indices: lower the segment or point counts, or declare a larger assetBudget"
+    }
+  } else if command == "subdivide" || command == "strand" || command == "drape" {
+    let tier = wasm_asset_budget(state.exports)
+    "the mesh would pass the \{@core.budget_name(tier)} asset budget, which holds a mesh of \{@core.budget_mesh_vertices(tier)} vertices and \{@core.budget_mesh_indices(tier)} indices: lower the counts or levels, or declare a larger assetBudget"
   } else {
     "a resource limit is full"
   }
@@ -290,8 +528,14 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
     return js_array_new()
   }
   let findings : Array[Finding] = []
+  // the keys of a build are those of its kind
   let params : Array[Param] = match command_schema(command) {
-    Some(entry) => entry.params
+    Some(entry) =>
+      if command == "buildMesh" {
+        mesh_build_params(config_kind(config))
+      } else {
+        entry.params
+      }
     None => []
   }
   let names = param_names(params)
@@ -343,7 +587,11 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       let value = config_value(config, param.name)
       if value_violates(param, value) {
         explained = true
-        findings.push(range_finding(command, param, value))
+        if param.shape != "" {
+          findings.push(list_finding(command, param, value))
+        } else {
+          findings.push(range_finding(command, param, value))
+        }
       }
     }
     if !explained && command == "bind" {
@@ -399,6 +647,15 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
         param: "entities",
         message: budget_rule(state, config),
       })
+    }
+    if !explained && command == "buildMesh" {
+      match mesh_build_relation(config) {
+        Some(found) => {
+          explained = true
+          findings.push(found)
+        }
+        None => ()
+      }
     }
     if !explained {
       let rules : Array[String] = []

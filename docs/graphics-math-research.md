@@ -393,7 +393,7 @@
 | petal | `height, width, curl, segments` | 14 个参数，没有 `width`、`segments` |
 | 上限 | “at most 4096 vertices and 12288 indices” | default 档 8 192 / 49 152 |
 
-照参考文本写 `buildMesh({ kind: "torus", radius: 1, tube: 0.3 })`，引擎读不到这两个键，返回默认的 0.75/0.25 环，只有一条 AF201 警告（我第一遍审计就是这样错的）。这不是第一次：2026-12-12 的提交 `a37b515` 在开发计划的变更表里记着「`buildMesh` torus 忽略 radius/tube，探针两值同 bounds，用 scale 0.023，记待修」——当时绕了过去，记了待修，一直没修。`buildMesh` 被拒绝时只回 −5、没有诊断（`bounds` 该是两个三元组这种错，外面看不出来）。另一处语义陷阱：`lathe` 的 `caps` 只封**部分旋切**的两个剖面（`sweep < 2π`，`packages/core/assets/mesh_polygon.mbt:376`），不是轮廓的两端。
+照参考文本写 `buildMesh({ kind: "torus", radius: 1, tube: 0.3 })`，引擎读不到这两个键，返回默认的 0.75/0.25 环，只有一条 AF201 警告（我第一遍审计就是这样错的）。这不是第一次：2026-12-12 的提交 `a37b515` 在开发计划的变更表里记着「`buildMesh` torus 忽略 radius/tube，探针两值同 bounds，用 scale 0.023，记待修」——当时绕了过去，记了待修，一直没修。`buildMesh` 被拒绝时只回 −5、没有诊断（`bounds` 该是两个三元组这种错，外面看不出来）。核对代码时再纠正一处：未知键不是“只有一条 AF201 警告”，而是零条——`buildMesh` 从不调用 `note_config`，诊断管线根本看不到它的配置（GM-11 已修，§十四）。另一处语义陷阱：`lathe` 的 `caps` 只封**部分旋切**的两个剖面（`sweep < 2π`，`packages/core/assets/mesh_polygon.mbt:376`），不是轮廓的两端。
 
 ### 10.2 深化方案
 
@@ -482,6 +482,20 @@
 - **`exp_neg_q` 的相对误差。** 绝对误差约 1.6e-4，但包络靠近渐近线时这一点是相对量的分母：剩余距离会有约 1/8 的抖动（一次掉 10 步）。所以契约以绝对步数计，单调性断言写成“剩余距离的增长不超过 1/8 加 2 步”，而不是严格的单调。
 - **画面。** 现有场景没有 ζ > 1 的弹簧：`compare` 十四章的摘要在真机 GL、真机 Vulkan、SwiftShader 三个环境里都与改动前逐字节相同；`physics` 222 条全过；`npm test` MoonBit 两个 wasm 目标各 231/231，Node 417/417（42 个文件）在两个引擎构建上各一遍。证据记在权威文档 §20.1。
 
+### 14.2 GM-11 参考文本对齐与 buildMesh 诊断（2026-12-17）
+
+- **做法。** `buildMesh` 是唯一一个键随 kind 变化的命令，所以在 authoring 包里放一张表（`packages/runtime/authoring/mesh_kinds.mbt`）：16 种 kind、83 个键，每个键的名字、范围、是否必填，列表还写条数与每条的形状（`Param` 为此多了 `items` 与 `shape` 两项）。规则文本里的 kind 列表、`apiSchema()` 的 `buildMesh.kinds`、`llms.txt` 里每种 kind 一行、被拒时的诊断，全部由这张表生成或只读它。§10.2 方案里“解析规则文本里每个 kind 的参数名”这一条落地成了结构化的 `kinds`：文本仍然由表生成，测试把文本、表、代码三者两两对上。
+- **诊断。** `buildMesh` 从不调用 `note_config`，所以未知键此前是零条警告（§10.1 写的“只有一条 AF201”也不准，已在那一节更正）。现在四个返回同一种结果的工具（`buildMesh`、`subdivide`、`strand`、`drape`）共用一个收尾：AF201 点名 kind 不读的键并给“是不是想写…”；AF202 点名缺的列表、条数或形状不对的列表、为 0 的尺寸、不是 0 或 1 的标志位、与列数行数对不上的 `heights`、翻过来的 sdf `bounds`、没有半径的圆柱、低于下限的 ripple 尺寸、用在没有 atlas 的 kind 上的 `uvLayout`；AF301 说明是网格仓满了还是网格会超出资产档位的预算。失败照命令的规矩记进事务，批量里的诊断带上 op 序号。
+- **平权测试抓到、方案里没有的事。**
+  - `lathe` 的 `sweep: 2 * Math.PI` 一直被拒绝：建造器拿 Q16.16 的值和 2π 比，2π 取整后是 6.2831879，比浮点的 2π（6.2831855）大一步；能接受的最大值是 6.2831797，整圈用 0。规则文本照实写，拒绝时报出这个数。让建造器接受 2π 是内核的一处小改动（比较时放宽一步），留作后续，没有在这个工作包里动内核。
+  - 标志位（`caps`、`closed`、`miter`）此前任何非零整数都读成 1，规格表写的却是“0 到 1 的整数”。按“命令有类型、越界就拒”改成严格拒绝，`true` / `false` 照旧；demo、脚本、测试、文档里没有调用方传别的值。
+  - ripple 的十个形状值按普通单精度数读（`js_float_or`，不经过 `cfg_fixed`），没有 Q16.16 的 32768 上限；`moundRadius`、`ringWidth`、`waveDecay` 要大于 0，`noiseAmplitude` 不小于 0，其余不检查。`petal` 的 `spread`、`twist` 建造器不检查。表里照实写，不再套 `size()` 的范围——第一版给它们套了，范围探测当场报“接受了 32768”。
+  - `tube` 的 `subdivide` 对少于 3 个点的路径不起作用；3 个点起每段每步翻倍，细分后最多 1024 个点，所以写的 0–16 实际最多到 9。范围探测里只把它留出。
+  - `subdivide`、`strand`、`drape` 被拒时不带诊断。既有的“整数被拒要点名参数”测试（`tests/authoring.test.mjs`）对它们空过：它们的结果里没有 `diagnostics` 字段，`Array.isArray(undefined)` 是假。
+  - 参考文本和消息里的单精度边界值打印成 `0.0010000000474974513`、`3.1415927410125732`。两侧都改成“仍是同一个单精度值的最短十进制”（`0.001`、`3.1415927`）。
+- **撤回一条。** 附录 B 第 21 条（文档写骨骼 1–64，常量是 150）是误报：1–64 是 default 档、150 是 hero 档（`packages/core/budget.mbt` 的 `budget_skin_bones`），文档与代码一致，是读码时只看了常量没看档位。
+- **判据与门禁。** `tests/mesh-build.test.mjs` 五条：表与代码双向相等；83 个键里 73 个逐个换成别的值都得到另一个网格且没有诊断；58 个有界键里 57 个在两端各探一次；诊断文案逐条钉住；事务与批量里的失败路径。MoonBit 两个目标各 231/231，Node 422/422（43 个文件）在两个构建上各一遍；`compare` 十四章三环境摘要逐字节不变；`physics` 222 条三环境全过。证据记在权威文档 §20.1。
+
 ## 附录 A 读数
 
 ### A.1 BSDF 能量（`bsdf-energy.mjs`）
@@ -528,7 +542,7 @@ sRGB 传递函数：`c ≤ 0.04045 ? c/12.92 : ((c+0.055)/1.055)^2.4`；引擎 `
 | 6 | `webgpu_shaders.mbt:987-996` 对 `webgl2_shaders.mbt:829-834` | toon ramp 一端双线性、一端最近邻 | GM-1 |
 | 7 | `webgl2_shaders.mbt:1489` 对 `webgpu_post_shaders.mbt:1010-1011` | 体积归一化输出的空片处理不同 | GM-1 |
 | 8 | `instancing.mbt:29-35`、`webgpu.mbt:251`、`webgl2.mbt:531-535` 对着色器 | SSR 粗糙度阈值 0.6 对 0.7 | GM-1 |
-| 9 | `packages/runtime/authoring/schema.mbt:882` | `buildMesh` 的 kinds 规则与代码不一致；拒绝无诊断 | GM-11 |
+| 9 | `packages/runtime/authoring/schema.mbt:882` | `buildMesh` 的 kinds 规则与代码不一致；拒绝无诊断；未知键连警告都没有（`buildMesh` 不调 `note_config`） | GM-11（已落地，§十四） |
 | 10 | `packages/core/assets/mesh_subdiv.mbt:107-127, 204-239` | 焊接有序依赖、不传递 | GM-4 |
 | 11 | `mesh_subdiv.mbt:838-886` | topology 不查绕序；翻面的法线累加相消后输出零法线却仍报 watertight | GM-4 |
 | 12 | `packages/runtime/bridge_commands.mbt:444-476` | uploadMesh 不拒退化/非流形/自交 | GM-4 |
@@ -540,7 +554,7 @@ sRGB 传递函数：`c ≤ 0.04045 ? c/12.92 : ((c+0.055)/1.055)^2.4`；引擎 `
 | 18 | `packages/core/time.mbt:1578-1580` | 公开的 `World::evaluate` 原地二次调用会加倍 relative 偏移 | 待验证调用点 |
 | 19 | `packages/core/sim.mbt:822-857` | 斜面休眠粒子可能逐 tick 入睡/唤醒振荡 | 待验证 |
 | 20 | `packages/core/time.mbt:2524-2530` | 非旋转属性的速度在循环缝上有尖峰 | GM-14 |
-| 21 | `packages/core/assets/mesh.mbt:23` 对 `docs/agentfield-next-version-design.md:977` | `MAX_SKIN_BONES = 150`，文档写 1–64 | GM-11 |
+| 21 | `packages/core/assets/mesh.mbt:23` 对 `docs/agentfield-next-version-design.md:977` | ~~`MAX_SKIN_BONES = 150`，文档写 1–64~~ **撤回（核对于 GM-11，2026-12-17）**：1–64 是 default 档、150 是 hero 档（`packages/core/budget.mbt` 的 `budget_skin_bones`），文档与代码一致，是读码时只看了常量没看档位 | — |
 | 22 | `packages/runtime/renderer/webgl2_shaders.mbt:2743-2748` | 分级里再套一层 ACES（两端一致） | 记录，待定 |
 
 ### B.2 两后端着色项对照摘要（48 项）

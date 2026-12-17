@@ -242,16 +242,32 @@ export function failures(report) {
 const INTRO_BASE = "Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; coordinates stay within -16..16.";
 const INTRO = `${INTRO_BASE} A command takes one config object with the keys listed (\`Keys:\`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops \`{ method, args }\`: the config is the one argument, positional arguments follow in order.`;
 
+// a bound the engine keeps in single precision, as the shortest decimal that is still that
+// Float32: read as a double, 0.001 prints 0.0010000000474974513 and looks like a typo
+function shortFloat(value) {
+  if (!Number.isFinite(value)) return String(value);
+  for (let digits = 1; digits <= 9; digits += 1) {
+    const text = Number(value.toPrecision(digits));
+    if (Math.fround(text) === value) return String(text);
+  }
+  return String(value);
+}
+
+function renderParam(param) {
+  if (param.choices) return `${param.name}: ${param.choices.join(" | ")}`;
+  if (param.list) return `${param.name}: a list of ${param.low === param.high ? "exactly " : ""}${param.low === param.high ? param.low : `${param.low} to ${param.high}`} ${param.list}`;
+  if (param.low === undefined) return param.whole ? `${param.name}: integer` : param.name;
+  const span = `${param.openLow ? "(" : "["}${shortFloat(param.low)}, ${shortFloat(param.high)}${param.openHigh ? ")" : "]"}`;
+  return `${param.name}${param.vector ? ": [x, y, z]" : ""}${param.whole ? ": integer" : ": number"} ${span}`;
+}
+
 function entryLines(entry) {
   const lines = [entry.params.length ? `### engine.${entry.name}({ ... })` : `### engine.${entry.name}(…)`, "", entry.summary + "."];
-  const args = entry.params.map((param) => {
-    if (param.choices) return `${param.name}: ${param.choices.join(" | ")}`;
-    if (param.low === undefined) return param.whole ? `${param.name}: integer` : param.name;
-    const span = `${param.openLow ? "(" : "["}${param.low}, ${param.high}${param.openHigh ? ")" : "]"}`;
-    return `${param.name}${param.vector ? ": [x, y, z]" : ""}${param.whole ? ": integer" : ": number"} ${span}`;
-  });
+  const args = entry.params.map(renderParam);
   if (args.length) lines.push("Keys: " + args.join("; ") + ".");
   if (entry.rule) lines.push(entry.rule + ".");
+  // the keys that depend on the kind, one line per kind
+  for (const kind of entry.kinds ?? []) lines.push(`- ${kind.name}: ` + kind.params.map(renderParam).join("; ") + ".");
   lines.push("");
   return lines;
 }

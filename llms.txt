@@ -7,13 +7,13 @@ Every command returns an observation with `lastError` (0 on success) and `diagno
 ### engine.spawn({ ... })
 
 adds a built-in shape and returns lastSpawned.
-Keys: shape: cube | orb | torus | cylinder; position: [x, y, z]: number [-1073741824, 1073741824]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
+Keys: shape: cube | orb | torus | cylinder; position: [x, y, z]: number [-1073741800, 1073741800]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
 position is a world position, every component within -1073741824..1073741824 (2^30 units); scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
 
 ### engine.spawnMesh({ ... })
 
 adds an entity that draws a built or uploaded mesh.
-Keys: meshId: integer; position: [x, y, z]: number [-1073741824, 1073741824]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
+Keys: meshId: integer; position: [x, y, z]: number [-1073741800, 1073741800]; scale: [x, y, z]: number (0, 16]; rotation: [x, y, z]: number [-16, 16]; color: integer [0, 16777215].
 position is a world position, every component within -1073741824..1073741824 (2^30 units); scale components must be above zero; built-in shapes are two units wide, so a scale of 1 is a 2x2x2 cube, a cylinder has radius scale.x = scale.z and half-height scale.y, and an orb radius scale.x; rotation is three Euler angles in radians, applied as Z, then X, then Y (R = Ry * Rx * Rz), so [0, yaw, 0] turns about the vertical.
 
 ### engine.move(…)
@@ -74,7 +74,7 @@ both positions are world positions, every component within -1073741824..10737418
 ### engine.material({ ... })
 
 sets the material of an entity: id, config.
-Keys: id: integer; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1]; scatter: number [0, 1]; shading: pbr | toon; toonSoftness: number [0, 1]; anisotropic: number [0, 1]; anisotropicRotation: number [-3.1415927410125732, 3.1415927410125732].
+Keys: id: integer; metallic: number [0, 1]; roughness: number [0, 1]; emissive: number [0, 4]; pattern: integer [0, 3]; patternScale: number (0, 16]; clearcoat: number [0, 1]; scatter: number [0, 1]; shading: pbr | toon; toonSoftness: number [0, 1]; anisotropic: number [0, 1]; anisotropicRotation: number [-3.1415927, 3.1415927].
 pattern is 0 solid, 1 checker, 2 grid, 3 slope; scatter wraps the diffuse terminator and passes light from behind the surface; shading is pbr (default) or toon, which bands the diffuse term at n·l = 0.5 and the specular term at n·h = 0.9, with toonSoftness (0-1, default 0) widening each band edge; anisotropic (0-1, default 0) stretches the GGX highlight along the surface tangent and anisotropicRotation (-pi..pi, default 0) turns that tangent about the normal.
 
 ### engine.color({ ... })
@@ -221,7 +221,7 @@ the position is a world position, every component within -1073741824..1073741824
 ### engine.emitter({ ... })
 
 attaches a closed-form particle emitter to an entity.
-Keys: target: integer; count: integer [1, 256]; speed: number [0, 16]; spread: number [0, 3.1415927410125732]; tilt: number [-3.1415927410125732, 3.1415927410125732]; gravity: number [0, 64]; life: integer [1, 5184000]; period: integer [1, 5184000]; seed: integer; floor: number [-16, 16]; trail: integer [0, 3]; burst: integer [0, 5184000]; stretch: number [0, 1]; phase: integer [0, 5184000]; collide; restitution: number [0, 1]; friction: number [0, 1]; drag: number [0, 4]; settleSpeed: number [0, 2].
+Keys: target: integer; count: integer [1, 256]; speed: number [0, 16]; spread: number [0, 3.1415927]; tilt: number [-3.1415927, 3.1415927]; gravity: number [0, 64]; life: integer [1, 5184000]; period: integer [1, 5184000]; seed: integer; floor: number [-16, 16]; trail: integer [0, 3]; burst: integer [0, 5184000]; stretch: number [0, 1]; phase: integer [0, 5184000]; collide; restitution: number [0, 1]; friction: number [0, 1]; drag: number [0, 4]; settleSpeed: number [0, 2].
 period must be at least life, burst at most period and phase below period; at most 256 particles per emitter and 1024 in total; the target has to stand within 16 units of the anchor, everywhere its position tracks can take it (engine.anchor moves the anchor); deleting the entity needs clearEmitter first.
 
 ### engine.clearTrack({ ... })
@@ -263,7 +263,7 @@ id is 1..128 (500 under the hero budget of assetBudget); keys are [tick, x, y, z
 ### engine.scatter({ ... })
 
 gives an entity a volumetric field over a box: the emitter's particles diffused or advected, or a procedural density defined by parameters.
-Keys: target: integer; source: emitter | noise; octaves: integer [1, 6]; frequency: number [0.0625, 16]; seed: integer; coverage: number [0, 1]; detail: number [0, 1]; warp: number [0, 1]; baseFeather: number [0.009999999776482582, 1]; density: number [0, 8]; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16]; edgeFade: number [0, 1]; scatterOctaves: integer [1, 4]; powder: number [0, 1]; ambientGradient: number [0, 1]; normalShading: number [0, 1]; rim: number [0, 1]; receiveShadow: number [0, 1]; castShadow: number [0, 1]; carry: number [0, 1).
+Keys: target: integer; source: emitter | noise; octaves: integer [1, 6]; frequency: number [0.0625, 16]; seed: integer; coverage: number [0, 1]; detail: number [0, 1]; warp: number [0, 1]; baseFeather: number [0.01, 1]; density: number [0, 8]; resolution: integer [2, 16]; iterations: integer [0, 64]; diffusivity: number [0, 1]; centre; halfExtent; extinction: number [0, 8]; emission: number [0, 4]; operator: isotropic | anisotropic | advect; anisotropy: number [0, 1]; lightSteps: integer [0, 16]; edgeFade: number [0, 1]; scatterOctaves: integer [1, 4]; powder: number [0, 1]; ambientGradient: number [0, 1]; normalShading: number [0, 1]; rim: number [0, 1]; receiveShadow: number [0, 1]; castShadow: number [0, 1]; carry: number [0, 1).
 source emitter (the default) needs the target to carry an emitter within 16 units of the anchor and takes resolution, iterations, diffusivity and operator; source noise needs none of them and takes octaves, frequency, seed, coverage, detail, warp, baseFeather and density (its density is a function of position, so resolution only sets the sampling grid of sampleScatter and the uvOffset track drifts it); at most 2 scatter fields; deleting the entity needs clearScatter first; the field is a pure function of the tick unless carry is set: carry (from 0 and below 1) is the share of an emitter's field that stays for the next tick, the tick's new samples making up the rest, so each tick runs the operator's steps on the two together, the field remembers about 1 / (1 - carry) ticks back, its amount at a steady emitter does not depend on carry, and the scene becomes state time (stepped like colliding particles, with checkpoints, a step budget that counts a carried field's operator steps and warmSimulation; a noise field takes no carry); anisotropy is the Henyey-Greenstein g of the volume's scattering (0 scatters equally in every direction, towards 1 forwards towards the light) and lightSteps is how many steps the key light is marched through the field from every sample for its self-shadowing (0 switches it off); scatterOctaves is how many multiple-scattering octaves shape the key light (1 is single scattering), powder darkens dense back-lit edges and ambientGradient darkens the bottom of the field against its top; normalShading darkens the side of a dense part that faces away from the key light by the gradient of its density (with lightSteps on, only where the march finds the field between them opaque, so thin cloud stays lit) and rim brightens the thin edges of a volume lit from behind; receiveShadow lets the key light's shadow map keep geometry's shadow off the field (a sample behind a wall is not lit) and castShadow throws the field's own shadow onto the geometry under it (the ground under a cloud darkens); all of these default to off and only shape the volume.
 
 ### engine.clearScatter({ ... })
@@ -348,9 +348,25 @@ width and height are from 1 to 4096 and their texels' bytes must fit a texture; 
 
 ### engine.buildMesh({ ... })
 
-builds a procedural mesh inside the engine.
+builds a procedural mesh inside the engine and returns { code, id, hashHex, topology, vertexCount, indexCount, triangles, bounds, diagnostics }.
 Keys: kind: plane | box | sphere | cylinder | capsule | torus | lathe | tube | extrude | grid | merge | sdf | petal | ripple | polyline | lines; uvLayout: legacy | atlas.
-kinds & params: plane(width,depth,segmentsX,segmentsZ), box(width,height,depth,segmentsX,segmentsY,segmentsZ), sphere(radius,segments,rings), cylinder(radiusTop,radiusBottom,height,segments), capsule(radius,height,segments,rings), torus(radius,tube,segments,tubeSegments), lathe(points,segments), tube(path,radius,segments,radialSegments,closed), extrude(outline,depth,bevel), grid(width,depth,segmentsX,segmentsZ,heights), merge(parts), sdf(resolution,bounds,ops), petal(height,width,curl,segments), ripple(radius,rings,segments,field), polyline(points,closed), lines(points); polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); at most 4096 vertices and 12288 indices; uvLayout is legacy by default (every built-in face maps the whole uv square) and atlas is an explicit opt-in for box and cylinder only (box faces each take a cell of a 3x2 grid; cylinder side takes the top half and the two caps the bottom quadrant each); idempotent by spec.
+kinds & params: plane(width, depth, segmentsX, segmentsZ), box(width, height, depth, segmentsX, segmentsY, segmentsZ), sphere(radius, segments, rings), cylinder(radiusBottom, radiusTop, height, segments, rows, caps), capsule(radius, length, segments, capSegments), torus(majorRadius, minorRadius, majorSegments, minorSegments), lathe(segments, sweep, caps, profile), tube(radius, segments, closed, caps, subdivide, miter, path), extrude(height, polygon), grid(columns, rows, width, depth, heightScale, heights), merge(parts), sdf(resolution, bounds, program), petal(columns, rows, baseRadius, lean, height, halfAngle, curl, noiseAmplitude, thickness, seed, spread, twist, peakShift, ragged), ripple(segments, rings, radius, ringPower, moundHeight, moundRadius, ringRadius, ringWidth, ringDepth, waveAmplitude, waveFrequency, waveDecay, noiseAmplitude, noiseScale, seed, field), polyline(closed, points), lines(points); every key is listed with its range under kinds, and a key the kind does not read is ignored with a warning (AF201); sizes are above 0 and below 32768 unless their range says otherwise, and closed, caps and miter are 0 or 1; a builder is refused with AF301 when its mesh would pass the asset budget (8192 vertices and 49152 indices in the default tier; assetBudget raises it), so a fine sphere, a wide grid or a long tube lowers its counts; a tube's subdivide works on a path of three or more points and doubles the points of every segment at each step, to 1024 points in all; a lathe's sweep is 0 for the full turn and otherwise at most 6.2831797 (2*pi itself is refused: in Q16.16 it is a step past what the builder takes), and its caps close the two cut profiles of a partial sweep, never the ends of the profile; sdf's program is a list of steps: a shape { op, ... } with op sphere, box (halfX, halfY, halfZ), cylinder or capsule (radius, halfHeight), torus (majorRadius, minorRadius) or plane, each at position, scale and rotation; a combiner by name, union, subtract or intersect; or { op: smoothUnion | smoothSubtract, k } and { op: round, radius }; ripple takes its ten shape values as keys, as single-precision numbers with no Q16.16 step (moundRadius, ringWidth and waveDecay above 0, noiseAmplitude 0 or more), or field, 11 numbers that replace those ten and the seed in the order they are listed; polyline and lines produce line-topology meshes rendered as constant-pixel-width screen-space ribbons (width via lineWidth, colours via color or vertexColours); uvLayout is legacy by default (every built-in face maps the whole uv square) and atlas is an explicit opt-in for box and cylinder only (box faces each take a cell of a 3x2 grid; cylinder side takes the top half and the two caps the bottom quadrant each); idempotent by spec: the same spec answers with the mesh that exists.
+- plane: width: number (0, 32768); depth: number (0, 32768); segmentsX: integer [1, 256]; segmentsZ: integer [1, 256].
+- box: width: number (0, 32768); height: number (0, 32768); depth: number (0, 32768); segmentsX: integer [1, 256]; segmentsY: integer [1, 256]; segmentsZ: integer [1, 256].
+- sphere: radius: number (0, 32768); segments: integer [3, 256]; rings: integer [2, 256].
+- cylinder: radiusBottom: number [0, 32768); radiusTop: number [0, 32768); height: number (0, 32768); segments: integer [3, 256]; rows: integer [1, 256]; caps: integer [0, 1].
+- capsule: radius: number (0, 32768); length: number [0, 32768); segments: integer [3, 256]; capSegments: integer [1, 256].
+- torus: majorRadius: number (0, 32768); minorRadius: number (0, 32768); majorSegments: integer [3, 256]; minorSegments: integer [3, 256].
+- lathe: segments: integer [3, 256]; sweep: number [0, 6.2831798]; caps: integer [0, 1]; profile: a list of 2 to 256 profile points [radius, y].
+- tube: radius: number (0, 32768); segments: integer [3, 256]; closed: integer [0, 1]; caps: integer [0, 1]; subdivide: integer [0, 16]; miter: integer [0, 1]; path: a list of 2 to 1024 points [x, y, z].
+- extrude: height: number (0, 32768); polygon: a list of 3 to 256 points [x, y].
+- grid: columns: integer [2, 256]; rows: integer [2, 256]; width: number (0, 32768); depth: number (0, 32768); heightScale; heights: a list of 1 to 65536 numbers.
+- merge: parts: a list of 1 to 256 parts { meshId, position, scale, rotation }.
+- sdf: resolution: integer [4, 48]; bounds: a list of exactly 2 corners [x, y, z], the least first; program: a list of 1 to 16384 steps.
+- petal: columns: integer [2, 256]; rows: integer [2, 256]; baseRadius: number [0, 32768); lean: number [0, 32768); height: number (0, 32768); halfAngle: number (0, 3.1415935]; curl: number [0, 32768); noiseAmplitude: number [0, 32768); thickness: number (0, 32768); seed: integer; spread; twist; peakShift: number (-1, 1); ragged: number [0, 1].
+- ripple: segments: integer [3, 256]; rings: integer [1, 256]; radius: number (0, 32768); ringPower: number [1, 4]; moundHeight; moundRadius; ringRadius; ringWidth; ringDepth; waveAmplitude; waveFrequency; waveDecay; noiseAmplitude; noiseScale; seed: integer; field: a list of exactly 11 numbers.
+- polyline: closed: integer [0, 1]; points: a list of 2 to 1024 points [x, y, z].
+- lines: points: a list of 2 to 2048 points [x, y, z].
 
 ### engine.subdivide({ ... })
 
@@ -379,19 +395,19 @@ meshId is a built, uploaded or unwrapped mesh; each chart is a vertex-connected 
 ### engine.sculpt({ ... })
 
 displaces the vertices of an existing mesh inside a brush: raise, flatten, gather, smooth, crease or clamp, with a smooth falloff and an optional per-vertex mask; returns { code, meshId, hashHex, vertices, moved }.
-Keys: meshId: integer; brush: raise | flatten | gather | smooth | crease | clamp; centre; radius: number [0.0010000000474974513, 16]; strength: number [-16, 16]; falloff: number [0.25, 8]; direction; mask.
+Keys: meshId: integer; brush: raise | flatten | gather | smooth | crease | clamp; centre; radius: number [0.001, 16]; strength: number [-16, 16]; falloff: number [0.25, 8]; direction; mask.
 meshId is a built or uploaded mesh; centre and radius bound the brush in the mesh's space; strength may be negative; falloff is 0.25..8; direction defaults to each vertex's normal; mask, when given, is one 0..1 weight per vertex; the normals are recomputed and the mesh is replaced through updateMesh, so the mesh and install hash change; the operation is not a scene-batch command.
 
 ### engine.strand({ ... })
 
 builds a tapered tube swept along a spine: the generic hair, wire or tendril builder; returns a normal mesh result.
-Keys: spine; radius: number [0.0010000000474974513, 4]; taper: number [0, 1]; sides: integer [3, 16]; twist: number [-16, 16].
+Keys: spine; radius: number [0.001, 4]; taper: number [0, 1]; sides: integer [3, 16]; twist: number [-16, 16].
 spine is 2..64 points [x, y, z]; radius is 0.001..4; taper 0..1 scales the tip radius; sides is 3..16; twist is the total rotation along the spine in radians (-16..16); the mesh is open at both ends.
 
 ### engine.drape({ ... })
 
 builds a cloth sheet that sags and folds towards its free edge: the generic cloth builder; returns a normal mesh result.
-Keys: width: number [0.0010000000474974513, 16]; depth: number [0.0010000000474974513, 16]; segmentsX: integer [2, 64]; segmentsZ: integer [2, 64]; folds: integer [0, 16]; amplitude: number [0, 2]; sag: number [0, 4].
+Keys: width: number [0.001, 16]; depth: number [0.001, 16]; segmentsX: integer [2, 64]; segmentsZ: integer [2, 64]; folds: integer [0, 16]; amplitude: number [0, 2]; sag: number [0, 4].
 width and depth are 0..16; segmentsX and segmentsZ are 2..64; folds is 0..16 sinusoidal folds across the width, growing towards the free edge; amplitude 0..2 is the fold depth; sag 0..4 is the drop of the free edge.
 
 ### engine.uploadMesh({ ... })

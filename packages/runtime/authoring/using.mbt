@@ -14,6 +14,7 @@ pub using @ffi {
   js_float,
   js_get,
   js_int,
+  js_int_or,
   js_string,
   js_is_array,
   js_is_null,
@@ -27,6 +28,8 @@ pub using @ffi {
   js_set,
   js_undefined,
   to_js,
+  wasm_asset_budget,
   wasm_entity_capacity,
   wasm_entity_slots_used,
+  wasm_mesh_count,
 }

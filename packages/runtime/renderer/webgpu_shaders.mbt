@@ -952,11 +952,12 @@ fn main_shader() -> String {
     #|    let duv1 = dpdx(input.uv);
     #|    let duv2 = dpdy(input.uv);
     #|    let jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
-    #|    var tangent = normalize(cross(n, vec3f(0.0, 1.0, 0.0)));
+    #|    let upright = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+    #|    var tangent = normalize(cross(n, upright));
     #|    if (abs(jacobian) > 1e-8) {
     #|      tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) / jacobian);
     #|    }
-    #|    if (dot(tangent, tangent) < 1e-8) {
+    #|    if (!(dot(tangent, tangent) > 1e-8)) {
     #|      tangent = vec3f(1.0, 0.0, 0.0);
     #|    }
     #|    tangent = normalize(tangent - n * dot(tangent, n));
@@ -989,10 +990,19 @@ fn main_shader() -> String {
     #|      let rampUv = vec2f(atan2(localLight.x, localLight.z) / 6.28318530718 + 0.5, clamp(localLight.y * 0.5 + 0.5, 0.0, 1.0));
     #|      let rampWidth = max(lightRamp[0], 1u);
     #|      let rampHeight = max(lightRamp[1], 1u);
-    #|      let rampX = min(u32(clamp(rampUv.x, 0.0, 0.999999) * f32(rampWidth)), rampWidth - 1u);
-    #|      let rampY = min(u32(clamp(rampUv.y, 0.0, 0.999999) * f32(rampHeight)), rampHeight - 1u);
-    #|      let packed = lightRamp[2u + rampY * rampWidth + rampX];
-    #|      threshold = f32(packed & 0xFFu) / 255.0;
+    #|      let here = clamp(rampUv, vec2f(0.0), vec2f(0.999999)) * vec2f(f32(rampWidth), f32(rampHeight)) - vec2f(0.5);
+    #|      let corner = floor(here);
+    #|      let blend = here - corner;
+    #|      var sum = 0.0;
+    #|      for (var tap = 0; tap < 4; tap = tap + 1) {
+    #|        let side = vec2i(tap & 1, tap >> 1);
+    #|        let at = clamp(vec2i(corner) + side, vec2i(0), vec2i(i32(rampWidth), i32(rampHeight)) - vec2i(1));
+    #|        let packed = lightRamp[2u + u32(at.y) * rampWidth + u32(at.x)];
+    #|        let across = blend.x * f32(side.x) + (1.0 - blend.x) * f32(1 - side.x);
+    #|        let rise = blend.y * f32(side.y) + (1.0 - blend.y) * f32(1 - side.y);
+    #|        sum = sum + f32(packed & 0xFFu) / 255.0 * across * rise;
+    #|      }
+    #|      threshold = sum;
     #|    }
     #|    let edge0 = threshold - 0.5 * soft;
     #|    let edge1 = threshold + 0.5 * soft;
@@ -1033,9 +1043,8 @@ fn main_shader() -> String {
     #|    let fl = normalize(uniforms.fill[i].xyz - input.worldPosition);
     #|    let fillDistance = length(uniforms.fill[i].xyz - input.worldPosition);
     #|    let fillAttenuation = 1.0 / max(1.0 + 0.12 * fillDistance * fillDistance, 0.001);
-    #|    let fillRadiance = uniforms.fillColor[i].xyz * 30.0 * fillAttenuation * uniforms.fill[i].w;
+    #|    var fillRadiance = uniforms.fillColor[i].xyz * 30.0 * fillAttenuation * uniforms.fill[i].w;
     #|    let fillNDotL = max(dot(n, fl), 0.0);
-    #|    var fillShadow = 1.0;
     #|    // the same for a lamp: no light on the surface, no shadow to look up
     #|    if (fillNDotL > 0.0 && uniforms.lampShadows > 0.0001) {
     #|      let drop = uniforms.fill[i].y - input.worldPosition.y;
@@ -1050,7 +1059,7 @@ fn main_shader() -> String {
     #|            lampVisibility += textureSampleCompareLevel(lampShadow, shadowSampler, lampUv + vec2f(f32(sx), f32(sy)) / 512.0, i, lampProjected.z - 0.0004);
     #|          }
     #|        }
-    #|        fillShadow = mix(1.0, lampVisibility / 9.0, uniforms.lampShadows);
+    #|        fillRadiance = fillRadiance * mix(1.0, lampVisibility / 9.0, uniforms.lampShadows);
     #|      }
     #|    }
     #|    let fhv = v + fl;
@@ -1058,13 +1067,13 @@ fn main_shader() -> String {
     #|    let fillD = distributionGGX(n, fh, roughness);
     #|    let fillG = geometrySmith(n, v, fl, roughness);
     #|    let fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
-    #|    let fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * fillShadow, fillF);
+    #|    let fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL, fillF);
     #|    let fillKd = (vec3f(1.0) - fillF) * (1.0 - metallic);
     #|    let fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
     #|    let fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
     #|    let fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3f(0.04));
-    #|    let fillCoat = boundedHighlight((fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * fillShadow * clearcoat, fillCoatF);
-    #|    direct = direct + (fillKd * base / 3.14159265359 + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL * fillShadow;
+    #|    let fillCoat = boundedHighlight((fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * clearcoat, fillCoatF);
+    #|    direct = direct + (fillKd * base / 3.14159265359 + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
     #|  }
     #|  let r = reflect(-v, n);
     #|  let sky = mix(uniforms.ambient.xyz * 0.6, uniforms.ambient.xyz * 1.4, smoothstep(-0.15, 0.65, r.y));
@@ -1112,7 +1121,7 @@ fn main_shader() -> String {
     #|    // the diffuse part reads the table, the specular one keeps the analytic sky
     #|    ambient = diffuseLight * diffuseAlbedo + environment * fenv;
     #|  }
-    #|  if (uniforms.ssr > 0.0001 && roughness < 0.7) {
+    #|  if (uniforms.ssr > 0.0001 && roughness <= 0.6) {
     #|    let cone = ssrCone(input.worldPosition, normalize(input.normal), v, roughness, vec2f(input.position.x, uniforms.viewport.y - input.position.y));
     #|    // the scene the ray read already carries the exposure, and this colour is
     #|    // scaled by it below: the hit goes back to the exposure's own units

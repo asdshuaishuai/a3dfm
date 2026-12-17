@@ -496,6 +496,18 @@
 - **撤回一条。** 附录 B 第 21 条（文档写骨骼 1–64，常量是 150）是误报：1–64 是 default 档、150 是 hero 档（`packages/core/budget.mbt` 的 `budget_skin_bones`），文档与代码一致，是读码时只看了常量没看档位。
 - **判据与门禁。** `tests/mesh-build.test.mjs` 五条：表与代码双向相等；83 个键里 73 个逐个换成别的值都得到另一个网格且没有诊断；58 个有界键里 57 个在两端各探一次；诊断文案逐条钉住；事务与批量里的失败路径。MoonBit 两个目标各 231/231，Node 422/422（43 个文件）在两个构建上各一遍；`compare` 十四章三环境摘要逐字节不变；`physics` 222 条三环境全过。证据记在权威文档 §20.1。
 
+### 14.3 GM-1 两套着色器的漂移止血与孪生测试（2026-12-17）
+
+- **六处漂移都修了，方向按“哪一边对”定，不是一律向某一边靠。** 描边：GLSL 多做了一次 `pow(…, 2.2)`，去掉（WebGL2 描边此前偏亮）。补光阴影：统一为 GLSL 的语义——阴影进补光的辐射度，高光设界的份额是不含阴影的 `nDotL`；WGSL 此前把份额也乘了阴影，同一处高光在阴影里两个后端亮度不同。各向异性切线：两边都写成“先取不会为零的参考轴，雅可比有效时再换成导数帧，结果不是有限长度时退回 (1, 0, 0)”；WGSL 原有的那条保护其实永不触发（归一化后的长度平方是 1，NaN 的比较又是假），改成 `!(dot(t, t) > 1e-8)` 才真正接得住。toon ramp：WGSL 从 storage buffer 手工做四点双线性，对上 GLSL 的线性过滤（上传的贴图默认就是线性过滤）。时空落深常数：GLSL 改成 `0.1000250063`。体积归一化输出的空片：GLSL 不再 `discard`，改成 WGSL 的 `max(alphaTotal, 1e-4)`。另有两条契约：SSR 的粗糙度阈值在着色器（内联锥与反射通道）和 WebGL2 的 `features` 里都统一到 0.6；WGSL 的 AO 旋转散列改用与 PCSS 旋转同一套翻行后的像素坐标。
+- **孪生测试（`tests/shader-twins.test.mjs`）。** 读两套着色器的文本，不构建。同名函数取出来做词法归一化后逐词元比较；允许不同的逐个列出来写明理由；一个函数在同一种着色器里的多份拷贝必须相同。两个主着色体再按“这条语句给谁赋值”分组，逐语句比较，同样带一张有理由的允许表，每一组还写明两边各允许几条语句不同：`direct` 一组九条语句里只有一条不同，只按组名放行的话另外八条可以悄悄漂移，所以多一条失败、少一条也失败（该改表了）；在着色器副本上人为制造这两种漂移，测试分别报出“未列入”与“now 2 and 2 do”。归一化器要把两边的拼写拉到一起：类型、`u`/`v`/`a` 前缀对 `uniforms.`/`input.`（一张 `UNIFORMS` 表说明 GLSL 的哪个 uniform 是 WGSL 块里的哪个字段，WGSL 的块把环境色和强度、补光的位置和强度、各向异性与 toon 开关打包在一起）、贴图读取归一成 `SAMPLE`、像素坐标归一成 `PIXEL`、每个数按着色器读到的 Float32 写（常数乘法折叠）、`select` 与 `mix(…, lessThanEqual(…))` 归一成三目、`x += e` 归一成 `x = x + (e)`。现状：GLSL 94 个函数、WGSL 49 个，同名 31 个，其中 15 个相等（`acesFilm`、`boundedHighlight`、`distributionGGX`、`envBRDFApprox`、`fresnelSchlick`、`geometrySchlickGGX`、`geometrySmith`、`heightShadow`、`shadowMeasures`、`shadowRotation`、`ssrCone`、`ssrDepth`、`ssrEdge`、`ssrProject`、`toSrgb`），16 个列入允许表；主着色体 179 组语句里 141 组相等，38 组列入允许表（GLSL 213 条、WGSL 230 条语句；放行的 38 组里有 42 / 59 条，其中允许不同的 23 / 40 条，其余与另一边相同）。补光循环的四条语句（辐射度、两个高光、求和）在“相等”里——它们就是这次修的漂移。
+- **测试当场抓到、方案里没有的事。**
+  - GLSL 自己的两份拷贝不一致：`toSrgb` 在描边程序里是逐分量三目，在另外六处是 `mix(high, low, lessThanEqual(…))`；`ssrCone` 在主程序里不带像素参数、在反射通道里带。都统一成一种写法（数学不变）。
+  - WGSL 的一条保护是空的（见上）。
+  - 一开始把 `probeSample` 当成了漂移：WGSL 的 `select(1.0, 0.0, a > 0.0)` 看着像把面序翻了个个儿。核对 WGSL 的 `select(f, t, cond)` 语义（第一个参数是假值）与 `sceneIndirectFaces` 判据（红天花板、蓝地板的房间里，朝上的卡片两个后端都读到红 0.1227）之后确认两边一致，错在归一化器把 `select` 的参数次序记反了。记在这里：**孪生测试报出来的差异先对着判据核一遍再改着色器**。
+  - 归一化器本身写错的地方比着色器的漂移多得多（括号深度、折叠的优先级、复合赋值的括号、嵌套三目的终点、重写调用后终点要重找）。它现在的三条测试是绿的，但它是一个需要对照着输出读的工具，不是证明。
+- **没有做的。** 后处理模块（体积、时空、时域、景深）没有纳入孪生测试：那里两边不是同一段文字的两种写法，而是两个程序。GM-8 的材质语义 IR 才是解法。主着色体允许表里的 38 组多数是 uniform 打包与编译期开关的拼写差，等 IR 落地后应当消失。
+- **门禁与归因。** 三个环境（SwiftShader、真机 GL、真机 Vulkan）同一规律：WebGL2 只有 `physics` 的摘要变了，WebGPU 除 `blackhole` 外十三章都变，每章两个后端仍然吻合；真机帧时间没有可测的变化（12 章平均 WebGL2 31.26 → 31.19 ms、WebGPU 30.11 → 30.06 ms，各章的差在同一个构建两次运行的噪声之内）。在 SwiftShader 上把改动拆成变体逐个重建之后，每一章的变化都有了出处：WebGPU 十三章全部来自 AO 旋转散列那一行（`blackhole` 是唯一没开 AO 的），`atrium` 另加补光阴影份额的修正（唯一把补光阴影开到 0.9 的一章）；WebGL2 的 `physics` 只来自体积归一化输出的空片处理。其余几处——描边的 `pow`、时空常数、三处 `textureLod`、切线、SSR 阈值、toon ramp 的双线性——在十四章里没有动一个字节。两后端之间的像素差均值也没有变（SwiftShader 十四章平均 0.584 → 0.584，真机 0.579 → 0.579）。**读法**：这些漂移修的是“两边算的不是同一件事”，不是画面；它们的价值在于孪生测试从此把两边钉在一起。逐项证据在权威文档 §20.1。
+
 ## 附录 A 读数
 
 ### A.1 BSDF 能量（`bsdf-energy.mjs`）
@@ -535,13 +547,13 @@ sRGB 传递函数：`c ≤ 0.04045 ? c/12.92 : ((c+0.055)/1.055)^2.4`；引擎 `
 | # | 位置 | 问题 | 去向 |
 | --- | --- | --- | --- |
 | 1 | `packages/core/time.mbt:1449-1477` | 弹簧过阻尼用临界形状配 ζω 指数，缺 sinh 项 | GM-2（已落地，§十四） |
-| 2 | `packages/runtime/renderer/webgl2_shaders.mbt:165` | 描边颜色双重 γ 解码（WGSL 单次） | GM-1 |
-| 3 | `webgl2_shaders.mbt:889, 898` 对 `webgpu_shaders.mbt:1061, 1066` | 补光阴影进入 `boundedHighlight` 的份额两端不同 | GM-1 |
-| 4 | `webgl2_shaders.mbt:803-805` | 各向异性切线无退化保护（WGSL 有） | GM-1 |
-| 5 | `webgl2_shaders.mbt:2673` | 时空落深常数 `0.0999749937` 应为 `0.1000250063` | GM-1 |
-| 6 | `webgpu_shaders.mbt:987-996` 对 `webgl2_shaders.mbt:829-834` | toon ramp 一端双线性、一端最近邻 | GM-1 |
-| 7 | `webgl2_shaders.mbt:1489` 对 `webgpu_post_shaders.mbt:1010-1011` | 体积归一化输出的空片处理不同 | GM-1 |
-| 8 | `instancing.mbt:29-35`、`webgpu.mbt:251`、`webgl2.mbt:531-535` 对着色器 | SSR 粗糙度阈值 0.6 对 0.7 | GM-1 |
+| 2 | `packages/runtime/renderer/webgl2_shaders.mbt:165` | 描边颜色双重 γ 解码（WGSL 单次） | GM-1（已落地，§十四） |
+| 3 | `webgl2_shaders.mbt:889, 898` 对 `webgpu_shaders.mbt:1061, 1066` | 补光阴影进入 `boundedHighlight` 的份额两端不同 | GM-1（已落地，§十四） |
+| 4 | `webgl2_shaders.mbt:803-805` | 各向异性切线无退化保护（WGSL 有） | GM-1（已落地，§十四） |
+| 5 | `webgl2_shaders.mbt:2673` | 时空落深常数 `0.0999749937` 应为 `0.1000250063` | GM-1（已落地，§十四） |
+| 6 | `webgpu_shaders.mbt:987-996` 对 `webgl2_shaders.mbt:829-834` | toon ramp 一端双线性、一端最近邻 | GM-1（已落地，§十四） |
+| 7 | `webgl2_shaders.mbt:1489` 对 `webgpu_post_shaders.mbt:1010-1011` | 体积归一化输出的空片处理不同 | GM-1（已落地，§十四） |
+| 8 | `instancing.mbt:29-35`、`webgpu.mbt:251`、`webgl2.mbt:531-535` 对着色器 | SSR 粗糙度阈值 0.6 对 0.7 | GM-1（已落地，§十四） |
 | 9 | `packages/runtime/authoring/schema.mbt:882` | `buildMesh` 的 kinds 规则与代码不一致；拒绝无诊断；未知键连警告都没有（`buildMesh` 不调 `note_config`） | GM-11（已落地，§十四） |
 | 10 | `packages/core/assets/mesh_subdiv.mbt:107-127, 204-239` | 焊接有序依赖、不传递 | GM-4 |
 | 11 | `mesh_subdiv.mbt:838-886` | topology 不查绕序；翻面的法线累加相消后输出零法线却仍报 watertight | GM-4 |

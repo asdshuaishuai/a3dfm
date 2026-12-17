@@ -528,11 +528,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     "screenSpaceReflectionModel",
     to_js(if renderer.hdr { "specular-cone-half-res" } else { "specular-cone" }),
   )
-  js_set(
-    features,
-    "screenSpaceReflectionMaxRoughness",
-    to_js(if renderer.hdr { 0.6F } else { 0.7F }),
-  )
+  js_set(features, "screenSpaceReflectionMaxRoughness", to_js(0.6F))
   js_set(features, "depthOfField", to_js("thin-lens-gather-half-res"))
   js_set(features, "scatterVolumes", to_js("raymarch-r8-rgba8"))
   js_set(features, "spaceTimeModel", to_js("schwarzschild-null-geodesics"))

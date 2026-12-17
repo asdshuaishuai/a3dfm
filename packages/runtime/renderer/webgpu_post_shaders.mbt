@@ -1667,7 +1667,7 @@ const SSR_SHADER : String =
   #|  }
   #|  // the sky is rough: such a pixel keeps the analytic term
   #|  let roughness = textureLoad(auxA, texel, 0).w;
-  #|  if (roughness >= 0.7) {
+  #|  if (roughness > 0.6) {
   #|    return output;
   #|  }
   #|  let world = ssrWorld(texel, chosen.w);
@@ -2028,7 +2028,9 @@ const AO_BILATERAL_SHADER : String =
   #|  let depth = transmissionDepth(d);
   #|  let center = viewPoint(pixel, depth);
   #|  let normal = planeNormal(pixel, depth);
-  #|  let angle = hashRotation(position.xy) * 6.2831853;
+  #|  // the rows of this target run the other way here: GLSL hashes gl_FragCoord.xy, which is
+  #|  // counted from the bottom, so the pixel is (position.x, height - position.y)
+  #|  let angle = hashRotation(vec2f(position.x, post.value0.w - position.y)) * 6.2831853;
   #|  var occlusion = 0.0;
   #|  for (var i: i32 = 0; i < 24; i = i + 1) {
   #|    let fi = f32(i);

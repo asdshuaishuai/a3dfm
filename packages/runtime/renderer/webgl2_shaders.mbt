@@ -155,14 +155,14 @@ const OUTLINE_FRAGMENT_SOURCE : String =
   #|vec3 toSrgb(vec3 value) {
   #|  vec3 low = value * 12.92;
   #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return vec3(value.r <= 0.0031308 ? low.r : high.r, value.g <= 0.0031308 ? low.g : high.g, value.b <= 0.0031308 ? low.b : high.b);
+  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
   #|}
   #|void main() {
   #|  if (uOutlineMaskOn > 0.5) {
   #|    float mask = texture(uOutlineMask, gl_FragCoord.xy / uOutlineViewport).r;
   #|    if (mask < gl_FragCoord.z - 0.00001) discard;
   #|  }
-  #|  vec3 lit = pow(uOutline.yzw, vec3(2.2)) * uExposure;
+  #|  vec3 lit = uOutline.yzw * uExposure;
   #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
   #|  outColor = vec4(surface, 1.0);
   #|}
@@ -526,7 +526,7 @@ const FRAGMENT_SOURCE : String =
   #|  float weight = ssrEdge(uv);
   #|  return vec4(textureLod(uSceneColor, uv, 0.0).rgb * weight, weight);
   #|}
-  #|vec4 ssrCone(vec3 world, vec3 n, vec3 v, float roughness) {
+  #|vec4 ssrCone(vec3 world, vec3 n, vec3 v, float roughness, vec2 pixel) {
   #|  vec3 r = reflect(-v, n);
   #|  vec4 centre = ssrTrace(world, n, r, 56, 0.08, 5);
   #|  vec4 sum = vec4(0.0);
@@ -540,7 +540,7 @@ const FRAGMENT_SOURCE : String =
   #|  vec3 reference = abs(r.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
   #|  vec3 tangent = normalize(cross(reference, r));
   #|  vec3 bitangent = cross(r, tangent);
-  #|  float rotation = shadowRotation(gl_FragCoord.xy) * 6.2831853;
+  #|  float rotation = shadowRotation(pixel) * 6.2831853;
   #|  for (int i = 1; i < 8; i++) {
   #|    if (float(i) >= taps) {
   #|      break;
@@ -800,7 +800,14 @@ const FRAGMENT_TAIL : String =
   #|    vec2 duv1 = dFdx(vUv);
   #|    vec2 duv2 = dFdy(vUv);
   #|    float jacobian = duv1.x * duv2.y - duv1.y * duv2.x;
-  #|    vec3 tangent = abs(jacobian) > 1e-8 ? normalize((dp1 * duv2.y - dp2 * duv1.y) / jacobian) : normalize(cross(n, vec3(0.0, 1.0, 0.0)));
+  #|    vec3 upright = abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  #|    vec3 tangent = normalize(cross(n, upright));
+  #|    if (abs(jacobian) > 1e-8) {
+  #|      tangent = normalize((dp1 * duv2.y - dp2 * duv1.y) / jacobian);
+  #|    }
+  #|    if (!(dot(tangent, tangent) > 1e-8)) {
+  #|      tangent = vec3(1.0, 0.0, 0.0);
+  #|    }
   #|    tangent = normalize(tangent - n * dot(tangent, n));
   #|    vec3 bitangent = cross(n, tangent);
   #|    float turn = uAnisotropy.y;
@@ -926,7 +933,7 @@ const FRAGMENT_TAIL : String =
   #|    vec2 toward = normalize((uLightPosition - uCameraPosition).xz + vec2(1e-5, 0.0));
   #|    float phi = length(level) > 1e-4 ? atan(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y) : 0.0;
   #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5);
-  #|    diffuseLight = texture(uSkyTable, tableUv).rgb * uSkyScale;
+  #|    diffuseLight = textureLod(uSkyTable, tableUv, 0.0).rgb * uSkyScale;
   #|  }
   #|#endif
   #|#ifdef SCENE_INDIRECT
@@ -935,21 +942,20 @@ const FRAGMENT_TAIL : String =
   #|  // of the directions round this normal that found geometry
   #|  vec2 indirectLevel = n.xz;
   #|  float indirectPhi = length(indirectLevel) > 1e-4 ? atan(indirectLevel.y, indirectLevel.x) : 0.0;
-  #|  vec4 indirect = texture(uSceneTable, vec2((16.0 * (indirectPhi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5));
+  #|  vec4 indirect = textureLod(uSceneTable, vec2((16.0 * (indirectPhi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5), 0.0);
   #|  diffuseLight = mix(diffuseLight, indirect.rgb, indirect.a);
   #|#endif
   #|#ifdef SCREEN_SCENE
-  #|  if (uSsr > 0.0001 && roughness < 0.7) {
-  #|    vec4 cone = ssrCone(vWorldPosition, normalize(vNormal), v, roughness);
+  #|  if (uSsr > 0.0001 && roughness <= 0.6) {
+  #|    vec4 cone = ssrCone(vWorldPosition, normalize(vNormal), v, roughness, gl_FragCoord.xy);
   #|    // the scene the ray read already carries the exposure, and this colour is
   #|    // scaled by it below: the hit goes back to the exposure's own units
   #|    float carried = uLinear > 0.5 ? max(uExposure, 0.0001) : 1.0;
   #|    specularLight = mix(environment, cone.rgb / carried, clamp(uSsr * cone.a, 0.0, 1.0));
   #|  }
   #|#endif
-  #|  vec3 diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3(1.0) - fenv);
   #|#ifdef SCREEN_OCCLUSION
-  #|  float screenOcclusion = mix(1.0, texture(uAoTexture, gl_FragCoord.xy / uViewport).r, uAoStrength);
+  #|  float screenOcclusion = mix(1.0, textureLod(uAoTexture, gl_FragCoord.xy / uViewport, 0.0).r, uAoStrength);
   #|#else
   #|float screenOcclusion = 1.0;
   #|#endif
@@ -959,7 +965,7 @@ const FRAGMENT_TAIL : String =
   #|    occlusion = min(screenOcclusion, texture(uAoMap, uv).r);
   #|  }
   #|#endif
-  #|  diffuseAlbedo *= occlusion;
+  #|  vec3 diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3(1.0) - fenv) * occlusion;
   #|#ifdef SCENE_INDIRECT
   #|  // the diffuse part reads the table, the specular one keeps the analytic sky
   #|  vec3 ambient = diffuseLight * diffuseAlbedo + specularLight * fenv;
@@ -981,15 +987,13 @@ const FRAGMENT_TAIL : String =
   #|    vec3 amb = uAmbientColor * uAmbientIntensity;
   #|    vec3 horizon = mix(amb * 1.45 + vec3(0.18, 0.24, 0.34), uLightColor * 1.15, warmMix);
   #|    vec3 zenith = amb * vec3(0.28, 0.50, 1.18);
-  #|    vec3 hazeColour = mix(horizon, zenith, pow(clamp(dir.y, 0.0, 1.0), 0.48));
-  #|    hazeColour += uLightColor * (0.30 * pow(sunAlign, 12.0) + 1.60 * pow(sunAlign, 96.0));
+  #|    vec3 hazeColour = mix(horizon, zenith, pow(clamp(dir.y, 0.0, 1.0), 0.48)) + uLightColor * (0.30 * pow(sunAlign, 12.0) + 1.60 * pow(sunAlign, 96.0));
   #|    color = mix(color, hazeColour, amount);
   #|  } else {
   #|    float fog = smoothstep(24.0, 90.0, length(uCameraPosition - vWorldPosition));
   #|    color = mix(color, uAmbientColor * 0.06, fog);
   #|  }
-  #|  vec3 lit = color * uExposure;
-  #|  vec3 exposed = min(lit, vec3(60000.0));
+  #|  vec3 exposed = min(color * uExposure, vec3(60000.0));
   #|  vec3 surface = uLinear > 0.5 ? exposed : toSrgb(acesFilm(exposed));
   #|#ifdef SCREEN_SCENE
   #|  if (uTransmission > 0.0001) {
@@ -1486,8 +1490,7 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|  if (uVolumeConfig.y > 0.5) {
   #|    outColor = vec4(accumulated, alphaTotal);
   #|  } else {
-  #|    if (alphaTotal < 0.004) discard;
-  #|    outColor = vec4(accumulated / alphaTotal, alphaTotal);
+  #|    outColor = vec4(accumulated / max(alphaTotal, 1e-4), alphaTotal);
   #|  }
   #|}
   #|#endif
@@ -1895,7 +1898,7 @@ const SSR_TRACE_FRAGMENT_SOURCE : String =
   #|  if (!found) return;
   #|  // the sky is rough: such a pixel keeps the analytic term
   #|  float roughness = texelFetch(uMaterial, texel, 0).w;
-  #|  if (roughness >= 0.7) return;
+  #|  if (roughness > 0.6) return;
   #|  vec3 world = ssrWorld(texel, chosen.w);
   #|  vec3 v = normalize(uCameraPosition - world);
   #|  // the share of its shading the traced surface keeps goes into the coverage: a
@@ -2670,7 +2673,7 @@ const SPACE_TIME_MAIN : String =
   #|  outColor = vec4(uLinear > 0.5 ? lit : toSrgb(acesFilm(lit)), 1.0);
   #|  // where the structure stands along this ray: the matter that was hit, else the plane through the centre. The scene's own geometry is drawn first, so what stands nearer than this stays in front and what stands farther gives way to the bent image
   #|  float standZ = dot(uStructureCentre + hitPos * uStructureRadius - uCameraPosition, forward);
-  #|  float standDepth = 0.5 + 0.5 * (1.0005002501 - 0.0999749937 / standZ);
+  #|  float standDepth = 0.5 + 0.5 * (1.0005002501 - 0.1000250063 / standZ);
   #|  gl_FragDepth = standZ > 1e-6 ? clamp(standDepth, 0.0, 1.0) : 1.0;
   #|}
 

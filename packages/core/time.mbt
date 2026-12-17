@@ -1446,6 +1446,14 @@ fn track_spring_valid(
 }
 
 ///|
+// The envelope of a spring `seconds` after it left `from` for `to`: a damped cosine
+// below critical damping, e^(-w t) (1 + w t) at it, and past it e^(-zeta w t) (cosh(s t)
+// + zeta w / s sinh(s t)) with s = w sqrt(zeta^2 - 1). The two exponentials of the
+// hyperbolic form cancel near s = 0, so under s t = 1 the bracket is summed as the
+// series of cosh(s t) and of zeta w t times sinh(s t) / (s t), both smooth there. Past
+// s t = 1 the two exponentials are taken apart; each decays, and the slow one decays
+// by s t less than zeta w t, which is why the decay of the critical shape cannot be
+// cut off at twelve here
 fn track_spring(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
   let unit = ONE.to_int64()
   let seconds = (moment * ONE / TICK_RATE).to_int64()
@@ -1467,6 +1475,46 @@ fn track_spring(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
         cos_q(phase.to_int()).to_int64() +
         mul_wide(ratio, sin_q(phase.to_int()).to_int64()),
       )
+    }
+  } else if zeta > unit {
+    // zeta w t, s and s t
+    let reach = mul_wide(mul_wide(zeta, omega), seconds)
+    let spread = sqrt_q(
+      mul_wide(mul_wide(omega, omega), mul_wide(zeta, zeta) - unit),
+    )
+    let span = mul_wide(spread, seconds)
+    if span < unit {
+      // the decay past its own range is the square of half of it, and past twice
+      // the range nothing is left of it
+      let held = if reach < 12L * unit {
+        decay
+      } else if reach < 24L * unit {
+        let half = exp_neg_q(reach / 2L)
+        mul_wide(half, half)
+      } else {
+        0L
+      }
+      let square = mul_wide(span, span)
+      let fourth = mul_wide(square, square)
+      let sixth = mul_wide(fourth, square)
+      let eighth = mul_wide(sixth, square)
+      let cosh = unit +
+        square / 2L +
+        fourth / 24L +
+        sixth / 720L +
+        eighth / 40320L
+      let sinhc = unit +
+        square / 6L +
+        fourth / 120L +
+        sixth / 5040L +
+        eighth / 362880L
+      envelope = mul_wide(held, cosh + mul_wide(reach, sinhc))
+    } else {
+      let ratio = (reach << 16) / span
+      let slow = exp_neg_q(reach - span)
+      let fast = exp_neg_q(reach + span)
+      envelope = (mul_wide(unit + ratio, slow) + mul_wide(unit - ratio, fast)) /
+        2L
     }
   }
   Vec3L::{

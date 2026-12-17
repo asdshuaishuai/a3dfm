@@ -25,7 +25,9 @@
 //
 // The software mode forces ANGLE onto SwiftShader for both backends, so pixels
 // are reproducible across runs; its digests are the reference for "the default
-// frame is byte-identical". The hardware mode uses ANGLE on the desktop GL of
+// frame is byte-identical". The unsafe-swiftshader flag is needed since Chrome
+// stopped falling back to SwiftShader for WebGL by itself (2026): without it
+// WebGL2 is blocklisted on this machine and the page has no backend at all. The hardware mode uses ANGLE on the desktop GL of
 // the real GPU and Dawn's Vulkan backend; the vulkan mode takes ANGLE to Vulkan
 // as well. Both need the user's display session (DISPLAY) and give different,
 // GPU-specific digests. Judge a change against the record of the environment it
@@ -41,7 +43,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 const MODES = {
   software: {
     port: 9333,
-    flags: ["--enable-unsafe-webgpu", "--use-gl=angle", "--use-angle=swiftshader-webgl"],
+    flags: [
+      "--enable-unsafe-webgpu",
+      "--enable-unsafe-swiftshader",
+      "--use-gl=angle",
+      "--use-angle=swiftshader-webgl",
+    ],
   },
   hardware: {
     port: 9334,

@@ -75,7 +75,7 @@
 //                                        (carryDecay: four ticks after a burst is gone, the opacity along
 //                                        the centre ray against the marcher over each tick's own texture,
 //                                        and the mass the plan carries falling by the share)
-//   node scripts/check/gpu.mjs wgsl      compile the WGSL in packages/runtime/renderer/webgpu*.mbt with Tint
+//   node scripts/check/gpu.mjs wgsl      compile every WGSL module the WebGPU renderer creates (its own list) with Tint
 //   node scripts/check/gpu.mjs compare   render the thirteen showcase scenes (studio
 //                                        through city, each at its compareTick)
 //                                        with WebGL2 and WebGPU, compare pixels and
@@ -155,7 +155,7 @@
 //              on this device (scripts/dev/engine.mjs)
 //
 // Exit codes: 0 pass, 1 check failed, 2 environment unusable.
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 
 import { runPhysics } from "./gpu_oracles.mjs";
 const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
@@ -214,12 +214,12 @@ async function connect() {
 
 // ---------------------------------------------------------------- wgsl
 
-function shaderConstants(source) {
-  const shaders = {};
-  for (const match of source.matchAll(/const ([A-Z_]+) : String =\n((?:  #\|.*\n)+)/g)) {
-    shaders[match[1]] = match[2].split("\n").filter((line) => line.startsWith("  #|")).map((line) => line.slice(4)).join("\n");
-  }
-  return shaders;
+// Runs inside the page. The modules as the WebGPU renderer hands them over: a module is
+// not always a literal (the struct of the uniform block is generated from its table), so
+// the check compiles what will be created, not what a line of source says.
+async function pageShaderList() {
+  const runtime = await import(`./runtime.js?wgsl=${Date.now()}`);
+  return runtime.wgsl_shaders();
 }
 
 async function pageCompileShaders(shaders) {
@@ -239,17 +239,6 @@ async function pageCompileShaders(shaders) {
 }
 
 async function checkWgsl() {
-  const directory = new URL("../../packages/runtime/renderer/", import.meta.url);
-  const files = (await readdir(directory)).filter((name) => /^webgpu.*\.mbt$/.test(name)).sort();
-  const shaders = {};
-  for (const name of files) {
-    Object.assign(shaders, shaderConstants(await readFile(new URL(name, directory), "utf8")));
-  }
-  const names = Object.keys(shaders).filter((name) => /@(vertex|fragment)/.test(shaders[name]));
-  if (names.length === 0) {
-    console.error(`no shader constants found in packages/runtime/renderer/${files.join(", ")}`);
-    return 2;
-  }
   const browser = await connect();
   try {
     await browser.send("Page.enable");
@@ -261,6 +250,12 @@ async function checkWgsl() {
     await browser.send("Page.navigate", { url: DEMO_URL });
     await new Promise((resolve) => setTimeout(resolve, 900));
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    const shaders = await browser.evaluate(pageShaderList);
+    const names = Object.keys(shaders).filter((name) => /@(vertex|fragment)/.test(shaders[name]));
+    if (names.length === 0) {
+      console.error("the WebGPU renderer lists no module with a vertex or a fragment stage");
+      return 2;
+    }
     const outcome = await browser.evaluate(pageCompileShaders, Object.fromEntries(names.map((name) => [name, shaders[name]])));
     if (outcome.fatal) {
       console.error(`environment: ${outcome.fatal}`);

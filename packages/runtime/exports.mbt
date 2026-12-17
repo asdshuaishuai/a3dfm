@@ -138,6 +138,53 @@ pub fn create_webgl2_renderer(canvas : JsValue) -> JsValue {
 }
 
 ///|
+// every module the WebGPU renderer creates: the `wgsl` check compiles these, as they are
+#export_name("wgsl_shaders")
+pub fn wgsl_shaders() -> JsObject {
+  let shaders = js_object_new()
+  for (name, text) in @renderer.wgsl_shaders() {
+    js_set(shaders, name, to_js(text))
+  }
+  shaders
+}
+
+///|
+// the uniform block as its table lays it: a field's name, kind, count and where it starts
+#export_name("uniform_layout")
+pub fn uniform_layout() -> JsArray {
+  let layout : Array[JsValue] = []
+  let fields = @renderer.uniform_fields()
+  let offsets = @renderer.uniform_offsets()
+  for index in 0..<fields.length() {
+    let field = fields[index]
+    let entry = js_object_new()
+    js_set(entry, "name", to_js(field.name))
+    js_set(entry, "kind", to_js(field.kind))
+    js_set(entry, "count", to_js(field.count))
+    js_set(entry, "offset", to_js(offsets[index]))
+    layout.push(to_js(entry))
+  }
+  js_array_from(layout)
+}
+
+///|
+// the offsets the writer names, each with the field it stands for; and the block's size
+#export_name("uniform_named")
+pub fn uniform_named() -> JsArray {
+  let named : Array[JsValue] = []
+  for (field, offset) in @renderer.uniform_named() {
+    named.push(to_js(js_array_from([to_js(field), to_js(offset)])))
+  }
+  js_array_from(named)
+}
+
+///|
+#export_name("uniform_block_floats")
+pub fn uniform_block_floats() -> Int32 {
+  @renderer.uniform_block_floats()
+}
+
+///|
 // every lever a quality statement names, with what it does and the `features` key that
 // says what came of it: the reference an agent reads is written from this table
 #export_name("quality_levers")

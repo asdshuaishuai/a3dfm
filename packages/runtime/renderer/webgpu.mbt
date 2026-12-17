@@ -55,7 +55,7 @@ fn create_webgpu_renderer_state(
   let lamp_layer_views = FixedArray::makei(@core.MAX_LAMPS, fn(index) {
     to_js(gpu_texture_view_layer(lamp_shadow_texture, index))
   })
-  let shader_module = gpu_create_shader_module(device, SHADER)
+  let shader_module = gpu_create_shader_module(device, main_shader())
   let color_layout = gpu_create_bind_group_layout(
     device,
     bind_group_layout_descriptor(),
@@ -85,7 +85,7 @@ fn create_webgpu_renderer_state(
   )
   let param_pipeline = create_param_pipeline(
     device,
-    gpu_create_shader_module(device, PARAM_SHADER),
+    gpu_create_shader_module(device, param_shader()),
     layout,
   )
   let scene_sampler = gpu_create_sampler_filtered(device, 1, 1)
@@ -914,25 +914,30 @@ fn write_uniform(
     Vec3F::{ x: 0.0F, y: 0.0F, z: 0.0F, }
   }
   let turn = if face { probe_axis(probe) } else { (0.0F, 0.0F, 0.0F) }
-  set_js_vec3(data, 0, js_get(draw, "position"), 0.0F)
-  set_js_vec3(data, 4, js_get(draw, "scale"), 0.0F)
-  set_js_vec3(data, 8, js_get(draw, "rotation"), 0.0F)
-  set_js_color(data, 12, draw_base_color(draw, plan), 1.0F)
+  set_js_vec3(data, WGPU_U_POSITION, js_get(draw, "position"), 0.0F)
+  set_js_vec3(data, WGPU_U_SCALE, js_get(draw, "scale"), 0.0F)
+  set_js_vec3(data, WGPU_U_ROTATION, js_get(draw, "rotation"), 0.0F)
+  set_js_color(data, WGPU_U_COLOR, draw_base_color(draw, plan), 1.0F)
   if face {
-    float_set(data, 16, centre.x)
-    float_set(data, 17, centre.y)
-    float_set(data, 18, centre.z)
-    float_set(data, 19, 0.0F)
-    float_set(data, 20, centre.x + turn.0)
-    float_set(data, 21, centre.y + turn.1)
-    float_set(data, 22, centre.z + turn.2)
-    float_set(data, 23, 0.0F)
+    float_set(data, WGPU_U_CAMERA_POSITION, centre.x)
+    float_set(data, WGPU_U_CAMERA_POSITION + 1, centre.y)
+    float_set(data, WGPU_U_CAMERA_POSITION + 2, centre.z)
+    float_set(data, WGPU_U_CAMERA_POSITION + 3, 0.0F)
+    float_set(data, WGPU_U_CAMERA_TARGET, centre.x + turn.0)
+    float_set(data, WGPU_U_CAMERA_TARGET + 1, centre.y + turn.1)
+    float_set(data, WGPU_U_CAMERA_TARGET + 2, centre.z + turn.2)
+    float_set(data, WGPU_U_CAMERA_TARGET + 3, 0.0F)
   } else {
-    set_js_vec3(data, 16, js_get(camera, "position"), 0.0F)
-    set_js_vec3(data, 20, js_get(camera, "target"), 0.0F)
+    set_js_vec3(data, WGPU_U_CAMERA_POSITION, js_get(camera, "position"), 0.0F)
+    set_js_vec3(data, WGPU_U_CAMERA_TARGET, js_get(camera, "target"), 0.0F)
   }
-  set_js_vec3(data, 24, js_get(light_position, "position"), 0.0F)
-  set_js_color(data, 28, light, 1.0F)
+  set_js_vec3(
+    data,
+    WGPU_U_LIGHT_POSITION,
+    js_get(light_position, "position"),
+    0.0F,
+  )
+  set_js_color(data, WGPU_U_LIGHT_COLOR, light, 1.0F)
   let width : Int32 = if face {
     renderer.probe_face
   } else {
@@ -946,7 +951,7 @@ fn write_uniform(
   let environment = js_get(plan, "environment")
   set_vec4(
     data,
-    32,
+    WGPU_U_VIEWPORT,
     Float::from_int(width),
     Float::from_int(height),
     if face {
@@ -960,12 +965,12 @@ fn write_uniform(
   let roughness : Float = from_js(js_get(draw, "roughness"))
   let emissive : Float = from_js(js_get(draw, "emissive"))
   let clearcoat : Float = from_js(js_get(draw, "clearcoat"))
-  set_vec4(data, 36, metallic, roughness, emissive, clearcoat)
+  set_vec4(data, WGPU_U_MATERIAL, metallic, roughness, emissive, clearcoat)
   let pattern : Int32 = from_js(js_get(draw, "pattern"))
   let pattern_scale : Float = from_js(js_get(draw, "patternScale"))
   set_vec4(
     data,
-    40,
+    WGPU_U_PATTERN,
     Float::from_int(pattern),
     pattern_scale,
     Float::from_int(draw_bone_base(draw)),
@@ -978,18 +983,18 @@ fn write_uniform(
   let ambient_color = linear_color(js_string(environment, "ambientColor"))
   set_vec4(
     data,
-    44,
+    WGPU_U_AMBIENT,
     from_js(js_array_get(to_js(ambient_color), 0)),
     from_js(js_array_get(to_js(ambient_color), 1)),
     from_js(js_array_get(to_js(ambient_color), 2)),
     js_float(environment, "ambientIntensity"),
   )
   for index in 0..<16 {
-    float_set(data, 48 + index, float_get(light_vp, index))
+    float_set(data, WGPU_U_LIGHT_VP + index, float_get(light_vp, index))
   }
   set_vec4(
     data,
-    64,
+    WGPU_U_TEXTURE_FLAGS,
     if js_int(draw, "textureId") > 0 {
       1.0F
     } else {
@@ -1013,31 +1018,38 @@ fn write_uniform(
   )
   let uv_scale = js_vec2(js_get(draw, "uvScale"))
   let uv_offset = js_vec2(js_get(draw, "uvOffset"))
-  set_vec4(data, 68, uv_scale.x, uv_scale.y, uv_offset.x, uv_offset.y)
+  set_vec4(
+    data,
+    WGPU_U_UV_TRANSFORM,
+    uv_scale.x,
+    uv_scale.y,
+    uv_offset.x,
+    uv_offset.y,
+  )
   float_set(
     data,
-    72,
+    WGPU_U_METALLIC_FLAG,
     if js_int(draw, "metallicTextureId") > 0 {
       1.0F
     } else {
       0.0F
     },
   )
-  float_set(data, 73, from_js(js_get(draw, "opacity")))
-  float_set(data, 74, from_js(js_get(draw, "transmission")))
-  float_set(data, 75, from_js(js_get(draw, "ior")))
+  float_set(data, WGPU_U_OPACITY, from_js(js_get(draw, "opacity")))
+  float_set(data, WGPU_U_TRANSMISSION, from_js(js_get(draw, "transmission")))
+  float_set(data, WGPU_U_IOR, from_js(js_get(draw, "ior")))
   float_set(
     data,
     WGPU_U_SKY,
     from_js(js_get(js_get(plan, "environment"), "skyStrength")),
   )
-  float_set(data, WGPU_U_SKY + 1, from_js(js_get(draw, "absorption")))
+  float_set(data, WGPU_U_ABSORPTION, from_js(js_get(draw, "absorption")))
   // the soft shadows are the scene's own unless the quality lever gives them up
   let scene_softness = from_js(
     js_get(js_get(plan, "environment"), "shadowSoftness"),
   )
   let shadow_softness = scene_softness * renderer.quality_soft
-  float_set(data, WGPU_U_SKY + 2, shadow_softness)
+  float_set(data, WGPU_U_SHADOW_SOFTNESS, shadow_softness)
   let lamps = js_get(plan, "lamps")
   let lamp_count = js_array_length(lamps)
   for index in 0..<lamp_count {
@@ -1063,14 +1075,14 @@ fn write_uniform(
   }
   float_set(data, WGPU_U_FILL_COUNT, Float::from_int(lamp_count))
   // a probe face has none of what reads the frame itself
-  float_set(data, WGPU_U_FILL_COUNT + 1, if face { 0.0F } else { ssr })
-  float_set(data, WGPU_U_FILL_COUNT + 2, linear)
-  float_set(data, WGPU_U_FILL_COUNT + 3, renderer.sky_model)
-  float_set(data, WGPU_U_FILL_COUNT + 4, renderer.sky_scale)
-  float_set(data, WGPU_U_FILL_COUNT + 5, renderer.lamp_shadows)
+  float_set(data, WGPU_U_SSR, if face { 0.0F } else { ssr })
+  float_set(data, WGPU_U_LINEAR, linear)
+  float_set(data, WGPU_U_SKY_MODEL, renderer.sky_model)
+  float_set(data, WGPU_U_SKY_SCALE, renderer.sky_scale)
+  float_set(data, WGPU_U_LAMP_SHADOWS, renderer.lamp_shadows)
   float_set(
     data,
-    WGPU_U_FILL_COUNT + 6,
+    WGPU_U_AO_STRENGTH,
     if face {
       0.0F
     } else {
@@ -1080,13 +1092,13 @@ fn write_uniform(
   float_set(data, WGPU_U_SPECULAR, js_float(draw, "specular"))
   float_set(
     data,
-    WGPU_U_SPECULAR + 1,
+    WGPU_U_OPACITY_MODE,
     Float::from_int(opacity_mode_code(js_string(draw, "opacityMode"))),
   )
-  float_set(data, WGPU_U_SPECULAR + 2, js_float(draw, "heightScale"))
+  float_set(data, WGPU_U_HEIGHT_SCALE, js_float(draw, "heightScale"))
   float_set(
     data,
-    WGPU_U_SPECULAR + 3,
+    WGPU_U_AO_MAP_FLAG,
     if js_int(draw, "aoTextureId") > 0 {
       1.0F
     } else {
@@ -1122,14 +1134,14 @@ fn write_uniform(
   float_set(data, WGPU_U_SCATTER, js_float(draw, "scatter"))
   float_set(
     data,
-    WGPU_U_SCATTER + 1,
+    WGPU_U_FIELD_SHADOW_ON,
     if field_shadow_count(plan) > 0 {
       1.0F
     } else {
       0.0F
     },
   )
-  float_set(data, WGPU_U_SCATTER + 2, renderer.quality_parallax)
+  float_set(data, WGPU_U_PARALLAX_OCCLUSION, renderer.quality_parallax)
   float_set(data, WGPU_U_SHELL, js_float(draw, "shellEdge"))
   float_set(data, WGPU_U_SHELL + 1, js_float(draw, "shellRim"))
   float_set(data, WGPU_U_SHELL + 2, js_float(draw, "lineWidth"))
@@ -1186,8 +1198,8 @@ fn write_uniform(
       float_get(renderer.lamp_matrices, index),
     )
   }
-  set_js_matrix(data, 76, js_get(draw, "model"), 16)
-  set_js_matrix(data, 92, js_get(draw, "normalMatrix"), 9)
+  set_js_matrix(data, WGPU_U_MODEL, js_get(draw, "model"), 16)
+  set_js_matrix(data, WGPU_U_NORMAL_MATRIX, js_get(draw, "normalMatrix"), 9)
   gpu_queue_write_buffer_float(renderer.device, slot.buffer, 0, data)
 }
 

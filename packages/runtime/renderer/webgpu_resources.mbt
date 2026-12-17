@@ -773,7 +773,10 @@ fn ensure_outline_pipeline(
       let shader = match renderer.outline_module {
         Some(shader) => shader
         None => {
-          let shader = gpu_create_shader_module(renderer.device, OUTLINE_SHADER)
+          let shader = gpu_create_shader_module(
+            renderer.device,
+            outline_shader(),
+          )
           renderer.outline_module = Some(shader)
           shader
         }
@@ -1039,7 +1042,7 @@ fn line_pipelines_of(renderer : GpuRenderer) -> ColorPipelines {
   match renderer.line_pipelines {
     Some(set) => set
     None => {
-      let line_module = gpu_create_shader_module(renderer.device, LINE_SHADER)
+      let line_module = gpu_create_shader_module(renderer.device, line_shader())
       let set = create_color_pipelines(
         renderer.device,
         line_module,

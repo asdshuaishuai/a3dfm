@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { wgsl_shaders } from "../_build/js/release/build/packages/runtime/runtime.js";
 
 const renderer = new URL("../packages/runtime/renderer/", import.meta.url);
 
@@ -106,7 +107,9 @@ test("the main WebGL2 program with every map on fits sixteen units by the declar
 });
 
 test("every WGSL group stays within the default limits of WebGPU", async () => {
-  const wgsl = await shaderConstants(/^webgpu.*\.mbt$/);
+  // the modules as the renderer creates them: four are built from parts now, so a line of
+  // source is not where their bindings are read any more
+  const wgsl = wgsl_shaders();
   let counted = 0;
   for (const [name, source] of Object.entries(wgsl)) {
     const perGroup = new Map();

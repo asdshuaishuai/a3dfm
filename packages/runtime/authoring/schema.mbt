@@ -915,8 +915,8 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "meshTopology",
       topic: "mesh",
-      summary: "reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, and the quad ratio",
-      rule: "id is a built, uploaded or subdivided mesh; vertices counts distinct positions, to a hundred-thousandth of the mesh's largest extent, so a uv seam or a duplicated hard-edge vertex is neither a boundary nor a non-manifold edge; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge, so a built box, sphere, cylinder, capsule or torus is watertight and a plane or sheet is not; the report is read-only",
+      summary: "reports a mesh's surface: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, the quad ratio, winding conflicts, non-manifold vertices, degenerate and sliver triangles with the worst quality, components, closed components, genus, the signed volume and the welding tolerance",
+      rule: "id is a built, uploaded or subdivided mesh; vertices counts distinct places: two within the tolerance (tolerance, a hundred-thousandth of the mesh's largest extent at least) are one place by connected groups, not by the order the vertices come in, so the report is the same in any order; a uv seam or a duplicated hard-edge vertex is neither a boundary nor a non-manifold edge; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge, so a built box, sphere, cylinder, capsule or torus is watertight and a plane or sheet is not, and manifold adds no place with two fans of faces (a bow tie); windingConflicts counts the edges two faces run the same way, the mark of a face wound inside out; degenerateTriangles have two corners at one place and are left out of the edges; sliverTriangles have a quality 4 sqrt(3) A / (a^2 + b^2 + c^2) under 0.1 and worstQuality is the lowest of the mesh; components is what the edges connect and closedComponents those of them without a boundary edge; genus is the sum over the closed components of what Euler's characteristic leaves, (2 - places + edges - faces) / 2, when every component is closed and orientable, and -1 otherwise (a sphere 0, a torus 1); signedVolume is positive where the faces are wound outward; the report is read once for a geometry and kept until the mesh changes",
       params: [whole_free("id")],
     },
     CommandSchema::{
@@ -989,9 +989,9 @@ fn api_schema() -> Array[CommandSchema] {
     CommandSchema::{
       name: "uploadMesh",
       topic: "mesh",
-      summary: "uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }",
-      rule: "3 to 8192 vertices and 3 to 49152 indices (60000 and 360000 under the hero budget of assetBudget) in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists",
-      params: [free("vertices"), free("indices")],
+      summary: "uploads a mesh from arrays: vertices, then indices, then an optional { strict }; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex, diagnostics }",
+      rule: "3 to 8192 vertices and 3 to 49152 indices (60000 and 360000 under the hero budget of assetBudget) in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists; the surface is read as the mesh arrives, the way meshTopology reads it: a triangle with two corners at one place, a non-manifold edge or vertex and a face wound against its neighbours are warnings in diagnostics (AF207, AF208, AF209), and with strict true (1) any of the three refuses the upload with code -5 and leaves no mesh behind; open meshes (boundary edges) and slivers upload without a word",
+      params: [free("vertices"), free("indices"), count("strict", 0.0F, 1.0F)],
     },
     CommandSchema::{
       name: "uploadTexture",

@@ -23,6 +23,16 @@ pub(all) struct MeshTopology {
   valence_sum : Int32
   watertight : Bool
   manifold : Bool
+  winding_conflicts : Int32
+  nonmanifold_vertices : Int32
+  degenerate_triangles : Int32
+  sliver_triangles : Int32
+  worst_quality : Float
+  components : Int32
+  closed_components : Int32
+  genus : Int32
+  signed_volume : Float
+  tolerance : Float
 }
 
 ///|
@@ -127,13 +137,19 @@ fn mesh_weld_find(
 }
 
 ///|
-fn mesh_weld(
+// Where the vertices lie and how far apart two of them may be and still be one
+// place: the low corner of their bounds, and the tolerance. One vertex of a
+// surface per place. The copies a builder writes for a seam or a pole differ by
+// the rounding of their trigonometric functions, far under a hundred-thousandth
+// of the mesh's largest extent (and never by more than a few steps of the
+// number format, which is the floor), and two vertices a model keeps apart are
+// further apart than that.
+fn mesh_weld_span(
   vertices : FixedArray[Float],
   count : Int32,
-) -> (Array[Int32], Int32) {
-  let weld : Array[Int32] = []
+) -> (Float, Float, Float, Float) {
   if count == 0 {
-    return (weld, 0)
+    return (0.0F, 0.0F, 0.0F, 1.0F)
   }
   let mut low_x = vertices[0]
   let mut low_y = vertices[1]
@@ -197,6 +213,21 @@ fn mesh_weld(
   } else {
     1.0F
   }
+  (low_x, low_y, low_z, tolerance)
+}
+
+///|
+// A class is represented by the first vertex that made it, so a vertex joins
+// the class whose representative is within the tolerance of it
+fn mesh_weld(
+  vertices : FixedArray[Float],
+  count : Int32,
+) -> (Array[Int32], Int32) {
+  let weld : Array[Int32] = []
+  if count == 0 {
+    return (weld, 0)
+  }
+  let (low_x, low_y, low_z, tolerance) = mesh_weld_span(vertices, count)
   let width = tolerance * 2.0F
   let limit = tolerance * tolerance
   let cells : Map[Int64, Array[Int32]] = Map([])
@@ -819,72 +850,5 @@ pub fn MeshStore::quads(self : MeshStore, id : Int32) -> Int32 {
     0
   } else {
     self.quads[id - 1]
-  }
-}
-
-///|
-// The surface's topology on welded vertices: a seam a builder made for uv or
-// for normals is not a boundary, and vertices counts places.
-pub fn MeshStore::topology(self : MeshStore, id : Int32) -> MeshTopology? {
-  match self.get(id) {
-    None => None
-    Some(mesh) => {
-      let stored_count = mesh.vertices.length() / MESH_VERTEX_FLOATS
-      let triangle_count = mesh.indices.length() / 3
-      let quad_count = self.quads(id)
-      let (weld, vertex_count) = mesh_weld(mesh.vertices, stored_count)
-      let edges : Map[Int64, Int32] = Map([])
-      let valence : Array[Int32] = subdiv_zero_ints(vertex_count)
-      for triangle in 0..<triangle_count {
-        let a = weld[mesh.indices[triangle * 3].reinterpret_as_int()]
-        let b = weld[mesh.indices[triangle * 3 + 1].reinterpret_as_int()]
-        let c = weld[mesh.indices[triangle * 3 + 2].reinterpret_as_int()]
-        for pair in [(a, b), (b, c), (c, a)] {
-          let key = subdiv_edge_key(pair.0, pair.1)
-          match edges.get(key) {
-            Some(count) => edges[key] = count + 1
-            None => edges[key] = 1
-          }
-        }
-      }
-      let mut boundary_edges = 0
-      let mut nonmanifold_edges = 0
-      let mut edge_count = 0
-      edges.each(fn(_key, count) -> Unit {
-        edge_count += 1
-        if count == 1 {
-          boundary_edges += 1
-        }
-        if count > 2 {
-          nonmanifold_edges += 1
-        }
-      })
-      edges.each(fn(key, _count) -> Unit {
-        let low = (key >> 32).to_int()
-        let high = (key & 0xFFFF_FFFFL).to_int()
-        valence[low] += 1
-        valence[high] += 1
-      })
-      let mut valence_max = 0
-      let mut valence_sum = 0
-      for value in valence {
-        if value > valence_max {
-          valence_max = value
-        }
-        valence_sum += value
-      }
-      Some(MeshTopology::{
-        vertices: vertex_count,
-        triangles: triangle_count,
-        quads: quad_count,
-        edges: edge_count,
-        boundary_edges,
-        nonmanifold_edges,
-        valence_max,
-        valence_sum,
-        watertight: boundary_edges == 0 && nonmanifold_edges == 0,
-        manifold: nonmanifold_edges == 0,
-      })
-    }
   }
 }

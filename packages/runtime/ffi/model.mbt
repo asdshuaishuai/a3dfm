@@ -517,6 +517,7 @@ pub(all) struct MeshUploadResult {
   code : Int32
   id : Int32
   hashHex : String
+  diagnostics : JsArray
 }
 
 ///|

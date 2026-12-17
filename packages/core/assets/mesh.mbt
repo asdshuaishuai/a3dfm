@@ -70,6 +70,9 @@ pub struct MeshStore {
   // counts every call that may change what the store holds: a cache keyed on
   // it is stale the moment a new such call forgets to count
   mut changes : Int32
+  // the surface of each mesh as it was last read, good for as long as the
+  // mesh's geometry is the one it was read from
+  surface : FixedArray[TopologyCache?]
 }
 
 ///|
@@ -169,6 +172,7 @@ pub fn MeshStore::new() -> MeshStore {
     charts: FixedArray::make(MAX_MESHES, FixedArray::make(0, 0)),
     count: 0,
     changes: 0,
+    surface: FixedArray::make(MAX_MESHES, None),
   }
 }
 

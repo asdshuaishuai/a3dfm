@@ -441,11 +441,117 @@ fn mesh_hash_hex(state : EngineState, id : Int32) -> String {
 }
 
 ///|
+// `strict` as it is given: true or false, 1 or 0, in an options object after the
+// two arrays or on its own. Anything else is outside what the flag takes
+fn upload_strict(options : JsValue) -> Result[Bool, Int32] {
+  if js_is_undefined(options) {
+    return Ok(false)
+  }
+  let asked = js_get(options, "strict")
+  if js_is_undefined(asked) {
+    return Ok(false)
+  }
+  if js_is_bool(asked) {
+    return Ok(from_js(asked))
+  }
+  let whole = js_whole(asked)
+  if whole == 1 {
+    Ok(true)
+  } else if whole == 0 {
+    Ok(false)
+  } else {
+    Err(@core.ERR_INVALID_VALUE)
+  }
+}
+
+///|
+// What the surface of a mesh has that an author should know of before a scene
+// draws it: a triangle without area, more than two faces on an edge or two
+// fans on one place, and a face wound against its neighbours. Warnings, unless
+// the upload was strict, when they are the refusal
+fn upload_findings(
+  command : String,
+  strict : Bool,
+  degenerate : Int32,
+  edges : Int32,
+  places : Int32,
+  winding : Int32,
+) -> Array[Finding] {
+  let findings : Array[Finding] = []
+  let severity = if strict { "error" } else { "warning" }
+  let counted = fn(count : Int32, one : String, many : String) -> String {
+    "\{count} \{if count == 1 { one } else { many }}"
+  }
+  if degenerate > 0 {
+    findings.push(Finding::{
+      code: "AF207",
+      severity,
+      command,
+      param: "vertices",
+      message: "\{counted(degenerate, "triangle has", "triangles have")} two corners at one place, so no area: \{if degenerate == 1 { "it is" } else { "they are" }} left out of the surface",
+    })
+  }
+  if edges > 0 || places > 0 {
+    let what : Array[String] = []
+    if edges > 0 {
+      what.push(counted(edges, "non-manifold edge", "non-manifold edges"))
+    }
+    if places > 0 {
+      what.push(counted(places, "non-manifold vertex", "non-manifold vertices"))
+    }
+    findings.push(Finding::{
+      code: "AF208",
+      severity,
+      command,
+      param: "indices",
+      message: "\{what.join(" and ")}: more than two faces meet on an edge, or two fans share one place",
+    })
+  }
+  if winding > 0 {
+    findings.push(Finding::{
+      code: "AF209",
+      severity,
+      command,
+      param: "indices",
+      message: "\{counted(winding, "edge is", "edges are")} run twice the same way: a face is wound against the faces around it",
+    })
+  }
+  findings
+}
+
+///|
 fn mesh_upload_state(
   state : EngineState,
   vertices : JsValue,
   indices : JsValue,
+  options : JsValue,
 ) -> MeshUploadResult {
+  // the flag on its own is read as the one-key object it stands for, so that a
+  // refusal names it
+  let options = if js_is_bool(options) || js_is_number(options) {
+    let wrapped = js_object_new()
+    js_set(wrapped, "strict", options)
+    to_js(wrapped)
+  } else {
+    options
+  }
+  note_config(state, "uploadMesh", options)
+  state.last_message = ""
+  let strict = match upload_strict(options) {
+    Err(code) => {
+      state.last_code = code
+      let diagnostics = diagnostics_for(state, code)
+      state.last_diagnostics = diagnostics
+      note_failure(state, "uploadMesh")
+      return MeshUploadResult::{
+        code,
+        id: 0,
+        hashHex: "0000000000000000",
+        diagnostics,
+      }
+    }
+    Ok(value) => value
+  }
   let vertex_count = js_array_length(vertices) / 8
   let index_count = js_array_length(indices)
   // one native pass validates and one copies; typed arrays are accepted too
@@ -458,10 +564,14 @@ fn mesh_upload_state(
     index_count % 3 != 0 ||
     index_count > asset_mesh_indices(state) {
     state.last_code = @core.ERR_INVALID_VALUE
+    let diagnostics = diagnostics_for(state, state.last_code)
+    state.last_diagnostics = diagnostics
+    note_failure(state, "uploadMesh")
     return MeshUploadResult::{
       code: state.last_code,
       id: 0,
       hashHex: "0000000000000000",
+      diagnostics,
     }
   }
   let address = wasm_mesh_address(state.exports)
@@ -475,32 +585,82 @@ fn mesh_upload_state(
   }
   state.last_code = wasm_mesh_upload(state.exports, vertex_count, index_count)
   if state.last_code < 0 {
-    MeshUploadResult::{
+    let diagnostics = diagnostics_for(state, state.last_code)
+    state.last_diagnostics = diagnostics
+    note_failure(state, "uploadMesh")
+    return MeshUploadResult::{
       code: state.last_code,
       id: 0,
       hashHex: "0000000000000000",
+      diagnostics,
     }
-  } else {
-    let result = MeshUploadResult::{
-      code: 0,
-      id: state.last_code,
-      hashHex: mesh_hash_hex(state, state.last_code),
-    }
-    host_mesh_store(state, MeshResource::{
-      id: result.id,
-      hashHex: result.hashHex,
-      topology: "triangles",
-      vertices: js_numbers_copy(vertices),
-      indices: js_numbers_copy(indices),
-      vertexCount: vertex_count,
-      indexCount: index_count,
-      bake: js_null(),
-      colours: js_null(),
-      bones: js_null(),
-      skin: js_null(),
-    })
-    result
   }
+  let id = state.last_code
+  // the surface is read as the mesh arrives, and kept by the store: the report
+  // is the same one meshTopology gives
+  let count = wasm_mesh_topology_report(state.exports, id)
+  let found = if count < 0 {
+    []
+  } else {
+    let view = memory_data_view(
+      state.memory,
+      wasm_model_address(state.exports),
+      count * 4,
+    )
+    let word = fn(index : Int32) -> Int32 { view_i32(view, index * 4) }
+    upload_findings("uploadMesh", strict, word(12), word(5), word(11), word(10))
+  }
+  let objects : Array[JsValue] = []
+  for finding in found {
+    objects.push(to_js(finding_object(finding)))
+  }
+  let findings = js_array_from(objects)
+  if strict && found.length() > 0 {
+    // the mesh goes as releaseMesh would take it, and nothing is left behind
+    let released = wasm_mesh_release(state.exports, id)
+    state.last_code = if released == 0 {
+      @core.ERR_INVALID_VALUE
+    } else {
+      released
+    }
+    state.manifest_revision = -1
+    if state.staged_host_meshes is Some(_) {
+      state.staged_release = true
+    }
+    state.last_message = found[0].message
+    note_failure(state, "uploadMesh")
+    if state.tx_error == 0 {
+      state.tx_error = state.last_code
+      state.tx_message = state.last_message
+    }
+    return MeshUploadResult::{
+      code: state.last_code,
+      id: 0,
+      hashHex: "0000000000000000",
+      diagnostics: findings,
+    }
+  }
+  let result = MeshUploadResult::{
+    code: 0,
+    id,
+    hashHex: mesh_hash_hex(state, id),
+    diagnostics: findings,
+  }
+  state.last_diagnostics = findings
+  host_mesh_store(state, MeshResource::{
+    id: result.id,
+    hashHex: result.hashHex,
+    topology: "triangles",
+    vertices: js_numbers_copy(vertices),
+    indices: js_numbers_copy(indices),
+    vertexCount: vertex_count,
+    indexCount: index_count,
+    bake: js_null(),
+    colours: js_null(),
+    bones: js_null(),
+    skin: js_null(),
+  })
+  result
 }
 
 ///|

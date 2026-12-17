@@ -376,9 +376,9 @@ meshId is a built or uploaded triangle mesh; levels is 1..3 (default 1); vertice
 
 ### engine.meshTopology({ ... })
 
-reports a mesh's topology: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, and the quad ratio.
+reports a mesh's surface: vertices, triangles, quads, edges, boundary and non-manifold edges, valence, watertight and manifold, the quad ratio, winding conflicts, non-manifold vertices, degenerate and sliver triangles with the worst quality, components, closed components, genus, the signed volume and the welding tolerance.
 Keys: id: integer.
-id is a built, uploaded or subdivided mesh; vertices counts distinct positions, to a hundred-thousandth of the mesh's largest extent, so a uv seam or a duplicated hard-edge vertex is neither a boundary nor a non-manifold edge; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge, so a built box, sphere, cylinder, capsule or torus is watertight and a plane or sheet is not; the report is read-only.
+id is a built, uploaded or subdivided mesh; vertices counts distinct places: two within the tolerance (tolerance, a hundred-thousandth of the mesh's largest extent at least) are one place by connected groups, not by the order the vertices come in, so the report is the same in any order; a uv seam or a duplicated hard-edge vertex is neither a boundary nor a non-manifold edge; a triangle mesh reports quads 0, a Catmull-Clark result reports its face count; watertight means no boundary edge and no non-manifold edge, so a built box, sphere, cylinder, capsule or torus is watertight and a plane or sheet is not, and manifold adds no place with two fans of faces (a bow tie); windingConflicts counts the edges two faces run the same way, the mark of a face wound inside out; degenerateTriangles have two corners at one place and are left out of the edges; sliverTriangles have a quality 4 sqrt(3) A / (a^2 + b^2 + c^2) under 0.1 and worstQuality is the lowest of the mesh; components is what the edges connect and closedComponents those of them without a boundary edge; genus is the sum over the closed components of what Euler's characteristic leaves, (2 - places + edges - faces) / 2, when every component is closed and orientable, and -1 otherwise (a sphere 0, a torus 1); signedVolume is positive where the faces are wound outward; the report is read once for a geometry and kept until the mesh changes.
 
 ### engine.unwrap({ ... })
 
@@ -412,9 +412,9 @@ width and depth are 0..16; segmentsX and segmentsZ are 2..64; folds is 0..16 sin
 
 ### engine.uploadMesh({ ... })
 
-uploads a mesh from arrays: vertices, then indices; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex }.
-Keys: vertices; indices.
-3 to 8192 vertices and 3 to 49152 indices (60000 and 360000 under the hero budget of assetBudget) in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists.
+uploads a mesh from arrays: vertices, then indices, then an optional { strict }; a vertex is eight floats (x, y, z, nx, ny, nz, u, v) and the indices are a triangle list; returns { code, id, hashHex, diagnostics }.
+Keys: vertices; indices; strict: integer [0, 1].
+3 to 8192 vertices and 3 to 49152 indices (60000 and 360000 under the hero budget of assetBudget) in multiples of three; every call makes a new mesh in the lowest free id, unlike buildMesh, which answers a repeated spec with the mesh that exists; the surface is read as the mesh arrives, the way meshTopology reads it: a triangle with two corners at one place, a non-manifold edge or vertex and a face wound against its neighbours are warnings in diagnostics (AF207, AF208, AF209), and with strict true (1) any of the three refuses the upload with code -5 and leaves no mesh behind; open meshes (boundary edges) and slivers upload without a word.
 
 ### engine.uploadTexture({ ... })
 
@@ -568,6 +568,9 @@ positional arguments; textureId must exist in the texture store and hold at most
 - AF204 (error): no entity or resource with that id
 - AF205 (error): external mesh feed digest diverged from the recorded replay envelope
 - AF206 (error): simulation jump exceeds the single-call step budget; warmSimulation first
+- AF207 (warning): an uploaded mesh has triangles with two corners at one place: no area, left out of the surface (an error under uploadMesh strict)
+- AF208 (warning): an uploaded mesh has a non-manifold edge or vertex: more than two faces on an edge, or two fans on one place (an error under uploadMesh strict)
+- AF209 (warning): an uploaded mesh has an edge two faces run the same way: a face is wound against its neighbours (an error under uploadMesh strict)
 - AF301 (error): a resource limit is full (the entity table says how to raise it)
 - AF302 (error): the entity is still referenced by a track, emitter, collider, lamp, scatter field or black hole, or a mesh or texture is still used by an entity
 - AF311 (error): the scene has nothing to draw

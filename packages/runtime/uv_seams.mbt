@@ -605,6 +605,7 @@ fn unwrap_seams_state(
     state,
     sculpt_numbers(new_vertices),
     part_ints(new_indices),
+    js_undefined(),
   )
   state.last_code = upload.code
   if upload.code < 0 {

@@ -212,6 +212,9 @@ priv struct Runtime {
   staged_released_textures : Array[@core.Texture]
   mut staged_mesh_live : Int32
   mut staged_texture_live : Int32
+  // the slots that hold nothing of the world a revision began on: free when it
+  // began, or freed by it since. What a revision puts into one is its own
+  // making, and a rollback puts nothing of it back
   staged_mesh_holes : FixedArray[Bool]
   staged_texture_holes : FixedArray[Bool]
   // the frame's matrices and normal matrices: one per entity slot, each with
@@ -362,8 +365,8 @@ fn staged() -> Bool {
 }
 
 ///|
-// the slots that are free when a revision starts: a rolled-back revision leaves
-// them free again, whatever it put into them
+// the slots that hold nothing when a revision starts: a rolled-back revision
+// leaves them empty again, whatever it put into them
 fn remember_holes() -> Unit {
   for index in 0..<@core.MAX_MESHES {
     runtime.staged_mesh_holes[index] = runtime.meshes.get(index + 1) is None
@@ -375,9 +378,26 @@ fn remember_holes() -> Unit {
 }
 
 ///|
+// whether what stands in a slot, if anything, is the revision's own making: the
+// slot was beyond the store or held nothing when the revision began, or the
+// revision released what it held. An id outside the store is nobody's
+fn mesh_of_revision(id : Int32) -> Bool {
+  id >= 1 &&
+  id <= @core.MAX_MESHES &&
+  (id > runtime.staged_mesh_count || runtime.staged_mesh_holes[id - 1])
+}
+
+///|
+fn texture_of_revision(id : Int32) -> Bool {
+  id >= 1 &&
+  id <= @core.MAX_TEXTURES &&
+  (id > runtime.staged_texture_count || runtime.staged_texture_holes[id - 1])
+}
+
+///|
 // a mesh as it is before the revision releases it, once per revision
 fn stage_release_mesh(id : Int32) -> Unit {
-  if staged() {
+  if staged() && !mesh_of_revision(id) {
     match runtime.meshes.get(id) {
       Some(mesh) => {
         let mut known = false
@@ -397,7 +417,7 @@ fn stage_release_mesh(id : Int32) -> Unit {
 
 ///|
 fn stage_release_texture(id : Int32) -> Unit {
-  if staged() {
+  if staged() && !texture_of_revision(id) {
     match runtime.textures.get(id) {
       Some(texture) => {
         let mut known = false
@@ -418,7 +438,7 @@ fn stage_release_texture(id : Int32) -> Unit {
 ///|
 // remember a mesh as it is before the revision changes it, once per revision
 fn stage_mesh(id : Int32) -> Unit {
-  if staged() {
+  if staged() && !mesh_of_revision(id) {
     match runtime.meshes.get(id) {
       Some(mesh) => {
         let mut known = false
@@ -1008,7 +1028,12 @@ pub fn mesh_release(id : Int32) -> Int32 {
     return @core.ERR_BUSY
   }
   stage_release_mesh(id)
-  runtime.meshes.release(id)
+  let code = runtime.meshes.release(id)
+  // the slot holds nothing of the world the revision began on from now on
+  if code == @core.ERR_NONE && staged() && id >= 1 && id <= @core.MAX_MESHES {
+    runtime.staged_mesh_holes[id - 1] = true
+  }
+  code
 }
 
 ///|
@@ -1113,9 +1138,12 @@ pub fn mesh_subdivide(id : Int32, levels : Int32) -> Int32 {
 }
 
 ///|
-// ten words at MODEL_INPUT: vertices, triangles, quads, edges, boundary
+// twenty words at MODEL_INPUT: vertices, triangles, quads, edges, boundary
 // edges, non-manifold edges, the largest valence, the valence sum, watertight
-// and manifold. The runtime turns them into the meshTopology report.
+// and manifold; then winding conflicts, non-manifold vertices, degenerate and
+// sliver triangles, the worst quality, components, closed components, genus,
+// the signed volume and the welding tolerance (the three floats as their
+// bits). The runtime turns them into the meshTopology report.
 #export_name("mesh_topology_report")
 pub fn mesh_topology_report(id : Int32) -> Int32 {
   match runtime.meshes.topology(id) {
@@ -1132,7 +1160,17 @@ pub fn mesh_topology_report(id : Int32) -> Int32 {
       memory_store_i32(base + 28, report.valence_sum)
       memory_store_i32(base + 32, if report.watertight { 1 } else { 0 })
       memory_store_i32(base + 36, if report.manifold { 1 } else { 0 })
-      10
+      memory_store_i32(base + 40, report.winding_conflicts)
+      memory_store_i32(base + 44, report.nonmanifold_vertices)
+      memory_store_i32(base + 48, report.degenerate_triangles)
+      memory_store_i32(base + 52, report.sliver_triangles)
+      memory_store_i32(base + 56, report.worst_quality.reinterpret_as_int())
+      memory_store_i32(base + 60, report.components)
+      memory_store_i32(base + 64, report.closed_components)
+      memory_store_i32(base + 68, report.genus)
+      memory_store_i32(base + 72, report.signed_volume.reinterpret_as_int())
+      memory_store_i32(base + 76, report.tolerance.reinterpret_as_int())
+      20
     }
   }
 }
@@ -1553,7 +1591,12 @@ pub fn texture_release(id : Int32) -> Int32 {
     return @core.ERR_BUSY
   }
   stage_release_texture(id)
-  runtime.textures.release(id)
+  let code = runtime.textures.release(id)
+  // the slot holds nothing of the world the revision began on from now on
+  if code == @core.ERR_NONE && staged() && id >= 1 && id <= @core.MAX_TEXTURES {
+    runtime.staged_texture_holes[id - 1] = true
+  }
+  code
 }
 
 ///|

@@ -15,11 +15,11 @@ fn readiness_entry(
 fn readiness_mesh_topology(
   state : EngineState,
   mesh : JsValue,
-) -> (Bool, Bool, Int32) {
+) -> (Bool, Bool, Bool, Bool) {
   let id = js_int(mesh, "id")
   let count = wasm_mesh_topology_report(state.exports, id)
   if count < 0 {
-    return (false, false, 0)
+    return (false, false, false, false)
   }
   let view = memory_data_view(
     state.memory,
@@ -29,7 +29,10 @@ fn readiness_mesh_topology(
   (
     view_i32(view, 8 * 4) == 1,
     view_i32(view, 9 * 4) == 1,
-    view_i32(view, 1 * 4),
+    // no edge run twice the same way
+    view_i32(view, 10 * 4) == 0,
+    // no triangle with two corners at one place
+    view_i32(view, 12 * 4) == 0,
   )
 }
 
@@ -126,13 +129,15 @@ fn readiness_state(
   let entries = js_array_new()
   let mut manifold = true
   let mut watertight = true
+  let mut wound = true
+  let mut whole = true
   let mut uv_ok = true
   let mut budget_ok = true
   let vertex_limit = @core.budget_mesh_vertices(budget)
   let index_limit = @core.budget_mesh_indices(budget)
   for index in 0..<mesh_count {
     let mesh = js_array_get(meshes, index)
-    let (is_watertight, is_manifold, _triangles) = readiness_mesh_topology(
+    let (is_watertight, is_manifold, is_wound, is_whole) = readiness_mesh_topology(
       state, mesh,
     )
     if !is_watertight {
@@ -140,6 +145,12 @@ fn readiness_state(
     }
     if !is_manifold {
       manifold = false
+    }
+    if !is_wound {
+      wound = false
+    }
+    if !is_whole {
+      whole = false
     }
     if !uv_ok || readiness_uv_overlaps(mesh) {
       uv_ok = false
@@ -157,17 +168,21 @@ fn readiness_state(
         "topology",
         if no_meshes {
           "not-applicable"
-        } else if manifold && watertight {
+        } else if manifold && watertight && wound && whole {
           "present"
         } else {
           "missing"
         },
         if no_meshes {
           "no meshes to report"
-        } else if manifold && watertight {
-          "every mesh is a closed manifold at the vertex-edge level"
+        } else if manifold && watertight && wound && whole {
+          "every mesh is a closed manifold whose faces agree in winding, with no triangle without area"
         } else if !manifold {
-          "a mesh has a non-manifold edge (more than two faces)"
+          "a mesh has a non-manifold edge (more than two faces) or a place with two fans of faces"
+        } else if !wound {
+          "a mesh has an edge two faces run the same way: a face is wound against its neighbours"
+        } else if !whole {
+          "a mesh has triangles with two corners at one place"
         } else {
           "a mesh has boundary edges; it is open rather than watertight"
         },

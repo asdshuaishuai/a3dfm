@@ -935,6 +935,10 @@ test("a builder's seam neither splits a subdivided primitive nor reads as a boun
       assert.equal(after.quadRatio, 1, `${spec.kind} level ${levels} is all quads`);
       assert.equal(after.quads, before.triangles * 3 * 4 ** (levels - 1));
       assert.equal(eulerOfQuads(after), genus, `${spec.kind} level ${levels} keeps its genus`);
+      // the report reads the same characteristic off the quads' triangulation
+      assert.equal(after.genus, before.genus, `${spec.kind} level ${levels} keeps its genus`);
+      // the smoothing shrinks the cage, but never turns it inside out
+      assert.equal(Math.sign(after.signedVolume), Math.sign(before.signedVolume), `${spec.kind} level ${levels} keeps its winding`);
     }
   }
 
@@ -1332,4 +1336,176 @@ test("built-in box and cylinder can opt into an atlas uv layout", () => {
   assert.equal(engine.buildMesh({ kind: "sphere", uvLayout: "atlas" }).code, -5);
   assert.equal(engine.buildMesh({ kind: "plane", uvLayout: "atlas" }).code, -5);
   assert.equal(engine.buildMesh({ kind: "box", uvLayout: "bogus" }).code, -5);
+});
+
+test("a mesh's report names its components, its genus and its volume, and reads a field's shape from its triangles", () => {
+  const engine = create_agent_field(bytes);
+  const report = (spec) => {
+    const built = engine.buildMesh(spec);
+    assert.equal(built.code, 0, JSON.stringify(spec).slice(0, 80));
+    return engine.meshTopology(built.id);
+  };
+  const closed = [
+    [{ kind: "box", width: 1, height: 1, depth: 1 }, 0, 1],
+    [{ kind: "sphere", radius: 1, segments: 12, rings: 6 }, 0, 0],
+    [{ kind: "torus", majorRadius: 1, minorRadius: 0.35, majorSegments: 12, minorSegments: 6 }, 1, 0],
+    // a surface over a distance field carries the genus of what it encloses
+    [{ kind: "sdf", resolution: 18, bounds: [[-1.5, -1.5, -1.5], [1.5, 1.5, 1.5]], program: [{ op: "sphere", radius: 0.7 }] }, 0, 0],
+    [{ kind: "sdf", resolution: 22, bounds: [[-1.5, -1.5, -1.5], [1.5, 1.5, 1.5]], program: [{ op: "box", halfX: 0.6, halfY: 0.6, halfZ: 0.6 }, { op: "cylinder", radius: 0.3, halfHeight: 2 }, "subtract"] }, 1, 0],
+    [{ kind: "sdf", resolution: 18, bounds: [[-1.5, -1.5, -1.5], [1.5, 1.5, 1.5]], program: [{ op: "torus", majorRadius: 0.7, minorRadius: 0.3 }] }, 1, 0],
+    [{ kind: "sdf", resolution: 18, bounds: [[-1.5, -1.5, -1.5], [1.5, 1.5, 1.5]], program: [{ op: "sphere", radius: 0.5 }, { op: "sphere", radius: 0.5, position: [0.7, 0, 0] }, { op: "smoothUnion", k: 0.3 }] }, 0, 0],
+  ];
+  for (const [spec, genus, volume] of closed) {
+    const shape = report(spec);
+    assert.equal(shape.genus, genus, `${spec.kind} ${JSON.stringify(spec.program ?? "")}`);
+    assert.equal(shape.components, 1);
+    assert.equal(shape.closedComponents, 1);
+    assert.equal(shape.windingConflicts, 0);
+    assert.equal(shape.nonManifoldVertices, 0);
+    assert.equal(shape.degenerateTriangles, 0);
+    assert.equal(shape.manifold, true);
+    assert.ok(shape.worstQuality > 0.1, `${spec.kind}: no sliver, the worst is ${shape.worstQuality}`);
+    if (volume) assert.ok(Math.abs(shape.signedVolume - volume) < 1e-5, `the box holds ${shape.signedVolume}`);
+    assert.ok(shape.tolerance > 0);
+  }
+  // an open surface has no genus: the number is -1, whatever its edges make
+  const plane = report({ kind: "plane", width: 2, depth: 2, segmentsX: 2, segmentsZ: 2 });
+  assert.equal(plane.genus, -1);
+  assert.equal(plane.closedComponents, 0);
+  assert.equal(plane.components, 1);
+  assert.equal(plane.nonManifoldEdges, 0);
+  assert.equal(plane.watertight, false);
+});
+
+test("an upload is told of a triangle without area, a face wound against its neighbours and a bow tie, and strict refuses them", () => {
+  const engine = create_agent_field(bytes);
+  const corner = (x, y, z) => [x, y, z, 0, 1, 0, 0, 0];
+  const square = [corner(0, 0, 0), corner(1, 0, 0), corner(1, 0, 1), corner(0, 0, 1)].flat();
+  const sound = engine.uploadMesh(square, [0, 1, 2, 0, 2, 3]);
+  assert.equal(sound.code, 0);
+  assert.deepEqual(sound.diagnostics, []);
+  // copies of the places two triangles share are one place each: the same surface, the same word
+  const copied = [corner(0, 0, 0), corner(1, 0, 0), corner(1, 0, 1), corner(0, 0, 0), corner(1, 0, 1), corner(0, 0, 1)].flat();
+  const welded = engine.uploadMesh(copied, [0, 1, 2, 3, 4, 5], { strict: true });
+  assert.equal(welded.code, 0);
+  assert.deepEqual(welded.diagnostics, []);
+  assert.deepEqual(engine.meshTopology(welded.id), engine.meshTopology(sound.id));
+  // one of the two triangles turned: the shared edge is run twice the same way
+  const turned = engine.uploadMesh(square, [0, 1, 2, 0, 3, 2]);
+  assert.equal(turned.code, 0);
+  assert.deepEqual(turned.diagnostics.map((item) => [item.code, item.severity, item.command, item.param]), [["AF209", "warning", "uploadMesh", "indices"]]);
+  assert.equal(engine.meshTopology(turned.id).windingConflicts, 1);
+  // a bow tie: two triangles on one place and no shared edge
+  const knot = [corner(0, 0, 0), corner(1, 0, 0), corner(0, 1, 0), corner(-1, 0, 0), corner(0, -1, 0)].flat();
+  const tied = engine.uploadMesh(knot, [0, 1, 2, 0, 3, 4]);
+  assert.deepEqual(tied.diagnostics.map((item) => item.code), ["AF208"]);
+  assert.equal(engine.meshTopology(tied.id).nonManifoldVertices, 1);
+  // a triangle with two corners at one place has no area and is left out of the surface
+  const slumped = [...corner(0, 0, 0), ...corner(1, 0, 0), ...corner(1, 1, 0), ...corner(2, 0, 0), ...corner(1, 0, 0)].flat();
+  const hollow = engine.uploadMesh(slumped, [0, 1, 2, 1, 4, 3]);
+  assert.deepEqual(hollow.diagnostics.map((item) => item.code), ["AF207"]);
+  const read = engine.meshTopology(hollow.id);
+  assert.equal(read.degenerateTriangles, 1);
+  // the count is of what was given; the edges are of what has area
+  assert.equal(read.triangles, 2);
+  assert.equal(read.boundaryEdges, 3);
+  // strict turns each of the three into a refusal: no mesh, the error named, nothing else touched
+  const count = engine.meshCount();
+  const state = engine.observe().stateHashHex;
+  for (const [vertices, indices, code] of [[square, [0, 1, 2, 0, 3, 2], "AF209"], [knot, [0, 1, 2, 0, 3, 4], "AF208"], [slumped, [0, 1, 2, 1, 4, 3], "AF207"]]) {
+    for (const options of [{ strict: true }, { strict: 1 }, true, 1]) {
+      const refused = engine.uploadMesh(vertices, indices, options);
+      assert.equal(refused.code, -5);
+      assert.equal(refused.id, 0);
+      assert.equal(refused.hashHex, "0000000000000000");
+      assert.deepEqual(refused.diagnostics.map((item) => [item.code, item.severity]), [[code, "error"]]);
+      assert.ok(refused.diagnostics[0].message.length > 20);
+    }
+  }
+  assert.equal(engine.meshCount(), count);
+  assert.equal(engine.observe().stateHashHex, state);
+  assert.equal(engine.lastCode, -5);
+  // strict takes true or false, 1 or 0, in an object or on its own; a fraction is refused and named
+  const half = engine.uploadMesh(square, [0, 1, 2, 0, 2, 3], 1.5);
+  assert.equal(half.code, -5);
+  assert.ok(half.diagnostics.some((item) => item.code === "AF202" && item.param === "strict"));
+  assert.equal(engine.uploadMesh(square, [0, 1, 2, 0, 2, 3], 0).code, 0);
+  assert.equal(engine.uploadMesh(square, [0, 1, 2, 0, 2, 3], false).code, 0);
+  assert.equal(engine.uploadMesh(square, [0, 1, 2, 0, 2, 3], {}).code, 0);
+  // the refused upload leaves its id free: the next sound one takes it
+  const next = engine.uploadMesh(square, [0, 1, 2, 0, 2, 3]);
+  assert.equal(next.id, engine.meshCount());
+});
+
+test("a strict refusal inside a transaction or a revision leaves no mesh behind, whichever way the revision ends", () => {
+  const engine = create_agent_field(bytes);
+  const corner = (x, y, z) => [x, y, z, 0, 1, 0, 0, 0];
+  const knot = [corner(0, 0, 0), corner(1, 0, 0), corner(0, 1, 0), corner(-1, 0, 0), corner(0, -1, 0)].flat();
+  const sound = [corner(0, 0, 0), corner(1, 0, 0), corner(0, 1, 0)].flat();
+  const first = engine.uploadMesh(sound, [0, 1, 2]);
+  engine.spawnMesh({ meshId: first.id });
+  // a hole from before, so the refused upload lands in it
+  engine.releaseMesh(engine.uploadMesh(sound.map((value, at) => (at % 8 === 0 ? value + 3 : value)), [0, 1, 2]).id);
+  const count = engine.meshCount();
+  assert.throws(() => engine.transact(() => {
+    engine.uploadMesh(knot, [0, 1, 2, 0, 3, 4], { strict: true });
+  }), /two fans/);
+  assert.equal(engine.meshCount(), count);
+  for (const end of ["commitRevision", "rollbackRevision"]) {
+    assert.equal(engine.beginRevision(), 0);
+    const refused = engine.uploadMesh(knot, [0, 1, 2, 0, 3, 4], { strict: true });
+    assert.equal(refused.code, -5);
+    assert.equal(engine.meshCount(), count);
+    assert.equal(engine[end]().lastError ?? 0, 0);
+    assert.equal(engine.meshCount(), count);
+    assert.equal(engine.meshInfo(first.id).hashHex, first.hashHex);
+  }
+  assert.deepEqual(engine.installManifest().meshes.map((entry) => entry.id), [first.id]);
+  // and through the batch protocol the refusal names its op
+  const batch = engine.patchScene({ ops: [{ method: "uploadMesh", args: [knot, [0, 1, 2, 0, 3, 4], { strict: true }] }] });
+  assert.deepEqual([batch.code, batch.failedOp, batch.failedMethod], [-5, 0, "uploadMesh"]);
+  assert.ok(batch.diagnostics.some((item) => item.code === "AF208"), batch.diagnostics.map((item) => item.code).join(","));
+  assert.equal(engine.meshCount(), count);
+});
+
+test("the report holds under the hero budget, where a corner and a place pass what the default tier allows", () => {
+  const engine = create_agent_field(bytes);
+  assert.equal(engine.assetBudget({ tier: "hero" }).lastError, 0);
+  const shape = (report) => [report.vertices, report.triangles, report.edges, report.boundaryEdges, report.windingConflicts, report.nonManifoldEdges, report.nonManifoldVertices, report.sliverTriangles, report.components, report.genus];
+  // the largest grid a builder makes: 128 x 128 places, its diagonals making 32 258 triangles
+  const side = 128;
+  const built = engine.buildMesh({ kind: "grid", columns: side, rows: side, width: 8, depth: 8, heightScale: 1, heights: new Array(side * side).fill(0) });
+  assert.equal(built.code, 0);
+  assert.equal(built.indexCount, 96774);
+  assert.deepEqual(shape(engine.meshTopology(built.id)), [16384, 32258, 48641, 508, 0, 0, 0, 0, 1, -1]);
+  // a grid the size of the budget itself, uploaded: 57 600 places and 114 242 triangles, so a corner is past 2^16
+  const edge = 240;
+  const vertices = new Float64Array(edge * edge * 8);
+  const indices = [];
+  for (let row = 0; row < edge; row += 1) {
+    for (let column = 0; column < edge; column += 1) {
+      const at = (row * edge + column) * 8;
+      vertices[at] = column / (edge - 1) * 8 - 4;
+      vertices[at + 2] = row / (edge - 1) * 8 - 4;
+      vertices[at + 4] = 1;
+    }
+  }
+  for (let row = 0; row < edge - 1; row += 1) {
+    for (let column = 0; column < edge - 1; column += 1) {
+      const a = row * edge + column;
+      const b = a + 1;
+      const d = a + edge;
+      const e = d + 1;
+      indices.push(a, d, b, b, d, e);
+    }
+  }
+  assert.equal(indices.length, 342726);
+  const uploaded = engine.uploadMesh(vertices, indices);
+  assert.equal(uploaded.code, 0);
+  assert.deepEqual(uploaded.diagnostics, []);
+  const report = engine.meshTopology(uploaded.id);
+  assert.deepEqual(shape(report), [57600, 114242, 171841, 956, 0, 0, 0, 0, 1, -1]);
+  // the interior places have six edges each, the rim fewer: twice the edges over the places
+  assert.equal(report.valenceMax, 6);
+  assert.ok(Math.abs(report.valenceAverage - (2 * report.edges) / report.vertices) < 1e-6, String(report.valenceAverage));
 });

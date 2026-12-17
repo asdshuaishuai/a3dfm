@@ -1339,8 +1339,12 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
   js_set(
     api,
     "uploadMesh",
-    to_js(fn(vertices : JsValue, indices : JsValue) -> MeshUploadResult {
-      let result = mesh_upload_state(state, vertices, indices)
+    to_js(fn(
+      vertices : JsValue,
+      indices : JsValue,
+      options : JsValue,
+    ) -> MeshUploadResult {
+      let result = mesh_upload_state(state, vertices, indices, options)
       sync_last_code(api, state)
       result
     }),

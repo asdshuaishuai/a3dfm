@@ -22,6 +22,7 @@ fn part_upload(
     state,
     sculpt_numbers(vertices),
     part_ints(indices),
+    js_undefined(),
   )
   if upload.code < 0 {
     state.last_code = upload.code

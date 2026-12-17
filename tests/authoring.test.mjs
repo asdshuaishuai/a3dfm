@@ -448,6 +448,7 @@ test("a fraction where the schema table says integer is refused and named: nothi
     ["warmSimulation.targetTick", () => [600, 600], 0, 0.5],
     ["warmSimulation.budgetSteps", () => [600, 600], 1, 100.5],
     ["uploadMesh.indices", () => [[0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1], [0.5, 1, 2]], 1],
+    ["uploadMesh.strict", () => [[0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1], [0, 1, 2], 1], 2],
     ["diffusionReset.seed", () => [1], 0, 1.5],
     ...["width", "height", "epochs", "seed"].map((param, index) => [`diffusionLearn.${param}`, () => [[0.5], 1, 1, 1, 1], index + 1, 1.5]),
     ...["width", "height", "passes"].map((param, index) => [`diffusionDenoise.${param}`, () => [[0.5], 1, 1, 1, 0.5], index + 1, 1.5]),
@@ -514,6 +515,32 @@ test("a fraction where the schema table says integer is refused and named: nothi
     else if (engine.observe().stateHashHex !== before) holes.push(`${call} was refused but changed the state`);
   }
   assert.deepEqual(holes, []);
+});
+
+test("the topology ruler of readiness reads a face wound against its neighbours and a triangle without area", () => {
+  const engine = create_agent_field(bytes);
+  const corner = (x, y, z) => [x, y, z, 0, 1, 0, 0, 0];
+  const square = [corner(0, 0, 0), corner(1, 0, 0), corner(1, 0, 1), corner(0, 0, 1)].flat();
+  const ruler = (report) => report.readiness.find((entry) => entry.ruler === "topology");
+  engine.camera([0, 2, 4], [0, 0, 0]);
+  const sound = engine.uploadMesh(square, [0, 1, 2, 0, 2, 3]);
+  const soundBody = engine.spawnMesh({ meshId: sound.id }).lastSpawned;
+  assert.equal(ruler(engine.lint({ readiness: true })).status, "missing");
+  assert.ok(ruler(engine.lint({ readiness: true })).detail.includes("boundary edges"));
+  engine.delete(soundBody);
+  // one of the two triangles turned: the shared edge is run twice the same way
+  const turned = engine.uploadMesh(square, [0, 1, 2, 0, 3, 2]);
+  const turnedBody = engine.spawnMesh({ meshId: turned.id }).lastSpawned;
+  const wound = ruler(engine.lint({ readiness: true }));
+  assert.equal(wound.status, "missing");
+  assert.ok(wound.detail.includes("wound against"), wound.detail);
+  engine.delete(turnedBody);
+  // a triangle with two corners at one place
+  const collapsed = engine.uploadMesh([...corner(0, 0, 0), ...corner(1, 0, 0), ...corner(0, 1, 0), ...corner(0, 0, 0), ...corner(1, 1, 0)].flat(), [0, 1, 2, 0, 3, 4]);
+  engine.spawnMesh({ meshId: collapsed.id });
+  const hollow = ruler(engine.lint({ readiness: true }));
+  assert.equal(hollow.status, "missing");
+  assert.ok(hollow.detail.includes("two corners at one place"), hollow.detail);
 });
 
 test("an upload takes the sides the schema table declares, its pixels and nothing wider", () => {

@@ -819,6 +819,15 @@ pub fn diagnostics_schema() -> JsArray {
       "AF206", "error", "simulation jump exceeds the single-call step budget; warmSimulation first",
     ),
     (
+      "AF207", "warning", "an uploaded mesh has triangles with two corners at one place: no area, left out of the surface (an error under uploadMesh strict)",
+    ),
+    (
+      "AF208", "warning", "an uploaded mesh has a non-manifold edge or vertex: more than two faces on an edge, or two fans on one place (an error under uploadMesh strict)",
+    ),
+    (
+      "AF209", "warning", "an uploaded mesh has an edge two faces run the same way: a face is wound against its neighbours (an error under uploadMesh strict)",
+    ),
+    (
       "AF301", "error", "a resource limit is full (the entity table says how to raise it)",
     ),
     (

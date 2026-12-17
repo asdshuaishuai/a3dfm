@@ -141,6 +141,72 @@ test("inside a revision a rollback brings a released mesh back as it was and for
   assert.equal(engine.meshCount(), 3);
 });
 
+test("what a revision made itself is nobody's to put back: released or coloured in the same revision, a rollback leaves nothing of it", () => {
+  const engine = fresh();
+  const first = engine.uploadMesh(triangle(0), TRIANGLE);
+  const second = engine.uploadMesh(triangle(0.5), TRIANGLE);
+  // a hole from before the revision is the lowest free id for what it makes
+  assert.equal(engine.releaseMesh(first.id).code, 0);
+  // made and released in one revision
+  assert.equal(engine.beginRevision(), 0);
+  const made = engine.uploadMesh(triangle(0.25), TRIANGLE);
+  assert.equal(made.id, first.id);
+  assert.equal(engine.releaseMesh(made.id).code, 0);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.meshHash(first.id), GONE);
+  assert.equal(engine.meshCount(), 1);
+  // made and given vertex colours in one revision
+  assert.equal(engine.beginRevision(), 0);
+  const coloured = engine.uploadMesh(triangle(0.25), TRIANGLE);
+  assert.equal(coloured.id, first.id);
+  assert.equal(engine.vertexColours(coloured.id, [1, 0, 0, 1, 0, 0, 1, 0, 0]).lastError, 0);
+  // a colouring refused for the wrong count is refused before the store is touched: it changes nothing
+  assert.equal(engine.vertexColours(coloured.id, [1, 0, 0]).lastError, -5);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.meshHash(first.id), GONE);
+  assert.equal(engine.meshCount(), 1);
+  // built into the hole, then released
+  assert.equal(engine.beginRevision(), 0);
+  const filler = engine.buildMesh({ kind: "sphere" });
+  assert.equal(filler.id, first.id);
+  assert.equal(engine.releaseMesh(filler.id).code, 0);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.meshHash(first.id), GONE);
+  assert.equal(engine.meshCount(), 1);
+  // the hole is free again: the next upload takes it
+  assert.equal(engine.uploadMesh(triangle(0.125), TRIANGLE).id, first.id);
+  // a mesh the revision releases whose slot it then fills and bakes: the one that comes back is the original
+  assert.equal(engine.beginRevision(), 0);
+  assert.equal(engine.releaseMesh(second.id).code, 0);
+  const refill = engine.uploadMesh(triangle(0.75), TRIANGLE);
+  assert.equal(refill.id, second.id);
+  assert.equal(engine.bakeMesh(refill.id, { curvature: true }).lastError, 0);
+  assert.notEqual(engine.meshHash(refill.id), refill.hashHex);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.meshHash(second.id), second.hashHex);
+  assert.equal(engine.meshCount(), 2);
+  // a commit keeps a release of what the revision made
+  assert.equal(engine.beginRevision(), 0);
+  const gone = engine.buildMesh({ kind: "sphere" });
+  assert.notEqual(gone.id, first.id);
+  assert.equal(engine.releaseMesh(gone.id).code, 0);
+  assert.equal(engine.commitRevision().lastError, 0);
+  assert.equal(engine.meshHash(gone.id), GONE);
+  assert.equal(engine.meshCount(), 2);
+  // the texture twin
+  const tone = engine.uploadTexture(plain(7));
+  const other = engine.uploadTexture(plain(9));
+  assert.equal(engine.releaseTexture(tone.id).code, 0);
+  assert.equal(engine.beginRevision(), 0);
+  const madeTexture = engine.uploadTexture(plain(5));
+  assert.equal(madeTexture.id, tone.id);
+  assert.equal(engine.releaseTexture(madeTexture.id).code, 0);
+  assert.equal(engine.rollbackRevision(), 0);
+  assert.equal(engine.textureCount(), 1);
+  assert.equal(engine.uploadTexture(plain(3)).id, tone.id);
+  assert.equal(other.id, 2);
+});
+
 test("a mesh uploaded into a released id is a new mesh to everything that reads the id", () => {
   const engine = fresh();
   const one = engine.uploadMesh(triangle(0), TRIANGLE);

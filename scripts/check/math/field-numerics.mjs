@@ -9,8 +9,9 @@
 // The scatter field's operators read back through the public API and held against what a
 // diffusion step owes: the mass before and after, the lowest and the highest density, how much
 // of the total variation each operator keeps, how far an advected cloud travels against its
-// velocity, and what one evaluation costs in Node. Needs a release build (`npm run build`); no
-// browser and no GPU.
+// velocity, and what one evaluation costs in Node; then what a noise texture costs the first
+// frame that uses its seed, since the engine rebuilds it rather than loading it. Needs a release
+// build (`npm run build`); no browser and no GPU.
 import { create_agent_field } from "../../../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "../../../tests/helpers.mjs";
 
@@ -96,3 +97,25 @@ for (const speed of [4, 8]) {
     console.log(`   speed ${speed}: after ${String(iterations).padStart(2)} steps mean speed ${fixed(field.speed)} units a second, ${(field.speed / 60 / 0.125).toFixed(2)} cells a step; mass / splat ${fixed(field.mass / start.mass, 6)}, floor ${field.low.toExponential(1)}, peak / splat ${fixed(field.high / start.high, 4)}${field.finite ? "" : "  NOT FINITE"}`);
   }
 }
+
+console.log("5. a noise-source field on a new seed: the first frame builds the 48^3 tiling noise texture (442 368 bytes); the ones after it reuse it");
+{
+  const target = engine.spawn({ shape: "cube", scale: [4, 4, 4], opacity: 0 }).lastSpawned;
+  for (let tick = 0; tick < 8; tick += 1) {
+    engine.renderAt(tick);
+  }
+  for (const seed of [5, 6, 7]) {
+    const set = engine.scatter({ target, source: "noise", resolution: 16, centre: [0, 0, 0], halfExtent: [4, 4, 4], frequency: 2, octaves: 3, seed });
+    if (set.lastError !== 0) throw new Error(`scatter refused ${set.lastError}`);
+    const times = [];
+    for (let tick = 0; tick < 8; tick += 1) {
+      const started = performance.now();
+      engine.renderAt(tick);
+      times.push(performance.now() - started);
+    }
+    // the first seed also pays for the field path warming up; the others pay for the texture alone
+    const rest = times.slice(1).reduce((sum, ms) => sum + ms, 0) / (times.length - 1);
+    console.log(`   seed ${seed}: ${times.map((ms) => fixed(ms, 2)).join(", ")} ms over eight new ticks; the first against the mean of the others: ${fixed(times[0] - rest, 2)} ms${seed === 5 ? " (the first field ever: it includes warming the field path)" : ""}`);
+  }
+}
+

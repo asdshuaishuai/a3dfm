@@ -186,7 +186,14 @@ test "a pick meets a mesh at the same place with the box and the scalars as with
         let scanned = query_mesh_scan(
           model, world_origin, local_origin, local_direction, mesh,
         )
-        assert_eq(picked, scanned)
+        // the same ray meets the same triangle, to within the rounding of the
+        // fixed point: the scan keeps the arithmetic the test always had, and
+        // the intersection is the one the bake uses
+        if picked == 0 || scanned == 0 {
+          assert_eq(picked, scanned)
+        } else {
+          assert_true((picked - scanned).abs() <= 1)
+        }
         rays += 1
         if picked > 0 {
           met_by[if id == sphere { 0 } else if id == torus { 1 } else { 2 }] += 1

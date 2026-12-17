@@ -1206,6 +1206,8 @@ pub fn quat_slerp(@fixed.Quat, @fixed.Quat, Int32) -> @fixed.Quat
 
 pub fn quat_to_euler(@fixed.Quat) -> @fixed.Vec3
 
+pub fn ray_triangle(@fixed.RayHit, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float) -> Bool
+
 pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
 
 pub fn scatter_edge_rate(Float, Float, Float) -> Float
@@ -2136,6 +2138,8 @@ pub using @assets {type PaintSeed}
 pub using @assets {type PaintSpec}
 
 pub using @fixed {type Quat}
+
+pub using @fixed {type RayHit}
 
 pub using @fixed {type Sha256}
 

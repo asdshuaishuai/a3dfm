@@ -4,8 +4,10 @@ fn bake_at(mesh : Mesh, index : Int32, axis : Int32) -> Float {
 }
 
 ///|
-// every triangle in turn: what the bvh has to agree with
+// every triangle in turn, by the intersection the cast uses: what the bvh's
+// traversal has to agree with
 fn bake_brute(
+  hit : RayHit,
   mesh : Mesh,
   ox : Float,
   oy : Float,
@@ -20,37 +22,28 @@ fn bake_brute(
     let a = mesh.indices[triangle * 3].reinterpret_as_int()
     let b = mesh.indices[triangle * 3 + 1].reinterpret_as_int()
     let c = mesh.indices[triangle * 3 + 2].reinterpret_as_int()
-    let ax = bake_at(mesh, a, 0)
-    let ay = bake_at(mesh, a, 1)
-    let az = bake_at(mesh, a, 2)
-    let ex = bake_at(mesh, b, 0) - ax
-    let ey = bake_at(mesh, b, 1) - ay
-    let ez = bake_at(mesh, b, 2) - az
-    let fx = bake_at(mesh, c, 0) - ax
-    let fy = bake_at(mesh, c, 1) - ay
-    let fz = bake_at(mesh, c, 2) - az
-    let px = dy * fz - dz * fy
-    let py = dz * fx - dx * fz
-    let pz = dx * fy - dy * fx
-    let determinant = ex * px + ey * py + ez * pz
-    if determinant == 0.0F {
-      continue
-    }
-    let inverse = 1.0F / determinant
-    let tx = ox - ax
-    let ty = oy - ay
-    let tz = oz - az
-    let u = (tx * px + ty * py + tz * pz) * inverse
-    let qx = ty * ez - tz * ey
-    let qy = tz * ex - tx * ez
-    let qz = tx * ey - ty * ex
-    let v = (dx * qx + dy * qy + dz * qz) * inverse
-    if u < -0.00001F || u > 1.00001F || v < -0.00001F || u + v > 1.00001F {
-      continue
-    }
-    let t = (fx * qx + fy * qy + fz * qz) * inverse
-    if t > 0.0001F && t < best {
-      best = t
+    if ray_triangle(
+        hit,
+        ox,
+        oy,
+        oz,
+        dx,
+        dy,
+        dz,
+        bake_at(mesh, a, 0),
+        bake_at(mesh, a, 1),
+        bake_at(mesh, a, 2),
+        bake_at(mesh, b, 0),
+        bake_at(mesh, b, 1),
+        bake_at(mesh, b, 2),
+        bake_at(mesh, c, 0),
+        bake_at(mesh, c, 1),
+        bake_at(mesh, c, 2),
+        0.0001F,
+        best,
+        0.00001F,
+      ) {
+      best = hit.t
     }
   }
   if best < max {
@@ -97,6 +90,7 @@ test "the bvh finds what a brute-force cast finds" {
   )
   let sphere = build_ok(store, MESH_SPHERE, [fixed(1.0F), 24, 12], no_data())
   let stack : FixedArray[Int32] = FixedArray::make(BAKE_STACK, 0)
+  let hit = RayHit::{ t: 0.0F, x: 0.0F, y: 0.0F, z: 0.0F, }
   for mesh in [box, sphere] {
     let bvh = bake_bvh(mesh)
     assert_true(bvh.count * BAKE_LEAF >= mesh.index_count() / 3)
@@ -114,6 +108,7 @@ test "the bvh finds what a brute-force cast finds" {
         mesh,
         bvh,
         stack,
+        hit,
         ox,
         oy,
         oz,
@@ -123,6 +118,7 @@ test "the bvh finds what a brute-force cast finds" {
         8.0F,
       )
       let slow = bake_brute(
+        hit,
         mesh,
         ox,
         oy,
@@ -141,6 +137,73 @@ test "the bvh finds what a brute-force cast finds" {
     }
     assert_true(hits > 10)
   }
+}
+
+///|
+test "a ray along a face is stopped by the far side on its very edge, and not a step above it" {
+  let store = MeshStore::new()
+  let box = build_ok(
+    store,
+    MESH_BOX,
+    [fixed(2.0F), fixed(2.0F), fixed(2.0F), 4, 4, 4],
+    no_data(),
+  )
+  let mesh = match store.get(box.id) {
+    Some(mesh) => mesh
+    None => abort("box missing")
+  }
+  let bvh = bake_bvh(mesh)
+  let stack : FixedArray[Int32] = FixedArray::make(BAKE_STACK, 0)
+  let hit = RayHit::{ t: 0.0F, x: 0.0F, y: 0.0F, z: 0.0F, }
+  // along the top face toward the opposite face: it is met exactly on the edge
+  // that face shares with the top
+  let along = bake_cast(
+    mesh,
+    bvh,
+    stack,
+    hit,
+    -1.0F,
+    1.0F,
+    0.0F,
+    1.0F,
+    0.0F,
+    0.0F,
+    8.0F,
+  )
+  assert_true((along - 2.0F).abs() < 0.0001F)
+  // a last bit above the top face is outside the box altogether: the bounds of
+  // the tree stop that ray before any triangle is asked, as they should, since
+  // the bake's tolerance is for the edges and vertices inside a mesh (a ray that
+  // lands on a vertex by the symmetry of a mesh), not for its silhouette
+  let hair = bake_cast(
+    mesh,
+    bvh,
+    stack,
+    hit,
+    -1.0F,
+    1.0000001F,
+    0.0F,
+    1.0F,
+    0.0F,
+    0.0F,
+    8.0F,
+  )
+  assert_true(hair < 0.0F)
+  // a ten-thousandth above the top face there is nothing to meet
+  let above = bake_cast(
+    mesh,
+    bvh,
+    stack,
+    hit,
+    -1.0F,
+    1.0001F,
+    0.0F,
+    1.0F,
+    0.0F,
+    0.0F,
+    8.0F,
+  )
+  assert_true(above < 0.0F)
 }
 
 ///|

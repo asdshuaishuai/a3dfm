@@ -338,7 +338,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "bakeMesh",
       topic: "mesh",
       summary: "bakes geometry-derived fields per vertex of a built or uploaded mesh: id, then any of ao (ambient occlusion, the share of a hemisphere of rays that leaves the surface), curvature (the mean angle between the normals meeting at a point, 0 flat and 1 a right-angle corner of three faces) and thickness (the distance through the solid to the far side); with none of the three the bake is cleared",
-      rule: "the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; a vertex exactly on an edge sees the far side through the tolerance of the ray test",
+      rule: "the bake is part of the mesh content hash and of the install manifest (meshes[].bake: ao, curvature and thickness, one value per vertex); updateMesh bakes again with the same configuration; rays and seed only matter to ao; the rays and the triangles meet by the intersection picking uses, which lets no ray through an edge two triangles share; a ray of the bake within a hundred-thousandth of a triangle's extent of an edge is taken to be on it, so that one landing on a vertex by the symmetry of a mesh does not slip past it",
       params: [
         whole_free("id"),
         free("ao"),

@@ -58,11 +58,17 @@ pub fn mul(Int32, Int32) -> Int32
 
 pub fn mul_round(Int32, Int32) -> Int32
 
+pub fn orient2d(Float, Float, Float, Float, Float, Float) -> Int32
+
+pub fn orient3d(Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float) -> Int32
+
 pub fn quat_from_euler(Int32, Int32, Int32) -> Quat
 
 pub fn quat_slerp(Quat, Quat, Int32) -> Quat
 
 pub fn quat_to_euler(Quat) -> Vec3
+
+pub fn ray_triangle(RayHit, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float) -> Bool
 
 pub fn scatter_edge_rate(Float, Float, Float) -> Float
 
@@ -95,6 +101,13 @@ pub struct Quat {
   x : Int32
   y : Int32
   z : Int32
+}
+
+pub(all) struct RayHit {
+  mut t : Float
+  mut x : Float
+  mut y : Float
+  mut z : Float
 }
 
 pub struct Sha256 {

@@ -276,6 +276,8 @@ pub fn paint_surface(Mesh, MeshBake?, PaintSpec) -> Result[FixedArray[Byte], Int
 
 pub fn paint_validate(Int32, Int32, Int32, Float, Float, Int32, Float, Int32, Bool) -> Int32
 
+pub fn ray_triangle(@fixed.RayHit, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float) -> Bool
+
 pub fn ripple_height(Float, Float, FixedArray[Float]) -> Float
 
 pub fn scatter_edge_rate(Float, Float, Float) -> Float
@@ -462,5 +464,7 @@ pub fn TextureStore::write_bundle(Self, (Int32) -> Unit) -> Int32
 
 // Type aliases
 pub using @fixed {type Mat4}
+
+pub using @fixed {type RayHit}
 
 // Traits

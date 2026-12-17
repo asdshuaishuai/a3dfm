@@ -262,8 +262,8 @@ fn query_mesh_reachable(
 ///|
 // The nearest the ray comes to a triangle of the mesh, as the world's fixed
 // points; 0 when it meets none. The mesh's box says first whether the ray
-// reaches the mesh at all, and a triangle is then tested in scalars: the
-// arithmetic the test always had, in its order, so that a hit is the same hit
+// reaches the mesh at all, and a triangle is then tested by the intersection
+// the bake uses: a ray on an edge two triangles share meets one of them
 fn query_mesh(
   store : MeshStore,
   model : Mat4,
@@ -289,6 +289,7 @@ fn query_mesh(
   let direction_z = local_direction[2]
   let vertices = mesh.vertices
   let indices = mesh.indices
+  let hit = RayHit::{ t: 0.0F, x: 0.0F, y: 0.0F, z: 0.0F, }
   for triangle in 0..<(mesh.index_count() / 3) {
     let cursor = triangle * 3
     let a = indices[cursor].reinterpret_as_int() * MESH_VERTEX_FLOATS
@@ -303,46 +304,18 @@ fn query_mesh(
     let v2x = vertices[c]
     let v2y = vertices[c + 1]
     let v2z = vertices[c + 2]
-    let edge1x = v1x - v0x
-    let edge1y = v1y - v0y
-    let edge1z = v1z - v0z
-    let edge2x = v2x - v0x
-    let edge2y = v2y - v0y
-    let edge2z = v2z - v0z
-    let px = direction_y * edge2z - direction_z * edge2y
-    let py = direction_z * edge2x - direction_x * edge2z
-    let pz = direction_x * edge2y - direction_y * edge2x
-    let determinant = edge1x * px + edge1y * py + edge1z * pz
-    if determinant > -0.000001F && determinant < 0.000001F {
-      continue
-    }
-    let inverse = 1.0F / determinant
-    let offset_x = origin_x - v0x
-    let offset_y = origin_y - v0y
-    let offset_z = origin_z - v0z
-    let u = (offset_x * px + offset_y * py + offset_z * pz) * inverse
-    if u < 0.0F || u > 1.0F {
-      continue
-    }
-    let qx = offset_y * edge1z - offset_z * edge1y
-    let qy = offset_z * edge1x - offset_x * edge1z
-    let qz = offset_x * edge1y - offset_y * edge1x
-    let v = (direction_x * qx + direction_y * qy + direction_z * qz) * inverse
-    if v < 0.0F || u + v > 1.0F {
-      continue
-    }
-    let distance = (edge2x * qx + edge2y * qy + edge2z * qz) * inverse
-    if distance <= 0.0F {
-      continue
-    }
-    let hit = [
-      v0x + edge1x * u + edge2x * v,
-      v0y + edge1y * u + edge2y * v,
-      v0z + edge1z * u + edge2z * v,
-    ]
-    let hit_distance = world_distance(model, world_origin, hit)
-    if hit_distance > 0 && hit_distance < nearest {
-      nearest = hit_distance
+    if ray_triangle(
+        hit, origin_x, origin_y, origin_z, direction_x, direction_y, direction_z,
+        v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, 0.0F, 1.0e30F, 0.0F,
+      ) {
+      let hit_distance = world_distance(model, world_origin, [
+        hit.x,
+        hit.y,
+        hit.z,
+      ])
+      if hit_distance > 0 && hit_distance < nearest {
+        nearest = hit_distance
+      }
     }
   }
   if nearest == FAR {

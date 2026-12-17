@@ -223,6 +223,7 @@ fn bake_cast(
   mesh : Mesh,
   bvh : MeshBVH,
   stack : FixedArray[Int32],
+  hit : RayHit,
   origin_x : Float,
   origin_y : Float,
   origin_z : Float,
@@ -307,43 +308,30 @@ fn bake_cast(
       let a = mesh.indices[triangle * 3].reinterpret_as_int()
       let b = mesh.indices[triangle * 3 + 1].reinterpret_as_int()
       let c = mesh.indices[triangle * 3 + 2].reinterpret_as_int()
-      let ax = bake_vertex(mesh, a, 0)
-      let ay = bake_vertex(mesh, a, 1)
-      let az = bake_vertex(mesh, a, 2)
-      let edge_x = bake_vertex(mesh, b, 0) - ax
-      let edge_y = bake_vertex(mesh, b, 1) - ay
-      let edge_z = bake_vertex(mesh, b, 2) - az
-      let edge2_x = bake_vertex(mesh, c, 0) - ax
-      let edge2_y = bake_vertex(mesh, c, 1) - ay
-      let edge2_z = bake_vertex(mesh, c, 2) - az
-      let p_x = direction_y * edge2_z - direction_z * edge2_y
-      let p_y = direction_z * edge2_x - direction_x * edge2_z
-      let p_z = direction_x * edge2_y - direction_y * edge2_x
-      let determinant = edge_x * p_x + edge_y * p_y + edge_z * p_z
-      if determinant > -0.0000001F && determinant < 0.0000001F {
-        continue
-      }
-      let inverse = 1.0F / determinant
-      let t_x = origin_x - ax
-      let t_y = origin_y - ay
-      let t_z = origin_z - az
-      // the small tolerance keeps hits that land exactly on an edge, which is
-      // where a ray along a face from an edge vertex meets the far side
-      let u = (t_x * p_x + t_y * p_y + t_z * p_z) * inverse
-      if u < -0.00001F || u > 1.00001F {
-        continue
-      }
-      let q_x = t_y * edge_z - t_z * edge_y
-      let q_y = t_z * edge_x - t_x * edge_z
-      let q_z = t_x * edge_y - t_y * edge_x
-      let v = (direction_x * q_x + direction_y * q_y + direction_z * q_z) *
-        inverse
-      if v < -0.00001F || u + v > 1.00001F {
-        continue
-      }
-      let t = (edge2_x * q_x + edge2_y * q_y + edge2_z * q_z) * inverse
-      if t > 0.0001F && t < best {
-        best = t
+      // a hit closer than a ten-thousandth is the surface the ray left, and a
+      // ray within a hundred-thousandth of an edge is on it
+      if ray_triangle(
+          hit,
+          origin_x,
+          origin_y,
+          origin_z,
+          direction_x,
+          direction_y,
+          direction_z,
+          bake_vertex(mesh, a, 0),
+          bake_vertex(mesh, a, 1),
+          bake_vertex(mesh, a, 2),
+          bake_vertex(mesh, b, 0),
+          bake_vertex(mesh, b, 1),
+          bake_vertex(mesh, b, 2),
+          bake_vertex(mesh, c, 0),
+          bake_vertex(mesh, c, 1),
+          bake_vertex(mesh, c, 2),
+          0.0001F,
+          best,
+          0.00001F,
+        ) {
+        best = hit.t
       }
     }
   }
@@ -464,6 +452,7 @@ fn bake_mesh(
   }
   let bvh = bake_bvh(mesh)
   let stack : FixedArray[Int32] = FixedArray::make(BAKE_STACK, 0)
+  let ray_hit = RayHit::{ t: 0.0F, x: 0.0F, y: 0.0F, z: 0.0F, }
   for index in 0..<vertex_count {
     let length = bake_normal_length(mesh, index)
     if length < 0.000001F {
@@ -480,6 +469,7 @@ fn bake_mesh(
         mesh,
         bvh,
         stack,
+        ray_hit,
         px - nx * 0.001F,
         py - ny * 0.001F,
         pz - nz * 0.001F,
@@ -516,6 +506,7 @@ fn bake_mesh(
           mesh,
           bvh,
           stack,
+          ray_hit,
           px + nx * 0.001F,
           py + ny * 0.001F,
           pz + nz * 0.001F,

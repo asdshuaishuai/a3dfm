@@ -86,7 +86,11 @@
 //                                        frame differs from its second by more
 //                                        than eight pixels, or when the chapters
 //                                        drawn again in the opposite order do:
-//                                        "repeat and order"); --levers-off
+//                                        "repeat and order"; a tie within the
+//                                        eight prints the pixels it was in: x, y
+//                                        and rgb before -> after, rows from the
+//                                        top, so that one read in a log can be
+//                                        looked at afterwards); --levers-off
 //                                        first takes the four E6 levers out of
 //                                        the page's tier and reads both sides off
 //                                        renderers that never drew with them (the
@@ -366,6 +370,19 @@ async function pageCompare(config) {
     }
     return count;
   };
+  // The pixels two frames differ in, when they are few: where an edge that falls
+  // on a sample point settled one way in one frame and the other way in the
+  // next. Rows count from the top, as both backends' frames are read
+  const tiePixels = (left, right, width, limit = 8) => {
+    const found = [];
+    for (let index = 0; index < left.length && found.length < limit; index += 4) {
+      if (left[index] !== right[index] || left[index + 1] !== right[index + 1] || left[index + 2] !== right[index + 2]) {
+        const at = index / 4;
+        found.push(`(${at % width},${Math.floor(at / width)}) ${left[index]},${left[index + 1]},${left[index + 2]} -> ${right[index]},${right[index + 1]},${right[index + 2]}`);
+      }
+    }
+    return found;
+  };
   const digestPixels = (pixels) => {
     let first = 0x811c9dc5;
     let second = 0x01000193;
@@ -522,6 +539,8 @@ async function pageCompare(config) {
       digests: [digestPixels(webgl2), digestPixels(webgpu)],
       firstDigests: [digestPixels(webgl2First), digestPixels(webgpuFirst)],
       repeatPixels: [pixelsApart(webgl2First, webgl2), pixelsApart(webgpuFirst, webgpu)],
+      repeatTies: [tiePixels(webgl2First, webgl2, width), tiePixels(webgpuFirst, webgpu, width)],
+      orderTies: earlier ? [tiePixels(earlier.webgl2, webgl2, width), tiePixels(earlier.webgpu, webgpu, width)] : null,
       orderPixels: earlier ? [pixelsApart(earlier.webgl2, webgl2), pixelsApart(earlier.webgpu, webgpu)] : null,
     };
   }
@@ -597,7 +616,9 @@ function pageSummarize(frame) {
     digests: frame.digests,
     firstDigests: frame.firstDigests ?? frame.digests,
     repeatPixels: frame.repeatPixels ?? null,
+    repeatTies: frame.repeatTies ?? null,
     orderPixels: frame.orderPixels ?? null,
+    orderTies: frame.orderTies ?? null,
     neutralized: frame.neutralized ?? [],
     switched: frame.switched ?? [],
     textured: frame.textured ?? false,
@@ -710,13 +731,18 @@ async function checkCompare() {
   const repeatOf = (outcome) => outcome.repeatPixels ?? backends.map((_, index) => (outcome.firstDigests[index] !== outcome.digests[index] ? Infinity : 0));
   // what a backend's first and second frame, or its two passes, differ by, in pixels
   const apart = (counts) => backends.map((backend, index) => ` ${backend} ${counts[index]}`).join(",");
+  // what a tie was in, pixel by pixel (x,y and rgb before -> after), so that one seen in a log can be read afterwards
+  const tieLines = (ties) => backends.flatMap((backend, index) => (ties?.[index]?.length ? [`    ${backend}: ${ties[index].join("; ")}`] : []));
   const unrepeated = (outcome) => backends.filter((_, index) => repeatOf(outcome)[index] > tieAllowance);
   for (const outcome of again) {
     const repeat = unrepeated(outcome);
     unrepeatCount += repeat.length;
     failed ||= repeat.length > 0;
     if (repeat.length > 0) console.log(`${outcome.name} drawn in the opposite order: its first frame differs from the second on ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels`);
-    else if (repeatOf(outcome).some((count) => count > 0)) console.log(`${outcome.name} drawn in the opposite order, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+    else if (repeatOf(outcome).some((count) => count > 0)) {
+      console.log(`${outcome.name} drawn in the opposite order, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+      for (const line of tieLines(outcome.repeatTies)) console.log(line);
+    }
   }
   const afterAll = new Map(again.map((outcome) => [outcome.name, outcome]));
   for (const outcome of results) {
@@ -739,7 +765,10 @@ async function checkCompare() {
     failed ||= !same || repeat.length > 0 || carried.length > 0;
     console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinFloor}% within 16; at most ${farLimit}% of the pixels over 48 levels apart)`);
     if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})`);
-    else if (repeatOf(outcome).some((count) => count > 0)) console.log(`  drawn again, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+    else if (repeatOf(outcome).some((count) => count > 0)) {
+      console.log(`  drawn again, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+      for (const line of tieLines(outcome.repeatTies)) console.log(line);
+    }
     if (carried.length > 0) {
       console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")}${apart(order)} pixels (then webgl2/webgpu ${other.digests.join(" / ")})`);
       // what the harness itself did to the chapter in each pass, to tell its own doing from a
@@ -747,7 +776,10 @@ async function checkCompare() {
       // the page's: a cached "coloured" marker that outlived its mesh)
       console.log(`  features taken out of the scene: first pass ${outcome.switched.join(", ") || "none"}, opposite pass ${other.switched.join(", ") || "none"}; differing between the backends: first pass ${outcome.neutralized.join(", ") || "none"}, opposite pass ${other.neutralized.join(", ") || "none"}`);
     }
-    else if (other && order.some((count) => count > 0)) console.log(`  after the other chapters,${apart(order)} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+    else if (other && order.some((count) => count > 0)) {
+      console.log(`  after the other chapters,${apart(order)} pixels apart (within ${tieAllowance}: a rasterization tie)`);
+      for (const line of tieLines(other.orderTies)) console.log(line);
+    }
     console.log(`  ${outcome.size}, draws webgl2/webgpu ${outcome.draws.join("/")}, triangles ${outcome.triangles.join("/")}, state hash ${outcome.hashes ? outcome.hashes.join(" / ") : "n/a"}`);
     console.log(`  mean abs pixel difference ${outcome.meanAbsDiff.toFixed(3)}, ${outcome.pctWithin16.toFixed(2)}% of pixels within 16, ${outcome.pctFar.toFixed(2)}% over 48 levels apart, max ${outcome.maxDiff}, ${outcome.litPixels} lit pixels`);
     console.log(`  pixel digest webgl2/webgpu ${outcome.digests.join(" / ")}`);

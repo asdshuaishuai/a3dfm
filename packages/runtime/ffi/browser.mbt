@@ -674,6 +674,10 @@ pub extern "js" fn wasm_auto_exposure(exports : JsObject) -> Int32 =
   #| (exports) => exports.auto_exposure()
 
 ///|
+pub extern "js" fn wasm_colour_space(exports : JsObject) -> Int32 =
+  #| (exports) => exports.colour_space()
+
+///|
 pub extern "js" fn wasm_sky_table_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.sky_table_address()
 

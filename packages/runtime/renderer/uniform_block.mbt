@@ -71,6 +71,9 @@ pub fn uniform_fields() -> Array[UniformField] {
     // read by the outline's module alone
     uniform_field("outline", "vec4f"),
     uniform_field("pixels", "vec4f"),
+    // read by the colour passes alone: whether the colour maps and the hex
+    // colours of the frame are sRGB (1) or a pure gamma of 2.2 (0)
+    uniform_field("srgb", "f32"),
   ]
 }
 
@@ -124,15 +127,15 @@ pub fn uniform_offsets() -> Array[Int32] {
 }
 
 ///|
-// the block's size in floats, padding at its end included: the outline's module
-// declares its last field
+// the block's size in floats, padding at its end included: a uniform buffer
+// holds whole vec4s, whatever the last field of the block is (the outline's
+// module declares the last one before the colour passes' own)
 pub fn uniform_floats() -> Int32 {
   let fields = uniform_fields()
   let offsets = uniform_offsets()
   let last = fields.length() - 1
   let size = offsets[last] + uniform_length(fields[last])
-  let align = uniform_align(fields[last].kind)
-  (size + align - 1) / align * align
+  (size + 3) / 4 * 4
 }
 
 ///|

@@ -2168,6 +2168,138 @@ async function pageOracles(config) {
       openExpected: withMap(openShares, 1, aoMapLevel),
       screen: screenOcclusion,
     };
+    // The sRGB colour space (environment({ colourSpace: "srgb" })). An emissive
+    // quad wearing a grey ramp of eight levels, one texel each, read at the
+    // pixel of each texel's centre: the byte the shader reads is the standard's
+    // curve of the texel, and the pixel is its closed form through the emission
+    // (twice the decoded colour), ACES and sRGB. Under the default gamma of 2.2
+    // the darkest level is a fifth of the light it should be. And a 64 by 64
+    // checkerboard of black and white texels shown eight pixels wide: its centre
+    // is a mip level, uniform from the first on, half the light of white when the
+    // levels are averaged in linear light and 22% of it when the bytes are
+    // averaged and read through either curve. An emissive map and a vertex
+    // colour are an author's colour the same way, and read the same two.
+    const greyRamp = [8, 16, 24, 32, 48, 64, 96, 128];
+    const decodeSrgb = (byte) => { const value = byte / 255; return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; };
+    const decodeGamma = (byte) => (byte / 255) ** 2.2;
+    const rampPixels = [].concat(...greyRamp.map((level) => [level, level, level, 255]));
+    const checkerPixels = [];
+    for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) { const white = (x + y) % 2; checkerPixels.push(255 * white, 255 * white, 255 * white, 255); }
+    const colourScene = async (colourSpace, makeTexture, scale, name, bind = (quad, texture) => engine.texture(quad, texture.id)) => {
+      engine.reset(93);
+      const texture = makeTexture();
+      // a quad of two units facing the camera, its u along x and its v along y
+      const quadMesh = engine.uploadMesh([
+        -1, -1, 0, 0, 0, 1, 0, 0,
+        1, -1, 0, 0, 0, 1, 1, 0,
+        1, 1, 0, 0, 0, 1, 1, 1,
+        -1, 1, 0, 0, 0, 1, 0, 1,
+      ], [0, 1, 2, 0, 2, 3]);
+      const quad = engine.spawnMesh({ meshId: quadMesh.id, position: [0, 0, 0], scale: [scale, scale, 1], color: 0xffffff }).lastSpawned;
+      bind(quad, texture);
+      engine.material(quad, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(quad, 0);
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([0, 0, 6], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0, colourSpace });
+      const shot = await capture(engine, backend, `${name}-${colourSpace}`);
+      const plan = engine.renderPlan();
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      return { shot, plan, frameWidth, frameHeight };
+    };
+    const greyAt = (frame, at) => {
+      const x = Math.min(frame.frameWidth - 1, Math.max(0, Math.round(at[0])));
+      const y = Math.min(frame.frameHeight - 1, Math.max(0, Math.round(at[1])));
+      const base = (y * frame.frameWidth + x) * 4;
+      return (frame.shot[base] + frame.shot[base + 1] + frame.shot[base + 2]) / 3;
+    };
+    // nearest: a pixel a fraction of a texel off the texel's centre must not take a
+    // share of the level beside it, which the shader would decode as another byte
+    const rampTexture = () => engine.uploadTexture({ width: 8, height: 1, pixels: rampPixels, wrap: 1, filter: 0 });
+    const checkerTexture = () => engine.uploadTexture({ width: 64, height: 64, pixels: checkerPixels, wrap: 0, filter: 1 });
+    const rampOf = async (colourSpace) => {
+      const frame = await colourScene(colourSpace, rampTexture, 1, "ramp");
+      // the quad is two units wide and its u runs along x: texel i sits at x = (i + 0.5) / 4 - 1
+      return greyRamp.map((level, index) => greyAt(frame, project(frame.plan, [(index + 0.5) / 4 - 1, 0, 0])));
+    };
+    const rampSrgb = await rampOf("srgb");
+    const rampGamma = await rampOf("gamma22");
+    // eight pixels wide: the centre is three levels up the checkerboard's chain
+    const widthProbe = await colourScene("srgb", checkerTexture, 1, "checker-probe");
+    const pixelsPerUnit = Math.abs(project(widthProbe.plan, [1, 0, 0])[0] - project(widthProbe.plan, [-1, 0, 0])[0]) / 2;
+    const checkerScale = 8 / (2 * pixelsPerUnit);
+    const checkerOf = async (colourSpace) => {
+      const frame = await colourScene(colourSpace, checkerTexture, checkerScale, "checker");
+      // the centre and the pixels round it, as display bytes
+      return patchMean(frame.shot, project(frame.plan, [0, 0, 0]));
+    };
+    const checkerSrgb = await checkerOf("srgb");
+    const checkerGamma = await checkerOf("gamma22");
+    // the ramp and the checkerboard bound to the emissive slot of a quad with no colour map
+    const asEmissive = (quad, texture) => engine.emissiveTexture(quad, texture.id);
+    const emissiveOf = async (makeTexture, scale, name, colourSpace) => {
+      const frame = await colourScene(colourSpace, makeTexture, scale, name, asEmissive);
+      const at = makeTexture === checkerTexture ? [0, 0, 0] : null;
+      if (at) return patchMean(frame.shot, project(frame.plan, at)).reduce((sum, value) => sum + value, 0) / 3;
+      return greyRamp.map((level, index) => greyAt(frame, project(frame.plan, [(index + 0.5) / 4 - 1, 0, 0])));
+    };
+    // eight strips of the quad side by side, each the vertex colour of its level
+    const vertexRamp = async (colourSpace) => {
+      engine.reset(93);
+      const vertices = [];
+      const indices = [];
+      const colours = [];
+      greyRamp.forEach((level, index) => {
+        const x0 = -1 + index / 4;
+        const x1 = x0 + 0.25;
+        const base = index * 4;
+        vertices.push(x0, -1, 0, 0, 0, 1, 0, 0, x1, -1, 0, 0, 0, 1, 0, 0, x1, 1, 0, 0, 0, 1, 0, 0, x0, 1, 0, 0, 0, 1, 0, 0);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        for (let corner = 0; corner < 4; corner += 1) colours.push(level / 255, level / 255, level / 255);
+      });
+      const mesh = engine.uploadMesh(vertices, indices);
+      engine.vertexColours(mesh.id, colours);
+      const quad = engine.spawnMesh({ meshId: mesh.id, position: [0, 0, 0], scale: [1, 1, 1], color: 0xffffff }).lastSpawned;
+      engine.material(quad, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+      engine.specular(quad, 0);
+      engine.camera([0, 0, 6], [0, 0, 0]);
+      engine.light([0, 0, 6], 0x000000);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0, colourSpace });
+      const shot = await capture(engine, backend, `vertex-${colourSpace}`);
+      const plan = engine.renderPlan();
+      const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
+      const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
+      const frame = { shot, plan, frameWidth, frameHeight };
+      return greyRamp.map((level, index) => greyAt(frame, project(plan, [(index + 0.5) / 4 - 1, 0, 0])));
+    };
+    const colourSpaces = {
+      levels: greyRamp,
+      closed: greyRamp.map((level) => toTonedBytes(2 * decodeSrgb(level))),
+      srgb: rampSrgb,
+      gamma: rampGamma,
+      checker: {
+        srgb: checkerSrgb.reduce((sum, value) => sum + value, 0) / checkerSrgb.length,
+        gamma: checkerGamma.reduce((sum, value) => sum + value, 0) / checkerGamma.length,
+        expected: toTonedBytes(2 * decodeSrgb(188)),
+        legacy: toTonedBytes(2 * decodeGamma(128)),
+        pixels: 2 * pixelsPerUnit * checkerScale,
+      },
+      emissive: {
+        srgb: await emissiveOf(rampTexture, 1, "emissive-ramp", "srgb"),
+        gamma: await emissiveOf(rampTexture, 1, "emissive-ramp", "gamma22"),
+        checker: {
+          srgb: await emissiveOf(checkerTexture, checkerScale, "emissive-checker", "srgb"),
+          expected: toTonedBytes(2 * decodeSrgb(188)),
+          pixels: 2 * pixelsPerUnit * checkerScale,
+        },
+      },
+      vertex: {
+        srgb: await vertexRamp("srgb"),
+        gamma: await vertexRamp("gamma22"),
+        closed: greyRamp.map((level) => toTonedBytes(2 * level / 255)),
+      },
+    };
     // Parallax offset mapping: a flat emissive plane whose texture is a ramp in
     // u and v, under a constant height map. With one step and a constant height the
     // lookup moves by the tangential part of the view vector times height / facing,
@@ -5787,6 +5919,7 @@ async function pageOracles(config) {
       stillLevel: { measured: faceLevel(stillAa), expected: faceLevel(stillPlain) },
       bakeMap,
       aoMap,
+      colourSpaces,
       heightParallax,
       heightBump,
       heightSearch,
@@ -6148,6 +6281,35 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         console.log(`  ${"aoMap".padEnd(17)} ${ok ? "pass" : "FAIL"}  floor under a constant occlusion map of 128: open point under ambient light alone over without the map ${finding.indirect.toFixed(3)} (closed form ${finding.openExpected.toFixed(3)} for a map of 128 beside the untouched specular share), under the key light alone ${finding.direct.toFixed(3)} (1), and at the screen-occluded corner (occlusion ${finding.screen.toFixed(3)}) ${finding.combine.toFixed(3)} against the minimum ${finding.expected.toFixed(3)} (5%, 2%, 5%)`);
         if (process.env.TRACE) console.log(`  ao map raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.colourSpaces;
+        const ramp = Math.max(...finding.srgb.map((value, index) => Math.abs(value - finding.closed[index])));
+        const gamma = Math.max(...finding.gamma.map((value, index) => Math.abs(value - finding.closed[index])));
+        const okRamp = ramp <= 1;
+        failed ||= !okRamp;
+        console.log(`  ${"srgbDecode".padEnd(17)} ${okRamp ? "pass" : "FAIL"}  an emissive quad wearing a grey ramp of ${finding.levels.join(", ")} under the sRGB colour space: every level within 1 display level of the closed form (worst ${ramp.toFixed(2)}; under the gamma of 2.2 the worst is ${gamma.toFixed(2)}, and the darkest of the eight is there a fifth of the light it is read as: ${((8 / 255) ** 2.2).toFixed(5)} against ${((8 / 255) / 12.92).toFixed(5)}`);
+        const checker = finding.checker;
+        const okMips = Math.abs(checker.srgb - checker.expected) <= 2;
+        failed ||= !okMips;
+        console.log(`  ${"mipLinear".padEnd(17)} ${okMips ? "pass" : "FAIL"}  a 64 by 64 checkerboard of black and white shown ${checker.pixels.toFixed(0)} pixels wide under the sRGB colour space: the centre reads ${checker.srgb.toFixed(0)} against the closed form ${checker.expected.toFixed(0)} (half the light of white); its bytes averaged and read as the gamma of 2.2 it reads ${checker.gamma.toFixed(0)} (closed form ${checker.legacy.toFixed(0)})`);
+        {
+          const emissive = finding.emissive;
+          const ramp = Math.max(...emissive.srgb.map((value, index) => Math.abs(value - finding.closed[index])));
+          const checker = Math.abs(emissive.checker.srgb - emissive.checker.expected);
+          const ok = ramp <= 1 && checker <= 2;
+          failed ||= !ok;
+          console.log(`  ${"srgbEmissive".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same ramp bound as the emissive map of a white quad under the sRGB colour space: every level within 1 display level of the closed form (worst ${ramp.toFixed(2)}); the checkerboard as an emissive map, shown ${emissive.checker.pixels.toFixed(0)} pixels wide, reads ${emissive.checker.srgb.toFixed(0)} against the closed form ${emissive.checker.expected.toFixed(0)}`);
+        }
+        {
+          const vertex = finding.vertex;
+          const srgb = Math.max(...vertex.srgb.map((value, index) => Math.abs(value - finding.closed[index])));
+          const gamma = Math.max(...vertex.gamma.map((value, index) => Math.abs(value - vertex.closed[index])));
+          const ok = srgb <= 1 && gamma <= 1;
+          failed ||= !ok;
+          console.log(`  ${"srgbVertex".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same eight levels as the vertex colours of eight white quads under the sRGB colour space: every level within 1 display level of the closed form (worst ${srgb.toFixed(2)}); under the gamma of 2.2 a vertex colour is a linear factor, and the eight read as the bytes they are (worst ${gamma.toFixed(2)})`);
+        }
+        if (process.env.TRACE) console.log(`  colour spaces raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.heightParallax;

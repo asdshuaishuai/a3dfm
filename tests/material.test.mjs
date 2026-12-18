@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { build_instance_groups,
-  build_mip_chain, create_agent_field,
-  shadow_instance_groups } from "../_build/js/release/build/packages/runtime/runtime.js";
+  build_mip_chain, build_mip_chain_linear, create_agent_field,
+  linear_color, linear_color_as, shadow_instance_groups } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
 
 test("texture bytes come from a byte array or a plain array of bytes, and nothing else", () => {
@@ -660,6 +660,50 @@ test("mip chains are box filtered down to a single texel", () => {
   assert.deepEqual(tall.map((level) => [level.width, level.height]), [[1, 2], [1, 1]]);
   assert.ok(tall.every((level) => Array.from(level.pixels).every((value) => value === 200)));
   assert.equal(build_mip_chain([1, 2, 3, 4], 1, 1).length, 0);
+});
+
+test("under the sRGB colour space a colour map's mip chain is averaged in linear light; alpha and data are averaged as they are", () => {
+  const decode = (byte) => { const value = byte / 255; return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; };
+  const encode = (value) => value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+  // a checkerboard of black and white: every level from the first on is one tone
+  const checker = new Uint8Array(64 * 64 * 4);
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) checker.set([255 * ((x + y) % 2), 255 * ((x + y) % 2), 255 * ((x + y) % 2), 255], (y * 64 + x) * 4);
+  }
+  const light = build_mip_chain_linear(checker, 64, 64);
+  const bytes = build_mip_chain(checker, 64, 64);
+  assert.deepEqual(light.map((level) => [level.width, level.height]), [[32, 32], [16, 16], [8, 8], [4, 4], [2, 2], [1, 1]]);
+  assert.deepEqual(bytes.map((level) => [level.width, level.height]), light.map((level) => [level.width, level.height]));
+  // half the light of white is the byte 188 in sRGB; the bytes themselves average to 128
+  for (const level of light) assert.deepEqual(Array.from(level.pixels).slice(0, 4), [188, 188, 188, 255]);
+  for (const level of bytes) assert.deepEqual(Array.from(level.pixels).slice(0, 4), [128, 128, 128, 255]);
+  // two tones side by side: the mean of their light, encoded; not the mean of their bytes
+  const pair = new Uint8Array([64, 64, 64, 255, 192, 192, 192, 255]);
+  // rounded half up, as the chain writes a byte
+  const mixed = Math.floor(encode((decode(64) + decode(192)) / 2) * 255 + 0.5);
+  assert.deepEqual(Array.from(build_mip_chain_linear(pair, 2, 1)[0].pixels), [mixed, mixed, mixed, 255]);
+  assert.deepEqual(Array.from(build_mip_chain(pair, 2, 1)[0].pixels), [128, 128, 128, 255]);
+  // a texture that is one value is the same under either space, alpha included
+  const flat = new Uint8Array(4 * 2 * 4).fill(200);
+  assert.deepEqual(Array.from(build_mip_chain_linear(flat, 4, 2)[0].pixels), Array.from(build_mip_chain(flat, 4, 2)[0].pixels));
+  assert.deepEqual(Array.from(build_mip_chain_linear(flat, 4, 2)[0].pixels).slice(0, 4), [200, 200, 200, 200]);
+  // an odd size keeps the floor division of the chain the renderers always had
+  const odd = new Uint8Array([255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255]);
+  // two red texels and a green one: a third of the light of white in each of the two channels
+  assert.deepEqual(Array.from(build_mip_chain_linear(odd, 3, 1)[0].pixels).slice(0, 4), [Math.floor(encode(decode(255) * 2 / 3) * 255 + 0.5), Math.floor(encode(decode(255) / 3) * 255 + 0.5), 0, 255]);
+});
+
+test("a hex colour on its way to radiance follows the colour space: the two curves part in the dark", () => {
+  const decode = (byte) => { const value = byte / 255; return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; };
+  const dark = linear_color_as("#080810", 1);
+  assert.ok(Math.abs(dark[0] - decode(8)) < 2e-6, String(dark[0]));
+  assert.ok(Math.abs(dark[2] - decode(16)) < 2e-6, String(dark[2]));
+  // the default reads a pure gamma of 2.2, and the frame's own reader says the same
+  const gamma = linear_color_as("#080810", 0);
+  assert.ok(Math.abs(gamma[0] - (8 / 255) ** 2.2) < 1e-6, String(gamma[0]));
+  assert.equal(linear_color("#080810")[0], gamma[0]);
+  // the eighth level: 0.0024 of the white under sRGB, 0.0005 under the gamma
+  assert.ok(dark[0] / gamma[0] > 4.9 && dark[0] / gamma[0] < 5.0);
 });
 
 test("an occlusion map and a height map bind to an entity and scale their commands", () => {

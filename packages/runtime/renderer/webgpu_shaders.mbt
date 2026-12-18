@@ -202,6 +202,9 @@ const WGPU_U_OUTLINE : Int32 = 216
 const WGPU_U_OUTLINE_PIXELS : Int32 = 220
 
 ///|
+const WGPU_U_SRGB : Int32 = 224
+
+///|
 // every offset the writer names, with the field of the uniform block's table it
 // stands for (uniform_block.mbt), in the order the block lays them: a test holds
 // the two together
@@ -255,6 +258,7 @@ pub fn uniform_named() -> Array[(String, Int32)] {
     ("toon", WGPU_U_TOON),
     ("outline", WGPU_U_OUTLINE),
     ("pixels", WGPU_U_OUTLINE_PIXELS),
+    ("srgb", WGPU_U_SRGB),
   ]
 }
 
@@ -263,6 +267,18 @@ pub fn uniform_named() -> Array[(String, Int32)] {
 pub fn uniform_block_floats() -> Int32 {
   UNIFORM_BYTES / 4
 }
+
+///|
+// an author's colour on its way to light, for every module that reads one: the
+// sRGB transfer function's decode, and a vertex colour under the scene's space
+const SRGB_DECODE_WGSL : String =
+  #|fn srgbToLinear(c: vec3f) -> vec3f {
+  #|  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
+  #|}
+  #|fn vertexLight(c: vec3f) -> vec3f {
+  #|  return select(c, srgbToLinear(min(c, vec3f(1.0))), uniforms.srgb > 0.5);
+  #|}
+  #|
 
 ///|
 fn main_shader() -> String {
@@ -506,6 +522,7 @@ fn main_shader() -> String {
     #|  }
     #|  return vec4f(0.0);
     #|}
+    #|
     #|
     #|fn patternFactor(position: vec3f, normal: vec3f, pattern: vec4f) -> f32 {
     #|  if (pattern.x < 0.5) { return 1.0; }
@@ -916,7 +933,11 @@ fn main_shader() -> String {
     #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
     #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
     #|  let texel = textureSample(baseTexture, baseSampler, uv);
-    #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
+    #|  var texelColour = pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2));
+    #|  if (uniforms.srgb > 0.5) {
+    #|    texelColour = srgbToLinear(min(texel.rgb, vec3f(1.0)));
+    #|  }
+    #|  var base = patternBase * mix(vec3f(1.0), texelColour, uniforms.textureFlags.x) * mix(vec3f(1.0), vertexLight(input.vertexColour.rgb), uniforms.pattern.w);
     #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
     #|  var roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
     #|  if (cutoutPass && uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity * texel.a < 0.5) {
@@ -1131,7 +1152,11 @@ fn main_shader() -> String {
     #|  }
     #|  let clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
     #|  ambient += environment * clamp(vec3f(0.04) * clearcoatAB.x + vec3f(clearcoatAB.y), vec3f(0.0), vec3f(1.0)) * clearcoat;
-    #|  let emission = mix(base, textureSample(emissiveTexture, emissiveSampler, uv).rgb, uniforms.textureFlags.w);
+    #|  var emissiveTexel = textureSample(emissiveTexture, emissiveSampler, uv).rgb;
+    #|  if (uniforms.srgb > 0.5) {
+    #|    emissiveTexel = srgbToLinear(min(emissiveTexel, vec3f(1.0)));
+    #|  }
+    #|  let emission = mix(base, emissiveTexel, uniforms.textureFlags.w);
     #|  var color = direct + ambient + emission * emissive * 2.0;
     #|  if (uniforms.fog.x > 0.0001) {
     #|    // aerial perspective: exponential in view depth toward the sky colour along the
@@ -1207,7 +1232,13 @@ fn main_shader() -> String {
     #|  return vec4f(surface, outOpacity);
     #|}
     #|
-  head + "\n\n" + uniform_struct_to("Uniforms", "toon") + "\n\n" + passes
+  head +
+  "\n\n" +
+  uniform_struct_to("Uniforms", "srgb") +
+  "\n\n" +
+  SRGB_DECODE_WGSL +
+  "\n\n" +
+  passes
 }
 
 ///|
@@ -1453,6 +1484,7 @@ fn param_shader() -> String {
     #|  return output;
     #|}
     #|
+    #|
     #|fn patternFactor(position: vec3f, normal: vec3f, pattern: vec4f) -> f32 {
     #|  if (pattern.x < 0.5) { return 1.0; }
     #|  if (pattern.x > 2.5) { return 1.0; }
@@ -1590,7 +1622,11 @@ fn param_shader() -> String {
     #|  let v = normalize(uniforms.cameraPosition.xyz - input.worldPosition);
     #|  let patternBase = input.color * patternFactor(input.worldPosition, n, uniforms.pattern);
     #|  let texel = textureSample(baseTexture, baseSampler, uv);
-    #|  var base = patternBase * mix(vec3f(1.0), pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2)), uniforms.textureFlags.x) * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
+    #|  var texelColour = pow(max(texel.rgb, vec3f(0.0)), vec3f(2.2));
+    #|  if (uniforms.srgb > 0.5) {
+    #|    texelColour = srgbToLinear(min(texel.rgb, vec3f(1.0)));
+    #|  }
+    #|  var base = patternBase * mix(vec3f(1.0), texelColour, uniforms.textureFlags.x) * mix(vec3f(1.0), vertexLight(input.vertexColour.rgb), uniforms.pattern.w);
     #|  let metallic = clamp(input.material.x * mix(1.0, textureSample(metallicTexture, metallicSampler, uv).b, uniforms.metallicFlag), 0.0, 1.0);
     #|  let roughness = clamp(input.material.y * mix(1.0, textureSample(roughnessTexture, roughnessSampler, uv).g, uniforms.textureFlags.z), 0.04, 1.0);
     #|  if (uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity * texel.a < 0.5) {
@@ -1625,7 +1661,11 @@ fn param_shader() -> String {
     #|  return output;
     #|}
     #|
-  uniform_struct_to("Uniforms", "parallaxOcclusion") + "\n\n" + passes
+  uniform_struct_to("Uniforms", "srgb") +
+  "\n\n" +
+  SRGB_DECODE_WGSL +
+  "\n\n" +
+  passes
 }
 
 ///|
@@ -2102,7 +2142,7 @@ fn line_shader() -> String {
     #|  if (uniforms.opacityMode > 1.5 && uniforms.opacityMode < 2.5 && uniforms.opacity < 0.5) {
     #|    discard;
     #|  }
-    #|  let base = uniforms.color.xyz * mix(vec3f(1.0), input.vertexColour.rgb, uniforms.pattern.w);
+    #|  let base = uniforms.color.xyz * mix(vec3f(1.0), vertexLight(input.vertexColour.rgb), uniforms.pattern.w);
     #|  let lit = base * (1.0 + uniforms.material.z) * uniforms.viewport.w;
     #|  let surface = select(lineToSrgb(lineAcesFilm(lit)), lit, uniforms.linear > 0.5);
     #|  if (uniforms.opacityMode > 2.5) {
@@ -2111,7 +2151,11 @@ fn line_shader() -> String {
     #|  let alpha = select(uniforms.opacity, 1.0, uniforms.opacityMode > 0.5 && uniforms.opacityMode < 1.5);
     #|  return vec4f(surface, alpha);
     #|}
-  uniform_struct_to("Uniforms", "toon") + "\n\n" + passes
+  uniform_struct_to("Uniforms", "srgb") +
+  "\n\n" +
+  SRGB_DECODE_WGSL +
+  "\n\n" +
+  passes
 }
 
 ///|

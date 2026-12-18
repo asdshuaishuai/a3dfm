@@ -676,3 +676,66 @@ test("the lens is gated environment state: a shut aperture leaves every hash alo
   engine.rollbackRevision();
   assert.equal(engine.observe().stateHashHex, before);
 });
+
+test("colourSpace is scene state: the default leaves every hash alone, srgb joins the state, install and plan hashes, and the wood is encoded by it", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  for (const target of [plain, engine]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+  }
+  // the twin is asked the same number of times, with the default
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(engine.environment({ colourSpace: "gamma22" }).lastError, 0);
+  assert.equal(engine.observe().environment.colourSpace, "gamma22");
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  const bad = engine.environment({ colourSpace: "linear" });
+  assert.equal(bad.lastError, -5);
+  assert.ok(bad.diagnostics.some((entry) => entry.code === "AF202" && entry.param === "colourSpace"));
+  assert.equal(engine.environment({ colourSpace: 1 }).lastError, -5);
+  assert.equal(engine.observe().environment.colourSpace, "gamma22");
+  // srgb is in every hash and in the observation, the manifest and the plan
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(engine.environment({ colourSpace: "srgb" }).lastError, 0);
+  assert.equal(engine.observe().environment.colourSpace, "srgb");
+  assert.equal(engine.installManifest().environment.colourSpace, "srgb");
+  assert.equal(engine.renderPlan().environment.colourSpace, "srgb");
+  assert.notEqual(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.notEqual(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  assert.notEqual(engine.canonicalDigest().worldSha256, plain.canonicalDigest().worldSha256);
+  // and out of every hash again
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(engine.environment({ colourSpace: "gamma22" }).lastError, 0);
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  // a staged revision holds it, and a rollback drops it
+  const before = engine.observe().stateHashHex;
+  engine.beginRevision();
+  assert.equal(engine.environment({ colourSpace: "srgb" }).lastError, 0);
+  assert.equal(engine.observeActive().environment.colourSpace, "srgb");
+  engine.rollbackRevision();
+  assert.equal(engine.observe().environment.colourSpace, "gamma22");
+  assert.equal(engine.observe().stateHashHex, before);
+  // the procedural wood is encoded by the colour space at the time of the call: another
+  // texture under srgb, and the same spec still answers with the texture of its own space
+  const spec = { kind: "wood", width: 16, height: 16, seed: 3 };
+  const gammaWood = engine.uploadProceduralTexture(spec);
+  assert.equal(gammaWood.code, 0);
+  assert.equal(engine.environment({ colourSpace: "srgb" }).lastError, 0);
+  const srgbWood = engine.uploadProceduralTexture(spec);
+  assert.equal(srgbWood.code, 0);
+  assert.notEqual(srgbWood.id, gammaWood.id);
+  assert.notEqual(srgbWood.hashHex, gammaWood.hashHex);
+  assert.equal(engine.uploadProceduralTexture(spec).id, srgbWood.id);
+  assert.equal(engine.environment({ colourSpace: "gamma22" }).lastError, 0);
+  assert.equal(engine.uploadProceduralTexture(spec).id, gammaWood.id);
+  // a data map is one texture whatever the space
+  const data = { kind: "woodNormal", width: 16, height: 16, seed: 3 };
+  const normal = engine.uploadProceduralTexture(data).id;
+  assert.equal(engine.environment({ colourSpace: "srgb" }).lastError, 0);
+  assert.equal(engine.uploadProceduralTexture(data).id, normal);
+});

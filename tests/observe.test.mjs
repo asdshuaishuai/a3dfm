@@ -139,7 +139,7 @@ test("every value in a compact listing is the full observation's value at four d
   engine.track({ id: 1, target: sheet, property: "uvOffset", kind: "keys", length: 60, keys: [[0, 0, 0, 0], [60, 0.25, -0.125, 0]] });
   engine.cameraFocal([4, 3.25, 6], [0, 0.5, 0], 2);
   engine.light([3, 8, -5], 0xffe0b0);
-  engine.environment({ exposure: 1.5, ambientColor: 0x8090a0, aoStrength: 0.4, haze: 0.2, hazeDistance: 4, ambientModel: "sky" });
+  engine.environment({ exposure: 1.5, ambientColor: 0x8090a0, aoStrength: 0.4, haze: 0.2, hazeDistance: 4, ambientModel: "sky", colourSpace: "srgb" });
   engine.renderAt(60);
   const text = engine.observeText({ all: true }).text;
   assert.ok(
@@ -181,7 +181,7 @@ test("every value in a compact listing is the full observation's value at four d
   assert.ok(text.includes(`e${sheet} shape=cube position=${vector([-2, 1, 0])} scale=${vector([1, 1, 0.1])} color=#ffffff uvOffset=[0.2500, -0.1250]`), text);
   assert.ok(text.includes(`camera position=${vector([4, 3.25, 6])} target=${vector([0, 0.5, 0])} focal=${q4(2)}`), text);
   assert.ok(text.includes(`light position=${vector([3, 8, -5])} color=#ffe0b0`), text);
-  assert.equal(text.split("\n").find((line) => line.startsWith("environment ")), "environment exposure=1.5000 ambientColor=#8090a0 aoStrength=0.4000 ambientModel=sky haze=0.2000 hazeDistance=4.0000");
+  assert.equal(text.split("\n").find((line) => line.startsWith("environment ")), "environment exposure=1.5000 ambientColor=#8090a0 aoStrength=0.4000 ambientModel=sky haze=0.2000 hazeDistance=4.0000 colourSpace=srgb");
   assert.ok(text.endsWith("\ntracks=1"), text);
 });
 

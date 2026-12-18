@@ -170,9 +170,22 @@ const OUTLINE_FRAGMENT_SOURCE : String =
 ///|
 
 ///|
+// an author's colour on its way to light, for every module that reads one: the
+// sRGB transfer function's decode, and a vertex colour under the scene's space
+const SRGB_DECODE_GLSL : String =
+  #|vec3 srgbToLinear(vec3 c) {
+  #|  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+  #|}
+  #|vec3 vertexLight(vec3 c) {
+  #|  return uSrgb > 0.5 ? srgbToLinear(min(c, vec3(1.0))) : c;
+  #|}
+  #|
+
+///|
 const FRAGMENT_HEAD : String =
   #|#version 300 es
   #|precision highp float;
+  #|uniform float uSrgb;
 
 ///|
 // the height map is a volume under the macro surface, and a ray that reads it
@@ -348,7 +361,7 @@ const REFRACTION_SOURCE : String =
   #|}
 
 ///|
-const FRAGMENT_SOURCE : String =
+const FRAGMENT_HELPERS : String =
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
   #|in vec3 vLocalLight;
@@ -726,6 +739,10 @@ const FRAGMENT_SOURCE : String =
   #|
 
 ///|
+// the helpers, and then the decode every module that reads an author's colour shares
+const FRAGMENT_SOURCE : String = FRAGMENT_HELPERS + SRGB_DECODE_GLSL
+
+///|
 const FRAGMENT_TAIL : String =
   #|void main() {
   #|  vec2 uv = vUv;
@@ -765,7 +782,11 @@ const FRAGMENT_TAIL : String =
   #|  vec3 v = normalize(uCameraPosition - vWorldPosition);
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
   #|  vec4 texel = texture(uTexture, uv);
-  #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
+  #|  vec3 texelColour = pow(max(texel.rgb, vec3(0.0)), vec3(2.2));
+  #|  if (uSrgb > 0.5) {
+  #|    texelColour = srgbToLinear(min(texel.rgb, vec3(1.0)));
+  #|  }
+  #|  vec3 base = patternBase * mix(vec3(1.0), texelColour, uTextureFlags.x) * mix(vec3(1.0), vertexLight(vColour.rgb), uPattern.w);
   #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
   #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
   #|#ifdef CUTOUT
@@ -974,7 +995,11 @@ const FRAGMENT_TAIL : String =
   #|#endif
   #|  vec2 clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
   #|  ambient += environment * clamp(vec3(0.04) * clearcoatAB.x + clearcoatAB.y, 0.0, 1.0) * clearcoat;
-  #|  vec3 emission = mix(base, texture(uEmissiveTexture, uv).rgb, uTextureFlags.w);
+  #|  vec3 emissiveTexel = texture(uEmissiveTexture, uv).rgb;
+  #|  if (uSrgb > 0.5) {
+  #|    emissiveTexel = srgbToLinear(min(emissiveTexel, vec3(1.0)));
+  #|  }
+  #|  vec3 emission = mix(base, emissiveTexel, uTextureFlags.w);
   #|  vec3 color = direct + ambient + emission * emissive * 2.0;
   #|  if (uHaze.x > 0.0001) {
   #|    float viewDepth = length(uCameraPosition - vWorldPosition);
@@ -1725,7 +1750,11 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|  vec3 patternBase = uBaseColor * patternFactor(vWorldPosition, n, uPattern);
   #|  vec4 texel = texture(uTexture, uv);
   #|  if (uOpacityMode == 2 && uOpacity * texel.a < 0.5) discard;
-  #|  vec3 base = patternBase * mix(vec3(1.0), pow(max(texel.rgb, vec3(0.0)), vec3(2.2)), uTextureFlags.x) * mix(vec3(1.0), vColour.rgb, uPattern.w);
+  #|  vec3 texelColour = pow(max(texel.rgb, vec3(0.0)), vec3(2.2));
+  #|  if (uSrgb > 0.5) {
+  #|    texelColour = srgbToLinear(min(texel.rgb, vec3(1.0)));
+  #|  }
+  #|  vec3 base = patternBase * mix(vec3(1.0), texelColour, uTextureFlags.x) * mix(vec3(1.0), vertexLight(vColour.rgb), uPattern.w);
   #|  float metallic = clamp(uMaterial.x * mix(1.0, texture(uMetallicTexture, uv).b, uMetallicFlag), 0.0, 1.0);
   #|  float roughness = clamp(uMaterial.y * mix(1.0, texture(uRoughnessTexture, uv).g, uTextureFlags.z), 0.04, 1.0);
   #|  float foam = 0.0;
@@ -3063,7 +3092,7 @@ const LINE_VERTEX_SOURCE : String =
   #|}
 
 ///|
-const LINE_FRAGMENT_SOURCE : String =
+const LINE_FRAGMENT_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|in vec4 vColour;
@@ -3074,6 +3103,7 @@ const LINE_FRAGMENT_SOURCE : String =
   #|uniform int uOpacityMode;
   #|uniform float uLinear;
   #|uniform float uColoured;
+  #|uniform float uSrgb;
   #|out vec4 outColor;
   #|vec3 acesFilm(vec3 x) {
   #|  float a = 2.51;
@@ -3088,11 +3118,15 @@ const LINE_FRAGMENT_SOURCE : String =
   #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
   #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
   #|}
+  #|
+
+///|
+const LINE_FRAGMENT_MAIN : String =
   #|void main() {
   #|  if (uOpacityMode == 2 && uOpacity < 0.5) {
   #|    discard;
   #|  }
-  #|  vec3 base = uBaseColor * mix(vec3(1.0), vColour.rgb, uColoured);
+  #|  vec3 base = uBaseColor * mix(vec3(1.0), vertexLight(vColour.rgb), uColoured);
   #|  vec3 lit = base * (1.0 + uEmissive) * uExposure;
   #|  vec3 surface = uLinear > 0.5 ? lit : toSrgb(acesFilm(lit));
   #|  if (uOpacityMode == 3) {
@@ -3102,6 +3136,11 @@ const LINE_FRAGMENT_SOURCE : String =
   #|    outColor = vec4(surface, alpha);
   #|  }
   #|}
+
+///|
+const LINE_FRAGMENT_SOURCE : String = LINE_FRAGMENT_HEAD +
+  SRGB_DECODE_GLSL +
+  LINE_FRAGMENT_MAIN
 
 ///|
 const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =

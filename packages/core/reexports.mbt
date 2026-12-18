@@ -167,6 +167,8 @@ pub using @assets {
   mesh_noise_smooth,
   noise_hash,
   paint_surface,
+  colour_to_encoded,
+  colour_to_linear,
   field_bake,
   field_word_float,
   paint_validate,

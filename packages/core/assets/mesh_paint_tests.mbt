@@ -77,7 +77,14 @@ fn paint_spec_seam(
     seeds: FixedArray::makei(seeds.length(), fn(index : Int32) -> PaintSeed {
       seeds[index]
     }),
+    colour_space: 0,
   }
+}
+
+///|
+// the same spec under the sRGB colour space
+fn in_srgb(spec : PaintSpec) -> PaintSpec {
+  { ..spec, colour_space: 1, }
 }
 
 ///|
@@ -255,6 +262,90 @@ test "a flat chart interpolates smoothly between its seeds, the same at every re
       fail(
         "the same uv reads \{readings[place]} at 64² and \{readings[place + 3]} at 128²",
       )
+    }
+  }
+}
+
+///|
+test "under the sRGB colour space a colour is filled in linear light and encoded on its way out" {
+  let sheet = paint_sheet(0.0F, 1.0F)
+  let n = 64
+  // a column holds at most 32 seeds, so at 64² the columns are dotted
+  let seeds = paint_column(0.25F, n, 2, 64)
+  for seed in paint_column(0.75F, n, 2, 191) {
+    seeds.push(seed)
+  }
+  let plain = paint_pixels(
+    sheet,
+    None,
+    paint_spec(n, 4, 1.0F, 0.25F, PAINT_COLOR, seeds),
+  )
+  let light = paint_pixels(
+    sheet,
+    None,
+    in_srgb(paint_spec(n, 4, 1.0F, 0.25F, PAINT_COLOR, seeds)),
+  )
+  let decode = fn(grey : Int32) -> Float {
+    colour_to_linear(Float::from_int(grey) / 255.0F, 1)
+  }
+  // a quarter, a half and three quarters of the way from the dark column to
+  // the light one: the mean of the light, encoded. The bytes themselves,
+  // which is what the default space fills, read 96, 128 and 159 there
+  let shares = [0.25F, 0.5F, 0.75F]
+  let as_bytes = [96.0F, 128.0F, 159.0F]
+  for row in [n / 2, n / 2 + 1] {
+    for place in 0..<3 {
+      let share = shares[place]
+      let x = n / 4 + (share * Float::from_int(n / 2)).to_int()
+      let want = colour_to_encoded(
+          decode(64) * (1.0F - share) + decode(191) * share,
+          1,
+        ) *
+        255.0F
+      let got = Float::from_int(paint_at(light, n, x, row))
+      if (got - want).abs() > 5.0F {
+        fail(
+          "row \{row}, a \{share} of the way reads \{got} under sRGB, the light says \{want}",
+        )
+      }
+      let byte = Float::from_int(paint_at(plain, n, x, row))
+      if (byte - as_bytes[place]).abs() > 3.0F {
+        fail(
+          "row \{row}, a \{share} of the way reads \{byte} in the default space, the bytes say \{as_bytes[place]}",
+        )
+      }
+      if (got - byte).abs() < 6.0F {
+        fail(
+          "row \{row}, a \{share} of the way reads \{got} under sRGB and \{byte} in the default space: the two spaces fill alike",
+        )
+      }
+    }
+  }
+  // a seed keeps its own byte under either space, wherever it sits
+  for y in [1, 13, 31, 63] {
+    if paint_at(light, n, n / 4, y) != 64 ||
+      paint_at(light, n, n * 3 / 4, y) != 191 {
+      fail("a seed does not keep its byte under sRGB at row \{y}")
+    }
+  }
+  // a value that is not a colour is filled as it is under either space
+  let greys = paint_column(0.25F, n, 2, 0x404040)
+  for seed in paint_column(0.75F, n, 2, 0xBFBFBF) {
+    greys.push(seed)
+  }
+  let rough_plain = paint_pixels(
+    sheet,
+    None,
+    paint_spec(n, 4, 1.0F, 0.25F, PAINT_ROUGHNESS, greys),
+  )
+  let rough_light = paint_pixels(
+    sheet,
+    None,
+    in_srgb(paint_spec(n, 4, 1.0F, 0.25F, PAINT_ROUGHNESS, greys)),
+  )
+  for at in 0..<rough_plain.length() {
+    if rough_plain[at] != rough_light[at] {
+      abort("a roughness fill reads differently under sRGB at byte \{at}")
     }
   }
 }

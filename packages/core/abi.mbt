@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 71
+pub const PROTOCOL_VERSION : Int32 = 72
 
 ///|
-pub const PLAN_VERSION : Int32 = 72
+pub const PLAN_VERSION : Int32 = 73
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -235,7 +235,15 @@ pub const REQUEST_SHADOW : Int32 = REQUEST_LIGHT + 6
 pub const REQUEST_AUTO_EXPOSURE : Int32 = REQUEST_SHADOW + 5
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_AUTO_EXPOSURE + 1
+
+///|
+// the colour space texture bytes and hex colours are read in: 0 the gamma of
+// 2.2, 1 sRGB. The renderer decodes by it, averages a colour map's mips in
+// linear light under it, and every hex colour it turns into radiance follows
+pub const REQUEST_COLOUR_SPACE : Int32 = REQUEST_AUTO_EXPOSURE + 1
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_COLOUR_SPACE + 1
 
 ///|
 pub const ENT_SHELL_EDGE : Int32 = 66
@@ -357,7 +365,10 @@ pub const METRIC_ENTITY_CAPACITY : Int32 = METRIC_ANCHOR_Z_HI + 1
 pub const METRIC_AUTO_EXPOSURE : Int32 = METRIC_ENTITY_CAPACITY + 1
 
 ///|
-pub const METRIC_SLOTS : Int32 = METRIC_AUTO_EXPOSURE + 1
+pub const METRIC_COLOUR_SPACE : Int32 = METRIC_AUTO_EXPOSURE + 1
+
+///|
+pub const METRIC_SLOTS : Int32 = METRIC_COLOUR_SPACE + 1
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -753,14 +764,16 @@ test "abi layout constants and texture slots stay consistent" {
   assert_eq(ENT_BONE_BASE + 5, PLAN_RECORD_WORDS)
   assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_ENTITY_CAPACITY)
   assert_eq(METRIC_ENTITY_CAPACITY + 1, METRIC_AUTO_EXPOSURE)
-  assert_eq(METRIC_AUTO_EXPOSURE + 1, METRIC_SLOTS)
+  assert_eq(METRIC_AUTO_EXPOSURE + 1, METRIC_COLOUR_SPACE)
+  assert_eq(METRIC_COLOUR_SPACE + 1, METRIC_SLOTS)
   assert_eq(REQUEST_FOCUS + 1, REQUEST_CULLED)
   assert_eq(REQUEST_CULLED + 1, REQUEST_STRUCTURE)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
   assert_eq(REQUEST_VIEW + 6, REQUEST_LIGHT)
   assert_eq(REQUEST_LIGHT + 6, REQUEST_SHADOW)
   assert_eq(REQUEST_SHADOW + 5, REQUEST_AUTO_EXPOSURE)
-  assert_eq(REQUEST_AUTO_EXPOSURE + 1, REQUEST_HEADER_WORDS)
+  assert_eq(REQUEST_AUTO_EXPOSURE + 1, REQUEST_COLOUR_SPACE)
+  assert_eq(REQUEST_COLOUR_SPACE + 1, REQUEST_HEADER_WORDS)
   assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_LIGHT)
   assert_eq(INSTALL_LIGHT + 6, INSTALL_HEADER_WORDS)
   assert_eq(ENT_POS_Z_HI + 1, ENT_SCALE_X)

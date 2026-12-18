@@ -110,7 +110,10 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let ssr_param_program = create_program(
     gl,
     VERTEX_HEAD + SKIN_VERTEX_GLSL + SSR_PARAM_VERTEX_MAIN,
-    FRAGMENT_HEAD + HEIGHT_SEARCH_SOURCE + SSR_PARAM_FRAGMENT_SOURCE,
+    FRAGMENT_HEAD +
+    HEIGHT_SEARCH_SOURCE +
+    SRGB_DECODE_GLSL +
+    SSR_PARAM_FRAGMENT_SOURCE,
   )
   let ssr_trace_program = create_program(
     gl,
@@ -1756,6 +1759,7 @@ fn render_webgl2_plan(
   plan : JsValue,
   graph : JsObject,
 ) -> Unit raise {
+  note_colour_space(plan)
   let light_vp = light_view_projection(plan)
   let groups = group_draws(plan)
   upload_palette(renderer, plan)

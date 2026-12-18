@@ -17,6 +17,14 @@ async function shaderConstants(pattern) {
     for (const match of source.matchAll(/const ([A-Z_0-9]+) : String =\n((?:  #\|.*\n)+)/g)) {
       shaders[match[1]] = match[2].split("\n").filter((line) => line.startsWith("  #|")).map((line) => line.slice(4)).join("\n");
     }
+    // a program joined where it is declared, out of the constants above: one text again
+    for (const match of source.matchAll(/const ([A-Z_0-9]+) : String =((?:\s*[A-Z_0-9]+\s*\+)+\s*[A-Z_0-9]+)\s*\n/g)) {
+      shaders[match[1]] = match[2].split("+").map((name) => {
+        const part = shaders[name.trim()];
+        assert.notEqual(part, undefined, `${match[1]} joins ${name.trim()}, which is not a shader constant of this set`);
+        return part;
+      }).join("\n");
+    }
   }
   return shaders;
 }

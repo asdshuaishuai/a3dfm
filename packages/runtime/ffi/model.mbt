@@ -322,6 +322,7 @@ pub(all) struct Environment {
   shadowSoftness : Float
   ssrStrength : Float
   ambientModel : String
+  colourSpace : String
   lampShadows : Float
   skyBackground : Float
   haze : Float

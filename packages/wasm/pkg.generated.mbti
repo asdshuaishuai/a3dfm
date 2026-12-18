@@ -12,9 +12,9 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 72
+pub const PLAN_VERSION : Int32 = 73
 
-pub const PROTOCOL_VERSION : Int32 = 71
+pub const PROTOCOL_VERSION : Int32 = 72
 
 pub fn ambient_model() -> Int32
 
@@ -39,6 +39,8 @@ pub fn bundle_size() -> Int32
 pub fn canonical_address() -> Int32
 
 pub fn canonical_digest() -> Int32
+
+pub fn colour_space() -> Int32
 
 pub fn commit_revision() -> Int32
 

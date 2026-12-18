@@ -81,12 +81,12 @@ fn sky_reference(
   let light_xf = Float::from_int(light_x) / 65536.0F
   let light_yf = Float::from_int(light_y) / 65536.0F
   let light_zf = Float::from_int(light_z) / 65536.0F
-  let ambient_r = sky_linear(ambient_colour, 16)
-  let ambient_g = sky_linear(ambient_colour, 8)
-  let ambient_b = sky_linear(ambient_colour, 0)
-  let light_r = sky_linear(light_colour, 16)
-  let light_g = sky_linear(light_colour, 8)
-  let light_b = sky_linear(light_colour, 0)
+  let ambient_r = sky_linear(ambient_colour, 16, 0)
+  let ambient_g = sky_linear(ambient_colour, 8, 0)
+  let ambient_b = sky_linear(ambient_colour, 0, 0)
+  let light_r = sky_linear(light_colour, 16, 0)
+  let light_g = sky_linear(light_colour, 8, 0)
+  let light_b = sky_linear(light_colour, 0, 0)
   let (toward_x, toward_y, toward_z) = sky_norm(light_xf, light_yf, light_zf)
   let (light_flat_x, _, light_flat_z) = sky_norm(toward_x, 0.0F, toward_z)
   // the glow: the share of the lobe above a surface whose normal meets the light
@@ -269,6 +269,7 @@ fn sky_emit(
     input.x,
     input.y,
     input.z,
+    0,
   )
 }
 
@@ -822,4 +823,28 @@ test "sky table: the glow follows the light as the camera sees it, and moves con
       "a fortieth of a degree moved a texel by \{worst} at step \{worst_step}",
     )
   }
+}
+
+///|
+test "sky table: under the sRGB colour space the ambient colour is read by the standard's curve" {
+  // with the dome off and the light black the table is the ambient colour's alone
+  let table = SkyTable::new()
+  // a dark ambient colour, the eighth level: the two curves part in the dark
+  let input = SkyInput::{
+    ambient: 0x080808,
+    intensity: 55623,
+    strength: 0,
+    light_colour: 0x000000,
+    x: 0,
+    y: 8 * ONE,
+    z: 0,
+  }
+  table.emit(input.ambient, input.intensity, 0, input.light_colour, 0, 0, 0, 0)
+  let gamma = table.peak()
+  assert_true(gamma > 0.0F)
+  table.emit(input.ambient, input.intensity, 0, input.light_colour, 0, 0, 0, 1)
+  let srgb = table.peak()
+  // the same byte read two ways: 0.00243 of the white against 0.00049 of it
+  let ratio = srgb / gamma
+  assert_true((ratio - 4.9277F).abs() < 0.01F)
 }

@@ -81,6 +81,9 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
   if self.auto_exposure > 0 {
     put(self.auto_exposure)
   }
+  if self.colour_space > 0 {
+    put(self.colour_space)
+  }
   let mut count = 0
   for entity in self.entities {
     if entity.alive {

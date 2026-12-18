@@ -653,6 +653,15 @@ pub fn ambient_model() -> Int32 {
 }
 
 ///|
+#export_name("colour_space")
+pub fn colour_space() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.colour_space()
+    None => runtime.world.colour_space()
+  }
+}
+
+///|
 #export_name("lamp_shadows")
 pub fn lamp_shadows() -> Int32 {
   match runtime.candidate {
@@ -787,6 +796,8 @@ fn emit_sky_table(world : @core.World) -> Unit {
   for word in key_words {
     key = hash_i32(key, word)
   }
+  // the colours are read by the scene's colour space
+  key = hash_i32(key, world.colour_space())
   if key == runtime.sky_table_key && runtime.sky_table_length > 0 {
     return
   }
@@ -800,6 +811,7 @@ fn emit_sky_table(world : @core.World) -> Unit {
     view.x.to_int(),
     view.y.to_int(),
     view.z.to_int(),
+    world.colour_space(),
   )
   let cells = @core.SKY_CELLS
   memory_store_i32(SKY_TABLE_ADDRESS, SKY_TABLE_MAGIC)
@@ -1410,6 +1422,9 @@ pub fn render() -> Int32 {
   if world.auto_exposure() > 0 {
     hash = hash_i32(hash, world.auto_exposure())
   }
+  if world.colour_space() > 0 {
+    hash = hash_i32(hash, world.colour_space())
+  }
   hash = hash_i32(hash, camera.focal())
   // the shadow box is the frame's own: what it drew decided it, and it decides
   // in turn what else the next frame of this state and camera draws
@@ -1704,6 +1719,7 @@ pub fn render() -> Int32 {
   write_word(@core.REQUEST_SHADOW + 3, shadow.near.reinterpret_as_int())
   write_word(@core.REQUEST_SHADOW + 4, shadow.far.reinterpret_as_int())
   write_word(@core.REQUEST_AUTO_EXPOSURE, world.auto_exposure())
+  write_word(@core.REQUEST_COLOUR_SPACE, world.colour_space())
   // the carriers of a structure are poses before they are draws: a carrier may
   // be hidden or out of the picture, and its evaluated matrix is made all the same
   if world.space_time_index() >= 0 {

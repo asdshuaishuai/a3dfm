@@ -184,6 +184,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_APERTURE, world.aperture())
   host_metric(@core.METRIC_FOCUS, world.focus())
   host_metric(@core.METRIC_AUTO_EXPOSURE, world.auto_exposure())
+  host_metric(@core.METRIC_COLOUR_SPACE, world.colour_space())
   host_metric(@core.METRIC_HAZE, world.haze())
   host_metric(@core.METRIC_HAZE_DISTANCE, world.haze_distance())
   host_metric(@core.METRIC_STAR_FIELD, world.star_field())
@@ -410,6 +411,10 @@ fn emit_install() -> UInt64 {
   }
   if world.ssr_strength() > 0 {
     hash = hash_i32(hash, world.ssr_strength())
+  }
+  // what a colour map's mips hold depends on it, so the installation does
+  if world.colour_space() > 0 {
+    hash = hash_i32(hash, world.colour_space())
   }
   for i in 0..<world.used() {
     let entity = world.entity(i)

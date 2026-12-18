@@ -199,8 +199,17 @@ fn register_paint(api : JsObject, state : EngineState) -> Unit {
       note_config(state, "paint", value)
       let config = config_object(value)
       let mesh_id = cfg_int(config, "meshId", 0)
-      // the same spec over the same mesh content is the same texture
-      let key = "\{mesh_hash_hex(state, mesh_id)}|\{json_stringify(to_js(config))}"
+      // the same spec over the same mesh content is the same texture; a colour's
+      // is also the space it was filled under
+      let space = if paint_channel_code(
+          js_string_or(js_get(to_js(config), "channel"), "color"),
+        ) ==
+        @core.PAINT_COLOR {
+        wasm_colour_space(state.exports)
+      } else {
+        0
+      }
+      let key = "\{mesh_hash_hex(state, mesh_id)}|\{space}|\{json_stringify(to_js(config))}"
       let cached = js_get(to_js(state.paint_specs), key)
       if !js_is_undefined(cached) {
         let id : Int32 = from_js(cached)

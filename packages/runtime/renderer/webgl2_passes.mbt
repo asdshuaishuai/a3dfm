@@ -288,6 +288,7 @@ fn draw_line_group(
       0.0F
     },
   )
+  gl_uniform1f(gl, js_get(u, "uSrgb"), colour_space_of(environment))
   let instance = ensure_gl_instance(renderer, plan, group)
   gl_bind_vao(gl, to_js(instance.vao))
   gl_draw_elements_instanced(
@@ -501,6 +502,11 @@ fn draw_color_group(
     js_get(to_js(uniforms), "uShadowSoftness"),
     from_js(js_get(js_get(plan, "environment"), "shadowSoftness")) *
     renderer.quality_soft,
+  )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(uniforms), "uSrgb"),
+    colour_space_of(js_get(plan, "environment")),
   )
   gl_uniform3fv(
     gl,

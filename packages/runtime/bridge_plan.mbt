@@ -130,6 +130,7 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       shadowSoftness: fixed_point(metrics[@core.METRIC_SHADOW_SOFTNESS]),
       ssrStrength: fixed_point(metrics[@core.METRIC_SSR_STRENGTH]),
       ambientModel: ambient_model_name(metrics[@core.METRIC_AMBIENT_MODEL]),
+      colourSpace: colour_space_name(metrics[@core.METRIC_COLOUR_SPACE]),
       lampShadows: fixed_point(metrics[@core.METRIC_LAMP_SHADOWS]),
       skyBackground: fixed_point(metrics[@core.METRIC_SKY_BACKGROUND]),
       haze: fixed_point(metrics[@core.METRIC_HAZE]),
@@ -360,6 +361,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       shadowSoftness: fixed_point(word(view, 27)),
       ssrStrength: fixed_point(word(view, 38)),
       ambientModel: ambient_model_name(wasm_ambient_model(state.exports)),
+      colourSpace: colour_space_name(wasm_colour_space(state.exports)),
       lampShadows: fixed_point(wasm_lamp_shadows(state.exports)),
       skyBackground: fixed_point(wasm_sky_background(state.exports)),
       haze: fixed_point(wasm_haze(state.exports)),
@@ -547,6 +549,7 @@ fn read_plan(
       shadowSoftness: fixed_point(word(view, 43)),
       ssrStrength: fixed_point(word(view, 63)),
       ambientModel: ambient_model_name(word(view, 64)),
+      colourSpace: colour_space_name(word(view, @core.REQUEST_COLOUR_SPACE)),
       lampShadows: fixed_point(word(view, 65)),
       skyBackground: fixed_point(word(view, 66)),
       haze: fixed_point(word(view, 67)),
@@ -944,6 +947,15 @@ fn ambient_model_name(code : Int32) -> String {
     "sky"
   } else {
     "hemisphere"
+  }
+}
+
+///|
+pub fn colour_space_name(code : Int32) -> String {
+  if code == 1 {
+    "srgb"
+  } else {
+    "gamma22"
   }
 }
 

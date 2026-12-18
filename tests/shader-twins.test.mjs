@@ -662,7 +662,7 @@ const normalisedWgsl = (source) => normalise(source, true, MACROS.wgsl).join(" "
 // one function written twice: held equal, token for token
 const TWINS = [
   "acesFilm", "boundedHighlight", "distributionGGX", "envBRDFApprox", "fresnelSchlick", "geometrySchlickGGX", "geometrySmith", "heightShadow",
-  "shadowMeasures", "shadowRotation", "ssrCone", "ssrDepth", "ssrEdge", "ssrProject", "toSrgb",
+  "shadowMeasures", "shadowRotation", "srgbToLinear", "ssrCone", "vertexLight", "ssrDepth", "ssrEdge", "ssrProject", "toSrgb",
 ];
 
 // same name, and allowed to differ: each with the reason, read by whoever adds one

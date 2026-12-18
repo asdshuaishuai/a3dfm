@@ -143,6 +143,7 @@ pub using @ffi {
   view_i32,
   view_u32,
   wasm_ambient_model,
+  wasm_colour_space,
   wasm_apply,
   wasm_begin_revision,
   wasm_commit_revision,

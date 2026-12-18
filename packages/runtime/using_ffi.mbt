@@ -223,6 +223,7 @@ pub using @ffi {
   world_vec3,
   wasm_focus,
   wasm_auto_exposure,
+  wasm_colour_space,
   wasm_star_field,
   wasm_install,
   wasm_install_address,

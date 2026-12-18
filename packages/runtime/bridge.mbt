@@ -1282,6 +1282,12 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
         "hemisphere" => 0
         _ => return failed_command(state, @core.ERR_INVALID_VALUE)
       }
+      let colour_space = match
+        js_string_or(js_get(to_js(config), "colourSpace"), "gamma22") {
+        "srgb" => 1
+        "gamma22" => 0
+        _ => return failed_command(state, @core.ERR_INVALID_VALUE)
+      }
       let lamp_shadows = js_float_or(js_get(to_js(config), "lampShadows"), 0.0F)
       let sky_background = js_float_or(
         js_get(to_js(config), "skyBackground"),
@@ -1306,7 +1312,7 @@ pub fn create_agent_field(bytes : Bytes) -> JsObject {
           bloom_threshold, grade_saturation, grade_contrast, grade_vignette, grade_lift,
           grade_gamma, grade_gain, grade_tone, sky_strength, shadow_softness, ssr_strength,
           ambient_model, lamp_shadows, sky_background, haze, haze_distance, star_field,
-          aperture, focus, auto_exposure,
+          aperture, focus, auto_exposure, colour_space,
         ),
       )
       sync_last_code(api, state)

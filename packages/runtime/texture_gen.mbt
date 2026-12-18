@@ -186,9 +186,19 @@ fn wood_colour_pixels(
   width : Int32,
   height : Int32,
   seed : Int32,
+  colour_space : Int32,
 ) -> TexturePixels {
   let bytes : Array[Int32] = []
+  // the tone is radiance: the byte it is held as is written by the scene's
+  // colour space, which is what the shader reads it back through
   let gamma = 1.0F / 2.2F
+  let encode = fn(value : Float) -> Float {
+    if colour_space == 0 {
+      @math.powf(value, gamma)
+    } else {
+      @core.colour_to_encoded(value, 1)
+    }
+  }
   for row in 0..<height {
     let (across, plank) = wood_plank(
       (Float::from_int(row) + 0.5F) / Float::from_int(height),
@@ -198,9 +208,9 @@ fn wood_colour_pixels(
       let tone = wood_sample(u, across, plank, seed).tone
       push_pixel(
         bytes,
-        @math.powf(WOOD_BASE_RED * tone, gamma),
-        @math.powf(WOOD_BASE_GREEN * tone, gamma),
-        @math.powf(WOOD_BASE_BLUE * tone, gamma),
+        encode(WOOD_BASE_RED * tone),
+        encode(WOOD_BASE_GREEN * tone),
+        encode(WOOD_BASE_BLUE * tone),
       )
     }
   }
@@ -422,7 +432,10 @@ fn ripple_field_values(value : JsValue) -> Result[FixedArray[Float], Int32] {
 }
 
 ///|
-fn procedural_pixels(config : JsObject) -> Result[TexturePixels, Int32] {
+fn procedural_pixels(
+  config : JsObject,
+  colour_space : Int32,
+) -> Result[TexturePixels, Int32] {
   let kind = js_string_or(js_get(to_js(config), "kind"), "")
   let width = cfg_int(config, "width", 0)
   let height = cfg_int(config, "height", 0)
@@ -435,7 +448,7 @@ fn procedural_pixels(config : JsObject) -> Result[TexturePixels, Int32] {
     return Err(@core.ERR_INVALID_VALUE)
   }
   match kind {
-    "wood" => Ok(wood_colour_pixels(width, height, seed))
+    "wood" => Ok(wood_colour_pixels(width, height, seed, colour_space))
     "woodNormal" => Ok(wood_normal_pixels(width, height, seed))
     "waterNormal" => {
       let tile = js_float_or(js_get(to_js(config), "tileUnits"), 0.125)
@@ -479,7 +492,15 @@ fn register_texture_gen(api : JsObject, state : EngineState) -> Unit {
     "uploadProceduralTexture",
     to_js(fn(value : JsValue) -> TextureUploadResult {
       let config = config_object(value)
-      let key = json_stringify(to_js(config))
+      let colour_space = wasm_colour_space(state.exports)
+      // the wood is encoded by the colour space of the moment, so a spec of it
+      // is one spec per colour space
+      let key = json_stringify(to_js(config)) +
+        (if js_string_or(js_get(to_js(config), "kind"), "") == "wood" {
+          colour_space_name(colour_space)
+        } else {
+          ""
+        })
       let cached = js_get(to_js(state.texture_specs), key)
       if !js_is_undefined(cached) {
         let id : Int32 = from_js(cached)
@@ -501,7 +522,7 @@ fn register_texture_gen(api : JsObject, state : EngineState) -> Unit {
       } else {
         @core.TEXTURE_WRAP_CLAMP
       }
-      let result = match procedural_pixels(config) {
+      let result = match procedural_pixels(config, colour_space) {
         Ok(pixels) =>
           texture_upload_state(
             state,

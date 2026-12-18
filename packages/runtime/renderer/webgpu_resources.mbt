@@ -331,7 +331,7 @@ fn instance_buffer_descriptor(normals : Bool) -> JsObject {
 }
 
 ///|
-const UNIFORM_BYTES : Int32 = 896
+const UNIFORM_BYTES : Int32 = 912
 
 ///|
 // a view-projection matrix, then the draw's first palette slot
@@ -1264,16 +1264,24 @@ fn create_webgpu_mesh(
 }
 
 ///|
+// `linear` averages a colour map's mips in linear light: the frame reads its
+// colours as sRGB and the texture is bound in a base colour slot. The record's
+// digest says so, so that the installation is made again when either changes
 fn create_webgpu_texture(
   device : GpuDevice,
   resource : JsValue,
   id : Int32,
+  linear : Bool,
 ) -> WebGpuTexture {
   let width = js_int(resource, "width")
   let height = js_int(resource, "height")
   let pixels = rgba_pixels(js_get(resource, "pixels"))
   let filtered = js_int(resource, "filter") != @core.TEXTURE_FILTER_NEAREST
-  let mips = if filtered { mip_chain(pixels, width, height) } else { [] }
+  let mips = if filtered {
+    mip_chain_of(pixels, width, height, linear)
+  } else {
+    []
+  }
   let texture = gpu_create_texture_mipmapped(
     device,
     width,
@@ -1294,11 +1302,12 @@ fn create_webgpu_texture(
   }
   let wrap = js_int(resource, "wrap")
   let filter = js_int(resource, "filter")
-  let digest = if js_is_undefined(js_get(resource, "hashHex")) {
-    ""
-  } else {
-    js_string(resource, "hashHex")
-  }
+  let digest = (if js_is_undefined(js_get(resource, "hashHex")) {
+      ""
+    } else {
+      js_string(resource, "hashHex")
+    }) +
+    (if linear && filtered { ":linear" } else { "" })
   WebGpuTexture::{
     id,
     texture,
@@ -1367,7 +1376,7 @@ fn create_gpu_white_texture(device : GpuDevice) -> WebGpuTexture {
   js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_REPEAT))
   js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
   js_set(resource, "pixels", to_js(js_array_from([255, 255, 255, 255])))
-  create_webgpu_texture(device, to_js(resource), 0)
+  create_webgpu_texture(device, to_js(resource), 0, false)
 }
 
 ///|
@@ -1378,7 +1387,7 @@ fn create_gpu_flat_normal_texture(device : GpuDevice) -> WebGpuTexture {
   js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_CLAMP))
   js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
   js_set(resource, "pixels", to_js(js_array_from([128, 128, 255, 255])))
-  create_webgpu_texture(device, to_js(resource), 0)
+  create_webgpu_texture(device, to_js(resource), 0, false)
 }
 
 ///|
@@ -1686,6 +1695,33 @@ fn ensure_gpu_ramp_buffer(
 }
 
 ///|
+// the textures the frame reads as colour maps: bound in the base colour slot
+// of at least one entity. A texture bound there and as data elsewhere is a
+// colour map: that is where its mips are seen
+fn colour_textures(manifest : JsValue) -> FixedArray[Bool] {
+  let bound = FixedArray::make(@core.MAX_TEXTURES + 1, false)
+  let entities = js_get(manifest, "entities")
+  for entity_index in 0..<js_array_length(entities) {
+    let entity = js_array_get(entities, entity_index)
+    // a colour map and an emissive map carry light the same way
+    for slot in [@core.TEX_SLOT_COLOR, @core.TEX_SLOT_EMISSIVE] {
+      let id = js_int(entity, @core.texture_slot_field(slot))
+      if id >= 0 && id <= @core.MAX_TEXTURES {
+        bound[id] = true
+      }
+    }
+  }
+  bound
+}
+
+///|
+// a texture's record is made again when its content changes or when a colour
+// map comes to be read as sRGB or stops being read so
+fn texture_key(resource : JsValue, linear : Bool) -> String {
+  js_string(resource, "hashHex") + (if linear { ":linear" } else { "" })
+}
+
+///|
 fn sync_gpu_custom_textures(
   renderer : GpuRenderer,
   manifest : JsValue,
@@ -1693,6 +1729,8 @@ fn sync_gpu_custom_textures(
   let resources = js_get(manifest, "textures")
   sweep_gpu_textures(renderer, resources)
   let entities = js_get(manifest, "entities")
+  let colour_maps = colour_textures(manifest)
+  let in_light = colour_space_of(js_get(manifest, "environment")) > 0.5F
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
     for slot in 0..<@core.TEXTURE_SLOT_COUNT {
@@ -1706,7 +1744,8 @@ fn sync_gpu_custom_textures(
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
-          let hash = js_string(resource, "hashHex")
+          let linear = in_light && colour_maps[id]
+          let hash = texture_key(resource, linear)
           let replaced = match renderer.custom_textures[id] {
             Some(existing) => if existing.digest == hash { false } else { true }
             None => true
@@ -1721,7 +1760,7 @@ fn sync_gpu_custom_textures(
             renderer.custom_textures[id] = Some(
               with_gpu_anisotropy(
                 renderer,
-                create_webgpu_texture(renderer.device, resource, id),
+                create_webgpu_texture(renderer.device, resource, id, linear),
                 renderer.anisotropy,
               ),
             )

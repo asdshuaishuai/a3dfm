@@ -812,7 +812,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "environment",
       topic: "light",
       summary: "replaces the whole environment",
-      rule: "replaces the whole set: keys you leave out return to their defaults",
+      rule: "replaces the whole set: keys you leave out return to their defaults; colourSpace says how the bytes of a colour map and every hex colour are read: gamma22 (the default, a pure gamma of 2.2, as the engine always read them) or srgb (the standard's piecewise curve, with the mips of a colour map averaged in linear light); it joins the state, install and plan hashes only as srgb, and uploadProceduralTexture encodes the wood it makes by the colour space at the time of the call",
       params: [
         range("exposure", 0.25F, 4.0F),
         count("ambientColor", 0.0F, 16_777_215.0),
@@ -840,6 +840,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("focus", 0.25F, 200.0F),
         range("autoExposure", 0.0F, 1.0F),
         range("starField", 0.0F, 1.0F),
+        choice("colourSpace", ["gamma22", "srgb"]),
       ],
     },
     CommandSchema::{

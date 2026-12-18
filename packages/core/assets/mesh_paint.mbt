@@ -18,6 +18,10 @@ pub(all) struct PaintSpec {
   // crosses
   seam_angle : Float
   seeds : FixedArray[PaintSeed]
+  // the colour space a colour's seeds are encoded in: under sRGB a colour is
+  // filled in linear light and encoded again on its way out; any other value
+  // fills the bytes as they are
+  colour_space : Int32
 }
 
 ///|
@@ -1556,10 +1560,20 @@ fn paint_seed_value(seed : PaintSeed, channel : Int32) -> Float {
 }
 
 ///|
-fn paint_seed_channel(seed : PaintSeed, channel : Int32, part : Int32) -> Float {
+fn paint_seed_channel(
+  seed : PaintSeed,
+  channel : Int32,
+  part : Int32,
+  colour_space : Int32,
+) -> Float {
   if channel == PAINT_COLOR {
     let shift = (2 - part) * 8
-    Float::from_int((seed.color >> shift) & 0xFF) / 255.0F
+    let value = Float::from_int((seed.color >> shift) & 0xFF) / 255.0F
+    if colour_space == 1 {
+      colour_to_linear(value, 1)
+    } else {
+      value
+    }
   } else {
     paint_seed_value(seed, channel)
   }
@@ -1568,6 +1582,18 @@ fn paint_seed_channel(seed : PaintSeed, channel : Int32, part : Int32) -> Float 
 ///|
 fn paint_byte(value : Float) -> Byte {
   (value.clamp(min=0.0F, max=1.0F) * 255.0F + 0.5F).to_int().to_byte()
+}
+
+///|
+// a colour channel's value on its way out: the linear light it was filled in
+// is encoded again under the space its seeds came in
+fn paint_colour_byte(value : Float, colour_space : Int32) -> Byte {
+  let clamped = value.clamp(min=0.0F, max=1.0F)
+  if colour_space == 1 {
+    (colour_to_encoded(clamped, 1) * 255.0F + 0.5F).to_int().to_byte()
+  } else {
+    (clamped * 255.0F + 0.5F).to_int().to_byte()
+  }
 }
 
 ///|
@@ -1679,7 +1705,10 @@ pub fn paint_surface(
     for part in 0..<parts {
       channels
       .unsafe_get(part)
-      .unsafe_set(texel, paint_seed_channel(seed, spec.channel, part))
+      .unsafe_set(
+        texel,
+        paint_seed_channel(seed, spec.channel, part, spec.colour_space),
+      )
     }
     known[texel] = true
     pinned[texel] = true
@@ -1799,9 +1828,18 @@ pub fn paint_surface(
     let blue = channels.unsafe_get(2)
     for texel in 0..<total {
       let base = texel * 4
-      pixels.unsafe_set(base, paint_byte(red.unsafe_get(texel)))
-      pixels.unsafe_set(base + 1, paint_byte(green.unsafe_get(texel)))
-      pixels.unsafe_set(base + 2, paint_byte(blue.unsafe_get(texel)))
+      pixels.unsafe_set(
+        base,
+        paint_colour_byte(red.unsafe_get(texel), spec.colour_space),
+      )
+      pixels.unsafe_set(
+        base + 1,
+        paint_colour_byte(green.unsafe_get(texel), spec.colour_space),
+      )
+      pixels.unsafe_set(
+        base + 2,
+        paint_colour_byte(blue.unsafe_get(texel), spec.colour_space),
+      )
     }
   } else {
     for texel in 0..<total {

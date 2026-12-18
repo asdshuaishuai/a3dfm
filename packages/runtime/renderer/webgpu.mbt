@@ -1132,6 +1132,7 @@ fn write_uniform(
   float_set(data, WGPU_U_FOG + 2, 0.0F)
   float_set(data, WGPU_U_FOG + 3, 0.0F)
   float_set(data, WGPU_U_SCATTER, js_float(draw, "scatter"))
+  float_set(data, WGPU_U_SRGB, colour_space_of(js_get(plan, "environment")))
   float_set(
     data,
     WGPU_U_FIELD_SHADOW_ON,
@@ -2750,6 +2751,7 @@ fn render_webgpu_plan(
   plan : JsValue,
   graph : JsObject,
 ) -> Unit raise {
+  note_colour_space(plan)
   let width : Int32 = from_js(js_get(plan, "width"))
   let height : Int32 = from_js(js_get(plan, "height"))
   resize_renderer(renderer, width, height)

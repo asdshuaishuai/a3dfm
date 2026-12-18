@@ -20,10 +20,17 @@ priv struct MipLevel {
 }
 
 ///|
-fn mip_chain(
+// The levels below a texture's own, as both renderers upload them: every texel
+// of a level is the mean of the texels of the level above it. With `linear` a
+// colour map's colour is averaged in linear light and written back in sRGB:
+// averaged as bytes, two texels of black and white would shade as 22% of the
+// light of the white one where they are half of it. Alpha is averaged as it is
+// either way, and so is every channel of a data map
+fn mip_chain_of(
   pixels : JsUint8Array,
   width : Int32,
   height : Int32,
+  linear : Bool,
 ) -> Array[MipLevel] {
   let levels : Array[MipLevel] = []
   let mut source = pixels
@@ -41,16 +48,36 @@ fn mip_chain(
         let x_end = (x + 1) * w / next_w
         let count = (x_end - x_start) * (y_end - y_start)
         for channel in 0..<4 {
+          let in_light = linear && channel < 3
           let mut sum = 0
+          let mut light = 0.0
           for row in y_start..<y_end {
             for column in x_start..<x_end {
-              sum = sum + u8_get(source, (row * w + column) * 4 + channel)
+              let byte = u8_get(source, (row * w + column) * 4 + channel)
+              if in_light {
+                light = light +
+                  @core.colour_to_linear(Float::from_int(byte) / 255.0F, 1).to_double()
+              } else {
+                sum = sum + byte
+              }
             }
           }
           u8_set(
             level,
             (y * next_w + x) * 4 + channel,
-            (sum + count / 2) / count,
+            if in_light {
+              let mean = Float::from_double(light / count.to_double())
+              let encoded = (@core.colour_to_encoded(mean, 1) * 255.0F + 0.5F).to_int()
+              if encoded < 0 {
+                0
+              } else if encoded > 255 {
+                255
+              } else {
+                encoded
+              }
+            } else {
+              (sum + count / 2) / count
+            },
           )
         }
       }
@@ -64,13 +91,16 @@ fn mip_chain(
 }
 
 ///|
-pub fn build_mip_chain(
+// the levels of a texture as objects, for a test to read: `linear` averages a
+// colour map's colour in linear light
+pub fn build_mip_chain_of(
   pixels : JsValue,
   width : Int32,
   height : Int32,
+  linear : Bool,
 ) -> JsArray {
   js_array_from(
-    mip_chain(rgba_pixels(pixels), width, height).map(fn(
+    mip_chain_of(rgba_pixels(pixels), width, height, linear).map(fn(
       level : MipLevel,
     ) -> JsObject {
       let object = js_object_new()
@@ -80,4 +110,13 @@ pub fn build_mip_chain(
       object
     }),
   )
+}
+
+///|
+pub fn build_mip_chain(
+  pixels : JsValue,
+  width : Int32,
+  height : Int32,
+) -> JsArray {
+  build_mip_chain_of(pixels, width, height, false)
 }

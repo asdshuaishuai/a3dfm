@@ -65,22 +65,25 @@ test("the table lays the block out by WGSL's rules, as a calculator of its own w
     assert.equal(field.offset, start, `${field.name} (${field.kind}, ${field.count})`);
     cursor = start + (field.count ? field.count * 4 : size(field.kind));
   });
-  // the block ends on its last field, padded to the field's alignment: the slots hold exactly that
+  // the block ends on its last field, padded to whole vec4s: the slots hold exactly that
   assert.equal(roundUp(cursor, 4), runtime.uniform_block_floats());
-  assert.equal(runtime.uniform_block_floats() * 4, 896);
+  assert.equal(runtime.uniform_block_floats() * 4, 912);
 });
 
 test("every WebGPU module's struct puts each field it names where the table does, and pads the rest exactly", () => {
   const main = laidOut(shaders.SHADER, "Uniforms");
-  assert.deepEqual(holdsToTable(main), upTo("toon"));
+  // the main module and the parameter one read the colour space, the block's last field
+  assert.deepEqual(holdsToTable(main), upTo("srgb"));
   assert.equal(main.fields.filter((field) => field.pad).length, 0, "a struct that names every field needs no padding");
-  assert.deepEqual(holdsToTable(laidOut(shaders.LINE_SHADER, "Uniforms")), upTo("toon"));
-  // the parameter module reads no field past the parallax occlusion, so its struct ends there
-  assert.deepEqual(holdsToTable(laidOut(shaders.PARAM_SHADER, "Uniforms")), upTo("parallaxOcclusion"));
+  // the line module reads the colour space too, for a line's vertex colour
+  assert.deepEqual(holdsToTable(laidOut(shaders.LINE_SHADER, "Uniforms")), upTo("srgb"));
+  assert.deepEqual(holdsToTable(laidOut(shaders.PARAM_SHADER, "Uniforms")), upTo("srgb"));
   // the outline's module names what it reads alone, and the rest of the block is padding to it
   const outline = laidOut(shaders.OUTLINE_SHADER, "OutlineUniforms");
   assert.deepEqual(holdsToTable(outline), ["cameraPosition", "cameraTarget", "viewport", "pattern", "jitter", "lens", "outline", "pixels"]);
-  assert.equal(outline.size, runtime.uniform_block_floats());
+  // it ends at the pixels, the last field it names; the block goes on to the colour passes' own and its vec4 of room
+  assert.equal(outline.size, 224);
+  assert.ok(outline.size <= runtime.uniform_block_floats());
   assert.ok(outline.fields.some((field) => field.pad && field.type === "array<vec4f, 37>"), "the thirty-seven vec4s between the pattern and the jitter are padded as one array");
 });
 

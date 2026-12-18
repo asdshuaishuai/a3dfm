@@ -1560,7 +1560,7 @@ fn ensure_line_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise {
       let uniforms = uniform_map(gl, program, [
         "uCameraPosition", "uCameraTarget", "uViewport", "uFocal", "uJitter", "uLens",
         "uLineWidth", "uBaseColor", "uEmissive", "uExposure", "uOpacity", "uOpacityMode",
-        "uLinear", "uColoured",
+        "uLinear", "uColoured", "uSrgb",
       ])
       renderer.line_program = Some(program)
       renderer.line_uniforms = Some(uniforms)
@@ -1751,7 +1751,7 @@ fn colour_uniform_names() -> Array[String] {
     "uFillIntensity[2]", "uSsr", "uLinear", "uSkyTable", "uSkyModel", "uSkyScale",
     "uLampShadow", "uLampShadows", "uLampVP", "uAoTexture", "uAoStrength", "uHaze",
     "uScatter", "uShading", "uToonSoftness", "uAnisotropy", "uLightRamp", "uLightRampFlag",
-    "uShell", "uBones", "uBackDepth", "uSceneTable",
+    "uShell", "uBones", "uBackDepth", "uSceneTable", "uSrgb",
   ]
 }
 
@@ -1949,7 +1949,9 @@ fn create_gpu_mesh(gl : Gl, mesh : JsValue, source_stride : Int32) -> GpuMesh {
 }
 
 ///|
-fn create_gl_texture(gl : Gl, resource : JsValue) -> GlTexture {
+// `linear` averages a colour map's mips in linear light, as create_webgpu_texture
+// reads it
+fn create_gl_texture(gl : Gl, resource : JsValue, linear : Bool) -> GlTexture {
   let texture = gl_create_texture(gl)
   gl_active_texture(gl, gl_const(gl, "TEXTURE1"))
   gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(texture))
@@ -1969,7 +1971,11 @@ fn create_gl_texture(gl : Gl, resource : JsValue) -> GlTexture {
     pixels,
   )
   let filtered = js_int(resource, "filter") != @core.TEXTURE_FILTER_NEAREST
-  let mips = if filtered { mip_chain(pixels, width, height) } else { [] }
+  let mips = if filtered {
+    mip_chain_of(pixels, width, height, linear)
+  } else {
+    []
+  }
   for index in 0..<mips.length() {
     gl_tex_image_2d_rgba(
       gl,
@@ -2034,7 +2040,7 @@ fn create_white_texture(gl : Gl) -> GlTexture {
   js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_REPEAT))
   js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
   js_set(resource, "pixels", to_js(js_array_from([255, 255, 255, 255])))
-  create_gl_texture(gl, to_js(resource))
+  create_gl_texture(gl, to_js(resource), false)
 }
 
 ///|
@@ -2046,7 +2052,7 @@ fn create_blank_texture(gl : Gl) -> GlTexture {
   js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_REPEAT))
   js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
   js_set(resource, "pixels", to_js(js_array_from([0, 0, 0, 0])))
-  create_gl_texture(gl, to_js(resource))
+  create_gl_texture(gl, to_js(resource), false)
 }
 
 ///|
@@ -2057,7 +2063,7 @@ fn create_flat_normal_texture(gl : Gl) -> GlTexture {
   js_set(resource, "wrap", to_js(@core.TEXTURE_WRAP_CLAMP))
   js_set(resource, "filter", to_js(@core.TEXTURE_FILTER_LINEAR))
   js_set(resource, "pixels", to_js(js_array_from([128, 128, 255, 255])))
-  create_gl_texture(gl, to_js(resource))
+  create_gl_texture(gl, to_js(resource), false)
 }
 
 ///|
@@ -2094,6 +2100,8 @@ fn sync_custom_textures(
   let resources = js_get(manifest, "textures")
   sweep_custom_textures(renderer, resources)
   let entities = js_get(manifest, "entities")
+  let colour_maps = colour_textures(manifest)
+  let in_light = colour_space_of(js_get(manifest, "environment")) > 0.5F
   for entity_index in 0..<js_array_length(entities) {
     let entity = js_array_get(entities, entity_index)
     for slot in 0..<@core.TEXTURE_SLOT_COUNT {
@@ -2107,12 +2115,13 @@ fn sync_custom_textures(
       for resource_index in 0..<js_array_length(resources) {
         let resource = js_array_get(resources, resource_index)
         if js_int(resource, "id") == id {
-          let hash = js_string(resource, "hashHex")
+          let linear = in_light && colour_maps[id]
+          let hash = texture_key(resource, linear)
           if renderer.custom_textures[id] is Some(_) &&
             renderer.custom_texture_digests[id] == hash {
             break
           }
-          let texture = create_gl_texture(renderer.gl, resource)
+          let texture = create_gl_texture(renderer.gl, resource, linear)
           set_gl_anisotropy(renderer, texture, renderer.anisotropy)
           match renderer.custom_textures[id] {
             // the id may hold another texture now

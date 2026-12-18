@@ -10,6 +10,38 @@ fn parse_hex(hex : String) -> Int32 {
 let linear_colour_memory : Map[String, (Float, Float, Float)] = Map([])
 
 ///|
+// the colour space the frame being drawn reads its colours in, 1 for sRGB and
+// 0 for the gamma of 2.2. A word of the module's own: a hex colour is turned
+// into radiance in twenty places that know the string and nothing of the plan
+let colour_space_seen : Ref[Int32] = Ref(0)
+
+///|
+// what the block's `srgb` field holds for a frame: 1 when the scene's colour
+// space is sRGB
+pub fn colour_space_of(environment : JsValue) -> Float {
+  if js_string(environment, "colourSpace") == "srgb" {
+    1.0F
+  } else {
+    0.0F
+  }
+}
+
+///|
+// the frame to come reads its colours in the plan's colour space; one read in
+// another space is not a colour to remember
+pub fn note_colour_space(plan : JsValue) -> Unit {
+  let seen = if colour_space_of(js_get(plan, "environment")) > 0.5F {
+    1
+  } else {
+    0
+  }
+  if seen != colour_space_seen.val {
+    colour_space_seen.val = seen
+    linear_colour_memory.clear()
+  }
+}
+
+///|
 fn linear_color_values(hex : String) -> Array[Float] {
   // remembered by its string: a frame asks for a colour once per draw per pass, and
   // a scene has a few dozen of them (a track that changes one every tick is bounded
@@ -22,9 +54,9 @@ fn linear_color_values(hex : String) -> Array[Float] {
       let green = Float::from_int((value >> 8) & 0xFF) / 255.0F
       let blue = Float::from_int(value & 0xFF) / 255.0F
       let colour = (
-        @math.powf(red, 2.2F),
-        @math.powf(green, 2.2F),
-        @math.powf(blue, 2.2F),
+        @core.colour_to_linear(red, colour_space_seen.val),
+        @core.colour_to_linear(green, colour_space_seen.val),
+        @core.colour_to_linear(blue, colour_space_seen.val),
       )
       if linear_colour_memory.length() >= 4096 {
         linear_colour_memory.clear()
@@ -38,6 +70,24 @@ fn linear_color_values(hex : String) -> Array[Float] {
 ///|
 pub fn linear_color(hex : String) -> JsArray {
   js_array_from(linear_color_values(hex))
+}
+
+///|
+// a hex colour as radiance under a colour space named, for a test: the frame's
+// own space is what linear_color reads
+pub fn linear_color_as(hex : String, colour_space : Int32) -> JsArray {
+  let value = parse_hex(hex)
+  js_array_from([
+    @core.colour_to_linear(
+      Float::from_int((value >> 16) & 0xFF) / 255.0F,
+      colour_space,
+    ),
+    @core.colour_to_linear(
+      Float::from_int((value >> 8) & 0xFF) / 255.0F,
+      colour_space,
+    ),
+    @core.colour_to_linear(Float::from_int(value & 0xFF) / 255.0F, colour_space),
+  ])
 }
 
 ///|

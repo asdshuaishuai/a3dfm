@@ -709,6 +709,58 @@ test("paint fills a parameter domain from sparse seeds and maps baked fields, id
   assert.equal(paintOn(), filled.hashHex);
 });
 
+test("under the sRGB colour space a painted colour is filled in linear light: the same spec is another texture, and a painted value is the same one", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(13);
+  // a flat sheet over the whole uv square
+  const sheet = engine.uploadMesh([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3]);
+  const entity = engine.spawnMesh({ meshId: sheet.id }).lastSpawned;
+  const pixelsOf = (painted) => {
+    engine.texture(entity, painted.id);
+    return engine.installManifest().textures.find((texture) => texture.id === painted.id).pixels;
+  };
+  const texel = (pixels, n, x, y, channel) => pixels[(y * n + x) * 4 + channel];
+  const decode = (byte) => { const value = byte / 255; return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4; };
+  const encode = (value) => value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+  const n = 64;
+  // two dotted columns of seeds, a quarter and three quarters along u, in the greys 64 and 191
+  const seeds = [];
+  for (let y = 1; y < n; y += 2) seeds.push({ u: 0.25, v: (y + 0.5) / n, color: 0x404040 }, { u: 0.75, v: (y + 0.5) / n, color: 0xbfbfbf });
+  const spec = { meshId: sheet.id, channel: "color", resolution: n, iterations: 4, diffusivity: 1, edge: 0.25, seeds };
+  const plain = engine.paint(spec);
+  assert.equal(plain.code, 0, JSON.stringify(plain.diagnostics));
+  engine.environment({ colourSpace: "srgb" });
+  const light = engine.paint(spec);
+  assert.equal(light.code, 0, JSON.stringify(light.diagnostics));
+  assert.notEqual(light.id, plain.id);
+  assert.notEqual(light.hashHex, plain.hashHex);
+  // a value is not a colour: the same roughness painted under either space is one texture
+  const rough = { meshId: sheet.id, channel: "roughness", resolution: n, iterations: 4, diffusivity: 1, edge: 0.25, seeds: seeds.map((seed, index) => ({ u: seed.u, v: seed.v, roughness: index % 2 === 0 ? 0.25 : 0.75 })) };
+  const roughInSrgb = engine.paint(rough);
+  engine.environment({ colourSpace: "gamma22" });
+  const roughAgain = engine.paint(rough);
+  assert.equal(roughInSrgb.code, 0, JSON.stringify(roughInSrgb.diagnostics));
+  assert.equal(roughAgain.id, roughInSrgb.id);
+  assert.equal(roughAgain.hashHex, roughInSrgb.hashHex);
+  // and back in the default space the colour first painted is the one the same spec asks for
+  assert.equal(engine.paint(spec).id, plain.id);
+  // a quarter, a half and three quarters of the way from the dark column to the light one: under
+  // sRGB the mean of the light, encoded; in the default space the mean of the bytes
+  const plainPixels = pixelsOf(plain);
+  const lightPixels = pixelsOf(light);
+  [[0.25, 96], [0.5, 128], [0.75, 159]].forEach(([share, byte]) => {
+    const x = n / 4 + Math.round(share * (n / 2));
+    const got = texel(lightPixels, n, x, 33, 0);
+    const want = Math.floor(encode(decode(64) * (1 - share) + decode(191) * share) * 255 + 0.5);
+    assert.ok(Math.abs(got - want) <= 5, `srgb, ${share} of the way: ${got} against ${want}`);
+    assert.ok(Math.abs(texel(plainPixels, n, x, 33, 0) - byte) <= 3, `gamma22, ${share} of the way: ${texel(plainPixels, n, x, 33, 0)} against ${byte}`);
+    // the seeds are grey, so the green and the blue read the same
+    assert.deepEqual([texel(lightPixels, n, x, 33, 1), texel(lightPixels, n, x, 33, 2)], [got, got]);
+  });
+  // a seed keeps its own byte under either space
+  assert.deepEqual([texel(lightPixels, n, 16, 33, 0), texel(lightPixels, n, 48, 33, 0), texel(plainPixels, n, 16, 33, 0)], [64, 191, 64]);
+});
+
 test("paint stops a colour at a geometric edge by the seam angle, and fills a flat chart with a line", () => {
   const engine = create_agent_field(bytes);
   engine.reset(13);

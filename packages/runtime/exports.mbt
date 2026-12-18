@@ -42,6 +42,22 @@ pub fn build_mip_chain(
 }
 
 ///|
+#export_name("linear_color_as")
+pub fn linear_color_as(hex : String, colour_space : Int32) -> JsArray {
+  @renderer.linear_color_as(hex, colour_space)
+}
+
+///|
+#export_name("build_mip_chain_linear")
+pub fn build_mip_chain_linear(
+  pixels : JsValue,
+  width : Int32,
+  height : Int32,
+) -> JsArray {
+  @renderer.build_mip_chain_of(pixels, width, height, true)
+}
+
+///|
 #export_name("build_instance_groups")
 pub fn build_instance_groups(plan : JsValue) -> JsArray {
   @renderer.build_instance_groups(plan)

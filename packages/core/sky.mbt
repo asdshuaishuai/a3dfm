@@ -183,8 +183,11 @@ fn sky_sin(value : Float) -> Float {
 }
 
 ///|
-fn sky_linear(colour : Int32, channel : Int32) -> Float {
-  @math.powf(Float::from_int((colour >> channel) & 0xFF) / 255.0F, 2.2F)
+fn sky_linear(colour : Int32, channel : Int32, colour_space : Int32) -> Float {
+  colour_to_linear(
+    Float::from_int((colour >> channel) & 0xFF) / 255.0F,
+    colour_space,
+  )
 }
 
 ///|
@@ -320,6 +323,7 @@ pub fn SkyTable::emit(
   view_x : Int32,
   view_y : Int32,
   view_z : Int32,
+  colour_space : Int32,
 ) -> Unit {
   let intensity = Float::from_int(ambient_intensity) / 65536.0F
   let dome = Float::from_int(sky_strength) / 65536.0F
@@ -356,12 +360,12 @@ pub fn SkyTable::emit(
       }
     }
   }
-  let ambient_r = sky_linear(ambient_colour, 16)
-  let ambient_g = sky_linear(ambient_colour, 8)
-  let ambient_b = sky_linear(ambient_colour, 0)
-  let light_r = sky_linear(light_colour, 16)
-  let light_g = sky_linear(light_colour, 8)
-  let light_b = sky_linear(light_colour, 0)
+  let ambient_r = sky_linear(ambient_colour, 16, colour_space)
+  let ambient_g = sky_linear(ambient_colour, 8, colour_space)
+  let ambient_b = sky_linear(ambient_colour, 0, colour_space)
+  let light_r = sky_linear(light_colour, 16, colour_space)
+  let light_g = sky_linear(light_colour, 8, colour_space)
+  let light_b = sky_linear(light_colour, 0, colour_space)
   let inverse = 1.0F / Float::from_int(SKY_RINGS * SKY_AZIMUTHS)
   let halo = 2.5F * dome
   let cells = SKY_CELLS

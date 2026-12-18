@@ -1221,6 +1221,7 @@ pub fn mesh_paint(spec_words : Int32) -> Int32 {
             channel: word(5),
             seam_angle: unit(7),
             seeds,
+            colour_space: colour_space(),
           }) {
           Err(code) => code
           Ok(pixels) =>

@@ -236,6 +236,10 @@ pub fn bundle_float_word(Float) -> Int32
 
 pub fn bundle_put_wide((Int32) -> Unit, Int64) -> Unit
 
+pub fn colour_to_encoded(Float, Int32) -> Float
+
+pub fn colour_to_linear(Float, Int32) -> Float
+
 pub fn field_bake(Int32, Int32, FixedArray[Int32]) -> Result[FixedArray[Byte], Int32]
 
 pub fn field_compile(FixedArray[Int32]) -> Result[ArrayView[FieldOp], Int32]
@@ -431,6 +435,7 @@ pub(all) struct PaintSpec {
   channel : Int32
   seam_angle : Float
   seeds : FixedArray[PaintSeed]
+  colour_space : Int32
 }
 
 pub struct Texture {

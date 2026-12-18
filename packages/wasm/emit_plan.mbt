@@ -662,6 +662,27 @@ pub fn colour_space() -> Int32 {
 }
 
 ///|
+#export_name("brdf_model")
+pub fn brdf_model() -> Int32 {
+  match runtime.candidate {
+    Some(world) => world.brdf_model()
+    None => runtime.world.brdf_model()
+  }
+}
+
+///|
+// the frozen table into linear memory, where the bridge reads it with the
+// sky's own
+#export_name("brdf_table_address")
+pub fn brdf_table_address() -> Int32 {
+  let table = @core.brdf_split_table()
+  for index in 0..<@core.BRDF_TABLE_BYTES {
+    memory_store_u8(@core.BRDF_TABLE_ADDRESS + index, table[index])
+  }
+  @core.BRDF_TABLE_ADDRESS
+}
+
+///|
 #export_name("lamp_shadows")
 pub fn lamp_shadows() -> Int32 {
   match runtime.candidate {
@@ -762,7 +783,10 @@ const SKY_TABLE_ADDRESS : Int32 = @core.SKY_TABLE_ADDRESS
 
 ///|
 fn emit_sky_table(world : @core.World) -> Unit {
-  if world.ambient_model() == 0 {
+  // the frame texture carries the BRDF's table beside the sky's, so it is
+  // asked for when the sky's is read or the energy model shades
+  let sky = world.ambient_model() == 1
+  if !sky && world.brdf_model() == 0 {
     runtime.sky_table_length = 0
     return
   }
@@ -798,38 +822,50 @@ fn emit_sky_table(world : @core.World) -> Unit {
   }
   // the colours are read by the scene's colour space
   key = hash_i32(key, world.colour_space())
+  // and the model says whether the cells hold the sky at all: the table is
+  // there under the energy model with the hemisphere for the ambient light,
+  // and the sky must be integrated when the scene comes to ask for it
+  key = hash_i32(key, world.ambient_model())
   if key == runtime.sky_table_key && runtime.sky_table_length > 0 {
     return
   }
   runtime.sky_table_key = key
   runtime.sky_table_length = 0
-  runtime.sky.emit(
-    colour,
-    world.ambient_intensity(),
-    world.sky_strength(),
-    light_colour,
-    view.x.to_int(),
-    view.y.to_int(),
-    view.z.to_int(),
-    world.colour_space(),
-  )
   let cells = @core.SKY_CELLS
+  let mut peak = 1.0F
+  if sky {
+    runtime.sky.emit(
+      colour,
+      world.ambient_intensity(),
+      world.sky_strength(),
+      light_colour,
+      view.x.to_int(),
+      view.y.to_int(),
+      view.z.to_int(),
+      world.colour_space(),
+    )
+    peak = runtime.sky.peak()
+    for index in 0..<(cells * 3) {
+      memory_store_i32(
+        SKY_TABLE_ADDRESS + 24 + index * 4,
+        runtime.sky.value(index).reinterpret_as_int(),
+      )
+    }
+  } else {
+    // the ambient light is the hemisphere's or one constant, which the shader
+    // works out itself: the cells hold nothing, and only the BRDF's half is read
+    for index in 0..<(cells * 3) {
+      memory_store_i32(SKY_TABLE_ADDRESS + 24 + index * 4, 0)
+    }
+  }
   memory_store_i32(SKY_TABLE_ADDRESS, SKY_TABLE_MAGIC)
   memory_store_i32(SKY_TABLE_ADDRESS + 4, 1)
   memory_store_i32(SKY_TABLE_ADDRESS + 8, @core.SKY_COLUMNS + 1)
   memory_store_i32(SKY_TABLE_ADDRESS + 12, @core.SKY_ROWS)
-  memory_store_i32(
-    SKY_TABLE_ADDRESS + 16,
-    (runtime.sky.peak() * 65536.0F).to_int(),
-  )
+  memory_store_i32(SKY_TABLE_ADDRESS + 16, (peak * 65536.0F).to_int())
   memory_store_i32(SKY_TABLE_ADDRESS + 20, cells)
-  for index in 0..<(cells * 3) {
-    memory_store_i32(
-      SKY_TABLE_ADDRESS + 24 + index * 4,
-      runtime.sky.value(index).reinterpret_as_int(),
-    )
-  }
   runtime.sky_table_length = (6 + cells * 3) * 4
+  runtime.sky_table_serial = runtime.sky_table_serial + 1
 }
 
 ///|
@@ -842,6 +878,12 @@ pub fn sky_table_address() -> Int32 {
 #export_name("sky_table_length")
 pub fn sky_table_length() -> Int32 {
   runtime.sky_table_length
+}
+
+///|
+#export_name("sky_table_serial")
+pub fn sky_table_serial() -> Int32 {
+  runtime.sky_table_serial
 }
 
 ///|
@@ -1425,6 +1467,9 @@ pub fn render() -> Int32 {
   if world.colour_space() > 0 {
     hash = hash_i32(hash, world.colour_space())
   }
+  if world.brdf_model() > 0 {
+    hash = hash_i32(hash, world.brdf_model())
+  }
   hash = hash_i32(hash, camera.focal())
   // the shadow box is the frame's own: what it drew decided it, and it decides
   // in turn what else the next frame of this state and camera draws
@@ -1720,6 +1765,7 @@ pub fn render() -> Int32 {
   write_word(@core.REQUEST_SHADOW + 4, shadow.far.reinterpret_as_int())
   write_word(@core.REQUEST_AUTO_EXPOSURE, world.auto_exposure())
   write_word(@core.REQUEST_COLOUR_SPACE, world.colour_space())
+  write_word(@core.REQUEST_BRDF_MODEL, world.brdf_model())
   // the carriers of a structure are poses before they are draws: a carrier may
   // be hidden or out of the picture, and its evaluated matrix is made all the same
   if world.space_time_index() >= 0 {

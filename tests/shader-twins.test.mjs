@@ -662,7 +662,7 @@ const normalisedWgsl = (source) => normalise(source, true, MACROS.wgsl).join(" "
 // one function written twice: held equal, token for token
 const TWINS = [
   "acesFilm", "boundedHighlight", "distributionGGX", "envBRDFApprox", "fresnelSchlick", "geometrySchlickGGX", "geometrySmith", "heightShadow",
-  "shadowMeasures", "shadowRotation", "srgbToLinear", "ssrCone", "vertexLight", "ssrDepth", "ssrEdge", "ssrProject", "toSrgb",
+  "shadowMeasures", "shadowRotation", "srgbToLinear", "ssrCone", "vertexLight", "visibilityHeight", "specularEnvironment", "multipleScattering", "specularEnergy", "clearcoatLobe", "ssrDepth", "ssrEdge", "ssrProject", "toSrgb",
 ];
 
 // same name, and allowed to differ: each with the reason, read by whoever adds one
@@ -672,6 +672,7 @@ const DIFFERENT = {
   farDepth: "WGSL fetches one texel at a rounded pixel, GLSL samples",
   heightLookup: "one WGSL module compiles the parallax search out behind `!parallaxSearch`",
   patternFactor: "GLSL chooses with a ternary where WGSL branches with if and else: the same values",
+  splitSum: "a WebGL2 program that gave the table's unit up reads Karis's approximation behind the SKY_TABLE gate; WGSL always has the table",
   perturbNormal: "the same statements in another order: WGSL reads the normal map before it builds the frame",
   probeSample: "GLSL writes the atlas coordinate in one expression and WGSL names its three parts; the face order, the row flip and the texel clamp are the same (sceneIndirectFaces in physics reads them equal)",
   refractThrough: "WGSL folds the viewport step into ssrUv; GLSL writes it after ssrProject at every use",

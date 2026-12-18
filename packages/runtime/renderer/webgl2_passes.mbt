@@ -508,6 +508,11 @@ fn draw_color_group(
     js_get(to_js(uniforms), "uSrgb"),
     colour_space_of(js_get(plan, "environment")),
   )
+  gl_uniform1f(
+    gl,
+    js_get(to_js(uniforms), "uBrdf"),
+    brdf_model_of(js_get(plan, "environment")),
+  )
   gl_uniform3fv(
     gl,
     js_get(to_js(uniforms), "uBaseColor"),

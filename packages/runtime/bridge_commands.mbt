@@ -190,8 +190,9 @@ fn environment_command(
   focus : Float,
   auto_exposure : Float,
   colour_space : Int32,
+  brdf_model : Int32,
 ) -> FixedArray[Byte] {
-  let command = command_buffer(108)
+  let command = command_buffer(112)
   put_u8(command, 0, @core.CMD_ENVIRONMENT)
   put_i32(command, 1, fixed(exposure))
   put_color(command, 5, ambient_color)
@@ -220,6 +221,7 @@ fn environment_command(
   put_i32(command, 96, fixed(focus))
   put_i32(command, 100, fixed(auto_exposure))
   put_i32(command, 104, colour_space)
+  put_i32(command, 108, brdf_model)
   command
 }
 

@@ -10,6 +10,8 @@
 // sends back, single scattering. Three geometry terms: the shader's (a separated Schlick-GGX
 // with the analytic light's k), the same with the IBL k, and the height-correlated Smith GGX.
 // Integration is by GGX importance sampling of the half vector on a Hammersley sequence.
+import { readFileSync } from "node:fs";
+
 const PI = Math.PI;
 const D = (nh, r) => { const a = r * r, a2 = a * a, d = nh * nh * (a2 - 1) + 1; return a2 / (PI * d * d); };
 const gSchlick = (c, k) => c / (c * (1 - k) + k);
@@ -47,4 +49,53 @@ for (const r of [0.25, 0.5, 0.75, 1.0]) {
     const a = albedo(theta, r, G_shader), b = albedo(theta, r, G_ibl), c = albedo(theta, r, G_height);
     console.log(`${r.toFixed(2).padStart(9)} | ${String(theta).padStart(3)}°  | ${pct(a)} | ${pct(b)} | ${pct(c)} | ${pct(c - a)}`);
   }
+}
+
+// ---- the energy-conserving model (environment({ brdfModel: "energy" })), read off the frozen
+// split-sum table (packages/core/assets/brdf_table.mbt, written by bsdf-table.mjs): the
+// references the furnace, energyDirect and coatSplit oracles are held to
+const frozen = /let table : Array\[Int32\] = \[([\s\S]*?)\n\]/.exec(readFileSync(new URL("../../../packages/core/assets/brdf_table.mbt", import.meta.url), "utf8"))[1].split(",").map((text) => text.trim()).filter((text) => text.length > 0).map(Number);
+const node = (row, column) => { const at = (row * 32 + column) * 4; return { A: ((frozen[at] << 8) | frozen[at + 1]) / 65535, B: ((frozen[at + 2] << 8) | frozen[at + 3]) / 65535 }; };
+const compensate = (E, f0) => 1 + f0 * (1 - E) / E;
+const unit = (v) => { const length = Math.hypot(...v); return v.map((value) => value / length); };
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+console.log("\nthe energy-conserving model, from the frozen table: the furnace and the direct answer the oracles read");
+console.log("roughness | view  | white metal in the furnace | a metal of F0 = 0.5 | a white dielectric | the legacy: white metal | white dielectric");
+for (const r of [8 / 31, 16 / 31, 24 / 31, 1]) {
+  for (const theta of [0, 45, 75]) {
+    const row = Math.round(Math.cos(theta * Math.PI / 180) * 31), column = Math.round(r * 31);
+    const { A, B } = node(row, column); const E = A + B;
+    const white = E * compensate(E, 1);
+    const grey = (0.5 * A + B) * compensate(E, 0.5);
+    const dielectric = 1;
+    // the legacy model under a constant ambient light: Karis's approximation for the environment, and 0.65 of the diffuse
+    const c0 = [-1.0, -0.0275, -0.572, 0.022], c1 = [1.0, 0.0425, 1.04, -0.04];
+    const q = c0.map((value, index) => r * value + c1[index]);
+    const nv = row / 31;
+    const a004 = Math.min(q[0] * q[0], Math.pow(2, -9.28 * nv)) * q[0] + q[1];
+    const karisA = -1.04 * a004 + q[2], karisB = 1.04 * a004 + q[3];
+    const legacyWhite = Math.min(Math.max(karisA + karisB, 0), 1);
+    const legacyDielectric = 0.65 * (1 - Math.min(Math.max(0.04 * karisA + karisB, 0), 1)) + Math.min(Math.max(0.04 * karisA + karisB, 0), 1);
+    console.log(`${r.toFixed(3).padStart(9)} | ${String(theta).padStart(3)}°  | ${white.toFixed(4)} | ${grey.toFixed(4)} | ${dielectric.toFixed(4)} | ${legacyWhite.toFixed(4)} | ${legacyDielectric.toFixed(4)}`);
+  }
+}
+console.log("a white dielectric under the key light against the same surface with no specular: kd + π·D·V·F·(1 + 0.04(1 − E)/E), the light where the oracles put it");
+const heightV = (nv, nl, a) => 0.5 / (nl * Math.sqrt(nv * nv * (1 - a * a) + a * a) + nv * Math.sqrt(nl * nl * (1 - a * a) + a * a));
+for (const [row, column, light] of [[8, 31, [-0.259, 0, 0.966]], [8, 31, [-0.707, 0, 0.707]], [31, 31, [-0.707, 0, 0.707]], [8, 8, [-0.259, 0, 0.966]], [22, 16, [-0.707, 0, 0.707]]]) {
+  const theta = Math.acos(row / 31);
+  const v = [Math.sin(theta), 0, Math.cos(theta)], l = unit(light);
+  const h = unit([v[0] + l[0], v[1] + l[1], v[2] + l[2]]);
+  const { A, B } = node(row, column); const E = A + B;
+  const r = column / 31, a = r * r;
+  const fresnel = 0.04 + 0.96 * Math.pow(1 - dot3(h, v), 5);
+  const energy = 1 - (0.04 * A + B) * compensate(E, 0.04) + PI * D(dot3([0, 0, 1], h), r) * heightV(v[2], l[2], a) * fresnel * compensate(E, 0.04);
+  const k = (r + 1) * (r + 1) / 8;
+  const legacy = (1 - fresnel) + PI * D(dot3([0, 0, 1], h), r) * gSchlick(v[2], k) * gSchlick(l[2], k) * fresnel / (4 * v[2] * l[2]);
+  console.log(`  row ${String(row).padStart(2)} column ${String(column).padStart(2)} light (${light.join(", ")}): the model ${energy.toFixed(4)}, the legacy ${legacy.toFixed(4)}`);
+}
+console.log("a clearcoat over a white Lambertian, the key light on the view axis: (1 − Fc) + π·Dc·Fc/4 with Fc = 0.04 and the coat's roughness 0.39");
+for (const row of [31, 22, 8]) {
+  const mu = row / 31, a = 0.39 * 0.39;
+  const k = (0.39 + 1) * (0.39 + 1) / 8;
+  console.log(`  view cosine ${mu.toFixed(3)}: the model ${((1 - 0.04) + PI * D(mu, 0.39) * 0.04 / 4).toFixed(4)}, the legacy, which adds the coat and takes nothing: ${(1 + PI * D(mu, 0.39) * gSchlick(mu, k) * gSchlick(mu, k) * 0.04 / (4 * mu * mu)).toFixed(4)}`);
 }

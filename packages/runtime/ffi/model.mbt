@@ -323,6 +323,7 @@ pub(all) struct Environment {
   ssrStrength : Float
   ambientModel : String
   colourSpace : String
+  brdfModel : String
   lampShadows : Float
   skyBackground : Float
   haze : Float
@@ -683,6 +684,11 @@ pub(all) struct EngineState {
   mut external_feed_count : Int32
   noise_keys : Array[String]
   noise_textures : Array[JsObject]
+  // the atlas of the engine's tables as it was last composed, the number the
+  // engine stamped on the sky's table then, and its peak
+  mut sky_table_atlas : JsValue
+  mut sky_table_serial : Int32
+  mut sky_table_scale : Float
   mut observed : FixedArray[Int32]
   // where each entity id's record starts in `observed`, and the label name it
   // was last said with: ids only grow, so the snapshot is found through a map

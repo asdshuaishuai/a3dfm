@@ -269,6 +269,7 @@ pub enum Command {
     Int32,
     Int32,
     Int32,
+    Int32,
   )
   SpawnMesh(Int32, Vec3L, Vec3, Vec3, Int32)
   Texture(Int32, Int32)
@@ -514,6 +515,7 @@ pub fn decode(data : FixedArray[Byte]) -> Result[Command, Int32] {
       Command::Environment(
         reader.i32(),
         reader.color(),
+        reader.i32(),
         reader.i32(),
         reader.i32(),
         reader.i32(),
@@ -803,6 +805,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
       focus,
       auto_exposure,
       colour_space,
+      brdf_model,
     ) =>
       world.set_environment(
         exposure,
@@ -832,6 +835,7 @@ pub fn apply(world : World, command : Command) -> Int32 {
         focus~,
         auto_exposure~,
         colour_space~,
+        brdf_model~,
       )
     Command::SpawnMesh(mesh_id, position, scale, rotation, color) =>
       world.spawn_mesh_at(mesh_id, position, scale, rotation, color)
@@ -985,6 +989,7 @@ pub fn Command::touches_entities(self : Command) -> Bool {
     | Command::CameraFocal(_, _, _)
     | Command::Light(_, _)
     | Command::Environment(
+      _,
       _,
       _,
       _,
@@ -1385,6 +1390,7 @@ test "the commands that touch no entity change none of them, and the others are 
       world.focus(),
       world.auto_exposure(),
       world.colour_space(),
+      world.brdf_model(),
     ),
     Command::Frame(64, 64),
     Command::AssetBudget(BUDGET_DEFAULT),

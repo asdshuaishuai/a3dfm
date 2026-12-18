@@ -241,6 +241,9 @@ pub struct World {
   // 0: texture bytes and hex colours are read as a pure gamma of 2.2, as they
   // always were; 1: as sRGB, the piecewise curve
   mut colour_space : Int32
+  // 0: the BRDF as it always was; 1: the energy-conserving model, whose
+  // split-sum table rides in the frame texture the sky table does
+  mut brdf_model : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -337,6 +340,7 @@ pub fn World::new() -> World {
     focus: ONE,
     auto_exposure: 0,
     colour_space: 0,
+    brdf_model: 0,
     last_spawned: 0,
     last_error: ERR_NONE,
     query_id: 0,
@@ -396,6 +400,7 @@ pub fn World::reset(self : World, seed : UInt32) -> Unit {
   self.focus = ONE
   self.auto_exposure = 0
   self.colour_space = 0
+  self.brdf_model = 0
   self.last_spawned = 0
   self.last_error = ERR_NONE
   self.query_id = 0
@@ -578,6 +583,7 @@ pub fn World::copy(self : World) -> World {
     focus: self.focus,
     auto_exposure: self.auto_exposure,
     colour_space: self.colour_space,
+    brdf_model: self.brdf_model,
     last_spawned: self.last_spawned,
     last_error: self.last_error,
     query_id: self.query_id,
@@ -945,6 +951,11 @@ pub fn World::auto_exposure(self : World) -> Int32 {
 ///|
 pub fn World::colour_space(self : World) -> Int32 {
   self.colour_space
+}
+
+///|
+pub fn World::brdf_model(self : World) -> Int32 {
+  self.brdf_model
 }
 
 ///|
@@ -2149,11 +2160,12 @@ pub fn World::set_environment(
   focus~ : Int32 = ONE,
   auto_exposure~ : Int32 = 0,
   colour_space~ : Int32 = 0,
+  brdf_model~ : Int32 = 0,
 ) -> Int32 {
   if ssr_strength < 0 || ssr_strength > ONE {
     return self.fail(ERR_INVALID_VALUE)
   }
-  if ambient_model < 0 || ambient_model > 1 {
+  if ambient_model < 0 || ambient_model > 2 {
     return self.fail(ERR_INVALID_VALUE)
   }
   if lamp_shadows < 0 || lamp_shadows > ONE {
@@ -2181,6 +2193,9 @@ pub fn World::set_environment(
     return self.fail(ERR_INVALID_VALUE)
   }
   if colour_space < 0 || colour_space > 1 {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  if brdf_model < 0 || brdf_model > 1 {
     return self.fail(ERR_INVALID_VALUE)
   }
   if sky_strength < 0 || sky_strength > ONE {
@@ -2244,6 +2259,7 @@ pub fn World::set_environment(
   self.focus = focus
   self.auto_exposure = auto_exposure
   self.colour_space = colour_space
+  self.brdf_model = brdf_model
   self.succeed()
   ERR_NONE
 }
@@ -2311,6 +2327,9 @@ pub fn World::scalars_hash(self : World) -> UInt64 {
   }
   if self.colour_space > 0 {
     hash = hash_u64(hash, self.colour_space.reinterpret_as_uint().to_uint64())
+  }
+  if self.brdf_model > 0 {
+    hash = hash_u64(hash, self.brdf_model.reinterpret_as_uint().to_uint64())
   }
   hash
 }

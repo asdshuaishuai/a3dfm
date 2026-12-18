@@ -72,8 +72,8 @@ test("the table lays the block out by WGSL's rules, as a calculator of its own w
 
 test("every WebGPU module's struct puts each field it names where the table does, and pads the rest exactly", () => {
   const main = laidOut(shaders.SHADER, "Uniforms");
-  // the main module and the parameter one read the colour space, the block's last field
-  assert.deepEqual(holdsToTable(main), upTo("srgb"));
+  // the main module reads the BRDF model, the block's last field; the parameter one stops at the colour space
+  assert.deepEqual(holdsToTable(main), upTo("brdf"));
   assert.equal(main.fields.filter((field) => field.pad).length, 0, "a struct that names every field needs no padding");
   // the line module reads the colour space too, for a line's vertex colour
   assert.deepEqual(holdsToTable(laidOut(shaders.LINE_SHADER, "Uniforms")), upTo("srgb"));

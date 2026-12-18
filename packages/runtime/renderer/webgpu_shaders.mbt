@@ -205,6 +205,9 @@ const WGPU_U_OUTLINE_PIXELS : Int32 = 220
 const WGPU_U_SRGB : Int32 = 224
 
 ///|
+const WGPU_U_BRDF : Int32 = 225
+
+///|
 // every offset the writer names, with the field of the uniform block's table it
 // stands for (uniform_block.mbt), in the order the block lays them: a test holds
 // the two together
@@ -259,6 +262,7 @@ pub fn uniform_named() -> Array[(String, Int32)] {
     ("outline", WGPU_U_OUTLINE),
     ("pixels", WGPU_U_OUTLINE_PIXELS),
     ("srgb", WGPU_U_SRGB),
+    ("brdf", WGPU_U_BRDF),
   ]
 }
 
@@ -271,6 +275,34 @@ pub fn uniform_block_floats() -> Int32 {
 ///|
 // an author's colour on its way to light, for every module that reads one: the
 // sRGB transfer function's decode, and a vertex colour under the scene's space
+
+///|
+// the energy-conserving model's terms, for the modules that shade with it
+const ENERGY_WGSL : String =
+  #|fn visibilityHeight(nDotV: f32, nDotL: f32, alpha: f32) -> f32 {
+  #|  let alpha2 = alpha * alpha;
+  #|  return 0.5 / (nDotL * sqrt(nDotV * nDotV * (1.0 - alpha2) + alpha2) + nDotV * sqrt(nDotL * nDotL * (1.0 - alpha2) + alpha2) + 1e-6);
+  #|}
+  #|fn splitSum(alpha: f32, nDotV: f32) -> vec2f {
+  #|  let node = textureSampleLevel(skyTable, sceneSampler, vec2f((32.0 + clamp(sqrt(alpha), 0.0, 1.0) * 31.0 + 0.5) / 64.0, clamp(nDotV, 0.0, 1.0) * 31.0 / 32.0 + 0.015625), 0.0);
+  #|  return vec2f(node.r + node.g / 255.0, node.b + node.a / 255.0);
+  #|}
+  #|fn specularEnvironment(split: vec2f, f0: vec3f) -> vec3f {
+  #|  return clamp(f0 * split.x + vec3f(split.y), vec3f(0.0), vec3f(1.0));
+  #|}
+  #|fn multipleScattering(split: vec2f, f0: vec3f) -> vec3f {
+  #|  let albedo = max(split.x + split.y, 0.001);
+  #|  return vec3f(1.0) + f0 * (1.0 - albedo) / albedo;
+  #|}
+  #|fn specularEnergy(split: vec2f, f0: vec3f) -> vec3f {
+  #|  return specularEnvironment(split, f0) * multipleScattering(split, f0);
+  #|}
+  #|fn clearcoatLobe(d: f32, coatF: vec3f, hDotV: f32) -> vec3f {
+  #|  return d * coatF / max(4.0 * hDotV * hDotV, 0.001);
+  #|}
+  #|
+
+///|
 const SRGB_DECODE_WGSL : String =
   #|fn srgbToLinear(c: vec3f) -> vec3f {
   #|  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
@@ -963,6 +995,10 @@ fn main_shader() -> String {
     #|  let h = select(normalize(hv), n, dot(hv, hv) < 1e-8);
     #|  let nDotL = max(dot(n, l), 0.0);
     #|  let nDotV = max(dot(n, v), 0.0);
+    #|  var split = vec2f(0.0);
+    #|  if (uniforms.brdf > 0.5) {
+    #|    split = splitSum(roughness * roughness, nDotV);
+    #|  }
     #|  let distanceToLight = length(uniforms.lightPosition.xyz - input.worldPosition);
     #|  let attenuation = 1.0 / max(1.0 + 0.12 * distanceToLight * distanceToLight, 0.001);
     #|  let radiance = uniforms.lightColor.xyz * 180.0 * attenuation;
@@ -999,8 +1035,12 @@ fn main_shader() -> String {
     #|  }
     #|  let g = geometrySmith(n, v, l, roughness);
     #|  let f = fresnelSchlick(max(dot(h, v), 0.0), f0);
-    #|  let specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
-    #|  let kd = (vec3f(1.0) - f) * (1.0 - metallic);
+    #|  var specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
+    #|  var kd = (vec3f(1.0) - f) * (1.0 - metallic);
+    #|  if (uniforms.brdf > 0.5) {
+    #|    specular = d * visibilityHeight(nDotV, nDotL, roughness * roughness) * f * multipleScattering(split, f0);
+    #|    kd = (vec3f(1.0) - specularEnergy(split, f0)) * (1.0 - metallic);
+    #|  }
     #|  var shadeDiffuse = nDotL;
     #|  var shadeSpecular = nDotL;
     #|  if (uniforms.toon.x > 0.5) {
@@ -1039,7 +1079,10 @@ fn main_shader() -> String {
     #|    direct = (kd * base / 3.14159265359 + boundedHighlight(specular, nDotL, f)) * radiance * nDotL;
     #|  }
     #|  if (uniforms.scatter > 0.0001 && uniforms.toon.x < 0.5) {
-    #|    let wrap = clamp((dot(n, l) + 0.5 * uniforms.scatter) / (1.0 + 0.5 * uniforms.scatter), 0.0, 1.0);
+    #|    var wrap = clamp((dot(n, l) + 0.5 * uniforms.scatter) / (1.0 + 0.5 * uniforms.scatter), 0.0, 1.0);
+    #|    if (uniforms.brdf > 0.5) {
+    #|      wrap = clamp((dot(n, l) + 0.5 * uniforms.scatter) / (1.0 + uniforms.scatter), 0.0, 1.0);
+    #|    }
     #|    let behind = clamp(dot(-l, v), 0.0, 1.0);
     #|    let behind2 = behind * behind;
     #|    direct += kd * base / 3.14159265359 * radiance * uniforms.scatter * (wrap - nDotL);
@@ -1050,7 +1093,13 @@ fn main_shader() -> String {
     #|  let clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
     #|  let clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3f(0.04));
     #|  let clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
-    #|  direct += boundedHighlight(clearcoatSpecular, shadeSpecular * clearcoat, clearcoatF) * radiance * shadeSpecular * clearcoat;
+    #|  if (uniforms.brdf > 0.5) {
+    #|    // the coat is a layer: it takes its Fresnel share from what is under it and gives its own lobe back
+    #|    let coatF = clearcoatF * clearcoat;
+    #|    direct = direct * (vec3f(1.0) - coatF) + clearcoatLobe(clearcoatD, coatF, max(dot(h, v), 0.0)) * radiance * nDotL;
+    #|  } else {
+    #|    direct += boundedHighlight(clearcoatSpecular, shadeSpecular * clearcoat, clearcoatF) * radiance * shadeSpecular * clearcoat;
+    #|  }
     #|  // a surface the light does not reach has no direct light left to shade, and
     #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
     #|  if (shadeDiffuse > 0.0 || shadeSpecular > 0.0 || (uniforms.scatter > 0.0001 && uniforms.toon.x < 0.5)) {
@@ -1088,18 +1137,31 @@ fn main_shader() -> String {
     #|    let fillD = distributionGGX(n, fh, roughness);
     #|    let fillG = geometrySmith(n, v, fl, roughness);
     #|    let fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
-    #|    let fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL, fillF);
-    #|    let fillKd = (vec3f(1.0) - fillF) * (1.0 - metallic);
+    #|    var fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL, fillF);
+    #|    var fillKd = (vec3f(1.0) - fillF) * (1.0 - metallic);
+    #|    if (uniforms.brdf > 0.5) {
+    #|      fillSpecular = fillD * visibilityHeight(nDotV, fillNDotL, roughness * roughness) * fillF * multipleScattering(split, f0);
+    #|      fillKd = (vec3f(1.0) - specularEnergy(split, f0)) * (1.0 - metallic);
+    #|    }
     #|    let fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
     #|    let fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
     #|    let fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3f(0.04));
     #|    let fillCoat = boundedHighlight((fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * clearcoat, fillCoatF);
-    #|    direct = direct + (fillKd * base / 3.14159265359 + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
+    #|    if (uniforms.brdf > 0.5) {
+    #|      let fillCoatLayer = fillCoatF * clearcoat;
+    #|      direct = direct + ((fillKd * base / 3.14159265359 + fillSpecular) * (vec3f(1.0) - fillCoatLayer) + clearcoatLobe(fillCoatD, fillCoatLayer, max(dot(fh, v), 0.0))) * fillRadiance * fillNDotL;
+    #|    } else {
+    #|      direct = direct + (fillKd * base / 3.14159265359 + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
+    #|    }
     #|  }
     #|  let r = reflect(-v, n);
     #|  let sky = mix(uniforms.ambient.xyz * 0.6, uniforms.ambient.xyz * 1.4, smoothstep(-0.15, 0.65, r.y));
     #|  let ground = uniforms.ambient.xyz * 0.32;
     #|  var environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * uniforms.ambient.w;
+    #|  // a constant ambient light is one radiance from every direction
+    #|  if (uniforms.skyModel > 1.5) {
+    #|    environment = uniforms.ambient.xyz * uniforms.ambient.w;
+    #|  }
     #|  if (uniforms.sky > 0.0001) {
     #|    let zenith = uniforms.ambient.xyz * vec3f(0.55, 0.72, 1.0);
     #|    let horizon = uniforms.ambient.xyz * 1.25;
@@ -1109,14 +1171,22 @@ fn main_shader() -> String {
     #|    let sunglow = pow(max(dot(r, l), 0.0), 160.0);
     #|    environment = mix(environment, (physical + uniforms.lightColor.xyz * sunglow * 2.5) * uniforms.ambient.w, uniforms.sky);
     #|  }
-    #|  let envAB = envBRDFApprox(roughness, nDotV);
-    #|  let fenv = clamp(f0 * envAB.x + vec3f(envAB.y), vec3f(0.0), vec3f(1.0));
+    #|  var envAB = envBRDFApprox(roughness, nDotV);
+    #|  if (uniforms.brdf > 0.5) {
+    #|    envAB = split;
+    #|  }
+    #|  var fenv = clamp(f0 * envAB.x + vec3f(envAB.y), vec3f(0.0), vec3f(1.0));
+    #|  if (uniforms.brdf > 0.5) {
+    #|    fenv = specularEnergy(split, f0);
+    #|  }
     #|  var diffuseLight = environment;
-    #|  if (uniforms.skyModel > 0.5) {
+    #|  // the sky's table is read under the sky's model alone: a constant ambient light is one radiance
+    #|  if (uniforms.skyModel > 0.5 && uniforms.skyModel < 1.5) {
     #|    let level = n.xz;
     #|    let toward = normalize((uniforms.lightPosition.xyz - uniforms.cameraPosition.xyz).xz + vec2f(1e-5, 0.0));
     #|    let phi = select(atan2(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y), 0.0, length(level) <= 1e-4);
-    #|    let tableUv = vec2f((16.0 * (phi + 3.1415927) / 6.2831853 + 0.5) / 17.0, n.y * 0.5 + 0.5);
+    #|    // the sky's seventeen columns are the atlas's first, the BRDF's the last thirty-two
+    #|    let tableUv = vec2f((16.0 * (phi + 3.1415927) / 6.2831853 + 0.5) / 64.0, n.y * 0.5 + 0.5);
     #|    diffuseLight = textureSampleLevel(skyTable, sceneSampler, tableUv, 0.0).rgb * uniforms.skyScale;
     #|  }
     #|  if (sceneIndirect) {
@@ -1133,7 +1203,11 @@ fn main_shader() -> String {
     #|  if (uniforms.aoMapFlag > 0.5) {
     #|    occlusion = min(screenOcclusion, textureSample(aoMap, aoMapSampler, uv).r);
     #|  }
-    #|  let diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3f(1.0) - fenv) * occlusion;
+    #|  var diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3f(1.0) - fenv) * occlusion;
+    #|  if (uniforms.brdf > 0.5) {
+    #|    // the diffuse yields what the specular takes, and no empirical share on top
+    #|    diffuseAlbedo = base * (1.0 - metallic) * (vec3f(1.0) - specularEnergy(split, f0)) * occlusion;
+    #|  }
     #|  var ambient = environment * (diffuseAlbedo + fenv);
     #|  if (uniforms.skyModel > 0.5) {
     #|    ambient = diffuseLight * diffuseAlbedo + environment * fenv;
@@ -1150,8 +1224,17 @@ fn main_shader() -> String {
     #|    let specularLight = mix(environment, cone.rgb / carried, clamp(uniforms.ssr * cone.a, 0.0, 1.0));
     #|    ambient = diffuseLight * diffuseAlbedo + specularLight * fenv;
     #|  }
-    #|  let clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
-    #|  ambient += environment * clamp(vec3f(0.04) * clearcoatAB.x + vec3f(clearcoatAB.y), vec3f(0.0), vec3f(1.0)) * clearcoat;
+    #|  if (uniforms.brdf > 0.5) {
+    #|    if (clearcoat > 0.0001) {
+    #|      // the coat over the ambient light: it dims what is under it twice for the specular and once for the diffuse
+    #|      let coatEnv = specularEnergy(splitSum(clearcoatRoughness * clearcoatRoughness, nDotV), vec3f(0.04)) * clearcoat;
+    #|      let under = ambient - diffuseLight * diffuseAlbedo;
+    #|      ambient = diffuseLight * diffuseAlbedo * (vec3f(1.0) - coatEnv) + under * (vec3f(1.0) - coatEnv) * (vec3f(1.0) - coatEnv) + environment * coatEnv;
+    #|    }
+    #|  } else {
+    #|    let clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
+    #|    ambient += environment * clamp(vec3f(0.04) * clearcoatAB.x + vec3f(clearcoatAB.y), vec3f(0.0), vec3f(1.0)) * clearcoat;
+    #|  }
     #|  var emissiveTexel = textureSample(emissiveTexture, emissiveSampler, uv).rgb;
     #|  if (uniforms.srgb > 0.5) {
     #|    emissiveTexel = srgbToLinear(min(emissiveTexel, vec3f(1.0)));
@@ -1234,9 +1317,11 @@ fn main_shader() -> String {
     #|
   head +
   "\n\n" +
-  uniform_struct_to("Uniforms", "srgb") +
+  uniform_struct_to("Uniforms", "brdf") +
   "\n\n" +
   SRGB_DECODE_WGSL +
+  "\n\n" +
+  ENERGY_WGSL +
   "\n\n" +
   passes
 }

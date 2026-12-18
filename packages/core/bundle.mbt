@@ -61,6 +61,7 @@ pub fn World::bundle_words(self : World) -> Array[Int32] {
   put(self.focus)
   put(self.auto_exposure)
   put(self.colour_space)
+  put(self.brdf_model)
   put(self.last_spawned)
   put(self.last_error)
   put(self.query_id)
@@ -300,6 +301,7 @@ pub fn World::read_bundle(
   let focus = take()
   let auto_exposure = take()
   let colour_space = take()
+  let brdf_model = take()
   let last_spawned = take()
   let last_error = take()
   let query_id = take()
@@ -663,6 +665,7 @@ pub fn World::read_bundle(
   self.focus = focus
   self.auto_exposure = auto_exposure
   self.colour_space = colour_space
+  self.brdf_model = brdf_model
   self.last_spawned = last_spawned
   self.last_error = last_error
   self.query_id = query_id

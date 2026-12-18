@@ -169,6 +169,8 @@ pub using @assets {
   paint_surface,
   colour_to_encoded,
   colour_to_linear,
+  brdf_split_table,
+  BRDF_TABLE_SIDE,
   field_bake,
   field_word_float,
   paint_validate,

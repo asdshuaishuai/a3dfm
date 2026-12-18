@@ -1116,15 +1116,13 @@ fn upload_main_frame_uniforms(
     js_float(environment, "exposure"),
   )
   let sky_table = js_get(plan, "skyTable")
-  let sky_on = !js_is_null(sky_table) && !js_is_undefined(sky_table)
+  // the uniform carries the ambient model's own code: the hemisphere, the
+  // sky's table, or a constant. The table itself is bound whenever it is
+  // there, which under the energy model it is for the BRDF's half alone
   gl_uniform1f(
     gl,
     js_get(to_js(renderer.uniforms), "uSkyModel"),
-    if sky_on {
-      1.0F
-    } else {
-      0.0F
-    },
+    ambient_model_code(environment),
   )
   gl_uniform1f(
     gl,
@@ -1177,7 +1175,8 @@ fn upload_main_frame_uniforms(
     GL_UNIT_BACK_DEPTH,
   )
   bind_back_depth(renderer)
-  if sky_on {
+  let table_there = !js_is_null(sky_table) && !js_is_undefined(sky_table)
+  if table_there {
     let table = frame_texture_gl(renderer, sky_table)
     gl_active_texture(gl, gl_const(gl, "TEXTURE8"))
     gl_bind_texture(gl, gl_const(gl, "TEXTURE_2D"), to_js(table))

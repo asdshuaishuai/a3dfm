@@ -22,6 +22,12 @@ pub const BAKE_THICKNESS : Int32 = 4
 
 pub const BONE_ADDRESS : Int32 = 5_668_864
 
+pub const BRDF_TABLE_ADDRESS : Int32 = 82_353_920
+
+pub const BRDF_TABLE_BYTES : Int32 = 4096
+
+pub const BRDF_TABLE_SIDE : Int32 = 32
+
 pub const BUDGET_DEFAULT : Int32 = 0
 
 pub const BUDGET_HERO : Int32 = 1
@@ -616,6 +622,8 @@ pub const METRIC_BLOOM_STRENGTH : Int32 = 30
 
 pub const METRIC_BLOOM_THRESHOLD : Int32 = 31
 
+pub const METRIC_BRDF_MODEL : Int32 = 97
+
 pub const METRIC_CAMERA_FOCAL : Int32 = 40
 
 pub const METRIC_CAMERA_X : Int32 = 13
@@ -716,7 +724,7 @@ pub const METRIC_SKY_BACKGROUND : Int32 = 56
 
 pub const METRIC_SKY_STRENGTH : Int32 = 43
 
-pub const METRIC_SLOTS : Int32 = 97
+pub const METRIC_SLOTS : Int32 = 98
 
 pub const METRIC_SPACE_TIME : Int32 = 60
 
@@ -858,13 +866,15 @@ pub const PLAN_MAGIC : Int32 = 0x31524641
 
 pub const PLAN_RECORD_WORDS : Int32 = 82
 
-pub const PLAN_VERSION : Int32 = 73
+pub const PLAN_VERSION : Int32 = 74
 
-pub const PROTOCOL_VERSION : Int32 = 72
+pub const PROTOCOL_VERSION : Int32 = 73
 
 pub const REQUEST_APERTURE : Int32 = 70
 
 pub const REQUEST_AUTO_EXPOSURE : Int32 = 110
+
+pub const REQUEST_BRDF_MODEL : Int32 = 112
 
 pub const REQUEST_COLOUR_SPACE : Int32 = 111
 
@@ -872,7 +882,7 @@ pub const REQUEST_CULLED : Int32 = 72
 
 pub const REQUEST_FOCUS : Int32 = 71
 
-pub const REQUEST_HEADER_WORDS : Int32 = 112
+pub const REQUEST_HEADER_WORDS : Int32 = 113
 
 pub const REQUEST_LIGHT : Int32 = 99
 
@@ -975,6 +985,10 @@ pub const SPACE_TIME_BYTES : Int32 = 17
 pub const SPACE_TIME_WORDS : Int32 = 8
 
 pub const STRUCTURE_WORDS : Int32 = 20
+
+pub const TABLE_ATLAS_WIDTH : Int32 = 64
+
+pub const TABLE_BRDF_COLUMN : Int32 = 32
 
 pub const TAU : Int32 = 411_775
 
@@ -1111,6 +1125,8 @@ pub fn bone_in_use(World, @assets.MeshStore, Int32) -> Bool
 pub fn bone_matrix(@fixed.Mat4, @fixed.Mat4, @fixed.Mat4, @fixed.Mat4) -> @fixed.Mat4
 
 pub fn bone_palette(Int32, FixedArray[Int32], (Int32) -> Int32, FixedArray[@fixed.Mat4], FixedArray[@fixed.Mat4]) -> FixedArray[@fixed.Mat4]
+
+pub fn brdf_split_table() -> FixedArray[Int32]
 
 pub fn budget_mesh_indices(Int32) -> Int32
 
@@ -1306,7 +1322,7 @@ pub enum Command {
   Camera(@fixed.Vec3L, @fixed.Vec3L)
   CameraFocal(@fixed.Vec3L, @fixed.Vec3L, Int32)
   Light(@fixed.Vec3L, Int32)
-  Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
+  Environment(Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32)
   SpawnMesh(Int32, @fixed.Vec3L, @fixed.Vec3, @fixed.Vec3, Int32)
   Texture(Int32, Int32)
   NormalTexture(Int32, Int32)
@@ -1902,6 +1918,7 @@ pub struct World {
   mut focus : Int32
   mut auto_exposure : Int32
   mut colour_space : Int32
+  mut brdf_model : Int32
   mut last_spawned : Int32
   mut last_error : Int32
   mut query_id : Int32
@@ -1935,6 +1952,7 @@ pub fn World::attach_sim(Self, ParticleSimState?) -> Unit
 pub fn World::auto_exposure(Self) -> Int32
 pub fn World::bloom_strength(Self) -> Int32
 pub fn World::bloom_threshold(Self) -> Int32
+pub fn World::brdf_model(Self) -> Int32
 pub fn World::bundle_references(Self, @assets.MeshStore, @assets.TextureStore) -> Int32
 pub fn World::bundle_words(Self) -> Array[Int32]
 pub fn World::camera(Self) -> Camera
@@ -2059,7 +2077,7 @@ pub fn World::set_collider(Self, Int32, Int32, Int32) -> Int32
 pub fn World::set_color(Self, Int32, Int32) -> Int32
 pub fn World::set_emissive_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_emitter(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, collide? : Int32, restitution? : Int32, friction? : Int32, drag? : Int32, settle_speed? : Int32) -> Int32
-pub fn World::set_environment(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, haze? : Int32, haze_distance? : Int32, star_field? : Int32, aperture? : Int32, focus? : Int32, auto_exposure? : Int32, colour_space? : Int32) -> Int32
+pub fn World::set_environment(Self, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, haze? : Int32, haze_distance? : Int32, star_field? : Int32, aperture? : Int32, focus? : Int32, auto_exposure? : Int32, colour_space? : Int32, brdf_model? : Int32) -> Int32
 pub fn World::set_height_scale(Self, Int32, Int32) -> Int32
 pub fn World::set_height_texture(Self, Int32, Int32) -> Int32
 pub fn World::set_ior(Self, Int32, Int32) -> Int32

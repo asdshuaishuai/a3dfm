@@ -185,6 +185,7 @@ fn emit_observation(world : @core.World, is_staged : Bool) -> Unit {
   host_metric(@core.METRIC_FOCUS, world.focus())
   host_metric(@core.METRIC_AUTO_EXPOSURE, world.auto_exposure())
   host_metric(@core.METRIC_COLOUR_SPACE, world.colour_space())
+  host_metric(@core.METRIC_BRDF_MODEL, world.brdf_model())
   host_metric(@core.METRIC_HAZE, world.haze())
   host_metric(@core.METRIC_HAZE_DISTANCE, world.haze_distance())
   host_metric(@core.METRIC_STAR_FIELD, world.star_field())

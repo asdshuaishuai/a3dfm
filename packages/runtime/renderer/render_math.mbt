@@ -27,6 +27,31 @@ pub fn colour_space_of(environment : JsValue) -> Float {
 }
 
 ///|
+// the ambient model's code as the shader's one uniform carries it: the
+// hemisphere, the sky's table, or a constant
+pub fn ambient_model_code(environment : JsValue) -> Float {
+  let model = js_string(environment, "ambientModel")
+  if model == "sky" {
+    1.0F
+  } else if model == "constant" {
+    2.0F
+  } else {
+    0.0F
+  }
+}
+
+///|
+// what the block's `brdf` field holds for a frame: 1 when the scene asks for
+// the energy-conserving model
+pub fn brdf_model_of(environment : JsValue) -> Float {
+  if js_string(environment, "brdfModel") == "energy" {
+    1.0F
+  } else {
+    0.0F
+  }
+}
+
+///|
 // the frame to come reads its colours in the plan's colour space; one read in
 // another space is not a colour to remember
 pub fn note_colour_space(plan : JsValue) -> Unit {

@@ -74,6 +74,7 @@ pub fn uniform_fields() -> Array[UniformField] {
     // read by the colour passes alone: whether the colour maps and the hex
     // colours of the frame are sRGB (1) or a pure gamma of 2.2 (0)
     uniform_field("srgb", "f32"),
+    uniform_field("brdf", "f32"),
   ]
 }
 

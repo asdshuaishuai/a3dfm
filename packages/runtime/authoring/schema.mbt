@@ -812,7 +812,7 @@ fn api_schema() -> Array[CommandSchema] {
       name: "environment",
       topic: "light",
       summary: "replaces the whole environment",
-      rule: "replaces the whole set: keys you leave out return to their defaults; colourSpace says how the bytes of a colour map and every hex colour are read: gamma22 (the default, a pure gamma of 2.2, as the engine always read them) or srgb (the standard's piecewise curve, with the mips of a colour map averaged in linear light); it joins the state, install and plan hashes only as srgb, and uploadProceduralTexture encodes the wood it makes by the colour space at the time of the call",
+      rule: "replaces the whole set: keys you leave out return to their defaults; colourSpace says how the bytes of a colour map and every hex colour are read: gamma22 (the default, a pure gamma of 2.2, as the engine always read them) or srgb (the standard's piecewise curve, with the mips of a colour map averaged in linear light); it joins the state, install and plan hashes only as srgb, and uploadProceduralTexture encodes the wood it makes by the colour space at the time of the call; brdfModel energy shades with Smith's height-correlated visibility, gives a rough surface its multiple scattering back, yields from the diffuse what the specular takes and lets a clearcoat take its share from the layer under it (it joins the state and plan hashes only as energy); ambientModel constant is one radiance from every direction",
       params: [
         range("exposure", 0.25F, 4.0F),
         count("ambientColor", 0.0F, 16_777_215.0),
@@ -831,7 +831,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("skyStrength", 0.0F, 1.0F),
         range("shadowSoftness", 0.0F, 1.0F),
         range("ssrStrength", 0.0F, 1.0F),
-        choice("ambientModel", ["hemisphere", "sky"]),
+        choice("ambientModel", ["hemisphere", "sky", "constant"]),
         range("lampShadows", 0.0F, 1.0F),
         range("skyBackground", 0.0F, 1.0F),
         range("haze", 0.0F, 1.0F),
@@ -841,6 +841,7 @@ fn api_schema() -> Array[CommandSchema] {
         range("autoExposure", 0.0F, 1.0F),
         range("starField", 0.0F, 1.0F),
         choice("colourSpace", ["gamma22", "srgb"]),
+        choice("brdfModel", ["legacy", "energy"]),
       ],
     },
     CommandSchema::{

@@ -2300,6 +2300,127 @@ async function pageOracles(config) {
         closed: greyRamp.map((level) => toTonedBytes(2 * level / 255)),
       },
     };
+    // The energy-conserving BRDF (environment({ brdfModel: "energy" })). The readings sit on
+    // nodes of the frozen split-sum table, where the shader's lookup lands on a texel's
+    // centre and the bytes are the table's own: they are read from the atlas the renderer
+    // was given, the frame texture that carries the sky's table in its first columns and
+    // the BRDF's in its last thirty-two, a row per view cosine and a column per sqrt(alpha).
+    //  furnace — under a constant ambient light, against an emissive quad of the same
+    //  radiance: a white metal returns all of it at every roughness and view, a grey metal
+    //  (F0 = 0.5) returns (F0·A + B)(1 + F0(1 − E)/E) of it with E = A + B, and a white
+    //  dielectric returns all of it too: its diffuse yields what its specular takes with the
+    //  scattering given back, F = (0.04·A + B)(1 + 0.04(1 − E)/E), and the two are the furnace;
+    //  energyDirect — a white dielectric under the key light alone, against the Lambertian the
+    //  light's radiance gives: kd + π·D·V·F(1 + 0.04(1 − E)/E), with Smith's height-correlated V
+    //  and F at the half vector;
+    //  coatSplit — a clearcoat over a white Lambertian: (1 − Fc) + π·Dc·Fc / 4, the layer
+    //  taking its Fresnel share from what is under it and giving its own lobe back.
+    const BRDF_ROWS = [31, 22, 8];
+    const BRDF_COLUMNS = [8, 16, 24, 31];
+    const FURNACE = 0xbababa;   // 0.4994 of white under the gamma of 2.2: F0 for the grey metal
+    const KEY = 0x4e4e4e;       // the key light at six units: radiance 2.49
+    const keyRadiance = Math.pow(0x4e / 255, 2.2) * 180 / (1 + 0.12 * 36);
+    const brdfScene = async (brdfModel, colour, metallic, roughness, row, light, lightColour, ambientModel, name, { specular = 1, clearcoat = 0, emissive = 0 } = {}) => {
+      engine.reset(94);
+      const quad = engine.buildMesh({ kind: "plane", width: 4, depth: 4 });
+      const s = engine.spawnMesh({ meshId: quad.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], color: colour }).lastSpawned;
+      engine.material(s, { metallic, roughness, emissive, pattern: 0, patternScale: 1, clearcoat });
+      engine.specular(s, specular);
+      const theta = Math.acos(row / 31);
+      engine.camera([6 * Math.sin(theta), 0, 6 * Math.cos(theta)], [0, 0, 0]);
+      engine.light(light, lightColour);
+      const ambient = ambientModel === "constant";
+      engine.environment({ exposure: 1, ambientColor: FURNACE, ambientIntensity: ambient ? 1 : 0, ambientModel, brdfModel, ssrStrength: 0, aoStrength: 0 });
+      const shot = await capture(engine, backend, `${name}-${brdfModel}-${row}-${roughness.toFixed(3)}`);
+      const plan = engine.renderPlan();
+      return { radiance: patchRadiance(shot, [Math.floor(plan.width / 2), Math.floor(plan.height / 2)]), plan };
+    };
+    const atlasSplit = (plan, row, column) => {
+      const atlas = plan.skyTable;
+      const at = (row * atlas.width + 32 + column) * 4;
+      const A = (atlas.pixels[at] * 256 + atlas.pixels[at + 1]) / 65535;
+      const B = (atlas.pixels[at + 2] * 256 + atlas.pixels[at + 3]) / 65535;
+      return { A, B, E: A + B };
+    };
+    const furnaceLight = Math.pow(0xba / 255, 2.2);
+    // the emissive reference: emission is twice the emissive share of the base colour
+    const furnaceReference = [];
+    for (const row of BRDF_ROWS) furnaceReference.push((await brdfScene("energy", FURNACE, 0, 1, row, [0, 0, 6], 0x000000, "hemisphere", "furnace-reference", { specular: 0, emissive: 0.5 })).radiance);
+    const furnace = { rows: BRDF_ROWS, columns: BRDF_COLUMNS, light: furnaceLight, reference: furnaceReference, white: [], grey: [], greyExpected: [], whiteLegacy: [], dielectric: [], dielectricExpected: [], dielectricLegacy: [], atlas: null };
+    for (const row of BRDF_ROWS) {
+      for (const column of BRDF_COLUMNS) {
+        const roughness = column / 31;
+        const white = await brdfScene("energy", 0xffffff, 1, roughness, row, [0, 0, 6], 0x000000, "constant", "furnace-white");
+        furnace.white.push(white.radiance);
+        const { A, B, E } = atlasSplit(white.plan, row, column);
+        furnace.atlas = white.plan.skyTable;
+        furnace.greyExpected.push(furnaceLight * (0.5 * A + B) * (1 + 0.5 * (1 - E) / E));
+        furnace.grey.push((await brdfScene("energy", FURNACE, 1, roughness, row, [0, 0, 6], 0x000000, "constant", "furnace-grey")).radiance);
+        furnace.dielectricExpected.push(furnaceLight);
+        furnace.dielectric.push((await brdfScene("energy", 0xffffff, 0, roughness, row, [0, 0, 6], 0x000000, "constant", "furnace-dielectric")).radiance);
+      }
+    }
+    // the legacy model's own readings, for the contrast: the white metal and the white dielectric at full roughness, head on and at 75 degrees
+    for (const row of [31, 8]) {
+      furnace.whiteLegacy.push((await brdfScene("legacy", 0xffffff, 1, 1, row, [0, 0, 6], 0x000000, "constant", "furnace-legacy")).radiance);
+      furnace.dielectricLegacy.push((await brdfScene("legacy", 0xffffff, 0, 1, row, [0, 0, 6], 0x000000, "constant", "furnace-legacy")).radiance);
+    }
+    furnace.whiteLegacy.push((await brdfScene("legacy", 0xffffff, 1, 8 / 31, 8, [0, 0, 6], 0x000000, "constant", "furnace-legacy")).radiance);
+    furnace.dielectricLegacy.push((await brdfScene("legacy", 0xffffff, 0, 8 / 31, 8, [0, 0, 6], 0x000000, "constant", "furnace-legacy")).radiance);
+    // the direct answer: GGX's D, the height-correlated V, Schlick's F and the compensation, as the shader writes them
+    const PI = Math.PI;
+    const ggxD = (nh, alpha) => { const a2 = alpha * alpha; const d = nh * nh * (a2 - 1) + 1; return a2 / (PI * d * d); };
+    const heightV = (nv, nl, alpha) => { const a2 = alpha * alpha; return 0.5 / (nl * Math.sqrt(nv * nv * (1 - a2) + a2) + nv * Math.sqrt(nl * nl * (1 - a2) + a2)); };
+    const energyDirect = { readings: [] };
+    for (const [row, column, light] of [[8, 31, [-0.259, 0, 0.966]], [8, 31, [-0.707, 0, 0.707]], [31, 31, [-0.707, 0, 0.707]], [8, 8, [-0.259, 0, 0.966]], [22, 16, [-0.707, 0, 0.707]]]) {
+      const roughness = column / 31;
+      const theta = Math.acos(row / 31);
+      const v = [Math.sin(theta), 0, Math.cos(theta)];
+      const l = light;
+      const unit = (w) => { const length = Math.hypot(...w); return w.map((value) => value / length); };
+      const h = unit([v[0] + l[0], v[1] + l[1], v[2] + l[2]]);
+      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const shot = await brdfScene("energy", 0xffffff, 0, roughness, row, l.map((value) => value * 6), KEY, "hemisphere", "energy-direct");
+      const { A, B, E } = atlasSplit(shot.plan, row, column);
+      const alpha = roughness * roughness;
+      const kd = 1 - (0.04 * A + B) * (1 + 0.04 * (1 - E) / E);
+      const fresnel = 0.04 + 0.96 * Math.pow(1 - dot(h, v), 5);
+      const compensation = 1 + 0.04 * (1 - E) / E;
+      // the Lambertian the light gives: its radiance over pi, times the cosine. A surface with no
+      // specular is not one, under either model: Schlick's F90 of 1 outlives an F0 of 0
+      const lambert = keyRadiance * l[2] / PI;
+      const lobe = PI * ggxD(dot([0, 0, 1], h), alpha) * heightV(v[2], l[2], alpha) * fresnel;
+      const ratio = shot.radiance / lambert;
+      const expected = kd + lobe * compensation;
+      // the legacy model against the same Lambertian: kd = 1 − F(h·v), and Smith's separated term with the analytic light's k
+      const legacyShot = await brdfScene("legacy", 0xffffff, 0, roughness, row, l.map((value) => value * 6), KEY, "hemisphere", "energy-direct-legacy");
+      const k = (roughness + 1) * (roughness + 1) / 8;
+      const schlick = (c) => c / (c * (1 - k) + k);
+      const legacy = legacyShot.radiance / lambert;
+      const legacyExpected = (1 - fresnel) + PI * ggxD(dot([0, 0, 1], h), alpha) * schlick(v[2]) * schlick(l[2]) * fresnel / (4 * v[2] * l[2]);
+      energyDirect.readings.push({ row, column, ratio, expected, legacy, legacyExpected, radiance: shot.radiance, lambert });
+    }
+    // the coat over a white Lambertian: the key light on the view axis, so the half vector is the view
+    const COAT_ROUGHNESS = 1 * 0.35 + 0.04;
+    const coatSplit = { readings: [] };
+    for (const row of [31, 22, 8]) {
+      const theta = Math.acos(row / 31);
+      const eye = [6 * Math.sin(theta), 0, 6 * Math.cos(theta)];
+      const withCoat = await brdfScene("energy", 0xffffff, 0, 1, row, eye, KEY, "hemisphere", "coat-on", { specular: 0, clearcoat: 1 });
+      const without = await brdfScene("energy", 0xffffff, 0, 1, row, eye, KEY, "hemisphere", "coat-off", { specular: 0, clearcoat: 0 });
+      const mu = Math.cos(theta);
+      const fresnel = 0.04;
+      const ratio = withCoat.radiance / without.radiance;
+      // the Lambertian under the coat is a dielectric with no F0: Schlick's F90 of 1 still takes
+      // its share, B of the table at full roughness, and the coat's lobe is read against what is left
+      const kd = 1 - atlasSplit(withCoat.plan, row, 31).B;
+      const lobe = PI * ggxD(mu, COAT_ROUGHNESS * COAT_ROUGHNESS) * fresnel / 4;
+      const expected = (1 - fresnel) + lobe / kd;
+      const legacyCoat = await brdfScene("legacy", 0xffffff, 0, 1, row, eye, KEY, "hemisphere", "coat-legacy", { specular: 0, clearcoat: 1 });
+      const legacyBare = await brdfScene("legacy", 0xffffff, 0, 1, row, eye, KEY, "hemisphere", "coat-legacy-bare", { specular: 0, clearcoat: 0 });
+      coatSplit.readings.push({ row, ratio, expected, legacyRatio: legacyCoat.radiance / legacyBare.radiance, bare: without.radiance });
+    }
+    const brdfEnergy = { furnace, energyDirect, coatSplit };
     // Parallax offset mapping: a flat emissive plane whose texture is a ramp in
     // u and v, under a constant height map. With one step and a constant height the
     // lookup moves by the tangential part of the view vector times height / facing,
@@ -5920,6 +6041,7 @@ async function pageOracles(config) {
       bakeMap,
       aoMap,
       colourSpaces,
+      brdfEnergy,
       heightParallax,
       heightBump,
       heightSearch,
@@ -6310,6 +6432,29 @@ export async function runPhysics(connect, DEMO_URL) {
           console.log(`  ${"srgbVertex".padEnd(17)} ${ok ? "pass" : "FAIL"}  the same eight levels as the vertex colours of eight white quads under the sRGB colour space: every level within 1 display level of the closed form (worst ${srgb.toFixed(2)}); under the gamma of 2.2 a vertex colour is a linear factor, and the eight read as the bytes they are (worst ${gamma.toFixed(2)})`);
         }
         if (process.env.TRACE) console.log(`  colour spaces raw ${JSON.stringify(finding)}`);
+      }
+      {
+        const finding = entry.brdfEnergy;
+        const furnace = finding.furnace;
+        const worst = (readings, expected) => Math.max(...readings.map((value, index) => Math.abs(value / expected[index] - 1)));
+        const white = worst(furnace.white, furnace.white.map(() => furnace.light));
+        const reference = worst(furnace.reference, furnace.reference.map(() => furnace.light));
+        const grey = worst(furnace.grey, furnace.greyExpected);
+        const dielectric = worst(furnace.dielectric, furnace.dielectricExpected);
+        const okFurnace = reference <= 0.02 && white <= 0.02 && grey <= 0.02 && dielectric <= 0.02;
+        failed ||= !okFurnace;
+        console.log(`  ${"furnace".padEnd(17)} ${okFurnace ? "pass" : "FAIL"}  under a constant ambient light, against an emissive quad of radiance ${furnace.light.toFixed(4)} (reference within ${(100 * reference).toFixed(2)}%): a white metal returns all of it at four roughnesses and three views (worst ${(100 * white).toFixed(2)}%), a grey metal with F0 = 0.5 returns (F0·A + B)(1 + F0(1 − E)/E) of it read off the atlas (worst ${(100 * grey).toFixed(2)}%), and a white dielectric all of it as well, its diffuse yielding what its specular takes (worst ${(100 * dielectric).toFixed(2)}%); under the legacy model the white metal at full roughness returns ${(100 * furnace.whiteLegacy[0] / furnace.light).toFixed(0)}% and ${(100 * furnace.whiteLegacy[1] / furnace.light).toFixed(0)}% head on and at 75°, and the white dielectric ${(100 * furnace.dielectricLegacy[0] / furnace.light).toFixed(0)}%`);
+        const direct = finding.energyDirect.readings;
+        const directWorst = Math.max(...direct.map((reading) => Math.abs(reading.ratio / reading.expected - 1)));
+        const okDirect = directWorst <= 0.015;
+        failed ||= !okDirect;
+        console.log(`  ${"energyDirect".padEnd(17)} ${okDirect ? "pass" : "FAIL"}  a white dielectric under the key light alone against the Lambertian the light's radiance gives, against kd + π·D·V·F(1 + 0.04(1 − E)/E) from the atlas, kd = 1 − (0.04·A + B)(1 + 0.04(1 − E)/E): five roughnesses, views and lights, worst ${(100 * directWorst).toFixed(2)}% (the five read ${direct.map((reading) => reading.ratio.toFixed(3)).join(", ")} against ${direct.map((reading) => reading.expected.toFixed(3)).join(", ")}; under the legacy model they read ${direct.map((reading) => reading.legacy.toFixed(3)).join(", ")}, its own closed form within ${(100 * Math.max(...direct.map((reading) => Math.abs(reading.legacy / reading.legacyExpected - 1)))).toFixed(2)}%: kd = 1 − F(h·v) and the separated G)`);
+        const coat = finding.coatSplit.readings;
+        const coatWorst = Math.max(...coat.map((reading) => Math.abs(reading.ratio / reading.expected - 1)));
+        const okCoat = coatWorst <= 0.015;
+        failed ||= !okCoat;
+        console.log(`  ${"coatSplit".padEnd(17)} ${okCoat ? "pass" : "FAIL"}  a clearcoat over a white Lambertian, the key light on the view axis, against (1 − Fc) + π·Dc·Fc/4: three views, worst ${(100 * coatWorst).toFixed(2)}% (the coat reads ${coat.map((reading) => reading.ratio.toFixed(3)).join(", ")} against ${coat.map((reading) => reading.expected.toFixed(3)).join(", ")}; under the legacy model, which adds the coat without taking from the layer under it, ${coat.map((reading) => reading.legacyRatio.toFixed(3)).join(", ")})`);
+        if (process.env.TRACE) console.log(`  brdf energy raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.heightParallax;

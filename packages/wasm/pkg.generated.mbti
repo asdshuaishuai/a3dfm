@@ -12,9 +12,9 @@ pub const MAX_FRAME_HEIGHT : Int32 = 1080
 
 pub const MAX_FRAME_WIDTH : Int32 = 1920
 
-pub const PLAN_VERSION : Int32 = 73
+pub const PLAN_VERSION : Int32 = 74
 
-pub const PROTOCOL_VERSION : Int32 = 72
+pub const PROTOCOL_VERSION : Int32 = 73
 
 pub fn ambient_model() -> Int32
 
@@ -31,6 +31,10 @@ pub fn begin_revision() -> Int32
 pub fn bones_address() -> Int32
 
 pub fn bones_length() -> Int32
+
+pub fn brdf_model() -> Int32
+
+pub fn brdf_table_address() -> Int32
 
 pub fn bundle_commit(Int32) -> Int32
 
@@ -221,6 +225,8 @@ pub fn sky_background() -> Int32
 pub fn sky_table_address() -> Int32
 
 pub fn sky_table_length() -> Int32
+
+pub fn sky_table_serial() -> Int32
 
 pub fn star_field() -> Int32
 

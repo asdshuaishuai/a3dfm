@@ -24,6 +24,9 @@ const OBS_PLACE : Int32 = 6
 const OBS_COLOUR_SPACE : Int32 = 7
 
 ///|
+const OBS_BRDF_MODEL : Int32 = 8
+
+///|
 const OBS_CAMERA : Int32 = 0
 
 ///|
@@ -48,7 +51,7 @@ const LAMP_WORDS : Int32 = 9
 ///|
 // the world in lines: the camera position and target (six words each), the
 // focal length, the light position (six words) and colour, the environment, three counts
-const WORLD_HEAD_WORDS : Int32 = 50
+const WORLD_HEAD_WORDS : Int32 = 51
 
 ///|
 const WORLD_WORDS : Int32 = WORLD_HEAD_WORDS + @core.MAX_LAMPS * LAMP_WORDS
@@ -388,6 +391,7 @@ let world_plan_slots : Array[Int32] = [
   71,
   @core.REQUEST_AUTO_EXPOSURE,
   @core.REQUEST_COLOUR_SPACE,
+  @core.REQUEST_BRDF_MODEL,
 ]
 
 ///|
@@ -684,17 +688,17 @@ let world_fields : Array[WorldField] = [
     always: false,
   },
   WorldField::{
-    group: OBS_COUNTS,
-    name: "tracks",
+    group: OBS_ENVIRONMENT,
+    name: "brdfModel",
     index: 47,
     count: 1,
-    kind: OBS_INTEGER,
+    kind: OBS_BRDF_MODEL,
     default: 0,
     always: false,
   },
   WorldField::{
     group: OBS_COUNTS,
-    name: "lamps",
+    name: "tracks",
     index: 48,
     count: 1,
     kind: OBS_INTEGER,
@@ -703,8 +707,17 @@ let world_fields : Array[WorldField] = [
   },
   WorldField::{
     group: OBS_COUNTS,
-    name: "scatters",
+    name: "lamps",
     index: 49,
+    count: 1,
+    kind: OBS_INTEGER,
+    default: 0,
+    always: false,
+  },
+  WorldField::{
+    group: OBS_COUNTS,
+    name: "scatters",
+    index: 50,
     count: 1,
     kind: OBS_INTEGER,
     default: 0,
@@ -999,9 +1012,9 @@ fn observed_capture(
   for index in 0..<world_plan_slots.length() {
     snapshot[world + 20 + index] = word(view, world_plan_slots[index])
   }
-  snapshot[world + 47] = metrics[@core.METRIC_TRACK_COUNT]
-  snapshot[world + 48] = metrics[@core.METRIC_LAMP_COUNT]
-  snapshot[world + 49] = metrics[@core.METRIC_SCATTER_COUNT]
+  snapshot[world + 48] = metrics[@core.METRIC_TRACK_COUNT]
+  snapshot[world + 49] = metrics[@core.METRIC_LAMP_COUNT]
+  snapshot[world + 50] = metrics[@core.METRIC_SCATTER_COUNT]
   let declared = word(view, 44)
   let lamps = if declared > @core.MAX_LAMPS {
     @core.MAX_LAMPS
@@ -1100,6 +1113,8 @@ fn observed_value(
     ambient_model_name(words[base])
   } else if kind == OBS_COLOUR_SPACE {
     colour_space_name(words[base])
+  } else if kind == OBS_BRDF_MODEL {
+    brdf_model_name(words[base])
   } else if kind == OBS_INTEGER {
     words[base].to_string()
   } else if kind == OBS_PLACE {

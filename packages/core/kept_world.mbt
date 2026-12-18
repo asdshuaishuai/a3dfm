@@ -60,6 +60,7 @@ pub fn World::restore_into(self : World, target : World, whole : Bool) -> Bool {
   target.focus = self.focus
   target.auto_exposure = self.auto_exposure
   target.colour_space = self.colour_space
+  target.brdf_model = self.brdf_model
   target.last_spawned = self.last_spawned
   target.last_error = self.last_error
   target.query_id = self.query_id

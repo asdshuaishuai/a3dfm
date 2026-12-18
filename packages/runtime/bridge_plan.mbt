@@ -131,6 +131,7 @@ fn observe_state(state : EngineState, active : Bool) -> Observation {
       ssrStrength: fixed_point(metrics[@core.METRIC_SSR_STRENGTH]),
       ambientModel: ambient_model_name(metrics[@core.METRIC_AMBIENT_MODEL]),
       colourSpace: colour_space_name(metrics[@core.METRIC_COLOUR_SPACE]),
+      brdfModel: brdf_model_name(metrics[@core.METRIC_BRDF_MODEL]),
       lampShadows: fixed_point(metrics[@core.METRIC_LAMP_SHADOWS]),
       skyBackground: fixed_point(metrics[@core.METRIC_SKY_BACKGROUND]),
       haze: fixed_point(metrics[@core.METRIC_HAZE]),
@@ -362,6 +363,7 @@ fn emit_manifest(state : EngineState) -> InstallManifest raise {
       ssrStrength: fixed_point(word(view, 38)),
       ambientModel: ambient_model_name(wasm_ambient_model(state.exports)),
       colourSpace: colour_space_name(wasm_colour_space(state.exports)),
+      brdfModel: brdf_model_name(wasm_brdf_model(state.exports)),
       lampShadows: fixed_point(wasm_lamp_shadows(state.exports)),
       skyBackground: fixed_point(wasm_sky_background(state.exports)),
       haze: fixed_point(wasm_haze(state.exports)),
@@ -550,6 +552,7 @@ fn read_plan(
       ssrStrength: fixed_point(word(view, 63)),
       ambientModel: ambient_model_name(word(view, 64)),
       colourSpace: colour_space_name(word(view, @core.REQUEST_COLOUR_SPACE)),
+      brdfModel: brdf_model_name(word(view, @core.REQUEST_BRDF_MODEL)),
       lampShadows: fixed_point(word(view, 65)),
       skyBackground: fixed_point(word(view, 66)),
       haze: fixed_point(word(view, 67)),
@@ -945,6 +948,8 @@ fn plan_value(state : EngineState, plan : RenderPlan) -> JsValue {
 fn ambient_model_name(code : Int32) -> String {
   if code == 1 {
     "sky"
+  } else if code == 2 {
+    "constant"
   } else {
     "hemisphere"
   }
@@ -956,6 +961,15 @@ pub fn colour_space_name(code : Int32) -> String {
     "srgb"
   } else {
     "gamma22"
+  }
+}
+
+///|
+pub fn brdf_model_name(code : Int32) -> String {
+  if code == 1 {
+    "energy"
+  } else {
+    "legacy"
   }
 }
 

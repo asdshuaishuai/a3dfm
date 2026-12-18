@@ -91,6 +91,7 @@ fn colour_environment(world : World, colour_space : Int32) -> Command {
     world.focus(),
     world.auto_exposure(),
     colour_space,
+    world.brdf_model(),
   )
 }
 

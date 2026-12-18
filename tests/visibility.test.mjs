@@ -65,8 +65,8 @@ test("an entity the frame left out becomes a draw when it comes into the picture
   assert.equal(engine.light([60, 50, 60], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();
   assert.deepEqual([ids(plan.draws), ids(plan.culled)], [[], [orb, behind, out]]);
-  // the frame's head: 112 words, the colour space the last of them
-  assert.equal(engine.exports.plan_length(), (112 + 3 * 4) * 4);
+  // the frame's head: 113 words, the BRDF model the last of them
+  assert.equal(engine.exports.plan_length(), (113 + 3 * 4) * 4);
   // the key light's shadow box alone keeps an entity that is out of the picture
   assert.equal(engine.light([-4, 8, 5], 0xfff1d6).lastError, 0);
   plan = engine.renderPlan();

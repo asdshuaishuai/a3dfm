@@ -1133,6 +1133,7 @@ fn write_uniform(
   float_set(data, WGPU_U_FOG + 3, 0.0F)
   float_set(data, WGPU_U_SCATTER, js_float(draw, "scatter"))
   float_set(data, WGPU_U_SRGB, colour_space_of(js_get(plan, "environment")))
+  float_set(data, WGPU_U_BRDF, brdf_model_of(js_get(plan, "environment")))
   float_set(
     data,
     WGPU_U_FIELD_SHADOW_ON,
@@ -1547,15 +1548,16 @@ fn prepare_gpu_probe(renderer : GpuRenderer, plan : JsValue) -> Unit {
   renderer.haze = from_js(js_get(environment, "haze"))
   renderer.haze_distance = from_js(js_get(environment, "hazeDistance"))
   let sky_table = js_get(plan, "skyTable")
+  // the table carries the BRDF's half too, so it is there under the energy
+  // model with the hemisphere or a constant for the ambient light
   if js_is_null(sky_table) || js_is_undefined(sky_table) {
     renderer.sky_key = "white"
     renderer.sky_view = to_js(renderer.white_texture.view)
-    renderer.sky_model = 0.0F
   } else {
     renderer.sky_key = "sky"
     renderer.sky_view = frame_texture_view(renderer, sky_table)
-    renderer.sky_model = 1.0F
   }
+  renderer.sky_model = ambient_model_code(environment)
   renderer.sky_scale = js_float(plan, "skyScale")
   renderer.ao_key = "white"
   renderer.ao_view = to_js(renderer.white_texture.view)
@@ -1988,15 +1990,16 @@ fn render_webgpu_color(
   }
   let fallback_key = "fallback-\{renderer.scene_version}"
   let sky_table = js_get(plan, "skyTable")
+  // the table carries the BRDF's half too, so it is there under the energy
+  // model with the hemisphere or a constant for the ambient light
   if js_is_null(sky_table) || js_is_undefined(sky_table) {
     renderer.sky_key = "white"
     renderer.sky_view = to_js(renderer.white_texture.view)
-    renderer.sky_model = 0.0F
   } else {
     renderer.sky_key = "sky"
     renderer.sky_view = frame_texture_view(renderer, sky_table)
-    renderer.sky_model = 1.0F
   }
+  renderer.sky_model = ambient_model_code(environment)
   renderer.sky_scale = js_float(plan, "skyScale")
   // the declared history, for a plan of this size: it decides before any path returns
   let temporal = temporal_wanted(

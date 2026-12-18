@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 72
+pub const PROTOCOL_VERSION : Int32 = 73
 
 ///|
-pub const PLAN_VERSION : Int32 = 73
+pub const PLAN_VERSION : Int32 = 74
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768
@@ -129,6 +129,22 @@ pub const CANONICAL_ADDRESS : Int32 = 82_353_664
 pub const CANONICAL_WORDS : Int32 = 32
 
 ///|
+// the frozen split-sum table of the energy-conserving BRDF: 32 × 32 nodes of
+// four bytes, which the engine writes here on request
+pub const BRDF_TABLE_ADDRESS : Int32 = 82_353_920
+
+///|
+pub const BRDF_TABLE_BYTES : Int32 = 32 * 32 * 4
+
+///|
+// the frame texture the tables ride in: the sky's table in its first columns,
+// the BRDF's in the last thirty-two, a row each
+pub const TABLE_ATLAS_WIDTH : Int32 = 64
+
+///|
+pub const TABLE_BRDF_COLUMN : Int32 = 32
+
+///|
 pub const NOISE_ADDRESS : Int32 = 79_855_616
 
 ///|
@@ -243,7 +259,12 @@ pub const REQUEST_AUTO_EXPOSURE : Int32 = REQUEST_SHADOW + 5
 pub const REQUEST_COLOUR_SPACE : Int32 = REQUEST_AUTO_EXPOSURE + 1
 
 ///|
-pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_COLOUR_SPACE + 1
+// the BRDF a frame shades with: 0 the one the engine always had, 1 the
+// energy-conserving model
+pub const REQUEST_BRDF_MODEL : Int32 = REQUEST_COLOUR_SPACE + 1
+
+///|
+pub const REQUEST_HEADER_WORDS : Int32 = REQUEST_BRDF_MODEL + 1
 
 ///|
 pub const ENT_SHELL_EDGE : Int32 = 66
@@ -368,7 +389,10 @@ pub const METRIC_AUTO_EXPOSURE : Int32 = METRIC_ENTITY_CAPACITY + 1
 pub const METRIC_COLOUR_SPACE : Int32 = METRIC_AUTO_EXPOSURE + 1
 
 ///|
-pub const METRIC_SLOTS : Int32 = METRIC_COLOUR_SPACE + 1
+pub const METRIC_BRDF_MODEL : Int32 = METRIC_COLOUR_SPACE + 1
+
+///|
+pub const METRIC_SLOTS : Int32 = METRIC_BRDF_MODEL + 1
 
 ///|
 pub const PARTICLE_FLOATS : Int32 = 25
@@ -765,7 +789,8 @@ test "abi layout constants and texture slots stay consistent" {
   assert_eq(METRIC_ANCHOR_Z_HI + 1, METRIC_ENTITY_CAPACITY)
   assert_eq(METRIC_ENTITY_CAPACITY + 1, METRIC_AUTO_EXPOSURE)
   assert_eq(METRIC_AUTO_EXPOSURE + 1, METRIC_COLOUR_SPACE)
-  assert_eq(METRIC_COLOUR_SPACE + 1, METRIC_SLOTS)
+  assert_eq(METRIC_COLOUR_SPACE + 1, METRIC_BRDF_MODEL)
+  assert_eq(METRIC_BRDF_MODEL + 1, METRIC_SLOTS)
   assert_eq(REQUEST_FOCUS + 1, REQUEST_CULLED)
   assert_eq(REQUEST_CULLED + 1, REQUEST_STRUCTURE)
   assert_eq(REQUEST_STRUCTURE + STRUCTURE_WORDS, REQUEST_VIEW)
@@ -773,7 +798,8 @@ test "abi layout constants and texture slots stay consistent" {
   assert_eq(REQUEST_LIGHT + 6, REQUEST_SHADOW)
   assert_eq(REQUEST_SHADOW + 5, REQUEST_AUTO_EXPOSURE)
   assert_eq(REQUEST_AUTO_EXPOSURE + 1, REQUEST_COLOUR_SPACE)
-  assert_eq(REQUEST_COLOUR_SPACE + 1, REQUEST_HEADER_WORDS)
+  assert_eq(REQUEST_COLOUR_SPACE + 1, REQUEST_BRDF_MODEL)
+  assert_eq(REQUEST_BRDF_MODEL + 1, REQUEST_HEADER_WORDS)
   assert_eq(INSTALL_STRUCTURE + STRUCTURE_WORDS, INSTALL_LIGHT)
   assert_eq(INSTALL_LIGHT + 6, INSTALL_HEADER_WORDS)
   assert_eq(ENT_POS_Z_HI + 1, ENT_SCALE_X)
@@ -796,7 +822,10 @@ test "abi layout constants and texture slots stay consistent" {
     (5 + 2 * MAX_ENTITIES + 4 * MAX_PARTICLE_TOTAL * PARTICLE_FLOATS) * 4 <=
     ML_INPUT_ADDRESS,
   )
-  assert_true(CANONICAL_ADDRESS + CANONICAL_WORDS * 4 < 83_886_080)
+  assert_true(CANONICAL_ADDRESS + CANONICAL_WORDS * 4 <= BRDF_TABLE_ADDRESS)
+  assert_true(BRDF_TABLE_ADDRESS + BRDF_TABLE_BYTES < 83_886_080)
+  assert_eq(TABLE_BRDF_COLUMN + 32, TABLE_ATLAS_WIDTH)
+  assert_true(SKY_COLUMNS + 1 <= TABLE_BRDF_COLUMN)
   assert_true(
     TIME_ADDRESS + (4 + MAX_TRACKS * TRACK_SAMPLE_WORDS) * 4 <= SCATTER_ADDRESS,
   )

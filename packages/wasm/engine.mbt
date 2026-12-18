@@ -229,6 +229,9 @@ priv struct Runtime {
   mut noise_next : Int32
   mut sky_table_length : Int32
   mut sky_table_key : UInt64
+  // counts the times the sky's table was written: the bridge composes its
+  // atlas again when this moves
+  mut sky_table_serial : Int32
   sky : @core.SkyTable
   // a bundle's scene is swapped in by reference, the one before kept until its
   // digests are judged
@@ -314,6 +317,7 @@ let runtime : Runtime = Runtime::{
   noise_next: 0,
   sky_table_length: 0,
   sky_table_key: 0,
+  sky_table_serial: 0,
   sky: @core.SkyTable::new(),
   meshes: @core.MeshStore::new(),
   textures: @core.TextureStore::new(),

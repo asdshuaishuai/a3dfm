@@ -186,6 +186,7 @@ const FRAGMENT_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|uniform float uSrgb;
+  #|uniform float uBrdf;
 
 ///|
 // the height map is a volume under the macro surface, and a ray that reads it
@@ -739,8 +740,41 @@ const FRAGMENT_HELPERS : String =
   #|
 
 ///|
-// the helpers, and then the decode every module that reads an author's colour shares
-const FRAGMENT_SOURCE : String = FRAGMENT_HELPERS + SRGB_DECODE_GLSL
+// the energy-conserving model's terms, for the modules that shade with it
+const ENERGY_GLSL : String =
+  #|float visibilityHeight(float nDotV, float nDotL, float alpha) {
+  #|  float alpha2 = alpha * alpha;
+  #|  return 0.5 / (nDotL * sqrt(nDotV * nDotV * (1.0 - alpha2) + alpha2) + nDotV * sqrt(nDotL * nDotL * (1.0 - alpha2) + alpha2) + 1e-6);
+  #|}
+  #|vec2 splitSum(float alpha, float nDotV) {
+  #|#ifdef SKY_TABLE
+  #|  vec4 node = textureLod(uSkyTable, vec2((32.0 + clamp(sqrt(alpha), 0.0, 1.0) * 31.0 + 0.5) / 64.0, clamp(nDotV, 0.0, 1.0) * 31.0 / 32.0 + 0.015625), 0.0);
+  #|  return vec2(node.r + node.g / 255.0, node.b + node.a / 255.0);
+  #|#else
+  #|  return envBRDFApprox(sqrt(alpha), nDotV);
+  #|#endif
+  #|}
+  #|vec3 specularEnvironment(vec2 split, vec3 f0) {
+  #|  return clamp(f0 * split.x + vec3(split.y), vec3(0.0), vec3(1.0));
+  #|}
+  #|vec3 multipleScattering(vec2 split, vec3 f0) {
+  #|  float albedo = max(split.x + split.y, 0.001);
+  #|  return vec3(1.0) + f0 * (1.0 - albedo) / albedo;
+  #|}
+  #|vec3 specularEnergy(vec2 split, vec3 f0) {
+  #|  return specularEnvironment(split, f0) * multipleScattering(split, f0);
+  #|}
+  #|vec3 clearcoatLobe(float d, vec3 coatF, float hDotV) {
+  #|  return d * coatF / max(4.0 * hDotV * hDotV, 0.001);
+  #|}
+  #|
+
+///|
+// the helpers, and then the decode every module that reads an author's colour shares,
+// and then the energy-conserving model's terms
+const FRAGMENT_SOURCE : String = FRAGMENT_HELPERS +
+  SRGB_DECODE_GLSL +
+  ENERGY_GLSL
 
 ///|
 const FRAGMENT_TAIL : String =
@@ -811,6 +845,10 @@ const FRAGMENT_TAIL : String =
   #|  vec3 h = dot(hv, hv) < 1e-8 ? n : normalize(hv);
   #|  float nDotL = max(dot(n, l), 0.0);
   #|  float nDotV = max(dot(n, v), 0.0);
+  #|  vec2 split = vec2(0.0);
+  #|  if (uBrdf > 0.5) {
+  #|    split = splitSum(roughness * roughness, nDotV);
+  #|  }
   #|  float distanceToLight = length(uLightPosition - vWorldPosition);
   #|  float attenuation = 1.0 / max(1.0 + 0.12 * distanceToLight * distanceToLight, 0.001);
   #|  vec3 radiance = uLightColor * 180.0 * attenuation;
@@ -849,6 +887,10 @@ const FRAGMENT_TAIL : String =
   #|  vec3 f = fresnelSchlick(max(dot(h, v), 0.0), f0);
   #|  vec3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
   #|  vec3 kd = (vec3(1.0) - f) * (1.0 - metallic);
+  #|  if (uBrdf > 0.5) {
+  #|    specular = d * visibilityHeight(nDotV, nDotL, roughness * roughness) * f * multipleScattering(split, f0);
+  #|    kd = (vec3(1.0) - specularEnergy(split, f0)) * (1.0 - metallic);
+  #|  }
   #|  float shadeDiffuse = nDotL;
   #|  float shadeSpecular = nDotL;
   #|  if (uShading > 0.5) {
@@ -876,6 +918,9 @@ const FRAGMENT_TAIL : String =
   #|  }
   #|  if (uScatter > 0.0001 && uShading < 0.5) {
   #|    float wrap = clamp((dot(n, l) + 0.5 * uScatter) / (1.0 + 0.5 * uScatter), 0.0, 1.0);
+  #|    if (uBrdf > 0.5) {
+  #|      wrap = clamp((dot(n, l) + 0.5 * uScatter) / (1.0 + uScatter), 0.0, 1.0);
+  #|    }
   #|    float behind = clamp(dot(-l, v), 0.0, 1.0);
   #|    float behind2 = behind * behind;
   #|    direct += kd * base / PI * radiance * uScatter * (wrap - nDotL);
@@ -886,7 +931,13 @@ const FRAGMENT_TAIL : String =
   #|  float clearcoatG = geometrySmith(n, v, l, clearcoatRoughness);
   #|  vec3 clearcoatF = fresnelSchlick(max(dot(h, v), 0.0), vec3(0.04));
   #|  vec3 clearcoatSpecular = (clearcoatD * clearcoatG * clearcoatF) / max(4.0 * nDotV * nDotL, 0.001);
-  #|  direct += boundedHighlight(clearcoatSpecular, shadeSpecular * clearcoat, clearcoatF) * radiance * shadeSpecular * clearcoat;
+  #|  if (uBrdf > 0.5) {
+  #|    // the coat is a layer: it takes its Fresnel share from what is under it and gives its own lobe back
+  #|    vec3 coatF = clearcoatF * clearcoat;
+  #|    direct = direct * (vec3(1.0) - coatF) + clearcoatLobe(clearcoatD, coatF, max(dot(h, v), 0.0)) * radiance * nDotL;
+  #|  } else {
+  #|    direct += boundedHighlight(clearcoatSpecular, shadeSpecular * clearcoat, clearcoatF) * radiance * shadeSpecular * clearcoat;
+  #|  }
   #|  // a surface the light does not reach has no direct light left to shade, and
   #|  // so no shadow to look up; the scatter terms are shaded with it and keep it
   #|  if (shadeDiffuse > 0.0 || shadeSpecular > 0.0 || (uScatter > 0.0001 && uShading < 0.5)) {
@@ -925,16 +976,29 @@ const FRAGMENT_TAIL : String =
   #|    vec3 fillF = fresnelSchlick(max(dot(fh, v), 0.0), f0);
   #|    vec3 fillSpecular = boundedHighlight((fillD * fillG * fillF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL, fillF);
   #|    vec3 fillKd = (vec3(1.0) - fillF) * (1.0 - metallic);
+  #|    if (uBrdf > 0.5) {
+  #|      fillSpecular = fillD * visibilityHeight(nDotV, fillNDotL, roughness * roughness) * fillF * multipleScattering(split, f0);
+  #|      fillKd = (vec3(1.0) - specularEnergy(split, f0)) * (1.0 - metallic);
+  #|    }
   #|    float fillCoatD = distributionGGX(n, fh, clearcoatRoughness);
   #|    float fillCoatG = geometrySmith(n, v, fl, clearcoatRoughness);
   #|    vec3 fillCoatF = fresnelSchlick(max(dot(fh, v), 0.0), vec3(0.04));
   #|    vec3 fillCoat = boundedHighlight((fillCoatD * fillCoatG * fillCoatF) / max(4.0 * nDotV * fillNDotL, 0.001), fillNDotL * clearcoat, fillCoatF);
-  #|    direct += (fillKd * base / PI + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
+  #|    if (uBrdf > 0.5) {
+  #|      vec3 fillCoatLayer = fillCoatF * clearcoat;
+  #|      direct += ((fillKd * base / PI + fillSpecular) * (vec3(1.0) - fillCoatLayer) + clearcoatLobe(fillCoatD, fillCoatLayer, max(dot(fh, v), 0.0))) * fillRadiance * fillNDotL;
+  #|    } else {
+  #|      direct += (fillKd * base / PI + fillSpecular + fillCoat * clearcoat) * fillRadiance * fillNDotL;
+  #|    }
   #|  }
   #|  vec3 r = reflect(-v, n);
   #|  vec3 sky = mix(uAmbientColor * 0.6, uAmbientColor * 1.4, smoothstep(-0.15, 0.65, r.y));
   #|  vec3 ground = uAmbientColor * 0.32;
   #|  vec3 environment = mix(ground, sky, smoothstep(-0.35, 0.05, r.y)) * uAmbientIntensity;
+  #|  // a constant ambient light is one radiance from every direction
+  #|  if (uSkyModel > 1.5) {
+  #|    environment = uAmbientColor * uAmbientIntensity;
+  #|  }
   #|  if (uSky > 0.0001) {
   #|    vec3 zenith = uAmbientColor * vec3(0.55, 0.72, 1.0);
   #|    vec3 horizon = uAmbientColor * 1.25;
@@ -945,15 +1009,23 @@ const FRAGMENT_TAIL : String =
   #|    environment = mix(environment, (physical + uLightColor * sunglow * 2.5) * uAmbientIntensity, uSky);
   #|  }
   #|  vec2 envAB = envBRDFApprox(roughness, nDotV);
+  #|  if (uBrdf > 0.5) {
+  #|    envAB = split;
+  #|  }
   #|  vec3 fenv = clamp(f0 * envAB.x + envAB.y, 0.0, 1.0);
+  #|  if (uBrdf > 0.5) {
+  #|    fenv = specularEnergy(split, f0);
+  #|  }
   #|  vec3 diffuseLight = environment;
   #|  vec3 specularLight = environment;
   #|#ifdef SKY_TABLE
-  #|  if (uSkyModel > 0.5) {
+  #|  // the sky's table is read under the sky's model alone: a constant ambient light is one radiance
+  #|  if (uSkyModel > 0.5 && uSkyModel < 1.5) {
   #|    vec2 level = n.xz;
   #|    vec2 toward = normalize((uLightPosition - uCameraPosition).xz + vec2(1e-5, 0.0));
   #|    float phi = length(level) > 1e-4 ? atan(level.y * toward.x - level.x * toward.y, level.x * toward.x + level.y * toward.y) : 0.0;
-  #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 17.0, n.y * 0.5 + 0.5);
+  #|    // the sky's seventeen columns are the atlas's first, the BRDF's the last thirty-two
+  #|    vec2 tableUv = vec2((16.0 * (phi + PI) / (2.0 * PI) + 0.5) / 64.0, n.y * 0.5 + 0.5);
   #|    diffuseLight = textureLod(uSkyTable, tableUv, 0.0).rgb * uSkyScale;
   #|  }
   #|#endif
@@ -987,14 +1059,27 @@ const FRAGMENT_TAIL : String =
   #|  }
   #|#endif
   #|  vec3 diffuseAlbedo = base * (1.0 - metallic) * 0.65 * (vec3(1.0) - fenv) * occlusion;
+  #|  if (uBrdf > 0.5) {
+  #|    // the diffuse yields what the specular takes, and no empirical share on top
+  #|    diffuseAlbedo = base * (1.0 - metallic) * (vec3(1.0) - specularEnergy(split, f0)) * occlusion;
+  #|  }
   #|#ifdef SCENE_INDIRECT
   #|  // the diffuse part reads the table, the specular one keeps the analytic sky
   #|  vec3 ambient = diffuseLight * diffuseAlbedo + specularLight * fenv;
   #|#else
   #|  vec3 ambient = uSkyModel > 0.5 || uSsr > 0.0001 ? diffuseLight * diffuseAlbedo + specularLight * fenv : environment * (diffuseAlbedo + fenv);
   #|#endif
-  #|  vec2 clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
-  #|  ambient += environment * clamp(vec3(0.04) * clearcoatAB.x + clearcoatAB.y, 0.0, 1.0) * clearcoat;
+  #|  if (uBrdf > 0.5) {
+  #|    if (clearcoat > 0.0001) {
+  #|      // the coat over the ambient light: it dims what is under it twice for the specular and once for the diffuse
+  #|      vec3 coatEnv = specularEnergy(splitSum(clearcoatRoughness * clearcoatRoughness, nDotV), vec3(0.04)) * clearcoat;
+  #|      vec3 under = ambient - diffuseLight * diffuseAlbedo;
+  #|      ambient = diffuseLight * diffuseAlbedo * (vec3(1.0) - coatEnv) + under * (vec3(1.0) - coatEnv) * (vec3(1.0) - coatEnv) + environment * coatEnv;
+  #|    }
+  #|  } else {
+  #|    vec2 clearcoatAB = envBRDFApprox(clearcoatRoughness, nDotV);
+  #|    ambient += environment * clamp(vec3(0.04) * clearcoatAB.x + clearcoatAB.y, 0.0, 1.0) * clearcoat;
+  #|  }
   #|  vec3 emissiveTexel = texture(uEmissiveTexture, uv).rgb;
   #|  if (uSrgb > 0.5) {
   #|    emissiveTexel = srgbToLinear(min(emissiveTexel, vec3(1.0)));

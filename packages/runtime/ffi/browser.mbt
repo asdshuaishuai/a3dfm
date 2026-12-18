@@ -678,6 +678,18 @@ pub extern "js" fn wasm_colour_space(exports : JsObject) -> Int32 =
   #| (exports) => exports.colour_space()
 
 ///|
+pub extern "js" fn wasm_brdf_model(exports : JsObject) -> Int32 =
+  #| (exports) => exports.brdf_model()
+
+///|
+pub extern "js" fn wasm_sky_table_serial(exports : JsObject) -> Int32 =
+  #| (exports) => exports.sky_table_serial()
+
+///|
+pub extern "js" fn wasm_brdf_table_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.brdf_table_address()
+
+///|
 pub extern "js" fn wasm_sky_table_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.sky_table_address()
 

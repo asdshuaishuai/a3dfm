@@ -84,6 +84,9 @@ pub fn World::canonical_words(self : World) -> Array[Int32] {
   if self.colour_space > 0 {
     put(self.colour_space)
   }
+  if self.brdf_model > 0 {
+    put(self.brdf_model)
+  }
   let mut count = 0
   for entity in self.entities {
     if entity.alive {

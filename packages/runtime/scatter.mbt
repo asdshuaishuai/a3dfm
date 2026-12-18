@@ -404,32 +404,68 @@ fn read_sky_table(
   let rows = word(view, 3)
   let scale = fixed_point(word(view, 4))
   let cells = word(view, 5)
-  let data = memory_floats(state.memory, address + 24, cells * 3)
-  let pixels = js_u8_array_new(cells * 4)
-  let inverse = if scale > 0.0F { 1.0F / scale } else { 0.0F }
-  for cell in 0..<cells {
-    u8_set(
-      pixels,
-      cell * 4,
-      frame_texture_byte(float_get(data, cell * 3) * inverse),
-    )
-    u8_set(
-      pixels,
-      cell * 4 + 1,
-      frame_texture_byte(float_get(data, cell * 3 + 1) * inverse),
-    )
-    u8_set(
-      pixels,
-      cell * 4 + 2,
-      frame_texture_byte(float_get(data, cell * 3 + 2) * inverse),
-    )
-    u8_set(pixels, cell * 4 + 3, 255)
+  if columns != @core.SKY_COLUMNS + 1 ||
+    rows != @core.SKY_ROWS ||
+    cells != columns * rows {
+    raise bridge_error("Invalid sky table shape")
   }
-  let texture = to_js(
-    frame_texture("sky-irradiance", columns, rows, 1, "rgba8", pixels),
-  )
-  js_array_push(frame_textures, texture)
-  (texture, scale)
+  let serial = wasm_sky_table_serial(state.exports)
+  if serial != state.sky_table_serial ||
+    js_is_null(state.sky_table_atlas) ||
+    js_is_undefined(state.sky_table_atlas) {
+    // the sky's table in the first columns, peak-normalised as the shader
+    // reads it with `skyScale`; the BRDF's, frozen, in the last thirty-two
+    let width = @core.TABLE_ATLAS_WIDTH
+    let pixels = js_u8_array_new(width * rows * 4)
+    let data = memory_floats(state.memory, address + 24, cells * 3)
+    let inverse = if scale > 0.0F { 1.0F / scale } else { 0.0F }
+    for cell in 0..<cells {
+      let row = cell / columns
+      let column = cell - row * columns
+      let at = (row * width + column) * 4
+      u8_set(
+        pixels,
+        at,
+        frame_texture_byte(float_get(data, cell * 3) * inverse),
+      )
+      u8_set(
+        pixels,
+        at + 1,
+        frame_texture_byte(float_get(data, cell * 3 + 1) * inverse),
+      )
+      u8_set(
+        pixels,
+        at + 2,
+        frame_texture_byte(float_get(data, cell * 3 + 2) * inverse),
+      )
+      u8_set(pixels, at + 3, 255)
+    }
+    let side = @core.BRDF_TABLE_SIDE
+    let table = memory_bytes(
+      state.memory,
+      wasm_brdf_table_address(state.exports),
+      @core.BRDF_TABLE_BYTES,
+    )
+    let column0 = @core.TABLE_BRDF_COLUMN
+    for index in 0..<@core.BRDF_TABLE_BYTES {
+      let node = index / 4
+      let row = node / side
+      let column = node - row * side
+      u8_set(
+        pixels,
+        (row * width + column0 + column) * 4 + index - node * 4,
+        u8_get(table, index),
+      )
+    }
+    state.sky_table_atlas = to_js(
+      frame_texture("sky-irradiance", width, rows, 1, "rgba8", pixels),
+    )
+    state.sky_table_serial = serial
+    state.sky_table_scale = scale
+  }
+  let texture = state.sky_table_atlas
+  js_array_push(frame_textures, from_js(texture))
+  (texture, state.sky_table_scale)
 }
 
 ///|

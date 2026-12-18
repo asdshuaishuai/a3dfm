@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { ABI, bytes, near } from "./helpers.mjs";
 
 const linear = (colour, shift) => (((colour >> shift) & 255) / 255) ** 2.2;
@@ -69,7 +71,24 @@ const irradiance = (normal, sky) => {
 // last column repeats the first so the seam interpolates
 const SKY_COLUMNS = 17;
 const SKY_ROWS = 32;
-const skyByte = (table, row, column, channel) => table.pixels[(row * SKY_COLUMNS + column) * 4 + channel];
+// the frame texture is an atlas: the sky's table in its first columns, the BRDF's split-sum
+// table (a row per view cosine, a column per sqrt(alpha), each as sixteen bits) in the last
+// thirty-two
+const TABLE_BRDF_COLUMN = 32;
+const ATLAS_WIDTH = 64;
+const atlasByte = (table, row, column, channel) => table.pixels[(row * ATLAS_WIDTH + column) * 4 + channel];
+const skyByte = (table, row, column, channel) => atlasByte(table, row, column, channel);
+const brdfHalf = (table) => {
+  const out = [];
+  for (let row = 0; row < 32; row += 1) for (let column = 0; column < 32; column += 1) for (let channel = 0; channel < 4; channel += 1) out.push(atlasByte(table, row, TABLE_BRDF_COLUMN + column, channel));
+  return out;
+};
+// the frozen table as its MoonBit source holds it
+const brdfTableBytes = () => {
+  const source = readFileSync(new URL("../packages/core/assets/brdf_table.mbt", import.meta.url), "utf8");
+  const body = /let table : Array\[Int32\] = \[([\s\S]*?)\n\]/.exec(source)[1];
+  return body.split(",").map((text) => text.trim()).filter((text) => text.length > 0).map(Number);
+};
 const skyValue = (plan, row, column) => [0, 1, 2].map((channel) => (skyByte(plan.skyTable, row, column, channel) / 255) * plan.skyScale);
 const skyNormal = (row, column, toward) => {
   const height = -1 + (2 * (row + 0.5)) / SKY_ROWS;
@@ -359,8 +378,8 @@ test("the ambient model is gated environment state that leaves default hashes al
   assert.notEqual(plan.hashHex, plain.renderPlan().hashHex);
   // the plan header grew by one word for the parameter
   assert.equal(observation.planLength, (ABI.requestHeaderWords + ABI.planRecordWords) * 4);
-  assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", SKY_COLUMNS, SKY_ROWS, 1, "rgba8"]);
-  assert.equal(plan.skyTable.pixels.length, SKY_COLUMNS * SKY_ROWS * 4);
+  assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height, plan.skyTable.depth, plan.skyTable.format], ["sky-irradiance", ATLAS_WIDTH, SKY_ROWS, 1, "rgba8"]);
+  assert.equal(plan.skyTable.pixels.length, ATLAS_WIDTH * SKY_ROWS * 4);
   assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
   assert.ok(plan.skyScale > 0);
   // the table is stored relative to its peak, which travels beside it
@@ -738,4 +757,93 @@ test("colourSpace is scene state: the default leaves every hash alone, srgb join
   const normal = engine.uploadProceduralTexture(data).id;
   assert.equal(engine.environment({ colourSpace: "srgb" }).lastError, 0);
   assert.equal(engine.uploadProceduralTexture(data).id, normal);
+});
+
+test("brdfModel is scene state: legacy leaves every hash alone, energy joins the state and plan hashes and brings the frozen split-sum table beside the sky's", () => {
+  const plain = create_agent_field(bytes);
+  const engine = create_agent_field(bytes);
+  for (const target of [plain, engine]) {
+    target.reset(1);
+    target.spawn({ shape: "cube" });
+  }
+  // the twin is asked the same number of times, with the default
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(engine.environment({ brdfModel: "legacy" }).lastError, 0);
+  assert.equal(engine.observe().environment.brdfModel, "legacy");
+  assert.equal(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  assert.equal(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  // no table rides with the hemisphere's ambient light and the legacy model
+  assert.equal(engine.renderPlan().skyTable, null);
+  const bad = engine.environment({ brdfModel: "physical" });
+  assert.equal(bad.lastError, -5);
+  assert.ok(bad.diagnostics.some((entry) => entry.code === "AF202" && entry.param === "brdfModel"));
+  assert.equal(engine.observe().environment.brdfModel, "legacy");
+  // energy is in the state and the plan, and named in the installation, which holds nothing it changes
+  assert.equal(plain.environment({}).lastError, 0);
+  assert.equal(engine.environment({ brdfModel: "energy" }).lastError, 0);
+  assert.equal(engine.observe().environment.brdfModel, "energy");
+  assert.equal(engine.installManifest().environment.brdfModel, "energy");
+  assert.equal(engine.renderPlan().environment.brdfModel, "energy");
+  assert.notEqual(engine.observe().stateHashHex, plain.observe().stateHashHex);
+  assert.notEqual(engine.renderPlan().hashHex, plain.renderPlan().hashHex);
+  assert.equal(engine.installManifest().hashHex, plain.installManifest().hashHex);
+  const plan = engine.renderPlan();
+  assert.deepEqual([plan.skyTable.key, plan.skyTable.width, plan.skyTable.height], ["sky-irradiance", ATLAS_WIDTH, SKY_ROWS]);
+  assert.deepEqual(plan.frameTextures.map((entry) => entry.key), ["sky-irradiance"]);
+  // the BRDF's half is the frozen table, byte for byte
+  const frozen = brdfTableBytes();
+  assert.equal(frozen.length, 32 * 32 * 4);
+  assert.deepEqual(brdfHalf(plan.skyTable), frozen);
+  // the horizon row reflects everything, and so does the mirror column seen along the normal
+  assert.deepEqual(brdfHalf(plan.skyTable).slice(0, 4), [255, 255, 0, 0]);
+  assert.deepEqual(brdfHalf(plan.skyTable).slice((31 * 32) * 4, (31 * 32) * 4 + 4), [255, 255, 0, 0]);
+  // the sky's half holds nothing under the hemisphere, which the shader works out itself
+  for (let row = 0; row < SKY_ROWS; row += 1) {
+    for (let column = 0; column < SKY_COLUMNS; column += 1) {
+      for (let channel = 0; channel < 4; channel += 1) assert.equal(atlasByte(plan.skyTable, row, column, channel), channel === 3 ? 255 : 0);
+    }
+  }
+  assert.equal(plan.skyScale, 1);
+  // the same plan again is the same texture: the atlas was composed once
+  assert.equal(engine.renderPlan().skyTable, plan.skyTable);
+  // and the frozen table is the one the integration that wrote it finds again
+  assert.match(execFileSync(process.execPath, [new URL("../scripts/check/math/bsdf-table.mjs", import.meta.url).pathname, "--probe"], { encoding: "utf8" }), /the frozen table is the one this integration writes/);
+  // with the sky's model too, the sky keeps its columns and the table stays where it is
+  engine.environment({ brdfModel: "energy", ambientModel: "sky" });
+  const both = engine.renderPlan();
+  assert.equal(both.environment.ambientModel, "sky");
+  assert.equal(both.skyScale > 0, true);
+  const skyHalf = both.skyTable.pixels.filter((value, index) => index % (ATLAS_WIDTH * 4) < SKY_COLUMNS * 4);
+  assert.equal(Math.max(...skyHalf), 255);
+  assert.ok(skyHalf.some((value, index) => index % 4 !== 3 && value > 0));
+  assert.deepEqual(brdfHalf(both.skyTable), frozen);
+  // a constant ambient light is the third model, and an unknown name is refused with its parameter named
+  engine.environment({ brdfModel: "energy", ambientModel: "constant" });
+  assert.equal(engine.renderPlan().environment.ambientModel, "constant");
+  assert.equal(engine.installManifest().environment.ambientModel, "constant");
+  const wrong = engine.environment({ ambientModel: "uniform" });
+  assert.equal(wrong.lastError, -5);
+  assert.ok(wrong.diagnostics.some((entry) => entry.code === "AF202" && entry.param === "ambientModel"));
+  assert.equal(engine.observe().environment.ambientModel, "constant");
+});
+
+test("the atlas is composed again for a scene that comes back after reset: the same sky reads the bytes it read before, and another sky is never served them", () => {
+  const engine = create_agent_field(bytes);
+  const scene = (ambientColor) => {
+    engine.reset(1);
+    // the default scene carries no table at all
+    assert.equal(engine.renderPlan().skyTable, null);
+    engine.spawn({ shape: "cube" });
+    assert.equal(engine.environment({ brdfModel: "energy", ambientModel: "sky", ambientColor }).lastError, 0);
+    return engine.renderPlan();
+  };
+  const first = scene(0x8090b0);
+  const firstBytes = first.skyTable.pixels.slice();
+  const second = scene(0xb08090);
+  assert.notDeepEqual(second.skyTable.pixels, firstBytes);
+  assert.deepEqual(brdfHalf(second.skyTable), brdfHalf(first.skyTable));
+  const again = scene(0x8090b0);
+  assert.deepEqual(again.skyTable.pixels, firstBytes);
+  assert.equal(again.skyScale, first.skyScale);
 });

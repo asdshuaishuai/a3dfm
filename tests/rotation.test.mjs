@@ -126,7 +126,7 @@ test("the short ways are for the keys of a rotation, and slerp is for absolute t
   // a name that is no interpolation is a parameter outside its choices
   const named = engine.track({ id: 1, target, property: "rotation", kind: "keys", interp: "zzz", length: 60, keys: [[0, 0, 0, 0], [60, 0, 0, 1]] });
   assert.deepEqual(codes(named), [-5, "AF202"]);
-  assert.match(named.diagnostics[0].message, /interp must be one of linear, smooth, shortest, slerp, hold, ease; got zzz/);
+  assert.match(named.diagnostics[0].message, /interp must be one of linear, smooth, shortest, slerp, hold, ease, spline; got zzz/);
 });
 
 test("a rotation's velocity is taken the short way round, so a full circle reads one speed across its seam", () => {

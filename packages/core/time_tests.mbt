@@ -2307,3 +2307,505 @@ test "a pattern track wraps its last key back to the first across the loop seam"
     ERR_INVALID_VALUE,
   )
 }
+
+///|
+// the value of a track at a tick, as the engine holds it
+fn sample_at(world : World, id : Int32, tick : Int32) -> Vec3L {
+  track_sample(world.track(id - 1), tick)
+}
+
+///|
+// how far a track moves in one tick, over its three axes: the sum of the three
+// absolute moves, which weighs every axis alike and needs no root
+fn step_size(world : World, id : Int32, tick : Int32) -> Int64 {
+  let ahead = sample_at(world, id, tick + 1)
+  let behind = sample_at(world, id, tick)
+  track_abs(ahead.x - behind.x) +
+  track_abs(ahead.y - behind.y) +
+  track_abs(ahead.z - behind.z)
+}
+
+///|
+test "a spline through keys on one line, equally spaced, is the linear track to the bit" {
+  let world = World::new()
+  world.reset(35U)
+  let bead = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let line = track_keys([
+    0,
+    0,
+    ONE,
+    2 * ONE,
+    30,
+    ONE / 4,
+    0,
+    5 * ONE / 2,
+    60,
+    ONE / 2,
+    -ONE,
+    3 * ONE,
+    90,
+    3 * ONE / 4,
+    -2 * ONE,
+    7 * ONE / 2,
+    120,
+    ONE,
+    -3 * ONE,
+    4 * ONE,
+  ])
+  assert_eq(
+    world.set_track(
+      1,
+      bead,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      line,
+      5,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_track(
+      2,
+      bead,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_SPLINE,
+      0,
+      120,
+      0,
+      false,
+      line,
+      5,
+    ),
+    ERR_NONE,
+  )
+  for tick in 0..<=120 {
+    let straight = sample_at(world, 1, tick)
+    let curved = sample_at(world, 2, tick)
+    assert_eq(curved.x, straight.x)
+    assert_eq(curved.y, straight.y)
+    assert_eq(curved.z, straight.z)
+  }
+  // a key off the line bends the segment before it and the one after, and only those
+  let bent = track_keys([
+    0,
+    0,
+    0,
+    0,
+    30,
+    ONE,
+    0,
+    0,
+    60,
+    3 * ONE / 2,
+    0,
+    0,
+    90,
+    2 * ONE,
+    0,
+    0,
+  ])
+  assert_eq(
+    world.set_track(
+      3,
+      bead,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      90,
+      0,
+      false,
+      bent,
+      4,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_track(
+      4,
+      bead,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_SPLINE,
+      0,
+      90,
+      0,
+      false,
+      bent,
+      4,
+    ),
+    ERR_NONE,
+  )
+  let mut apart = 0
+  for tick in 0..<=90 {
+    let straight = sample_at(world, 3, tick).x
+    let curved = sample_at(world, 4, tick).x
+    if tick > 60 {
+      assert_eq(curved, straight)
+    }
+    // and it stands off the line by a little, where the line turns at the second key
+    assert_true(curved >= -ONE.to_int64() / 16)
+    assert_true(curved <= 2L * ONE.to_int64() + ONE.to_int64() / 16)
+    if curved != straight {
+      apart += 1
+    }
+  }
+  assert_true(apart >= 56)
+}
+
+///|
+test "a spline leaves a key with the slope it arrived with, where the linear track stops dead" {
+  let world = World::new()
+  world.reset(36U)
+  let bead = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let keys = track_keys([0, 0, 0, 0, 20, ONE, 0, 0, 40, ONE, 0, 0, 60, 0, 0, 0])
+  assert_eq(
+    world.set_track(
+      1,
+      bead,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      4,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_track(
+      2,
+      bead,
+      TRACK_POSITION,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_SPLINE,
+      0,
+      60,
+      0,
+      false,
+      keys,
+      4,
+    ),
+    ERR_NONE,
+  )
+  let whole = ONE.to_int64()
+  // the linear track arrives at the second key at a twentieth of a unit a tick...
+  let line_in = sample_at(world, 1, 20).x - sample_at(world, 1, 19).x
+  assert_true(line_in == whole / 20 || line_in == whole / 20 + 1L)
+  // ...and leaves it standing still
+  let line_out = sample_at(world, 1, 21).x - sample_at(world, 1, 20).x
+  assert_eq(line_out, 0L)
+  // the spline has slowed to half that slope by the key and keeps it through the key
+  let curve_in = sample_at(world, 2, 20).x - sample_at(world, 2, 19).x
+  let curve_out = sample_at(world, 2, 21).x - sample_at(world, 2, 20).x
+  assert_true(track_abs(curve_in - whole / 40) < whole / 256)
+  assert_true(track_abs(curve_out - whole / 40) < whole / 256)
+  // the two sides of the key, a step apart, differ by a curvature's worth and
+  // not by the slope: within an eighth of the jump the linear track makes there
+  assert_true(
+    track_abs(curve_out - curve_in) * 8 <= track_abs(line_in - line_out),
+  )
+  // the slope carries the curve past the key's value before it comes back
+  let over = sample_at(world, 2, 30).x
+  assert_true(over > ONE.to_int64() && over <= ONE.to_int64() + whole / 8 + 2L)
+}
+
+///|
+test "a spline is for keys, a periodic noise is for a loop whose cycles are whole, and both are checked where they reach" {
+  let world = World::new()
+  world.reset(37U)
+  let bead = world.spawn(
+    SHAPE_ORB,
+    Vec3::zero(),
+    Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+    Vec3::zero(),
+    0xFFFFFF,
+  )
+  let noise = track_keys([
+    0,
+    0,
+    0,
+    ONE / 2,
+    ONE / 4,
+    ONE / 8,
+    2 * ONE,
+    2,
+    5,
+    0,
+    0,
+    0,
+  ])
+  assert_eq(
+    world.set_track(
+      1,
+      bead,
+      TRACK_POSITION,
+      TRACK_NOISE,
+      TRACK_LOOP,
+      TRACK_SPLINE,
+      0,
+      120,
+      0,
+      false,
+      noise,
+      3,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  // two cycles a second over two seconds: four cells of the lattice in a loop
+  assert_eq(
+    world.set_track(
+      1,
+      bead,
+      TRACK_POSITION,
+      TRACK_PERIODIC_NOISE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      noise,
+      3,
+    ),
+    ERR_NONE,
+  )
+  assert_eq(
+    world.set_track(
+      2,
+      bead,
+      TRACK_POSITION,
+      TRACK_PERIODIC_NOISE,
+      TRACK_CLAMP,
+      TRACK_LINEAR,
+      0,
+      120,
+      0,
+      false,
+      noise,
+      3,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  // a hundred ticks is a cycle and two thirds: the lattice would not come round
+  assert_eq(
+    world.set_track(
+      2,
+      bead,
+      TRACK_POSITION,
+      TRACK_PERIODIC_NOISE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      100,
+      0,
+      false,
+      noise,
+      3,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  // the faded noise takes any length
+  assert_eq(
+    world.set_track(
+      2,
+      bead,
+      TRACK_POSITION,
+      TRACK_NOISE,
+      TRACK_LOOP,
+      TRACK_LINEAR,
+      0,
+      100,
+      0,
+      false,
+      noise,
+      3,
+    ),
+    ERR_NONE,
+  )
+  // a periodic noise repeats with its loop, to the bit
+  for tick in [0, 1, 59, 119] {
+    let first = sample_at(world, 1, tick)
+    let again = sample_at(world, 1, tick + 120)
+    assert_eq(first.x, again.x)
+    assert_eq(first.y, again.y)
+    assert_eq(first.z, again.z)
+  }
+  // a spline that would carry an opacity past one is refused, and one that
+  // turns inside the range is taken
+  let over = track_keys([0, 0, 0, 0, 20, ONE, 0, 0, 40, ONE, 0, 0, 60, 0, 0, 0])
+  assert_eq(
+    world.set_track(
+      3,
+      bead,
+      TRACK_OPACITY,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_SPLINE,
+      0,
+      60,
+      0,
+      false,
+      over,
+      4,
+    ),
+    ERR_INVALID_VALUE,
+  )
+  let inside = track_keys([
+    0,
+    0,
+    0,
+    0,
+    20,
+    4 * ONE / 5,
+    0,
+    0,
+    40,
+    4 * ONE / 5,
+    0,
+    0,
+    60,
+    0,
+    0,
+    0,
+  ])
+  assert_eq(
+    world.set_track(
+      3,
+      bead,
+      TRACK_OPACITY,
+      TRACK_KEYS,
+      TRACK_CLAMP,
+      TRACK_SPLINE,
+      0,
+      60,
+      0,
+      false,
+      inside,
+      4,
+    ),
+    ERR_NONE,
+  )
+}
+
+///|
+test "a periodic noise keeps its pace where a faded one loses it: the root mean square step in the middle of a fade" {
+  // sums of squares over thirty-two seeds, of the step a track takes: over the
+  // first 54 ticks of the loop, where no fade has begun, and over ticks 81 to
+  // 98, where the fade's weight runs from a quarter to three quarters
+  let mut faded_first = 0.0
+  let mut faded_middle = 0.0
+  let mut round_first = 0.0
+  let mut round_middle = 0.0
+  for seed in 1..<=32 {
+    let world = World::new()
+    world.reset(seed.reinterpret_as_uint())
+    let mote = world.spawn(
+      SHAPE_ORB,
+      Vec3::zero(),
+      Vec3::{ x: ONE / 16, y: ONE / 16, z: ONE / 16, },
+      Vec3::zero(),
+      0xFFFFFF,
+    )
+    let noise = track_keys([
+      0,
+      0,
+      0,
+      ONE / 2,
+      ONE / 4,
+      ONE / 8,
+      2 * ONE,
+      2,
+      seed,
+      0,
+      0,
+      0,
+    ])
+    assert_eq(
+      world.set_track(
+        1,
+        mote,
+        TRACK_POSITION,
+        TRACK_NOISE,
+        TRACK_LOOP,
+        TRACK_LINEAR,
+        0,
+        120,
+        0,
+        false,
+        noise,
+        3,
+      ),
+      ERR_NONE,
+    )
+    assert_eq(
+      world.set_track(
+        2,
+        mote,
+        TRACK_POSITION,
+        TRACK_PERIODIC_NOISE,
+        TRACK_LOOP,
+        TRACK_LINEAR,
+        0,
+        120,
+        0,
+        false,
+        noise,
+        3,
+      ),
+      ERR_NONE,
+    )
+    let mut largest = 0L
+    for tick in 0..<120 {
+      let faded = step_size(world, 1, tick).to_double()
+      let round = step_size(world, 2, tick).to_double()
+      if tick < 54 {
+        faded_first = faded_first + faded * faded
+        round_first = round_first + round * round
+      }
+      if tick >= 81 && tick < 99 {
+        faded_middle = faded_middle + faded * faded
+        round_middle = round_middle + round * round
+      }
+      // the step over the seam is a step of the loop, not a jump
+      if tick < 119 && round.to_int64() > largest {
+        largest = round.to_int64()
+      }
+    }
+    assert_true(step_size(world, 2, 119) <= largest)
+  }
+  let faded = (faded_middle / 18.0 / (faded_first / 54.0)).sqrt()
+  let round = (round_middle / 18.0 / (round_first / 54.0)).sqrt()
+  // the faded noise's two noises cancel each other's slopes in the middle of
+  // the fade: 0.73 of its own pace. The periodic one has nothing to cancel:
+  // within a fifth of its pace (0.93)
+  assert_true(faded > 0.65 && faded < 0.8)
+  assert_true(round > 0.8 && round < 1.2)
+}

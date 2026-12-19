@@ -117,3 +117,76 @@ test("an orbit stays on its ellipse and closes on its start", () => {
   const end = engine.sampleTracks(240)[0].value;
   assert.ok(Math.abs(end.x - 2) <= STEP && Math.abs(end.z) <= STEP, `the loop ends at ${end.x}, ${end.z}`);
 });
+
+// A spline track and a periodic noise track through the public API (GM-14): what the time
+// tests hold in the core, said once in the names an author uses, with the diagnostics a
+// refused one is given
+test("a spline track is the linear one to the bit on keys in a line, and passes a corner without stopping", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(35);
+  const line = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625] }).lastSpawned;
+  const curve = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625] }).lastSpawned;
+  const keys = [[0, 0, 1, 2], [30, 0.25, 0, 2.5], [60, 0.5, -1, 3], [90, 0.75, -2, 3.5], [120, 1, -3, 4]];
+  assert.equal(engine.track({ id: 1, target: line, property: "position", kind: "keys", interp: "linear", length: 120, keys }).lastError, 0);
+  assert.equal(engine.track({ id: 2, target: curve, property: "position", kind: "keys", interp: "spline", length: 120, keys }).lastError, 0);
+  const sample = (tick, id) => engine.sampleTracks(tick).find((track) => track.id === id);
+  for (let tick = 0; tick <= 120; tick += 3) {
+    assert.deepEqual(sample(tick, 2).value, sample(tick, 1).value, `tick ${tick}`);
+  }
+  // a corner: the linear track stops dead at the second key, the spline is already at half
+  // its arriving slope and keeps it
+  const corner = [[0, 0, 0, 0], [20, 1, 0, 0], [40, 1, 0, 0], [60, 0, 0, 0]];
+  assert.equal(engine.track({ id: 3, target: line, property: "position", kind: "keys", interp: "linear", length: 60, keys: corner }).lastError, 0);
+  assert.equal(engine.track({ id: 4, target: curve, property: "position", kind: "keys", interp: "spline", length: 60, keys: corner }).lastError, 0);
+  // (the reported velocity is the difference of one tick either side, so the stop shows a tick past the key)
+  assert.equal(sample(21, 3).velocity.x, 0);
+  // (a velocity is reported per second: the slope of a fortieth of a unit a tick is one and a half)
+  assert.ok(sample(21, 4).velocity.x > 1.2 && sample(21, 4).velocity.x < 1.6, `the spline's velocity past the corner: ${sample(21, 4).velocity.x}`);
+  // the slope stands the curve off the key's value before it comes back
+  assert.ok(sample(30, 4).value.x > 1 && sample(30, 4).value.x < 1.13);
+  // a spline that would carry an opacity past one is refused, and says why
+  const bead = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625] }).lastSpawned;
+  const over = engine.track({ id: 5, target: bead, property: "opacity", kind: "keys", interp: "spline", length: 60, keys: corner });
+  assert.equal(over.lastError, -5);
+  const inside = engine.track({ id: 5, target: bead, property: "opacity", kind: "keys", interp: "spline", length: 60, keys: [[0, 0, 0, 0], [20, 0.8, 0, 0], [40, 0.8, 0, 0], [60, 0, 0, 0]] });
+  assert.equal(inside.lastError, 0);
+  // and a spline is for keys
+  const off = engine.track({ id: 6, target: bead, property: "position", kind: "noise", interp: "spline", length: 120, base: [0, 0, 0], amplitude: [0.5, 0.25, 0.125], frequency: 2, octaves: 2, seed: 5 });
+  assert.equal(off.lastError, -5);
+});
+
+test("a periodic noise track loops inside its noise, needs a loop of whole cycles, and is in the schema", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(37);
+  const mote = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625] }).lastSpawned;
+  const noise = { target: mote, property: "position", base: [0, 0, 0], amplitude: [0.5, 0.25, 0.125], frequency: 2, octaves: 2, seed: 5 };
+  // two cycles a second over two seconds: four cells of the lattice in a loop
+  const made = engine.track({ id: 1, kind: "periodicNoise", mode: "loop", length: 120, ...noise });
+  assert.equal(made.lastError, 0, JSON.stringify(made.diagnostics));
+  assert.deepEqual(made.diagnostics, []);
+  const sample = (tick) => engine.sampleTracks(tick).find((track) => track.id === 1);
+  // every loop is the same loop, and the step over the seam is a step of the loop
+  for (const tick of [0, 1, 59, 119]) assert.deepEqual(sample(tick + 120).value, sample(tick).value);
+  let largest = 0;
+  for (let tick = 1; tick < 119; tick += 1) largest = Math.max(largest, stepBetween(sample(tick + 1).value, sample(tick).value));
+  assert.ok(stepBetween(sample(0).value, sample(119).value) <= largest);
+  // a hundred ticks is a cycle and two thirds: refused, and the diagnostic names the rule
+  const short = engine.track({ id: 2, kind: "periodicNoise", mode: "loop", length: 100, ...noise });
+  assert.equal(short.lastError, -5);
+  assert.equal(short.diagnostics[0].code, "AF202");
+  assert.equal(short.diagnostics[0].param, "frequency");
+  assert.match(short.diagnostics[0].message, /a periodicNoise track in loop mode holds a whole number of cycles/);
+  // not for a track that clamps
+  const clamped = engine.track({ id: 2, kind: "periodicNoise", mode: "clamp", length: 120, ...noise });
+  assert.equal(clamped.lastError, -5);
+  // the faded noise takes any length
+  assert.equal(engine.track({ id: 2, kind: "noise", mode: "loop", length: 100, ...noise }).lastError, 0);
+  // and both are in the schema an agent reads
+  const track = engine.apiSchema().find((entry) => entry.name === "track");
+  assert.ok(track.params.find((param) => param.name === "kind").choices.includes("periodicNoise"));
+  assert.ok(track.params.find((param) => param.name === "interp").choices.includes("spline"));
+});
+
+function stepBetween(a, b) {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z);
+}

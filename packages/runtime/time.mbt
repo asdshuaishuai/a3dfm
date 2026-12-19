@@ -346,6 +346,7 @@ fn track_command_for(
     "oscillate" => @core.TRACK_OSCILLATE
     "rate" => @core.TRACK_RATE
     "pattern" => @core.TRACK_PATTERN
+    "periodicNoise" => @core.TRACK_PERIODIC_NOISE
     _ => return Err(@core.ERR_UNKNOWN_COMMAND)
   }
   let mode = match
@@ -369,6 +370,7 @@ fn track_command_for(
     "slerp" => @core.TRACK_SLERP
     "hold" => @core.TRACK_HOLD
     "ease" => @core.TRACK_EASE
+    "spline" => @core.TRACK_SPLINE
     _ => return Err(@core.ERR_INVALID_VALUE)
   }
   let relative = js_bool(to_js(config), "relative")
@@ -376,7 +378,7 @@ fn track_command_for(
     track_orbit_keys(config, relative)
   } else if kind == @core.TRACK_SPRING {
     track_spring_keys(config, relative)
-  } else if kind == @core.TRACK_NOISE {
+  } else if kind == @core.TRACK_NOISE || kind == @core.TRACK_PERIODIC_NOISE {
     track_noise_keys(config, relative)
   } else if kind == @core.TRACK_OSCILLATE {
     track_oscillate_keys(config, relative)
@@ -484,6 +486,8 @@ fn track_sample_state(state : EngineState, tick : Int32) -> JsArray {
           "noise"
         } else if word(view, base + 3) == @core.TRACK_OSCILLATE {
           "oscillate"
+        } else if word(view, base + 3) == @core.TRACK_PERIODIC_NOISE {
+          "periodicNoise"
         } else if word(view, base + 3) == @core.TRACK_RATE {
           "rate"
         } else {

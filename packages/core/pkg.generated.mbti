@@ -866,9 +866,9 @@ pub const PLAN_MAGIC : Int32 = 0x31524641
 
 pub const PLAN_RECORD_WORDS : Int32 = 82
 
-pub const PLAN_VERSION : Int32 = 74
+pub const PLAN_VERSION : Int32 = 75
 
-pub const PROTOCOL_VERSION : Int32 = 73
+pub const PROTOCOL_VERSION : Int32 = 74
 
 pub const REQUEST_APERTURE : Int32 = 70
 
@@ -1072,6 +1072,8 @@ pub const TRACK_OSCILLATE : Int32 = 4
 
 pub const TRACK_PATTERN : Int32 = 6
 
+pub const TRACK_PERIODIC_NOISE : Int32 = 7
+
 pub const TRACK_PINGPONG : Int32 = 2
 
 pub const TRACK_POSITION : Int32 = 0
@@ -1095,6 +1097,8 @@ pub const TRACK_SHORTEST : Int32 = 2
 pub const TRACK_SLERP : Int32 = 3
 
 pub const TRACK_SMOOTH : Int32 = 1
+
+pub const TRACK_SPLINE : Int32 = 6
 
 pub const TRACK_SPRING : Int32 = 2
 

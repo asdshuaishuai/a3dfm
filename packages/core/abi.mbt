@@ -1,8 +1,8 @@
 ///|
-pub const PROTOCOL_VERSION : Int32 = 73
+pub const PROTOCOL_VERSION : Int32 = 74
 
 ///|
-pub const PLAN_VERSION : Int32 = 74
+pub const PLAN_VERSION : Int32 = 75
 
 ///|
 pub const FRAME_WIDTH : Int32 = 768

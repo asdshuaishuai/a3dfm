@@ -487,6 +487,13 @@ fn budget_rule(state : EngineState, config : JsValue) -> String {
 }
 
 ///|
+// whether a parameter a command needs is needed for this kind: one that names
+// no kind is needed for them all, one that names some, several by "|", for those
+fn param_needed_for(param : Param, kind : String) -> Bool {
+  param.when_kind == "" || "\{param.when_kind}|".contains("\{kind}|")
+}
+
+///|
 // An oscillate track in loop mode holds a whole number of cycles, or its value
 // jumps at the seam; the core refuses one that does not, with every parameter
 // in range, so the pair is named here. The product is the same fixed-point one
@@ -497,7 +504,10 @@ fn oscillate_loop_misses(config : JsValue) -> Bool {
   let frequency = config_value(config, "frequency")
   let length = config_value(config, "length")
   if !js_is_string(kind) ||
-    (from_js(kind) : String) != "oscillate" ||
+    (
+      (from_js(kind) : String) != "oscillate" &&
+      (from_js(kind) : String) != "periodicNoise"
+    ) ||
     !js_is_string(mode) ||
     (from_js(mode) : String) != "loop" ||
     !js_is_number(frequency) ||
@@ -515,7 +525,7 @@ fn oscillate_loop_rule(config : JsValue) -> String {
   let length = js_int(config, "length")
   let frequency = js_float(config, "frequency")
   let hundredths = (Float::from_int(length) * frequency / 60.0F * 100.0F).to_int()
-  "an oscillate track in loop mode holds a whole number of cycles, or its value jumps at the seam: length \{length} at frequency \{show_value(config_value(config, "frequency"))} Hz holds \{hundredths / 100}.\{hundredths % 100} cycles, so make length times frequency a multiple of 60"
+  "a \{show_value(config_value(config, "kind"))} track in loop mode holds a whole number of cycles, or its value jumps at the seam: length \{length} at frequency \{show_value(config_value(config, "frequency"))} Hz holds \{hundredths / 100}.\{hundredths % 100} cycles, so make length times frequency a multiple of 60"
 }
 
 ///|
@@ -573,7 +583,7 @@ pub fn diagnostics_for(state : EngineState, code : Int32) -> JsArray {
       }
       if param.needed &&
         js_is_undefined(config_value(config, param.name)) &&
-        (param.when_kind == "" || param.when_kind == kind) {
+        param_needed_for(param, kind) {
         explained = true
         findings.push(Finding::{
           code: "AF202",

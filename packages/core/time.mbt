@@ -40,6 +40,12 @@ pub const TRACK_RATE : Int32 = 5
 pub const TRACK_PATTERN : Int32 = 6
 
 ///|
+// value noise whose lattice comes back round with a loop of the track: the
+// seam of the loop is inside the noise instead of being crossed by a fade over
+// its second half (GM-14)
+pub const TRACK_PERIODIC_NOISE : Int32 = 7
+
+///|
 pub const TRACK_POSITION : Int32 = 0
 
 ///|
@@ -125,6 +131,12 @@ pub const TRACK_HOLD : Int32 = 4
 
 ///|
 pub const TRACK_EASE : Int32 = 5
+
+///|
+// the keys' value through a segment as a spline: a cubic that leaves one key
+// with the slope of the keys around it and arrives at the next with theirs, so
+// a key is passed through without a stop (GM-14)
+pub const TRACK_SPLINE : Int32 = 6
 
 ///|
 // a track's sample: id, target, property, kind, the value (a low and a high
@@ -734,7 +746,8 @@ pub fn World::set_track_periodic_at(
       kind != TRACK_NOISE &&
       kind != TRACK_OSCILLATE &&
       kind != TRACK_RATE &&
-      kind != TRACK_PATTERN
+      kind != TRACK_PATTERN &&
+      kind != TRACK_PERIODIC_NOISE
     ) ||
     (mode != TRACK_CLAMP && mode != TRACK_LOOP && mode != TRACK_PINGPONG) ||
     (
@@ -743,8 +756,11 @@ pub fn World::set_track_periodic_at(
       interp != TRACK_SHORTEST &&
       interp != TRACK_SLERP &&
       interp != TRACK_HOLD &&
-      interp != TRACK_EASE
+      interp != TRACK_EASE &&
+      interp != TRACK_SPLINE
     ) ||
+    // a spline is drawn through the keys of a track, and through nothing else
+    (interp == TRACK_SPLINE && kind != TRACK_KEYS) ||
     // the short ways are for the keys of a rotation, and one orientation
     // cannot be added to another
     (
@@ -811,10 +827,28 @@ pub fn World::set_track_periodic_at(
     ) {
     return self.fail(ERR_INVALID_VALUE)
   }
+  // a spline stands off the straight line through its keys: where it can
+  // reach is checked as a spring's overshoot is
+  if kind == TRACK_KEYS &&
+    interp == TRACK_SPLINE &&
+    !track_spline_valid(keys, key_count, property, relative, angles, wrap) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
   if kind == TRACK_NOISE &&
     (
       key_count != 3 ||
       !track_noise_valid(keys, property, relative, angles, wrap)
+    ) {
+    return self.fail(ERR_INVALID_VALUE)
+  }
+  // a periodic noise is for a loop, and a loop of it holds a whole number of
+  // cells of its lattice, or the lattice would not come back round at the seam
+  if kind == TRACK_PERIODIC_NOISE &&
+    (
+      key_count != 3 ||
+      mode != TRACK_LOOP ||
+      !track_noise_valid(keys, property, relative, angles, wrap) ||
+      !track_cycles_close(keys[6], length)
     ) {
     return self.fail(ERR_INVALID_VALUE)
   }
@@ -1278,6 +1312,9 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
     let period = if track.mode == TRACK_LOOP { track.length } else { 0 }
     return track_noise(track.keys, moment, period)
   }
+  if track.kind == TRACK_PERIODIC_NOISE {
+    return track_periodic_noise(track.keys, moment, track.length)
+  }
   if track.kind == TRACK_OSCILLATE {
     return track_oscillate(track.keys, moment)
   }
@@ -1342,11 +1379,177 @@ fn track_value(track : Track, moment : Int32) -> Vec3L {
   } else if track.interp == TRACK_EASE {
     fraction = track_ease(fraction)
   }
+  // neither of the two eased fractions above is a spline's, so the fraction
+  // here is the segment's own place when the interpolation is a spline
+  if track.interp == TRACK_SPLINE {
+    return track_spline(track.keys, track.key_count, base, span, fraction)
+  }
   Vec3L::{
     x: track_blend(track.keys[base + 1], track.keys[base + 5], fraction),
     y: track_blend(track.keys[base + 2], track.keys[base + 6], fraction),
     z: track_blend(track.keys[base + 3], track.keys[base + 7], fraction),
   }
+}
+
+///|
+// a slope as a number of units of value over a number of ticks, rounded half
+// away from zero: an exact multiple comes back as it is
+fn track_slope(numerator : Int64, divisor : Int64) -> Int64 {
+  if numerator < 0L {
+    -((-2L * numerator + divisor) / (2L * divisor))
+  } else {
+    (2L * numerator + divisor) / (2L * divisor)
+  }
+}
+
+///|
+// what the tangent at one end of a segment adds to the straight line through
+// it: the slope between the keys on either side of that end, taken over the
+// segment's length, less the segment's own slope. At the first key and at the
+// last there is no key on one side, and the tangent is the segment's own
+// slope: nothing is added
+fn track_spline_excess(
+  keys : FixedArray[Int64],
+  count : Int32,
+  base : Int32,
+  axis : Int32,
+  span : Int32,
+  end : Bool,
+) -> Int64 {
+  let from = keys[base + axis]
+  let chord = keys[base + 4 + axis] - from
+  if end {
+    if base == (count - 2) * 4 {
+      return 0L
+    }
+    track_slope(
+      (keys[base + 8 + axis] - from) * span.to_int64(),
+      keys[base + 8] - keys[base],
+    ) -
+    chord
+  } else {
+    if base == 0 {
+      return 0L
+    }
+    track_slope(
+      (keys[base + 4 + axis] - keys[base - 4 + axis]) * span.to_int64(),
+      keys[base + 4] - keys[base - 4],
+    ) -
+    chord
+  }
+}
+
+///|
+// The keys' value through a segment as a cubic Hermite spline: the straight
+// line from one key to the next, and what the tangents at its two ends add to
+// it (u(1 - u)^2 of the first, -u^2(1 - u) of the second). Where the keys lie
+// on one line the tangents add nothing, and the value is the linear one, to
+// the bit. The curve is not held to the keys' range: a curve that arrives at
+// a key with a slope leaves it with the same, and to turn there it has to
+// stand off the straight line, which is the overshoot a spline is; whether it
+// stays where the property may be read is decided when the track is set
+fn track_spline(
+  keys : FixedArray[Int64],
+  count : Int32,
+  base : Int32,
+  span : Int32,
+  fraction : Int32,
+) -> Vec3L {
+  let rest = ONE - fraction
+  let lead = mul_round(fraction, mul_round(rest, rest))
+  let trail = -mul_round(mul_round(fraction, fraction), rest)
+  let axes = [0L, 0L, 0L]
+  for axis in 0..<3 {
+    let from = keys[base + axis + 1]
+    let value = from +
+      mul_wide(fraction.to_int64(), keys[base + 4 + axis + 1] - from) +
+      mul_wide(
+        lead.to_int64(),
+        track_spline_excess(keys, count, base, axis + 1, span, false),
+      ) +
+      mul_wide(
+        trail.to_int64(),
+        track_spline_excess(keys, count, base, axis + 1, span, true),
+      )
+    axes[axis] = value
+  }
+  Vec3L::{ x: axes[0], y: axes[1], z: axes[2], }
+}
+
+///|
+// Whether a spline through these keys stays where the property may be read.
+// Between two keys the curve stands off the straight line by the two basis
+// functions of the tangents' excess: the first is never negative and at most
+// 4/27, the second never positive and at least -4/27. So the most the curve
+// stands above the line is 4/27 of the start's excess where that is positive
+// plus 4/27 of the end's where that is negative, and as much below the other
+// way round; every segment is checked that far below its lower end and above
+// its higher one. The bound is loose where both excesses push one way, since
+// the two functions peak at different places
+fn track_spline_valid(
+  keys : FixedArray[Int64],
+  key_count : Int32,
+  property : Int32,
+  relative : Bool,
+  angles : Bool,
+  wrap : Vec3,
+) -> Bool {
+  for index in 0..<(key_count - 1) {
+    let base = index * 4
+    let span = keys[base + 4].to_int() - keys[base].to_int()
+    let low = [0L, 0L, 0L]
+    let high = [0L, 0L, 0L]
+    for axis in 0..<3 {
+      let start = keys[base + axis + 1]
+      let end = keys[base + axis + 5]
+      let lead = track_spline_excess(
+        keys,
+        key_count,
+        base,
+        axis + 1,
+        span,
+        false,
+      )
+      let trail = track_spline_excess(
+        keys,
+        key_count,
+        base,
+        axis + 1,
+        span,
+        true,
+      )
+      let up = (if lead > 0L { lead } else { 0L }) +
+        (if trail < 0L { -trail } else { 0L })
+      let down = (if lead < 0L { -lead } else { 0L }) +
+        (if trail > 0L { trail } else { 0L })
+      // the round-off of the division is added, but nothing where there is nothing to add to
+      let under = if down > 0L { (4L * down + 26L) / 27L + 1L } else { 0L }
+      let over = if up > 0L { (4L * up + 26L) / 27L + 1L } else { 0L }
+      low[axis] = (if start < end { start } else { end }) - under
+      high[axis] = (if start < end { end } else { start }) + over
+    }
+    if !track_bound_valid(
+        angles,
+        wrap,
+        relative,
+        property,
+        low[0],
+        low[1],
+        low[2],
+      ) ||
+      !track_bound_valid(
+        angles,
+        wrap,
+        relative,
+        property,
+        high[0],
+        high[1],
+        high[2],
+      ) {
+      return false
+    }
+  }
+  true
 }
 
 ///|
@@ -1607,6 +1810,46 @@ fn noise_value(keys : FixedArray[Int64], moment : Int32) -> Vec3L {
       let stream = axis * 977 + octave * 131 + 1
       let low = noise_lattice(cell, stream, keys[8].to_int())
       let high = noise_lattice(cell + 1L, stream, keys[8].to_int())
+      sums[axis] += (low + mul_round(weight, high - low)) / scale
+    }
+  }
+  Vec3L::{
+    x: keys[0] + mul_wide(keys[3], sums[0].to_int64()),
+    y: keys[1] + mul_wide(keys[4], sums[1].to_int64()),
+    z: keys[2] + mul_wide(keys[5], sums[2].to_int64()),
+  }
+}
+
+///|
+// Value noise whose lattice comes back round with a loop of the track: the
+// phase is the moment through the frequency directly, with no seconds in
+// between to truncate, and the cell is read modulo the cells a loop holds (a
+// whole number, which the track was checked for). So the last tick of a loop
+// and the first of the next are one step of the noise apart, in value and in
+// slope alike, and nothing is faded over
+fn track_periodic_noise(
+  keys : FixedArray[Int64],
+  moment : Int32,
+  length : Int32,
+) -> Vec3L {
+  let rate = TICK_RATE.to_int64()
+  let phase = moment.to_int64() * keys[6] / rate
+  let cells = keys[6] * length.to_int64() / (rate * 65536L)
+  let sums = [0, 0, 0]
+  for octave in 0..<keys[7].to_int() {
+    let expanded = phase << octave
+    let count = cells << octave
+    let cell = (expanded >> 16) % count
+    let fraction = (expanded & 0xFFFFL).to_int()
+    let weight = mul_round(
+      mul_round(fraction, fraction),
+      3 * ONE - 2 * fraction,
+    )
+    let scale = 1 << octave
+    for axis in 0..<3 {
+      let stream = axis * 977 + octave * 131 + 1
+      let low = noise_lattice(cell, stream, keys[8].to_int())
+      let high = noise_lattice((cell + 1L) % count, stream, keys[8].to_int())
       sums[axis] += (low + mul_round(weight, high - low)) / scale
     }
   }

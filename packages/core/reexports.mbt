@@ -98,6 +98,7 @@ pub using @assets {
   type MeshBake,
   type MeshBounds,
   type MeshStore,
+  type MeshTree,
   type PaintSeed,
   type PaintSpec,
   type Texture,

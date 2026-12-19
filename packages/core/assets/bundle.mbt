@@ -176,6 +176,7 @@ pub fn MeshStore::clear(self : MeshStore) -> Unit {
     self.meshes[index] = None
     self.quads[index] = 0
     self.charts[index] = FixedArray::make(0, 0)
+    self.trees[index] = None
   }
   self.count = 0
 }

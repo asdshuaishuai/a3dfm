@@ -2162,6 +2162,8 @@ pub using @assets {type MeshBounds}
 
 pub using @assets {type MeshStore}
 
+pub using @assets {type MeshTree}
+
 pub using @assets {type PaintSeed}
 
 pub using @assets {type PaintSpec}

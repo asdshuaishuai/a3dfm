@@ -207,63 +207,28 @@ fn float_dot(a : Array[Float], b : Array[Float]) -> Float {
 }
 
 ///|
-// whether the ray in the mesh's own frame reaches the mesh's box at all. The
-// box is grown by a margin and only the ray's forward half counts (a hit has
-// to be ahead of the camera), so a triangle the test would accept never goes
-// out with its mesh
-fn query_mesh_reachable(
-  mesh : Mesh,
-  local_origin : Array[Float],
-  local_direction : Array[Float],
-) -> Bool {
-  let bounds = mesh.bounds
-  let low = [
-    bounds.min_x - 0.0001F,
-    bounds.min_y - 0.0001F,
-    bounds.min_z - 0.0001F,
-  ]
-  let high = [
-    bounds.max_x + 0.0001F,
-    bounds.max_y + 0.0001F,
-    bounds.max_z + 0.0001F,
-  ]
-  let mut near_t = 0.0F
-  let mut far_t = 1.0E30F
-  for axis in 0..<3 {
-    let origin = local_origin[axis]
-    let direction = local_direction[axis]
-    if direction > -0.000000000001F && direction < 0.000000000001F {
-      if origin < low[axis] || origin > high[axis] {
-        return false
-      }
-    } else {
-      let inverse = 1.0F / direction
-      let mut first = (low[axis] - origin) * inverse
-      let mut second = (high[axis] - origin) * inverse
-      if first > second {
-        let held = first
-        first = second
-        second = held
-      }
-      if first > near_t {
-        near_t = first
-      }
-      if second < far_t {
-        far_t = second
-      }
-      if near_t > far_t {
-        return false
-      }
-    }
-  }
-  true
-}
+// A box is grown by this before a ray is tested against it, a leaf's and the
+// root's alike: the intersection takes a ray that passes within a rounding of an
+// edge, so a hit can lie this little outside the box of what it hit. Only the
+// ray's forward half counts (a hit has to be ahead of the camera)
+const QUERY_MARGIN : Float = 0.0001F
+
+///|
+// How far past the nearest hit so far a triangle is still read. A hit's distance
+// is its parameter along the ray by one fixed length, the ray's direction being
+// one length in the world, so a triangle this far past the nearest one is further
+// by sixty-five fixed points at least, however the distance rounds; and every
+// triangle nearer than that is read and judged, as a walk over every triangle
+// reads and judges it. A tighter limit would let two triangles within a rounding
+// of one another be picked differently from that walk
+const PICK_SLACK : Float = 0.001F
 
 ///|
 // The nearest the ray comes to a triangle of the mesh, as the world's fixed
-// points; 0 when it meets none. The mesh's box says first whether the ray
-// reaches the mesh at all, and a triangle is then tested by the intersection
-// the bake uses: a ray on an edge two triangles share meets one of them
+// points; 0 when it meets none. The root of the tree over the mesh's triangles is
+// the mesh's box and says first whether the ray reaches the mesh at all, and a
+// triangle is tested by the intersection the bake uses: a ray on an edge two
+// triangles share meets one of them
 fn query_mesh(
   store : MeshStore,
   model : Mat4,
@@ -272,15 +237,38 @@ fn query_mesh(
   local_direction : Array[Float],
   mesh_id : Int32,
 ) -> Int32 {
-  let mesh = match store.get(mesh_id) {
-    Some(mesh) => mesh
-    None => return 0
+  match store.get(mesh_id) {
+    Some(mesh) =>
+      match store.tree(mesh_id) {
+        Some(tree) =>
+          query_tree(
+            mesh, tree, model, world_origin, local_origin, local_direction,
+          ).0
+        None => 0
+      }
+    None => 0
   }
-  if mesh.is_lines() ||
-    !query_mesh_reachable(mesh, local_origin, local_direction) {
-    return 0
-  }
-  let mut nearest = FAR
+}
+
+///|
+// The nearest the ray comes to a triangle through the tree over them, which is
+// the one a walk over every triangle gives, and how many triangles it read to
+// find it. A node is read while its box begins no further along the ray than the
+// nearest hit so far by PICK_SLACK, the child whose box the ray enters first
+// comes off the stack before the other, and a triangle past the limit is not
+// tested. A hit that counts moves the limit; one that rounds to nothing does
+// not, because a surface behind it may still be what is picked
+fn query_tree(
+  mesh : Mesh,
+  tree : MeshTree,
+  model : Mat4,
+  world_origin : Array[Float],
+  local_origin : Array[Float],
+  local_direction : Array[Float],
+) -> (Int32, Int32) {
+  let bvh = tree.bvh
+  let stack = tree.stack
+  let mut read = 0
   let origin_x = local_origin[0]
   let origin_y = local_origin[1]
   let origin_z = local_origin[2]
@@ -290,39 +278,112 @@ fn query_mesh(
   let vertices = mesh.vertices
   let indices = mesh.indices
   let hit = RayHit::{ t: 0.0F, x: 0.0F, y: 0.0F, z: 0.0F, }
-  for triangle in 0..<(mesh.index_count() / 3) {
-    let cursor = triangle * 3
-    let a = indices[cursor].reinterpret_as_int() * MESH_VERTEX_FLOATS
-    let b = indices[cursor + 1].reinterpret_as_int() * MESH_VERTEX_FLOATS
-    let c = indices[cursor + 2].reinterpret_as_int() * MESH_VERTEX_FLOATS
-    let v0x = vertices[a]
-    let v0y = vertices[a + 1]
-    let v0z = vertices[a + 2]
-    let v1x = vertices[b]
-    let v1y = vertices[b + 1]
-    let v1z = vertices[b + 2]
-    let v2x = vertices[c]
-    let v2y = vertices[c + 1]
-    let v2z = vertices[c + 2]
-    if ray_triangle(
-        hit, origin_x, origin_y, origin_z, direction_x, direction_y, direction_z,
-        v0x, v0y, v0z, v1x, v1y, v1z, v2x, v2y, v2z, 0.0F, 1.0e30F, 0.0F,
-      ) {
-      let hit_distance = world_distance(model, world_origin, [
-        hit.x,
-        hit.y,
-        hit.z,
-      ])
-      if hit_distance > 0 && hit_distance < nearest {
-        nearest = hit_distance
+  let mut nearest = FAR
+  let mut limit = 1.0e30F
+  let (root_near, root_far) = bvh.entry(
+    0,
+    local_origin,
+    local_direction,
+    QUERY_MARGIN,
+  )
+  stack[0] = 0.0F
+  stack[1] = root_near
+  stack[2] = root_far
+  let mut top = 0
+  while top >= 0 {
+    let node = stack[top * 3].to_int()
+    let near_t = stack[top * 3 + 1]
+    let far_t = stack[top * 3 + 2]
+    top -= 1
+    // a box the ray misses, or that begins further along than anything worth reading
+    if near_t > far_t || near_t > limit {
+      continue
+    }
+    if bvh.splits(node) {
+      // the tree is never deeper than BAKE_STACK and a walk holds a place per
+      // level and one more; the stack has twice that
+      if top + 2 >= stack.length() / 3 {
+        abort("a pick's walk over the tree of a mesh ran out of stack")
+      }
+      let (left, right) = bvh.children(node)
+      let (left_near, left_far) = bvh.entry(
+        left,
+        local_origin,
+        local_direction,
+        QUERY_MARGIN,
+      )
+      let (right_near, right_far) = bvh.entry(
+        right,
+        local_origin,
+        local_direction,
+        QUERY_MARGIN,
+      )
+      // the child whose box the ray enters first goes on last, so it comes off first
+      top += 1
+      if left_near <= right_near {
+        stack[top * 3] = Float::from_int(right)
+        stack[top * 3 + 1] = right_near
+        stack[top * 3 + 2] = right_far
+        top += 1
+        stack[top * 3] = Float::from_int(left)
+        stack[top * 3 + 1] = left_near
+        stack[top * 3 + 2] = left_far
+      } else {
+        stack[top * 3] = Float::from_int(left)
+        stack[top * 3 + 1] = left_near
+        stack[top * 3 + 2] = left_far
+        top += 1
+        stack[top * 3] = Float::from_int(right)
+        stack[top * 3 + 1] = right_near
+        stack[top * 3 + 2] = right_far
+      }
+      continue
+    }
+    let (first, count) = bvh.triangles(node)
+    for item in 0..<count {
+      read += 1
+      let cursor = bvh.triangle(first + item) * 3
+      let a = indices[cursor].reinterpret_as_int() * MESH_VERTEX_FLOATS
+      let b = indices[cursor + 1].reinterpret_as_int() * MESH_VERTEX_FLOATS
+      let c = indices[cursor + 2].reinterpret_as_int() * MESH_VERTEX_FLOATS
+      if ray_triangle(
+          hit,
+          origin_x,
+          origin_y,
+          origin_z,
+          direction_x,
+          direction_y,
+          direction_z,
+          vertices[a],
+          vertices[a + 1],
+          vertices[a + 2],
+          vertices[b],
+          vertices[b + 1],
+          vertices[b + 2],
+          vertices[c],
+          vertices[c + 1],
+          vertices[c + 2],
+          0.0F,
+          limit,
+          0.0F,
+        ) {
+        let hit_distance = world_distance(model, world_origin, [
+          hit.x,
+          hit.y,
+          hit.z,
+        ])
+        if hit_distance > 0 && hit_distance < nearest {
+          nearest = hit_distance
+          let reach = hit.t + PICK_SLACK
+          if reach < limit {
+            limit = reach
+          }
+        }
       }
     }
   }
-  if nearest == FAR {
-    0
-  } else {
-    nearest
-  }
+  let found = if nearest == FAR { 0 } else { nearest }
+  (found, read)
 }
 
 ///|

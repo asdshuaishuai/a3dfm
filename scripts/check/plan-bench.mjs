@@ -17,6 +17,15 @@
 // refuses stops the run instead of shrinking the row. The grouping is measured
 // on a fresh plan every sample, because a plan is grouped only once.
 //
+// Picking, last: a mesh is what a pick can cost most on. Two spheres stand close
+// under the camera, a small one and one at the mesh budget (240 x 240: 58 081
+// vertices and 114 720 triangles), and each is picked over a grid of 160 pixels,
+// about two thirds of which land on it. Three readings: the first pick of the
+// mesh, where whatever a pick keeps for a mesh is made; the first pick after
+// updateMesh moved every place of it, where that is brought up to date or made
+// again, the median of seven; and a pick over the grid after that. Each carries
+// the world's evaluation, which is every pick's fixed cost.
+//
 //   node scripts/check/plan-bench.mjs        needs a release build first (npm run build)
 import { create_agent_field, build_instance_groups } from "../../_build/js/release/build/packages/runtime/runtime.js";
 import { engineBytes } from "../dev/engine.mjs";
@@ -77,4 +86,49 @@ for (const [count, moving, budget] of [[16, false, 64], [64, false, 64], [64, tr
   const grouping = grouped - bridge;
   const frame = grouped;
   console.log(`${String(count).padStart(8)}  ${String(engine.observe().capacity).padStart(6)}  ${moving === "late" ? "late  " : moving ? "yes   " : "no    "} ${microseconds(wasm)}      ${microseconds(bridge)}          ${microseconds(grouping)}    ${microseconds(frame)}    ${microseconds(frame / count)}    ${(1_000_000 / frame).toFixed(0).padStart(5)} fps`);
+}
+
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+};
+
+// the places of a mesh's vertices as the engine holds them: eight floats per vertex
+function meshVertices(id) {
+  const view = new DataView(exports.memory.buffer, exports.mesh_address(), exports.mesh_read(id));
+  return Float32Array.from({ length: view.getUint32(0, true) * 8 }, (_, index) => view.getFloat32(32 + index * 4, true));
+}
+
+console.log("\nmesh                triangles    first pick   after update         pick");
+for (const segments of [24, 240]) {
+  engine.reset(1);
+  const built = engine.buildMesh({ kind: "sphere", radius: 1, segments, rings: segments });
+  if (built.code < 0) throw new Error(`the sphere was refused: ${JSON.stringify(built.diagnostics)}`);
+  const spawned = engine.spawnMesh({ meshId: built.id });
+  if (spawned.lastError < 0) throw new Error(`the sphere was not spawned: ${JSON.stringify(spawned.diagnostics)}`);
+  // close and a little off axis, so that most of the grid lands on the sphere and the rest passes it
+  engine.camera([0, 0.6, 2.6], [0, 0, 0]);
+  const vertices = meshVertices(built.id);
+  let started = process.hrtime.bigint();
+  exports.query(384, 240);
+  const made = Number(process.hrtime.bigint() - started) / 1000;
+  const pixels = [];
+  for (let row = 0; row < 10; row += 1) {
+    for (let column = 0; column < 16; column += 1) pixels.push([Math.round(768 * (0.3 + 0.4 * column / 15)), Math.round(480 * (0.3 + 0.4 * row / 9))]);
+  }
+  const first = [], steady = [];
+  let met = 0;
+  for (let round = 0; round < 7; round += 1) {
+    // a geometry no pick has seen: every place moved by a hundred-thousandth along x
+    const moved = Float32Array.from(vertices, (value, index) => (index % 8 === 0 ? value + (round + 1) * 1e-5 : value));
+    if (engine.updateMesh(built.id, moved).lastError < 0) throw new Error("the sphere was not updated");
+    started = process.hrtime.bigint();
+    exports.query(384, 240);
+    first.push(Number(process.hrtime.bigint() - started) / 1000);
+    steady.push(medianMicros(() => {
+      for (const [x, y] of pixels) exports.query(x, y);
+    }, 1, 5) / pixels.length);
+  }
+  for (const [x, y] of pixels) if (exports.query(x, y) > 0) met += 1;
+  console.log(`sphere ${String(segments).padStart(3)} x ${String(segments).padEnd(3)}   ${String(built.indexCount / 3).padStart(10)}    ${microseconds(made)}      ${microseconds(median(first))}          ${microseconds(median(steady))}   (${met} of ${pixels.length} pixels meet it)`);
 }

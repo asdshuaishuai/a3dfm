@@ -73,6 +73,9 @@ pub struct MeshStore {
   // the surface of each mesh as it was last read, good for as long as the
   // mesh's geometry is the one it was read from
   surface : FixedArray[TopologyCache?]
+  // the tree over each mesh's triangles as it was last walked for a pick, good
+  // for as long as the mesh's geometry is the one it was built from
+  trees : FixedArray[MeshTree?]
 }
 
 ///|
@@ -173,6 +176,7 @@ pub fn MeshStore::new() -> MeshStore {
     count: 0,
     changes: 0,
     surface: FixedArray::make(MAX_MESHES, None),
+    trees: FixedArray::make(MAX_MESHES, None),
   }
 }
 
@@ -879,6 +883,7 @@ pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
     self.meshes[id - 1] = None
     self.quads[id - 1] = 0
     self.charts[id - 1] = FixedArray::make(0, 0)
+    self.trees[id - 1] = None
     ERR_NONE
   }
 }
@@ -891,6 +896,7 @@ pub fn MeshStore::forget(self : MeshStore, id : Int32) -> Unit {
     self.meshes[id - 1] = None
     self.quads[id - 1] = 0
     self.charts[id - 1] = FixedArray::make(0, 0)
+    self.trees[id - 1] = None
   }
 }
 
@@ -930,6 +936,7 @@ pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
     self.meshes[index] = None
     self.quads[index] = 0
     self.charts[index] = FixedArray::make(0, 0)
+    self.trees[index] = None
   }
   self.count = target
 }

@@ -342,6 +342,18 @@ pub fn Mesh::skin(Self) -> FixedArray[Int32]
 pub fn Mesh::topology(Self) -> Int32
 pub fn Mesh::vertex_count(Self) -> Int32
 
+pub struct MeshBVH {
+  order : FixedArray[Int32]
+  bounds : FixedArray[Float]
+  meta : FixedArray[Int32]
+  mut count : Int32
+}
+pub fn MeshBVH::children(Self, Int32) -> (Int32, Int32)
+pub fn MeshBVH::entry(Self, Int32, Array[Float], Array[Float], Float) -> (Float, Float)
+pub fn MeshBVH::splits(Self, Int32) -> Bool
+pub fn MeshBVH::triangle(Self, Int32) -> Int32
+pub fn MeshBVH::triangles(Self, Int32) -> (Int32, Int32)
+
 pub(all) struct MeshBake {
   channels : Int32
   rays : Int32
@@ -368,6 +380,7 @@ pub struct MeshStore {
   mut count : Int32
   mut changes : Int32
   surface : FixedArray[TopologyCache?]
+  trees : FixedArray[MeshTree?]
 }
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
@@ -395,6 +408,7 @@ pub fn MeshStore::set_colours(Self, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::set_skin(Self, Int32, FixedArray[Int32], FixedArray[Int32]) -> Int32
 pub fn MeshStore::subdivide(Self, Int32, Int32) -> Int32
 pub fn MeshStore::topology(Self, Int32) -> MeshTopology?
+pub fn MeshStore::tree(Self, Int32) -> MeshTree?
 pub fn MeshStore::truncate(Self, Int32) -> Unit
 pub fn MeshStore::update(Self, Int32, FixedArray[Float]) -> Int32
 pub fn MeshStore::upload(Self, FixedArray[Float], FixedArray[UInt32]) -> Int32
@@ -421,6 +435,13 @@ pub(all) struct MeshTopology {
   genus : Int32
   signed_volume : Float
   tolerance : Float
+}
+
+pub(all) struct MeshTree {
+  mut geometry : UInt64
+  triangles : Int32
+  bvh : MeshBVH
+  stack : FixedArray[Float]
 }
 
 pub(all) struct PaintSeed {

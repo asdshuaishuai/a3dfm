@@ -1208,13 +1208,9 @@ pub fn mul(Int32, Int32) -> Int32
 
 pub fn mul_round(Int32, Int32) -> Int32
 
-pub fn noise_density_at(Scatter, FixedArray[Byte], Float, Float, Float, Float, Float) -> Float
-
 pub fn noise_hash(Int32, Int32, Int32) -> Int32
 
 pub fn noise_texture_hash(Int32, Int32) -> UInt64
-
-pub fn noise_trilinear(FixedArray[Byte], Float, Float, Float, Int32) -> Float
 
 pub fn paint_surface(@assets.Mesh, @assets.MeshBake?, @assets.PaintSpec) -> Result[FixedArray[Byte], Int32]
 
@@ -2059,6 +2055,7 @@ pub fn World::restore_into(Self, Self, Bool) -> Bool
 pub fn World::scalars_hash(Self) -> UInt64
 pub fn World::scatter(Self, Int32) -> Scatter
 pub fn World::scatter_count(Self) -> Int32
+pub fn World::scatter_density(Self, Int32, FixedArray[Byte], Float, Float, Float) -> Float
 pub fn World::scatter_field(Self, Int32, Int32, FixedArray[Float]) -> Int32
 pub fn World::scatter_hash(Self) -> UInt64
 pub fn World::scatter_sample(Self, Int32, Int32, FixedArray[Float], FixedArray[Byte]) -> Int32

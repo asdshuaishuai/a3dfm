@@ -644,6 +644,50 @@ pub fn scatter_length() -> Int32 {
 }
 
 ///|
+// The density a noise-source field has at one place of the world: what
+// sampleScatter computes for each of its points, asked for one. The field is
+// the nth of the plan's and a tick of -1 is the current one; the place is
+// read in single precision, as the recipe reads it. Zero for a field that is
+// not there or is not read from noise, a tick out of range, or a world that
+// will not evaluate
+#export_name("scatter_density")
+pub fn scatter_density(
+  tick : Int32,
+  nth : Int32,
+  x : Double,
+  y : Double,
+  z : Double,
+) -> Double {
+  let moment = if tick < 0 { runtime.tick } else { tick }
+  if moment > @core.MAX_TICK {
+    return 0
+  }
+  let world = match read_evaluated(moment) {
+    Ok(evaluated) => evaluated
+    Err(_) => return 0
+  }
+  let slots = scatter_slots(world)
+  if nth < 0 || nth >= slots.length() {
+    return 0
+  }
+  let slot = slots[nth]
+  let scatter = world.scatter(slot)
+  if scatter.source() != @core.SCATTER_SOURCE_NOISE {
+    return 0
+  }
+  let noise_slot = emit_noise(scatter.noise_seed())
+  world
+  .scatter_density(
+    slot,
+    runtime.noise_textures[noise_slot],
+    Float::from_double(x),
+    Float::from_double(y),
+    Float::from_double(z),
+  )
+  .to_double()
+}
+
+///|
 // whether the field of an entity repeats with its emitter's period, and so is remembered
 // phase by phase: 1 or 0
 #export_name("scatter_repeats")

@@ -1759,27 +1759,41 @@ fn noise_wrap_index(index : Int32) -> Int32 {
 }
 
 ///|
+// a texel of the noise as a float, by its offset in the texture
 fn noise_texel(
   texture : FixedArray[Byte],
-  x : Int32,
-  y : Int32,
-  z : Int32,
+  offset : Int32,
   channel : Int32,
 ) -> Float {
-  Float::from_int(
-    texture[((z * NOISE_SIDE + y) * NOISE_SIDE + x) * NOISE_CHANNELS + channel].to_int(),
-  ) /
-  255.0F
+  Float::from_int(texture[offset + channel].to_int()) / 255.0F
 }
 
 ///|
-pub fn noise_trilinear(
-  texture : FixedArray[Byte],
+// Where a lookup lands in the noise, worked out once for every channel read at
+// one place: the texture offset of each of the eight corners around it, and
+// its place between them. One is made for an evaluation and located at every
+// point of it
+priv struct NoisePlace {
+  mut c000 : Int32
+  mut c100 : Int32
+  mut c010 : Int32
+  mut c110 : Int32
+  mut c001 : Int32
+  mut c101 : Int32
+  mut c011 : Int32
+  mut c111 : Int32
+  mut x : Float
+  mut y : Float
+  mut z : Float
+}
+
+///|
+fn NoisePlace::locate(
+  self : NoisePlace,
   u : Float,
   v : Float,
   w : Float,
-  channel : Int32,
-) -> Float {
+) -> Unit {
   let side = Float::from_int(NOISE_SIDE)
   let px = u * side - 0.5F
   let py = v * side - 0.5F
@@ -1790,72 +1804,47 @@ pub fn noise_trilinear(
   let tx = px - fx
   let ty = py - fy
   let tz = pz - fz
-  let ix = fx.to_int()
-  let iy = fy.to_int()
-  let iz = fz.to_int()
-  let c000 = noise_texel(
-    texture,
-    noise_wrap_index(ix),
-    noise_wrap_index(iy),
-    noise_wrap_index(iz),
-    channel,
-  )
-  let c100 = noise_texel(
-    texture,
-    noise_wrap_index(ix + 1),
-    noise_wrap_index(iy),
-    noise_wrap_index(iz),
-    channel,
-  )
-  let c010 = noise_texel(
-    texture,
-    noise_wrap_index(ix),
-    noise_wrap_index(iy + 1),
-    noise_wrap_index(iz),
-    channel,
-  )
-  let c110 = noise_texel(
-    texture,
-    noise_wrap_index(ix + 1),
-    noise_wrap_index(iy + 1),
-    noise_wrap_index(iz),
-    channel,
-  )
-  let c001 = noise_texel(
-    texture,
-    noise_wrap_index(ix),
-    noise_wrap_index(iy),
-    noise_wrap_index(iz + 1),
-    channel,
-  )
-  let c101 = noise_texel(
-    texture,
-    noise_wrap_index(ix + 1),
-    noise_wrap_index(iy),
-    noise_wrap_index(iz + 1),
-    channel,
-  )
-  let c011 = noise_texel(
-    texture,
-    noise_wrap_index(ix),
-    noise_wrap_index(iy + 1),
-    noise_wrap_index(iz + 1),
-    channel,
-  )
-  let c111 = noise_texel(
-    texture,
-    noise_wrap_index(ix + 1),
-    noise_wrap_index(iy + 1),
-    noise_wrap_index(iz + 1),
-    channel,
-  )
-  let x00 = c000 * (1.0F - tx) + c100 * tx
-  let x10 = c010 * (1.0F - tx) + c110 * tx
-  let x01 = c001 * (1.0F - tx) + c101 * tx
-  let x11 = c011 * (1.0F - tx) + c111 * tx
-  let y0 = x00 * (1.0F - ty) + x10 * ty
-  let y1 = x01 * (1.0F - ty) + x11 * ty
-  y0 * (1.0F - tz) + y1 * tz
+  let ix = noise_wrap_index(fx.to_int())
+  let iy = noise_wrap_index(fy.to_int())
+  let iz = noise_wrap_index(fz.to_int())
+  let jx = noise_wrap_index(fx.to_int() + 1)
+  let jy = noise_wrap_index(fy.to_int() + 1)
+  let jz = noise_wrap_index(fz.to_int() + 1)
+  self.c000 = ((iz * NOISE_SIDE + iy) * NOISE_SIDE + ix) * NOISE_CHANNELS
+  self.c100 = ((iz * NOISE_SIDE + iy) * NOISE_SIDE + jx) * NOISE_CHANNELS
+  self.c010 = ((iz * NOISE_SIDE + jy) * NOISE_SIDE + ix) * NOISE_CHANNELS
+  self.c110 = ((iz * NOISE_SIDE + jy) * NOISE_SIDE + jx) * NOISE_CHANNELS
+  self.c001 = ((jz * NOISE_SIDE + iy) * NOISE_SIDE + ix) * NOISE_CHANNELS
+  self.c101 = ((jz * NOISE_SIDE + iy) * NOISE_SIDE + jx) * NOISE_CHANNELS
+  self.c011 = ((jz * NOISE_SIDE + jy) * NOISE_SIDE + ix) * NOISE_CHANNELS
+  self.c111 = ((jz * NOISE_SIDE + jy) * NOISE_SIDE + jx) * NOISE_CHANNELS
+  self.x = tx
+  self.y = ty
+  self.z = tz
+}
+
+///|
+// a channel of the noise at a located place: its eight corners read along the
+// three axes
+fn noise_channel(
+  place : NoisePlace,
+  texture : FixedArray[Byte],
+  channel : Int32,
+) -> Float {
+  let x = 1.0F - place.x
+  let y = 1.0F - place.y
+  let z = 1.0F - place.z
+  let x00 = noise_texel(texture, place.c000, channel) * x +
+    noise_texel(texture, place.c100, channel) * place.x
+  let x10 = noise_texel(texture, place.c010, channel) * x +
+    noise_texel(texture, place.c110, channel) * place.x
+  let x01 = noise_texel(texture, place.c001, channel) * x +
+    noise_texel(texture, place.c101, channel) * place.x
+  let x11 = noise_texel(texture, place.c011, channel) * x +
+    noise_texel(texture, place.c111, channel) * place.x
+  let y0 = x00 * y + x10 * place.y
+  let y1 = x01 * y + x11 * place.y
+  y0 * z + y1 * place.z
 }
 
 ///|
@@ -1865,8 +1854,108 @@ fn noise_smoothstep(low : Float, high : Float, value : Float) -> Float {
 }
 
 ///|
-pub fn noise_density_at(
-  scatter : Scatter,
+// what each octave of the recipe reads: the coordinates of its lookup are
+// multiplied by the scale and shifted by the shift before the noise is read,
+// and an even octave takes the red and the green channel where an odd one
+// takes blue and alpha. The scale doubles after every second octave, so the
+// row after the last is the one the erosion reads at
+let noise_scales : FixedArray[Float] = FixedArray::makei(
+  MAX_SCATTER_OCTAVES + 1,
+  fn(octave : Int32) -> Float { Float::from_int(1 << (octave / 2)) },
+)
+
+///|
+let noise_shift_x : FixedArray[Float] = FixedArray::makei(MAX_SCATTER_OCTAVES, fn(
+  octave : Int32,
+) -> Float {
+  Float::from_int(octave) * 0.37F
+})
+
+///|
+let noise_shift_y : FixedArray[Float] = FixedArray::makei(MAX_SCATTER_OCTAVES, fn(
+  octave : Int32,
+) -> Float {
+  Float::from_int(octave) * 0.61F
+})
+
+///|
+let noise_shift_z : FixedArray[Float] = FixedArray::makei(MAX_SCATTER_OCTAVES, fn(
+  octave : Int32,
+) -> Float {
+  Float::from_int(octave) * 0.23F
+})
+
+///|
+let noise_value_channels : FixedArray[Int32] = FixedArray::makei(
+  MAX_SCATTER_OCTAVES,
+  fn(octave : Int32) -> Int32 { if octave % 2 == 0 { 0 } else { 2 } },
+)
+
+///|
+let noise_cell_channels : FixedArray[Int32] = FixedArray::makei(
+  MAX_SCATTER_OCTAVES,
+  fn(octave : Int32) -> Int32 { if octave % 2 == 0 { 1 } else { 3 } },
+)
+
+///|
+// The density recipe of a noise-source field, read once for the points of one
+// evaluation: the constants the recipe divides and scales by (the feather as
+// the edge its smoothstep ends at), the channel the erosion reads, and the
+// place one lookup of the noise shares. A point reads them; it never works
+// them out
+priv struct NoiseRecipe {
+  frequency : Float
+  warp : Float
+  octaves : Int32
+  bottom : Float
+  height : Float
+  coverage : Float
+  feather_edge : Float
+  detail : Float
+  density : Float
+  erosion_channel : Int32
+  place : NoisePlace
+}
+
+///|
+fn noise_recipe(scatter : Scatter) -> NoiseRecipe {
+  let feather = Float::from_int(scatter.base_feather) / 65536.0F
+  NoiseRecipe::{
+    frequency: Float::from_int(scatter.noise_frequency) / 65536.0F,
+    warp: Float::from_int(scatter.warp) / 65536.0F,
+    octaves: scatter.noise_octaves,
+    bottom: Float::from_int(scatter.centre.y - scatter.half_extent.y) / 65536.0F,
+    height: Float::from_int(2 * scatter.half_extent.y) / 65536.0F,
+    coverage: Float::from_int(scatter.coverage) / 65536.0F,
+    feather_edge: 0.15F + feather,
+    detail: Float::from_int(scatter.detail) / 65536.0F,
+    density: Float::from_int(scatter.density),
+    erosion_channel: if scatter.noise_octaves % 2 == 0 {
+      1
+    } else {
+      3
+    },
+    place: NoisePlace::{
+      c000: 0,
+      c100: 0,
+      c010: 0,
+      c110: 0,
+      c001: 0,
+      c101: 0,
+      c011: 0,
+      c111: 0,
+      x: 0.0F,
+      y: 0.0F,
+      z: 0.0F,
+    },
+  }
+}
+
+///|
+// The density of a noise-source field at one place: its recipe run for that
+// place, every lookup of the noise made once for the channels read there
+fn noise_density(
+  recipe : NoiseRecipe,
   texture : FixedArray[Byte],
   offset_x : Float,
   offset_y : Float,
@@ -1874,72 +1963,86 @@ pub fn noise_density_at(
   y : Float,
   z : Float,
 ) -> Float {
-  let frequency = Float::from_int(scatter.noise_frequency) / 65536.0F
-  let warp = Float::from_int(scatter.warp) / 65536.0F
-  let mut qx = x * frequency + offset_x
-  let mut qy = y * frequency + offset_y
-  let mut qz = z * frequency
-  if warp > 0.0F {
-    let sx = qx * 0.5F + 13.1F
-    let sy = qy * 0.5F + 7.7F
-    let sz = qz * 0.5F + 3.3F
-    let wx = noise_trilinear(texture, sx, sy, sz, 2) * 2.0F - 1.0F
-    let wy = noise_trilinear(texture, sx, sy, sz, 3) * 2.0F - 1.0F
+  let place = recipe.place
+  let mut qx = x * recipe.frequency + offset_x
+  let mut qy = y * recipe.frequency + offset_y
+  let mut qz = z * recipe.frequency
+  if recipe.warp > 0.0F {
+    place.locate(qx * 0.5F + 13.1F, qy * 0.5F + 7.7F, qz * 0.5F + 3.3F)
+    let wx = noise_channel(place, texture, 2) * 2.0F - 1.0F
+    let wy = noise_channel(place, texture, 3) * 2.0F - 1.0F
     let wz = (wx + wy) * 0.5F
-    qx = qx + wx * warp * 1.5F
-    qy = qy + wy * warp * 1.5F
-    qz = qz + wz * warp * 1.5F
+    qx = qx + wx * recipe.warp * 1.5F
+    qy = qy + wy * recipe.warp * 1.5F
+    qz = qz + wz * recipe.warp * 1.5F
   }
   let mut sum = 0.0F
   let mut weight_sum = 0.0F
   let mut weight = 1.0F
-  let mut scale = 1.0F
-  for octave in 0..<scatter.noise_octaves {
-    let value_channel = if octave % 2 == 0 { 0 } else { 2 }
-    let cell_channel = if octave % 2 == 0 { 1 } else { 3 }
-    let shift = Float::from_int(octave)
-    let sx = qx * scale + shift * 0.37F
-    let sy = qy * scale + shift * 0.61F
-    let sz = qz * scale + shift * 0.23F
-    let value = noise_trilinear(texture, sx, sy, sz, value_channel) * 2.0F -
+  for octave in 0..<recipe.octaves {
+    let scale = noise_scales[octave]
+    place.locate(
+      qx * scale + noise_shift_x[octave],
+      qy * scale + noise_shift_y[octave],
+      qz * scale + noise_shift_z[octave],
+    )
+    let value = noise_channel(place, texture, noise_value_channels[octave]) *
+      2.0F -
       1.0F
-    let cell = noise_trilinear(texture, sx, sy, sz, cell_channel)
+    let cell = noise_channel(place, texture, noise_cell_channels[octave])
     sum = sum + ((1.0F - value.abs()) * 0.35F + cell * 0.65F) * weight
     weight_sum = weight_sum + weight
     weight = weight * 0.5F
-    if octave % 2 == 1 {
-      scale = scale * 2.0F
-    }
   }
   let shape = sum / weight_sum
-  let bottom = Float::from_int(scatter.centre.y - scatter.half_extent.y) /
-    65536.0F
-  let height = Float::from_int(2 * scatter.half_extent.y) / 65536.0F
-  let h = ((y - bottom) / height).clamp(min=0.0F, max=1.0F)
-  let coverage = Float::from_int(scatter.coverage) / 65536.0F
+  let h = ((y - recipe.bottom) / recipe.height).clamp(min=0.0F, max=1.0F)
   let rise = if h > 0.3F { (h - 0.3F) * 1.2F } else { 0.0F }
-  let mut density = ((shape - (1.0F - coverage) - rise) / 0.2F).clamp(
+  let mut density = ((shape - (1.0F - recipe.coverage) - rise) / 0.2F).clamp(
     min=0.0F,
     max=1.0F,
   )
-  let feather = Float::from_int(scatter.base_feather) / 65536.0F
-  density = density * noise_smoothstep(0.15F, 0.15F + feather, h)
-  let detail = Float::from_int(scatter.detail) / 65536.0F
-  if detail > 0.0F {
-    let erosion_channel = if scatter.noise_octaves % 2 == 0 { 1 } else { 3 }
-    let erosion = noise_trilinear(
-      texture,
-      qx * scale + 5.2F,
-      qy * scale + 1.3F,
-      qz * scale + 9.7F,
-      erosion_channel,
-    )
-    density = (density - erosion * detail * (0.3F + 0.7F * h)).clamp(
+  density = density * noise_smoothstep(0.15F, recipe.feather_edge, h)
+  if recipe.detail > 0.0F {
+    let scale = noise_scales[recipe.octaves]
+    place.locate(qx * scale + 5.2F, qy * scale + 1.3F, qz * scale + 9.7F)
+    let erosion = noise_channel(place, texture, recipe.erosion_channel)
+    density = (density - erosion * recipe.detail * (0.3F + 0.7F * h)).clamp(
       min=0.0F,
       max=1.0F,
     )
   }
-  density * Float::from_int(scatter.density) / 65536.0F
+  density * recipe.density / 65536.0F
+}
+
+///|
+// The density a noise-source field has at one place, as the grid sampleScatter
+// reads is made for each of its points; 0 for any other field, for a field
+// that is not there, or for a place no noise was given for it
+pub fn World::scatter_density(
+  self : World,
+  index : Int32,
+  texture : FixedArray[Byte],
+  x : Float,
+  y : Float,
+  z : Float,
+) -> Float {
+  if index < 0 || index >= self.scatters.length() {
+    return 0.0F
+  }
+  let scatter = self.scatters[index]
+  if !scatter.alive || scatter.source != SCATTER_SOURCE_NOISE {
+    return 0.0F
+  }
+  let entity = self.entities[index]
+  noise_density(
+    noise_recipe(scatter),
+    texture,
+    Float::from_int(entity.uv_offset_x()) / 65536.0F,
+    Float::from_int(entity.uv_offset_y()) / 65536.0F,
+    x,
+    y,
+    z,
+  )
 }
 
 ///|
@@ -1982,6 +2085,8 @@ pub fn World::scatter_sample(
   let entity = self.entities[index]
   let offset_x = Float::from_int(entity.uv_offset_x()) / 65536.0F
   let offset_y = Float::from_int(entity.uv_offset_y()) / 65536.0F
+  // the recipe is read once for every point of the grid
+  let recipe = noise_recipe(scatter)
   for z in 0..<n {
     let pz = origin_z + (Float::from_int(z) + 0.5F) * step_z
     for y in 0..<n {
@@ -1989,8 +2094,8 @@ pub fn World::scatter_sample(
       for x in 0..<n {
         let px = origin_x + (Float::from_int(x) + 0.5F) * step_x
         let cell = (z * n + y) * n + x
-        let density = noise_density_at(
-          scatter, texture, offset_x, offset_y, px, py, pz,
+        let density = noise_density(
+          recipe, texture, offset_x, offset_y, px, py, pz,
         )
         source.density.unsafe_set(cell, density)
         source.red.unsafe_set(cell, density * colour_r)

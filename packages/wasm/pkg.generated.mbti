@@ -206,6 +206,8 @@ pub fn rollback_revision() -> Int32
 
 pub fn scatter_address() -> Int32
 
+pub fn scatter_density(Int32, Int32, Double, Double, Double) -> Double
+
 pub fn scatter_evaluate(Int32) -> Int32
 
 pub fn scatter_length() -> Int32

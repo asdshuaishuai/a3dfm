@@ -894,3 +894,74 @@ test("a field says whether it repeats: a still closed-form emitter's does, and o
   assert.equal(engine.scatter({ target: noise, source: "noise", seed: 3, resolution: 8, ...box }).lastError, 0);
   assert.equal(engine.sampleScatter(3).find((held) => held.id === noise).repeats, false, "noise");
 });
+
+test("the density of a noise field at a point is what its grid reads at that point, bit for bit", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(97);
+  const holder = engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.02, 0.02, 0.02], color: 0xffffff }).lastSpawned;
+  engine.opacity(holder, 0);
+  const made = engine.scatter({
+    target: holder,
+    source: "noise",
+    resolution: 16,
+    octaves: 4,
+    frequency: 0.22,
+    seed: 17,
+    coverage: 0.8,
+    detail: 0.2,
+    warp: 0.15,
+    baseFeather: 0.15,
+    density: 0.45,
+    centre: [0, 0, 0],
+    halfExtent: [1, 1, 1],
+    extinction: 1.0,
+    emission: 1,
+    edgeFade: 0.1,
+  });
+  assert.equal(made.lastError, 0, JSON.stringify(made.diagnostics));
+  // a box two units wide in sixteen cells: every centre is exact in single
+  // precision, so the place asked for is the place the grid was read at
+  const step = 2 / 16;
+  const centres = (field) => {
+    let read = 0;
+    let lit = 0;
+    for (let z = 0; z < 16; z += 1) {
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = 0; x < 16; x += 1) {
+          const cell = (z * 16 + y) * 16 + x;
+          const at = engine.exports.scatter_density(0, 0, -1 + (x + 0.5) * step, -1 + (y + 0.5) * step, -1 + (z + 0.5) * step);
+          const expected = field.data[cell * 10];
+          assert.ok(Object.is(at, expected), `cell ${cell}: ${at} against ${expected}`);
+          read += 1;
+          if (expected > 0) lit += 1;
+        }
+      }
+    }
+    return { read, lit };
+  };
+  const grid = centres(engine.sampleScatter(0)[0]);
+  // the comparison read every cell, and a third of the box has some density in it
+  assert.equal(grid.read, 4096);
+  assert.ok(grid.lit > 1000, `cells with density: ${grid.lit}`);
+
+  // the recipe reads the entity's offset as the grid does
+  engine.uvTransform(holder, { scale: [1, 1], offset: [0.25, -0.15] });
+  const drifted = centres(engine.sampleScatter(0)[0]);
+  assert.ok(drifted.lit > 500, `cells with density: ${drifted.lit}`);
+
+  // zero is what there is no noise field's to answer
+  assert.equal(engine.exports.scatter_density(0, 1, 0, 0, 0), 0);
+  assert.equal(engine.exports.scatter_density(0, -1, 0, 0, 0), 0);
+  // one past the tick limit
+  assert.equal(engine.exports.scatter_density(5_184_001, 0, 0, 0, 0), 0);
+  // a tick of -1 is the current one
+  assert.equal(engine.exports.scatter_density(-1, 0, -1 + 0.5 * step, -1 + 0.5 * step, -1 + 0.5 * step), engine.exports.scatter_density(0, 0, -1 + 0.5 * step, -1 + 0.5 * step, -1 + 0.5 * step));
+  // a field read from an emitter is not one
+  const plume = engine.spawn({ shape: "orb", position: [3, 0, 0], scale: [0.0625, 0.0625, 0.0625], color: 0xffffff }).lastSpawned;
+  assert.equal(engine.emitter({ target: plume, count: 8, speed: 1, spread: 0.2, life: 60, period: 120, seed: 5 }).lastError, 0);
+  assert.equal(engine.scatter({ target: plume, resolution: 8, centre: [3, 0, 0], halfExtent: [0.5, 0.5, 0.5] }).lastError, 0);
+  assert.equal(engine.sampleScatter(0).length, 2);
+  assert.equal(engine.exports.scatter_density(0, 1, 3, 0, 0), 0);
+  engine.clearScatter(holder);
+  assert.equal(engine.exports.scatter_density(0, 0, 0, 0, 0), 0);
+});

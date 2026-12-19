@@ -1048,6 +1048,34 @@ async function pageOracles(config) {
     engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.6 });
     return holder;
   };
+  // a shot's centre ray marched with the engine's own density at every step: its alpha, the
+  // reference's on the same ray, and the widest gap between the two densities on the same steps
+  const engineMarch = (engine, taken) => {
+    const { plan, frameWidth, frameHeight } = taken;
+    const pixelX = Math.floor(frameWidth / 2);
+    const pixelY = Math.floor(frameHeight / 2);
+    const reference = fieldAlpha(plan, pixelX, pixelY, frameWidth, frameHeight);
+    const planField = plan.scatters[0];
+    const worldCentre = engine.sampleScatter(plan.tick)[0].centre;
+    const toWorld = (position) => vector.add(position, [worldCentre.x - planField.centre.x, worldCentre.y - planField.centre.y, worldCentre.z - planField.centre.z]);
+    const steps = { max: 0, at: 0 };
+    const alpha = fieldAlpha.march(
+      (position, uvw) => {
+        // the edge fade is the shader's and the reference's own factor on the density
+        const inner = Math.min(Math.min(uvw[0], 1 - uvw[0]), Math.min(uvw[1], 1 - uvw[1]), Math.min(uvw[2], 1 - uvw[2]));
+        const t = planField.edgeFade <= 0.0001 ? 1 : clamp(inner / Math.max(planField.edgeFade, 1e-6), 0, 1);
+        const world = toWorld(position);
+        return engine.exports.scatter_density(plan.tick, 0, world[0], world[1], world[2]) * (t * t * (3 - 2 * t));
+      },
+      (step, rho, density) => {
+        if (Math.abs(rho - density) > steps.max) {
+          steps.max = Math.abs(rho - density);
+          steps.at = step;
+        }
+      },
+    );
+    return { alpha, reference, steps };
+  };
   const fieldAlpha = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
     const field = plan.scatters[0];
     const noise = plan.frameTextures.find((texture) => texture.key === `noise-${field.noiseKey}`);
@@ -1142,15 +1170,23 @@ async function pageOracles(config) {
       }
       return d * field.densityScale * edgeFactor(uvw);
     };
-    let transmit = 1;
-    for (let step = 0; step < 48; step += 1) {
-      const position = vector.add(eye, vector.scale(direction, start + (step + 0.5) * stepLength));
-      const uvw = [(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]];
-      const rho = densityAt(position, uvw);
-      transmit *= Math.exp(-rho * field.extinction * stepLength);
-      if (transmit < 0.01) break;
-    }
-    return 1 - transmit;
+    // the ray marched with a density of one's choosing; `onStep` hears every step with
+    // the density read there and the reference's at the same place. fieldAlpha.march is
+    // the march of the ray fieldAlpha last read, for a second density on the same steps
+    const march = (read, onStep) => {
+      let transmit = 1;
+      for (let step = 0; step < 48; step += 1) {
+        const position = vector.add(eye, vector.scale(direction, start + (step + 0.5) * stepLength));
+        const uvw = [(position[0] - corner[0]) / size[0], (position[1] - corner[1]) / size[1], (position[2] - corner[2]) / size[2]];
+        const rho = read(position, uvw);
+        if (onStep) onStep(step, rho, densityAt(position, uvw));
+        transmit *= Math.exp(-rho * field.extinction * stepLength);
+        if (transmit < 0.01) break;
+      }
+      return 1 - transmit;
+    };
+    fieldAlpha.march = march;
+    return march(densityAt, null);
   };
   const fieldRadiance = (plan, pixelX, pixelY, frameWidth, frameHeight) => {
     const field = plan.scatters[0];
@@ -4735,7 +4771,14 @@ async function pageOracles(config) {
       const shot = await capture(engine, backend, `field-${withWall ? "wall" : "dark"}-${withField ? "on" : "off"}`);
       const frameWidth = backend === "webgl2" ? gl.drawingBufferWidth : standin.width;
       const frameHeight = backend === "webgl2" ? gl.drawingBufferHeight : standin.height;
-      return { plan: currentPlan, centre: centrePixel(shot, frameWidth, frameHeight), frameWidth, frameHeight };
+      const taken = { plan: currentPlan, centre: centrePixel(shot, frameWidth, frameHeight), frameWidth, frameHeight };
+      // while the field's scene still stands, the same centre ray marched with the engine's
+      // own density: what sampleScatter computes for a point, asked through the scatter_density
+      // export in the world frame sampleScatter speaks of (the plan's frame moved by the
+      // render origin). The shader is later held to it as to the reference, and the engine to
+      // the reference step by step
+      if (withField && !withWall) taken.engine = engineMarch(engine, taken);
+      return taken;
     };
     const fieldOffset = [0.25, -0.15];
     const fieldDark = await fieldShot(false, true, fieldOffset);
@@ -4756,6 +4799,10 @@ async function pageOracles(config) {
       measured: fieldAlphaSum / Math.max(fieldAlphaCount, 1),
       expected: fieldAlpha(fieldDark.plan, Math.floor(fieldDark.frameWidth / 2), Math.floor(fieldDark.frameHeight / 2), fieldDark.frameWidth, fieldDark.frameHeight),
     };
+    // the shader against the engine's own density on the same ray and steps, and the engine
+    // against the reference step by step (the march was taken with the dark shot)
+    const fieldDensityEngine = { measured: fieldDensity.measured, expected: fieldDark.engine.alpha };
+    const fieldDensitySteps = { max: fieldDark.engine.steps.max, at: fieldDark.engine.steps.at };
     // Multiple scattering & powder on a procedural noise field (fieldLight):
     // compare centre-pixel volume radiance against the independent JS marcher
     // with scatterOctaves 4 vs 1 (back-lit shadow lifted) and powder 0.7 vs 0
@@ -6076,6 +6123,8 @@ async function pageOracles(config) {
       transparentOutline,
       volumeEdgeFade,
       fieldDensity,
+      fieldDensityEngine,
+      fieldDensitySteps,
       fieldLight,
       fieldNormals,
       fieldHaze,
@@ -6186,13 +6235,19 @@ export async function runPhysics(connect, DEMO_URL) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
       if (process.env.TRACE) for (const message of outcome.gpuErrors.slice(0, 4)) console.log(`    gpu error: ${message.slice(0, 400)}`);
-      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06], ["normalUp", 0.04], ["normalUm", 0.04], ["normalVp", 0.04], ["normalVm", 0.04]]) {
+      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["fieldDensityEngine", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06], ["normalUp", 0.04], ["normalUm", 0.04], ["normalVp", 0.04], ["normalVm", 0.04]]) {
         const oracle = entry[name];
         const error = Math.abs(oracle.measured / oracle.expected - 1);
         const ok = error <= tolerance;
         failed ||= !ok;
         const detail = oracle.nearPx ? ` (${oracle.nearPx} px vs ${oracle.farPx} px)` : "";
         console.log(`  ${name.padEnd(10)} ${ok ? "pass" : "FAIL"}  measured ${oracle.measured.toFixed(3)} expected ${oracle.expected.toFixed(3)} error ${(100 * error).toFixed(1)}% (tolerance ${100 * tolerance}%)${detail}`);
+      }
+      {
+        const steps = entry.fieldDensitySteps;
+        const ok = steps.max <= 0.02;
+        failed ||= !ok;
+        console.log(`  ${"fieldDensitySteps".padEnd(17)} ${ok ? "pass" : "FAIL"}  the engine's density against the reference's, step by step of the centre march: the widest gap ${steps.max.toFixed(5)} (limit 0.02), at step ${steps.at}`);
       }
       {
         const findings = entry.spaceTime;

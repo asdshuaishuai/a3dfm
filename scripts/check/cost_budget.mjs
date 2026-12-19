@@ -99,7 +99,14 @@ function cleanest(tries) {
 // read half again its record in a full test run, the machine then carrying seven test processes
 // beside nine rasterising — in the cleanest quarter of its tries every one had been preempted,
 // in the load's none. Cut alike, a preemption falls on both sides alike, and what is left of it
-// pulls the ratio down (the budget reads looser on a busy machine), never up into a failure
+// pulls the ratio down (the budget reads looser on a busy machine), never up into a failure —
+// for a small scene. A big one reads the other way with the machine's load: in four
+// alternating rounds of two builds (GM-10, 2026-12-19) the harbour read 46.7 loads at a load
+// of 27 and 39.1 at 25 in one build, 43.4 and 39.5 in the other, while studio, forge, gallery
+// and blackhole did not move; and the budgets recorded again that day at a load of 27 read
+// the big chapters 5-11% over the record before them on wasm-gc, the two builds within 2% of
+// each other. So a record taken with the machine busy is the looser side for a big chapter: it
+// cannot fail a quiet reading, where one taken quiet could fail a busy one
 const BLOCK_MS = 0.5;
 const LOAD_TICKS = 32;
 const MOST_TICKS = 4096;

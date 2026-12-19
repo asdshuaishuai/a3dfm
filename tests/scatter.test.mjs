@@ -861,3 +861,36 @@ test("a field that carries follows colliding particles onto a floor, and what a 
   assert.equal(twin.updateMesh(plane.id, vertices), 0);
   assert.equal(twin.renderPlan().timeMode, "mixed");
 });
+
+test("a field says whether it repeats: a still closed-form emitter's does, and one that moves, collides, carries or runs a period too long to remember does not", () => {
+  const engine = create_agent_field(bytes);
+  engine.reset(31);
+  const id = still(engine);
+  const field = { target: id, resolution: 8, iterations: 4, diffusivity: 0.5, ...box };
+  assert.equal(engine.scatter(field).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, true, "still, closed-form, a period that fits");
+  // a track on the emitter: even one that holds it where it is
+  assert.equal(engine.track({ id: 1, target: id, property: "position", kind: "keys", keys: [[0, 0, 0, 0], [60, 0, 0, 0]], interp: "linear", length: 60 }).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, false, "under a track");
+  assert.equal(engine.clearTrack(1).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, true, "the track cleared");
+  // carried: the field is state time
+  assert.equal(engine.scatter({ ...field, carry: 0.5 }).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, false, "carried");
+  assert.equal(engine.scatter(field).lastError, 0);
+  // a colliding emitter: where its particles stand is the simulation's to say
+  const flight = { target: id, count: 16, speed: 1, spread: 0, tilt: 0, gravity: 1, life: 60, period: 60, seed: 5, floor: -16 };
+  assert.equal(engine.emitter({ ...flight, collide: true }).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, false, "colliding");
+  assert.equal(engine.emitter(flight).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, true, "closed-form again");
+  // a period too long for every phase to be remembered (eight cells to a side: 5 120 words a phase)
+  assert.equal(engine.emitter({ ...flight, period: 2000 }).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, false, "a period of 2 000 ticks");
+  assert.equal(engine.emitter({ ...flight, period: 819 }).lastError, 0);
+  assert.equal(engine.sampleScatter(3)[0].repeats, true, "819 phases fit");
+  // a noise field is a function of position
+  const noise = engine.spawn({ shape: "orb", scale: [0.0625, 0.0625, 0.0625], color: 0xffffff }).lastSpawned;
+  assert.equal(engine.scatter({ target: noise, source: "noise", seed: 3, resolution: 8, ...box }).lastError, 0);
+  assert.equal(engine.sampleScatter(3).find((held) => held.id === noise).repeats, false, "noise");
+});

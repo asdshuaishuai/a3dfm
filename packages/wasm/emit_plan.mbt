@@ -644,6 +644,22 @@ pub fn scatter_length() -> Int32 {
 }
 
 ///|
+// whether the field of an entity repeats with its emitter's period, and so is remembered
+// phase by phase: 1 or 0
+#export_name("scatter_repeats")
+pub fn scatter_repeats(id : Int32) -> Int32 {
+  let world = runtime.world
+  let slot = world.index_of(id)
+  if slot < 0 || !world.scatters[slot].alive {
+    0
+  } else if world.field_repeats(slot) {
+    1
+  } else {
+    0
+  }
+}
+
+///|
 #export_name("ambient_model")
 pub fn ambient_model() -> Int32 {
   match runtime.candidate {

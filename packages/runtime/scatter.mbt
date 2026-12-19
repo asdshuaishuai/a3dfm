@@ -177,6 +177,19 @@ fn scatter_fields(
     let source = word(view, cursor + 20)
     let noise = source == @core.SCATTER_SOURCE_NOISE
     js_set(field, "source", to_js(if noise { "noise" } else { "emitter" }))
+    // a field over a still closed-form emitter repeats with the emitter's period and is
+    // remembered phase by phase; a noise field is a function of position and does not repeat
+    js_set(
+      field,
+      "repeats",
+      to_js(
+        if noise {
+          false
+        } else {
+          wasm_scatter_repeats(state.exports, id) == 1
+        },
+      ),
+    )
     js_set(field, "octaves", to_js(word(view, cursor + 21)))
     js_set(
       field,

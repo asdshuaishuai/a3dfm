@@ -210,6 +210,8 @@ pub fn scatter_evaluate(Int32) -> Int32
 
 pub fn scatter_length() -> Int32
 
+pub fn scatter_repeats(Int32) -> Int32
+
 pub fn sim_active() -> Int32
 
 pub fn sim_checkpoints() -> Int32

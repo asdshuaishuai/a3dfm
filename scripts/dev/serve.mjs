@@ -12,6 +12,10 @@ const types = {
   ".wasm": "application/wasm",
   ".json": "application/json; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
+  // a chapter's bundle as it was baked compressed: served as it stands, with no
+  // Content-Encoding of this server's own, for the page unpacks it itself
+  ".gz": "application/gzip",
+  ".br": "application/brotli",
 };
 
 // A file without an extension (LICENSE, NOTICE) is text, so that it can be read here.

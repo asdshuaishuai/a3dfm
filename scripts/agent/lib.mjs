@@ -309,7 +309,7 @@ export const SCENES = [
   },
   {
     title: "A plume",
-    about: "A scatter field is a volume built from an emitter's particles. The field is a pure function of the tick; `gym` steps time and `observe` reports what moved.",
+    about: "A scatter field is a volume built from an emitter's particles. The field is a pure function of the tick; `gym` steps time and `observe` reports what moved. One over a still closed-form emitter like this repeats with the emitter's period — `sampleScatter` says so in `repeats` — and the engine remembers it phase by phase; one whose emitter moves (a track on it or on anything it hangs from) or collides is worked out on every tick.",
     ops: [
       { method: "buildMesh", args: [{ kind: "plane", width: 10, depth: 10 }] },
       { method: "spawnMesh", args: [{ meshId: 1, color: 0x20242c }] },

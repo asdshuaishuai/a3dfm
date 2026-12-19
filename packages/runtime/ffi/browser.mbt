@@ -626,6 +626,13 @@ pub extern "js" fn wasm_scatter_length(exports : JsObject) -> Int32 =
   #| (exports) => exports.scatter_length()
 
 ///|
+pub extern "js" fn wasm_scatter_repeats(
+  exports : JsObject,
+  id : Int32,
+) -> Int32 =
+  #| (exports, id) => exports.scatter_repeats(id)
+
+///|
 pub extern "js" fn wasm_ambient_model(exports : JsObject) -> Int32 =
   #| (exports) => exports.ambient_model()
 

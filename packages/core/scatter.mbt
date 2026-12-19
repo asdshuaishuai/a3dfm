@@ -771,6 +771,244 @@ fn scatter_copy(source : ScatterGrid, target : ScatterGrid) -> Unit {
 }
 
 ///|
+// the grids a field that does not carry is evaluated in: two grids, the edge weights and
+// the raw velocities. Such a field is a pure function of the tick and keeps nothing of its
+// own, so every evaluation used to build all of them anew (seventeen arrays and three more,
+// a field a tick). They are scratch and not state: in no hash, and copied by no copy of a
+// world. One set serves every such field, for evaluations run one at a time, each finished
+// before the next begins; a field of another size than the set was cut for makes a new one
+let scatter_scratch : FixedArray[ScatterScratch?] = FixedArray::make(1, None)
+
+///|
+priv struct ScatterScratch {
+  mut source : ScatterGrid
+  mut target : ScatterGrid
+  weights : ScatterWeights
+  raw_x : Array[Float]
+  raw_y : Array[Float]
+  raw_z : Array[Float]
+}
+
+///|
+fn scatter_zero(values : Array[Float]) -> Unit {
+  for cell in 0..<values.length() {
+    values.unsafe_set(cell, 0.0F)
+  }
+}
+
+///|
+fn scatter_zero_grid(grid : ScatterGrid) -> Unit {
+  scatter_zero(grid.density)
+  scatter_zero(grid.red)
+  scatter_zero(grid.green)
+  scatter_zero(grid.blue)
+  scatter_zero(grid.vel_x)
+  scatter_zero(grid.vel_y)
+  scatter_zero(grid.vel_z)
+}
+
+///|
+// the scratch for a field of `cells` cells, with every array of it set to zero, as a new
+// one would be
+fn scatter_scratch_for(cells : Int32) -> ScatterScratch {
+  let held = scatter_scratch[0]
+  let scratch = if held is Some(set) && set.source.density.length() == cells {
+    set
+  } else {
+    let made = ScatterScratch::{
+      source: scatter_grid(cells),
+      target: scatter_grid(cells),
+      weights: scatter_weights(cells),
+      raw_x: Array::make(cells, 0.0F),
+      raw_y: Array::make(cells, 0.0F),
+      raw_z: Array::make(cells, 0.0F),
+    }
+    scatter_scratch[0] = Some(made)
+    made
+  }
+  scatter_zero_grid(scratch.source)
+  scatter_zero_grid(scratch.target)
+  scatter_zero(scratch.weights.x)
+  scatter_zero(scratch.weights.y)
+  scatter_zero(scratch.weights.z)
+  scatter_zero(scratch.raw_x)
+  scatter_zero(scratch.raw_y)
+  scatter_zero(scratch.raw_z)
+  scratch
+}
+
+///|
+// the most one remembered field holds: ten floats a cell for every phase of its
+// period, four bytes a float
+const SCATTER_MEMO_WORDS : Int32 = 4_194_304
+
+///|
+priv struct ScatterMemo {
+  // the slot and the author key the cells were made for
+  slot : Int32
+  key : UInt64
+  period : Int32
+  cells : Int32
+  // whether the cells of a phase have been made
+  filled : Array[Bool]
+  // ten floats a cell, a phase after the other
+  values : FixedArray[Float]
+}
+
+///|
+// the fields that repeat, remembered. A field whose emitter is closed-form and that no
+// track moves is a function of the tick's phase in the emitter's period alone: the pattern
+// of its particles repeats with the period, and so do the cells. So once every phase has
+// been evaluated there is nothing left to evaluate while the scene plays (a field of two
+// and a half thousand cells over eight anisotropic steps: 1.7 ms a tick for one period,
+// then a copy). What is remembered is a pure function's value: in no hash, copied by no
+// copy of a world, and never read for another field, another pose or another emitter than
+// it was made for. A field whose period does not fit the words allowed is evaluated every
+// tick as before
+let scatter_memos : FixedArray[ScatterMemo?] = FixedArray::make(
+  MAX_SCATTERS,
+  None,
+)
+
+///|
+let scatter_memo_turn : FixedArray[Int32] = FixedArray::make(1, 0)
+
+///|
+// whether a tick can move what the entity launches from: a track on it, or on anything
+// it hangs from. The chain is walked up until it meets a root or a parent that is not
+// there; a ring of parents ends the walk after its own length
+fn World::launch_moved(self : World, index : Int32) -> Bool {
+  let mut slot = index
+  let mut steps = 0
+  while slot >= 0 && steps <= self.used {
+    let entity = self.entities[slot]
+    for track in self.tracks {
+      if track.alive && track.target == entity.id() {
+        return true
+      }
+    }
+    slot = if entity.parent_id == 0 {
+      -1
+    } else {
+      self.index_of(entity.parent_id)
+    }
+    steps += 1
+  }
+  false
+}
+
+///|
+// what a still emitter's field is a function of besides the tick's phase: the field's
+// own words, the emitter's, and the authored pose and colour of the entity and of
+// everything it hangs from
+fn World::field_author_key(self : World, index : Int32) -> UInt64 {
+  let scatter = self.scatters[index]
+  let emitter = self.emitters[index]
+  let entity = self.entities[index]
+  let mut hash = 0x25C5D3F19A11B347UL
+  for
+    word in [
+      entity.id(),
+      scatter.resolution,
+      scatter.iterations,
+      scatter.diffusivity,
+      scatter.centre.x,
+      scatter.centre.y,
+      scatter.centre.z,
+      scatter.half_extent.x,
+      scatter.half_extent.y,
+      scatter.half_extent.z,
+      scatter.operator,
+      emitter.count,
+      emitter.speed,
+      emitter.spread,
+      emitter.tilt,
+      emitter.gravity,
+      emitter.life,
+      emitter.period,
+      emitter.seed,
+      emitter.floor,
+      emitter.trail,
+      emitter.burst,
+      emitter.stretch,
+      emitter.phase,
+    ] {
+    hash = hash_u64(hash, word.reinterpret_as_uint().to_uint64())
+  }
+  let mut slot = index
+  let mut steps = 0
+  while slot >= 0 && steps <= self.used {
+    let part = self.entities[slot]
+    hash = hash_u64(hash, part.id().reinterpret_as_uint().to_uint64())
+    hash = hash_vec(hash, self.entity_anchored(slot))
+    hash = hash_vec(hash, part.scale)
+    hash = hash_vec(hash, part.rotation)
+    hash = hash_u64(hash, part.color().reinterpret_as_uint().to_uint64())
+    slot = if part.parent_id == 0 { -1 } else { self.index_of(part.parent_id) }
+    steps += 1
+  }
+  hash
+}
+
+///|
+// whether a field repeats: closed-form, launched from what no track moves, and with a
+// period small enough that every phase of it fits what may be remembered
+pub fn World::field_repeats(self : World, index : Int32) -> Bool {
+  let scatter = self.scatters[index]
+  let emitter = self.emitters[index]
+  if !scatter.alive ||
+    scatter.continues() ||
+    !emitter.alive ||
+    emitter.collide ||
+    self.launch_moved(index) {
+    return false
+  }
+  let cells = scatter.resolution * scatter.resolution * scatter.resolution
+  emitter.period >= 1 &&
+  emitter.period * cells * SCATTER_CHANNELS <= SCATTER_MEMO_WORDS
+}
+
+///|
+// the memo a field's cells are remembered in, or None when it does not repeat: made
+// where nothing is remembered yet, and where every place is taken in turn
+fn World::scatter_memo(self : World, index : Int32) -> ScatterMemo? {
+  if !self.field_repeats(index) {
+    return None
+  }
+  let scatter = self.scatters[index]
+  let emitter = self.emitters[index]
+  let cells = scatter.resolution * scatter.resolution * scatter.resolution
+  let key = self.field_author_key(index)
+  let mut free = -1
+  for position in 0..<scatter_memos.length() {
+    match scatter_memos[position] {
+      Some(memo) =>
+        if memo.slot == index && memo.key == key {
+          return Some(memo)
+        }
+      None => if free < 0 { free = position }
+    }
+  }
+  let position = if free >= 0 {
+    free
+  } else {
+    let at = scatter_memo_turn[0] % scatter_memos.length()
+    scatter_memo_turn[0] = at + 1
+    at
+  }
+  let made = ScatterMemo::{
+    slot: index,
+    key,
+    period: emitter.period,
+    cells,
+    filled: Array::make(emitter.period, false),
+    values: FixedArray::make(emitter.period * cells * SCATTER_CHANNELS, 0.0F),
+  }
+  scatter_memos[position] = Some(made)
+  Some(made)
+}
+
+///|
 fn scatter_advect(
   source : ScatterGrid,
   target : ScatterGrid,
@@ -925,11 +1163,42 @@ pub fn World::scatter_field(
   if scatter.continues() {
     return self.scatter_carried(index, tick, field)
   }
+  let memo = if tick < 0 { None } else { self.scatter_memo(index) }
+  if memo is Some(memo) {
+    let phase = tick % memo.period
+    let words = memo.cells * SCATTER_CHANNELS
+    let base = phase * words
+    if memo.filled[phase] {
+      for word in 0..<words {
+        field.unsafe_set(word, memo.values.unsafe_get(base + word))
+      }
+      return memo.cells
+    }
+    let made = self.scatter_evaluated(index, tick, field)
+    for word in 0..<(made * SCATTER_CHANNELS) {
+      memo.values.unsafe_set(base + word, field.unsafe_get(word))
+    }
+    memo.filled[phase] = true
+    return made
+  }
+  self.scatter_evaluated(index, tick, field)
+}
+
+///|
+// a field that does not carry, evaluated whole
+fn World::scatter_evaluated(
+  self : World,
+  index : Int32,
+  tick : Int32,
+  field : FixedArray[Float],
+) -> Int32 {
+  let scatter = self.scatters[index]
   let n = scatter.resolution
   let cells = n * n * n
-  let mut source = scatter_grid(cells)
-  let mut target = scatter_grid(cells)
-  let weights = scatter_weights(cells)
+  let scratch = scatter_scratch_for(cells)
+  let mut source = scratch.source
+  let mut target = scratch.target
+  let weights = scratch.weights
   let step_x = Float::from_int(2 * scatter.half_extent.x) /
     65536.0F /
     Float::from_int(n)
@@ -940,9 +1209,9 @@ pub fn World::scatter_field(
     65536.0F /
     Float::from_int(n)
   scatter_splat(self, index, tick, source, 1.0F)
-  let raw_vel_x = Array::make(cells, 0.0F)
-  let raw_vel_y = Array::make(cells, 0.0F)
-  let raw_vel_z = Array::make(cells, 0.0F)
+  let raw_vel_x = scratch.raw_x
+  let raw_vel_y = scratch.raw_y
+  let raw_vel_z = scratch.raw_z
   if scatter.operator != SCATTER_ADVECT {
     for cell in 0..<cells {
       let here = source.density.unsafe_get(cell)
@@ -983,6 +1252,10 @@ pub fn World::scatter_field(
     raw_vel_y,
     raw_vel_z,
   )
+  // the swaps above left each grid under the other's name: set them back, so the next
+  // evaluation starts from the same pair
+  scratch.source = source
+  scratch.target = target
   cells
 }
 

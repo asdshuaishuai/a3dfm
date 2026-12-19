@@ -287,6 +287,7 @@ pub using @ffi {
   wasm_note_query,
   wasm_scatter_evaluate,
   wasm_scatter_length,
+  wasm_scatter_repeats,
   wasm_sim_active,
   wasm_sim_checkpoints,
   wasm_sim_digest_hi,

@@ -1,8 +1,10 @@
 // Running the criteria by id and writing the receipt. A criterion stands on the tests the
-// registry names for it, run by name in one process per test file, or on a physics oracle,
-// which needs the verification browser. A test the registry names and the file does not hold
-// is a failure: the register is what says a criterion is covered, and it may not point at
-// nothing. A red criterion is a test marked todo, and reads as one
+// registry names for it, run by name in one process per test file, on a physics oracle, which
+// needs the verification browser, or on the frames of every chapter in one environment, which
+// needs a real GPU's browser (TM-12: `gpu.mjs cost --scene all` reads them against the
+// recorded budgets). A test the registry names and the file does not hold is a failure: the
+// register is what says a criterion is covered, and it may not point at nothing. A red
+// criterion is a test marked todo, and reads as one
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -37,6 +39,41 @@ export function parseOracles(text, names) {
     if (match && Object.hasOwn(found, match[1])) found[match[1]].push(match[2] === "pass");
   }
   return found;
+}
+
+// what `gpu.mjs cost --scene all` printed for an environment: one line per chapter and
+// backend, by the chapter's id
+export function parseFrames(text) {
+  const found = new Map();
+  for (const line of text.split("\n")) {
+    const match = /^\s+frames (\S+) (webgl2|webgpu) (pass|FAIL)\b/.exec(line);
+    if (!match) continue;
+    if (!found.has(match[1])) found.set(match[1], {});
+    found.get(match[1])[match[2]] = match[3] === "pass";
+  }
+  return found;
+}
+
+// the DevTools port of the browser an environment's frames are read on: CDP_URL names the
+// hardware one when it is set, and CDP_URL_<ENVIRONMENT> names any; otherwise the port the
+// browser launchers leave them on (browser.mjs's hardware one, and the Vulkan one)
+const FRAME_PORTS = { hardware: 9334, vulkan: 9335 };
+
+async function runFrames(root, environment) {
+  const started = performance.now();
+  const env = { ...process.env };
+  const own = process.env[`CDP_URL_${environment.toUpperCase()}`];
+  env.CDP_URL = own ?? (environment === "hardware" && process.env.CDP_URL ? process.env.CDP_URL : `http://127.0.0.1:${FRAME_PORTS[environment] ?? 9333}`);
+  let text = "";
+  let code = 0;
+  try {
+    const out = await exec(process.execPath, ["scripts/check/gpu.mjs", "cost", "--scene", "all", "--environment", environment], { cwd: root, maxBuffer: 64 * 1024 * 1024, env });
+    text = out.stdout + out.stderr;
+  } catch (error) {
+    code = error.code ?? 1;
+    text = (error.stdout ?? "") + (error.stderr ?? "");
+  }
+  return { text, code, ms: performance.now() - started };
 }
 
 // a runner started from inside another test runner answers to that runner unless it is
@@ -84,6 +121,7 @@ export async function runCriteria(selection, { root = ROOT, browser = false } = 
   for (const criterion of selection) {
     for (const run of criterion.runs) {
       if (run.oracle) wantsOracles = true;
+      else if (run.frames) continue;
       else {
         if (!files.has(run[0])) files.set(run[0], new Set());
         files.get(run[0]).add(run[1]);
@@ -93,17 +131,27 @@ export async function runCriteria(selection, { root = ROOT, browser = false } = 
   const runs = new Map();
   for (const [file, names] of files) runs.set(file, await runFile(root, file, [...names]));
   const oracles = wantsOracles && browser ? await runOracles(root) : null;
+  // the frames of every chapter, in each environment a selection names, once each
+  const frames = new Map();
+  if (browser) {
+    for (const criterion of selection) {
+      for (const run of criterion.runs) {
+        if (run.frames && !frames.has(run.frames)) frames.set(run.frames, await runFrames(root, run.frames));
+      }
+    }
+  }
   const summary = Object.fromEntries(RESULTS.map((name) => [name, 0]));
   const results = selection.map((criterion) => {
-    const entry = { id: criterion.id, family: criterion.family, status: criterion.status, method: criterion.method, result: "absent", ms: 0, tests: [], oracle: null };
+    const entry = { id: criterion.id, family: criterion.family, status: criterion.status, method: criterion.method, result: "absent", ms: 0, tests: [], oracle: null, frames: [] };
     let ms = 0;
     // a criterion may stand on more than one oracle; the one physics run is theirs together
     const oracleRuns = criterion.runs.filter((run) => run.oracle).length;
     for (const run of criterion.runs) {
       if (run.oracle) {
         entry.oracle = entry.oracle ? `${entry.oracle}, ${run.oracle}` : run.oracle;
+        // a reading that cannot be taken does not undo a failure already read
         if (!oracles) {
-          entry.result = "needs-browser";
+          if (entry.result !== "fail") entry.result = "needs-browser";
           continue;
         }
         ms += oracles.ms / oracleRuns;
@@ -113,6 +161,31 @@ export async function runCriteria(selection, { root = ROOT, browser = false } = 
           entry.reason = "the physics run printed nothing for this oracle";
         } else if (entry.result !== "fail") {
           entry.result = lines.every(Boolean) ? "pass" : "fail";
+        }
+        continue;
+      }
+      if (run.frames) {
+        entry.frames.push(run.frames);
+        const outcome = frames.get(run.frames);
+        // no browser for the environment is not a failure of the criterion: it is one the
+        // run could not read
+        if (!outcome || outcome.code === 2) {
+          if (entry.result !== "fail") entry.result = "needs-browser";
+          continue;
+        }
+        ms += outcome.ms / criterion.runs.filter((other) => other.frames).length;
+        const read = parseFrames(outcome.text);
+        if (read.size === 0) {
+          entry.result = "fail";
+          entry.reason = `the frame run on ${run.frames} printed no chapter`;
+        } else if (entry.result !== "fail") {
+          const over = [...read].filter(([, backends]) => !backends.webgl2 || !backends.webgpu).map(([chapter]) => chapter);
+          if (over.length) {
+            entry.result = "fail";
+            entry.reason = `over the recorded frames on ${run.frames}: ${over.join(", ")}`;
+          } else if (entry.result === "absent") {
+            entry.result = "pass";
+          }
         }
         continue;
       }
@@ -149,7 +222,7 @@ export async function makeReceipt(outcome, { root = ROOT } = {}) {
     dirty: (await git(["status", "--porcelain"])) !== "",
     environment: { node: process.version, platform: `${process.platform} ${process.arch}`, browser: outcome.browser },
     summary: outcome.summary,
-    results: outcome.results.map(({ id, family, status, method, result, ms, reason, oracle }) => ({ id, family, status, method, result, ms: Math.round(ms), ...(reason ? { reason } : {}), ...(oracle ? { oracle } : {}) })),
+    results: outcome.results.map(({ id, family, status, method, result, ms, reason, oracle, frames }) => ({ id, family, status, method, result, ms: Math.round(ms), ...(reason ? { reason } : {}), ...(oracle ? { oracle } : {}), ...(frames && frames.length ? { frames: frames.join(", ") } : {}) })),
   };
 }
 
@@ -163,7 +236,9 @@ export function runText(outcome) {
     const where = entry.oracle
       ? `oracle ${entry.oracle}`
       : entry.tests.filter((test) => test.found).map((test) => test.file).filter((file, index, all) => all.indexOf(file) === index).join(", ");
-    const detail = entry.result === "needs-browser" ? "node scripts/check/gpu.mjs physics" : (entry.reason ?? where);
+    const detail = entry.result === "needs-browser"
+      ? (entry.frames?.length ? `node scripts/check/gpu.mjs cost --scene all --environment ${entry.frames.join("|")} (a real GPU's browser)` : "node scripts/check/gpu.mjs physics")
+      : (entry.reason ?? where);
     return `${entry.id}  ${entry.result.padEnd(13)} ${entry.result === "absent" || entry.result === "needs-browser" ? "".padEnd(8) : `${Math.round(entry.ms).toString().padStart(6)} ms`}  ${detail}`.trimEnd();
   });
   lines.push(outcome.summary ? Object.entries(outcome.summary).filter(([, count]) => count).map(([name, count]) => `${name} ${count}`).join("  ") : "");

@@ -1498,8 +1498,10 @@ fn render_color(
       // occlusion only reaches the diffuse albedo, so the scene's depth has to exist before the scene is shaded
       if has_ao {
         render_depth_prepass(renderer, plan, groups, width, height)
+        profile_mark(renderer, "depth")
         if renderer.ssr_depth_texture is Some(depth) {
           run_ssao(renderer, plan, depth)
+          profile_mark(renderer, "ao")
         }
         gl_viewport(gl, 0, 0, width, height)
         rebind_main_pass(renderer, false)
@@ -1553,6 +1555,7 @@ fn render_color(
         render_gl_sky_bg(
           renderer, plan, width, height, sky_bg, star_field, linear,
         )
+        profile_mark(renderer, "sky")
       }
       if probe_drawn || table_drawn || has_sky_bg {
         rebind_main_pass(renderer, false)
@@ -1603,6 +1606,7 @@ fn render_color(
       if reflect_overlay {
         if !has_ao {
           render_depth_prepass(renderer, plan, groups, width, height)
+          profile_mark(renderer, "depth")
         }
         if has_transmission && renderer.quality_refraction > 0.5 {
           select_main_program(

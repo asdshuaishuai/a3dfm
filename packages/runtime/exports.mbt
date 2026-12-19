@@ -284,3 +284,25 @@ pub fn temporal_jitter(index : Int32) -> JsArray {
   let (x, y) = @renderer.temporal_jitter(index)
   js_array_from([to_js(x), to_js(y)])
 }
+
+///|
+// what a frame asks of the two resources in the cost model's units, and what it costs on
+// the GPU the model was calibrated on, pass by pass: frame_cost(plan, installManifest(), tier)
+#export_name("frame_cost")
+pub fn frame_cost(
+  plan : JsValue,
+  manifest : JsValue,
+  tier : JsValue,
+) -> JsValue {
+  js_result(
+    Ok(@renderer.frame_cost(plan, manifest, tier)) catch {
+      error => Err(error)
+    },
+  )
+}
+
+///|
+#export_name("cost_statement")
+pub fn cost_statement() -> JsObject {
+  @renderer.cost_statement()
+}

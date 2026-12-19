@@ -114,10 +114,48 @@
 //                                        fails the last softness over those; with
 //                                        --scene <id> a showcase chapter at its
 //                                        compareTick instead, and first what the
-//                                        page itself spends on a tick; --ablate
-//                                        with it then switches each environment
+//                                        page itself spends on a tick; a chapter's
+//                                        frame is read in two, the call that submits
+//                                        it (the CPU's share) and the wait for the
+//                                        GPU, over two plans of the scene by turns
+//                                        (what only a changed scene draws would be
+//                                        left out of a plan repeated), and against
+//                                        what the cost model estimates it at from
+//                                        the plan alone, pass by pass; --model
+//                                        fails a chapter whose estimate is outside
+//                                        ±25% of the measured frame, as the frame
+//                                        is or as it stands over the lightest
+//                                        frame of the session (read first, for
+//                                        what such a frame costs is the machine's
+//                                        state as much as the GPU's); --scale
+//                                        0.5,0.75,1 reads a chapter at
+//                                        each size of its frame and prints the line
+//                                        over megapixels (the fixed part and the
+//                                        slope); --json <file> keeps everything the
+//                                        page read, every size and pass, for the cost
+//                                        model's fit; --calibrate builds the
+//                                        scenes of cost_scenes.mjs instead, each
+//                                        with one thing varied, and reads them the
+//                                        same way (with --scale, default 0.5,1,
+//                                        the probe on a stride of one, and over
+//                                        the scene and a hair's move of it by
+//                                        turns, and the lightest scene once more
+//                                        at the end, `bare-again`: cost_fit.mjs
+//                                        refuses a calibration whose two readings
+//                                        are more than a sixth apart; --only a,b
+//                                        reads those scenes alone); --ablate with
+//                                        --scene then switches each environment
 //                                        feature off in turn and prints what that
-//                                        saves in a frame, per backend
+//                                        saves in a frame, per backend;
+//                                        `--scene all` reads every showcase chapter
+//                                        against the frames recorded for it in
+//                                        scripts/agent/criteria/cost-budget.json
+//                                        (`--environment <name>`; `--record` writes
+//                                        them), the lightest frame before and
+//                                        after: a chapter is over its budget when
+//                                        its frame is dearer than a tenth over
+//                                        what was recorded both as it is and as it
+//                                        stands over the lightest frame
 //   node scripts/check/gpu.mjs paired <before URL> <after URL> [--frames 30]
 //                                        [--rounds 3] [--scenes a,b] [--pass volume]
 //                                        [--limit 10] [--webgl2 | --standin]
@@ -162,6 +200,9 @@
 import { writeFile } from "node:fs/promises";
 
 import { runPhysics } from "./gpu_oracles.mjs";
+import { CALIBRATION, calibrationScene } from "./cost_scenes.mjs";
+import { BACKENDS, COST_TOLERANCE, measuredPasses } from "./cost_fit.mjs";
+import { BUDGETS, TOLERANCE as BUDGET_TOLERANCE, readBudgets } from "./cost_budget.mjs";
 const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 // The page takes its internal resolution from the visitor's canvas; every check here measures
 // and compares at the page's own 768x480 frame, which the address's `frame=` pins.
@@ -843,14 +884,55 @@ async function pageCost(config) {
     }
     return { median: median(times), fastest: Math.min(...times) };
   };
+  // A frame alone, and in a run. Alone: the call that submits it, which is the CPU's share
+  // (the bridge and the per-draw calls), and the wait for the GPU that follows it; the wait
+  // comes after the frame, so a slow call is not the GPU throttling it. In a run: RUN frames
+  // submitted one after the other and waited for once, the time divided by RUN, which is what
+  // a frame costs while the page keeps the GPU busy; of these the work is the cleanest
+  // quarter. `draw` is told the frame's number, so that two plans can take turns
+  const RUN = 8;
+  const measureRun = async (draw, wait) => {
+    for (let frame = 0; frame < 2 * RUN; frame += 1) {
+      draw(frame);
+      await wait();
+    }
+    const alone = [];
+    for (let frame = 0; frame < 10; frame += 1) {
+      const started = performance.now();
+      draw(frame);
+      await wait();
+      alone.push(performance.now() - started);
+    }
+    const runs = [];
+    const calls = [];
+    const samples = Math.max(4, Math.min(frames, 30));
+    for (let sample = 0; sample < samples; sample += 1) {
+      const started = performance.now();
+      for (let frame = 0; frame < RUN; frame += 1) draw(sample * RUN + frame);
+      const sent = performance.now();
+      await wait();
+      runs.push((performance.now() - started) / RUN);
+      calls.push((sent - started) / RUN);
+    }
+    // the work is the mean of the fastest quarter of the runs: another user of the GPU (a
+    // desktop, another browser) can only make a run slower, so the fastest are the cleanest
+    const ordered = [...runs].sort((a, b) => a - b);
+    const cleanest = ordered.slice(0, Math.max(1, Math.floor(ordered.length / 4)));
+    return { run: median(runs), fastest: ordered[0], work: cleanest.reduce((sum, value) => sum + value, 0) / cleanest.length, median: median(alone), call: median(calls) };
+  };
   const gpuErrors = [];
   const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
   let configuration = null;
   let current = null;
+  let currentSize = "";
   const context = {
     configure(descriptor) { configuration = descriptor; },
+    // a canvas gives a new texture every frame; the stand-in keeps one for as long as the
+    // frame's size stands, and makes another when it changes
     getCurrentTexture() {
-      if (!current) {
+      const size = `${standin.width}x${standin.height}`;
+      if (!current || currentSize !== size) {
+        currentSize = size;
         current = configuration.device.createTexture({
           size: [standin.width, standin.height],
           format: configuration.format,
@@ -867,16 +949,24 @@ async function pageCost(config) {
   gpu.device.addEventListener("uncapturederror", (event) => gpuErrors.push(String(event.error?.message ?? event.error)));
   let deviceState = "alive";
   gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
-  const gpuFrame = async (plan) => {
+  // A frame of `plan` and, when there is one, of `other` by turns. What a frame draws for a
+  // scene that changed (the probe, the scene's table) is drawn only when the snapshot does,
+  // so a frame read over one plan repeated leaves it out: two plans are alternated, as the
+  // ticks of a scene that plays are
+  const gpuFrame = async (plan, other) => {
     const graph = runtime.build_render_graph(plan);
-    const frame = await measure(async () => {
-      gpu.render(plan, graph);
-      await gpu.finish();
-    });
+    const otherGraph = other ? runtime.build_render_graph(other) : undefined;
+    const frame = await measureRun((index) => {
+      const second = index % 2 === 1 && other;
+      gpu.render(second ? other : plan, second ? otherGraph : graph);
+    }, () => gpu.finish());
     // the first profile of a page warms the caches, so it is run once before it is read
-    await gpu.profilePasses(plan, graph, 2);
-    const profiled = await gpu.profilePasses(plan, graph, Math.min(frames, 60));
-    return { ...frame, passes: profiled.passes };
+    await gpu.profilePasses(plan, graph, 2, other, otherGraph);
+    // the profile only shares the frame out, and a heavy chapter pays its whole frame for
+    // every frame of every prefix: sixteen are enough
+    const profiled = await gpu.profilePasses(plan, graph, Math.min(frames, 16), other, otherGraph);
+    // the profiler's own frame is not the page's; it says how the page's is shared
+    return { ...frame, profiled: profiled.frameMs, baseline: profiled.baseline, passes: profiled.passes };
   };
   if (config.scene) {
     if (typeof agentfield === "undefined") return { fatal: "the demo did not start" };
@@ -894,38 +984,90 @@ async function pageCost(config) {
     agentfield.seek(tick);
     const engine = agentfield.engine;
     const page = agentfield.renderer;
-    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off", antialias: (page.features.antialias ?? "off") !== "off", ssrDenoise: (page.features.ssrDenoise ?? "off") !== "off", aoBilateral: (page.features.aoFilter ?? "blur-linear") !== "blur-linear", volumeDenoise: (page.features.volumeDenoise ?? "off") !== "off" };
+    const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off", antialias: (page.features.antialias ?? "off") !== "off", ssrDenoise: (page.features.ssrDenoise ?? "off") !== "off", aoBilateral: (page.features.aoFilter ?? "blur-linear") !== "blur-linear", volumeDenoise: (page.features.volumeDenoise ?? "off") !== "off", sceneIndirectStride: agentfield.quality?.().sceneIndirectStride ?? 1 };
     // both stand-ins get the page's whole tier: until 2026-12-05 the WebGL2 one was
     // given the anisotropy alone, so its volume ran at full resolution with 48
     // steps while the WebGPU one ran at the page's half resolution with 64
     const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
     glRenderer.setQuality(tier);
-    engine.setRenderer(glRenderer);
-    const glPlan = engine.renderPlan();
-    const glGraph = runtime.build_render_graph(glPlan);
     const gl = glRenderer.gl;
     const scratch = new Uint8Array(4);
-    const glFrame = await measure(() => {
-      glRenderer.render(glPlan, glGraph);
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
-    });
-    glRenderer.setProfile(true);
-    const samples = new Map();
-    for (let frame = 0; frame < frames; frame += 1) {
-      glRenderer.render(glPlan, glGraph);
-      for (const mark of glRenderer.profileReport()) {
-        if (!samples.has(mark.name)) samples.set(mark.name, []);
-        samples.get(mark.name).push(mark.ms);
-      }
+    // --scale reads the chapter at each of these sizes of its own frame: what does not move
+    // with the pixels is the frame's fixed part (the draws, the vertices, each pass's own
+    // cost), what moves with their square is the pixel work
+    const authored = [engine.renderPlan().width, engine.renderPlan().height];
+    // The chapter's second plan: the first tick after this one whose scene differs, and
+    // where the chapter never moves, this scene with its first entity moved a hair (and put
+    // back once the plan is read)
+    const hash = engine.renderPlan().snapshotHashHex;
+    const first = engine.observe().entities[0];
+    const place = first ? [first.position.x, first.position.y, first.position.z] : null;
+    let nextTick = -1;
+    for (let step = 1; step <= 720; step += 1) {
+      if (engine.renderAt(tick + step).snapshotHashHex !== hash) { nextTick = tick + step; break; }
     }
-    glRenderer.setProfile(false);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
-    const webgl2 = { ...glFrame, passes: [...samples].map(([name, times]) => ({ name, ms: median(times) })), error: glRenderer.getError() };
-    const size = [gl.drawingBufferWidth, gl.drawingBufferHeight];
-    const count = [glPlan.draws.length, glPlan.triangles];
-    engine.setRenderer(gpu);
-    gpu.setQuality(tier);
-    const webgpu = await gpuFrame(engine.renderPlan());
+    const second = () => {
+      if (nextTick >= 0) return engine.renderAt(nextTick);
+      const plan = engine.renderPlan();
+      engine.move(first.id, [place[0] + 0.01, place[1], place[2]]);
+      const other = engine.renderPlan();
+      engine.move(first.id, place);
+      if (other.snapshotHashHex === plan.snapshotHashHex) throw new Error(`${config.scene}: the hair's move did not change the scene`);
+      return other;
+    };
+    // a frame's profile in two: the plan and its second, by turns, summed where a name comes
+    // more than once over a frame (each resolve, each lamp's shadow)
+    const glProfile = async (plan, other) => {
+      const graph = runtime.build_render_graph(plan);
+      const otherGraph = runtime.build_render_graph(other);
+      const draw = (index) => {
+        if (index % 2 === 1) glRenderer.render(other, otherGraph);
+        else glRenderer.render(plan, graph);
+      };
+      const frame = await measureRun(draw, () => { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch); });
+      glRenderer.setProfile(true);
+      const samples = new Map();
+      for (let count = 0; count < Math.min(frames, 16); count += 1) {
+        draw(count);
+        const sums = new Map();
+        for (const mark of glRenderer.profileReport()) sums.set(mark.name, (sums.get(mark.name) ?? 0) + mark.ms);
+        for (const [name, ms] of sums) {
+          if (!samples.has(name)) samples.set(name, []);
+          samples.get(name).push(ms);
+        }
+      }
+      glRenderer.setProfile(false);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
+      return { frame, passes: [...samples].map(([name, times]) => ({ name, ms: median(times) })) };
+    };
+    const atSize = async (scale) => {
+      const width = Math.max(64, Math.min(1920, Math.round(authored[0] * scale / 4) * 4));
+      const height = Math.max(64, Math.min(1080, Math.round(authored[1] * scale / 4) * 4));
+      engine.frameSize(width, height);
+      engine.setRenderer(glRenderer);
+      const glPlan = engine.renderAt(tick);
+      const glNext = second();
+      // what the frame asks for in the cost model's units, read off the plan and the tier alone
+      const cost = runtime.frame_cost(glPlan, engine.installManifest(), tier);
+      const { frame: glFrame, passes } = await glProfile(glPlan, glNext);
+      const webgl2 = { ...glFrame, passes, error: glRenderer.getError() };
+      const size = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+      const count = [glPlan.draws.length, glPlan.triangles];
+      engine.setRenderer(gpu);
+      gpu.setQuality(tier);
+      const webgpu = await gpuFrame(engine.renderAt(tick), second());
+      return { scale, size, count, cost, webgl2, webgpu };
+    };
+    const scales = config.scales ?? [1];
+    const sizes = [];
+    for (const scale of scales) sizes.push(await atSize(scale));
+    engine.renderAt(tick);
+    if (sizes[sizes.length - 1].scale !== 1) {
+      engine.frameSize(authored[0], authored[1]);
+      engine.setRenderer(glRenderer);
+      engine.renderPlan();
+    }
+    const { size, count, cost, webgl2, webgpu } = sizes[sizes.length - 1];
     let ablation = null;
     if (config.ablate) {
       // What each environment feature costs in the frame: the chapter with one
@@ -954,7 +1096,7 @@ async function pageCost(config) {
       engine.environment(settings);
     }
     engine.setRenderer(page);
-    return { scene: config.scene, tick, size, count, page: { median: median(ticks), fastest: Math.min(...ticks) }, webgl2, webgpu, ablation, gpuErrors, deviceState };
+    return { scene: config.scene, tick, nextTick, size, count, cost, page: { median: median(ticks), fastest: Math.min(...ticks) }, webgl2, webgpu, sizes, ablation, gpuErrors, deviceState };
   }
   const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
   const glEngine = runtime.create_agent_field(engineBytes);
@@ -988,7 +1130,6 @@ async function pageCost(config) {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
     webgl2.push({ softness, ...frame, passes: [...samples].map(([name, times]) => ({ name, ms: median(times) })), error: glRenderer.getError() });
   }
-  current = null;
   const gpuEngine = runtime.create_agent_field(engineBytes);
   scene(gpuEngine);
   gpuEngine.setRenderer(gpu);
@@ -1000,12 +1141,307 @@ async function pageCost(config) {
   return { size, count, webgl2, webgpu, gpuErrors, deviceState };
 }
 
+// Runs inside the page. The cost model's calibration: every scene of cost_scenes.mjs built on
+// a fresh engine and read on both backends at each frame size, with its passes. A scene that
+// does not build is reported by name and the run goes on.
+async function pageCalibrate(config) {
+  const runtime = await import(`./runtime.js?check=${Date.now()}`);
+  // the build the page would load on this device, or the one ENGINE_TARGET names
+  const plain = `./engine.wasm?check=${Date.now()}`;
+  const engineBytes = new Uint8Array(await runtime.engine_bytes(config.engine === "wasm" ? plain : `./engine-gc.wasm?check=${Date.now()}`, plain));
+  const build = (0, eval)(`(${config.scenesSource})`);
+  const frames = config.frames;
+  const median = (values) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
+  // a frame alone and in a run of RUN frames closed by one wait, as pageCost reads it: the
+  // cleanest quarter of the runs is the frame's work (draw is told the frame's number, so
+  // two plans take turns)
+  const RUN = 8;
+  const measureRun = async (draw, wait) => {
+    for (let frame = 0; frame < 2 * RUN; frame += 1) {
+      draw(frame);
+      await wait();
+    }
+    const alone = [];
+    for (let frame = 0; frame < 10; frame += 1) {
+      const started = performance.now();
+      draw(frame);
+      await wait();
+      alone.push(performance.now() - started);
+    }
+    const runs = [];
+    const calls = [];
+    const samples = Math.max(4, Math.min(frames, 30));
+    for (let sample = 0; sample < samples; sample += 1) {
+      const started = performance.now();
+      for (let frame = 0; frame < RUN; frame += 1) draw(sample * RUN + frame);
+      const sent = performance.now();
+      await wait();
+      runs.push((performance.now() - started) / RUN);
+      calls.push((sent - started) / RUN);
+    }
+    // the work is the mean of the fastest quarter of the runs: another user of the GPU (a
+    // desktop, another browser) can only make a run slower, so the fastest are the cleanest
+    const ordered = [...runs].sort((a, b) => a - b);
+    const cleanest = ordered.slice(0, Math.max(1, Math.floor(ordered.length / 4)));
+    return { run: median(runs), fastest: ordered[0], work: cleanest.reduce((sum, value) => sum + value, 0) / cleanest.length, median: median(alone), call: median(calls) };
+  };
+  const gpuErrors = [];
+  const standin = { width: 0, height: 0, clientWidth: 768, clientHeight: 480, addEventListener() {} };
+  let configuration = null;
+  let current = null;
+  let currentSize = "";
+  const context = {
+    configure(descriptor) { configuration = descriptor; },
+    // a canvas gives a new texture every frame; the stand-in keeps one for as long as the
+    // frame's size stands, and makes another when it changes
+    getCurrentTexture() {
+      const size = `${standin.width}x${standin.height}`;
+      if (!current || currentSize !== size) {
+        currentSize = size;
+        current = configuration.device.createTexture({
+          size: [standin.width, standin.height],
+          format: configuration.format,
+          usage: (configuration.usage ?? 0) | GPUTextureUsage.COPY_SRC,
+        });
+      }
+      return current;
+    },
+    getCanvas() { return standin; },
+  };
+  standin.getContext = (kind) => (kind === "webgpu" ? context : null);
+  const gpu = await runtime.create_webgpu_renderer(standin);
+  if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
+  gpu.device.addEventListener("uncapturederror", (event) => gpuErrors.push(String(event.error?.message ?? event.error)));
+  let deviceState = "alive";
+  gpu.device.lost.then((info) => { deviceState = `${info.reason}: ${info.message}`; });
+  const page = agentfield.renderer;
+  const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off", antialias: (page.features.antialias ?? "off") !== "off", ssrDenoise: (page.features.ssrDenoise ?? "off") !== "off", aoBilateral: (page.features.aoFilter ?? "blur-linear") !== "blur-linear", volumeDenoise: (page.features.volumeDenoise ?? "off") !== "off", sceneIndirectStride: agentfield.quality?.().sceneIndirectStride ?? 1 };
+  const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
+  const gl = glRenderer.gl;
+  const scratch = new Uint8Array(4);
+  // The scene's second plan: the same scene with its first entity moved a hair, read and put
+  // back. What a frame draws for a scene that changed (the probe, the scene's table) is drawn
+  // only when the snapshot does, so a frame read over one plan repeated leaves it out: the
+  // two are alternated, as the ticks of a scene that plays are
+  const second = (engine) => {
+    const plan = engine.renderPlan();
+    const first = engine.observe().entities[0];
+    engine.move(first.id, [first.position.x + 0.01, first.position.y, first.position.z]);
+    const other = engine.renderPlan();
+    engine.move(first.id, [first.position.x, first.position.y, first.position.z]);
+    if (other.snapshotHashHex === plan.snapshotHashHex) throw new Error("the hair's move did not change the scene");
+    return other;
+  };
+  const read = async (engine, sceneTier) => {
+    glRenderer.setQuality(sceneTier);
+    engine.setRenderer(glRenderer);
+    const plan = engine.renderPlan();
+    // what the frame asks for in the cost model's units, read off the plan and the tier alone
+    const cost = runtime.frame_cost(plan, engine.installManifest(), sceneTier);
+    const glNext = second(engine);
+    const glGraph = runtime.build_render_graph(plan);
+    const glNextGraph = runtime.build_render_graph(glNext);
+    const draw = (index) => {
+      if (index % 2 === 1) glRenderer.render(glNext, glNextGraph);
+      else glRenderer.render(plan, glGraph);
+    };
+    const glFrame = await measureRun(draw, () => { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch); });
+    glRenderer.setProfile(true);
+    const samples = new Map();
+    for (let frame = 0; frame < frames; frame += 1) {
+      draw();
+      // a name the frame leaves more than once (each resolve, each lamp's shadow) is summed over the frame
+      const sums = new Map();
+      for (const mark of glRenderer.profileReport()) sums.set(mark.name, (sums.get(mark.name) ?? 0) + mark.ms);
+      for (const [name, ms] of sums) {
+        if (!samples.has(name)) samples.set(name, []);
+        samples.get(name).push(ms);
+      }
+    }
+    glRenderer.setProfile(false);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, scratch);
+    const webgl2 = { ...glFrame, passes: [...samples].map(([name, times]) => ({ name, ms: median(times) })), error: glRenderer.getError() };
+    const size = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const count = [plan.draws.length, plan.triangles];
+    engine.setRenderer(gpu);
+    gpu.setQuality(sceneTier);
+    // the renderer was swapped under the plan: asking the engine for the plan again is what
+    // brings the new renderer's installation up to date, as it does for a chapter in pageCost
+    const swapped = engine.renderPlan();
+    const graph = runtime.build_render_graph(swapped);
+    const swappedNext = second(engine);
+    const nextGraph = runtime.build_render_graph(swappedNext);
+    const frame = await measureRun((index) => {
+      if (index % 2 === 1) gpu.render(swappedNext, nextGraph);
+      else gpu.render(swapped, graph);
+    }, () => gpu.finish());
+    // the first profile of a page warms the caches, so it is run once before it is read
+    await gpu.profilePasses(swapped, graph, 2, swappedNext, nextGraph);
+    const profiled = await gpu.profilePasses(swapped, graph, Math.min(frames, 60), swappedNext, nextGraph);
+    const webgpu = { ...frame, profiled: profiled.frameMs, baseline: profiled.baseline, passes: profiled.passes };
+    return { size, count, cost, webgl2, webgpu };
+  };
+  const scenes = [];
+  for (const scene of config.scenes) {
+    const sizes = [];
+    for (const scale of config.scales) {
+      const engine = runtime.create_agent_field(engineBytes);
+      // a calibration scene is read with the probe on a stride of one, so that a changed scene
+      // draws all six faces and the cost of a face is read with the most signal there is; a
+      // chapter's own stride is a lever the model reads
+      const sceneTier = { ...tier, sceneIndirectStride: 1, ...(scene.tier ?? {}) };
+      try {
+        build(engine, scene.name);
+        engine.frameSize(Math.max(64, Math.round(768 * scale / 4) * 4), Math.max(64, Math.round(480 * scale / 4) * 4));
+        sizes.push({ scale, ...(await read(engine, sceneTier)) });
+      } catch (error) {
+        sizes.push({ scale, error: `${String(error?.message ?? error)} | ${String(error?.stack ?? "").split("\n").slice(1, 5).join(" / ")}` });
+        break;
+      }
+    }
+    scenes.push({ name: scene.as ?? scene.name, about: scene.about, tier: scene.tier ?? null, sizes });
+  }
+  // the statement the units were counted against travels with the measurements, so a fit
+  // never needs a build
+  return { tier, frames, model: runtime.cost_statement(), scenes, gpuErrors, deviceState };
+}
+
+// The session's own reading of the lightest frame, as the calibration reads it: what a frame
+// with nothing in it but the passes costs here and now, and what the model says it costs. What
+// such a frame costs is the machine's state as much as the GPU's (on the machine the model was
+// calibrated on it read 2.46 ms in one session and 4.55 in another, a day apart, with the
+// heavy frames the same in both), so a chapter is read twice: as it is, and as it stands over
+// this frame; the second reading is what does not move with the machine's state
+async function readReference(browser, frames) {
+  const outcome = await browser.evaluate(pageCalibrate, { frames, scales: [1], scenes: [{ name: "bare", about: "", tier: null }], scenesSource: calibrationScene.toString(), engine: process.env.ENGINE_TARGET ?? null });
+  const size = outcome.scenes?.[0]?.sizes?.[0];
+  if (outcome.fatal || !size || size.error) return null;
+  return {
+    webgl2: size.webgl2.work,
+    webgpu: size.webgpu.work,
+    model: { webgl2: size.cost.webgl2.total, webgpu: size.cost.webgpu.total },
+  };
+}
+
+// what a chapter's frame is allowed over what was recorded of it without being a regression:
+// a tenth, and the scatter of the readings themselves
+const FRAMES_NOISE = 0.5;
+
+// what a chapter's frame stands over the session's lightest one, on both backends
+function standsOver(outcome, reference) {
+  if (!reference) return null;
+  return { webgl2: outcome.webgl2.work - reference.webgl2, webgpu: outcome.webgpu.work - reference.webgpu };
+}
+
+// Every chapter's frame in one page, against the budgets: `cost --scene all` reads each chapter
+// as `--scene <id>` does and holds the measured frame of each backend to what was recorded for
+// the environment (`--environment`, hardware unless named; the browser is CDP_URL's), with
+// `--record` writing that record instead of reading it. The lines at the end are one per
+// chapter and backend, for the criteria runner to read
+async function checkFrames({ frames, json, environment, record }) {
+  const browser = await connect();
+  const outcomes = [];
+  let opening = null;
+  let closing = null;
+  try {
+    await browser.send("Page.enable");
+    await browser.send("Network.enable");
+    await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
+    // the page must not try to present WebGPU to its own canvas: on a software adapter it
+    // loses its WebGPU instance, and on any other it competes with the stand-ins
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+    });
+    await browser.send("Page.navigate", { url: DEMO_URL });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    await browser.evaluate(() => {
+      if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
+    });
+    const ids = await browser.evaluate(() => (agentfield.scenes ?? []).filter((item) => !item.hidden).map((item) => item.id));
+    if (ids.length === 0) return { fatal: "the demo did not start" };
+    // the lightest frame opens and closes the run
+    opening = await readReference(browser, frames);
+    for (const scene of ids) {
+      outcomes.push(await browser.evaluate(pageCost, { softness: [0, 0.8], frames, scene, ablate: false, scales: null, engine: process.env.ENGINE_TARGET ?? null }));
+    }
+    closing = await readReference(browser, frames);
+  } finally {
+    await browser.close();
+  }
+  const fatal = outcomes.find((outcome) => outcome.fatal);
+  if (fatal) {
+    console.error(`environment: ${fatal.fatal}`);
+    return 2;
+  }
+  const budgets = await readBudgets();
+  if (!budgets) return 2;
+  if (record) {
+    budgets.measuredAt ??= {};
+    budgets.measuredAt[environment] = new Date().toISOString();
+    if (opening && closing) {
+      budgets.reference ??= {};
+      budgets.reference[environment] = { ...opening, closing: { webgl2: closing.webgl2, webgpu: closing.webgpu } };
+    }
+    for (const outcome of outcomes) {
+      budgets.chapters[outcome.scene] ??= {};
+      budgets.chapters[outcome.scene].measured ??= {};
+      budgets.chapters[outcome.scene].measured[environment] = { at: outcome.nextTick, size: outcome.size, webgl2: outcome.webgl2.work, webgpu: outcome.webgpu.work, over: standsOver(outcome, opening), alone: { webgl2: outcome.webgl2.median, webgpu: outcome.webgpu.median } };
+    }
+    await writeFile(BUDGETS, `${JSON.stringify(budgets, null, 1)}\n`);
+  }
+  if (json) await writeFile(json, `${JSON.stringify({ at: new Date().toISOString(), cdp: CDP_URL, demo: DEMO_URL, environment, frames, scenes: outcomes }, null, 1)}\n`);
+  console.log(`frames: ${environment} at ${CDP_URL}, ${outcomes.length} chapters, ${frames} frames after completion (median ms), ${record ? "recorded in" : "against"} ${BUDGETS.pathname}${!record && budgets.measuredAt?.[environment] ? ` (recorded ${budgets.measuredAt[environment]})` : ""}`);
+  if (opening && closing) {
+    const drift = BACKENDS.map((backend) => `${backend} ${opening[backend].toFixed(2)} → ${closing[backend].toFixed(2)} ms`).join(", ");
+    console.log(`  the lightest frame opened and closed the run: ${drift}${opening.model ? ` (the model says ${opening.model.webgl2.toFixed(2)} / ${opening.model.webgpu.toFixed(2)})` : ""}`);
+  }
+  const reference = budgets.reference?.[environment];
+  let failed = false;
+  const readings = [];
+  for (const outcome of outcomes) {
+    const cells = [];
+    for (const backend of BACKENDS) {
+      const entry = outcome[backend];
+      const model = outcome.cost?.[backend].total;
+      const budget = budgets.chapters[outcome.scene]?.measured?.[environment];
+      // dearer than recorded only if the frame is so as it is and as it stands over the
+      // session's lightest frame: the first reading moves with the machine's state on a light
+      // frame, the second on a heavy one, and neither hides work the chapter itself gained
+      const asItIs = Number.isFinite(budget?.[backend]) ? entry.work - budget[backend] * BUDGET_TOLERANCE : null;
+      const stood = Number.isFinite(budget?.over?.[backend]) && Number.isFinite(reference?.[backend]) && opening ? entry.work - opening[backend] - budget.over[backend] * BUDGET_TOLERANCE : null;
+      const over = record || asItIs === null ? null : asItIs > FRAMES_NOISE && stood !== null && stood > FRAMES_NOISE;
+      const share = Number.isFinite(asItIs) ? `, ${Math.round((entry.work / budget[backend] - 1) * 100) >= 0 ? "+" : ""}${Math.round((entry.work / budget[backend] - 1) * 100)}% of ${budget[backend].toFixed(2)}${stood === null ? "" : `; ${Math.round((stood + budget.over[backend] * BUDGET_TOLERANCE) / Math.max(budget.over[backend], 0.01) * 100)}% of ${budget.over[backend].toFixed(2)} over the lightest frame`}` : "";
+      const verdict = over === null ? "pass" : over ? "FAIL" : "pass";
+      failed ||= over === true;
+      cells.push(`${backend} ${entry.work.toFixed(2)} ms in a run, ${entry.median.toFixed(2)} ms alone${Number.isFinite(model) ? ` (model ${model.toFixed(2)})` : ""}${share} ${verdict}`);
+      readings.push(`  frames ${outcome.scene} ${backend} ${verdict}`);
+    }
+    failed ||= outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
+    console.log(`  ${outcome.scene.padEnd(10)} tick ${outcome.tick} then ${outcome.nextTick}, ${outcome.size.join("x")}   ${cells.join("   ")}`);
+    for (const message of outcome.gpuErrors.slice(0, 3)) console.log(`    ${message}`);
+  }
+  for (const reading of readings) console.log(reading);
+  for (const message of outcomes.flatMap((outcome) => outcome.gpuErrors).slice(0, 5)) console.log(`  ${message}`);
+  return failed ? 1 : 0;
+}
+
 async function checkCost() {
-  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3] [--scene <id> [--ablate]]";
+  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3] [--scene <id>|all [--ablate] [--model] [--environment hardware] [--record]] [--calibrate [--only a,b]] [--scale 0.5,0.75,1] [--json <file>]";
   let softness = [0, 0.8];
   let frames = 40;
   let scene = null;
   let ablate = false;
+  let model = false;
+  let environment = "hardware";
+  let record = false;
+  let scales = null;
+  let json = null;
+  let calibrate = false;
+  let only = null;
   const limits = {};
   for (let index = 3; index < process.argv.length; index += 2) {
     const flag = process.argv[index];
@@ -1021,21 +1457,44 @@ async function checkCost() {
       }
     } else if (flag === "--scene" && value) {
       scene = value;
+    } else if (flag === "--scale" && value) {
+      scales = value.split(",").map(Number);
+    } else if (flag === "--json" && value) {
+      json = value;
+    } else if (flag === "--only" && value) {
+      only = value;
+    } else if (flag === "--calibrate") {
+      // a flag without a value
+      calibrate = true;
+      index -= 1;
     } else if (flag === "--ablate") {
       // a flag without a value
       ablate = true;
       index -= 1;
+    } else if (flag === "--model") {
+      // a flag without a value
+      model = true;
+      index -= 1;
+    } else if (flag === "--record") {
+      // a flag without a value
+      record = true;
+      index -= 1;
+    } else if (flag === "--environment" && value) {
+      environment = value;
     } else {
       console.error(usage);
       return 2;
     }
   }
-  if (softness.length === 0 || softness.some((value) => !Number.isFinite(value) || value < 0 || value > 1) || !Number.isInteger(frames) || frames < 1) {
+  if (softness.length === 0 || softness.some((value) => !Number.isFinite(value) || value < 0 || value > 1) || !Number.isInteger(frames) || frames < 1 || (scales !== null && (scales.length === 0 || scales.some((value) => !Number.isFinite(value) || value <= 0 || value > 4)))) {
     console.error(usage);
     return 2;
   }
+  if (calibrate) return checkCalibrate({ frames, scales: scales ?? [0.5, 1], json, only });
+  if (scene === "all") return checkFrames({ frames, json, environment, record });
   const browser = await connect();
   let outcome;
+  let reference = null;
   try {
     await browser.send("Page.enable");
     await browser.send("Network.enable");
@@ -1052,7 +1511,9 @@ async function checkCost() {
     await browser.evaluate(() => {
       if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
     });
-    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate, engine: process.env.ENGINE_TARGET ?? null });
+    // with --model the lightest frame is read first, as the criterion reads a chapter twice
+    reference = model ? await readReference(browser, frames) : null;
+    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate, scales, engine: process.env.ENGINE_TARGET ?? null });
   } finally {
     await browser.close();
   }
@@ -1060,6 +1521,8 @@ async function checkCost() {
     console.error(`environment: ${outcome.fatal}`);
     return 2;
   }
+  // --json keeps what the page read, every size and every pass, for a fit of the cost model
+  if (json) await writeFile(json, `${JSON.stringify({ at: new Date().toISOString(), cdp: CDP_URL, demo: DEMO_URL, frames, ...outcome }, null, 1)}\n`);
   const passes = (list) => list.length === 0 ? "" : `   ${list.map((entry) => `${entry.name} ${entry.ms.toFixed(2)}`).join("  ")}`;
   let failed = outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
   if (outcome.scene) {
@@ -1067,8 +1530,45 @@ async function checkCost() {
     console.log(`  page    the page's own share of a tick, submitted and not waited for   ${outcome.page.median.toFixed(2)} ms, fastest ${outcome.page.fastest.toFixed(2)}`);
     for (const [backend, entry] of [["webgl2", outcome.webgl2], ["webgpu", outcome.webgpu]]) {
       const error = entry.error > 0 ? `   GL error ${entry.error}` : "";
-      console.log(`  ${backend.padEnd(6)} frame ${entry.median.toFixed(2)} ms, fastest ${entry.fastest.toFixed(2)}${error}${passes(entry.passes)}`);
+      const split = Number.isFinite(entry.call) ? `, the call ${entry.call.toFixed(2)} and the wait ${(entry.median - entry.call).toFixed(2)}` : "";
+      console.log(`  ${backend.padEnd(6)} frame ${entry.median.toFixed(2)} ms alone${split}, ${entry.run.toFixed(2)} ms in a run of 8 (the frame's work), fastest ${entry.fastest.toFixed(2)}${error}${passes(entry.passes)}`);
       failed ||= entry.error > 0;
+    }
+    // what the cost model says the frame costs, read off the plan and the tier alone with
+    // the table the build froze, against what was measured: the frame, and pass by pass
+    // (a pass the backend's profiler does not name is given alone)
+    if (outcome.cost) {
+      const closing = { shadow: "shadowed", lampShadow: "lampShadowed", volume: "volumes" };
+      for (const backend of BACKENDS) {
+        const estimate = outcome.cost[backend];
+        const entry = outcome[backend];
+        const measured = measuredPasses(entry);
+        const share = (estimate.total - entry.work) / entry.work;
+        // within a quarter of the frame as it is, or of what it stands over the session's
+        // lightest frame: the machine's state is in the first reading, on a light frame
+        let within = Math.abs(share) <= COST_TOLERANCE;
+        if (!within && reference) {
+          const stood = entry.work - reference[backend];
+          const said = estimate.total - reference.model[backend];
+          within = Math.abs(said - stood) <= COST_TOLERANCE * Math.abs(stood) + FRAMES_NOISE;
+        }
+        const byPass = estimate.passes.map((pass) => {
+          const found = measured.get(backend === "webgl2" ? (closing[pass.name] ?? pass.name) : pass.name);
+          return `${pass.name} ${pass.ms.toFixed(2)}${found === undefined ? "" : `/${found.toFixed(2)}`}`;
+        });
+        console.log(`  ${backend.padEnd(6)} model ${estimate.total.toFixed(2)} ms from the plan alone against ${entry.work.toFixed(2)} of work (${share >= 0 ? "+" : ""}${Math.round(share * 100)}%, ${within ? "within" : "OUTSIDE"} ±${Math.round(COST_TOLERANCE * 100)}%): ${byPass.join("  ")}`);
+        if (model) failed ||= !within;
+      }
+    }
+    if (outcome.sizes.length > 1) {
+      console.log("  by the frame's size (webgl2 / webgpu, ms a frame in a run of 8): " + outcome.sizes.map((entry) => `${entry.scale.toFixed(2)}x ${entry.size.join("x")} ${entry.webgl2.run.toFixed(2)} / ${entry.webgpu.run.toFixed(2)}`).join("; "));
+      for (const [backend, pick] of [["webgl2", (entry) => entry.webgl2.run], ["webgpu", (entry) => entry.webgpu.run]]) {
+        const points = outcome.sizes.map((entry) => [entry.size[0] * entry.size[1] / 1e6, pick(entry)]);
+        const meanX = points.reduce((sum, point) => sum + point[0], 0) / points.length;
+        const meanY = points.reduce((sum, point) => sum + point[1], 0) / points.length;
+        const slope = points.reduce((sum, point) => sum + (point[0] - meanX) * (point[1] - meanY), 0) / Math.max(1e-9, points.reduce((sum, point) => sum + (point[0] - meanX) ** 2, 0));
+        console.log(`  ${backend.padEnd(6)} a least-squares line over megapixels: ${(meanY - slope * meanX).toFixed(2)} ms fixed and ${slope.toFixed(1)} ms per megapixel`);
+      }
     }
     if (outcome.ablation) {
       console.log("  what switching one environment feature off saves in the fastest frame (all of them off at the end):");
@@ -1098,6 +1598,75 @@ async function checkCost() {
       const added = last.median - first.median;
       const gained = last.fastest - first.fastest;
       console.log(`  ${backend.padEnd(6)} softness ${last.softness.toFixed(1)} against ${first.softness.toFixed(1)}: median ${added >= 0 ? "+" : ""}${added.toFixed(2)} ms, fastest ${gained >= 0 ? "+" : ""}${gained.toFixed(2)} ms (${added >= 0 ? "+" : ""}${(added / first.median * 100).toFixed(0)}%)`);
+    }
+  }
+  for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
+  if (outcome.deviceState !== "alive") console.log(`  WebGPU device ${outcome.deviceState}`);
+  const opening = outcome.scenes.find((scene) => scene.name === "bare");
+  const closing = outcome.scenes.find((scene) => scene.name === "bare-again");
+  if (opening && closing && !opening.sizes.at(-1).error && !closing.sizes.at(-1).error) {
+    const readings = ["webgl2", "webgpu"].map((backend) => {
+      const first = opening.sizes.at(-1)[backend].work;
+      const last = closing.sizes.at(-1)[backend].work;
+      return `${backend} ${first.toFixed(2)} → ${last.toFixed(2)} ms (${last >= first ? "+" : ""}${Math.round((last / first - 1) * 100)}%)`;
+    });
+    console.log(`  the bare frame opened and closed the run: ${readings.join(", ")}`);
+  }
+  return failed ? 1 : 0;
+}
+
+// The calibration run: the scenes are built in the page (the engine there is the page's
+// build) and read as `cost --scene` reads a chapter, on the same stand-ins and at the page's
+// tier. What each scene adds is read as a difference in the fit, not here.
+async function checkCalibrate({ frames, scales, json, only }) {
+  const browser = await connect();
+  let outcome;
+  try {
+    await browser.send("Page.enable");
+    await browser.send("Network.enable");
+    await browser.send("Network.setCacheDisabled", { cacheDisabled: true });
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
+    });
+    await browser.send("Page.navigate", { url: DEMO_URL });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
+    await browser.evaluate(() => {
+      if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
+    });
+    const selected = CALIBRATION.filter((scene) => !only || only.split(",").includes(scene.name));
+    // the lightest frame closes the run as it opened it: a frame with nothing in it but the
+    // passes is where a change in the machine's state shows whole, and the fit holds the two
+    // readings against each other before it trusts anything between them
+    const opening = selected.find((scene) => scene.name === "bare");
+    const scenes = opening ? [...selected, { ...opening, as: "bare-again" }] : selected;
+    outcome = await browser.evaluate(pageCalibrate, { frames, scales, scenes, scenesSource: calibrationScene.toString(), engine: process.env.ENGINE_TARGET ?? null });
+  } finally {
+    await browser.close();
+  }
+  if (outcome.fatal) {
+    console.error(`environment: ${outcome.fatal}`);
+    return 2;
+  }
+  // the record is kept whole and unindented: it is the evidence a fit and the test that repeats
+  // it read, every size's statement and both backends' readings, and it changes whole each time
+  if (json) await writeFile(json, `${JSON.stringify({ at: new Date().toISOString(), cdp: CDP_URL, demo: DEMO_URL, ...outcome })}\n`);
+  console.log(`calibration: ${outcome.scenes.length} scenes at ${scales.map((scale) => `${scale.toFixed(2)}x`).join(", ")} of 768x480, ${frames} frames after completion (median ms)`);
+  console.log(`  tier ${JSON.stringify(outcome.tier)}`);
+  let failed = outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
+  for (const scene of outcome.scenes) {
+    const last = scene.sizes[scene.sizes.length - 1];
+    if (last.error) {
+      console.log(`  ${scene.name.padEnd(16)} did not build: ${last.error.slice(0, 400)}`);
+      failed = true;
+      continue;
+    }
+    const cell = (backend) => scene.sizes.map((size) => `${size[backend].run.toFixed(2)}`).join(" → ").padStart(15);
+    const call = (backend) => `${last[backend].call.toFixed(2)}`;
+    for (const size of scene.sizes) for (const backend of ["webgl2", "webgpu"]) if (size[backend].error > 0) failed = true;
+    console.log(`  ${scene.name.padEnd(16)} webgl2 ${cell("webgl2")} (call ${call("webgl2")})   webgpu ${cell("webgpu")} (call ${call("webgpu")})   ${scene.about}`);
+    if (outcome.scenes.length <= 6) {
+      for (const backend of ["webgl2", "webgpu"]) console.log(`      ${backend.padEnd(6)} ${last[backend].passes.map((entry) => `${entry.name} ${entry.ms.toFixed(2)}`).join("  ")}`);
     }
   }
   for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);

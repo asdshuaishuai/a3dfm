@@ -11,7 +11,7 @@ import { makeReceipt, parseOracles, parseTap, runCriteria } from "../scripts/age
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const command = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
 
-test("the register holds the four baselines: ids unique and numbered in order, a state of the six, and every run naming a test or an oracle that exists", () => {
+test("the register holds the four baselines: ids unique and numbered in order, a state of the six, and every run naming a test, an oracle or a frames environment that exists", () => {
   const ids = CRITERIA.map((criterion) => criterion.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(FAMILIES.map((family) => family.code), ["TM", "PH", "MO", "CC"]);
@@ -24,11 +24,17 @@ test("the register holds the four baselines: ids unique and numbered in order, a
     assert.ok(STATES.includes(criterion.status), `${criterion.id}: ${criterion.status}`);
     assert.equal(criterion.statusCell, criterion.note ? `${criterion.status}（${criterion.note}）` : criterion.status, criterion.id);
     assert.ok(criterion.method.split("、").every((letter) => ["N", "G", "S"].includes(letter)), criterion.id);
-    // a pixel criterion is measured by an oracle, the others by tests
-    assert.equal(criterion.runs.some((run) => run.oracle), criterion.method.includes("G") && criterion.runs.length > 0, criterion.id);
+    // a pixel criterion is measured by an oracle, or by the frames of every chapter in an
+    // environment; the others by tests
+    assert.equal(criterion.runs.some((run) => run.oracle || run.frames), criterion.method.includes("G") && criterion.runs.length > 0, criterion.id);
     for (const run of criterion.runs) {
       if (run.oracle) {
         assert.match(oracles, new RegExp(`\\b${run.oracle}\\b`), `${criterion.id}: no oracle ${run.oracle}`);
+        continue;
+      }
+      if (run.frames) {
+        // the frames are read where the cost budget recorded them, a real GPU's browser
+        assert.ok(["hardware", "vulkan"].includes(run.frames), `${criterion.id}: no frames environment ${run.frames}`);
         continue;
       }
       assert.ok(read(run[0]).includes(`test("${run[1]}`), `${criterion.id} names a test that ${run[0]} does not hold: ${run[1]}`);

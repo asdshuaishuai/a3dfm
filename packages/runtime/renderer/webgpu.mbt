@@ -602,13 +602,30 @@ fn create_webgpu_renderer_state(
       plan : JsValue,
       graph : JsValue,
       frames : Int32,
+      other : JsValue,
+      other_graph : JsValue,
     ) -> JsPromise[JsValue] {
       let resolved = if js_is_undefined(graph) {
         build_render_graph(plan)
       } else {
         from_js(graph)
       }
-      gpu_profile_passes(renderer, plan, resolved, frames)
+      let other_plan = if js_is_undefined(other) { js_null() } else { other }
+      let resolved_other : JsObject = if js_is_null(other_plan) {
+        from_js(js_null())
+      } else if js_is_undefined(other_graph) || js_is_null(other_graph) {
+        build_render_graph(other)
+      } else {
+        from_js(other_graph)
+      }
+      gpu_profile_passes(
+        renderer,
+        plan,
+        resolved,
+        frames,
+        other=other_plan,
+        other_graph=resolved_other,
+      )
     }),
   )
   to_js(api)
@@ -2549,19 +2566,38 @@ priv struct GpuProfileRun {
   renderer : GpuRenderer
   plan : JsValue
   graph : JsObject
+  // a second plan of the scene one step on, with null for none: it takes the odd frames
+  other : JsValue
+  other_graph : JsObject
   names : Array[String]
   totals : Array[Float]
+  // the runs of PROFILE_BATCH frames counted for every prefix
   count : Int32
   mut baseline : Float
+  // the prefix the frames stop at, the rounds of all of them counted so far, and the
+  // frames drawn
   mut prefix : Int32
   mut frame : Int32
+  mut turn : Int32
 }
 
 ///|
+
+///|
+// the frames of one run of a prefix: submitted one after the other and waited for once, so
+// that the GPU is kept busy (an integrated GPU's clocks drop between frames that each wait
+// for it) and the round trip is a run's share of a frame
+const PROFILE_BATCH : Int32 = 8
+
+///|
+// Prefix timing: every pass counts its runs; when the profiler's stop is reached the frame
+// ends there, so the difference between two prefixes that each waited for the GPU is the cost
+// of the pass between them. The prefixes take their runs in turn, round after round: what
+// still drifts over seconds (an integrated GPU's clocks) then lands on every pass alike.
 fn gpu_profile_next(run : GpuProfileRun) -> JsPromise[JsValue] {
-  if run.prefix > run.names.length() {
+  if run.frame > run.count {
     run.renderer.profile_stop = -1
-    let frames = Float::from_int(run.count)
+    let frames = Float::from_int(run.count * PROFILE_BATCH)
     let frame_total = run.totals[run.names.length() - 1] / frames
     // prefix 0 is an empty submission: the round trip to the GPU that every
     // prefix pays, taken off the first pass
@@ -2580,21 +2616,35 @@ fn gpu_profile_next(run : GpuProfileRun) -> JsPromise[JsValue] {
     }
     let report = js_object_new()
     js_set(report, "frameMs", to_js(frame_total))
+    // what an empty frame costs to submit and hear back from: the round trip to the GPU,
+    // which is no work of the frame's and is named so a reader can take it off a frame
+    js_set(report, "baseline", to_js(baseline))
     js_set(report, "passes", to_js(js_array_from(passes)))
     return js_promise_resolve(to_js(report))
   }
   run.renderer.profile_step = 0
   run.renderer.profile_stop = run.prefix
   let started = performance_now()
-  let failure = gpu_profile_render(run.renderer, run.plan, run.graph)
-  if failure != "" {
-    run.renderer.profile_stop = -1
-    return js_promise_reject(js_error(failure))
+  let mut failure = ""
+  for _ in 0..<PROFILE_BATCH {
+    // what a frame draws for a scene that changed (the probe, the scene's table) is then in
+    // every frame but the first, as it is in a scene that plays
+    let (plan, graph) = if !js_is_null(run.other) && run.turn % 2 == 1 {
+      (run.other, run.other_graph)
+    } else {
+      (run.plan, run.graph)
+    }
+    run.turn = run.turn + 1
+    failure = gpu_profile_render(run.renderer, plan, graph)
+    if failure != "" {
+      run.renderer.profile_stop = -1
+      return js_promise_reject(js_error(failure))
+    }
   }
   js_promise_then(
     to_js(gpu_queue_done(run.renderer.device)),
     fn(_ : JsValue) -> JsValue {
-      // the first frame of every prefix warms the caches up and is not counted
+      // the first round of runs warms the caches up and is not counted
       if run.frame > 0 {
         let spent = performance_now() - started
         if run.prefix == 0 {
@@ -2603,10 +2653,10 @@ fn gpu_profile_next(run : GpuProfileRun) -> JsPromise[JsValue] {
           run.totals[run.prefix - 1] = run.totals[run.prefix - 1] + spent
         }
       }
-      run.frame = run.frame + 1
-      if run.frame > run.count {
-        run.frame = 0
-        run.prefix = run.prefix + 1
+      run.prefix = run.prefix + 1
+      if run.prefix > run.names.length() {
+        run.prefix = 0
+        run.frame = run.frame + 1
       }
       let next = gpu_profile_next(run)
       to_js(next)
@@ -2640,12 +2690,24 @@ fn gpu_profile_passes(
   plan : JsValue,
   graph : JsObject,
   frames : Int32,
+  other~ : JsValue = js_null(),
+  other_graph~ : JsObject,
 ) -> JsPromise[JsValue] {
-  let count = if frames < 1 { 1 } else if frames > 60 { 60 } else { frames }
+  // the runs counted for every prefix, from the frames asked for
+  let count = if frames < 16 { 2 } else if frames > 64 { 8 } else { frames / 8 }
   renderer.profile_names.clear()
   renderer.profile_step = 0
-  renderer.profile_stop = 999
-  let failure = gpu_profile_render(renderer, plan, graph)
+  renderer.profile_stop = -1
+  // the plan the names are found by has to follow a frame of the other one, or the scene
+  // would not count as changed and the passes only a changed scene draws would stay unnamed
+  let mut failure = ""
+  if !js_is_null(other) {
+    failure = gpu_profile_render(renderer, other, other_graph)
+  }
+  if failure == "" {
+    renderer.profile_stop = 999
+    failure = gpu_profile_render(renderer, plan, graph)
+  }
   renderer.profile_stop = -1
   if failure != "" {
     return js_promise_reject(js_error(failure))
@@ -2663,12 +2725,15 @@ fn gpu_profile_passes(
     renderer,
     plan,
     graph,
+    other,
+    other_graph,
     names,
     totals,
     count,
     baseline: 0.0F,
     prefix: 0,
     frame: 0,
+    turn: 0,
   })
 }
 

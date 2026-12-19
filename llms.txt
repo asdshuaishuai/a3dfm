@@ -668,7 +668,7 @@ A rejected command changes nothing, so fix it and send the batch again. The diag
 - MO: 10 criteria (section 2.3)
 - CC: 23 criteria (section 2.4)
 - a criterion is one of: 现有, 部分, 需补, 先红, 现无, 不排 (exists, partly there, to be added, red on purpose, absent, not scheduled); a red one is a test marked todo, and the full gate stays green
-- the register only grows: 60 entries say when each was added; a criterion is retired, relaxed or rebaselined only by another entry
+- the register only grows: 61 entries say when each was added; a criterion is retired, relaxed or rebaselined only by another entry
 
 ## Field opcodes: the nodes of a bakeTexture program
 

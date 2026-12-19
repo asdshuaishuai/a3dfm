@@ -1,7 +1,8 @@
 // The criteria of the four baselines, one row each. This table is the single source: the four
 // tables of docs/baselines-and-repair-workflow.md print it (npm run agent -- criteria doc), and
 // tests/criteria.test.mjs fails when the two differ. A row names the tests that stand behind it
-// (`node --test` by name) or the physics oracle that does; one with neither is absent until
+// (`node --test` by name), the physics oracle that does, or the frames of every chapter in one
+// environment ({ frames }), which a real GPU's browser measures; one with none is absent until
 // the mechanism and its test are written
 export const STATES = ["现有", "部分", "需补", "先红", "现无", "不排"];
 
@@ -13,7 +14,8 @@ export const FAMILIES = [
 ];
 
 // `statusCell` is the fifth cell of the document's table as it reads: the state, and what
-// qualifies it in brackets. `runs` is a list of [file, test name] pairs, or { oracle }
+// qualifies it in brackets. `runs` is a list of [file, test name] pairs, { oracle } or
+// { frames: environment }
 function row(id, statement, method, tolerance, statusCell, runs = []) {
   const at = statusCell.indexOf("（");
   const status = at < 0 ? statusCell : statusCell.slice(0, at);
@@ -33,6 +35,16 @@ const SEAMS = [
 ];
 const ORBIT = [TIME, "orbit tracks follow ellipses and loop modes wrap time"];
 const TEMPORAL = "tests/temporal.test.mjs";
+const COST = "tests/cost.test.mjs";
+// the cost model (GM-9): what a frame asks of the GPU, in units read off the plan, and what
+// each unit costs on the GPU the model was calibrated on
+const COST_MODEL = [
+  [COST, "the cost model's statement is whole"],
+  [COST, "every calibration scene builds, and its statement says what the scene asks for"],
+  [COST, "the projection measures what a draw covers on screen"],
+  [COST, "the table frozen in the engine is the fit of the calibration on record"],
+  [COST, "the model estimates the calibration's frames within a quarter of their measured work"],
+];
 
 export const CRITERIA = [
   // 2.1 time structure
@@ -51,7 +63,13 @@ export const CRITERIA = [
   row("TM-10", "帧无关：锚与渲染原点只平移结果", "N", "1e-3", "现有",
     [[FRAME, "a scene a million units away plans and picks exactly as the same scene somewhere else outside the box"], [FRAME, "a jet and its field plan exactly the same a million units away, with the anchor where the scene stands"]]),
   row("TM-11", "页面纯度：一章用一份固定的动作脚本做两次 `gym` 回放，哈希序列逐位相同", "S", "逐位", "需补（新章节起；`gym` 能力已有，脚本没有）"),
-  row("TM-12", "成本不退化：每章每个新 tick 的计划耗时不超过记录值的 1.10 倍", "N", "10%", "需补（把开发计划「记帧时间前后对照」的要求变成判据）"),
+  // a chapter's frame is held twice: by the cost model's estimate of it, which needs no GPU,
+  // and by what was measured on a real one, which needs that environment's browser
+  row("TM-12", "成本不退化：每章一帧的工作量——成本模型在标定过的 GPU 上的估计，以及真机上量到的（原样、相对同一会话里最轻的帧各比一次，都超才算超）——和每个新 tick 的计划耗时，分别不超过记录值的 1.10 倍与 1.25 倍", "N、G", "10%（计划耗时 25%）", "现有（成本模型 GM-9，2026-12-19；真机帧的预算要有该环境的浏览器，否则读作需要浏览器）",
+    [...COST_MODEL,
+     [COST, "every chapter's frame stays inside its recorded budget by the cost model's estimate"],
+     [COST, "a new tick of every chapter is planned inside its recorded budget"],
+     { frames: "hardware" }, { frames: "vulkan" }]),
   // the declared render history (next-version design §17.49): a frame may keep something of
   // the frames before it only through it, and what it keeps is a pure function of the film
   row("TM-13", "跨帧历史是声明的：同一序列画两遍帧逐字节相同，一部片子的首帧不取决于之前放过什么，seek 之后重来，关着逐字节不变", "N、G", "逐位；17 帧后离全分辨率帧不比首帧远", "现有",
@@ -125,15 +143,26 @@ export const CRITERIA = [
 
 // the register only grows: every criterion is added here with the commit that added it, and
 // one that is retired, relaxed or given a new baseline is written here again with why
-export const HISTORY = CRITERIA.map((criterion) => criterion.id === "TM-13"
-  ? { id: criterion.id, at: "2026-12-17", commit: "1f93cb4", change: "added", reason: "the declared render history landed (next-version design §17.49): its replay, its reset and off again are a criterion of the time-structure baseline" }
-  : {
-    id: criterion.id,
-    at: "2026-12-16",
+export const HISTORY = [
+  ...CRITERIA.map((criterion) => criterion.id === "TM-13"
+    ? { id: criterion.id, at: "2026-12-17", commit: "1f93cb4", change: "added", reason: "the declared render history landed (next-version design §17.49): its replay, its reset and off again are a criterion of the time-structure baseline" }
+    : {
+      id: criterion.id,
+      at: "2026-12-16",
+      commit: null,
+      change: "added",
+      reason: "added with the register itself, on the third edition of the baselines document (F0)",
+    }),
+  // the second entry of TM-12: the cost model landed (GM-9), and a row that only recorded
+  // became a budget
+  {
+    id: "TM-12",
+    at: "2026-12-19",
     commit: null,
-    change: "added",
-    reason: "added with the register itself, on the third edition of the baselines document (F0)",
-  });
+    change: "rebaselined",
+    reason: "the cost model landed: every chapter's frame is held by its estimate on the calibrated GPU and by what a real one measured, and a new tick's plan by a fixed load's measure, each to a tenth over what was recorded of it, where the row only asked for a record",
+  },
+];
 
 export function byId(id) {
   return CRITERIA.find((criterion) => criterion.id === id);

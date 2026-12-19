@@ -99,12 +99,12 @@ fn mesh_param(params : FixedArray[Int32], index : Int32) -> Float {
 
 ///|
 fn mesh_cos(angle : Float) -> Float {
-  Float::from_double(@math.cos(angle.to_double()))
+  Float::from_double(@fixed.dcos(angle.to_double()))
 }
 
 ///|
 fn mesh_sin(angle : Float) -> Float {
-  Float::from_double(@math.sin(angle.to_double()))
+  Float::from_double(@fixed.dsin(angle.to_double()))
 }
 
 ///|

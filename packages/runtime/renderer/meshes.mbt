@@ -459,12 +459,12 @@ fn torus_mesh() -> JsObject {
   let indices : Array[UInt32] = []
   for major in 0..<major_segments {
     let u = major.to_double() * 6.283185307179586 / major_segments.to_double()
-    let cos_u = Float::from_double(@math.cos(u))
-    let sin_u = Float::from_double(@math.sin(u))
+    let cos_u = Float::from_double(@core.dcos(u))
+    let sin_u = Float::from_double(@core.dsin(u))
     for minor in 0..<minor_segments {
       let v = minor.to_double() * 6.283185307179586 / minor_segments.to_double()
-      let cos_v = Float::from_double(@math.cos(v))
-      let sin_v = Float::from_double(@math.sin(v))
+      let cos_v = Float::from_double(@core.dcos(v))
+      let sin_v = Float::from_double(@core.dsin(v))
       let radius = major_radius + minor_radius * cos_v
       vertices.push(radius * cos_u)
       vertices.push(minor_radius * sin_v)
@@ -500,8 +500,8 @@ fn cylinder_mesh() -> JsObject {
   let indices : Array[UInt32] = []
   for index in 0..<segments {
     let angle = index.to_double() * 6.283185307179586 / segments.to_double()
-    let x = Float::from_double(@math.cos(angle))
-    let z = Float::from_double(@math.sin(angle))
+    let x = Float::from_double(@core.dcos(angle))
+    let z = Float::from_double(@core.dsin(angle))
     vertices.push(x)
     vertices.push(-1.0F)
     vertices.push(z)
@@ -536,8 +536,8 @@ fn cylinder_mesh() -> JsObject {
   let bottom_start = vertices.length() / 6
   for index in 0..<segments {
     let angle = index.to_double() * 6.283185307179586 / segments.to_double()
-    let x = Float::from_double(@math.cos(angle))
-    let z = Float::from_double(@math.sin(angle))
+    let x = Float::from_double(@core.dcos(angle))
+    let z = Float::from_double(@core.dsin(angle))
     vertices.push(x)
     vertices.push(-1.0F)
     vertices.push(z)
@@ -555,8 +555,8 @@ fn cylinder_mesh() -> JsObject {
   let top_start = vertices.length() / 6
   for index in 0..<segments {
     let angle = index.to_double() * 6.283185307179586 / segments.to_double()
-    let x = Float::from_double(@math.cos(angle))
-    let z = Float::from_double(@math.sin(angle))
+    let x = Float::from_double(@core.dcos(angle))
+    let z = Float::from_double(@core.dsin(angle))
     vertices.push(x)
     vertices.push(1.0F)
     vertices.push(z)

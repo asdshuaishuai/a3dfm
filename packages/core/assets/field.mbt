@@ -201,12 +201,12 @@ pub fn field_hash_unsigned(
 
 ///|
 pub fn field_sine(value : Float) -> Float {
-  Float::from_double(@math.sin(value.to_double()))
+  Float::from_double(@fixed.dsin(value.to_double()))
 }
 
 ///|
 pub fn field_cosine(value : Float) -> Float {
-  Float::from_double(@math.cos(value.to_double()))
+  Float::from_double(@fixed.dcos(value.to_double()))
 }
 
 ///|
@@ -624,7 +624,7 @@ fn field_eval(
       FIELD_MAX => if a > b { a } else { b }
       FIELD_POW => @math.powf(if a < 0.0F { 0.0F } else { a }, b)
       FIELD_ATAN2 =>
-        Float::from_double(@math.atan2(a.to_double(), b.to_double()))
+        Float::from_double(@fixed.datan2(a.to_double(), b.to_double()))
       FIELD_STEP => if b < a { 0.0F } else { 1.0F }
       FIELD_LT => if a < b { 1.0F } else { 0.0F }
       FIELD_GT => if a > b { 1.0F } else { 0.0F }
@@ -636,7 +636,7 @@ fn field_eval(
       FIELD_SQRT => a.sqrt()
       FIELD_SIN => field_sine(a)
       FIELD_COS => field_cosine(a)
-      FIELD_EXP => Float::from_double(@math.exp(a.to_double()))
+      FIELD_EXP => Float::from_double(@fixed.dexp(a.to_double()))
       FIELD_SMOOTH => field_smooth(a)
       FIELD_CLAMP01 => if a < 0.0F { 0.0F } else if a > 1.0F { 1.0F } else { a }
       FIELD_MIX => a + (b - a) * c

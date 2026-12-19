@@ -278,7 +278,7 @@ fn build_petal(
 
 ///|
 fn mesh_exp(value : Float) -> Float {
-  Float::from_double(@math.exp(value.to_double()))
+  Float::from_double(@fixed.dexp(value.to_double()))
 }
 
 ///|

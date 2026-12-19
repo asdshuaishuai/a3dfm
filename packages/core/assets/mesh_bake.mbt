@@ -222,7 +222,7 @@ fn bake_curvature(mesh : Mesh, vertex_count : Int32) -> FixedArray[Float] {
         } else if dot < -1.0F {
           3.1415927F
         } else {
-          Float::from_double(@math.acos(dot.to_double()))
+          Float::from_double(@fixed.dacos(dot.to_double()))
         }
       }
       let mean = total / Float::from_int(end - start)
@@ -309,8 +309,8 @@ fn bake_mesh(
         let r2 = bake_random(seed, index, sample * 2 + 1)
         let rho = r2.sqrt()
         let theta = 6.2831853F * r1
-        let lx = rho * Float::from_double(@math.cos(theta.to_double()))
-        let ly = rho * Float::from_double(@math.sin(theta.to_double()))
+        let lx = rho * Float::from_double(@fixed.dcos(theta.to_double()))
+        let ly = rho * Float::from_double(@fixed.dsin(theta.to_double()))
         let lz = (1.0F - r2).sqrt()
         let dx = tx / tl * lx + bx * ly + nx * lz
         let dy = ty / tl * lx + by * ly + ny * lz

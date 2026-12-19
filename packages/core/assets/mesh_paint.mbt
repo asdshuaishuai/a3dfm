@@ -1317,7 +1317,7 @@ fn paint_faces(
   let east = Array::make(row * row, 0.0F)
   let south = Array::make(row * row, 0.0F)
   let turn = @math.PI / 180.0
-  let limit = Float::from_double(@math.cos(seam.to_double() * turn))
+  let limit = Float::from_double(@fixed.dcos(seam.to_double() * turn))
   for y in 0..<n {
     for x in 0..<n {
       let at = y * n + x

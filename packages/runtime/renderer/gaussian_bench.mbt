@@ -91,8 +91,8 @@ fn gaussian_bench_batch(
       (0.6F + gaussian_bench_seed_unit(seed, index, 4) * 0.8F)
     source[base + 4] = radius
     let angle = gaussian_bench_seed_unit(seed, index, 5) * 6.2831855F
-    source[base + 5] = Float::from_double(@math.cos(angle.to_double()))
-    source[base + 6] = Float::from_double(@math.sin(angle.to_double()))
+    source[base + 5] = Float::from_double(@core.dcos(angle.to_double()))
+    source[base + 6] = Float::from_double(@core.dsin(angle.to_double()))
     source[base + 7] = 0.25F + gaussian_bench_seed_unit(seed, index, 6) * 0.75F
     source[base + 8] = 0.25F + gaussian_bench_seed_unit(seed, index, 7) * 0.75F
     source[base + 9] = 0.25F + gaussian_bench_seed_unit(seed, index, 8) * 0.75F

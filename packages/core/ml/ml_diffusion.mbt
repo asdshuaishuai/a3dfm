@@ -852,7 +852,7 @@ pub fn diffusion_field_stripes(
   for y in 0..<height {
     for x in 0..<width {
       let wave = Float::from_double(
-          @math.sin(Float::from_int(x).to_double() * frequency),
+          @fixed.dsin(Float::from_int(x).to_double() * frequency),
         ) *
         0.3F
       output[y * width + x] = clamp_float(
@@ -880,9 +880,9 @@ fn rippled_field(width : Int32, height : Int32) -> FixedArray[Float] {
     for x in 0..<width {
       let fx = Float::from_int(x) * 0.3F
       let fy = Float::from_int(y) * 0.21F
-      field[y * width + x] = Float::from_double(@math.sin(fx.to_double())) *
+      field[y * width + x] = Float::from_double(@fixed.dsin(fx.to_double())) *
         0.4F +
-        Float::from_double(@math.cos(fy.to_double())) * 0.2F -
+        Float::from_double(@fixed.dcos(fy.to_double())) * 0.2F -
         0.05F
     }
   }

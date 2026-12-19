@@ -112,7 +112,7 @@ fn uv_build_seam_charts(
   }
   let angle_active = angle > 0.0F && angle < 180.0F
   let cos_threshold = if angle_active {
-    Float::from_double(@math.cos((angle * 3.1415927F / 180.0F).to_double()))
+    Float::from_double(@core.dcos((angle * 3.1415927F / 180.0F).to_double()))
   } else {
     -2.0F
   }

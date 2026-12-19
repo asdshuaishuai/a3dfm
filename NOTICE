@@ -249,6 +249,13 @@ notice carries what those licenses ask to be carried along with a distribution.
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+3. fdlibm, adapted in packages/core/fixed/softmath.mbt
+   http://www.netlib.org/fdlibm
+   packages/core/fixed/softmath.mbt is this project's file for the engine's own double-precision sine, cosine, tangent, exponent and arc functions,
+   adapted from fdlibm. Its notice, as it stands at the top of that file:
+     Copyright (C) 1993, 2004 Sun Microsystems, Inc. All rights reserved.
+     Developed at SunSoft, a Sun Microsystems, Inc. business.
+     Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.
 
 ------------------------------------------------------------------------
 Reference copy read from moonbitlang/core 1.0.0-rc2+ca74ebe6d (1561 source files).

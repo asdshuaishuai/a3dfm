@@ -108,8 +108,8 @@ fn strand_state(state : EngineState, value : JsValue) -> MeshBuildResult {
     for side in 0..<sides {
       let angle = 6.2831855F * Float::from_int(side) / Float::from_int(sides) +
         turn
-      let cos = @math.cos(angle.to_double())
-      let sin = @math.sin(angle.to_double())
+      let cos = @core.dcos(angle.to_double())
+      let sin = @core.dsin(angle.to_double())
       let ox = Float::from_double(cos) * nx + Float::from_double(sin) * bx
       let oy = Float::from_double(cos) * ny + Float::from_double(sin) * by
       let oz = Float::from_double(cos) * nz + Float::from_double(sin) * bz
@@ -225,7 +225,7 @@ fn drape_state(state : EngineState, value : JsValue) -> MeshBuildResult {
       let u = Float::from_int(column) / Float::from_int(columns)
       let x = (u - 0.5F) * width
       let fold = if folds > 0 {
-        @math.sin((6.2831855F * Float::from_int(folds) * u).to_double())
+        @core.dsin((6.2831855F * Float::from_int(folds) * u).to_double())
       } else {
         0.0
       }

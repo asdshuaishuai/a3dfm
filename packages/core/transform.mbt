@@ -266,15 +266,15 @@ test "entity rotation matrices are orthonormal for every angle combination" {
 test "zero angle shortcuts and batched matrices are bit identical" {
   assert_eq(
     Float::from_double(turn_cos(0.0)).reinterpret_as_int(),
-    Float::from_double(@math.cos(0.0)).reinterpret_as_int(),
+    Float::from_double(dcos(0.0)).reinterpret_as_int(),
   )
   assert_eq(
     Float::from_double(turn_sin(0.0)).reinterpret_as_int(),
-    Float::from_double(@math.sin(0.0)).reinterpret_as_int(),
+    Float::from_double(dsin(0.0)).reinterpret_as_int(),
   )
   assert_eq(
     Float::from_double(turn_cos(0.4)).reinterpret_as_int(),
-    Float::from_double(@math.cos(0.4)).reinterpret_as_int(),
+    Float::from_double(dcos(0.4)).reinterpret_as_int(),
   )
   let world = World::new()
   world.reset(5U)

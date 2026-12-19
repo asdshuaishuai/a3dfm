@@ -62,7 +62,7 @@ pub fn SkyTable::new() -> SkyTable {
 
 ///|
 fn sky_tan(value : Float) -> Float {
-  Float::from_double(@math.tan(value.to_double()))
+  Float::from_double(@fixed.dtan(value.to_double()))
 }
 
 ///|
@@ -90,7 +90,7 @@ fn sky_ring_share(theta : Float, delta : Float) -> Float {
   } else {
     edge
   }
-  Float::from_double(@math.acos(edge.to_double())) / 3.1415927F
+  Float::from_double(@fixed.dacos(edge.to_double())) / 3.1415927F
 }
 
 ///|
@@ -106,7 +106,7 @@ fn sky_lobe_build(table : SkyTable) -> Unit {
   for word in 0..<SKY_LOBE_WORDS {
     let cosine = -span +
       2.0F * span * Float::from_int(word) / Float::from_int(SKY_LOBE_WORDS - 1)
-    deltas[word] = Float::from_double(@math.asin(cosine.to_double()))
+    deltas[word] = Float::from_double(@fixed.dasin(cosine.to_double()))
   }
   let shares = FixedArray::make(SKY_LOBE_WORDS, 0.0F)
   let mut total = 0.0F
@@ -174,12 +174,12 @@ fn sky_smooth(low : Float, high : Float, value : Float) -> Float {
 
 ///|
 fn sky_cos(value : Float) -> Float {
-  Float::from_double(@math.cos(value.to_double()))
+  Float::from_double(@fixed.dcos(value.to_double()))
 }
 
 ///|
 fn sky_sin(value : Float) -> Float {
-  Float::from_double(@math.sin(value.to_double()))
+  Float::from_double(@fixed.dsin(value.to_double()))
 }
 
 ///|

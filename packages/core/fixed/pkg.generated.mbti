@@ -40,7 +40,23 @@ pub fn clamp(Int32, Int32, Int32) -> Int32
 
 pub fn cos_q(Int32) -> Int32
 
+pub fn dacos(Double) -> Double
+
+pub fn dasin(Double) -> Double
+
+pub fn datan(Double) -> Double
+
+pub fn datan2(Double, Double) -> Double
+
+pub fn dcos(Double) -> Double
+
+pub fn dexp(Double) -> Double
+
 pub fn div(Int32, Int32) -> Int32
+
+pub fn dsin(Double) -> Double
+
+pub fn dtan(Double) -> Double
 
 pub fn fixed_float(Int32) -> Float
 
@@ -73,6 +89,22 @@ pub fn ray_triangle(RayHit, Float, Float, Float, Float, Float, Float, Float, Flo
 pub fn scatter_edge_rate(Float, Float, Float) -> Float
 
 pub fn sin_q(Int32) -> Int32
+
+pub fn soft_acos(Double) -> Double
+
+pub fn soft_asin(Double) -> Double
+
+pub fn soft_atan(Double) -> Double
+
+pub fn soft_atan2(Double, Double) -> Double
+
+pub fn soft_cos(Double) -> Double
+
+pub fn soft_exp(Double) -> Double
+
+pub fn soft_sin(Double) -> Double
+
+pub fn soft_tan(Double) -> Double
 
 pub fn turn_cos(Double) -> Double
 

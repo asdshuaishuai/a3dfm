@@ -31,7 +31,7 @@ pub fn turn_cos(angle : Double) -> Double {
   if angle == 0.0 {
     1.0
   } else {
-    @math.cos(angle)
+    dcos(angle)
   }
 }
 
@@ -40,7 +40,7 @@ pub fn turn_sin(angle : Double) -> Double {
   if angle == 0.0 {
     0.0
   } else {
-    @math.sin(angle)
+    dsin(angle)
   }
 }
 

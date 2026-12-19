@@ -36,7 +36,7 @@ fn transport_normal(
   rotate_about_angle(
     normal,
     mesh_unit(axis_x, axis_y, axis_z),
-    Float::from_double(@math.atan2(sine.to_double(), cosine.to_double())),
+    Float::from_double(@fixed.datan2(sine.to_double(), cosine.to_double())),
   )
 }
 
@@ -71,7 +71,7 @@ fn signed_angle(
   let cross_z = from.0 * to.1 - from.1 * to.0
   let sine = cross_x * axis.0 + cross_y * axis.1 + cross_z * axis.2
   let cosine = from.0 * to.0 + from.1 * to.1 + from.2 * to.2
-  Float::from_double(@math.atan2(sine.to_double(), cosine.to_double()))
+  Float::from_double(@fixed.datan2(sine.to_double(), cosine.to_double()))
 }
 
 ///|

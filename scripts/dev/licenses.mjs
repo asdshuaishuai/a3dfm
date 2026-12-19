@@ -11,7 +11,7 @@
 //                                                     installs a newer toolchain)
 //
 // What is published and what it carries. engine.wasm, runtime.js and demo.js hold this
-// project's own code (AGPL-3.0-only, the file LICENSE) and two things that are not this
+// project's own code (AGPL-3.0-only, the file LICENSE) and three things that are not this
 // project's:
 //
 //   - code compiled from the MoonBit core library (moonbitlang/core): Apache-2.0, with a
@@ -22,6 +22,10 @@
 //   - parts of the MoonBit compiler's runtime, which the compiler embeds in what it
 //     generates. The compiler is under the MoonBit Public Source License, whose compiler
 //     exception lets the embedded parts be conveyed under the MIT License.
+//   - this project's own files that are adapted from a source under another license (the
+//     `adapted` list below). What those licenses ask is that the source's notice is kept,
+//     in the file and in this notice; the check reads the file, so an edit that drops the
+//     notice there is refused.
 //
 // The core library is not pinned: `moon` installs its latest version, so the one on the
 // machine that builds (`scripts/dev/copy-wasm.mjs`) is the one the published files were
@@ -49,6 +53,23 @@ export const compiler = {
   licenseUrl: "https://github.com/moonbitlang/moonbit-compiler/blob/main/LICENSE.TXT",
   exception: "As an exception, if, as a result of your compiling your source code, portions of this Program are embedded into the output source code or object code, you may convey such embedded portions under the MIT License.",
 };
+
+// This project's own files that are adapted from a source under another license, and the
+// notice that source asks to have kept. The first line of softmath.mbt's header says what it
+// is; the lines after it are fdlibm's notice, which the check reads back from the file.
+export const adapted = [
+  {
+    file: "packages/core/fixed/softmath.mbt",
+    name: "fdlibm",
+    url: "http://www.netlib.org/fdlibm",
+    what: "the engine's own double-precision sine, cosine, tangent, exponent and arc functions",
+    notice: [
+      "Copyright (C) 1993, 2004 Sun Microsystems, Inc. All rights reserved.",
+      "Developed at SunSoft, a Sun Microsystems, Inc. business.",
+      "Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.",
+    ],
+  },
+];
 
 const mit = `${compiler.copyright}
 
@@ -142,8 +163,8 @@ export function toolchain() {
 const rule = (character) => character.repeat(72);
 const fenced = (text) => text.trimEnd().split("\n").map((line) => `    ${line}`).join("\n");
 
-// The part of a NOTICE that is about the two third-party pieces. It is the same in the
-// published NOTICE and in the reference copy; only the lines around it differ.
+// The part of a NOTICE that is about the third-party pieces. It is the same in the published
+// NOTICE and in the reference copy; only the lines around it differ.
 export function thirdPartySection(core) {
   const inside = core.others.length
     ? `after it, the copyright notices that stand inside its sources for code it\n   was adapted from.`
@@ -186,7 +207,12 @@ ${core.others.map((line) => `     ${line}`).join("\n")}
    Those embedded parts are conveyed under the MIT License:
 
 ${fenced(mit)}
-`;
+${adapted.map((entry, index) => `${index + 3}. ${entry.name}, adapted in ${entry.file}
+   ${entry.url}
+   ${entry.file} is this project's file for ${entry.what},
+   adapted from ${entry.name}. Its notice, as it stands at the top of that file:
+${entry.notice.map((line) => `     ${line}`).join("\n")}
+`).join("\n")}`;
 }
 
 // The NOTICE published with a build: the source it was built from, and the toolchain
@@ -234,8 +260,9 @@ const normalise = (text) => text.split("\n").map((line) => line.trim()).filter(B
 
 // What is wrong with the repository's copies for the core library installed here. Nothing
 // means they may be published from: a copy of the license is kept, and every line of the
-// installed NOTICE, every copyright line on its sources and the compiler's part are carried
-export function problems(core, { license = readFileSync(apacheCopy, "utf8"), notice = readFileSync(reference, "utf8") } = {}) {
+// installed NOTICE, every copyright line on its sources and the compiler's part are carried;
+// and every adapted file still stands its source's notice at its top, which NOTICE carries too
+export function problems(core, { license = readFileSync(apacheCopy, "utf8"), notice = readFileSync(reference, "utf8"), sources = {} } = {}) {
   const found = [];
   if (!/^\s*Apache License\s+Version 2\.0, January 2004/.test(core.license)) found.push(`${core.dir}: LICENSE is not the Apache License, Version 2.0`);
   if (core.notice.trim() === "") found.push(`${core.dir}: NOTICE is empty`);
@@ -245,6 +272,13 @@ export function problems(core, { license = readFileSync(apacheCopy, "utf8"), not
   const carried = new Set(normalise(notice));
   for (const line of [...normalise(core.notice), ...core.copyrights, ...core.others, compiler.copyright, compiler.exception, mit.split("\n")[0]]) {
     if (!carried.has(line)) found.push(`NOTICE does not carry: ${line.slice(0, 100)}`);
+  }
+  for (const entry of adapted) {
+    const source = entry.file in sources ? sources[entry.file] : readFileSync(join(root, entry.file), "utf8");
+    for (const line of entry.notice) {
+      if (!source.split("\n").some((text) => text.replace(/^\s*\/\//, "").trim() === line)) found.push(`${entry.file} does not keep the notice of ${entry.name}: ${line.slice(0, 100)}`);
+      if (!carried.has(line)) found.push(`NOTICE does not carry: ${line.slice(0, 100)}`);
+    }
   }
   return found;
 }

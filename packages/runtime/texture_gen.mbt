@@ -117,7 +117,7 @@ fn wood_sample(
   let wander = @core.tile_noise(u * 7.0F, across * 1.0 + index, 7, 1, seed + 3)
   let phase = TEXTURE_TWO_PI *
     (across * (15.0 + 5.0 * swell) + 0.3 * warp + 0.1 * wander)
-  let ring = 0.5F + 0.5F * Float::from_double(@math.cos(phase.to_double()))
+  let ring = 0.5F + 0.5F * Float::from_double(@core.dcos(phase.to_double()))
   let grain = ring * ring * ring
   let fibre = @core.tile_noise(u * 420.0F, across * 90.0F, 420, 90, seed + 5)
   let blotch = @core.tile_noise(
@@ -165,7 +165,7 @@ fn wood_relief(u : Float, v : Float, seed : Int32) -> Float {
   let wander = @core.tile_noise(u * 7.0F, across * 1.0 + index, 7, 1, seed + 3)
   let phase = TEXTURE_TWO_PI *
     (across * (15.0 + 5.0 * swell) + 0.3 * warp + 0.1 * wander)
-  let ring = 0.5F + 0.5F * Float::from_double(@math.cos(phase.to_double()))
+  let ring = 0.5F + 0.5F * Float::from_double(@core.dcos(phase.to_double()))
   let grain = ring * ring * ring
   let fibre = @core.tile_noise(u * 96.0F, across * 48.0F, 96, 48, seed + 5)
   let blotch = @core.tile_noise(
@@ -257,7 +257,7 @@ fn water_relief(u : Float, v : Float, seed : Int32) -> Float {
     let phase = TEXTURE_TWO_PI *
       (Float::from_int(wave.0) * u + Float::from_int(wave.1) * v) +
       wave.3
-    value = value + wave.2 * Float::from_double(@math.sin(phase.to_double()))
+    value = value + wave.2 * Float::from_double(@core.dsin(phase.to_double()))
   }
   value
 }

@@ -2766,8 +2766,8 @@ fn render_still(
     renderer.jitter_y = (radical_inverse(sample, 2) - 0.5) * 0.25
     let turn = 6.2831853F * radical_inverse(sample, 7)
     let reach = aperture * radical_inverse(sample, 5).sqrt()
-    renderer.lens_x = reach * Float::from_double(@math.cos(turn.to_double()))
-    renderer.lens_y = reach * Float::from_double(@math.sin(turn.to_double()))
+    renderer.lens_x = reach * Float::from_double(@core.dcos(turn.to_double()))
+    renderer.lens_y = reach * Float::from_double(@core.dsin(turn.to_double()))
     // the shader divides by the focus distance, so it never reaches zero
     renderer.lens_focus = if focus < 0.05F { 0.05F } else { focus }
     render_webgpu_plan(renderer, plan, graph)

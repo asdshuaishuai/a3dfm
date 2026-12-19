@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { engines, scripts, bannerOf, licenseOf, publish, sections, sourceOf, sourcePage, textPage, withBanner, withLicenseSection } from "../scripts/dev/copy-wasm.mjs";
 import { engineBytes } from "../scripts/dev/engine.mjs";
-import { compiler, coreLibrary, problems, readCore, referenceNotice, repository } from "../scripts/dev/licenses.mjs";
+import { adapted, compiler, coreLibrary, problems, readCore, referenceNotice, repository, thirdPartySection } from "../scripts/dev/licenses.mjs";
 
 // What `npm run build` publishes carries the licenses of everything in it. The third-party
 // notices are read from the MoonBit toolchain that builds — never typed — so these tests
@@ -76,6 +76,35 @@ test("the repository's copies carry every notice the installed toolchain's core 
   assert.ok(problems(core, { notice: dropped }).some((line) => line.startsWith("NOTICE does not carry: ")));
   // a notice written from the installed library passes by construction
   assert.deepEqual(problems(core, { notice: referenceNotice(core) }), []);
+});
+
+test("a file of this project adapted from another source keeps that source's notice, there and in NOTICE", () => {
+  const core = readCore(coreLibrary());
+  assert.deepEqual(adapted.map((entry) => entry.name), ["fdlibm"]);
+  const notice = read("NOTICE");
+  const section = thirdPartySection(core);
+  for (const entry of adapted) {
+    const source = read(entry.file);
+    for (const line of entry.notice) {
+      // verbatim at the top of the file, as a comment line
+      assert.ok(source.split("\n").includes(`// ${line}`), `${entry.file} does not keep: ${line.slice(0, 80)}`);
+      assert.ok(notice.includes(`     ${line}`), `NOTICE does not carry: ${line.slice(0, 80)}`);
+      assert.ok(section.includes(`     ${line}`));
+    }
+    assert.ok(section.includes(`3. ${entry.name}, adapted in ${entry.file}`));
+    assert.ok(section.includes(`${entry.file} is this project's file for ${entry.what}`));
+  }
+  assert.deepEqual(problems(core), []);
+  // a file edited until it no longer carries the notice is refused, and so is a NOTICE without it
+  const forgot = "// a file that forgot where it came from\npub fn f() -> Int32 { 1 }\n";
+  const without = problems(core, { sources: { [adapted[0].file]: forgot } });
+  assert.equal(without.length, adapted[0].notice.length, without.join("\n"));
+  assert.ok(without.every((line) => line.startsWith(`${adapted[0].file} does not keep the notice of fdlibm: `)), without.join("\n"));
+  // the notice kept, but rewrapped, is not the notice
+  const wrapped = forgot + adapted[0].notice.map((line) => `// ${line.slice(0, 60)}\n// ${line.slice(60)}`).join("");
+  assert.equal(problems(core, { sources: { [adapted[0].file]: wrapped } }).length, adapted[0].notice.length);
+  const dropped = notice.replace(adapted[0].notice[2], "");
+  assert.ok(problems(core, { notice: dropped }).some((line) => line.startsWith("NOTICE does not carry: Permission to use")));
 });
 
 test("a core library with a header the script does not know is refused, not published", async () => {

@@ -336,25 +336,28 @@ test("inside a revision the digests describe the candidate, and a rollback bring
 
 test("what a receipt costs: a plan evaluation and a pass over the installed bytes", () => {
   const engine = fresh();
+  // a digest reads the scene and changes nothing, so each cost is the quickest of three:
+  // on a loaded machine the small side of a ratio can be held up long enough to spoil it
+  const digest = () => Math.min(engine.canonicalDigest().ms, engine.canonicalDigest().ms, engine.canonicalDigest().ms);
   base(engine);
-  const small = engine.canonicalDigest();
-  assert.ok(small.ms > 0 && small.ms < 500, `a small scene took ${small.ms} ms`);
+  const small = digest();
+  assert.ok(small > 0 && small < 500, `a small scene took ${small} ms`);
   const tile = new Uint8Array(512 * 512 * 4).fill(9);
   const texture = engine.uploadTexture({ width: 512, height: 512, pixels: tile, wrap: 1, filter: 1 });
   for (let index = 0; index < 8; index += 1) {
     const id = engine.spawn({ shape: "cube", position: [index - 4, 1, 3] }).lastSpawned;
     engine.texture(id, texture.id);
   }
-  const shared = engine.canonicalDigest();
+  const shared = digest();
   // one texture however many entities wear it: a megabyte is read once
-  assert.ok(shared.ms < 400, `one megabyte of texture took ${shared.ms} ms`);
+  assert.ok(shared < 400, `one megabyte of texture took ${shared} ms`);
   for (let index = 1; index < 8; index += 1) {
     const other = engine.uploadTexture({ width: 512, height: 512, pixels: new Uint8Array(512 * 512 * 4).fill(index), wrap: 1, filter: 1 });
     engine.normalTexture(index + 1, other.id);
   }
-  const eight = engine.canonicalDigest();
+  const eight = digest();
   // eight megabytes of texture: about fifty milliseconds a megabyte in Node
-  assert.ok(eight.ms > shared.ms * 2 && eight.ms < 8000, `eight megabytes of texture took ${eight.ms} ms`);
+  assert.ok(eight > shared * 2 && eight < 8000, `eight megabytes of texture took ${eight} ms`);
 });
 
 test("a plan the engine cannot render in one call is a receipt with the plan's code, and the diagnostics say why", () => {

@@ -330,7 +330,7 @@ fn build_tube(
     let bend = bend_axes[index]
     let m_scale = miter_scales[index]
     for column in 0..<=segments {
-      let phi = TWO_PI * mesh_ratio(column, segments)
+      let phi = mesh_round(column, segments)
       let cos_value = mesh_cos(phi)
       let sin_value = mesh_sin(phi)
       let dx = normal.0 * cos_value + binormal.0 * sin_value

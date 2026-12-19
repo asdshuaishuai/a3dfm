@@ -108,6 +108,34 @@ fn mesh_sin(angle : Float) -> Float {
 }
 
 ///|
+// The angle of a column round a whole turn. The column that closes the turn is the one
+// that opened it, to the bit: the sine of a whole turn is not zero in floating point, and
+// the two copies a builder writes for a seam stood one or two ulps apart — closed by the
+// welding tolerance, not by their own bits
+fn mesh_round(column : Int32, segments : Int32) -> Float {
+  if column == segments {
+    0.0F
+  } else {
+    TWO_PI * mesh_ratio(column, segments)
+  }
+}
+
+///|
+// the sine and the cosine of a polar angle counted ring by ring from one pole to the
+// other: exactly nothing and one at the poles, where the sine of a half turn is not zero
+// in floating point and a pole stood as a ring of copies
+fn mesh_polar(ring : Int32, rings : Int32) -> (Float, Float) {
+  if ring == 0 {
+    (0.0F, 1.0F)
+  } else if ring == rings {
+    (0.0F, -1.0F)
+  } else {
+    let theta = HALF_TURN * mesh_ratio(ring, rings)
+    (mesh_sin(theta), mesh_cos(theta))
+  }
+}
+
+///|
 fn mesh_unit(x : Float, y : Float, z : Float) -> (Float, Float, Float) {
   let length = (x * x + y * y + z * z).sqrt()
   if length < COLLINEAR {

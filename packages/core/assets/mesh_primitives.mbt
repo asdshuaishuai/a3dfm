@@ -109,11 +109,9 @@ fn build_sphere(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
   }
   let builder = MeshBuilder::new()
   for row in 0..<=rings {
-    let theta = HALF_TURN * mesh_ratio(row, rings)
-    let sin_theta = mesh_sin(theta)
-    let cos_theta = mesh_cos(theta)
+    let (sin_theta, cos_theta) = mesh_polar(row, rings)
     for column in 0..<=segments {
-      let phi = TWO_PI * mesh_ratio(column, segments)
+      let phi = mesh_round(column, segments)
       let x = sin_theta * mesh_cos(phi)
       let z = sin_theta * mesh_sin(phi)
       ignore(
@@ -203,7 +201,7 @@ fn build_cylinder(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
     let radius = radius_bottom + (radius_top - radius_bottom) * t
     let y = (t - 0.5F) * height
     for column in 0..<=segments {
-      let phi = TWO_PI * mesh_ratio(column, segments)
+      let phi = mesh_round(column, segments)
       let cos_value = mesh_cos(phi)
       let sin_value = mesh_sin(phi)
       let (nx, ny, nz) = mesh_unit(cos_value, slope, sin_value)
@@ -301,12 +299,18 @@ fn build_capsule(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
   let rows = cap_segments * 2
   let half = length / 2.0F
   for row in 0..<=rows {
-    let theta = HALF_TURN * (1.0F - mesh_ratio(row, rows))
-    let sin_theta = mesh_sin(theta)
-    let cos_theta = mesh_cos(theta)
+    // the poles exactly, as the sphere has them: the sine of a half turn is not nothing
+    let (sin_theta, cos_theta) = if row == 0 {
+      (0.0F, -1.0F)
+    } else if row == rows {
+      (0.0F, 1.0F)
+    } else {
+      let theta = HALF_TURN * (1.0F - mesh_ratio(row, rows))
+      (mesh_sin(theta), mesh_cos(theta))
+    }
     let center = if row <= cap_segments { -half } else { half }
     for column in 0..<=segments {
-      let phi = TWO_PI * mesh_ratio(column, segments)
+      let phi = mesh_round(column, segments)
       let x = sin_theta * mesh_cos(phi)
       let z = sin_theta * mesh_sin(phi)
       ignore(
@@ -341,11 +345,11 @@ fn build_torus(params : FixedArray[Int32]) -> Result[MeshBuilder, Int32] {
   }
   let builder = MeshBuilder::new()
   for i in 0..<=major_segments {
-    let phi = TWO_PI * mesh_ratio(i, major_segments)
+    let phi = mesh_round(i, major_segments)
     let cos_phi = mesh_cos(phi)
     let sin_phi = mesh_sin(phi)
     for j in 0..<=minor_segments {
-      let psi = TWO_PI * mesh_ratio(j, minor_segments)
+      let psi = mesh_round(j, minor_segments)
       let cos_psi = mesh_cos(psi)
       let sin_psi = mesh_sin(psi)
       let tube = major + minor * cos_psi

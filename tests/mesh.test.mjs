@@ -922,12 +922,16 @@ function readMesh(engine, id) {
   const exports = engine.exports;
   const length = exports.mesh_read(id);
   const view = new DataView(exports.memory.buffer, exports.mesh_address(), length);
-  const vertexCount = view.getUint32(0, true);
+  const vertexCount = view.getUint32(0, true), indexCount = view.getUint32(4, true);
   const vertices = [];
   for (let index = 0; index < vertexCount * 8; index += 1) {
     vertices.push(view.getFloat32(32 + index * 4, true));
   }
-  return { vertexCount, vertices };
+  const indices = new Uint32Array(indexCount);
+  for (let index = 0; index < indexCount; index += 1) {
+    indices[index] = view.getUint32(32 + vertexCount * 32 + index * 4, true);
+  }
+  return { vertexCount, vertices, indices };
 }
 
 test("Catmull-Clark subdivision produces a quad mesh with a topology report", () => {
@@ -1055,6 +1059,86 @@ test("a builder's seam neither splits a subdivided primitive nor reads as a boun
   const settled = [worst(8, 4, 1), worst(8, 4, 2), worst(8, 4, 3)];
   assert.ok(settled[1] > settled[0] && settled[2] > settled[1], `levels settle upward: ${settled}`);
   assert.ok(settled[1] - settled[0] > 2.5 * (settled[2] - settled[1]), `each level moves a third of the last: ${settled}`);
+});
+
+test("every builder that goes round a turn closes on the bits: welded by position alone, a closed kind has no boundary edge", () => {
+  const engine = create_agent_field(bytes);
+  const ring = (count) => Array.from({ length: count }, (_, index) => [Math.cos(2 * Math.PI * index / count), 0, Math.sin(2 * Math.PI * index / count)]);
+  // a built mesh read back, its vertices welded where the bits of their positions agree:
+  // no tolerance anywhere in this test. An edge of the welded surface is open when one
+  // triangle walks it, non-manifold when three or more do, and against the winding when
+  // its two triangles walk it the same way; two stored vertices that are not one place
+  // but stand within 1e-4 of each other are copies of a seam or of a pole. Before the
+  // closing column took the angle of the opening one, every closed kind had 6 to 142
+  // open edges welded this way and the copies of its seam stood an ulp or two apart
+  const welded = (spec) => {
+    const built = engine.buildMesh(spec);
+    assert.equal(built.code, 0, `${spec.kind} builds`);
+    const { vertexCount, vertices, indices } = readMesh(engine, built.id);
+    const places = new Map();
+    const weld = new Int32Array(vertexCount);
+    for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+      const key = vertices.slice(vertex * 8, vertex * 8 + 3).join(",");
+      if (!places.has(key)) places.set(key, places.size);
+      weld[vertex] = places.get(key);
+    }
+    const edges = new Map();
+    let collapsed = 0;
+    for (let triangle = 0; triangle < indices.length; triangle += 3) {
+      const corners = [weld[indices[triangle]], weld[indices[triangle + 1]], weld[indices[triangle + 2]]];
+      if (corners[0] === corners[1] || corners[1] === corners[2] || corners[2] === corners[0]) collapsed += 1;
+      for (const at of [0, 1, 2]) {
+        const from = corners[at], to = corners[(at + 1) % 3];
+        const key = from < to ? `${from}<${to}` : `${to}<${from}`;
+        const edge = edges.get(key) ?? { count: 0, forward: 0 };
+        edge.count += 1;
+        if (from < to) edge.forward += 1;
+        edges.set(key, edge);
+      }
+    }
+    let copies = 0;
+    for (let a = 0; a < vertexCount; a += 1) {
+      for (let b = a + 1; b < vertexCount; b += 1) {
+        if (weld[a] === weld[b]) continue;
+        const distance = Math.hypot(vertices[a * 8] - vertices[b * 8], vertices[a * 8 + 1] - vertices[b * 8 + 1], vertices[a * 8 + 2] - vertices[b * 8 + 2]);
+        if (distance <= 1e-4) copies += 1;
+      }
+    }
+    const walked = (keep) => [...edges.values()].filter(keep).length;
+    return {
+      open: {
+        open: walked((edge) => edge.count === 1),
+        nonManifold: walked((edge) => edge.count > 2),
+        against: walked((edge) => edge.count === 2 && edge.forward !== 1),
+      },
+      places: places.size,
+      byRule: engine.meshTopology(built.id).vertices,
+      collapsed,
+      copies,
+    };
+  };
+  // each shape with the open edges it is allowed: none for a closed kind
+  const shapes = [
+    [0, { kind: "sphere", radius: 1, segments: 48, rings: 24 }],
+    [0, { kind: "cylinder", radiusBottom: 1, radiusTop: 1, height: 2, segments: 48 }],
+    [0, { kind: "cylinder", radiusBottom: 1, radiusTop: 0.2, height: 2, segments: 48 }],
+    [0, { kind: "capsule", radius: 0.5, length: 1, segments: 48, capSegments: 12 }],
+    [0, { kind: "torus", majorRadius: 1, minorRadius: 0.3, majorSegments: 48, minorSegments: 16 }],
+    [0, { kind: "lathe", segments: 48, profile: [[0, -1], [0.6, -0.9], [0.9, -0.3], [0.7, 0.3], [0.75, 0.8], [0.4, 1], [0, 1]] }],
+    [0, { kind: "tube", path: [[-1, 0, 0], [0, 0, 0], [1, 0.2, 0], [1.6, 0.8, 0.4]], radius: 0.25, segments: 24, caps: 1 }],
+    [0, { kind: "tube", path: ring(16), radius: 0.15, segments: 16, closed: 1 }],
+    // the disc goes round a turn too: its seam closes the same way, and its rim, one edge
+    // per segment, is the one boundary it is meant to have
+    [48, { kind: "ripple", radius: 1.5, rings: 16, segments: 48 }],
+  ];
+  for (const [rim, spec] of shapes) {
+    const surface = welded(spec);
+    assert.deepEqual(surface.open, { open: rim, nonManifold: 0, against: 0 }, `${spec.kind}: the surface welded by the bits`);
+    // and the engine's own rule, which welds within a tolerance, finds no place the bits did not
+    assert.equal(surface.places, surface.byRule, `${spec.kind}: the engine's rule welds what the bits do`);
+    assert.equal(surface.collapsed, 0, `${spec.kind}: triangles with two corners at one place`);
+    assert.equal(surface.copies, 0, `${spec.kind}: copies of a seam or a pole`);
+  }
 });
 
 test("a welded cage's places, texture coordinates and indices are what they were before the weld", () => {

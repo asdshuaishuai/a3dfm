@@ -355,7 +355,12 @@ fn build_lathe(
   for row in 0..<=total {
     let ring = rings[row]
     for column in 0..<=segments {
-      let angle = span * mesh_ratio(column, segments)
+      // a whole turn closes on the column that opened it; a shorter sweep ends where it says
+      let angle = if span == TWO_PI {
+        mesh_round(column, segments)
+      } else {
+        span * mesh_ratio(column, segments)
+      }
       let cos_value = mesh_cos(angle)
       let sin_value = mesh_sin(angle)
       ignore(

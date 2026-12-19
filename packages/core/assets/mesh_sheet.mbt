@@ -330,7 +330,7 @@ fn build_ripple(
   for ring in 0..<=rings {
     let distance = radius * @math.powf(mesh_ratio(ring, rings), power)
     for segment in 0..<=segments {
-      let angle = TWO_PI * mesh_ratio(segment, segments)
+      let angle = mesh_round(segment, segments)
       let x = distance * mesh_cos(angle)
       let z = distance * mesh_sin(angle)
       let east = ripple_height(x + step, z, data)

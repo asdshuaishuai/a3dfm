@@ -158,7 +158,7 @@ export const HISTORY = [
   {
     id: "TM-12",
     at: "2026-12-19",
-    commit: null,
+    commit: "0d5aee7",
     change: "rebaselined",
     reason: "the cost model landed: every chapter's frame is held by its estimate on the calibrated GPU and by what a real one measured, and a new tick's plan by a fixed load's measure, each to a tenth over what was recorded of it, where the row only asked for a record",
   },

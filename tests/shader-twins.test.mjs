@@ -1,7 +1,7 @@
 // The two shader sets against each other, function by function and statement by
 // statement. The engine writes its lighting twice — GLSL for WebGL2 and WGSL for
-// WebGPU — with no shared IR, and a reading of both (docs/graphics-math-research.md,
-// appendix B) found six places where they had drifted apart without anyone noticing:
+// WebGPU — and a reading of both (docs/graphics-math-research.md, appendix B) found
+// six places where they had drifted apart without anyone noticing:
 // an outline decoded twice on one side, a lamp's shadow taken into a highlight's
 // bound differently, a tangent guard on one side only, a ramp sampled two ways, an
 // empty volume fragment dropped on one side, a constant off by a step — and a
@@ -18,9 +18,21 @@
 //
 // The post module (volume, space-time, temporal, lens) is not held yet: there the
 // two backends are not two spellings of one text but two programs.
+//
+// The lighting core is not written twice any more (GM-8): its functions are one tree
+// in packages/runtime/renderer/shader_core.mbt, emitted for each language by
+// shader_ir.mbt, and no source writes them by hand. For them this file reads what the
+// emitters wrote — from the built runtime — and holds three things: that the two
+// emissions are one function after the normalisation below, which is the identity the
+// emitters make and is checked so that a language's special case cannot slip into
+// them unnoticed; that no `#|` line of the renderer defines one of them; and that
+// every program which calls one carries the text the core emits for it, so a program
+// cannot be joined without a function it calls.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { shader_core, wgsl_shaders } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { glslShaderConstants } from "./helpers.mjs";
 
 const RENDERER = new URL("../packages/runtime/renderer/", import.meta.url);
 const GLSL_FILE = "webgl2_shaders.mbt";
@@ -659,10 +671,10 @@ const MACROS = { glsl: constants(tokens(GLSL)), wgsl: constants(tokens(WGSL)) };
 const normalisedGlsl = (source) => normalise(source, false, MACROS.glsl).join(" ");
 const normalisedWgsl = (source) => normalise(source, true, MACROS.wgsl).join(" ");
 
-// one function written twice: held equal, token for token
+// one function written twice: held equal, token for token. The lighting core's
+// functions are not among them: they are written once (the last test of this file)
 const TWINS = [
-  "acesFilm", "boundedHighlight", "distributionGGX", "envBRDFApprox", "fresnelSchlick", "geometrySchlickGGX", "geometrySmith", "heightShadow",
-  "shadowMeasures", "shadowRotation", "srgbToLinear", "ssrCone", "vertexLight", "visibilityHeight", "specularEnvironment", "multipleScattering", "specularEnergy", "clearcoatLobe", "ssrDepth", "ssrEdge", "ssrProject", "toSrgb",
+  "heightShadow", "shadowMeasures", "ssrCone", "ssrDepth", "ssrEdge", "ssrProject",
 ];
 
 // same name, and allowed to differ: each with the reason, read by whoever adds one
@@ -803,6 +815,57 @@ const INLINE_DIFFERENT = {
   outColor: { mayDiffer: [2, 0], reason: "WGSL returns the additive result where GLSL assigns outColor under an if and an else" },
   "return (": { mayDiffer: [0, 1], reason: "WGSL returns the additive result where GLSL assigns outColor under an if and an else" },
 };
+
+// the lighting core as the emitters wrote it, and every program of each set as it will be handed over
+const CORE = shader_core();
+const CORE_NAMES = Object.keys(CORE.glsl).sort();
+const RENDERER_SOURCES = readdirSync(RENDERER).filter((file) => file.endsWith(".mbt")).map((file) => [file, readFileSync(new URL(file, RENDERER), "utf8")]);
+
+test("the lighting core is one function written once: its GLSL and its WGSL are one text after the normalisation", () => {
+  assert.ok(CORE_NAMES.length >= 16, `${CORE_NAMES.length} functions in the core`);
+  for (const name of CORE_NAMES) {
+    const left = normalisedGlsl(CORE.glsl[name]);
+    const right = normalisedWgsl(CORE.wgsl[name]);
+    assert.equal(right, left, name);
+    // and each emission is a whole definition of the function, nothing more
+    for (const [side, text] of [["glsl", CORE.glsl[name]], ["wgsl", CORE.wgsl[name]]]) {
+      const found = definitions(text, name, side === "wgsl");
+      assert.equal(found.length, 1, `${name} ${side}: one definition`);
+      assert.ok(text.trimEnd().endsWith("}"), `${name} ${side}: ends with its closing bracket`);
+    }
+  }
+});
+
+test("no shader source writes a function of the lighting core by hand", () => {
+  for (const [file, source] of RENDERER_SOURCES) {
+    if (file === "shader_core.mbt") continue;
+    for (const line of source.split("\n")) {
+      if (!/^\s*#\|/.test(line)) continue;
+      const header = /^\s*#\|\s*(?:vec[234]|float|fn)\s+([A-Za-z_0-9]+)\s*\(/.exec(line);
+      if (header && CORE_NAMES.includes(header[1])) assert.fail(`${file} writes ${header[1]} by hand: it is the lighting core's, in shader_core.mbt`);
+    }
+  }
+});
+
+test("every program that calls a function of the lighting core carries the text the core emits for it, on both backends", async () => {
+  const called = (text, name) => new RegExp(`\\b${name}\\s*\\(`).test(text);
+  const programs = [];
+  for (const [name, text] of Object.entries(wgsl_shaders())) programs.push([`WGSL ${name}`, text, CORE.wgsl]);
+  // a GLSL program is a whole one, which begins with its version line: its pieces call
+  // the core too, and the program carries it
+  for (const [name, text] of Object.entries(await glslShaderConstants())) {
+    if (text.startsWith("#version")) programs.push([`GLSL ${name}`, text, CORE.glsl]);
+  }
+  let carried = 0;
+  for (const [program, text, emitted] of programs) {
+    for (const name of CORE_NAMES) {
+      if (!called(text, name)) continue;
+      assert.ok(text.includes(emitted[name].trimEnd()), `${program} calls ${name} and does not carry what the core emits for it`);
+      carried += 1;
+    }
+  }
+  assert.ok(carried >= 30, `${carried} programs carry a function of the core`);
+});
 
 test("the statements of the two main fragment shaders are the same statements, grouped by what they assign", () => {
   const left = statementGroups(mainBody(GLSL, false, /\bvoid main\(\) \{/g));

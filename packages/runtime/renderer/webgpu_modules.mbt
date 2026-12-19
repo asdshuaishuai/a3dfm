@@ -13,7 +13,7 @@ pub fn wgsl_shaders() -> Array[(String, String)] {
     ("OUTLINE_SHADER", outline_shader()),
     ("POST_SHADER", POST_SHADER),
     ("VOLUME_SHADER", VOLUME_SHADER),
-    ("SSR_SHADER", SSR_SHADER),
+    ("SSR_SHADER", ssr_shader),
     ("SSR_DENOISE_SHADER", SSR_DENOISE_SHADER),
     ("AO_BILATERAL_SHADER", AO_BILATERAL_SHADER),
     ("VOLUME_DENOISE_SHADER", VOLUME_DENOISE_SHADER),

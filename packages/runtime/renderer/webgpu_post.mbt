@@ -855,7 +855,7 @@ fn create_gpu_post(
   let scene_table_group = gpu_create_bind_group(device, scene_table_descriptor)
   let post_shader = gpu_create_shader_module(device, POST_SHADER)
   let volume_shader = gpu_create_shader_module(device, VOLUME_SHADER)
-  let ssr_shader = gpu_create_shader_module(device, SSR_SHADER)
+  let ssr_shader = gpu_create_shader_module(device, ssr_shader)
   let ao_bilateral_shader = gpu_create_shader_module(
     device,
     AO_BILATERAL_SHADER,

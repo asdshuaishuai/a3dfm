@@ -1441,14 +1441,7 @@ const VOLUME_SHADER : String =
   #|
 
 ///|
-// The reflection of a glossy opaque surface, in two passes over the parameters the
-// scene wrote for it. The trace runs at half resolution: for one of the four texels
-// it covers it sends the same cone the main shader sends, up to eight rays on a
-// disc of the reflection's own width, and returns the hits' mean colour with their
-// share. The replacement runs at full resolution, weighs the four texels around a
-// pixel by their bilinear place, their distance and their normal, and adds the
-// difference between what was hit and the analytic sky, times the specular share
-const SSR_SHADER : String =
+const SSR_HEAD : String =
   #|struct PostUniforms {
   #|  value0: vec4f,
   #|  value1: vec4f,
@@ -1566,9 +1559,9 @@ const SSR_SHADER : String =
   #|  return post.value0.xyz + normalize(forward + right * (ndc.x * aspect / post.value2.z) + up * (ndc.y / post.value2.z)) * distance;
   #|}
   #|
-  #|fn shadowRotation(p: vec2f) -> f32 {
-  #|  return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
-  #|}
+
+///|
+const SSR_MIDDLE : String =
   #|
   #|fn ssrEdge(uv: vec2f) -> f32 {
   #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
@@ -1610,11 +1603,9 @@ const SSR_SHADER : String =
   #|  return vec4f(sum.rgb / max(sum.a, 0.0001), sum.a / taps);
   #|}
   #|
-  #|fn envBRDFApprox(roughness: f32, nDotV: f32) -> vec2f {
-  #|  let r = roughness * vec4f(-1.0, -0.0275, -0.572, 0.022) + vec4f(1.0, 0.0425, 1.04, -0.04);
-  #|  let a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
-  #|  return vec2f(-1.04, 1.04) * a004 + r.zw;
-  #|}
+
+///|
+const SSR_TAIL : String =
   #|
   #|// the main shader's specular environment, the term the reflection replaces
   #|fn analyticEnvironment(r: vec3f, world: vec3f) -> vec3f {
@@ -1762,6 +1753,20 @@ const SSR_SHADER : String =
   #|  return ssrReplace(position, true);
   #|}
   #|
+
+///|
+// The reflection of a glossy opaque surface, in two passes over the parameters the
+// scene wrote for it. The trace runs at half resolution: for one of the four texels
+// it covers it sends the same cone the main shader sends, up to eight rays on a
+// disc of the reflection's own width, and returns the hits' mean colour with their
+// share. The replacement runs at full resolution, weighs the four texels around a
+// pixel by their bilinear place, their distance and their normal, and adds the
+// difference between what was hit and the analytic sky, times the specular share
+let ssr_shader : String = SSR_HEAD +
+  core_wgsl(["shadowRotation"]) +
+  SSR_MIDDLE +
+  core_wgsl(["envBRDFApprox"]) +
+  SSR_TAIL
 
 ///|
 // The reflection's spatial filter, over the half resolution trace, in its own

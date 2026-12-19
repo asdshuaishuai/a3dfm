@@ -1082,7 +1082,7 @@ fn volume_uniform_names(flags : Int32) -> Array[String] {
 // after the version line, which has to stay first
 fn volume_fragment_source(flags : Int32) -> String {
   if flags == 0 {
-    return VOLUME_FRAGMENT_SOURCE
+    return volume_source
   }
   let version = "#version 300 es\n"
   let mut defines = ""
@@ -1095,7 +1095,7 @@ fn volume_fragment_source(flags : Int32) -> String {
   if (flags & 4) != 0 {
     defines = defines + "#define VOLUME_FIELD_SHADOW\n"
   }
-  version + defines + VOLUME_FRAGMENT_SOURCE[version.length():].to_owned()
+  version + defines + volume_source[version.length():].to_owned()
 }
 
 ///|
@@ -1273,7 +1273,7 @@ fn variant_fragment_source(key : Int32) -> String {
   defines +
   FRAGMENT_HEAD[version.length():].to_owned() +
   (if (key & MAIN_HEIGHT) != 0 { HEIGHT_SEARCH_SOURCE } else { "" }) +
-  FRAGMENT_SOURCE +
+  fragment_source +
   (if (key & 1) != 0 { REFRACTION_SOURCE } else { "" }) +
   FRAGMENT_TAIL
 }
@@ -1333,7 +1333,7 @@ fn ensure_outline_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise 
       let program = create_program(
         gl,
         VERTEX_HEAD + SKIN_VERTEX_GLSL + OUTLINE_VERTEX_MAIN,
-        OUTLINE_FRAGMENT_SOURCE,
+        outline_fragment_source,
       )
       let uniforms = uniform_map(gl, program, [
         "uBones", "uPattern", "uCameraPosition", "uCameraTarget", "uViewport", "uFocal",
@@ -1556,7 +1556,7 @@ fn ensure_line_program(renderer : GlRenderer) -> (GlProgram, JsObject) raise {
     (Some(program), Some(uniforms)) => (program, uniforms)
     _ => {
       let gl = renderer.gl
-      let program = create_program(gl, LINE_VERTEX_SOURCE, LINE_FRAGMENT_SOURCE)
+      let program = create_program(gl, LINE_VERTEX_SOURCE, line_fragment_source)
       let uniforms = uniform_map(gl, program, [
         "uCameraPosition", "uCameraTarget", "uViewport", "uFocal", "uJitter", "uLens",
         "uLineWidth", "uBaseColor", "uEmissive", "uExposure", "uOpacity", "uOpacityMode",

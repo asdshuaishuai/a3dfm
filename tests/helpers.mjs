@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { abi_constants } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { readdir, readFile } from "node:fs/promises";
+import { abi_constants, shader_core } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { engineBytes } from "../scripts/dev/engine.mjs";
 
 // the engine under test: the wasm-gc build, or the one ENGINE_TARGET names
@@ -89,4 +90,74 @@ export function near(actual, expected, tolerance = 0.00001) {
 export function assertBounds(bounds, expected) {
   assert.equal(bounds.length, 6);
   bounds.forEach((value, index) => assert.ok(near(value, expected[index]), `bounds[${index}] ${value} != ${expected[index]}`));
+}
+
+// The WebGL2 renderer's shader texts, read off its source as the renderer will hold them:
+// a constant that is a literal of `#|` lines (a comment line may stand inside the literal
+// without the mark); and a name joined where it is declared out of the texts before it, out
+// of a newline written as a literal, and out of the lighting core by its call
+// (`core_glsl([...])`), whose text the built runtime emits from the one source. Nothing is
+// compiled and no browser is needed: what a program will be handed, as text, by the name it
+// has in the source
+function closed(text) {
+  let depth = 0;
+  for (const mark of text) {
+    if (mark === "(" || mark === "[") depth += 1;
+    if (mark === ")" || mark === "]") depth -= 1;
+  }
+  return depth === 0 && !/\+\s*$/.test(text);
+}
+
+export async function glslShaderConstants(pattern = /^webgl2_.*\.mbt$/) {
+  const core = shader_core();
+  const renderer = new URL("../packages/runtime/renderer/", import.meta.url);
+  const shaders = {};
+  const joined = [];
+  for (const file of (await readdir(renderer)).filter((name) => pattern.test(name)).sort()) {
+    const lines = (await readFile(new URL(file, renderer), "utf8")).split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+      const literal = /^(?:const|let) ([A-Za-z_0-9]+) : String =$/.exec(lines[index]);
+      if (literal) {
+        const text = [];
+        for (index += 1; lines[index]?.startsWith("  #|") || /^\/\//.test(lines[index] ?? ""); index += 1) {
+          if (lines[index].startsWith("  #|")) text.push(lines[index].slice(4));
+        }
+        index -= 1;
+        shaders[literal[1]] = text.join("\n");
+        continue;
+      }
+      const expression = /^(?:const|let) ([A-Za-z_0-9]+) : String = (.+)$/.exec(lines[index]);
+      if (!expression) continue;
+      // the expression runs on until its brackets close and no `+` waits for what follows
+      let text = expression[2];
+      while (!closed(text)) text += "\n" + lines[++index];
+      joined.push({ name: expression[1], text, file });
+    }
+  }
+  const value = (text, name) => text.split("+").map((term) => {
+    term = term.trim();
+    if (!term) return "";
+    // the core's text by its call: the names as the source writes them, on as many lines
+    const call = /^core_glsl\(\s*(\[[^\]]*\])\s*\)$/s.exec(term);
+    if (call) return JSON.parse(call[1].replace(/,\s*]/g, "]")).map((held) => core.glsl[held]).join("\n");
+    if (/^".*"$/.test(term)) return JSON.parse(term);
+    const part = shaders[term];
+    assert.notEqual(part, undefined, `${name} joins ${term}, which is not a shader text of this set`);
+    return part;
+  }).join("");
+  // a name may stand before the text it joins, so what cannot be read now is read later
+  for (let left = joined.length; left > 0;) {
+    const before = left;
+    for (const item of joined) {
+      if (shaders[item.name] !== undefined) continue;
+      try {
+        shaders[item.name] = value(item.text, item.name);
+        left -= 1;
+      } catch (error) {
+        if (!(error instanceof assert.AssertionError)) throw error;
+      }
+    }
+    assert.ok(left < before, `${joined.filter((item) => shaders[item.name] === undefined).map((item) => item.file + ": " + item.name).join(", ")}: joined out of nothing this set holds`);
+  }
+  return shaders;
 }

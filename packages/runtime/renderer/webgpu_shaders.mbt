@@ -276,41 +276,23 @@ pub fn uniform_block_floats() -> Int32 {
 // an author's colour on its way to light, for every module that reads one: the
 // sRGB transfer function's decode, and a vertex colour under the scene's space
 
-///|
 // the energy-conserving model's terms, for the modules that shade with it
-const ENERGY_WGSL : String =
-  #|fn visibilityHeight(nDotV: f32, nDotL: f32, alpha: f32) -> f32 {
-  #|  let alpha2 = alpha * alpha;
-  #|  return 0.5 / (nDotL * sqrt(nDotV * nDotV * (1.0 - alpha2) + alpha2) + nDotV * sqrt(nDotL * nDotL * (1.0 - alpha2) + alpha2) + 1e-6);
-  #|}
+let energy_wgsl : String = core_wgsl(["visibilityHeight"]) +
+  ENERGY_SPLIT_SUM_WGSL +
+  core_wgsl([
+    "specularEnvironment", "multipleScattering", "specularEnergy", "clearcoatLobe",
+  ])
+
+///|
+const ENERGY_SPLIT_SUM_WGSL : String =
   #|fn splitSum(alpha: f32, nDotV: f32) -> vec2f {
   #|  let node = textureSampleLevel(skyTable, sceneSampler, vec2f((32.0 + clamp(sqrt(alpha), 0.0, 1.0) * 31.0 + 0.5) / 64.0, clamp(nDotV, 0.0, 1.0) * 31.0 / 32.0 + 0.015625), 0.0);
   #|  return vec2f(node.r + node.g / 255.0, node.b + node.a / 255.0);
   #|}
-  #|fn specularEnvironment(split: vec2f, f0: vec3f) -> vec3f {
-  #|  return clamp(f0 * split.x + vec3f(split.y), vec3f(0.0), vec3f(1.0));
-  #|}
-  #|fn multipleScattering(split: vec2f, f0: vec3f) -> vec3f {
-  #|  let albedo = max(split.x + split.y, 0.001);
-  #|  return vec3f(1.0) + f0 * (1.0 - albedo) / albedo;
-  #|}
-  #|fn specularEnergy(split: vec2f, f0: vec3f) -> vec3f {
-  #|  return specularEnvironment(split, f0) * multipleScattering(split, f0);
-  #|}
-  #|fn clearcoatLobe(d: f32, coatF: vec3f, hDotV: f32) -> vec3f {
-  #|  return d * coatF / max(4.0 * hDotV * hDotV, 0.001);
-  #|}
   #|
 
 ///|
-const SRGB_DECODE_WGSL : String =
-  #|fn srgbToLinear(c: vec3f) -> vec3f {
-  #|  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), step(vec3f(0.04045), c));
-  #|}
-  #|fn vertexLight(c: vec3f) -> vec3f {
-  #|  return select(c, srgbToLinear(min(c, vec3f(1.0))), uniforms.srgb > 0.5);
-  #|}
-  #|
+let srgb_decode_wgsl : String = core_wgsl(["srgbToLinear", "vertexLight"])
 
 ///|
 fn main_shader() -> String {
@@ -329,7 +311,7 @@ fn main_shader() -> String {
     #|// pipeline holds no discard, so its fragments are depth-tested before they are shaded
     #|override cutoutPass: bool = false;
     #|override shellPass: bool = false;
-  let passes : String =
+  let passes_head : String =
     #|@group(0) @binding(0) var<uniform> uniforms: Uniforms;
     #|@group(0) @binding(1) var shadowMap: texture_depth_2d;
     #|@group(0) @binding(2) var shadowSampler: sampler_comparison;
@@ -443,59 +425,7 @@ fn main_shader() -> String {
     #|  return output;
     #|}
     #|
-    #|fn fresnelSchlick(cosTheta: f32, f0: vec3f) -> vec3f {
-    #|  return f0 + (vec3f(1.0) - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-    #|}
-    #|
-    #|fn distributionGGX(n: vec3f, h: vec3f, roughness: f32) -> f32 {
-    #|  let a = roughness * roughness;
-    #|  let a2 = a * a;
-    #|  let nDotH = max(dot(n, h), 0.0);
-    #|  let denom = nDotH * nDotH * (a2 - 1.0) + 1.0;
-    #|  return a2 / max(3.14159265359 * denom * denom, 1e-12);
-    #|}
-    #|
-    #|fn geometrySchlickGGX(nDotV: f32, roughness: f32) -> f32 {
-    #|  let r = roughness + 1.0;
-    #|  let k = (r * r) / 8.0;
-    #|  return nDotV / max(nDotV * (1.0 - k) + k, 0.0001);
-    #|}
-    #|
-    #|fn geometrySmith(n: vec3f, v: vec3f, l: vec3f, roughness: f32) -> f32 {
-    #|  return geometrySchlickGGX(max(dot(n, v), 0.0), roughness) * geometrySchlickGGX(max(dot(n, l), 0.0), roughness);
-    #|}
-    #|
-    #|// A direct light takes the highlight as specular * share * radiance. A point or a
-    #|// directional light on a near-mirror makes that up to a hundred and twenty-four
-    #|// thousand times the light's own radiance, at single pixels, and bloom spreads each one
-    #|// into a disc. No mirror shows a light brighter than the light: the share is bounded by
-    #|// what a roughness of a quarter gives at grazing incidence, so every rougher surface
-    #|// keeps every pixel, and a smoother one keeps its lobe up to the bound
-    #|fn boundedHighlight(specular: vec3f, share: f32, f: vec3f) -> vec3f {
-    #|  let limit = f * 104.0;
-    #|  return select(specular, limit / max(share, 0.001), any(specular * share > limit));
-    #|}
-    #|
-    #|fn envBRDFApprox(roughness: f32, nDotV: f32) -> vec2f {
-    #|  let r = roughness * vec4f(-1.0, -0.0275, -0.572, 0.022) + vec4f(1.0, 0.0425, 1.04, -0.04);
-    #|  let a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
-    #|  return vec2f(-1.04, 1.04) * a004 + r.zw;
-    #|}
-    #|
-    #|fn acesFilm(x: vec3f) -> vec3f {
-    #|  let a = 2.51;
-    #|  let b = 0.03;
-    #|  let c = 2.43;
-    #|  let d = 0.59;
-    #|  let e = 0.14;
-    #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + vec3f(0.0001)), vec3f(0.0), vec3f(1.0));
-    #|}
-    #|
-    #|fn toSrgb(value: vec3f) -> vec3f {
-    #|  let low = value * 12.92;
-    #|  let high = 1.055 * pow(max(value, vec3f(0.0)), vec3f(1.0 / 2.4)) - 0.055;
-    #|  return select(high, low, value <= vec3f(0.0031308));
-    #|}
+  let passes_body : String =
     #|
     #|fn transmissionDepth(d: f32) -> f32 {
     #|  let near = 0.05;
@@ -574,9 +504,7 @@ fn main_shader() -> String {
     #|}
     #|
     #|
-    #|fn shadowRotation(p: vec2f) -> f32 {
-    #|  return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453);
-    #|}
+  let passes_tail : String =
     #|fn ssrEdge(uv: vec2f) -> f32 {
     #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
     #|}
@@ -1315,13 +1243,21 @@ fn main_shader() -> String {
     #|  return vec4f(surface, outOpacity);
     #|}
     #|
+  let passes : String = passes_head +
+    core_wgsl([
+      "fresnelSchlick", "distributionGGX", "geometrySchlickGGX", "geometrySmith",
+      "boundedHighlight", "envBRDFApprox", "acesFilm", "toSrgb",
+    ]) +
+    passes_body +
+    core_wgsl(["shadowRotation"]) +
+    passes_tail
   head +
   "\n\n" +
   uniform_struct_to("Uniforms", "brdf") +
   "\n\n" +
-  SRGB_DECODE_WGSL +
+  srgb_decode_wgsl +
   "\n\n" +
-  ENERGY_WGSL +
+  energy_wgsl +
   "\n\n" +
   passes
 }
@@ -1748,7 +1684,7 @@ fn param_shader() -> String {
     #|
   uniform_struct_to("Uniforms", "srgb") +
   "\n\n" +
-  SRGB_DECODE_WGSL +
+  srgb_decode_wgsl +
   "\n\n" +
   passes
 }
@@ -2238,7 +2174,7 @@ fn line_shader() -> String {
     #|}
   uniform_struct_to("Uniforms", "srgb") +
   "\n\n" +
-  SRGB_DECODE_WGSL +
+  srgb_decode_wgsl +
   "\n\n" +
   passes
 }

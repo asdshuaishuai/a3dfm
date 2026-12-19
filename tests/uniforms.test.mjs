@@ -97,7 +97,9 @@ test("the writer names the offsets by the table's fields: every field once, each
 });
 
 test("every module the renderer creates is on the list the wgsl check compiles", () => {
-  const built = { "main_shader()": "SHADER", "param_shader()": "PARAM_SHADER", "line_shader()": "LINE_SHADER", "outline_shader()": "OUTLINE_SHADER" };
+  // the modules built from parts: four by a function, and the reflection's by its lower-case
+  // name, joined as it is from pieces with the lighting core
+  const built = { "main_shader()": "SHADER", "param_shader()": "PARAM_SHADER", "line_shader()": "LINE_SHADER", "outline_shader()": "OUTLINE_SHADER", ssr_shader: "SSR_SHADER" };
   const created = new Set();
   for (const source of sources) {
     for (const match of source.matchAll(/gpu_create_shader_module\(\s*(?:device|renderer\.device),\s*([A-Za-z_]+(?:\(\))?)/g)) created.add(built[match[1]] ?? match[1]);

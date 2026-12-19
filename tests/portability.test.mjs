@@ -4,30 +4,12 @@
 // a driver that keeps to it (D3D11, Metal, most of Android) refuses such a program at
 // link or pipeline creation, on a visitor's device. These counts need no browser.
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { wgsl_shaders } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { glslShaderConstants } from "./helpers.mjs";
 
 const renderer = new URL("../packages/runtime/renderer/", import.meta.url);
-
-async function shaderConstants(pattern) {
-  const shaders = {};
-  for (const name of (await readdir(renderer)).filter((file) => pattern.test(file)).sort()) {
-    const source = await readFile(new URL(name, renderer), "utf8");
-    for (const match of source.matchAll(/const ([A-Z_0-9]+) : String =\n((?:  #\|.*\n)+)/g)) {
-      shaders[match[1]] = match[2].split("\n").filter((line) => line.startsWith("  #|")).map((line) => line.slice(4)).join("\n");
-    }
-    // a program joined where it is declared, out of the constants above: one text again
-    for (const match of source.matchAll(/const ([A-Z_0-9]+) : String =((?:\s*[A-Z_0-9]+\s*\+)+\s*[A-Z_0-9]+)\s*\n/g)) {
-      shaders[match[1]] = match[2].split("+").map((name) => {
-        const part = shaders[name.trim()];
-        assert.notEqual(part, undefined, `${match[1]} joins ${name.trim()}, which is not a shader constant of this set`);
-        return part;
-      }).join("\n");
-    }
-  }
-  return shaders;
-}
 
 // the lines a preprocessor keeps: the ifdef chains the shaders use, nested, nothing else
 function evaluate(source, defines) {
@@ -56,9 +38,9 @@ function glslSamplers(source) {
 const WEBGL2_FRAGMENT_UNITS = 16;
 const WEBGPU_DEFAULT = { textures: 16, samplers: 16, storage: 8 };
 
-const glsl = await shaderConstants(/^webgl2_.*\.mbt$/);
+const glsl = await glslShaderConstants();
 const mainProgram = (refractive, height, defines) =>
-  [glsl.FRAGMENT_HEAD, height ? glsl.HEIGHT_SEARCH_SOURCE : "", glsl.FRAGMENT_SOURCE, refractive ? glsl.REFRACTION_SOURCE : "", glsl.FRAGMENT_TAIL]
+  [glsl.FRAGMENT_HEAD, height ? glsl.HEIGHT_SEARCH_SOURCE : "", glsl.fragment_source, refractive ? glsl.REFRACTION_SOURCE : "", glsl.FRAGMENT_TAIL]
     .filter((part) => part.length > 0)
     .join("\n")
     .replace(/^#version[^\n]*\n/, (line) => line);
@@ -68,7 +50,7 @@ const EVERYTHING = new Set([...OPTIONAL, "REFRACTION", "SCENE_INDIRECT", "SHELL"
 
 test("every WebGL2 fragment shader holds at most sixteen texture units ungated", async () => {
   for (const [name, source] of Object.entries(glsl)) {
-    if (!/void main\(\)/.test(source) || /^VERTEX|^SKIN|^.*_HEAD$|^.*FUNCTIONS$|^.*PROBE$|^HEIGHT_SEARCH|^REFRACTION/.test(name)) continue;
+    if (!/void main\(\)/.test(source) || /^VERTEX|^SKIN|^.*_HEAD$|^.*FUNCTIONS$|^.*PROBE$|^HEIGHT_SEARCH|^REFRACTION/i.test(name)) continue;
     const samplers = glslSamplers(evaluate(source, new Set()));
     assert.ok(samplers.length <= WEBGL2_FRAGMENT_UNITS, `${name} declares ${samplers.length} ungated samplers: ${samplers.join(", ")}`);
     const units = new Set(samplers).size;

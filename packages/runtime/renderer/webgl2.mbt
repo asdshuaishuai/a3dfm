@@ -14,12 +14,12 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   let present_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
-    PRESENT_FRAGMENT_SOURCE,
+    present_fragment_source,
   )
   let present_lens_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
-    PRESENT_LENS_FRAGMENT_SOURCE,
+    present_lens_fragment_source,
   )
   let luma_down_program = create_program(
     gl,
@@ -67,11 +67,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     PRESENT_VERTEX_SOURCE,
     BLOOM_DOWNSAMPLE_FRAGMENT_SOURCE,
   )
-  let volume_program = create_program(
-    gl,
-    PRESENT_VERTEX_SOURCE,
-    VOLUME_FRAGMENT_SOURCE,
-  )
+  let volume_program = create_program(gl, PRESENT_VERTEX_SOURCE, volume_source)
   let volume_upsample_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
@@ -112,18 +108,18 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
     VERTEX_HEAD + SKIN_VERTEX_GLSL + SSR_PARAM_VERTEX_MAIN,
     FRAGMENT_HEAD +
     HEIGHT_SEARCH_SOURCE +
-    SRGB_DECODE_GLSL +
+    srgb_decode_glsl +
     SSR_PARAM_FRAGMENT_SOURCE,
   )
   let ssr_trace_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
-    SSR_TRACE_FRAGMENT_SOURCE,
+    ssr_trace_fragment_source,
   )
   let ssr_replace_program = create_program(
     gl,
     PRESENT_VERTEX_SOURCE,
-    SSR_REPLACE_FRAGMENT_SOURCE,
+    ssr_replace_fragment_source,
   )
   let ssr_param_uniforms = uniform_map(
     gl,

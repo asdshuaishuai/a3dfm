@@ -154,6 +154,23 @@ pub fn create_webgl2_renderer(canvas : JsValue) -> JsValue {
 }
 
 ///|
+// the lighting core as both shader sets read it: every function's GLSL and its
+// WGSL, emitted from the one source the renderer shades by
+#export_name("shader_core")
+pub fn shader_core() -> JsObject {
+  let core = js_object_new()
+  let glsl = js_object_new()
+  let wgsl = js_object_new()
+  for name in @renderer.core_names() {
+    js_set(glsl, name, to_js(@renderer.core_glsl([name])))
+    js_set(wgsl, name, to_js(@renderer.core_wgsl([name])))
+  }
+  js_set(core, "glsl", to_js(glsl))
+  js_set(core, "wgsl", to_js(wgsl))
+  core
+}
+
+///|
 // every module the WebGPU renderer creates: the `wgsl` check compiles these, as they are
 #export_name("wgsl_shaders")
 pub fn wgsl_shaders() -> JsObject {

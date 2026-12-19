@@ -134,7 +134,7 @@ const OUTLINE_VERTEX_MAIN : String =
   #|}
 
 ///|
-const OUTLINE_FRAGMENT_SOURCE : String =
+const OUTLINE_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|uniform vec4 uOutline;
@@ -144,19 +144,10 @@ const OUTLINE_FRAGMENT_SOURCE : String =
   #|uniform float uOutlineMaskOn;
   #|uniform vec2 uOutlineViewport;
   #|out vec4 outColor;
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
+  #|
+
+///|
+const OUTLINE_MAIN : String =
   #|void main() {
   #|  if (uOutlineMaskOn > 0.5) {
   #|    float mask = texture(uOutlineMask, gl_FragCoord.xy / uOutlineViewport).r;
@@ -168,18 +159,14 @@ const OUTLINE_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
+let outline_fragment_source : String = OUTLINE_HEAD +
+  core_glsl(["acesFilm", "toSrgb"]) +
+  OUTLINE_MAIN
 
 ///|
 // an author's colour on its way to light, for every module that reads one: the
 // sRGB transfer function's decode, and a vertex colour under the scene's space
-const SRGB_DECODE_GLSL : String =
-  #|vec3 srgbToLinear(vec3 c) {
-  #|  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-  #|}
-  #|vec3 vertexLight(vec3 c) {
-  #|  return uSrgb > 0.5 ? srgbToLinear(min(c, vec3(1.0))) : c;
-  #|}
-  #|
+let srgb_decode_glsl : String = core_glsl(["srgbToLinear", "vertexLight"])
 
 ///|
 const FRAGMENT_HEAD : String =
@@ -362,7 +349,7 @@ const REFRACTION_SOURCE : String =
   #|}
 
 ///|
-const FRAGMENT_HELPERS : String =
+const FRAGMENT_HELPERS_HEAD : String =
   #|in vec3 vWorldPosition;
   #|in vec3 vNormal;
   #|in vec3 vLocalLight;
@@ -492,45 +479,10 @@ const FRAGMENT_HELPERS : String =
   #|  return vec4(0.0);
   #|}
   #|#endif
-  #|vec3 fresnelSchlick(float cosTheta, vec3 f0) {
-  #|  return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-  #|}
-  #|float distributionGGX(vec3 n, vec3 h, float roughness) {
-  #|  float a = roughness * roughness;
-  #|  float a2 = a * a;
-  #|  float nDotH = max(dot(n, h), 0.0);
-  #|  float denom = nDotH * nDotH * (a2 - 1.0) + 1.0;
-  #|  return a2 / max(PI * denom * denom, 1e-12);
-  #|}
-  #|float geometrySchlickGGX(float nDotV, float roughness) {
-  #|  float r = roughness + 1.0;
-  #|  float k = (r * r) / 8.0;
-  #|  return nDotV / max(nDotV * (1.0 - k) + k, 0.0001);
-  #|}
-  #|float geometrySmith(vec3 n, vec3 v, vec3 l, float roughness) {
-  #|  return geometrySchlickGGX(max(dot(n, v), 0.0), roughness) * geometrySchlickGGX(max(dot(n, l), 0.0), roughness);
-  #|}
   #|
-  #|// A direct light takes the highlight as specular * share * radiance. A point or a
-  #|// directional light on a near-mirror makes that up to a hundred and twenty-four
-  #|// thousand times the light's own radiance, at single pixels, and bloom spreads each one
-  #|// into a disc. No mirror shows a light brighter than the light: the share is bounded by
-  #|// what a roughness of a quarter gives at grazing incidence, so every rougher surface
-  #|// keeps every pixel, and a smoother one keeps its lobe up to the bound
-  #|vec3 boundedHighlight(vec3 specular, float share, vec3 f) {
-  #|  vec3 limit = f * 104.0;
-  #|  return any(greaterThan(specular * share, limit)) ? limit / max(share, 0.001) : specular;
-  #|}
-  #|vec2 envBRDFApprox(float roughness, float nDotV) {
-  #|  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-  #|  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-  #|  vec4 r = roughness * c0 + c1;
-  #|  float a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
-  #|  return vec2(-1.04, 1.04) * a004 + r.zw;
-  #|}
-  #|float shadowRotation(vec2 p) {
-  #|  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-  #|}
+
+///|
+const FRAGMENT_HELPERS_BODY : String =
   #|float ssrEdge(vec2 uv) {
   #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
   #|}
@@ -693,19 +645,10 @@ const FRAGMENT_HELPERS : String =
   #|  }
   #|  return visibility / 9.0;
   #|}
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
+  #|
+
+///|
+const FRAGMENT_HELPERS_TAIL : String =
   #|float patternFactor(vec3 position, vec3 normal, vec4 pattern) {
   #|  if (pattern.x < 0.5) return 1.0;
   #|  if (pattern.x > 2.5) return 1.0;
@@ -740,12 +683,26 @@ const FRAGMENT_HELPERS : String =
   #|
 
 ///|
+let fragment_helpers : String = FRAGMENT_HELPERS_HEAD +
+  core_glsl([
+    "fresnelSchlick", "distributionGGX", "geometrySchlickGGX", "geometrySmith", "boundedHighlight",
+    "envBRDFApprox", "shadowRotation",
+  ]) +
+  FRAGMENT_HELPERS_BODY +
+  core_glsl(["acesFilm", "toSrgb"]) +
+  FRAGMENT_HELPERS_TAIL
+
 // the energy-conserving model's terms, for the modules that shade with it
-const ENERGY_GLSL : String =
-  #|float visibilityHeight(float nDotV, float nDotL, float alpha) {
-  #|  float alpha2 = alpha * alpha;
-  #|  return 0.5 / (nDotL * sqrt(nDotV * nDotV * (1.0 - alpha2) + alpha2) + nDotV * sqrt(nDotL * nDotL * (1.0 - alpha2) + alpha2) + 1e-6);
-  #|}
+
+///|
+let energy_glsl : String = core_glsl(["visibilityHeight"]) +
+  SPLIT_SUM_GLSL +
+  core_glsl([
+    "specularEnvironment", "multipleScattering", "specularEnergy", "clearcoatLobe",
+  ])
+
+///|
+const SPLIT_SUM_GLSL : String =
   #|vec2 splitSum(float alpha, float nDotV) {
   #|#ifdef SKY_TABLE
   #|  vec4 node = textureLod(uSkyTable, vec2((32.0 + clamp(sqrt(alpha), 0.0, 1.0) * 31.0 + 0.5) / 64.0, clamp(nDotV, 0.0, 1.0) * 31.0 / 32.0 + 0.015625), 0.0);
@@ -754,27 +711,12 @@ const ENERGY_GLSL : String =
   #|  return envBRDFApprox(sqrt(alpha), nDotV);
   #|#endif
   #|}
-  #|vec3 specularEnvironment(vec2 split, vec3 f0) {
-  #|  return clamp(f0 * split.x + vec3(split.y), vec3(0.0), vec3(1.0));
-  #|}
-  #|vec3 multipleScattering(vec2 split, vec3 f0) {
-  #|  float albedo = max(split.x + split.y, 0.001);
-  #|  return vec3(1.0) + f0 * (1.0 - albedo) / albedo;
-  #|}
-  #|vec3 specularEnergy(vec2 split, vec3 f0) {
-  #|  return specularEnvironment(split, f0) * multipleScattering(split, f0);
-  #|}
-  #|vec3 clearcoatLobe(float d, vec3 coatF, float hDotV) {
-  #|  return d * coatF / max(4.0 * hDotV * hDotV, 0.001);
-  #|}
   #|
 
 ///|
 // the helpers, and then the decode every module that reads an author's colour shares,
 // and then the energy-conserving model's terms
-const FRAGMENT_SOURCE : String = FRAGMENT_HELPERS +
-  SRGB_DECODE_GLSL +
-  ENERGY_GLSL
+let fragment_source : String = fragment_helpers + srgb_decode_glsl + energy_glsl
 
 ///|
 const FRAGMENT_TAIL : String =
@@ -1163,7 +1105,7 @@ const FRAGMENT_TAIL : String =
   #|}
 
 ///|
-const VOLUME_FRAGMENT_SOURCE : String =
+const VOLUME_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|precision highp sampler3D;
@@ -1217,19 +1159,10 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|  float z = d * 2.0 - 1.0;
   #|  return (2.0 * 0.05 * 200.0) / ((200.0 + 0.05) - z * (200.0 - 0.05));
   #|}
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
+  #|
+
+///|
+const VOLUME_BODY : String =
   #|float noiseDensity(vec3 position, bool lightPass) {
   #|  vec3 q = position * uNoiseA.y + vec3(uNoiseC.x, uNoiseC.y, 0.0);
   #|  if (uNoiseB.y > 0.0) {
@@ -1606,6 +1539,11 @@ const VOLUME_FRAGMENT_SOURCE : String =
   #|#endif
 
 ///|
+let volume_source : String = VOLUME_HEAD +
+  core_glsl(["acesFilm", "toSrgb"]) +
+  VOLUME_BODY
+
+///|
 const VOLUME_UPSAMPLE_FRAGMENT_SOURCE : String =
   #|#version 300 es
   #|precision highp float;
@@ -1700,7 +1638,7 @@ const VOLUME_DENOISE_FRAGMENT_SOURCE : String =
 
 ///|
 // The reflection parameters of a glossy opaque surface, the surface read the way
-// FRAGMENT_SOURCE reads it down to f0 and roughness, into three targets: what the
+// fragment_source reads it down to f0 and roughness, into three targets: what the
 // reflection trace needs to send a ray, and what the pass after it needs to put
 // the ray's colour where the analytic sky stood. The vertex stage projects the way
 // the depth pre-pass does, without the still path's jitter, so a fragment meets
@@ -1869,14 +1807,7 @@ const SSR_PARAM_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
-// The reflection of a glossy opaque surface, in two passes over the parameters the
-// scene wrote for it. The trace runs at half resolution: for one of the four texels
-// it covers it sends the same cone FRAGMENT_SOURCE sends, up to eight rays on a
-// disc of the reflection's own width, and returns the hits' mean colour with their
-// share. The replacement runs at full resolution, weighs the four texels around a
-// pixel by their bilinear place, their distance and their normal, and adds the
-// difference between what was hit and the analytic sky, times the specular share
-const SSR_TRACE_FRAGMENT_SOURCE : String =
+const SSR_TRACE_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|uniform sampler2D uSceneColor;
@@ -1937,9 +1868,10 @@ const SSR_TRACE_FRAGMENT_SOURCE : String =
   #|  }
   #|  return vec4(0.0);
   #|}
-  #|float shadowRotation(vec2 p) {
-  #|  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-  #|}
+  #|
+
+///|
+const SSR_TRACE_BODY : String =
   #|float ssrEdge(vec2 uv) {
   #|  return smoothstep(0.0, 0.15, uv.x) * smoothstep(0.0, 0.15, 1.0 - uv.x) * smoothstep(0.0, 0.15, uv.y) * smoothstep(0.0, 0.15, 1.0 - uv.y);
   #|}
@@ -2024,7 +1956,19 @@ const SSR_TRACE_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
-const SSR_REPLACE_FRAGMENT_SOURCE : String =
+// The reflection of a glossy opaque surface, in two passes over the parameters the
+// scene wrote for it. The trace runs at half resolution: for one of the four texels
+// it covers it sends the same cone fragment_source sends, up to eight rays on a
+// disc of the reflection's own width, and returns the hits' mean colour with their
+// share. The replacement runs at full resolution, weighs the four texels around a
+// pixel by their bilinear place, their distance and their normal, and adds the
+// difference between what was hit and the analytic sky, times the specular share
+let ssr_trace_fragment_source : String = SSR_TRACE_HEAD +
+  core_glsl(["shadowRotation"]) +
+  SSR_TRACE_BODY
+
+///|
+const SSR_REPLACE_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|uniform sampler2D uTrace;
@@ -2054,13 +1998,10 @@ const SSR_REPLACE_FRAGMENT_SOURCE : String =
   #|  float aspect = uViewport.x / uViewport.y;
   #|  return uCameraPosition + normalize(forward + right * (ndc.x * aspect / uFocal) + up * (ndc.y / uFocal)) * distance;
   #|}
-  #|vec2 envBRDFApprox(float roughness, float nDotV) {
-  #|  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-  #|  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-  #|  vec4 r = roughness * c0 + c1;
-  #|  float a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
-  #|  return vec2(-1.04, 1.04) * a004 + r.zw;
-  #|}
+  #|
+
+///|
+const SSR_REPLACE_BODY : String =
   #|// the main shader's specular environment, the term the reflection replaces
   #|vec3 analyticEnvironment(vec3 r, vec3 world) {
   #|  vec3 sky = mix(uAmbientColor * 0.6, uAmbientColor * 1.4, smoothstep(-0.15, 0.65, r.y));
@@ -2136,6 +2077,11 @@ const SSR_REPLACE_FRAGMENT_SOURCE : String =
   #|  }
   #|  outColor = vec4(difference, 0.0);
   #|}
+
+///|
+let ssr_replace_fragment_source : String = SSR_REPLACE_HEAD +
+  core_glsl(["envBRDFApprox"]) +
+  SSR_REPLACE_BODY
 
 ///|
 // The roughness of every trace texel's surface, at half resolution and read
@@ -2281,25 +2227,15 @@ const SKY_BG_HEAD : String =
   #|out vec4 outColor;
   #|
 
-///|
 // the scene's own background along a direction, shared by the sky background
 // pass and the space-time pass: the analytic sky, and the stars and the galaxy
 // band when the environment has a star field
-const SKY_FUNCTIONS : String =
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
+
+///|
+let sky_functions : String = core_glsl(["acesFilm", "toSrgb"]) + SKY_REST
+
+///|
+const SKY_REST : String =
   #|
   #|float hash31(vec3 p) {
   #|  vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -2462,7 +2398,7 @@ const SKY_BG_MAIN : String =
 
 ///|
 fn sky_bg_fragment_source() -> String {
-  SKY_BG_HEAD + SKY_FUNCTIONS + SKY_BG_MAIN
+  SKY_BG_HEAD + sky_functions + SKY_BG_MAIN
 }
 
 ///|
@@ -2794,7 +2730,7 @@ const SPACE_TIME_MAIN : String =
 ///|
 fn space_time_fragment_source() -> String {
   SPACE_TIME_HEAD +
-  SKY_FUNCTIONS +
+  sky_functions +
   SPACE_TIME_FUNCTIONS +
   SPACE_TIME_PROBE +
   SPACE_TIME_MAIN
@@ -2812,7 +2748,7 @@ const PRESENT_VERTEX_SOURCE : String =
   #|}
 
 ///|
-const PRESENT_FRAGMENT_SOURCE : String =
+const PRESENT_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|in vec2 vUv;
@@ -2833,19 +2769,10 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|uniform float uLinear;
   #|uniform float uAutoExposure;
   #|out vec4 outColor;
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
+  #|
+
+///|
+const PRESENT_MAIN : String =
   #|void main() {
   #|  vec2 uv = clamp(vUv, 0.001, 0.999);
   #|  vec3 color = texture(uSceneColor, uv).rgb;
@@ -2879,6 +2806,11 @@ const PRESENT_FRAGMENT_SOURCE : String =
   #|  }
   #|  outColor = vec4(graded, 1.0);
   #|}
+
+///|
+let present_fragment_source : String = PRESENT_HEAD +
+  core_glsl(["acesFilm", "toSrgb"]) +
+  PRESENT_MAIN
 
 ///|
 const LENS_DEPTH_FRAGMENT_SOURCE : String =
@@ -2983,7 +2915,7 @@ const DOF_FRAGMENT_SOURCE : String =
   #|}
 
 ///|
-const PRESENT_LENS_FRAGMENT_SOURCE : String =
+const PRESENT_LENS_HEAD : String =
   #|#version 300 es
   #|precision highp float;
   #|in vec2 vUv;
@@ -3009,19 +2941,10 @@ const PRESENT_LENS_FRAGMENT_SOURCE : String =
   #|uniform vec2 uLens;
   #|uniform float uFocal;
   #|out vec4 outColor;
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
+  #|
+
+///|
+const PRESENT_LENS_REST : String =
   #|float linearDepth(float d) {
   #|  float nearPlane = 0.05;
   #|  float farPlane = 200.0;
@@ -3069,6 +2992,11 @@ const PRESENT_LENS_FRAGMENT_SOURCE : String =
   #|  }
   #|  outColor = vec4(graded, 1.0);
   #|}
+
+///|
+let present_lens_fragment_source : String = PRESENT_LENS_HEAD +
+  core_glsl(["acesFilm", "toSrgb"]) +
+  PRESENT_LENS_REST
 
 ///|
 const LUMA_DOWN_FRAGMENT_SOURCE : String =
@@ -3177,7 +3105,7 @@ const LINE_VERTEX_SOURCE : String =
   #|}
 
 ///|
-const LINE_FRAGMENT_HEAD : String =
+const LINE_DECLARATIONS : String =
   #|#version 300 es
   #|precision highp float;
   #|in vec4 vColour;
@@ -3190,20 +3118,11 @@ const LINE_FRAGMENT_HEAD : String =
   #|uniform float uColoured;
   #|uniform float uSrgb;
   #|out vec4 outColor;
-  #|vec3 acesFilm(vec3 x) {
-  #|  float a = 2.51;
-  #|  float b = 0.03;
-  #|  float c = 2.43;
-  #|  float d = 0.59;
-  #|  float e = 0.14;
-  #|  return clamp((x * (a * x + b)) / (x * (a * x + b) + c * (e * x + d) + 0.0001), 0.0, 1.0);
-  #|}
-  #|vec3 toSrgb(vec3 value) {
-  #|  vec3 low = value * 12.92;
-  #|  vec3 high = 1.055 * pow(max(value, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-  #|  return mix(high, low, lessThanEqual(value, vec3(0.0031308)));
-  #|}
   #|
+
+///|
+let line_fragment_head : String = LINE_DECLARATIONS +
+  core_glsl(["acesFilm", "toSrgb"])
 
 ///|
 const LINE_FRAGMENT_MAIN : String =
@@ -3223,8 +3142,8 @@ const LINE_FRAGMENT_MAIN : String =
   #|}
 
 ///|
-const LINE_FRAGMENT_SOURCE : String = LINE_FRAGMENT_HEAD +
-  SRGB_DECODE_GLSL +
+let line_fragment_source : String = line_fragment_head +
+  srgb_decode_glsl +
   LINE_FRAGMENT_MAIN
 
 ///|
@@ -3242,8 +3161,6 @@ const BLOOM_EXTRACT_FRAGMENT_SOURCE : String =
   #|  float excess = max(luminance - uThreshold, 0.0);
   #|  outColor = vec4(color * (excess / max(luminance, 0.0001)), 1.0);
   #|}
-
-///|
 
 ///|
 // The declared history: the shaded frame at the plan's size is lifted to the

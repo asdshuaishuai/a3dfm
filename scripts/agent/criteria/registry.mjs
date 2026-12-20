@@ -72,10 +72,10 @@ export const CRITERIA = [
      { frames: "hardware" }, { frames: "vulkan" }]),
   // the declared render history (next-version design §17.49): a frame may keep something of
   // the frames before it only through it, and what it keeps is a pure function of the film
-  row("TM-13", "跨帧历史是声明的：同一序列画两遍帧逐字节相同，一部片子的首帧不取决于之前放过什么，seek 之后重来，关着逐字节不变", "N、G", "逐位；17 帧后离全分辨率帧不比首帧远", "现有",
+  row("TM-13", "跨帧历史是声明的：同一序列画两遍帧逐字节相同，一部片子的首帧不取决于之前放过什么，seek 之后重来，关着逐字节不变；运动的东西上历史被邻域包络夹住，拖影不过一个着色纹素，暗缝不糊", "N、G", "逐位；17 帧后离全分辨率帧不比首帧远；拖影 ≤ 2 px，暗缝保住 75% 以上", "现有",
     [[TEMPORAL, "the history starts over on an installation, a size or a seek, and grows on a held tick"],
      [TEMPORAL, "whether a film starts over is settled before its first frame is sampled, so a first frame never depends on what stood before it"],
-     { oracle: "temporalRest" }, { oracle: "temporalConverge" }, { oracle: "temporalReplay" }, { oracle: "temporalReset" }, { oracle: "temporalOff" }]),
+     { oracle: "temporalRest" }, { oracle: "temporalConverge" }, { oracle: "temporalReplay" }, { oracle: "temporalReset" }, { oracle: "temporalOff" }, { oracle: "temporalMotion" }]),
 
   // 2.2 physics
   row("PH-01", "抛体的位置与时间对照闭式解，重力取发射器声明的值", "N", "1/256", "现有",

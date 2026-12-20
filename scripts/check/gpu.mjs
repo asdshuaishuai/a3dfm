@@ -82,7 +82,22 @@
 //                                        and the plan saying which tiles the camera
 //                                        leaves out, which the light, and that a caster
 //                                        out of the frame is none of the camera's and
-//                                        whole of the light's)
+//                                        whole of the light's), and what the temporal
+//                                        upscaler's history does to what moves
+//                                        (temporalMotion: bright slabs carried by
+//                                        tracks across a dark frame, the scene shaded
+//                                        at half and at three quarters of the size
+//                                        with the history on and every tick of the
+//                                        travel drawn, against the frame the full
+//                                        size makes without it: the trail behind a
+//                                        slab, the ramp ahead of its leading edge,
+//                                        how far its place is off, and a dark seam
+//                                        between two of them keeping its depth; each
+//                                        film follows a full-size frame, so the
+//                                        groups a post pass cached for a size are
+//                                        used again after the scene's textures were
+//                                        made anew, which is how a view of a
+//                                        destroyed texture was caught)
 //   node scripts/check/gpu.mjs wgsl      compile every WGSL module the WebGPU renderer creates (its own list) with Tint
 //   node scripts/check/gpu.mjs compare   render the thirteen showcase scenes (studio
 //                                        through city, each at its compareTick)

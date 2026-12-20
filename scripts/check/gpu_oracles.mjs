@@ -6227,6 +6227,116 @@ async function pageOracles(config) {
       // the frames the history holds after the first frame of a film, its seventeenth, and a jump
       counts: [temporalCountFirst, temporalCountSettled, temporalCountSeek],
     };
+    // What the history does to what moves (graphics-math research, GM-19): a bright slab
+    // crossing a dark frame from three units left of its centre, the scene shaded at half and
+    // at three quarters of the size it is shown at, every tick of the crossing drawn. Read
+    // along the slab's row against the frame drawn without the history: the
+    // trail it leaves behind it, the ramp ahead of its leading edge, and whether a dark seam
+    // between two slabs keeps its depth. The history holds at most fifteen frames, so a slab
+    // whose past simply stayed would trail fifteen times its speed; but the shaded samples
+    // round a pixel may not let the frame before it out of their range, which bounds a trail
+    // by one shaded texel and a tick's travel, whatever the speed. A slab's motion is a
+    // relative track: so two slabs travel side by side. Each film follows a frame at the full
+    // size, and that frame takes the direct path (nothing here asks for the offscreen one):
+    // it makes no post target again and clears no cached bind group, while the scene's
+    // textures are made again all the same. So the first two films, at the size the films
+    // before them had, found the history's groups still cached and bound to views of
+    // textures that were gone — WebGPU refused every draw of theirs (80 errors) and showed
+    // them black — until the third film's other size made the post targets again
+    const motionRow = (pixels) => {
+      const row = Math.floor(480 / 2);
+      const line = [];
+      for (let x = 0; x < 768; x += 1) {
+        const at = (row * 768 + x) * 4;
+        line.push((pixels[at] + pixels[at + 1] + pixels[at + 2]) / 3);
+      }
+      return line;
+    };
+    const motionStage = (thick, seam, speed) => {
+      engine.reset(13);
+      engine.environment({ exposure: 1, ambientColor: 0x000000, ambientIntensity: 0, bloomStrength: 0 });
+      engine.camera([0, 0, 4], [0, 0, 0]);
+      engine.light([0, 5, 5], 0x000000);
+      const count = seam > 0 ? 2 : 1;
+      for (let index = 0; index < count; index += 1) {
+        const offset = count === 1 ? 0 : (index === 0 ? -(thick + seam) / 2 : (thick + seam) / 2);
+        const slab = engine.spawn({ shape: "cube", position: [-3 + offset, 0, 0], scale: [thick / 2, 0.4, 0.01], color: 0xffffff }).lastSpawned;
+        engine.material(slab, { metallic: 0, roughness: 1, emissive: 1, pattern: 0, patternScale: 1, clearcoat: 0 });
+        engine.track({ id: index + 1, target: slab, property: "position", kind: "keys", interp: "linear", mode: "clamp", length: 100, relative: true, keys: [[0, 0, 0, 0], [100, 100 * speed, 0, 0]] });
+      }
+    };
+    const motionSpan = (line, share, level) => {
+      const inside = [];
+      for (let x = 0; x < line.length; x += 1) if (line[x] > level * share) inside.push(x);
+      return inside.length ? [inside[0], inside[inside.length - 1]] : null;
+    };
+    const motionRead = (reference, sample, seam) => {
+      const level = Math.max(...reference);
+      const whole = motionSpan(reference, 0.5, level);
+      const body = motionSpan(sample, 0.5, level);
+      const read = { trail: null, lead: null, centre: null, seam: null };
+      if (!whole || !body) return read;
+      let trail = 0;
+      for (let x = body[0] - 1; x >= 0 && sample[x] > level * 0.1; x -= 1) trail += 1;
+      let lead = 0;
+      for (let x = body[1] + 1; x < sample.length && sample[x] > level * 0.1; x += 1) lead += 1;
+      read.trail = trail;
+      read.lead = lead;
+      read.centre = Math.abs((body[0] + body[1]) / 2 - (whole[0] + whole[1]) / 2);
+      if (seam > 0) {
+        // the seam is the run inside the two slabs where the frame without the history is dark
+        let low = Infinity;
+        let any = false;
+        for (let x = whole[0]; x <= whole[1]; x += 1) {
+          if (reference[x] < level * 0.25) {
+            any = true;
+            low = Math.min(low, sample[x]);
+          }
+        }
+        // the least of the frame with the history over that run, as a share of the level: the seam keeps its depth
+        read.seam = any ? low / level : null;
+      }
+      return read;
+    };
+    const motionCases = [
+      { name: "half, a slab three pixels a tick", thick: 0.12, seam: 0, speed: 0.04, scale: 0.5 },
+      { name: "half, a slab nine pixels a tick", thick: 0.12, seam: 0, speed: 0.11, scale: 0.5 },
+      { name: "three quarters, a slab nine pixels a tick", thick: 0.12, seam: 0, speed: 0.11, scale: 0.75 },
+      { name: "half, two slabs with a seam, three pixels a tick", thick: 0.12, seam: 0.12, speed: 0.04, scale: 0.5 },
+    ];
+    const temporalMotion = [];
+    for (const item of motionCases) {
+      const shaded = Math.round(768 * item.scale);
+      // the frame without the history, at the size it is shown at, read at the last of the
+      // forty ticks of travel
+      temporalLever(false);
+      engine.frameSize(768, 480);
+      motionStage(item.thick, item.seam, item.speed);
+      for (let tick = 20; tick < 60; tick += 1) engine.renderAt(tick);
+      const plain = await capture(engine, backend);
+      // with it: the same forty ticks of travel, so the weight is at its cap
+      temporalLever(true);
+      engine.frameSize(shaded, Math.round(shaded * 480 / 768));
+      motionStage(item.thick, item.seam, item.speed);
+      // every tick of the forty is drawn, as a film is, so the frame read is the work of a
+      // history at its cap
+      for (let tick = 20; tick < 59; tick += 1) {
+        engine.renderAt(tick);
+        await render(engine, backend);
+        // WebGPU paces its frames in flight: a frame submitted behind many others is not
+        // drawn, so each is waited for as a page's own loop waits for it
+        if (backend !== "webgl2") await gpu.device.queue.onSubmittedWorkDone();
+      }
+      engine.renderAt(59);
+      const rebuilt = await capture(engine, backend);
+      const plainRow = motionRow(plain);
+      const rebuiltRow = motionRow(rebuilt);
+      // for the trace: where each frame is brightest along the row, and how bright
+      const peak = (line) => { let at = 0; for (let x = 1; x < line.length; x += 1) if (line[x] > line[at]) at = x; return [Math.round(line[at]), at]; };
+      temporalMotion.push({ name: item.name, ...motionRead(plainRow, rebuiltRow, item.seam), plain: peak(plainRow), rebuilt: peak(rebuiltRow) });
+    }
+    temporalLever(false);
+    engine.frameSize(768, 480);
     results[backend] = {
       farOrigin,
       skyAzimuth,
@@ -6235,6 +6345,7 @@ async function pageOracles(config) {
       shadowFit,
       manyDraws,
       temporal,
+      temporalMotion,
       stillAA: { plain: plainEdge.absolute, still: aaEdge.absolute, ratio: aaEdge.absolute / Math.max(plainEdge.absolute, 1e-9), drift: aaEdge.signed, plainDrift: plainEdge.signed, columns: aaEdge.columns, from: aaEdge.from, to: aaEdge.to, level: faceLevel(stillAa), plainLevel: faceLevel(stillPlain), filtered: filteredEdge.absolute, filteredShift: maxDiff(stillFiltered, stillAa) },
       stillRepeat: { measured: Math.max(maxDiff(stillAa, stillAgain), maxDiff(stillPlain, stillRestored)), limit: 0 },
       stillDoF: { measured: discRadius(dofNear), expected: expectedRadius, near: dofNear, wide: dofWide, focus: dofFocus, sharp: dofSharp },
@@ -6596,6 +6707,14 @@ export async function runPhysics(connect, DEMO_URL) {
         failed ||= !ok;
         const read = (value) => (value > 0 ? `${value} runs` : value === 0 ? "whole" : value === -1 ? "NONE" : "unreadable");
         console.log(`  ${"clusterCulling".padEnd(17)} ${ok ? "pass" : "FAIL"}  a floor of 73 728 triangles in 144 merged tiles, a block each, a cube on it and a caster out of the frame: read with the blocks on and switched off, ${finding.differingBytes} of ${finding.frameBytes} frame bytes differ (limit 0); the floor is ${read(finding.floorView)} for the camera and ${read(finding.floorCast)} for the light, ${finding.onView} triangles left out of the frame and ${finding.onCast} of what casts (limit: more than 8000 of the frame, and not all of what casts); the caster ${read(finding.casterView)} for the camera and ${read(finding.casterCast)} for the light, ${finding.darkened} bytes darker with it than without and ${finding.brightened} brighter (limit: more than 200 darker, none brighter); the cube ${read(finding.cubeView)} for the camera; this backend's indexed draws ask for ${finding.indicesOn} indices in the frame with the blocks on and ${finding.indicesOff} with them off, in ${finding.callsOn} and ${finding.callsOff} draws (limit: at least ${3 * (finding.onView + finding.onCast)} fewer, and no fewer draws); switched off ${finding.offView} and ${finding.offCast} left out (limit 0)`);
+      }
+      {
+        const finding = entry.temporalMotion ?? [];
+        const limits = (row) => row.trail !== null && row.trail <= 2 && row.lead <= 3 && row.centre <= 2 && (row.seam === null || row.seam <= 0.25);
+        const ok = finding.length === 4 && finding.every(limits);
+        failed ||= !ok;
+        console.log(`  ${"temporalMotion".padEnd(17)} ${ok ? "pass" : "FAIL"}  bright slabs crossing a dark frame, the scene shaded at half and at three quarters of the size it is shown at, against the frame without the history: ${finding.map((row) => `${row.name}: a trail of ${row.trail} px, a ramp of ${row.lead} px, ${(row.centre ?? -1).toFixed(1)} px off its place${row.seam === null ? "" : `, the seam keeps a depth of ${Math.round(row.seam * 100)}% of the level`}`).join("; ")} (limits: 2, 3, 2 px, 25%; the history holds fifteen frames, so a slab that kept its past would trail fifteen times its speed)`);
+        if (process.env.TRACE || !ok) console.log(`    temporalMotion raw ${JSON.stringify(finding)}`);
       }
       {
         const finding = entry.shadowFit ?? {};
@@ -7183,6 +7302,8 @@ export async function runPhysics(connect, DEMO_URL) {
       failed ||= !occlusionOk;
       console.log(`  ${"volumeOcc".padEnd(10)} ${occlusionOk ? "pass" : "FAIL"}  centre pixel shift behind an opaque box ${occlusion.measured} levels, limit ${occlusion.limit}`);
     }
+    // what WebGPU refused, when it refused anything: the draws it dropped are what a black frame is
+    for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`    WebGPU error: ${message}`);
     failed ||= outcome.glError !== 0 || outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
     return failed ? 1 : 0;
   } finally {

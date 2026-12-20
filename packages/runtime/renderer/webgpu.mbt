@@ -836,6 +836,13 @@ fn resize_renderer(
   renderer.overlay_frame = to_js(overlay_frame)
   renderer.overlay_frame_view = to_js(gpu_texture_view(overlay_frame))
   renderer.scene_version = renderer.scene_version + 1
+  // the groups bound to the textures that are gone must not be used again: the post
+  // targets clear this cache when they are made again, and they keep their size while
+  // a frame takes the direct path, so a post pass keyed without the scene version, as
+  // the history's is, would hand WebGPU a destroyed view on the next frame of the size
+  // it was cached for, and every draw is refused
+  renderer.post.groups = js_object_new()
+  renderer.post.version = renderer.post.version + 1
 }
 
 ///|

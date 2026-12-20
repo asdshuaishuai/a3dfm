@@ -337,7 +337,7 @@ test("inside a revision the digests describe the candidate, and a rollback bring
 test("what a receipt costs: a plan evaluation and a pass over the installed bytes", () => {
   const engine = fresh();
   // a digest reads the scene and changes nothing, so each cost is the quickest of three:
-  // on a loaded machine the small side of a ratio can be held up long enough to spoil it
+  // on a loaded machine a reading can be held up for a time slice
   const digest = () => Math.min(engine.canonicalDigest().ms, engine.canonicalDigest().ms, engine.canonicalDigest().ms);
   base(engine);
   const small = digest();
@@ -351,13 +351,21 @@ test("what a receipt costs: a plan evaluation and a pass over the installed byte
   const shared = digest();
   // one texture however many entities wear it: a megabyte is read once
   assert.ok(shared < 400, `one megabyte of texture took ${shared} ms`);
+  let worn = read(engine).installSha256;
   for (let index = 1; index < 8; index += 1) {
     const other = engine.uploadTexture({ width: 512, height: 512, pixels: new Uint8Array(512 * 512 * 4).fill(index), wrap: 1, filter: 1 });
     engine.normalTexture(index + 1, other.id);
+    // every texture worn is in the digest: each one moves it. That is what says the eight
+    // are read, and it is read, not timed — the ratio of two times is the ratio of two
+    // stalls (at a load of thirty-five one megabyte read 36 ms in all three of its tries
+    // and eight read 72 ms)
+    const now = read(engine).installSha256;
+    assert.notEqual(now, worn, `the ${index}th texture, worn, left the install digest where it was`);
+    worn = now;
   }
   const eight = digest();
-  // eight megabytes of texture: about fifty milliseconds a megabyte in Node
-  assert.ok(eight > shared * 2 && eight < 8000, `eight megabytes of texture took ${eight} ms`);
+  // eight megabytes of texture read once each: about ten milliseconds a megabyte in Node
+  assert.ok(eight < 8000, `eight megabytes of texture took ${eight} ms`);
 });
 
 test("a plan the engine cannot render in one call is a receipt with the plan's code, and the diagnostics say why", () => {

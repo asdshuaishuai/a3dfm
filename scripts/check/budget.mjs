@@ -17,7 +17,7 @@ import { headless_build_scene, headless_open_scene } from "../../_build/js/relea
 import { engineBytes } from "../dev/engine.mjs";
 
 const bytes = await engineBytes();
-const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
+const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
 const pad = (text, width) => String(text).padStart(width);
 
 function caps(tier) {
@@ -62,7 +62,7 @@ for (const [index, id] of chapters.entries()) {
   console.log(`${id.padEnd(11)}${pad(observation.entityCount, 9)}${pad(observation.trackCount, 7)}${pad(observation.lampCount, 6)}${pad(observation.scatterCount, 7)}${pad(engine.assetBudgetTier(), 8)}${pad(listedMeshes, 14)}${pad(listedTextures, 14)}${pad(engine.textureTotalBytes(), 15)}`);
 }
 const limits = capsOf[engine.assetBudgetTier()];
-console.log(`after the fourteen chapters, the last one open, on the ${engine.assetBudgetTier()} budget: ${engine.meshCount()} of ${limits.meshes} meshes, ${engine.textureCount()} of ${limits.textures} textures, ${engine.textureTotalBytes()} of ${limits.textureBytes} bytes`);
+console.log(`after the ${chapters.length} chapters, the last one open, on the ${engine.assetBudgetTier()} budget: ${engine.meshCount()} of ${limits.meshes} meshes, ${engine.textureCount()} of ${limits.textures} textures, ${engine.textureTotalBytes()} of ${limits.textureBytes} bytes`);
 if (process.argv.includes("--all")) {
   const meshes = [...resources.values()].filter((item) => item.vertexCount !== undefined);
   const textures = [...resources.values()].filter((item) => item.width !== undefined);

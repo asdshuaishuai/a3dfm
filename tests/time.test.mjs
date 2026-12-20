@@ -937,7 +937,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     if (out.code !== 0) refused.push(`${config.width}x${config.height}: ${out.code}`);
     return out;
   };
-  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
+  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
   const held = [];
   for (const [index, id] of ids.entries()) {
     assert.doesNotThrow(() => all.transact(() => (index === 0 ? headless_build_scene(all, id) : headless_open_scene(all, id))), id);
@@ -952,10 +952,10 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     assert.ok(all.textureTotalBytes() >= bytes, `${id}: the store counts what the chapter lists`);
     held.push({ id, meshes: listed.size, textures: textures.size, bytes });
   }
-  // the last chapter after the thirteen before it is what it is alone
+  // the last chapter after the rest before it is what it is alone
   const alone = create_agent_field(bytes);
-  headless_build_scene(alone, "yggdrasil");
-  assert.equal(held.at(-1).meshes, alone.installManifest().meshes.length, "the ash lists the same meshes after the others as alone");
+  headless_build_scene(alone, "rain");
+  assert.equal(held.at(-1).meshes, alone.installManifest().meshes.length, "the rain lists the same meshes after the others as alone");
   assert.equal(held.at(-1).textures, (alone.installManifest().textures ?? []).length, "and the same textures");
   assert.deepEqual(refused, [], "every texture the chapters upload is taken");
   // A visitor who comes back to a chapter finds it as they left it. The harbour's ground is
@@ -1148,15 +1148,17 @@ test("the castle stands on a plateau of its own: flat under its walls, and the h
   assert.ok(tops.every((top, index) => index === 0 || Math.abs(tops[index - 1] - top - 0.22) < 0.005), "each a hand's breadth lower than the one behind it");
 });
 
-test("the page lists fourteen chapters, the ash last", () => {
+test("the page lists fifteen chapters, the rain last", () => {
   const scenes = headless_scene_list();
-  assert.equal(scenes.length, 14);
+  assert.equal(scenes.length, 15);
   // nothing is hidden: every chapter the page can build is on its list
   assert.deepEqual(scenes.filter((item) => item.hidden).map((item) => item.id), []);
   assert.equal(scenes[12].id, "city");
   assert.equal(scenes[12].playLength, 1440);
   assert.equal(scenes[13].id, "yggdrasil");
   assert.equal(scenes[13].playLength, 1440);
+  assert.equal(scenes[14].id, "rain");
+  assert.equal(scenes[14].playLength, 1080);
   // the page's cards are the chapters, in order
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
@@ -1169,8 +1171,36 @@ test("the page lists fourteen chapters, the ash last", () => {
     }
   }
   assert.equal(scenes[headless_scene_step(12, 1)].id, "yggdrasil");
-  assert.equal(scenes[headless_scene_step(13, -1)].id, "city");
-  assert.equal(scenes[headless_scene_step(13, 1)].id, "studio");
+  assert.equal(scenes[headless_scene_step(13, 1)].id, "rain");
+  assert.equal(scenes[headless_scene_step(14, -1)].id, "yggdrasil");
+  assert.equal(scenes[headless_scene_step(14, 1)].id, "studio");
+});
+
+test("the rain chapter holds the car, Odin, the riders and its weather through the whole film", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "rain"));
+  const observation = engine.observe();
+  assert.equal(observation.entityCount, 220);
+  assert.equal(observation.scatterCount, 1);
+  assert.equal(observation.trackCount, 35);
+  const labels = new Set(observation.entities.map((entity) => entity.label));
+  for (const label of ["迈巴赫 · 别回头", "楚子航的父亲", "楚子航", "奥丁 · 雨中的神", "奥丁的八骑", "雨幕西", "桥面雨雾"]) {
+    assert.ok(labels.has(label), label);
+  }
+  // the road wears the asphalt the chapter uploads. Until 2026-12-21 the pixels went in
+  // packed four to an integer, a quarter of the length uploadTexture takes, so the upload
+  // was refused and the chapter built without its one texture
+  const textures = engine.installManifest().textures ?? [];
+  assert.equal(textures.length, 1, "the chapter uploads one texture");
+  assert.deepEqual([textures[0].width, textures[0].height], [256, 256]);
+  const road = engine.renderAt(420).draws.find((draw) => draw.label === "雨夜高架桥");
+  assert.equal(road.textureId, textures[0].id, "the road wears the asphalt");
+  for (const tick of [0, 180, 360, 420, 540, 660, 720, 840, 900, 1080]) {
+    const plan = engine.renderAt(tick);
+    assert.equal(plan.scatters.length, 1, `field at ${tick}`);
+    assert.equal(plan.draws.reduce((sum, draw) => sum + (draw.particleCount || 0), 0), 1024, `weather at ${tick}`);
+    assert.deepEqual(engine.lint().findings.filter((finding) => finding.severity === "error"), [], `lint at ${tick}`);
+  }
 });
 
 test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its coil lies still while the tail wags, Ratatoskr carries the eagle's words to the dragon and climbs the bark for the eagle's answer, the Norns scoop their well over the root of the ash where their shot stands nearest, the eagle turns its head right round to the squirrel on its limb, the four of the tale are drawn, and the loop closes", () => {

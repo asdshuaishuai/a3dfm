@@ -291,6 +291,25 @@ fn showcase_scenes() -> Array[SceneMeta] {
       indirect_stride: 6,
       hidden: false,
     },
+    SceneMeta::{
+      index: 14,
+      id: "rain",
+      code: "15",
+      title: "雨夜高架桥 · 楚子航的永痛",
+      tags: "雨夜高架 · 迈巴赫 · 奥丁与八骑 · 湿路 SSR · 体积雨雾 · 电影分镜",
+      summary: "冷雨里的高架桥，一辆黑色迈巴赫停在近乎神明的奥丁面前。父亲让儿子启动车辆，自己却留在雨中；那句“别回头”成为楚子航一生的执念。六段电影镜头从追车、对峙、父子的近景，走向车辆驶离后的空路，雨幕、车灯、湿路反射与体积雾都由引擎现有机制实时生成。",
+      animated: true,
+      play_length: 1080,
+      default_tick: 420,
+      compare_tick: 420,
+      still_samples: 16,
+      still_aperture: 0.035F,
+      still_focus: 5.0F,
+      frame_scale: 1.0F,
+      auto_quality: true,
+      indirect_stride: 6,
+      hidden: false,
+    },
   ]
 }
 

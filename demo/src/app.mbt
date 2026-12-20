@@ -268,6 +268,7 @@ fn build_showcase_scene(state : AppState, id : String) -> Unit {
     "blackhole" => build_scene_12_blackhole(state)
     "city" => build_scene_13_city(state)
     "yggdrasil" => build_scene_14_yggdrasil(state)
+    "rain" => build_scene_15_rain(state)
     _ => build_scene_01_studio(state)
   }
 }

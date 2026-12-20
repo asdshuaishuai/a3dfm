@@ -99,8 +99,8 @@
 //                                        made anew, which is how a view of a
 //                                        destroyed texture was caught)
 //   node scripts/check/gpu.mjs wgsl      compile every WGSL module the WebGPU renderer creates (its own list) with Tint
-//   node scripts/check/gpu.mjs compare   render the thirteen showcase scenes (studio
-//                                        through city, each at its compareTick)
+//   node scripts/check/gpu.mjs compare   render the fifteen showcase scenes (studio
+//                                        through rain, each at its compareTick)
 //                                        with WebGL2 and WebGPU, compare pixels and
 //                                        print a digest per frame
 //                                        (the second of two per backend: the
@@ -312,6 +312,18 @@ async function pageCompileShaders(shaders) {
   return { results };
 }
 
+// The page is up when its `agentfield` is. A fixed wait of 900 ms was too short on a loaded
+// machine: a cold profile took three seconds to come up, and the cost reading that followed
+// failed on "agentfield is not defined" (2026-12-21, at a load of 36)
+async function waitForPage(browser, tries = 80) {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const up = await browser.evaluate(() => typeof agentfield === "object" && agentfield !== null).catch(() => false);
+    if (up) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
 async function checkWgsl() {
   const browser = await connect();
   try {
@@ -322,7 +334,7 @@ async function checkWgsl() {
       source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
     });
     await browser.send("Page.navigate", { url: DEMO_URL });
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await waitForPage(browser);
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
     const shaders = await browser.evaluate(pageShaderList);
     const names = Object.keys(shaders).filter((name) => /@(vertex|fragment)/.test(shaders[name]));
@@ -761,7 +773,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil"];
+    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
     const leversOff = process.argv.includes("--levers-off");
     const flagValue = (flag) => { const at = process.argv.indexOf(flag); return at < 0 ? undefined : process.argv[at + 1]; };
     const only = flagValue("--only");
@@ -1391,7 +1403,7 @@ async function checkFrames({ frames, json, environment, record }) {
       source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
     });
     await browser.send("Page.navigate", { url: DEMO_URL });
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await waitForPage(browser);
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
     await browser.evaluate(() => {
       if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();
@@ -1543,7 +1555,7 @@ async function checkCost() {
       source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
     });
     await browser.send("Page.navigate", { url: DEMO_URL });
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await waitForPage(browser);
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
     // the page's own demo must not compete for the GPU while the cost is measured
     await browser.evaluate(() => {
@@ -1667,7 +1679,7 @@ async function checkCalibrate({ frames, scales, json, only }) {
       source: 'window.__gpuDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "gpu"); Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get() { return undefined; } });',
     });
     await browser.send("Page.navigate", { url: DEMO_URL });
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await waitForPage(browser);
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
     await browser.evaluate(() => {
       if (typeof agentfield === "object" && agentfield !== null) agentfield.pause();

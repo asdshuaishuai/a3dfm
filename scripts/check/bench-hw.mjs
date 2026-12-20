@@ -6,7 +6,7 @@
 //
 // Collects:
 //   1. Hardware, browser, adapter (WebGPU adapterInfo + WebGL2 RENDERER/VENDOR), and build metadata.
-//   2. 12-chapter completion-waited median frame time (ms) on both WebGPU and WebGL2 at default size.
+//   2. 15-chapter completion-waited median frame time (ms) on both WebGPU and WebGL2 at default size.
 //   3. Optional 1920x1080 frame time on representative chapters (--hd).
 //   4. Multi-run pixel digest stability on both backends (--stability N, default 5) to verify
 //      driver determinism (including `solar` on Intel UHD 730, AGT-3).
@@ -30,7 +30,9 @@ const RUN_HD = has("--hd");
 const OUT_JSON = flag("--out", null);
 const OUT_MD = flag("--md", null);
 
-const CHAPTERS = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole"];
+// every chapter the page lists, in its order (until 2026-12-21 the list stopped at the twelfth,
+// so the harbour, the ash and the rain were never read here)
+const CHAPTERS = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
 const HD_CHAPTERS = ["studio", "gallery", "atrium", "pelican", "blackhole"];
 
 function gitHead() {

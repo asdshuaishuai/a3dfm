@@ -475,6 +475,11 @@ pub(all) struct RenderPlan {
   floats : JsValue
   particleCounts : JsValue
   particles : JsValue
+  // the blocks of the frame's draws (emit_clusters in the wasm host), the
+  // region's words as the plan read them: per record, which of its mesh's
+  // blocks the passes that look through the camera draw and which those that
+  // look through the light do. Null when the host wrote none for this plan
+  clusters : JsValue
   scatters : JsArray
   frameTextures : JsArray
   skyTable : JsValue

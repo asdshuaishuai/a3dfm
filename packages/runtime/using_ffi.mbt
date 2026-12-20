@@ -273,6 +273,8 @@ pub using @ffi {
   wasm_observe_address,
   wasm_particles_address,
   wasm_particles_length,
+  wasm_cluster_address,
+  wasm_cluster_length,
   wasm_physics_address,
   wasm_physics_report,
   wasm_plan_address,

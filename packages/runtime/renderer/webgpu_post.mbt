@@ -3417,7 +3417,7 @@ fn render_webgpu_back_depth(
       gpu_pass_set_vertex_buffer(pass, 0, mesh.vertex_buffer)
       gpu_pass_set_vertex_buffer(pass, 1, instance.buffer)
       gpu_pass_set_index_buffer(pass, mesh.index_buffer, "uint32")
-      gpu_pass_draw_indexed_instanced(pass, mesh.index_count, instance.count)
+      gpu_draw_blocks(pass, group, @core.CLUSTER_VIEW, mesh, instance.count)
     }
   }
   gpu_pass_end(pass)
@@ -3466,7 +3466,7 @@ fn render_webgpu_depth(
     gpu_pass_set_vertex_buffer(pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(pass, mesh.index_buffer, "uint32")
-    gpu_pass_draw_indexed_instanced(pass, mesh.index_count, instance.count)
+    gpu_draw_blocks(pass, group, @core.CLUSTER_VIEW, mesh, instance.count)
   }
   gpu_pass_end(pass)
 }

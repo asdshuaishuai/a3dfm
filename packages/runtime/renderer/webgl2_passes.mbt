@@ -123,14 +123,7 @@ fn draw_shadow_casters(
       draw_bone_base(caster.1.first),
     )
     gl_bind_vao(gl, to_js(instance.vao))
-    gl_draw_elements_instanced(
-      gl,
-      gl_const(gl, "TRIANGLES"),
-      mesh.index_count,
-      gl_const(gl, "UNSIGNED_INT"),
-      0,
-      instance.count,
-    )
+    gl_draw_blocks(gl, caster.1, @core.CLUSTER_CAST, mesh, instance.count)
   }
   gl_disable(gl, gl_const(gl, "POLYGON_OFFSET_FILL"))
   gl_bind_vao(gl, js_null())
@@ -291,12 +284,15 @@ fn draw_line_group(
   gl_uniform1f(gl, js_get(u, "uSrgb"), colour_space_of(environment))
   let instance = ensure_gl_instance(renderer, plan, group)
   gl_bind_vao(gl, to_js(instance.vao))
-  gl_draw_elements_instanced(
+  gl_draw_blocks(
     gl,
-    gl_const(gl, "TRIANGLES"),
-    mesh.index_count,
-    gl_const(gl, "UNSIGNED_INT"),
-    0,
+    group,
+    if renderer.in_probe {
+      CLUSTER_ALL
+    } else {
+      @core.CLUSTER_VIEW
+    },
+    mesh,
     instance.count,
   )
   gl_use_program(gl, renderer.program)
@@ -436,12 +432,15 @@ fn draw_color_group(
     gl_disable(gl, gl_const(gl, "BLEND"))
     gl_depth_mask(gl, true)
     gl_bind_vao(gl, to_js(instance.vao))
-    gl_draw_elements_instanced(
+    gl_draw_blocks(
       gl,
-      gl_const(gl, "TRIANGLES"),
-      mesh.index_count,
-      gl_const(gl, "UNSIGNED_INT"),
-      0,
+      group,
+      if renderer.in_probe {
+        CLUSTER_ALL
+      } else {
+        @core.CLUSTER_VIEW
+      },
+      mesh,
       instance.count,
     )
     gl_disable(gl, gl_const(gl, "CULL_FACE"))
@@ -688,12 +687,15 @@ fn draw_color_group(
     },
   )
   gl_bind_vao(gl, to_js(instance.vao))
-  gl_draw_elements_instanced(
+  gl_draw_blocks(
     gl,
-    gl_const(gl, "TRIANGLES"),
-    mesh.index_count,
-    gl_const(gl, "UNSIGNED_INT"),
-    0,
+    group,
+    if renderer.in_probe {
+      CLUSTER_ALL
+    } else {
+      @core.CLUSTER_VIEW
+    },
+    mesh,
     instance.count,
   )
 }
@@ -800,12 +802,11 @@ fn render_back_depth(
         }
         let instance = ensure_gl_instance(renderer, plan, groups[index])
         gl_bind_vao(gl, to_js(instance.vao))
-        gl_draw_elements_instanced(
+        gl_draw_blocks(
           gl,
-          gl_const(gl, "TRIANGLES"),
-          mesh.index_count,
-          gl_const(gl, "UNSIGNED_INT"),
-          0,
+          groups[index],
+          @core.CLUSTER_VIEW,
+          mesh,
           instance.count,
         )
       }
@@ -977,14 +978,7 @@ fn render_outline_mask(
     )
     let instance = ensure_gl_instance(renderer, plan, group)
     gl_bind_vao(gl, to_js(instance.vao))
-    gl_draw_elements_instanced(
-      gl,
-      gl_const(gl, "TRIANGLES"),
-      mesh.index_count,
-      gl_const(gl, "UNSIGNED_INT"),
-      0,
-      instance.count,
-    )
+    gl_draw_blocks(gl, group, @core.CLUSTER_VIEW, mesh, instance.count)
   }
   gl_bind_vao(gl, js_null())
   gl_bind_framebuffer(gl, gl_const(gl, "FRAMEBUFFER"), js_null())
@@ -1023,12 +1017,11 @@ fn render_depth_prepass(
       }
       let instance = ensure_gl_instance(renderer, plan, groups[index])
       gl_bind_vao(gl, to_js(instance.vao))
-      gl_draw_elements_instanced(
+      gl_draw_blocks(
         gl,
-        gl_const(gl, "TRIANGLES"),
-        mesh.index_count,
-        gl_const(gl, "UNSIGNED_INT"),
-        0,
+        groups[index],
+        @core.CLUSTER_VIEW,
+        mesh,
         instance.count,
       )
     }

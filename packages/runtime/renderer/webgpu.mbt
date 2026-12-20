@@ -256,6 +256,7 @@ fn create_webgpu_renderer_state(
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
   js_set(features, "shadowFit", to_js("visible-content"))
+  js_set(features, "clusterCulling", to_js("index-blocks-512"))
   js_set(features, "sceneProbe", to_js("atlas-6-face"))
   js_set(features, "transparentSamples", to_js("single"))
   js_set(features, "autoExposure", to_js("frame-log-average"))
@@ -1310,9 +1311,11 @@ fn render_webgpu_lamp_shadow(
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
-    gpu_pass_draw_indexed_instanced(
+    gpu_draw_blocks(
       render_pass,
-      mesh.index_count,
+      group,
+      @core.CLUSTER_CAST,
+      mesh,
       instance.count,
     )
   }
@@ -1353,9 +1356,11 @@ fn render_webgpu_shadow(
     gpu_pass_set_vertex_buffer(render_pass, 0, mesh.vertex_buffer)
     gpu_pass_set_vertex_buffer(render_pass, 1, instance.buffer)
     gpu_pass_set_index_buffer(render_pass, mesh.index_buffer, "uint32")
-    gpu_pass_draw_indexed_instanced(
+    gpu_draw_blocks(
       render_pass,
-      mesh.index_count,
+      group,
+      @core.CLUSTER_CAST,
+      mesh,
       instance.count,
     )
   }
@@ -1521,17 +1526,29 @@ fn draw_color_range(
         0,
         slot_outline_bind_group(renderer, slot, renderer.outline_mask_view),
       )
-      gpu_pass_draw_indexed_instanced(
+      gpu_draw_blocks(
         render_pass,
-        mesh.index_count,
+        group,
+        if probe >= 0 {
+          CLUSTER_ALL
+        } else {
+          @core.CLUSTER_VIEW
+        },
+        mesh,
         instance.count,
       )
       gpu_pass_set_bind_group(render_pass, 0, main_bind_group)
     }
     gpu_pass_set_pipeline(render_pass, main_pipeline)
-    gpu_pass_draw_indexed_instanced(
+    gpu_draw_blocks(
       render_pass,
-      mesh.index_count,
+      group,
+      if probe >= 0 {
+        CLUSTER_ALL
+      } else {
+        @core.CLUSTER_VIEW
+      },
+      mesh,
       instance.count,
     )
   }

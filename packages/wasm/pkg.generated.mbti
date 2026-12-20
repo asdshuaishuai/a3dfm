@@ -44,6 +44,18 @@ pub fn canonical_address() -> Int32
 
 pub fn canonical_digest() -> Int32
 
+pub fn cluster_address() -> Int32
+
+pub fn cluster_culling(Int32) -> Int32
+
+pub fn cluster_left_cast() -> Int32
+
+pub fn cluster_left_view() -> Int32
+
+pub fn cluster_length() -> Int32
+
+pub fn cluster_reads() -> Int32
+
 pub fn colour_space() -> Int32
 
 pub fn commit_revision() -> Int32

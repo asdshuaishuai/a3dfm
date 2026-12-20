@@ -2032,6 +2032,16 @@ extern "js" fn gpu_pass_draw_indexed_instanced(
   #| (pass, count, instanceCount) => pass.drawIndexed(count, instanceCount)
 
 ///|
+// the same from a first index: a run of a mesh's blocks
+extern "js" fn gpu_pass_draw_indexed_from(
+  pass : GpuRenderPassEncoder,
+  count : Int32,
+  instance_count : Int32,
+  first_index : Int32,
+) -> Unit =
+  #| (pass, count, instanceCount, firstIndex) => pass.drawIndexed(count, instanceCount, firstIndex)
+
+///|
 extern "js" fn gpu_pass_draw(
   pass : GpuRenderPassEncoder,
   count : Int32,

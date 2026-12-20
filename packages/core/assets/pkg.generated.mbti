@@ -20,6 +20,8 @@ pub const BUNDLE_MAGIC : Int32 = 0x31424641
 
 pub const BUNDLE_VERSION : Int32 = 1
 
+pub const CLUSTER_INDICES : Int32 = 1536
+
 pub const ERR_CAPACITY : Int32 = -3
 
 pub const ERR_INVALID_VALUE : Int32 = -5
@@ -240,6 +242,8 @@ pub fn bundle_float_word(Float) -> Int32
 
 pub fn bundle_put_wide((Int32) -> Unit, Int64) -> Unit
 
+pub fn cluster_block_triangles(Int32, Int32) -> Int32
+
 pub fn colour_to_encoded(Float, Int32) -> Float
 
 pub fn colour_to_linear(Float, Int32) -> Float
@@ -373,6 +377,19 @@ pub struct MeshBounds {
   max_z : Float
 }
 
+pub struct MeshClusters {
+  geometry : UInt64
+  seen : UInt64
+  blocks : Int32
+  spheres : FixedArray[Float]
+  least : Float
+  span : Float
+}
+pub fn MeshClusters::blocks(Self) -> Int32
+pub fn MeshClusters::least(Self) -> Float
+pub fn MeshClusters::span(Self) -> Float
+pub fn MeshClusters::spheres(Self) -> FixedArray[Float]
+
 pub struct MeshStore {
   meshes : FixedArray[Mesh?]
   quads : FixedArray[Int32]
@@ -381,6 +398,8 @@ pub struct MeshStore {
   mut changes : Int32
   surface : FixedArray[TopologyCache?]
   trees : FixedArray[MeshTree?]
+  clusters : FixedArray[MeshClusters?]
+  mut held : MeshClusters
 }
 pub fn MeshStore::bake(Self, Int32, Int32, Int32, Int32, Float) -> Int32
 pub fn MeshStore::build(Self, Int32, FixedArray[Int32], FixedArray[Float]) -> Int32
@@ -389,6 +408,11 @@ pub fn MeshStore::changes(Self) -> Int32
 pub fn MeshStore::charts(Self, Int32) -> FixedArray[Int32]
 pub fn MeshStore::clear(Self) -> Unit
 pub fn MeshStore::clear_skins(Self) -> Int32
+pub fn MeshStore::cluster_count(Self, Int32) -> Int32
+pub fn MeshStore::cluster_least(Self) -> Float
+pub fn MeshStore::cluster_span(Self) -> Float
+pub fn MeshStore::cluster_spheres(Self) -> FixedArray[Float]
+pub fn MeshStore::clusters(Self, Int32) -> MeshClusters?
 pub fn MeshStore::copy_bake(Self, Int32, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::copy_colours(Self, Int32, Int32, FixedArray[Int32]) -> Int32
 pub fn MeshStore::count(Self) -> Int32

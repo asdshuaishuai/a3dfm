@@ -1837,10 +1837,19 @@ pub fn render() -> Int32 {
   let structure = world_structure_words(world, fn(index : Int32) -> @core.Mat4 {
     matrices[index]
   })
+  // the hash the header's own words carry (written above): what the bridge
+  // reads a plan's hash as, and what its block words are held to
+  let stamped = hash
   for offset in 0..<@core.STRUCTURE_WORDS {
     hash = hash_i32(hash, structure[offset])
     write_word(REQUEST_STRUCTURE + offset, structure[offset])
   }
+  // which blocks of what the frame draws each class of its passes needs, once
+  // the plan's records all stand; the header stamps them with the plan's own
+  // hash, the one its words carry
+  emit_clusters(
+    world, view, matters, offsets, places, matrices, written, origin, count, stamped,
+  )
   // the plan holds a frame the next one may keep of
   cache.valid = true
   cache.epoch = runtime.entity_changes

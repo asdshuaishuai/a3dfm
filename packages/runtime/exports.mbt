@@ -132,6 +132,10 @@ pub fn abi_constants() -> JsObject {
   js_set(info, "simStepIsotropic", to_js(@core.SIM_STEP_ISOTROPIC))
   js_set(info, "simStepAnisotropic", to_js(@core.SIM_STEP_ANISOTROPIC))
   js_set(info, "simStepAdvect", to_js(@core.SIM_STEP_ADVECT))
+  js_set(info, "clusterHeaderWords", to_js(@core.CLUSTER_HEADER_WORDS))
+  js_set(info, "clusterWords", to_js(@core.CLUSTER_WORDS))
+  js_set(info, "clusterIndices", to_js(@core.CLUSTER_INDICES))
+  js_set(info, "clusterMaxRuns", to_js(@core.CLUSTER_MAX_RUNS))
   info
 }
 

@@ -74,7 +74,15 @@
 //                                        and a scatter field that carries a share of itself from tick to tick
 //                                        (carryDecay: four ticks after a burst is gone, the opacity along
 //                                        the centre ray against the marcher over each tick's own texture,
-//                                        and the mass the plan carries falling by the share)
+//                                        and the mass the plan carries falling by the share),
+//                                        the blocks of a mesh's index buffer that a pass
+//                                        draws (clusterCulling: a floor of merged tiles,
+//                                        a block each, read with the blocks on and
+//                                        switched off, the same frame byte for byte,
+//                                        and the plan saying which tiles the camera
+//                                        leaves out, which the light, and that a caster
+//                                        out of the frame is none of the camera's and
+//                                        whole of the light's)
 //   node scripts/check/gpu.mjs wgsl      compile every WGSL module the WebGPU renderer creates (its own list) with Tint
 //   node scripts/check/gpu.mjs compare   render the thirteen showcase scenes (studio
 //                                        through city, each at its compareTick)
@@ -146,7 +154,13 @@
 //                                        reads those scenes alone); --ablate with
 //                                        --scene then switches each environment
 //                                        feature off in turn and prints what that
-//                                        saves in a frame, per backend;
+//                                        saves in a frame, per backend; --hook
+//                                        "<js>" with --scene runs statements in
+//                                        the page once the chapter stands at its
+//                                        tick, before its plans are read: take one
+//                                        thing out of the chapter there and return
+//                                        its name, and the reading says what that
+//                                        did to the frame;
 //                                        `--scene all` reads every showcase chapter
 //                                        against the frames recorded for it in
 //                                        scripts/agent/criteria/cost-budget.json
@@ -982,6 +996,12 @@ async function pageCost(config) {
       ticks.push(performance.now() - started);
     }
     agentfield.seek(tick);
+    // --hook "<js>": statements run in the page once the chapter stands at its tick and
+    // before its plans are read: take one thing out of the chapter there and return its
+    // name, and the reading says what that did to the frame's cost
+    const hooked = config.hook
+      ? await (0, eval)(`(async () => { ${config.hook} })()`)
+      : null;
     const engine = agentfield.engine;
     const page = agentfield.renderer;
     const tier = { anisotropy: page.features.anisotropy ?? 1, volumeResolution: page.features.volumeResolution ?? 1, volumeSteps: page.features.volumeSteps ?? 48, parallaxOcclusion: (page.features.parallaxOcclusion ?? "off") !== "off", refraction: (page.features.refraction ?? "off") !== "off", sceneIndirect: (page.features.sceneIndirect ?? "off") !== "off", antialias: (page.features.antialias ?? "off") !== "off", ssrDenoise: (page.features.ssrDenoise ?? "off") !== "off", aoBilateral: (page.features.aoFilter ?? "blur-linear") !== "blur-linear", volumeDenoise: (page.features.volumeDenoise ?? "off") !== "off", sceneIndirectStride: agentfield.quality?.().sceneIndirectStride ?? 1 };
@@ -1096,7 +1116,7 @@ async function pageCost(config) {
       engine.environment(settings);
     }
     engine.setRenderer(page);
-    return { scene: config.scene, tick, nextTick, size, count, cost, page: { median: median(ticks), fastest: Math.min(...ticks) }, webgl2, webgpu, sizes, ablation, gpuErrors, deviceState };
+    return { scene: config.scene, hooked, tick, nextTick, size, count, cost, page: { median: median(ticks), fastest: Math.min(...ticks) }, webgl2, webgpu, sizes, ablation, gpuErrors, deviceState };
   }
   const glRenderer = runtime.create_webgl2_renderer(document.createElement("canvas"));
   const glEngine = runtime.create_agent_field(engineBytes);
@@ -1430,7 +1450,7 @@ async function checkFrames({ frames, json, environment, record }) {
 }
 
 async function checkCost() {
-  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3] [--scene <id>|all [--ablate] [--model] [--environment hardware] [--record]] [--calibrate [--only a,b]] [--scale 0.5,0.75,1] [--json <file>]";
+  const usage = "usage: node scripts/check/gpu.mjs cost [--soft 0,0.8] [--frames 40] [--limit webgl2=3.9,webgpu=5.3] [--scene <id>|all [--hook \"<js>\"] [--ablate] [--model] [--environment hardware] [--record]] [--calibrate [--only a,b]] [--scale 0.5,0.75,1] [--json <file>]";
   let softness = [0, 0.8];
   let frames = 40;
   let scene = null;
@@ -1442,6 +1462,7 @@ async function checkCost() {
   let json = null;
   let calibrate = false;
   let only = null;
+  let hook = null;
   const limits = {};
   for (let index = 3; index < process.argv.length; index += 2) {
     const flag = process.argv[index];
@@ -1463,6 +1484,8 @@ async function checkCost() {
       json = value;
     } else if (flag === "--only" && value) {
       only = value;
+    } else if (flag === "--hook" && value) {
+      hook = value;
     } else if (flag === "--calibrate") {
       // a flag without a value
       calibrate = true;
@@ -1513,7 +1536,7 @@ async function checkCost() {
     });
     // with --model the lightest frame is read first, as the criterion reads a chapter twice
     reference = model ? await readReference(browser, frames) : null;
-    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate, scales, engine: process.env.ENGINE_TARGET ?? null });
+    outcome = await browser.evaluate(pageCost, { softness, frames, scene, ablate, scales, hook, engine: process.env.ENGINE_TARGET ?? null });
   } finally {
     await browser.close();
   }
@@ -1526,7 +1549,7 @@ async function checkCost() {
   const passes = (list) => list.length === 0 ? "" : `   ${list.map((entry) => `${entry.name} ${entry.ms.toFixed(2)}`).join("  ")}`;
   let failed = outcome.gpuErrors.length > 0 || outcome.deviceState !== "alive";
   if (outcome.scene) {
-    console.log(`cost: ${outcome.scene} scene at tick ${outcome.tick}, ${outcome.size.join("x")}, ${outcome.count[0]} draws, ${outcome.count[1]} triangles, ${frames} frames after completion (median, fastest)`);
+    console.log(`cost: ${outcome.scene} scene${outcome.hooked ? `, ${outcome.hooked}` : ""} at tick ${outcome.tick}, ${outcome.size.join("x")}, ${outcome.count[0]} draws, ${outcome.count[1]} triangles, ${frames} frames after completion (median, fastest)`);
     console.log(`  page    the page's own share of a tick, submitted and not waited for   ${outcome.page.median.toFixed(2)} ms, fastest ${outcome.page.fastest.toFixed(2)}`);
     for (const [backend, entry] of [["webgl2", outcome.webgl2], ["webgpu", outcome.webgpu]]) {
       const error = entry.error > 0 ? `   GL error ${entry.error}` : "";

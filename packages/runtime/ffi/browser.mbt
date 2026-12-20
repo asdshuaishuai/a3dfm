@@ -239,7 +239,7 @@ pub extern "js" fn view_attached(view : JsValue) -> Bool =
 pub extern "js" fn plan_public(plan : JsValue) -> JsObject =
   #|(plan) => {
   #|  const copy = { ...plan };
-  #|  for (const name of ["words", "floats", "particleCounts", "particles", "drawsReady", "culledReady"]) { delete copy[name]; }
+  #|  for (const name of ["words", "floats", "particleCounts", "particles", "clusters", "drawsReady", "culledReady"]) { delete copy[name]; }
   #|  return copy;
   #|}
 
@@ -590,6 +590,14 @@ pub extern "js" fn wasm_physics_report(
 ///|
 pub extern "js" fn wasm_particles_address(exports : JsObject) -> Int32 =
   #| (exports) => exports.particles_address()
+
+///|
+pub extern "js" fn wasm_cluster_address(exports : JsObject) -> Int32 =
+  #| (exports) => exports.cluster_address()
+
+///|
+pub extern "js" fn wasm_cluster_length(exports : JsObject) -> Int32 =
+  #| (exports) => exports.cluster_length()
 
 ///|
 pub extern "js" fn wasm_particles_length(exports : JsObject) -> Int32 =

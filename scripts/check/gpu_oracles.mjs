@@ -5927,6 +5927,115 @@ async function pageOracles(config) {
       baseDraws: cullingBase.drawn.length,
       baseCulled: cullingBase.culled.length,
     };
+    // The blocks of a mesh's index buffer that a pass draws (GM-15). A floor of
+    // 144 merged tiles of 512 triangles, a block each, the camera looking along
+    // it from a corner so that half of it is past the frame's sides; a cube on
+    // it in the frame; and a caster over the origin, high enough to be out of
+    // the frame, whose shadow falls where the frame looks. Read with the blocks
+    // on and switched off (`cluster_culling`), the frame is the same byte for
+    // byte; and the words say what is left out: the floor's in runs for the
+    // camera, and for the light too (the shadow box is fitted to what the frame
+    // shows, so the tiles past it cast nothing); the caster's none for the
+    // camera and whole for the light; the cube's whole for both. Without the
+    // caster the same frame is lighter where its shadow fell, and nowhere darker.
+    const clusterProbe = async (on, withCaster = true) => {
+      engine.reset(105);
+      const tile = engine.buildMesh({ kind: "plane", width: 1, depth: 1, segmentsX: 16, segmentsZ: 16 });
+      const parts = [];
+      for (let row = 0; row < 12; row += 1) for (let column = 0; column < 12; column += 1) parts.push({ meshId: tile.id, position: [column - 5.5, 0, row - 5.5] });
+      const grid = engine.buildMesh({ kind: "merge", parts });
+      const floor = engine.spawnMesh({ meshId: grid.id, position: [0, -0.5, 0], scale: [1, 1, 1], color: 0x808080 }).lastSpawned;
+      const cube = engine.spawn({ shape: "cube", position: [0.4, 0, 0.2], scale: [0.5, 0.5, 0.5], color: 0xff8844 }).lastSpawned;
+      const caster = withCaster ? engine.spawn({ shape: "cube", position: [-1.8, 3.6, 2.25], scale: [0.3, 0.3, 0.3], color: 0x404040 }).lastSpawned : 0;
+      engine.cameraFocal([-2, 2.2, 3.4], [0.8, -0.2, -0.6], 2.4);
+      engine.light([-4, 8, 5], 0xffffff);
+      engine.environment({ exposure: 1, ambientColor: 0xffffff, ambientIntensity: 0.35, bloomStrength: 0 });
+      // a frame that meets a mesh's geometry for the first time only notes it, so that a
+      // mesh updated every frame never pays for blocks: one frame to note the floor's
+      engine.renderPlan();
+      engine.label(cube, "noted");
+      engine.exports.cluster_culling(on);
+      const shot = await capture(engine, backend);
+      const plan = engine.renderPlan();
+      const words = plan.clusters;
+      const cover = (id, lane) => {
+        const at = plan.draws.findIndex((draw) => draw.id === id);
+        return at < 0 || !words ? null : words[9 + at * 4 + lane * 2 + 1];
+      };
+      return {
+        shot,
+        leftView: engine.exports.cluster_left_view(),
+        leftCast: engine.exports.cluster_left_cast(),
+        floorView: cover(floor, 0),
+        floorCast: cover(floor, 1),
+        casterView: cover(caster, 0),
+        casterCast: cover(caster, 1),
+        cubeView: cover(cube, 0),
+      };
+    };
+    // what the backend draws with the blocks on and off: the indices its indexed draws ask
+    // for in one frame. The words are honoured only if fewer are asked for with them on
+    const countIndices = async (on) => {
+      let indices = 0;
+      let calls = 0;
+      let restore = () => {};
+      if (backend === "webgl2") {
+        const prototype = Object.getPrototypeOf(gl);
+        const original = prototype.drawElementsInstanced;
+        prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
+          indices += count * instances;
+          calls += 1;
+          return original.call(this, mode, count, type, offset, instances);
+        };
+        restore = () => { prototype.drawElementsInstanced = original; };
+      } else {
+        const prototype = GPURenderPassEncoder.prototype;
+        const original = prototype.drawIndexed;
+        prototype.drawIndexed = function (indexCount, instanceCount, firstIndex, baseVertex, firstInstance) {
+          indices += indexCount * (instanceCount ?? 1);
+          calls += 1;
+          return original.call(this, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+        };
+        restore = () => { prototype.drawIndexed = original; };
+      }
+      try {
+        await clusterProbe(on);
+      } finally {
+        restore();
+      }
+      return { indices, calls };
+    };
+    const clustersOn = await clusterProbe(1);
+    const clustersOff = await clusterProbe(0);
+    const clustersBare = await clusterProbe(1, false);
+    const drawnOn = await countIndices(1);
+    const drawnOff = await countIndices(0);
+    let clustersDarkened = 0;
+    let clustersBrightened = 0;
+    for (let index = 0; index < clustersOn.shot.length; index += 1) {
+      if (clustersOn.shot[index] < clustersBare.shot[index]) clustersDarkened += 1;
+      if (clustersOn.shot[index] > clustersBare.shot[index]) clustersBrightened += 1;
+    }
+    const clusters = {
+      frameBytes: clustersOn.shot.length,
+      differingBytes: clustersOn.shot.reduce((count, value, index) => count + (value !== clustersOff.shot[index] ? 1 : 0), 0),
+      onView: clustersOn.leftView,
+      onCast: clustersOn.leftCast,
+      offView: clustersOff.leftView,
+      offCast: clustersOff.leftCast,
+      floorView: clustersOn.floorView,
+      floorCast: clustersOn.floorCast,
+      casterView: clustersOn.casterView,
+      casterCast: clustersOn.casterCast,
+      cubeView: clustersOn.cubeView,
+      darkened: clustersDarkened,
+      brightened: clustersBrightened,
+      indicesOn: drawnOn.indices,
+      indicesOff: drawnOff.indices,
+      callsOn: drawnOn.calls,
+      callsOff: drawnOff.calls,
+    };
+    engine.exports.cluster_culling(1);
     // The shadow box is the frame's own, fitted to what the frame shows. Three
     // floor patches with a caster over each, in a row across the light and
     // together wider than the box ever gets, seen from far enough that nothing
@@ -6122,6 +6231,7 @@ async function pageOracles(config) {
       farOrigin,
       skyAzimuth,
       culling,
+      clusters,
       shadowFit,
       manyDraws,
       temporal,
@@ -6479,6 +6589,13 @@ export async function runPhysics(connect, DEMO_URL) {
         const ok = finding.differingBytes === 0 && finding.farCulled === true && finding.farDrawn === false && finding.casterDrawn === true && finding.casterCulled === false && finding.darkened > 200 && finding.brightened === 0;
         failed ||= !ok;
         console.log(`  ${"culling".padEnd(17)} ${ok ? "pass" : "FAIL"}  a lit floor and an orb, then a box far outside the frame and the shadow box: ${finding.differingBytes} of ${finding.frameBytes} frame bytes differ (limit 0), the plan leaves it out (${finding.farCulled ? "culled" : "DRAWN"}, draws ${finding.baseDraws} either way); then a caster out of the frame but on the light's way to the floor: the plan keeps it (${finding.casterDrawn ? "drawn" : "CULLED"}), ${finding.darkened} bytes darken and ${finding.brightened} brighten (limit: more than 200 darken, none brighten)`);
+      }
+      {
+        const finding = entry.clusters ?? {};
+        const ok = finding.differingBytes === 0 && finding.floorView > 0 && finding.floorCast !== -1 && finding.floorCast !== null && finding.casterView === -1 && finding.casterCast === 0 && finding.cubeView === 0 && finding.onView > 8000 && finding.offView === 0 && finding.offCast === 0 && finding.darkened > 200 && finding.brightened === 0 && finding.indicesOff - finding.indicesOn >= 3 * (finding.onView + finding.onCast) && finding.callsOn >= finding.callsOff;
+        failed ||= !ok;
+        const read = (value) => (value > 0 ? `${value} runs` : value === 0 ? "whole" : value === -1 ? "NONE" : "unreadable");
+        console.log(`  ${"clusterCulling".padEnd(17)} ${ok ? "pass" : "FAIL"}  a floor of 73 728 triangles in 144 merged tiles, a block each, a cube on it and a caster out of the frame: read with the blocks on and switched off, ${finding.differingBytes} of ${finding.frameBytes} frame bytes differ (limit 0); the floor is ${read(finding.floorView)} for the camera and ${read(finding.floorCast)} for the light, ${finding.onView} triangles left out of the frame and ${finding.onCast} of what casts (limit: more than 8000 of the frame, and not all of what casts); the caster ${read(finding.casterView)} for the camera and ${read(finding.casterCast)} for the light, ${finding.darkened} bytes darker with it than without and ${finding.brightened} brighter (limit: more than 200 darker, none brighter); the cube ${read(finding.cubeView)} for the camera; this backend's indexed draws ask for ${finding.indicesOn} indices in the frame with the blocks on and ${finding.indicesOff} with them off, in ${finding.callsOn} and ${finding.callsOff} draws (limit: at least ${3 * (finding.onView + finding.onCast)} fewer, and no fewer draws); switched off ${finding.offView} and ${finding.offCast} left out (limit 0)`);
       }
       {
         const finding = entry.shadowFit ?? {};

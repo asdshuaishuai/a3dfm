@@ -508,6 +508,11 @@ fn read_plan(
   // the header: the page adds it back for a world position
   let origin = world_vec3(view, @core.REQUEST_VIEW)
   let (particle_counts, particles) = plan_particles(state, view, count)
+  let clusters = plan_clusters(
+    state,
+    count,
+    hash_u64(word(view, 22), word(view, 23)),
+  )
   let (scatters, frame_textures) = read_scatter(state)
   let (sky_table, sky_scale) = read_sky_table(state, frame_textures)
   let hash = hash_u64(word(view, 22), word(view, 23))
@@ -580,6 +585,7 @@ fn read_plan(
     floats: to_js(floats),
     particleCounts: particle_counts,
     particles,
+    clusters,
     scatters,
     frameTextures: frame_textures,
     skyTable: sky_table,
@@ -682,6 +688,32 @@ fn plan_particles(
     offset += particles * PARTICLE_FLOATS
   }
   (to_js(counts), to_js(js_array_from(matrices)))
+}
+
+///|
+// the blocks of the frame's draws (`emit_clusters` in the wasm host): the
+// region's words as a copy of the plan's own, and only when they are this
+// plan's — the header names the plan's hash and its record count, and a region
+// another plan left is read as none (every draw whole)
+fn plan_clusters(
+  state : EngineState,
+  count : Int32,
+  plan_hash : UInt64,
+) -> JsValue {
+  let length = wasm_cluster_length(state.exports)
+  if length < @core.CLUSTER_HEADER_WORDS + count * @core.CLUSTER_WORDS {
+    return js_null()
+  }
+  let address = wasm_cluster_address(state.exports)
+  let view = memory_data_view(state.memory, address, length * 4)
+  if word(view, 0) != @core.CLUSTER_MAGIC ||
+    word(view, 1) != 1 ||
+    word(view, 2) != @core.CLUSTER_INDICES ||
+    word(view, 3) != count ||
+    hash_u64(word(view, 5), word(view, 6)) != plan_hash {
+    return js_null()
+  }
+  to_js(i32_array_copy(memory_ints(state.memory, address, length)))
 }
 
 ///|
@@ -934,6 +966,7 @@ fn plan_value(state : EngineState, plan : RenderPlan) -> JsValue {
   js_define_hidden(object, "floats", plan.floats)
   js_define_hidden(object, "particleCounts", plan.particleCounts)
   js_define_hidden(object, "particles", plan.particles)
+  js_define_hidden(object, "clusters", plan.clusters)
   js_define_hidden(
     object,
     "materialise",

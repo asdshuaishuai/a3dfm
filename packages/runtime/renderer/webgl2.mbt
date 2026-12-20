@@ -539,6 +539,7 @@ fn create_renderer(canvas : JsValue) -> JsValue raise {
   js_set(features, "skyIrradiance", to_js("lut-17x32"))
   js_set(features, "lampShadows", to_js("pcf3-512-down"))
   js_set(features, "shadowFit", to_js("visible-content"))
+  js_set(features, "clusterCulling", to_js("index-blocks-512"))
   js_set(
     features,
     "sceneProbe",

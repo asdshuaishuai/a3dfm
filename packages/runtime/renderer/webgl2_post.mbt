@@ -1431,12 +1431,11 @@ fn render_ssr_params(
         let instance = ensure_gl_instance(renderer, plan, groups[index])
         let mesh = renderer_mesh(renderer, groups[index].first)
         gl_bind_vao(gl, to_js(instance.vao))
-        gl_draw_elements_instanced(
+        gl_draw_blocks(
           gl,
-          gl_const(gl, "TRIANGLES"),
-          mesh.index_count,
-          gl_const(gl, "UNSIGNED_INT"),
-          0,
+          groups[index],
+          @core.CLUSTER_VIEW,
+          mesh,
           instance.count,
         )
       }

@@ -137,6 +137,45 @@ pub const BRDF_TABLE_ADDRESS : Int32 = 82_353_920
 pub const BRDF_TABLE_BYTES : Int32 = 32 * 32 * 4
 
 ///|
+// The blocks of what a frame draws (GM-15's cluster culling): a header, then four
+// words for each record of the plan's first span in its order — where the runs of
+// the entity's blocks stand in the pool after them and how many there are, for
+// the passes that look through the camera and for those that look through the
+// key light's shadow box or a lamp's cone (0: every block, -1: none) — then the
+// pool, a run being its first block and its block count. The words are derived
+// from the plan and its install and join no hash
+pub const CLUSTER_ADDRESS : Int32 = 82_359_232
+
+///|
+pub const CLUSTER_MAGIC : Int32 = 0x434C5354
+
+///|
+// magic, version, the block size, the records, the pool's words, the plan's hash
+// as two words, and the blocks the frame leaves out of each of the two classes
+pub const CLUSTER_HEADER_WORDS : Int32 = 9
+
+///|
+pub const CLUSTER_WORDS : Int32 = 4
+
+///|
+// a draw whose runs are more than these for a class is drawn whole in it
+pub const CLUSTER_MAX_RUNS : Int32 = 64
+
+///|
+pub const CLUSTER_POOL_WORDS : Int32 = 245_760
+
+///|
+pub const CLUSTER_REGION_WORDS : Int32 = CLUSTER_HEADER_WORDS +
+  MAX_ENTITIES * CLUSTER_WORDS +
+  CLUSTER_POOL_WORDS
+
+///|
+pub const CLUSTER_VIEW : Int32 = 0
+
+///|
+pub const CLUSTER_CAST : Int32 = 1
+
+///|
 // the frame texture the tables ride in: the sky's table in its first columns,
 // the BRDF's in the last thirty-two, a row each
 pub const TABLE_ATLAS_WIDTH : Int32 = 64
@@ -823,7 +862,8 @@ test "abi layout constants and texture slots stay consistent" {
     ML_INPUT_ADDRESS,
   )
   assert_true(CANONICAL_ADDRESS + CANONICAL_WORDS * 4 <= BRDF_TABLE_ADDRESS)
-  assert_true(BRDF_TABLE_ADDRESS + BRDF_TABLE_BYTES < 83_886_080)
+  assert_true(BRDF_TABLE_ADDRESS + BRDF_TABLE_BYTES <= CLUSTER_ADDRESS)
+  assert_true(CLUSTER_ADDRESS + CLUSTER_REGION_WORDS * 4 < 83_886_080)
   assert_eq(TABLE_BRDF_COLUMN + 32, TABLE_ATLAS_WIDTH)
   assert_true(SKY_COLUMNS + 1 <= TABLE_BRDF_COLUMN)
   assert_true(

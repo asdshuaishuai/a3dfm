@@ -207,6 +207,16 @@ priv struct Runtime {
   mut particle_length : Int32
   mut scatter_length : Int32
   mut palette_length : Int32
+  // the blocks of what the frame draws (emit_clusters): the scratch a draw's
+  // runs are read into, how many words the last frame wrote and how many
+  // triangles it left out of each class; switched off, every draw is whole
+  mut cluster_on : Bool
+  cluster_scratch : FixedArray[Int32]
+  cluster_planes : FixedArray[Float]
+  mut cluster_length : Int32
+  mut cluster_left_view : Int32
+  mut cluster_left_cast : Int32
+  mut cluster_reads : Int32
   staged_meshes : Array[@core.Mesh]
   staged_released_meshes : Array[@core.Mesh]
   staged_released_textures : Array[@core.Texture]
@@ -297,6 +307,16 @@ let runtime : Runtime = Runtime::{
   particle_length: 0,
   scatter_length: 0,
   palette_length: 0,
+  cluster_on: true,
+  cluster_scratch: FixedArray::make(@core.CLUSTER_MAX_RUNS * 2, 0),
+  cluster_planes: FixedArray::make(
+    2 * @core.CLUSTER_CAMERA_PLANES * @core.CLUSTER_PLANE_FLOATS,
+    0.0F,
+  ),
+  cluster_length: 0,
+  cluster_left_view: 0,
+  cluster_left_cast: 0,
+  cluster_reads: 0,
   staged_meshes: [],
   staged_released_meshes: [],
   staged_released_textures: [],

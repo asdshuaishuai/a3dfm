@@ -187,6 +187,9 @@ pub using @assets {
   ripple_height,
   tile_noise,
   tile_noise_smooth,
+  type MeshClusters,
+  CLUSTER_INDICES,
+  cluster_block_triangles,
 }
 
 ///|

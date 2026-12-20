@@ -172,6 +172,69 @@ pub fn Frustum::holds_camera(
 }
 
 ///|
+// the same sphere, asked the other way round: is all of it inside? Every plane
+// is a distance of its radius or more away
+pub fn Frustum::encloses_camera(
+  self : Frustum,
+  vx : Float,
+  vy : Float,
+  vz : Float,
+  radius : Float,
+) -> Bool {
+  if !self.upright {
+    return true
+  }
+  if vz - radius < CAMERA_NEAR || vz + radius > CAMERA_FAR {
+    return false
+  }
+  // the four sides pass through the eye: the centre stands a radius or more
+  // inside each of them. The right and the top planes are x = slope * z and
+  // y = slope * z through the eye, the left and the bottom x = -slope * z and
+  // y = -slope * z
+  let reach_x = radius * self.side_x
+  let reach_y = radius * self.side_y
+  let side = vx - self.slope_x * vz
+  if side > -reach_x {
+    return false
+  }
+  let side = vx + self.slope_x * vz
+  if side < reach_x {
+    return false
+  }
+  let side = vy - self.slope_y * vz
+  if side > -reach_y {
+    return false
+  }
+  let side = vy + self.slope_y * vz
+  if side < reach_y {
+    return false
+  }
+  true
+}
+
+///|
+pub fn Frustum::encloses(
+  self : Frustum,
+  x : Float,
+  y : Float,
+  z : Float,
+  radius : Float,
+) -> Bool {
+  if !self.upright {
+    return true
+  }
+  let dx = x - self.ex
+  let dy = y - self.ey
+  let dz = z - self.ez
+  self.encloses_camera(
+    view_dot(dx, dy, dz, self.rx, self.ry, self.rz),
+    view_dot(dx, dy, dz, self.ux, self.uy, self.uz),
+    view_dot(dx, dy, dz, self.fx, self.fy, self.fz),
+    radius,
+  )
+}
+
+///|
 // the key light's shadow box: the light looking at the render origin, as
 // `light_view_projection` places it on both backends. `build` gives the box
 // that fitted nothing — the render origin's own, SHADOW_HALF wide and
@@ -261,6 +324,31 @@ pub fn ShadowBox::holds(
   // the box looks down its own negative z: a point in front has negative vz
   let depth = -view_dot(dx, dy, dz, self.zx, self.zy, self.zz)
   depth >= self.near - radius && depth <= self.far + radius
+}
+
+///|
+// the same sphere wholly inside the box
+pub fn ShadowBox::encloses(
+  self : ShadowBox,
+  x : Float,
+  y : Float,
+  z : Float,
+  radius : Float,
+) -> Bool {
+  if !self.aimed {
+    return true
+  }
+  let dx = x - self.ex
+  let dy = y - self.ey
+  let dz = z - self.ez
+  let side_x = view_dot(dx, dy, dz, self.rx, self.ry, self.rz) - self.cx
+  let side_y = view_dot(dx, dy, dz, self.ux, self.uy, self.uz) - self.cy
+  let reach = self.half - radius
+  if side_x > reach || -side_x > reach || side_y > reach || -side_y > reach {
+    return false
+  }
+  let depth = -view_dot(dx, dy, dz, self.zx, self.zy, self.zz)
+  depth - radius >= self.near && depth + radius <= self.far
 }
 
 ///|
@@ -1585,3 +1673,726 @@ pub fn World::frame_matters(
 }
 
 ///|
+
+///|
+// The blocks of a mesh's index buffer that a class of a frame's passes draws
+// (mesh_clusters.mbt makes them; GM-15). A block leaves no fragment in a pass
+// when the sphere that holds it lies wholly outside what the pass projects,
+// grown by a skin for the rounding of the frame and for what a pass moves by
+// itself. Nothing here is made per draw or per block: the frame's fit took
+// every draw's place in the camera's frame and in the light's once, the skin
+// is made once a frame, and the sides go into a scratch of floats. A draw is
+// read by its blocks for the sides alone a block of it can lie past, which are
+// usually one
+
+///|
+// the skin every block wears: the rounding of a place taken from the mesh's
+// own frame into the render frame, a sixtieth of a pixel at arm's length
+const CLUSTER_SKIN : Float = 0.00390625F
+
+///|
+// how far past a side a block of a draw that has none can lie: not at all,
+// wherever its sphere stands
+pub const CLUSTER_NO_BLOCKS : Float = -1.0e30F
+
+///|
+// how far a vertex may stand from the place its mesh gives it, in the passes
+// that look through the camera: a still's jitter and an outline move it by
+// pixels, the lens by the aperture times its distance from the focus. Made
+// once a frame; the pixels are a draw's own
+pub struct ClusterSkin {
+  // the width of a pixel a unit down the camera's axis, on the wider of the frame's two sides
+  pixel : Float
+  // the aperture's reach a unit from the focus, on the wider side: 0 while the lens is off
+  lens : Float
+  focus : Float
+}
+
+///|
+// no pixel and no lens: the skin of the passes that look through the light
+pub fn ClusterSkin::plain() -> ClusterSkin {
+  ClusterSkin::{ pixel: 0.0F, lens: 0.0F, focus: 1.0F, }
+}
+
+///|
+// the skin of a block whose vertices may move `pixels` pixels, at a depth
+fn ClusterSkin::at(self : ClusterSkin, depth : Float, pixels : Float) -> Float {
+  let mut skin = CLUSTER_SKIN
+  if depth > 0.0F {
+    skin += self.pixel * pixels * depth
+  }
+  skin + self.lens * (depth - self.focus).abs()
+}
+
+///|
+// the skin of a frame for the passes that look through the camera: `height` is
+// the frame's height in pixels, `aperture` and `focus` the lens in world units.
+// A camera without a frame draws everything, so its skin is none
+pub fn Frustum::cluster_skin(
+  self : Frustum,
+  height : Int32,
+  aperture : Float,
+  focus : Float,
+) -> ClusterSkin {
+  if !self.upright {
+    return ClusterSkin::plain()
+  }
+  let mut aspect = self.slope_x / self.slope_y
+  if aspect < 1.0F {
+    aspect = 1.0F
+  }
+  ClusterSkin::{
+    pixel: 2.0F * self.slope_y * aspect / Float::from_int(height),
+    lens: if aperture > 0.0F {
+      aperture * aspect / focus
+    } else {
+      0.0F
+    },
+    focus,
+  }
+}
+
+///|
+pub fn View::cluster_skin(
+  self : View,
+  height : Int32,
+  aperture : Float,
+  focus : Float,
+) -> ClusterSkin {
+  self.frustum.cluster_skin(height, aperture, focus)
+}
+
+///|
+// How a draw stands for the passes that look through the camera by its own
+// sphere, grown by the skin: 0 for every block, -1 for none of it, and
+// otherwise a side's bit for each of the frustum's sides a block of its mesh
+// can lie past — the near plane's 1, the far plane's 2, the right's 4, the
+// left's 8, the top's 16, the bottom's 32 —, which are the sides its blocks
+// are read by: a side without its bit has no block past it, whatever the
+// blocks are. `vx`, `vy`, `vz` is the draw's place in the camera's frame and
+// `held` whether the frustum holds its sphere ungrown, both as the frame's fit
+// took them; `margin` is how far past a side through the place a block of the
+// mesh can lie (`Entity::cluster_margin`), so a block lies wholly past a side
+// only where the place stands closer to it than that
+pub fn Frustum::cluster_whole(
+  self : Frustum,
+  held : Bool,
+  vx : Float,
+  vy : Float,
+  vz : Float,
+  radius : Float,
+  skin : ClusterSkin,
+  pixels : Float,
+  margin : Float,
+) -> Int32 {
+  if !self.upright {
+    return 0
+  }
+  let pad = skin.at(vz, pixels)
+  let grown = radius + pad
+  if self.encloses_camera(vx, vy, vz, grown) {
+    return 0
+  }
+  if !held && !self.holds_camera(vx, vy, vz, grown) {
+    return -1
+  }
+  // a side the place stands within a block's reach of: the skin is the blocks'
+  // too, and each side's reach is in its own units
+  let room = margin + pad
+  let room_x = room * self.side_x
+  let room_y = room * self.side_y
+  let across = self.slope_x * vz
+  let rise = self.slope_y * vz
+  let mut sides = 0
+  if vz - CAMERA_NEAR < room {
+    sides = sides | 1
+  }
+  if CAMERA_FAR - vz < room {
+    sides = sides | 2
+  }
+  if across - vx < room_x {
+    sides = sides | 4
+  }
+  if vx + across < room_x {
+    sides = sides | 8
+  }
+  if rise - vy < room_y {
+    sides = sides | 16
+  }
+  if vy + rise < room_y {
+    sides = sides | 32
+  }
+  sides
+}
+
+///|
+// the same for a view: the frustum's reading
+pub fn View::cluster_whole(
+  self : View,
+  held : Bool,
+  vx : Float,
+  vy : Float,
+  vz : Float,
+  radius : Float,
+  skin : ClusterSkin,
+  pixels : Float,
+  margin : Float,
+) -> Int32 {
+  self.frustum.cluster_whole(held, vx, vy, vz, radius, skin, pixels, margin)
+}
+
+///|
+// How far past a side through a draw's place one of the blocks of its mesh can
+// lie, in world units: a block's centre stands no further from the mesh's
+// origin than its farthest (`span`, in the mesh's own frame) and its sphere
+// reaches at least its narrowest (`least`). A root's matrix is its own, so its
+// scales bound both, the largest the one and the smallest the other (a child's
+// place is a chain's: `cluster_chain_margin`). A draw without blocks: none of
+// it can lie past a side
+pub fn Entity::cluster_margin(
+  self : Entity,
+  blocks : Int32,
+  span : Float,
+  least : Float,
+) -> Float {
+  if blocks <= 0 {
+    return CLUSTER_NO_BLOCKS
+  }
+  let scale = self.scale
+  let mut largest = scale.x.abs()
+  let mut smallest = largest
+  if scale.y.abs() > largest {
+    largest = scale.y.abs()
+  }
+  if scale.y.abs() < smallest {
+    smallest = scale.y.abs()
+  }
+  if scale.z.abs() > largest {
+    largest = scale.z.abs()
+  }
+  if scale.z.abs() < smallest {
+    smallest = scale.z.abs()
+  }
+  (Float::from_int(largest) * span - Float::from_int(smallest) * least) /
+  65536.0F
+}
+
+///|
+// the margin of a draw whose place a chain put there: its matrix is the
+// chain's, and no scale of its own bounds what the chain makes of its blocks,
+// so a block's centre can stand as far out as the farthest times the widest
+// the matrix makes anything (`cluster_reach`), and its width is not taken off
+pub fn cluster_chain_margin(matrix : Mat4, span : Float) -> Float {
+  cluster_reach(matrix.values) * span
+}
+
+///|
+// the key light's shadow box for a sphere already read in the light's frame,
+// its centre from the box's own: is any part of it inside?
+fn ShadowBox::holds_light(
+  self : ShadowBox,
+  side_x : Float,
+  side_y : Float,
+  depth : Float,
+  radius : Float,
+) -> Bool {
+  let reach = self.half + radius
+  if side_x > reach || -side_x > reach || side_y > reach || -side_y > reach {
+    return false
+  }
+  depth >= self.near - radius && depth <= self.far + radius
+}
+
+///|
+// the same sphere wholly inside the box
+fn ShadowBox::encloses_light(
+  self : ShadowBox,
+  side_x : Float,
+  side_y : Float,
+  depth : Float,
+  radius : Float,
+) -> Bool {
+  let reach = self.half - radius
+  if side_x > reach || -side_x > reach || side_y > reach || -side_y > reach {
+    return false
+  }
+  depth - radius >= self.near && depth + radius <= self.far
+}
+
+///|
+// How a draw stands for the passes that look through the light by its own
+// sphere, grown by the rounding: 0 for every block, -1 for none of it, and
+// otherwise a side's bit for each of the key light's shadow box's sides a block
+// of its mesh can lie past — across, its negative side's 1 and its positive
+// side's 2; up, its negative side's 4 and its positive side's 8; depth, the
+// near 16 and the far 32, each the side `ShadowBox::pull` takes in its place —,
+// which are the sides its blocks are read by. What casts is held by the box and by the lamps'
+// cones together, and a cone is not read by sides: a draw a cone alone holds is
+// read by the box's sides as it stands. `side_x`, `side_y` and `depth` are the
+// draw's place in the light's frame, as the frame's fit took it, and (x, y, z)
+// where it stands in the render frame; `margin` is how far past a side through
+// the place a block of its mesh can lie
+pub fn View::cluster_casts(
+  self : View,
+  side_x : Float,
+  side_y : Float,
+  depth : Float,
+  x : Float,
+  y : Float,
+  z : Float,
+  radius : Float,
+  margin : Float,
+) -> Int32 {
+  let box = self.shadow
+  if !box.aimed {
+    return 0
+  }
+  let grown = radius + CLUSTER_SKIN
+  let across = side_x - box.cx
+  let rise = side_y - box.cy
+  if box.encloses_light(across, rise, depth, grown) {
+    return 0
+  }
+  if !box.holds_light(across, rise, depth, grown) {
+    let mut cast = false
+    for cone in self.cones {
+      if cone.holds(x, y, z, grown) {
+        cast = true
+        break
+      }
+    }
+    if !cast {
+      return -1
+    }
+  }
+  // each side by the place's own distance to it: a big draw reaches past both
+  // sides of an axis at once
+  let room = margin + CLUSTER_SKIN
+  let mut sides = 0
+  if across + box.half < room {
+    sides = sides | 1
+  }
+  if box.half - across < room {
+    sides = sides | 2
+  }
+  if rise + box.half < room {
+    sides = sides | 4
+  }
+  if box.half - rise < room {
+    sides = sides | 8
+  }
+  if depth - box.near < room {
+    sides = sides | 16
+  }
+  if box.far - depth < room {
+    sides = sides | 32
+  }
+  sides
+}
+
+///|
+// six floats a side, taken back through a draw's matrix into a scratch: its
+// normal and its offset in the mesh's own frame (the half-space `n · x + d >= 0`
+// of the render frame asks `n' · c + d'` of a place there), how far along the
+// normal a unit sphere about a place in the mesh's frame reaches once the
+// matrix has taken it to the render frame, and the normal's own length there
+// (a skin given in the render frame is this much of a skin on this side). A
+// sphere of radius r about c is past the side when `n' · c + d'` is below
+// `-r · reach`: exact for any matrix, a stretch or a chain of them — the
+// sphere becomes an ellipsoid, and this is how far it reaches along the
+// side's normal
+pub const CLUSTER_PLANE_FLOATS : Int32 = 6
+
+///|
+// where the shadow box's sides stand in the scratch, after the camera's six
+pub const CLUSTER_CAMERA_PLANES : Int32 = 6
+
+///|
+// every side of a class: what a reading asks of a draw whose sides are unknown
+pub const CLUSTER_ALL_SIDES : Int32 = 63
+
+///|
+// a side taken back through the matrix into its place in the scratch, when it
+// is one of `sides` (a side's bit is its place in its class, from `from`)
+fn pull_plane(
+  values : FixedArray[Float],
+  nx : Float,
+  ny : Float,
+  nz : Float,
+  d : Float,
+  out : FixedArray[Float],
+  from : Int32,
+  side : Int32,
+  sides : Int32,
+) -> Unit {
+  if ((sides >> side) & 1) == 0 {
+    return
+  }
+  // the normal through the transpose: a row of it is a column of the matrix
+  let px = values[0] * nx + values[1] * ny + values[2] * nz
+  let py = values[4] * nx + values[5] * ny + values[6] * nz
+  let pz = values[8] * nx + values[9] * ny + values[10] * nz
+  let base = (from + side) * CLUSTER_PLANE_FLOATS
+  out[base] = px
+  out[base + 1] = py
+  out[base + 2] = pz
+  out[base + 3] = d + nx * values[12] + ny * values[13] + nz * values[14]
+  out[base + 4] = (px * px + py * py + pz * pz).sqrt()
+  out[base + 5] = (nx * nx + ny * ny + nz * nz).sqrt()
+}
+
+///|
+// is the sphere wholly past one of the class's sides `sides` names, in the
+// scratch from `from`?
+fn pulled_past(
+  planes : FixedArray[Float],
+  from : Int32,
+  sides : Int32,
+  cx : Float,
+  cy : Float,
+  cz : Float,
+  radius : Float,
+  skin : Float,
+) -> Bool {
+  let mut side = 0
+  while side < CLUSTER_CAMERA_PLANES {
+    if ((sides >> side) & 1) == 1 {
+      let base = (from + side) * CLUSTER_PLANE_FLOATS
+      if planes[base] * cx +
+        planes[base + 1] * cy +
+        planes[base + 2] * cz +
+        planes[base + 3] <
+        -(radius * planes[base + 4] + skin * planes[base + 5]) {
+        return true
+      }
+    }
+    side += 1
+  }
+  false
+}
+
+///|
+// the camera's sides through a matrix, the ones `sides` names: the near and
+// the far plane, and the four that pass through the eye. A camera with no
+// frame has none: nothing is outside it
+fn Frustum::pull(
+  self : Frustum,
+  values : FixedArray[Float],
+  out : FixedArray[Float],
+  sides : Int32,
+) -> Unit {
+  if !self.upright {
+    return
+  }
+  let from = 0
+  let ex = self.fx * self.ex + self.fy * self.ey + self.fz * self.ez
+  let rx = self.rx * self.ex + self.ry * self.ey + self.rz * self.ez
+  let ux = self.ux * self.ex + self.uy * self.ey + self.uz * self.ez
+  pull_plane(
+    values,
+    self.fx,
+    self.fy,
+    self.fz,
+    -ex - CAMERA_NEAR,
+    out,
+    from,
+    0,
+    sides,
+  )
+  pull_plane(
+    values,
+    -self.fx,
+    -self.fy,
+    -self.fz,
+    ex + CAMERA_FAR,
+    out,
+    from,
+    1,
+    sides,
+  )
+  // right: x = slope * z through the eye; left: x = -slope * z
+  let sx = self.slope_x
+  pull_plane(
+    values,
+    sx * self.fx - self.rx,
+    sx * self.fy - self.ry,
+    sx * self.fz - self.rz,
+    -(sx * ex - rx),
+    out,
+    from,
+    2,
+    sides,
+  )
+  pull_plane(
+    values,
+    self.rx + sx * self.fx,
+    self.ry + sx * self.fy,
+    self.rz + sx * self.fz,
+    -(rx + sx * ex),
+    out,
+    from,
+    3,
+    sides,
+  )
+  let sy = self.slope_y
+  pull_plane(
+    values,
+    sy * self.fx - self.ux,
+    sy * self.fy - self.uy,
+    sy * self.fz - self.uz,
+    -(sy * ex - ux),
+    out,
+    from,
+    4,
+    sides,
+  )
+  pull_plane(
+    values,
+    self.ux + sy * self.fx,
+    self.uy + sy * self.fy,
+    self.uz + sy * self.fz,
+    -(ux + sy * ex),
+    out,
+    from,
+    5,
+    sides,
+  )
+}
+
+///|
+// the shadow box's sides through a matrix, the ones `sides` names: across and
+// up in the light's frame, about the box's own axis, and how near and how far
+// it reaches
+fn ShadowBox::pull(
+  self : ShadowBox,
+  values : FixedArray[Float],
+  out : FixedArray[Float],
+  sides : Int32,
+) -> Unit {
+  if !self.aimed {
+    return
+  }
+  let from = CLUSTER_CAMERA_PLANES
+  let rx = self.rx * self.ex + self.ry * self.ey + self.rz * self.ez
+  let ux = self.ux * self.ex + self.uy * self.ey + self.uz * self.ez
+  let zx = self.zx * self.ex + self.zy * self.ey + self.zz * self.ez
+  let reach = self.half - self.cx
+  pull_plane(
+    values,
+    self.rx,
+    self.ry,
+    self.rz,
+    -rx + reach,
+    out,
+    from,
+    0,
+    sides,
+  )
+  pull_plane(
+    values,
+    -self.rx,
+    -self.ry,
+    -self.rz,
+    rx + self.half + self.cx,
+    out,
+    from,
+    1,
+    sides,
+  )
+  let reach = self.half - self.cy
+  pull_plane(
+    values,
+    self.ux,
+    self.uy,
+    self.uz,
+    -ux + reach,
+    out,
+    from,
+    2,
+    sides,
+  )
+  pull_plane(
+    values,
+    -self.ux,
+    -self.uy,
+    -self.uz,
+    ux + self.half + self.cy,
+    out,
+    from,
+    3,
+    sides,
+  )
+  // a point in front has negative z in the light's frame
+  pull_plane(
+    values,
+    -self.zx,
+    -self.zy,
+    -self.zz,
+    zx - self.near,
+    out,
+    from,
+    4,
+    sides,
+  )
+  pull_plane(
+    values,
+    self.zx,
+    self.zy,
+    self.zz,
+    -zx + self.far,
+    out,
+    from,
+    5,
+    sides,
+  )
+}
+
+///|
+// the sides a class of passes looks through, taken back through a matrix into
+// `planes`, those of `sides`
+fn View::pull(
+  self : View,
+  matrix : Mat4,
+  class : Int32,
+  planes : FixedArray[Float],
+  sides : Int32,
+) -> Unit {
+  if class == CLUSTER_VIEW {
+    self.frustum.pull(matrix.values, planes, sides)
+  } else {
+    self.shadow.pull(matrix.values, planes, sides)
+  }
+}
+
+///|
+// how wide a matrix makes a sphere: the root of the sum of the squares of its
+// three columns, which no stretch of it exceeds. Loose by up to the root of
+// three, so it is taken for the lamps' cones alone, whose test is not by sides
+fn cluster_reach(values : FixedArray[Float]) -> Float {
+  let mut reach = 0.0F
+  for index in 0..<11 {
+    if index != 3 && index != 7 {
+      reach += values[index] * values[index]
+    }
+  }
+  reach.sqrt()
+}
+
+///|
+// Which blocks of a mesh a class of passes draws, the mesh placed by `matrix`:
+// 0 for every block, -1 for none, and otherwise how many runs `runs` holds, as
+// (first block, block count) pairs in the order of the index buffer, so that a
+// draw of them in that order is the draw it always made less the rest. `sides`
+// names, a bit a side, the sides the blocks are read by (`cluster_whole` and
+// `cluster_casts` answer them; `CLUSTER_ALL_SIDES` reads by every side): a side
+// not named has no block past it, whatever the blocks are, so it is neither
+// taken back nor asked. `planes` is scratch for the sides taken back through
+// the matrix. The view's skin is read at every block's own depth. More runs
+// than `runs` holds is every block: a draw call a run costs more than the
+// triangles it would spare
+pub fn cluster_runs(
+  spheres : FixedArray[Float],
+  blocks : Int32,
+  matrix : Mat4,
+  view : View,
+  class : Int32,
+  sides : Int32,
+  skin : ClusterSkin,
+  pixels : Float,
+  runs : FixedArray[Int32],
+  planes : FixedArray[Float],
+) -> Int32 {
+  let values = matrix.values
+  let frustum = view.frustum
+  let casting = class == CLUSTER_CAST
+  let from = if casting { CLUSTER_CAMERA_PLANES } else { 0 }
+  // a camera with no frame and an unaimed box have no sides: nothing is outside them
+  let sided = if casting { view.shadow.aimed } else { frustum.upright }
+  if sided {
+    view.pull(matrix, class, planes, sides)
+  }
+  // the lamps' cones are read by what casts alone
+  let cones = view.cones
+  let lamps = casting && cones.length() > 0
+  let reach = if lamps { cluster_reach(values) } else { 1.0F }
+  let limit = runs.length() / 2
+  let mut count = 0
+  let mut open = -1
+  for block in 0..<blocks {
+    let base = block * 4
+    let cx = spheres[base]
+    let cy = spheres[base + 1]
+    let cz = spheres[base + 2]
+    let radius = spheres[base + 3]
+    let mut held = true
+    if sided {
+      if casting {
+        held = !pulled_past(
+          planes,
+          from,
+          sides,
+          cx,
+          cy,
+          cz,
+          radius,
+          CLUSTER_SKIN,
+        )
+        if !held && lamps {
+          let x = values[0] * cx + values[4] * cy + values[8] * cz + values[12]
+          let y = values[1] * cx + values[5] * cy + values[9] * cz + values[13]
+          let z = values[2] * cx + values[6] * cy + values[10] * cz + values[14]
+          for cone in cones {
+            if cone.holds(x, y, z, radius * reach + CLUSTER_SKIN) {
+              held = true
+              break
+            }
+          }
+        }
+      } else {
+        // the block's centre where the draw's matrix takes it, and its depth
+        let x = values[0] * cx + values[4] * cy + values[8] * cz + values[12]
+        let y = values[1] * cx + values[5] * cy + values[9] * cz + values[13]
+        let z = values[2] * cx + values[6] * cy + values[10] * cz + values[14]
+        let depth = view_dot(
+          x - frustum.ex,
+          y - frustum.ey,
+          z - frustum.ez,
+          frustum.fx,
+          frustum.fy,
+          frustum.fz,
+        )
+        held = !pulled_past(
+          planes,
+          from,
+          sides,
+          cx,
+          cy,
+          cz,
+          radius,
+          skin.at(depth, pixels),
+        )
+      }
+    }
+    if held {
+      if open < 0 {
+        if count == limit {
+          return 0
+        }
+        open = count
+        runs[count * 2] = block
+        runs[count * 2 + 1] = 0
+        count += 1
+      }
+      runs[open * 2 + 1] += 1
+    } else {
+      open = -1
+    }
+  }
+  if count == 0 {
+    -1
+  } else if count == 1 && runs[0] == 0 && runs[1] == blocks {
+    0
+  } else {
+    count
+  }
+}

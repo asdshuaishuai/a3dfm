@@ -953,6 +953,10 @@ priv struct CostDraw {
   // the triangles it draws, a particle's with those of its instances
   drawn : Float
   classes : FixedArray[Bool]
+  // the same two in the shadow passes, where a draw may keep other blocks of
+  // its mesh than in the frame's (clusters.mbt)
+  cast_triangles : Float
+  cast_vertices : Float
 }
 
 ///|
@@ -965,6 +969,7 @@ fn cost_draw(
   shadow : CostProjector,
   shadow_depth : CostDepth,
   probe : CostProbe?,
+  group~ : DrawGroup? = None,
 ) -> CostDraw raise {
   let (solid, cutout, caster) = cost_flags(draw)
   let transmission = js_float(draw, "transmission")
@@ -1010,14 +1015,28 @@ fn cost_draw(
   let instances = if count > 0 { count } else { 1 }
   let mut cast : Float = 0.0F
   let mut through : Float = 0.0F
+  // the share of the mesh's triangles each class of passes draws (clusters.mbt):
+  // whole for a particle's, for a group of several draws and for a plan without
+  // the words
+  let indices = (mesh.triangles * 3.0F).to_int()
+  let (view, casting) = match group {
+    Some(group) =>
+      (
+        group_share(group, @core.CLUSTER_VIEW, indices),
+        group_share(group, @core.CLUSTER_CAST, indices),
+      )
+    None => (1.0F, 1.0F)
+  }
   // the triangles the triangle units count: a particle's instance is its unit's whole, and
   // its triangles are not counted again
-  let drawn = if mode == "hidden" {
+  let whole = if mode == "hidden" {
     0.0F
   } else {
     mesh.triangles * Float::from_int(instances)
   }
-  let counted = if mode == "hidden" { 0.0F } else { drawn }
+  let drawn = whole * view
+  let cast_drawn = whole * casting
+  let counted = drawn
   // a mesh of many vertices is metered by its vertices, one of few by its triangles
   let many = mesh.positions.length() > 3 * COST_CACHED_VERTICES
   let (triangles, vertices) = if count > 0 {
@@ -1029,6 +1048,16 @@ fn cost_draw(
     )
   } else {
     (counted, 0.0F)
+  }
+  let (cast_triangles, cast_vertices) = if count > 0 {
+    (0.0F, 0.0F)
+  } else if many {
+    (
+      0.0F,
+      cast_drawn / mesh.triangles * Float::from_int(mesh.positions.length() / 3),
+    )
+  } else {
+    (cast_drawn, 0.0F)
   }
   // the share of a particle's instances that stand in the frame: one beside it has its
   // vertices drawn and none of its triangles set up
@@ -1104,6 +1133,8 @@ fn cost_draw(
     },
     drawn,
     classes,
+    cast_triangles,
+    cast_vertices,
   }
 }
 
@@ -1230,7 +1261,15 @@ fn cost_facts(
     for draw in group_draw_objects(group) {
       draws.push(
         cost_draw(
-          draw, projector, resources, meshes, depth, shadow, shadow_depth, probe,
+          draw,
+          projector,
+          resources,
+          meshes,
+          depth,
+          shadow,
+          shadow_depth,
+          probe,
+          group=Some(group),
         ),
       )
     }
@@ -1281,8 +1320,8 @@ fn cost_facts(
       probe_screens += draw.through * scene.share
     }
     if draw.caster {
-      caster_shapes += draw.triangles
-      caster_vertices += draw.vertices
+      caster_shapes += draw.cast_triangles
+      caster_vertices += draw.cast_vertices
       particle_casters += draw.particle_triangles
       caster_screens += draw.shadow
     }

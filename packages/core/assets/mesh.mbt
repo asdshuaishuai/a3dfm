@@ -76,6 +76,12 @@ pub struct MeshStore {
   // the tree over each mesh's triangles as it was last walked for a pick, good
   // for as long as the mesh's geometry is the one it was built from
   trees : FixedArray[MeshTree?]
+  // the blocks of each mesh a frame culls by (mesh_clusters.mbt), good for as
+  // long as the mesh's geometry is the one they were made from
+  clusters : FixedArray[MeshClusters?]
+  // the blocks the last `cluster_count` found a mesh by: a frame reads them
+  // through this, and makes nothing per draw
+  mut held : MeshClusters
 }
 
 ///|
@@ -177,6 +183,8 @@ pub fn MeshStore::new() -> MeshStore {
     changes: 0,
     surface: FixedArray::make(MAX_MESHES, None),
     trees: FixedArray::make(MAX_MESHES, None),
+    clusters: FixedArray::make(MAX_MESHES, None),
+    held: MeshClusters::none(),
   }
 }
 
@@ -884,6 +892,7 @@ pub fn MeshStore::release(self : MeshStore, id : Int32) -> Int32 {
     self.quads[id - 1] = 0
     self.charts[id - 1] = FixedArray::make(0, 0)
     self.trees[id - 1] = None
+    self.clusters[id - 1] = None
     ERR_NONE
   }
 }
@@ -897,6 +906,7 @@ pub fn MeshStore::forget(self : MeshStore, id : Int32) -> Unit {
     self.quads[id - 1] = 0
     self.charts[id - 1] = FixedArray::make(0, 0)
     self.trees[id - 1] = None
+    self.clusters[id - 1] = None
   }
 }
 
@@ -937,6 +947,7 @@ pub fn MeshStore::truncate(self : MeshStore, keep_count : Int32) -> Unit {
     self.quads[index] = 0
     self.charts[index] = FixedArray::make(0, 0)
     self.trees[index] = None
+    self.clusters[index] = None
   }
   self.count = target
 }

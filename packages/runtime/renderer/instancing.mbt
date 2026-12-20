@@ -22,6 +22,9 @@ priv struct DrawGroup {
   floats : JsValue
   particleCounts : JsValue
   particles : JsValue
+  // the plan's block words (`clusters.mbt`): which of a draw's blocks a class of
+  // passes draws. Undefined for a plan made without them
+  clusters : JsValue
   slots : Array[Int32]
   objects : Array[JsValue]
 }
@@ -131,6 +134,7 @@ fn object_groups(plan : JsValue) -> Array[DrawGroup] {
         floats: js_undefined(),
         particleCounts: js_null(),
         particles: js_null(),
+        clusters: js_undefined(),
         slots: [],
         objects: [draw],
       })
@@ -156,6 +160,7 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
   let floats = js_get(plan, "floats")
   let particle_counts = js_get(plan, "particleCounts")
   let particles = js_get(plan, "particles")
+  let clusters = js_get(plan, "clusters")
   let materialise = js_get(plan, "materialise")
   let groups : Array[DrawGroup] = []
   for index in 0..<js_int(plan, "entityCount") {
@@ -193,6 +198,7 @@ fn group_draws(plan : JsValue) -> Array[DrawGroup] {
         floats,
         particleCounts: particle_counts,
         particles,
+        clusters,
         slots: [index],
         objects: [],
       })

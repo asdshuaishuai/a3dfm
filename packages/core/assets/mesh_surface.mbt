@@ -110,6 +110,12 @@ fn surface_cell_hash(x : Int32, y : Int32, z : Int32) -> Int64 {
 // in each of the eight cells around it, and the two lists, both sorted, are
 // read together. Nothing is made per vertex and nothing is looked up through a
 // map
+// The cells the tolerance round a vertex reaches are counted before anything is made for
+// them: two on each axis, unless the tolerance either way lies on a boundary and the rounding
+// of the sum and of the difference takes a side each, which is so for a vertex in the middle
+// of a cell (a regular mesh's rows are: a tube 4.8 high with its rows 0.15 apart has its
+// fourth row in the middle of one, and the probes of that vertex were written past the eight
+// kept for it — past the array, when it was the last vertex of a mesh)
 fn surface_weld(
   vertices : FixedArray[Float],
   count : Int32,
@@ -118,11 +124,32 @@ fn surface_weld(
   low_z : Float,
   tolerance : Float,
 ) -> (Array[Int32], Int32) {
-  let parent = FixedArray::makei(count, fn(index : Int32) -> Int32 { index })
+  let parent = FixedArray::makei(count, fn(index : Int32) { index })
   let width = tolerance * 2.0F
   let limit = tolerance * tolerance
   let homes = FixedArray::make(count, 0L)
-  let probes = FixedArray::make(count * 8, 0L)
+  // the first and the last cell reached on each axis, a vertex at a time
+  let reach = FixedArray::make(count * 6, 0)
+  let mut probe_total = 0
+  for index in 0..<count {
+    let base = index * MESH_VERTEX_FLOATS
+    let x = vertices[base]
+    let y = vertices[base + 1]
+    let z = vertices[base + 2]
+    let (from_x, to_x) = mesh_weld_reach(x, low_x, tolerance, width)
+    let (from_y, to_y) = mesh_weld_reach(y, low_y, tolerance, width)
+    let (from_z, to_z) = mesh_weld_reach(z, low_z, tolerance, width)
+    reach[index * 6] = from_x
+    reach[index * 6 + 1] = to_x
+    reach[index * 6 + 2] = from_y
+    reach[index * 6 + 3] = to_y
+    reach[index * 6 + 4] = from_z
+    reach[index * 6 + 5] = to_z
+    probe_total = probe_total +
+      (to_x - from_x + 1) * (to_y - from_y + 1) * (to_z - from_z + 1)
+  }
+  let probes = FixedArray::make(probe_total, 0L)
+  let mut probe = 0
   for index in 0..<count {
     let base = index * MESH_VERTEX_FLOATS
     let x = vertices[base]
@@ -137,16 +164,9 @@ fn surface_weld(
         16
       ) |
       index.to_int64()
-    let from_x = mesh_weld_cell(x - tolerance, low_x, width)
-    let to_x = mesh_weld_cell(x + tolerance, low_x, width)
-    let from_y = mesh_weld_cell(y - tolerance, low_y, width)
-    let to_y = mesh_weld_cell(y + tolerance, low_y, width)
-    let from_z = mesh_weld_cell(z - tolerance, low_z, width)
-    let to_z = mesh_weld_cell(z + tolerance, low_z, width)
-    let mut probe = index * 8
-    for cx in from_x..<=to_x {
-      for cy in from_y..<=to_y {
-        for cz in from_z..<=to_z {
+    for cx in reach[index * 6]..<=reach[index * 6 + 1] {
+      for cy in reach[index * 6 + 2]..<=reach[index * 6 + 3] {
+        for cz in reach[index * 6 + 4]..<=reach[index * 6 + 5] {
           probes[probe] = (surface_cell_hash(cx, cy, cz) << 16) |
             index.to_int64()
           probe += 1
@@ -155,9 +175,9 @@ fn surface_weld(
     }
   }
   surface_radix(homes, count, 16, 2)
-  surface_radix(probes, count * 8, 16, 2)
+  surface_radix(probes, probe_total, 16, 2)
   let mut home = 0
-  for probe in 0..<(count * 8) {
+  for probe in 0..<probe_total {
     let hash = probes[probe] >> 16
     while home < count && homes[home] >> 16 < hash {
       home += 1
@@ -191,6 +211,20 @@ fn surface_weld(
     weld.push(label[root])
   }
   (weld, classes)
+}
+
+///|
+// the first and the last cell the tolerance round a value reaches on one axis
+fn mesh_weld_reach(
+  value : Float,
+  low : Float,
+  tolerance : Float,
+  width : Float,
+) -> (Int32, Int32) {
+  (
+    mesh_weld_cell(value - tolerance, low, width),
+    mesh_weld_cell(value + tolerance, low, width),
+  )
 }
 
 ///|

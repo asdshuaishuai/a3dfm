@@ -429,3 +429,60 @@ test "the report is read once for a geometry, and again for the next one" {
   // the other copy was not touched
   surface_same(surface_report(store, again), first)
 }
+
+///|
+// A vertex in the middle of a welding cell reaches three cells on that axis, not two: the
+// tolerance either way lies on a boundary, and the rounding of the sum and of the difference
+// takes a side each. The probes of such a vertex were written past the eight kept for it —
+// past the array, when it was the last vertex of a mesh (a chart cut from a tube 4.8 high
+// with its rows 0.15 apart has trapped here)
+test "a vertex in the middle of a welding cell reaches three cells, and welds all the same" {
+  // 4.8 high: the tolerance is 0.000048 and a cell 0.000096 wide, so 0.45 is the middle of
+  // one, and a vertex there reaches from one cell to the one two beyond it
+  let line = floats([
+    0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 4.8F, 0.0F, 0.0F, 1.0F,
+    0.0F, 0.0F, 0.0F,
+  ])
+  let (low_x, low_y, low_z, tolerance) = mesh_weld_span(line, 2)
+  let width = tolerance * 2.0F
+  let (from_y, to_y) = mesh_weld_reach(0.45F, low_y, tolerance, width)
+  assert_eq(to_y - from_y, 2)
+  let (from_x, to_x) = mesh_weld_reach(0.1F, low_x, tolerance, width)
+  assert_eq(to_x - from_x, 1)
+  // a copy of that vertex a little below it is one place with it, whichever cells each
+  // reaches
+  let (weld, classes) = surface_weld(
+    floats([
+      0.1F, 0.44998F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.1F, 0.45F, 0.0F, 0.0F,
+      1.0F, 0.0F, 0.0F, 0.0F,
+    ]),
+    2,
+    low_x,
+    low_y,
+    low_z,
+    tolerance,
+  )
+  assert_eq(classes, 1)
+  assert_eq(weld[0], weld[1])
+  // and through the store, with the vertex in the middle of the cell the last of the mesh
+  let store = MeshStore::new()
+  let id = surface_upload(
+    store,
+    [
+      surface_vertex(0.0F, 0.0F, 0.0F),
+      surface_vertex(1.0F, 0.0F, 0.0F),
+      surface_vertex(0.0F, 4.8F, 0.0F),
+      surface_vertex(0.1F, 0.44998F, 0.0F),
+      surface_vertex(0.25F, 0.1F, 0.0F),
+      surface_vertex(0.1F, 0.45F, 0.0F),
+    ],
+    [0, 1, 2, 3, 4, 5],
+  )
+  let report = surface_report(store, id)
+  // the second face has two corners on one place: it is counted, and left out of the rest
+  assert_eq(report.vertices, 5)
+  assert_eq(report.triangles, 2)
+  assert_eq(report.degenerate_triangles, 1)
+  assert_eq(report.edges, 3)
+  assert_eq(report.boundary_edges, 3)
+}

@@ -537,6 +537,200 @@ fn uv_triangle_area(
 }
 
 ///|
+// the worst relative area stretch a chart is read at: a collapsed or vanishing face
+const UV_STRETCH_CAP : Float = 10000.0F
+
+///|
+// the cuts a budget may place when the config does not say, and the most it may name
+const UV_DEFAULT_CUTS : Int32 = 12
+
+///|
+const UV_MAX_CUTS : Int32 = 32
+
+///|
+// the relative area stretch of every face of a chart, from any map of it: a face's uv area
+// over its 3d area, against the chart's mean of the same. 1 is the mean, a face stretched or
+// compressed twofold reads 2 either way, a face without area on the surface reads 1, and one
+// collapsed in the map reads the cap. A chart the map gives no area to reads 1 throughout, and
+// is told apart by uv_chart_area_stretch
+fn uv_chart_face_stretch(
+  chart : UvChart,
+  vertices : Array[Float],
+  uv : Array[Float],
+) -> Array[Float] {
+  let count = chart.triangles.length() / 3
+  let stretch = Array::make(count, 1.0F)
+  let solid = Array::make(count, 0.0F)
+  let flat = Array::make(count, 0.0F)
+  let mut area3d = 0.0F
+  let mut area_uv = 0.0F
+  for triangle in 0..<count {
+    let a = chart.triangles[triangle * 3]
+    let b = chart.triangles[triangle * 3 + 1]
+    let c = chart.triangles[triangle * 3 + 2]
+    solid[triangle] = uv_triangle_area(vertices, chart, a, b, c)
+    let ux = uv[b * 2] - uv[a * 2]
+    let uy = uv[b * 2 + 1] - uv[a * 2 + 1]
+    let vx = uv[c * 2] - uv[a * 2]
+    let vy = uv[c * 2 + 1] - uv[a * 2 + 1]
+    flat[triangle] = (ux * vy - uy * vx).abs() * 0.5F
+    area3d += solid[triangle]
+    area_uv += flat[triangle]
+  }
+  if area3d <= 0.0000000001F || area_uv <= 0.0000000001F {
+    return stretch
+  }
+  let mean = area_uv / area3d
+  for triangle in 0..<count {
+    if solid[triangle] <= 0.0000000001F {
+      continue
+    }
+    if flat[triangle] <= 0.0000000001F {
+      stretch[triangle] = UV_STRETCH_CAP
+      continue
+    }
+    let ratio = flat[triangle] / solid[triangle] / mean
+    let value = if ratio < 1.0F { 1.0F / ratio } else { ratio }
+    stretch[triangle] = if value < UV_STRETCH_CAP {
+      value
+    } else {
+      UV_STRETCH_CAP
+    }
+  }
+  stretch
+}
+
+///|
+// eight directions round a circle
+let uv_turnings : Array[(Float, Float)] = [
+  (1.0F, 0.0F),
+  (0.70710678F, 0.70710678F),
+  (0.0F, 1.0F),
+  (-0.70710678F, 0.70710678F),
+  (-1.0F, 0.0F),
+  (-0.70710678F, -0.70710678F),
+  (0.0F, -1.0F),
+  (0.70710678F, -0.70710678F),
+]
+
+///|
+// The conformal map of a disk is fixed by its two pins up to a Möbius transformation of
+// the plane, and which one the pins happen to pick decides where the area distortion
+// gathers: one half of a sphere has read 5.3 and the other 83. So among the map as solved
+// and its inversions about points outside it — a disc is taken to a disc, nothing folds
+// through infinity — the one which stretches the least is kept; a trial which turns a face
+// over is not one of them. The pins stay where they are, so the seam is undisturbed
+fn uv_mobius_best(
+  chart : UvChart,
+  vertices : Array[Float],
+  uv : Array[Float],
+) -> Array[Float] {
+  let count = chart.vertices.length()
+  let mut min_u = uv[0]
+  let mut max_u = uv[0]
+  let mut min_v = uv[1]
+  let mut max_v = uv[1]
+  for slot in 0..<count {
+    let u = uv[slot * 2]
+    let v = uv[slot * 2 + 1]
+    if u < min_u {
+      min_u = u
+    }
+    if u > max_u {
+      max_u = u
+    }
+    if v < min_v {
+      min_v = v
+    }
+    if v > max_v {
+      max_v = v
+    }
+  }
+  let centre_u = (min_u + max_u) * 0.5F
+  let centre_v = (min_v + max_v) * 0.5F
+  // half the diagonal of the map's box: the whole map lies within this circle
+  let wide = max_u - min_u
+  let high = max_v - min_v
+  let radius = (wide * wide + high * high).sqrt() * 0.5F
+  let (solved_stretch, has_area) = uv_chart_area_stretch(chart, vertices, uv)
+  let mut best_stretch = solved_stretch
+  let mut best = uv
+  if !has_area || radius <= 0.0F {
+    return best
+  }
+  let trial = Array::make(count * 2, 0.0F)
+  // the points the map is inverted about: eight directions, each at five reaches beyond
+  // the circle
+  for turning in uv_turnings {
+    for reach in [1.3F, 1.8F, 2.6F, 4.0F, 6.5F] {
+      let about_u = centre_u + turning.0 * radius * reach
+      let about_v = centre_v + turning.1 * radius * reach
+      for slot in 0..<count {
+        let dx = uv[slot * 2] - about_u
+        let dy = uv[slot * 2 + 1] - about_v
+        let squared = dx * dx + dy * dy
+        trial[slot * 2] = dx / squared
+        trial[slot * 2 + 1] = -dy / squared
+      }
+      if uv_chart_turns(chart, uv, trial) {
+        continue
+      }
+      let (stretch, area) = uv_chart_area_stretch(chart, vertices, trial)
+      if area && stretch < best_stretch * 0.999F {
+        best_stretch = stretch
+        best = trial.copy()
+      }
+    }
+  }
+  best
+}
+
+///|
+// whether a map turns any face over which the one before it did not
+fn uv_chart_turns(
+  chart : UvChart,
+  before : Array[Float],
+  after : Array[Float],
+) -> Bool {
+  for triangle in 0..<(chart.triangles.length() / 3) {
+    let a = chart.triangles[triangle * 3]
+    let b = chart.triangles[triangle * 3 + 1]
+    let c = chart.triangles[triangle * 3 + 2]
+    let old = (before[b * 2] - before[a * 2]) *
+      (before[c * 2 + 1] - before[a * 2 + 1]) -
+      (before[b * 2 + 1] - before[a * 2 + 1]) * (before[c * 2] - before[a * 2])
+    let new = (after[b * 2] - after[a * 2]) *
+      (after[c * 2 + 1] - after[a * 2 + 1]) -
+      (after[b * 2 + 1] - after[a * 2 + 1]) * (after[c * 2] - after[a * 2])
+    if (old > 0.0F && new <= 0.0F) || (old < 0.0F && new >= 0.0F) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+// the worst relative area stretch of a chart, and whether the map gives it any area at all
+fn uv_chart_area_stretch(
+  chart : UvChart,
+  vertices : Array[Float],
+  uv : Array[Float],
+) -> (Float, Bool) {
+  let (area3d, area_uv) = uv_chart_areas(chart, vertices, uv)
+  if area3d <= 0.0000000001F || area_uv <= 0.0000000001F {
+    return (1.0F, false)
+  }
+  let stretch = uv_chart_face_stretch(chart, vertices, uv)
+  let mut worst = 1.0F
+  for triangle in 0..<stretch.length() {
+    if stretch[triangle] > worst {
+      worst = stretch[triangle]
+    }
+  }
+  (worst, true)
+}
+
+///|
 fn uv_apply(
   chart : UvChart,
   frames : Array[Float],
@@ -796,6 +990,18 @@ fn uv_chart_disk(
   vertices : Array[Float],
   iterations : Int32,
 ) -> (Array[Float], Bool) {
+  let (uv, disk, _, _) = uv_chart_disk_pins(chart, vertices, iterations)
+  (uv, disk)
+}
+
+///|
+// the same, naming the two vertices the map is pinned at (-1 for a chart which fell back to
+// a planar projection)
+fn uv_chart_disk_pins(
+  chart : UvChart,
+  vertices : Array[Float],
+  iterations : Int32,
+) -> (Array[Float], Bool, Int32, Int32) {
   let triangle_count = chart.triangles.length() / 3
   let (edge_count, boundary_edges, boundary) = uv_chart_edges(chart)
   let vertex_count = chart.vertices.length()
@@ -805,10 +1011,10 @@ fn uv_chart_disk(
     let (pin0, pin1) = uv_boundary_pins(chart, vertices, boundary)
     if pin0 >= 0 && pin1 >= 0 && pin0 != pin1 {
       let uv = uv_lscm(chart, vertices, pin0, pin1, iterations)
-      return (uv, true)
+      return (uv, true, pin0, pin1)
     }
   }
-  (uv_project_chart(chart, vertices), false)
+  (uv_project_chart(chart, vertices), false, -1, -1)
 }
 
 ///|
@@ -903,13 +1109,14 @@ fn unwrap_state(state : EngineState, value : JsValue) -> JsValue {
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
-  let regions_value = js_get(to_js(config), "regions")
-  let has_regions = !(js_is_undefined(regions_value) ||
-    js_is_null(regions_value)) &&
-    js_is_array(regions_value) &&
-    js_array_length(regions_value) > 0
-  if (angle > 0.0F && angle < 180.0F) || symmetry != "none" || has_regions {
-    return unwrap_seams_state(state, value, mesh_id, found, angle, symmetry)
+  let stretch_budget = js_float_or(js_get(to_js(config), "stretchBudget"), 0.0F)
+  let max_cuts = cfg_int(config, "maxCuts", UV_DEFAULT_CUTS)
+  if stretch_budget < 0.0F ||
+    stretch_budget > 1000.0F ||
+    max_cuts < 0 ||
+    max_cuts > UV_MAX_CUTS {
+    state.last_code = @core.ERR_INVALID_VALUE
+    return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
   let vertex_count = state.host.meshes[found].vertexCount
   let source = to_js(state.host.meshes[found].vertices)
@@ -927,22 +1134,81 @@ fn unwrap_state(state : EngineState, value : JsValue) -> JsValue {
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
+  let regions = match uv_regions(state, config, triangle_count) {
+    Some(value) => value
+    None => return unwrap_failure(state, @core.ERR_INVALID_VALUE)
+  }
+  let has_regions = {
+    let mut any = false
+    for face in regions {
+      if face >= 0 {
+        any = true
+      }
+    }
+    any
+  }
+  let symmetry_axis = match symmetry {
+    "x" => 0
+    "y" => 1
+    "z" => 2
+    _ => -1
+  }
+  let split = (angle > 0.0F && angle < 180.0F) ||
+    symmetry_axis >= 0 ||
+    has_regions
+  // the seams by distortion are placed on the source mesh before anything is split; with a
+  // budget and nothing to cut, and no seam of another rule, the mesh stays where it is
+  let cuts : Array[Int64] = []
+  let mut cut_count = 0
+  let mut solved : Map[Int64, UvMeasure]? = None
+  if stretch_budget > 0.0F {
+    let (seams, kept, measures) = uv_distortion_cuts(
+      vertices, indices, vertex_count, triangle_count, angle, symmetry_axis, regions,
+      stretch_budget, max_cuts,
+    )
+    for key in seams {
+      cuts.push(key)
+    }
+    cut_count = kept
+    solved = Some(measures)
+  }
+  if split || cut_count > 0 {
+    return unwrap_seams_state(
+      state, mesh_id, found, angle, symmetry_axis, margin, iterations, vertices,
+      indices, regions, cuts, cut_count, solved,
+    )
+  }
   let charts = uv_build_charts(indices, vertex_count, triangle_count)
   if charts.length() == 0 {
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
+  // with a budget the charts were solved as the loop over seams found them, and polished;
+  // those maps are the ones written back when the loop kept no seam
+  let (polished, polished_disks) = uv_polished_charts(
+    charts, indices, triangle_count, vertex_count, solved,
+  )
   let mut rough = 0
   let mut total_area = 0.0F
   let mut weighted_conformal = 0.0F
   let mut weighted_area = 0.0F
   let mut max_stretch = 1.0F
+  let mut area_stretch = 1.0F
   for chart_index in 0..<charts.length() {
     let chart = charts[chart_index]
-    let (uv, disk) = uv_chart_disk(chart, vertices, iterations)
+    let (uv, disk) = if polished[chart_index].length() ==
+      chart.vertices.length() * 2 {
+      (polished[chart_index], polished_disks[chart_index])
+    } else {
+      uv_chart_disk(chart, vertices, iterations)
+    }
     let (area3d, area_uv, conformal, stretch, width, height) = uv_normalise(
       chart, vertices, uv,
     )
+    let (chart_stretch, _) = uv_chart_area_stretch(chart, vertices, uv)
+    if chart_stretch > area_stretch {
+      area_stretch = chart_stretch
+    }
     charts[chart_index].uv = uv
     charts[chart_index].area3d = area3d
     charts[chart_index].area_uv = area_uv
@@ -1076,6 +1342,8 @@ fn unwrap_state(state : EngineState, value : JsValue) -> JsValue {
     to_js(if uv_finite(conformal) { conformal } else { 1.0F }),
   )
   js_set(result, "maxStretch", to_js(max_stretch))
+  js_set(result, "areaStretch", to_js(area_stretch))
+  js_set(result, "cuts", to_js(0))
   js_set(
     result,
     "utilization",
@@ -1084,6 +1352,111 @@ fn unwrap_state(state : EngineState, value : JsValue) -> JsValue {
   js_set(result, "margin", to_js(margin))
   js_set(result, "iterations", to_js(iterations))
   to_js(result)
+}
+
+///|
+// The maps the loop over seams found for the charts of the unsplit mesh, in the slot order
+// of `uv_build_charts`, and whether each is a disk's; an empty array for a chart which the
+// loop did not solve. The loop names a chart by its faces and keeps the source vertex of
+// every slot, so a chart is found by its faces again and its map is read slot by slot
+fn uv_polished_charts(
+  charts : Array[UvChart],
+  indices : Array[Int32],
+  triangle_count : Int32,
+  vertex_count : Int32,
+  solved : Map[Int64, UvMeasure]?,
+) -> (Array[Array[Float]], Array[Bool]) {
+  let polished = Array::makei(charts.length(), fn(_) { [] })
+  let disks = Array::make(charts.length(), false)
+  let table = match solved {
+    Some(value) => value
+    None => return (polished, disks)
+  }
+  let chart_of = Array::make(vertex_count, -1)
+  for chart_index in 0..<charts.length() {
+    for vertex in charts[chart_index].vertices {
+      chart_of[vertex] = chart_index
+    }
+  }
+  let faces_of : Array[Array[Int32]] = Array::makei(charts.length(), fn(_) {
+    []
+  })
+  for face in 0..<triangle_count {
+    let a = indices[face * 3]
+    let b = indices[face * 3 + 1]
+    let c = indices[face * 3 + 2]
+    if a >= 0 &&
+      a < vertex_count &&
+      b >= 0 &&
+      b < vertex_count &&
+      c >= 0 &&
+      c < vertex_count &&
+      chart_of[a] >= 0 &&
+      chart_of[a] == chart_of[b] &&
+      chart_of[a] == chart_of[c] {
+      faces_of[chart_of[a]].push(face)
+    }
+  }
+  for chart_index in 0..<charts.length() {
+    let measure = match table.get(uv_faces_key(faces_of[chart_index])) {
+      Some(value) => value
+      None => continue
+    }
+    let slot_of : Map[Int32, Int32] = Map([])
+    for slot in 0..<charts[chart_index].vertices.length() {
+      slot_of[charts[chart_index].vertices[slot]] = slot
+    }
+    let uv = Array::make(charts[chart_index].vertices.length() * 2, 0.0F)
+    for slot in 0..<measure.sources.length() {
+      let target = match slot_of.get(measure.sources[slot]) {
+        Some(value) => value
+        None => continue
+      }
+      uv[target * 2] = measure.uv[slot * 2]
+      uv[target * 2 + 1] = measure.uv[slot * 2 + 1]
+    }
+    polished[chart_index] = uv
+    disks[chart_index] = measure.disk
+  }
+  (polished, disks)
+}
+
+///|
+// the face spans a config names as regions, -1 for a face in none of them; None when a span
+// does not name faces of the mesh or names one twice
+fn uv_regions(
+  state : EngineState,
+  config : JsObject,
+  triangle_count : Int32,
+) -> Array[Int32]? {
+  let regions = Array::make(triangle_count, -1)
+  let value = js_get(to_js(config), "regions")
+  if js_is_undefined(value) || js_is_null(value) {
+    return Some(regions)
+  }
+  let spans = match nested_numbers(value, 2) {
+    Ok(spans) => spans
+    Err(_) => {
+      state.last_code = @core.ERR_INVALID_VALUE
+      return None
+    }
+  }
+  for span in 0..<(spans.length() / 2) {
+    let first = spans[span * 2].to_int()
+    let count = spans[span * 2 + 1].to_int()
+    if first < 0 || count < 0 || first + count > triangle_count {
+      state.last_code = @core.ERR_INVALID_VALUE
+      return None
+    }
+    for face in first..<(first + count) {
+      if regions[face] >= 0 {
+        state.last_code = @core.ERR_INVALID_VALUE
+        return None
+      }
+      regions[face] = span
+    }
+  }
+  Some(regions)
 }
 
 ///|
@@ -1098,6 +1471,8 @@ fn unwrap_failure(state : EngineState, code : Int32) -> JsValue {
   js_set(result, "vertices", to_js(0))
   js_set(result, "conformalEnergy", to_js(0.0F))
   js_set(result, "maxStretch", to_js(0.0F))
+  js_set(result, "areaStretch", to_js(0.0F))
+  js_set(result, "cuts", to_js(0))
   js_set(result, "utilization", to_js(0.0F))
   js_set(result, "margin", to_js(0.0F))
   js_set(result, "iterations", to_js(0))

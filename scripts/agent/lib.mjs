@@ -131,7 +131,7 @@ export function renderAt(engine, tick) {
   }
 }
 
-export function observe(engine, tick, watch) {
+export function observe(engine, tick, watch, lintConfig) {
   const plan = renderAt(engine, tick);
   const state = engine.observe();
   // the plan says the same of every entity whether the frame draws it or leaves it out of the picture
@@ -160,7 +160,9 @@ export function observe(engine, tick, watch) {
     triangles: plan.triangles,
     watched,
     tracks: engine.sampleTracks(tick).map((track) => ({ id: track.id, target: track.target, property: track.property, kind: track.kind, relative: track.relative, value: track.value, velocity: track.velocity })),
-    lint: engine.lint(),
+    // lintConfig reaches `lint`: `{ readiness: true, stretchBudget }` asks for the nine rulers
+    // of readiness and holds the uv one to a stretch budget
+    lint: engine.lint(lintConfig),
     physics: engine.checkPhysics(),
   };
 }
@@ -168,7 +170,7 @@ export function observe(engine, tick, watch) {
 // `compact` takes the compact baseline right before the last step, so the text
 // it returns is that step's own delta; without `project` lint and physics are
 // not run.
-export async function replay(session, watch, { compact = false, project = true } = {}) {
+export async function replay(session, watch, { compact = false, project = true, lintConfig } = {}) {
   const engine = await loadEngine();
   const { proxy, log } = observed(engine);
   const build = await loadScene(session.scene);
@@ -200,7 +202,7 @@ export async function replay(session, watch, { compact = false, project = true }
   return {
     engine,
     log,
-    observation: project ? observe(engine, tick, watch) : undefined,
+    observation: project ? observe(engine, tick, watch, lintConfig) : undefined,
     compact: compact ? engine.observeText() : undefined,
   };
 }

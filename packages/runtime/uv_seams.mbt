@@ -84,7 +84,14 @@ fn uv_build_seam_charts(
   angle : Float,
   symmetry : Int32,
   regions : Array[Int32],
-) -> (Array[Float], Array[Int32], Array[UvChart], Array[Int32]) {
+  extra : Array[Int64],
+) -> (
+  Array[Float],
+  Array[Int32],
+  Array[UvChart],
+  Array[Int32],
+  Array[Array[Int32]],
+) {
   let normals = Array::make(triangle_count * 3, 0.0F)
   for triangle in 0..<triangle_count {
     let (nx, ny, nz) = uv_seam_normal(vertices, indices, triangle)
@@ -116,6 +123,11 @@ fn uv_build_seam_charts(
   } else {
     -2.0F
   }
+  // the seams placed by another rule, each an edge of the source mesh
+  let placed : Map[Int64, Bool] = Map([])
+  for key in extra {
+    placed[key] = true
+  }
   let parent = Array::make(triangle_count, 0)
   for triangle in 0..<triangle_count {
     parent[triangle] = triangle
@@ -139,7 +151,7 @@ fn uv_build_seam_charts(
         angle_active,
         symmetry,
       )
-      if !seam {
+      if !seam && !placed.contains(key) {
         match second.get(key) {
           Some(other) =>
             if other >= 0 {
@@ -219,24 +231,36 @@ fn uv_build_seam_charts(
       place_y: 0.0F,
     })
   }
-  (new_vertices, new_indices, charts, source_map)
+  (new_vertices, new_indices, charts, source_map, chart_faces)
 }
 
 ///|
+// `solved` holds the maps of the charts as an earlier pass found them, by their faces: a
+// chart whose faces are there is not solved again
 fn uv_pack_charts(
   vertices : Array[Float],
   charts : Array[UvChart],
+  chart_faces : Array[Array[Int32]],
   margin : Float,
   iterations : Int32,
-) -> (Int32, Float, Float, Float, JsArray) {
+  solved : Map[Int64, UvMeasure]?,
+) -> (Int32, Float, Float, Float, Float, JsArray) {
   let mut rough = 0
   let mut total_area = 0.0F
   let mut weighted_conformal = 0.0F
   let mut weighted_area = 0.0F
   let mut max_stretch = 1.0F
+  let mut area_stretch = 1.0F
   for chart_index in 0..<charts.length() {
     let chart = charts[chart_index]
-    let (uv, disk) = uv_chart_disk(chart, vertices, iterations)
+    let found = match solved {
+      Some(table) => table.get(uv_faces_key(chart_faces[chart_index]))
+      None => None
+    }
+    let (uv, disk) = match found {
+      Some(measure) => (measure.uv.copy(), measure.disk)
+      None => uv_chart_disk(chart, vertices, iterations)
+    }
     let (area3d, area_uv, conformal, stretch, width, height) = uv_normalise(
       chart, vertices, uv,
     )
@@ -256,6 +280,12 @@ fn uv_pack_charts(
     weighted_area += area3d
     if stretch > max_stretch {
       max_stretch = stretch
+    }
+    // the chart's own map, before the packing scales it: the stretch is relative to the
+    // chart and the packing scales every chart alike
+    let (chart_stretch, _) = uv_chart_area_stretch(chart, vertices, chart.uv)
+    if chart_stretch > area_stretch {
+      area_stretch = chart_stretch
     }
   }
   let order : Array[Int32] = []
@@ -352,7 +382,7 @@ fn uv_pack_charts(
   } else {
     0.0F
   }
-  (rough, conformal, max_stretch, utilization, table)
+  (rough, conformal, max_stretch, area_stretch, utilization, table)
 }
 
 ///|
@@ -524,82 +554,36 @@ fn uv_seam_copy_attributes(
 ///|
 fn unwrap_seams_state(
   state : EngineState,
-  value : JsValue,
   mesh_id : Int32,
   found : Int32,
   angle : Float,
-  symmetry : String,
+  symmetry_axis : Int32,
+  margin : Float,
+  iterations : Int32,
+  vertices : Array[Float],
+  indices : Array[Int32],
+  regions : Array[Int32],
+  cuts : Array[Int64],
+  cut_count : Int32,
+  solved : Map[Int64, UvMeasure]?,
 ) -> JsValue {
-  let symmetry_axis = match symmetry {
-    "none" => -1
-    "x" => 0
-    "y" => 1
-    "z" => 2
-    _ => -2
-  }
-  if symmetry_axis == -2 {
-    state.last_code = @core.ERR_INVALID_VALUE
-    return unwrap_failure(state, @core.ERR_INVALID_VALUE)
-  }
-  let config = config_object(value)
-  let margin = js_float_or(js_get(to_js(config), "margin"), 0.01F)
-  let iterations = cfg_int(config, "iterations", 128)
-  if margin < 0.0F || margin > 0.25F || iterations < 8 || iterations > 1024 {
-    state.last_code = @core.ERR_INVALID_VALUE
-    return unwrap_failure(state, @core.ERR_INVALID_VALUE)
-  }
   let vertex_count = state.host.meshes[found].vertexCount
-  let source = to_js(state.host.meshes[found].vertices)
-  let vertices : Array[Float] = []
-  for index in 0..<js_array_length(source) {
-    vertices.push(js_float_or(js_array_get(source, index), 0.0F))
-  }
-  let index_source = to_js(state.host.meshes[found].indices)
-  let indices : Array[Int32] = []
-  for index in 0..<js_array_length(index_source) {
-    indices.push(js_whole(js_array_get(index_source, index)))
-  }
   let triangle_count = indices.length() / 3
   if triangle_count == 0 || vertices.length() != vertex_count * 8 {
     state.last_code = @core.ERR_INVALID_VALUE
     return unwrap_failure(state, @core.ERR_INVALID_VALUE)
   }
-  let region_value = js_get(to_js(config), "regions")
-  let regions = Array::make(triangle_count, -1)
-  if !(js_is_undefined(region_value) || js_is_null(region_value)) {
-    let spans = match nested_numbers(region_value, 2) {
-      Ok(values) => values
-      Err(_) => {
-        state.last_code = @core.ERR_INVALID_VALUE
-        return unwrap_failure(state, @core.ERR_INVALID_VALUE)
-      }
-    }
-    for span in 0..<(spans.length() / 2) {
-      let first = spans[span * 2].to_int()
-      let count = spans[span * 2 + 1].to_int()
-      if first < 0 || count < 0 || first + count > triangle_count {
-        state.last_code = @core.ERR_INVALID_VALUE
-        return unwrap_failure(state, @core.ERR_INVALID_VALUE)
-      }
-      for face in first..<(first + count) {
-        if regions[face] >= 0 {
-          state.last_code = @core.ERR_INVALID_VALUE
-          return unwrap_failure(state, @core.ERR_INVALID_VALUE)
-        }
-        regions[face] = span
-      }
-    }
-  }
-  let (new_vertices, new_indices, charts, source_map) = uv_build_seam_charts(
+  let (new_vertices, new_indices, charts, source_map, chart_faces) = uv_build_seam_charts(
     vertices, indices, vertex_count, triangle_count, angle, symmetry_axis, regions,
+    cuts,
   )
   if new_vertices.length() / 8 > asset_mesh_vertices(state) ||
     new_indices.length() > asset_mesh_indices(state) {
     state.last_code = @core.ERR_CAPACITY
     return unwrap_failure(state, @core.ERR_CAPACITY)
   }
-  let (rough, conformal, max_stretch, utilization, table) = uv_pack_charts(
-    new_vertices, charts, margin, iterations,
+  let (rough, conformal, max_stretch, area_stretch, utilization, table) = uv_pack_charts(
+    new_vertices, charts, chart_faces, margin, iterations, solved,
   )
   let upload = mesh_upload_state(
     state,
@@ -640,6 +624,8 @@ fn unwrap_seams_state(
     to_js(if uv_finite(conformal) { conformal } else { 1.0F }),
   )
   js_set(result, "maxStretch", to_js(max_stretch))
+  js_set(result, "areaStretch", to_js(area_stretch))
+  js_set(result, "cuts", to_js(cut_count))
   js_set(
     result,
     "utilization",
@@ -684,8 +670,43 @@ fn uv_charts_state(state : EngineState, value : JsValue) -> JsValue {
       wasm_mesh_address(state.exports),
       stored * 4,
     )
+    // a face is a chart's when its three corners are: the table gives each chart's
+    // vertices, and the faces of a chart the builder stored do not have to stand together
+    let chart_count = stored / 4
+    let chart_of = Array::make(vertex_count, -1)
+    let first_of = Array::make(chart_count, 0)
+    for chart_index in 0..<chart_count {
+      let first = view_u32(view, chart_index * 16 + 8)
+      let count = view_u32(view, chart_index * 16 + 12)
+      first_of[chart_index] = first
+      for at in first..<(first + count) {
+        if at >= 0 && at < vertex_count {
+          chart_of[at] = chart_index
+        }
+      }
+    }
+    let faces_of : Array[Array[Int32]] = Array::makei(chart_count, fn(_) { [] })
+    for face in 0..<(indices.length() / 3) {
+      let a = indices[face * 3]
+      let b = indices[face * 3 + 1]
+      let c = indices[face * 3 + 2]
+      if a >= 0 &&
+        a < vertex_count &&
+        b >= 0 &&
+        b < vertex_count &&
+        c >= 0 &&
+        c < vertex_count &&
+        chart_of[a] >= 0 &&
+        chart_of[a] == chart_of[b] &&
+        chart_of[a] == chart_of[c] {
+        // the corners as slots of the chart's own vertices
+        faces_of[chart_of[a]].push(a - first_of[chart_of[a]])
+        faces_of[chart_of[a]].push(b - first_of[chart_of[a]])
+        faces_of[chart_of[a]].push(c - first_of[chart_of[a]])
+      }
+    }
     let table = js_array_new()
-    for chart_index in 0..<(stored / 4) {
+    for chart_index in 0..<chart_count {
       let faces = view_u32(view, chart_index * 16 + 4)
       let vertex = view_u32(view, chart_index * 16 + 8)
       let vertices_in_chart = view_u32(view, chart_index * 16 + 12)
@@ -717,6 +738,27 @@ fn uv_charts_state(state : EngineState, value : JsValue) -> JsValue {
       js_set(item, "minV", to_js(min_v))
       js_set(item, "maxU", to_js(max_u))
       js_set(item, "maxV", to_js(max_v))
+      let (stretch, domain) = uv_chart_area_stretch_of(
+        UvChart::{
+          vertices: Array::makei(vertices_in_chart, fn(slot : Int32) {
+            vertex + slot
+          }),
+          triangles: faces_of[chart_index],
+          uv: [],
+          area3d: 0.0F,
+          area_uv: 0.0F,
+          disk: false,
+          closed: true,
+          conformal: 0.0F,
+          max_stretch: 1.0F,
+          width: 0.0F,
+          height: 0.0F,
+          place_x: 0.0F,
+          place_y: 0.0F,
+        },
+        vertices,
+      )
+      js_set(item, "stretch", to_js(if domain { stretch } else { 0.0F }))
       js_array_push(table, to_js(item))
     }
     let result = js_object_new()
@@ -758,6 +800,8 @@ fn uv_charts_state(state : EngineState, value : JsValue) -> JsValue {
     js_set(item, "minV", to_js(min_v))
     js_set(item, "maxU", to_js(max_u))
     js_set(item, "maxV", to_js(max_v))
+    let (stretch, domain) = uv_chart_area_stretch_of(chart, vertices)
+    js_set(item, "stretch", to_js(if domain { stretch } else { 0.0F }))
     js_array_push(table, to_js(item))
   }
   let result = js_object_new()
@@ -765,4 +809,42 @@ fn uv_charts_state(state : EngineState, value : JsValue) -> JsValue {
   js_set(result, "meshId", to_js(mesh_id))
   js_set(result, "charts", to_js(table))
   to_js(result)
+}
+
+///|
+// a chart's worst relative area stretch with the uv every one of its vertices carries, and
+// whether the uv square gives it any area
+fn uv_chart_area_stretch_of(
+  chart : UvChart,
+  vertices : Array[Float],
+) -> (Float, Bool) {
+  let uv = Array::make(chart.vertices.length() * 2, 0.0F)
+  for slot in 0..<chart.vertices.length() {
+    uv[slot * 2] = vertices[chart.vertices[slot] * 8 + 6]
+    uv[slot * 2 + 1] = vertices[chart.vertices[slot] * 8 + 7]
+  }
+  uv_chart_area_stretch(chart, vertices, uv)
+}
+
+///|
+// a mesh's worst relative area stretch as installed, over its vertex-connected charts, and
+// whether the uv square gives every one of them area
+fn uv_mesh_area_stretch(
+  vertices : Array[Float],
+  indices : Array[Int32],
+  vertex_count : Int32,
+) -> (Float, Bool) {
+  let charts = uv_build_charts(indices, vertex_count, indices.length() / 3)
+  let mut worst = 1.0F
+  let mut domain = charts.length() > 0
+  for chart in charts {
+    let (stretch, has_area) = uv_chart_area_stretch_of(chart, vertices)
+    if !has_area {
+      domain = false
+    }
+    if stretch > worst {
+      worst = stretch
+    }
+  }
+  (worst, domain)
 }

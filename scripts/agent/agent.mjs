@@ -3,7 +3,7 @@
 // lints a scene, and lets an agent step through time deterministically.
 //
 //   node scripts/agent/agent.mjs schema [--json]        API reference (llms.txt style) or JSON
-//   node scripts/agent/agent.mjs lint scene.mjs [--tick N] [--json]
+//   node scripts/agent/agent.mjs lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
 //   node scripts/agent/agent.mjs observe scene.mjs [--tick N] [--json]
 //   node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
 //   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
@@ -73,7 +73,13 @@ async function commandSchema(options) {
 async function commandLint(options) {
   const [path] = options.positionals;
   if (!path) throw new Error("lint needs a scene file");
-  const { log, observation } = await replay({ scene: resolve(path), steps: [{ ticks: Number(options.tick ?? 0), actions: [] }] }, []);
+  // --readiness asks for the nine rulers of readiness; --stretch-budget holds the uv one to
+  // a stretch budget and asks for them with it
+  const stretchBudget = Number(options["stretch-budget"] ?? 0);
+  const readiness = options.readiness === true || options["stretch-budget"] !== undefined;
+  if (readiness && !(stretchBudget >= 0 && stretchBudget <= 1000)) throw new Error("--stretch-budget must be a number from 0 to 1000");
+  const lintConfig = readiness ? { readiness: true, stretchBudget } : undefined;
+  const { log, observation } = await replay({ scene: resolve(path), steps: [{ ticks: Number(options.tick ?? 0), actions: [] }] }, [], { lintConfig });
   const report = { ...observation, diagnostics: log };
   const problems = failures(report);
   if (options.json) console.log(JSON.stringify({ ...report, failures: problems }, null, 2));
@@ -81,6 +87,7 @@ async function commandLint(options) {
     console.log(`tick ${report.tick}: ${report.entities} entities, ${report.inView ?? report.lint.inView} in view, frame coverage ${(100 * report.lint.coverage).toFixed(1)}%`);
     for (const entry of report.diagnostics) for (const item of entry.diagnostics) console.log(`${item.severity} ${item.code} ${entry.method}: ${item.message}`);
     for (const finding of report.lint.findings) console.log(`${finding.severity} ${finding.code} ${finding.message}${finding.entities?.length ? ` [${finding.entities.join(", ")}]` : ""}`);
+    for (const entry of report.lint.readiness ?? []) console.log(`readiness ${entry.ruler}: ${entry.status}; ${entry.detail}`);
     const physics = Array.isArray(report.physics) ? report.physics : report.physics?.findings ?? [];
     for (const finding of physics) console.log(`physics ${JSON.stringify(finding)}`);
     if (report.triangles !== undefined) console.log(`triangles ${report.triangles}`);

@@ -48,6 +48,7 @@ fn create_state(bytes : Bytes) -> EngineState {
     manifest: None,
     labels: Map([]),
     staged_labels: None,
+    uv_stretches: Map([]),
     skeletons: Map([]),
     bind_reports: Map([]),
     staged_skeletons: None,
@@ -1665,15 +1666,25 @@ fn register_authoring(api : JsObject, state : EngineState) -> Unit {
         let budget = wasm_asset_budget(state.exports)
         let draws = plan_draws(state, plan)
         let culled = plan_culled(state, plan)
-        let readiness = readiness_state(state, manifest, plan, budget)
+        // a boolean is the older form, asking for readiness and nothing else
+        let object = config_object(config)
         let readiness_requested = if js_is_bool(config) {
           (from_js(config) : Bool)
-        } else if js_is_undefined(config) || js_is_null(config) {
-          false
         } else {
-          let asked = js_get(config, "readiness")
+          let asked = js_get(to_js(object), "readiness")
           js_is_bool(asked) && (from_js(asked) : Bool)
         }
+        // the stretch budget the uv ruler is held to: 0, the default, judges no stretch
+        let stretch_budget = js_float_or(
+          js_get(to_js(object), "stretchBudget"),
+          0.0F,
+        )
+        if !(stretch_budget >= 0.0F && stretch_budget <= 1000.0F) {
+          raise Failure("stretchBudget must be a number from 0 to 1000")
+        }
+        let readiness = readiness_state(
+          state, manifest, plan, budget, stretch_budget,
+        )
         lint_scene(
           manifest, plan, draws, culled, budget, readiness, readiness_requested,
         )

@@ -674,6 +674,10 @@ pub(all) struct EngineState {
   mut plan_cache : RenderPlan?
   mut labels : Map[Int32, String]
   mut staged_labels : Map[Int32, String]?
+  // the worst relative area stretch of a mesh for every mesh content it was read on,
+  // and whether the uv square gives that content's charts area: a reading of the
+  // content alone, which a mesh changed every tick would otherwise repeat every tick
+  mut uv_stretches : Map[String, (Float, Bool)]
   // the authoring skeletons, keyed by their target entity, and the reports of
   // the binds they produced; neither is core world state: the skin is
   mut skeletons : Map[Int32, Skeleton]

@@ -116,11 +116,42 @@ fn readiness_uv_overlaps(mesh : JsValue) -> Bool {
 }
 
 ///|
+// the worst relative area stretch of a mesh as installed, and whether the uv square gives
+// its charts area, read once for every content a mesh has: the reading is a function of the
+// mesh alone, and a mesh which changes every tick would otherwise be read every tick
+fn readiness_mesh_stretch(state : EngineState, mesh : JsValue) -> (Float, Bool) {
+  let hash = js_string(mesh, "hashHex")
+  match state.uv_stretches.get(hash) {
+    Some(value) => value
+    None => {
+      let vertex_count = js_int(mesh, "vertexCount")
+      let source = js_get(mesh, "vertices")
+      let vertices : Array[Float] = []
+      for index in 0..<(vertex_count * 8) {
+        vertices.push(js_float_or(js_array_get(source, index), 0.0F))
+      }
+      let index_source = js_get(mesh, "indices")
+      let indices : Array[Int32] = []
+      for index in 0..<js_array_length(index_source) {
+        indices.push(js_whole(js_array_get(index_source, index)))
+      }
+      let value = uv_mesh_area_stretch(vertices, indices, vertex_count)
+      if state.uv_stretches.length() >= 256 {
+        state.uv_stretches = Map([])
+      }
+      state.uv_stretches[hash] = value
+      value
+    }
+  }
+}
+
+///|
 fn readiness_state(
   state : EngineState,
   manifest : InstallManifest,
   plan : RenderPlan,
   budget : Int32,
+  stretch_budget : Float,
 ) -> JsArray {
   let meshes = to_js(manifest.meshes)
   let mesh_count = js_array_length(meshes)
@@ -132,6 +163,10 @@ fn readiness_state(
   let mut wound = true
   let mut whole = true
   let mut uv_ok = true
+  let mut stretched = false
+  let mut stretched_id = 0
+  let mut stretched_by = 1.0F
+  let mut worst_stretch = 1.0F
   let mut budget_ok = true
   let vertex_limit = @core.budget_mesh_vertices(budget)
   let index_limit = @core.budget_mesh_indices(budget)
@@ -154,6 +189,21 @@ fn readiness_state(
     }
     if !uv_ok || readiness_uv_overlaps(mesh) {
       uv_ok = false
+    }
+    if stretch_budget > 0.0F {
+      let (stretch, domain) = readiness_mesh_stretch(state, mesh)
+      if stretch > worst_stretch {
+        worst_stretch = stretch
+      }
+      if domain && stretch > stretch_budget && !stretched {
+        stretched = true
+        stretched_id = js_int(mesh, "id")
+        stretched_by = stretch
+      } else if !domain {
+        stretched = true
+        stretched_id = js_int(mesh, "id")
+        stretched_by = 0.0F
+      }
     }
     if js_int(mesh, "vertexCount") > vertex_limit ||
       js_int(mesh, "indexCount") > index_limit {
@@ -218,17 +268,23 @@ fn readiness_state(
         "uv",
         if no_meshes {
           "not-applicable"
-        } else if uv_ok {
+        } else if uv_ok && !stretched {
           "present"
         } else {
           "missing"
         },
         if no_meshes {
           "no meshes to report"
-        } else if uv_ok {
-          "no two vertex-connected charts share uv space; unwrap or an atlas layout supplies the parameter domain"
-        } else {
+        } else if !uv_ok {
           "two parts of one mesh overlap in the uv square; run unwrap or build with uvLayout atlas"
+        } else if stretched_by <= 0.0F {
+          "mesh \{stretched_id} has a chart the uv square gives no area to; run unwrap on it"
+        } else if stretched {
+          "mesh \{stretched_id} has a chart stretched \{uv_show(stretched_by)} times, over the stretch budget \{uv_show(stretch_budget)}; run unwrap on it with stretchBudget"
+        } else if stretch_budget > 0.0F {
+          "no two vertex-connected charts share uv space, and no chart stretches more than the budget \{uv_show(stretch_budget)} (the worst \{uv_show(worst_stretch)})"
+        } else {
+          "no two vertex-connected charts share uv space; unwrap or an atlas layout supplies the parameter domain"
         },
       ),
     ),
@@ -308,4 +364,25 @@ fn readiness_state(
     ),
   )
   entries
+}
+
+///|
+// a stretch or a budget in three significant digits
+fn uv_show(value : Float) -> String {
+  let (digits, places) = if value < 10.0F {
+    (100.0F, 2)
+  } else if value < 100.0F {
+    (10.0F, 1)
+  } else {
+    (1.0F, 0)
+  }
+  let scaled = (value * digits).round().to_int()
+  let unit = if places == 2 { 100 } else if places == 1 { 10 } else { 1 }
+  if places == 0 {
+    "\{scaled}"
+  } else {
+    let rest = scaled % unit
+    let padded = if places == 2 && rest < 10 { "0\{rest}" } else { "\{rest}" }
+    "\{scaled / unit}.\{padded}"
+  }
 }

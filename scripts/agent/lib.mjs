@@ -211,7 +211,8 @@ export async function replay(session, watch, { compact = false, project = true, 
 // with their metrics, one line per candidate (the first few) and the diagnostics
 export function rsiLines(result, listed = 32) {
   const four = (value) => Math.abs(value) < 1e-9 ? "0" : value.toFixed(4).replace(/\.?0+$/, "");
-  const score = (label, item) => `${label.padEnd(8)} ${item.score}: ${item.metrics.map((metric) => `${metric.name} ${four(metric.value)}${metric.goal ? ` (goal ${four(metric.goal / 1000)})` : ""}`).join(", ")}`;
+  // a frame's cost by the model's account is named beside the metrics, in milliseconds on each backend
+  const score = (label, item) => `${label.padEnd(8)} ${item.score}: ${item.metrics.map((metric) => `${metric.name} ${four(metric.value)}${metric.read !== undefined ? ` (reads ${four(metric.read)})` : ""}${metric.goal ? ` (goal ${four(metric.goal / 1000)})` : ""}`).join(", ")}${item.cost ? `; frame ${four(item.cost.webgl2)} / ${four(item.cost.webgpu)} ms` : ""}`;
   const lines = [`rsi ${result.stopped}: ${result.candidates} candidates, ${result.accepted} accepted, ${result.rounds} round(s), ${Math.round(result.ms)} ms`];
   if (result.code === 0) {
     lines.push(score("baseline", result.baseline), score("best", result.best));

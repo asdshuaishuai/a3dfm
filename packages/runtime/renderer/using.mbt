@@ -35,6 +35,7 @@ pub using @ffi {
   type TextureResource,
   type TextureUploadResult,
   type TransactionResult,
+  type Vec3D,
   type Vec3F,
   type WasmInstance,
   type WasmMemory,

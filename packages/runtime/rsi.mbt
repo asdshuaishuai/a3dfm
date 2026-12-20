@@ -7,7 +7,11 @@
 // rejected one is rolled back and never reaches the published world. The
 // metrics read structure only (the authored entities, the evaluated plan,
 // picking, lint and the physics report), never a pixel, so a run needs no
-// renderer and is the same everywhere.
+// renderer and is the same everywhere. A cost metric reads what the frame
+// asks of the GPU by the cost model's account (the plan and the manifest
+// alone, at the quality levers the spec names), never a measurement. A radiance
+// metric reads a surface the way the main shaders' default path shades it, from
+// the same statements in double precision, still without a frame being drawn.
 const RSI_BASE : Int32 = 100_000
 
 ///|
@@ -35,8 +39,17 @@ const RSI_HALF_TURN : Float = 3.1415927F
 
 ///|
 let rsi_kinds : Array[String] = [
-  "distance", "field", "picking", "lint", "coverage", "physics", "clearance",
+  "distance", "field", "picking", "lint", "coverage", "physics", "clearance", "cost",
+  "radiance",
 ]
+
+///|
+// the channel a radiance metric reads, and the space it reads it in: the frame's
+// encoded value, or the one it holds before the tone curve
+let rsi_channels : Array[String] = ["luminance", "r", "g", "b"]
+
+///|
+let rsi_spaces : Array[String] = ["display", "linear"]
 
 ///|
 let rsi_points : Array[String] = ["target", "camera", "cameraTarget", "light"]
@@ -78,7 +91,20 @@ let rsi_operator_names : Array[String] = [
 ]
 
 ///|
-let rsi_hard_names : Array[String] = ["lint", "inView", "physics", "targetHit"]
+let rsi_hard_names : Array[String] = [
+  "lint", "inView", "physics", "targetHit", "cost",
+]
+
+///|
+let rsi_cost_backends : Array[String] = ["webgl2", "webgpu", "max"]
+
+///|
+// the levers of a quality tier the cost model reads, as a page states them
+let rsi_tier_levers : Array[String] = [
+  "sceneIndirect", "sceneIndirectStride", "volumeResolution", "softShadows", "ao",
+  "bloom", "ssr", "antialias", "refraction", "ssrDenoise", "parallaxOcclusion", "hdr",
+  "volumeSteps",
+]
 
 ///|
 priv struct RsiMetric {
@@ -100,6 +126,13 @@ priv struct RsiMetric {
   off_target : Float
   centre : Float
   minimum : Float
+  backend : String
+  budget : Float
+  has_budget : Bool
+  channel : String
+  space : String
+  normal : Vec3F
+  has_normal : Bool
 }
 
 ///|
@@ -138,6 +171,9 @@ priv struct RsiSpec {
   slack : Int32
   threshold : Int32
   has_threshold : Bool
+  tier : JsObject
+  needs_cost : Bool
+  cost_budget : Float
 }
 
 ///|
@@ -176,6 +212,10 @@ priv struct RsiFrame {
   mut misses : Int32
   mut off_target : Int32
   mut centre_off : Bool
+  mut cost_gl : Float
+  mut cost_gpu : Float
+  readings : Array[Float]
+  mut uncovered : String
 }
 
 ///|
@@ -184,6 +224,8 @@ priv struct RsiValue {
   value : Float
   term : Int32
   goal : Int32
+  reading : Float
+  has_reading : Bool
 }
 
 ///|
@@ -192,12 +234,16 @@ priv struct RsiScore {
   values : Array[RsiValue]
   state_hash : String
   plan_hash : String
+  cost_gl : Float
+  cost_gpu : Float
+  has_cost : Bool
 }
 
 ///|
 priv struct RsiScored {
   score : RsiScore
   violation : String
+  uncovered : String
 }
 
 ///|
@@ -622,6 +668,14 @@ fn rsi_metric_keys(kind : String) -> Array[String] {
     keys.push("centre")
   } else if kind == "coverage" || kind == "clearance" {
     keys.push("min")
+  } else if kind == "cost" {
+    keys.push("backend")
+    keys.push("budget")
+  } else if kind == "radiance" {
+    keys.push("to")
+    keys.push("as")
+    keys.push("space")
+    keys.push("normal")
   }
   keys
 }
@@ -648,6 +702,13 @@ fn rsi_metric(parse : RsiParse, raw : JsValue, index : Int32) -> RsiMetric {
     off_target: 0.025F,
     centre: 1.0F,
     minimum: 0.0F,
+    backend: "max",
+    budget: 0.0F,
+    has_budget: false,
+    channel: "luminance",
+    space: "display",
+    normal: Vec3F::zero(),
+    has_normal: false,
   }
   if !rsi_is_object(raw) {
     rsi_reject(
@@ -709,6 +770,13 @@ fn rsi_metric(parse : RsiParse, raw : JsValue, index : Int32) -> RsiMetric {
   let mut miss = 0.01F
   let mut off_target = 0.025F
   let mut centre = 1.0F
+  let mut backend = "max"
+  let mut budget = 0.0F
+  let mut has_budget = false
+  let mut channel = "luminance"
+  let mut space = "display"
+  let mut normal = Vec3F::zero()
+  let mut has_normal = false
   if kind == "distance" {
     let (named_from, literal_from) = rsi_point(
       parse, raw, "from", "target", place,
@@ -784,6 +852,49 @@ fn rsi_metric(parse : RsiParse, raw : JsValue, index : Int32) -> RsiMetric {
         "\{place}: min is a gap in world units, from 0 to 16; got \{minimum}",
       )
     }
+  } else if kind == "radiance" {
+    if js_is_undefined(js_get(raw, "to")) {
+      rsi_reject(
+        parse,
+        @core.ERR_INVALID_VALUE,
+        "to",
+        "\{place}: to is missing: the value the surface should read",
+      )
+    }
+    value = rsi_number(parse, raw, "to", 0.0F, place)
+    if value < 0.0F {
+      rsi_reject(
+        parse,
+        @core.ERR_INVALID_VALUE,
+        "to",
+        "\{place}: to is a value a frame holds and cannot be below 0; got \{value}",
+      )
+    }
+    channel = rsi_choice(parse, raw, "as", "luminance", rsi_channels, place)
+    space = rsi_choice(parse, raw, "space", "display", rsi_spaces, place)
+    has_normal = !js_is_undefined(js_get(raw, "normal"))
+    if has_normal {
+      normal = rsi_vector(parse, js_get(raw, "normal"), "normal", place)
+      if rsi_length(normal) < 0.000001F {
+        rsi_reject(
+          parse,
+          @core.ERR_INVALID_VALUE,
+          "normal",
+          "\{place}: normal is a direction and has to have a length; got \{rsi_show(js_get(raw, "normal"))}",
+        )
+      }
+    }
+  }
+  backend = rsi_choice(parse, raw, "backend", "max", rsi_cost_backends, place)
+  has_budget = js_is_number(rsi_member(raw, "budget"))
+  budget = rsi_number(parse, raw, "budget", 0.0F, place)
+  if has_budget && budget < 0.0F {
+    rsi_reject(
+      parse,
+      @core.ERR_INVALID_VALUE,
+      "budget",
+      "\{place}: budget is a frame's cost in milliseconds and cannot be below 0; got \{budget}",
+    )
   }
   RsiMetric::{
     name,
@@ -804,6 +915,13 @@ fn rsi_metric(parse : RsiParse, raw : JsValue, index : Int32) -> RsiMetric {
     off_target,
     centre,
     minimum,
+    backend,
+    budget,
+    has_budget,
+    channel,
+    space,
+    normal,
+    has_normal,
   }
 }
 
@@ -1080,7 +1198,7 @@ fn rsi_spec(parse : RsiParse, config : JsObject) -> RsiSpec {
     object,
     [
       "target", "tick", "seed", "metrics", "hard", "mutations", "rounds", "budget",
-      "acceptance",
+      "acceptance", "tier",
     ],
     "spec",
   )
@@ -1244,13 +1362,67 @@ fn rsi_spec(parse : RsiParse, config : JsObject) -> RsiSpec {
     RSI_MAX_TERM,
     "acceptance",
   )
+  // the quality levers the cost of a frame is read at: an object as a page states a
+  // tier in; left out, every effect is on
+  let raw_tier = js_get(object, "tier")
+  if !js_is_undefined(raw_tier) && !rsi_is_object(raw_tier) {
+    rsi_reject(
+      parse,
+      @core.ERR_INVALID_VALUE,
+      "tier",
+      "spec: tier must be an object of the cost model's levers, as a page states a quality tier",
+    )
+  }
+  rsi_unknown(parse, raw_tier, rsi_tier_levers, "tier")
+  let tier = js_object_new()
+  if rsi_is_object(raw_tier) {
+    for lever in rsi_tier_levers {
+      let value = js_get(raw_tier, lever)
+      if js_is_undefined(value) {
+        continue
+      }
+      if !js_is_number(value) && !js_is_bool(value) {
+        rsi_reject(
+          parse,
+          @core.ERR_MALFORMED,
+          lever,
+          "spec.tier: \{lever} is a number, or a flag",
+        )
+        continue
+      }
+      js_set(tier, lever, value)
+    }
+  }
+  // the cost is read when a metric reads it or a hard constraint holds it; the budget a
+  // hard constraint holds a frame to is the smallest one a cost metric names
+  let mut needs_cost = hard.contains("cost")
+  let mut cost_budget = -1.0F
+  for metric in metrics {
+    if metric.kind == "cost" {
+      needs_cost = true
+      if metric.has_budget &&
+        (cost_budget < 0.0F || metric.budget < cost_budget) {
+        cost_budget = metric.budget
+      }
+    }
+  }
+  if hard.contains("cost") && cost_budget < 0.0F {
+    rsi_reject(
+      parse,
+      @core.ERR_INVALID_VALUE,
+      "hard",
+      "spec: the hard constraint cost holds a frame to a budget, so the spec needs a cost metric with one",
+    )
+  }
   let has_threshold = js_is_number(rsi_member(raw_acceptance, "threshold"))
   let threshold = rsi_whole(
     parse, raw_acceptance, "threshold", 0, -2_000_000_000, 2_000_000_000, "acceptance",
   )
   let mut needs_target = hard.contains("targetHit")
   for metric in metrics {
-    if metric.kind == "picking" || metric.kind == "clearance" {
+    if metric.kind == "picking" ||
+      metric.kind == "clearance" ||
+      metric.kind == "radiance" {
       needs_target = true
     }
     if metric.kind == "distance" &&
@@ -1312,6 +1484,9 @@ fn rsi_spec(parse : RsiParse, config : JsObject) -> RsiSpec {
     slack,
     threshold,
     has_threshold,
+    tier,
+    needs_cost,
+    cost_budget,
   }
 }
 
@@ -1409,14 +1584,25 @@ fn rsi_frame(
     misses: 0,
     off_target: 0,
     centre_off: false,
+    cost_gl: 0.0F,
+    cost_gpu: 0.0F,
+    readings: [],
+    uncovered: "",
+  }
+  for _ in spec.metrics {
+    frame.readings.push(0.0F)
   }
   let mut needs_lint = spec.hard.contains("lint") ||
     spec.hard.contains("inView")
   let mut needs_physics = spec.hard.contains("physics")
   let mut needs_probes = spec.hard.contains("targetHit")
+  let mut needs_radiance = false
   let mut columns = 3
   let mut rows = 3
   for metric in spec.metrics {
+    if metric.kind == "radiance" {
+      needs_radiance = true
+    }
     if metric.kind == "lint" || metric.kind == "coverage" {
       needs_lint = true
     }
@@ -1458,6 +1644,51 @@ fn rsi_frame(
   }
   if needs_physics {
     frame.physics = js_array_length(physics_state(state))
+  }
+  if spec.needs_cost {
+    // the model's account of the frame on the GPU it was calibrated on, on both backends
+    let statement : JsValue = to_js(
+      @renderer.frame_cost(
+        plan_value(state, plan),
+        to_js(install_manifest(state)),
+        to_js(spec.tier),
+      ),
+    )
+    frame.cost_gl = js_float(js_get(statement, "webgl2"), "total")
+    frame.cost_gpu = js_float(js_get(statement, "webgpu"), "total")
+  }
+  if needs_radiance {
+    // what the main shaders' default path makes of the target's surface, once for
+    // every radiance metric: each names the facing it reads
+    let manifest = install_manifest(state)
+    let drawn = to_js(plan_draws(state, plan))
+    let draws : Array[JsValue] = []
+    for index in 0..<js_array_length(drawn) {
+      draws.push(js_array_get(drawn, index))
+    }
+    for index in 0..<spec.metrics.length() {
+      let metric = spec.metrics[index]
+      if metric.kind != "radiance" {
+        continue
+      }
+      let mut found = false
+      for draw in draws {
+        if js_int(draw, "id") != spec.target {
+          continue
+        }
+        let (reading, uncovered) = rsi_surface(
+          metric, manifest, draws, scene, plan, draw,
+        )
+        frame.readings[index] = reading
+        if frame.uncovered == "" {
+          frame.uncovered = uncovered
+        }
+        found = true
+      }
+      if !found && frame.uncovered == "" {
+        frame.uncovered = "the target is left out of the frame, so none of its surface is drawn"
+      }
+    }
   }
   if needs_probes {
     // a grid over the frame, a probe at the middle of each cell
@@ -1546,6 +1777,7 @@ fn rsi_metric_value(
   target : JsValue,
   target_id : Int32,
   frame : RsiFrame,
+  index : Int32,
 ) -> Float {
   if metric.kind == "distance" {
     let target_at = js_vec3(js_get(target, "position"))
@@ -1588,6 +1820,27 @@ fn rsi_metric_value(
     }
   } else if metric.kind == "physics" {
     Float::from_int(frame.physics)
+  } else if metric.kind == "radiance" {
+    // the surface's reading against the value it should reach
+    rsi_absolute(frame.readings[index] - metric.value)
+  } else if metric.kind == "cost" {
+    let estimate = if metric.backend == "webgl2" {
+      frame.cost_gl
+    } else if metric.backend == "webgpu" {
+      frame.cost_gpu
+    } else if frame.cost_gl > frame.cost_gpu {
+      frame.cost_gl
+    } else {
+      frame.cost_gpu
+    }
+    // with a budget a frame within it costs nothing, and one past it its shortfall
+    if metric.has_budget && estimate > metric.budget {
+      estimate - metric.budget
+    } else if metric.has_budget {
+      0.0F
+    } else {
+      estimate
+    }
   } else {
     let position = js_vec3(js_get(target, "position"))
     let reach = rsi_reach(js_vec3(js_get(target, "scale")))
@@ -1622,17 +1875,35 @@ fn rsi_scored(
 ) -> RsiScore {
   let mut score = RSI_BASE
   let values : Array[RsiValue] = []
-  for metric in spec.metrics {
-    let value = rsi_metric_value(metric, scene, target, spec.target, frame)
+  for index in 0..<spec.metrics.length() {
+    let metric = spec.metrics[index]
+    let value = rsi_metric_value(
+      metric,
+      scene,
+      target,
+      spec.target,
+      frame,
+      index,
+    )
     let term = rsi_term(value)
     score = score - metric.weight * term
-    values.push(RsiValue::{ name: metric.name, value, term, goal: metric.goal, })
+    values.push(RsiValue::{
+      name: metric.name,
+      value,
+      term,
+      goal: metric.goal,
+      reading: frame.readings[index],
+      has_reading: metric.kind == "radiance",
+    })
   }
   RsiScore::{
     score,
     values,
     state_hash: scene.state_hash,
     plan_hash: scene.plan_hash,
+    cost_gl: frame.cost_gl,
+    cost_gpu: frame.cost_gpu,
+    has_cost: spec.needs_cost,
   }
 }
 
@@ -1650,6 +1921,12 @@ fn rsi_hard_violation(spec : RsiSpec, frame : RsiFrame) -> String {
       return name
     }
     if name == "targetHit" && frame.centre_off {
+      return name
+    }
+    // over the smallest budget a cost metric names, on either backend
+    if name == "cost" &&
+      spec.cost_budget >= 0.0F &&
+      (frame.cost_gl > spec.cost_budget || frame.cost_gpu > spec.cost_budget) {
       return name
     }
   }
@@ -1702,6 +1979,7 @@ fn rsi_evaluate(
   Ok(RsiScored::{
     score: rsi_scored(spec, scene, target, frame),
     violation: rsi_hard_violation(spec, frame),
+    uncovered: frame.uncovered,
   })
 }
 
@@ -2172,6 +2450,9 @@ fn rsi_metric_objects(score : RsiScore) -> JsArray {
     js_set(entry, "value", to_js(value.value))
     js_set(entry, "term", to_js(value.term))
     js_set(entry, "goal", to_js(value.goal))
+    if value.has_reading {
+      js_set(entry, "read", to_js(value.reading))
+    }
     js_array_push(metrics, to_js(entry))
   }
   metrics
@@ -2185,7 +2466,496 @@ fn rsi_with_plan(score : RsiScore, plan_hash : String) -> RsiScore {
     values: score.values,
     state_hash: score.state_hash,
     plan_hash,
+    cost_gl: score.cost_gl,
+    cost_gpu: score.cost_gpu,
+    has_cost: score.has_cost,
   }
+}
+
+///|
+// what the frame costs by the model's account, on both backends, in milliseconds
+fn rsi_cost_object(score : RsiScore) -> JsObject {
+  let cost = js_object_new()
+  js_set(cost, "webgl2", to_js(score.cost_gl))
+  js_set(cost, "webgpu", to_js(score.cost_gpu))
+  cost
+}
+
+///|
+// a direction of unit length along a vector; one of no length points up
+fn rsi_direction(value : Vec3F) -> Vec3F {
+  let length = rsi_length(value)
+  if length < 0.000001F {
+    Vec3F::{ x: 0.0F, y: 0.0F, z: 1.0F, }
+  } else {
+    rsi_scaled(value, 1.0F / length)
+  }
+}
+
+///|
+// the model matrix of a draw as the plan wrote it, four columns of the render
+// frame; a record without one is the identity
+fn rsi_matrix(draw : JsValue) -> Array[Float] {
+  let listed = js_get(draw, "model")
+  let matrix : Array[Float] = []
+  if js_array_length(listed) == 16 {
+    for index in 0..<16 {
+      matrix.push(from_js(js_array_get(listed, index)))
+    }
+  } else {
+    for column in 0..<4 {
+      for row in 0..<4 {
+        matrix.push(if column == row { 1.0F } else { 0.0F })
+      }
+    }
+  }
+  matrix
+}
+
+///|
+// a direction of the world in a draw's own frame, its matrix undone
+fn rsi_undone(matrix : Array[Float], direction : Vec3F) -> Vec3F {
+  let inverse = @renderer.invert4(matrix)
+  Vec3F::{
+    x: inverse[0] * direction.x +
+    inverse[4] * direction.y +
+    inverse[8] * direction.z,
+    y: inverse[1] * direction.x +
+    inverse[5] * direction.y +
+    inverse[9] * direction.z,
+    z: inverse[2] * direction.x +
+    inverse[6] * direction.y +
+    inverse[10] * direction.z,
+  }
+}
+
+///|
+// a point in a draw's own frame, its matrix undone
+fn rsi_local(matrix : Array[Float], point : Vec3F) -> Vec3F {
+  let inverse = @renderer.invert4(matrix)
+  Vec3F::{
+    x: inverse[0] * point.x +
+    inverse[4] * point.y +
+    inverse[8] * point.z +
+    inverse[12],
+    y: inverse[1] * point.x +
+    inverse[5] * point.y +
+    inverse[9] * point.z +
+    inverse[13],
+    z: inverse[2] * point.x +
+    inverse[6] * point.y +
+    inverse[10] * point.z +
+    inverse[14],
+  }
+}
+
+///|
+// a half-extent as a divisor: a sheet has none on its flat axis
+fn rsi_extent(half : Float) -> Float {
+  if half < 0.000001F {
+    0.000001F
+  } else {
+    half
+  }
+}
+
+///|
+// how far the surface of a draw lies from its centre along a direction of the
+// world: where the direction leaves the shape, which is a box for a cube and a
+// mesh, an ellipsoid for an orb, and the cylinder that holds a cylinder or a torus
+fn rsi_support(
+  matrix : Array[Float],
+  half : (Float, Float, Float),
+  shape : Int32,
+  direction : Vec3F,
+) -> Float {
+  let own = rsi_undone(matrix, direction)
+  let reach_x = rsi_absolute(own.x) / rsi_extent(half.0)
+  let reach_y = rsi_absolute(own.y) / rsi_extent(half.1)
+  let reach_z = rsi_absolute(own.z) / rsi_extent(half.2)
+  let reach = if shape == @core.SHAPE_ORB {
+    (reach_x * reach_x + reach_y * reach_y + reach_z * reach_z).sqrt()
+  } else if shape == @core.SHAPE_CYLINDER || shape == @core.SHAPE_TORUS {
+    (reach_x * reach_x + reach_z * reach_z).sqrt() + reach_y
+  } else if reach_y > reach_x && reach_y > reach_z {
+    reach_y
+  } else if reach_z > reach_x {
+    reach_z
+  } else {
+    reach_x
+  }
+  if reach > 0.000001F {
+    1.0F / reach
+  } else {
+    0.0F
+  }
+}
+
+///|
+// where the line from one point of the world to another enters a draw's shape, as
+// its share of the way there (0 when it sets out inside); -1 when it never does.
+// The shape is the ball for an orb and the box for the rest
+fn rsi_shape_entry(
+  matrix : Array[Float],
+  half : (Float, Float, Float),
+  shape : Int32,
+  from : Vec3F,
+  to : Vec3F,
+) -> Float {
+  let start = rsi_local(matrix, from)
+  let end = rsi_local(matrix, to)
+  let step = rsi_sub(end, start)
+  if shape == @core.SHAPE_ORB {
+    if rsi_length(start) < 1.0F {
+      return 0.0F
+    }
+    let length = rsi_length(step)
+    let along = if length < 0.0000000001F {
+      0.0F
+    } else {
+      let share = -(start.x * step.x + start.y * step.y + start.z * step.z) /
+        (length * length)
+      if share < 0.0F {
+        0.0F
+      } else if share > 1.0F {
+        1.0F
+      } else {
+        share
+      }
+    }
+    let nearest = rsi_add(start, rsi_scaled(step, along))
+    if rsi_length(nearest) < 1.0F {
+      along
+    } else {
+      -1.0F
+    }
+  } else {
+    let mut enter = 0.0F
+    let mut leave = 1.0F
+    let reach = [half.0, half.1, half.2]
+    let from_at = [start.x, start.y, start.z]
+    let step_at = [step.x, step.y, step.z]
+    for axis in 0..<3 {
+      if rsi_absolute(step_at[axis]) < 0.0000000001F {
+        if rsi_absolute(from_at[axis]) > reach[axis] {
+          return -1.0F
+        }
+        continue
+      }
+      let near = (-reach[axis] - from_at[axis]) / step_at[axis]
+      let far = (reach[axis] - from_at[axis]) / step_at[axis]
+      let first = if near < far { near } else { far }
+      let last = if near < far { far } else { near }
+      if first > enter {
+        enter = first
+      }
+      if last < leave {
+        leave = last
+      }
+    }
+    if enter <= leave {
+      enter
+    } else {
+      -1.0F
+    }
+  }
+}
+
+///|
+// the diagnostic's sentence for an effect the default path of the main shaders
+// does not draw
+fn rsi_offpath_sentence(what : String) -> String {
+  "the radiance metric reads the default path of the main shaders, and the scene has \{what}: the frame differs from the reading"
+}
+
+///|
+// the first thing the scene has on that the default path of the main shaders
+// does not draw: in the environment, or on the target. "" when there is none
+fn rsi_offpath(
+  scene : RsiScene,
+  manifest : InstallManifest,
+  draw : JsValue,
+  lamp_count : Int32,
+) -> String {
+  let environment = to_js(scene.environment)
+  let model = js_string(environment, "ambientModel")
+  let graded = rsi_number_at(environment, "gradeSaturation") != 1.0F ||
+    rsi_number_at(environment, "gradeContrast") != 1.0F ||
+    rsi_number_at(environment, "gradeLift") != 0.0F ||
+    rsi_number_at(environment, "gradeGamma") != 1.0F ||
+    rsi_number_at(environment, "gradeGain") != 1.0F ||
+    rsi_number_at(environment, "gradeTone") != 0.0F ||
+    rsi_number_at(environment, "gradeVignette") != 0.0F
+  let what = if js_string(environment, "brdfModel") == "energy" {
+    "the energy-conserving model of the BRDF on (brdfModel energy)"
+  } else if model == "sky" {
+    "the sky's table lighting the ambient on (ambientModel sky)"
+  } else if model == "constant" {
+    "a constant ambient light on (ambientModel constant)"
+  } else if rsi_number_at(environment, "skyStrength") > 0.0001F {
+    "the sky dome on (skyStrength)"
+  } else if rsi_number_at(environment, "ssrStrength") > 0.0001F {
+    "screen-space reflection on (ssrStrength)"
+  } else if rsi_number_at(environment, "haze") > 0.0001F {
+    "haze on"
+  } else if rsi_number_at(environment, "aoStrength") > 0.0001F {
+    "screen-space occlusion on (aoStrength)"
+  } else if rsi_number_at(environment, "bloomStrength") > 0.0001F {
+    "bloom on"
+  } else if lamp_count > 0 &&
+    rsi_number_at(environment, "lampShadows") > 0.0001F {
+    "a lamp casting a shadow on (lampShadows)"
+  } else if rsi_number_at(environment, "autoExposure") > 0.0001F {
+    "auto exposure on"
+  } else if rsi_number_at(environment, "aperture") > 0.0001F {
+    "the lens open (aperture)"
+  } else if graded {
+    "grading on"
+  } else if js_string(draw, "opacityMode") == "hidden" {
+    "the target hidden (opacityMode hidden)"
+  } else if js_string(draw, "opacityMode") == "additive" {
+    "the target additive (opacityMode additive)"
+  } else if js_string(draw, "opacityMode") != "opaque" &&
+    js_string(draw, "opacityMode") != "cutout" &&
+    js_float(draw, "opacity") < 0.9999F {
+    "the target blended (opacity)"
+  } else if js_float(draw, "transmission") > 0.0001F {
+    "transmission on the target on"
+  } else if js_int(draw, "shading") != 0 {
+    "toon shading on the target on (shading)"
+  } else if js_float(draw, "scatter") > 0.0001F {
+    "material scatter on the target on (scatter)"
+  } else if js_float(draw, "anisotropy") > 0.0001F {
+    "anisotropy on the target on"
+  } else if js_int(draw, "pattern") != 0 {
+    "a pattern on the target on (pattern \{js_int(draw, "pattern")})"
+  } else if js_int(draw, "textureId") != 0 ||
+    js_int(draw, "normalTextureId") != 0 ||
+    js_int(draw, "roughnessTextureId") != 0 ||
+    js_int(draw, "emissiveTextureId") != 0 ||
+    js_int(draw, "metallicTextureId") != 0 {
+    "a texture on the target on"
+  } else if js_int(draw, "aoTextureId") != 0 {
+    "an occlusion map on the target on"
+  } else if js_int(draw, "heightTextureId") != 0 &&
+    js_float(draw, "heightScale") > 0.0F {
+    "a height map on the target on"
+  } else if js_float(draw, "shellEdge") > 0.0001F ||
+    js_float(draw, "shellRim") > 0.0001F {
+    "the target a shell (shellEdge, shellRim)"
+  } else {
+    // a mesh that carries vertex colours multiplies the base colour by them
+    let meshes = to_js(manifest.meshes)
+    let mut coloured = false
+    if js_int(draw, "shape") == @core.SHAPE_MESH {
+      for index in 0..<js_array_length(meshes) {
+        let mesh = js_array_get(meshes, index)
+        if js_int(mesh, "id") != js_int(draw, "meshId") {
+          continue
+        }
+        let colours = js_get(mesh, "colours")
+        if !js_is_null(colours) && js_array_length(colours) > 0 {
+          coloured = true
+        }
+      }
+    }
+    if coloured {
+      "a mesh with vertex colours on the target"
+    } else {
+      ""
+    }
+  }
+  if what == "" {
+    ""
+  } else {
+    rsi_offpath_sentence(what)
+  }
+}
+
+///|
+// a colour of the plan, the hex the plan holds, as the linear radiance the
+// shaders are given in the plan's own colour space
+fn rsi_linear(hex : String, space : Int32) -> Vec3D {
+  let value = js_numbers(to_js(@renderer.linear_color_as(hex, space)))
+  Vec3D::{
+    x: if value.length() > 0 {
+      value[0].to_double()
+    } else {
+      0.0
+    },
+    y: if value.length() > 1 {
+      value[1].to_double()
+    } else {
+      0.0
+    },
+    z: if value.length() > 2 {
+      value[2].to_double()
+    } else {
+      0.0
+    },
+  }
+}
+
+///|
+// what the default path of the main shaders makes of the target's surface
+// towards the camera, and the first thing the scene has on that the path does
+// not draw. The surface point is where the facing the metric names — towards the
+// camera unless it is given — leaves the entity's shape. The key light's shadow is
+// the other entities' shapes: one that the line from the point to the light enters
+// puts the point in the shadow, 0.25 by the shader's own mix. Another entity's
+// shape between the camera and the point is named: the pixel there is not the target's
+fn rsi_surface(
+  metric : RsiMetric,
+  manifest : InstallManifest,
+  draws : Array[JsValue],
+  scene : RsiScene,
+  plan : RenderPlan,
+  draw : JsValue,
+) -> (Float, String) {
+  let listed = js_get(to_js(plan), "lamps")
+  let mut uncovered = rsi_offpath(
+    scene,
+    manifest,
+    draw,
+    js_array_length(listed),
+  )
+  let matrix = rsi_matrix(draw)
+  let shape = js_int(draw, "shape")
+  let half = entity_box_half(manifest, draw)
+  let centre = js_vec3(js_get(draw, "position"))
+  let facing = if metric.has_normal {
+    metric.normal
+  } else {
+    rsi_sub(scene.camera, centre)
+  }
+  let normal = rsi_direction(facing)
+  let point = rsi_add(
+    centre,
+    rsi_scaled(normal, rsi_support(matrix, half, shape, normal)),
+  )
+  let id = js_int(draw, "id")
+  // what the key light's shadow map holds for the point: 1 in the light, 0 under a caster
+  let mut shadow = 1.0F
+  for other in draws {
+    if js_int(other, "id") == id || js_string(other, "opacityMode") == "hidden" {
+      continue
+    }
+    let other_matrix = rsi_matrix(other)
+    let other_half = entity_box_half(manifest, other)
+    let other_shape = js_int(other, "shape")
+    if uncovered == "" &&
+      rsi_shape_entry(
+        other_matrix,
+        other_half,
+        other_shape,
+        scene.camera,
+        point,
+      ) >
+      0.0001F {
+      uncovered = rsi_offpath_sentence(
+        "entity \{js_int(other, "id")} between the camera and the target",
+      )
+    }
+    // a shape the point or the light sits inside casts nothing on the way between them
+    if shadow > 0.5F &&
+      js_string(other, "opacityMode") != "additive" &&
+      js_float(other, "transmission") <= 0.0001F &&
+      rsi_shape_entry(other_matrix, other_half, other_shape, point, scene.light) >
+      0.0001F {
+      shadow = 0.0F
+    }
+  }
+  let environment = to_js(scene.environment)
+  let space = if js_string(environment, "colourSpace") == "srgb" {
+    1
+  } else {
+    0
+  }
+  let lamps : Array[(Vec3D, Vec3D, Double)] = []
+  for index in 0..<js_array_length(listed) {
+    let lamp = js_array_get(listed, index)
+    let at = js_vec3(js_get(lamp, "position"))
+    lamps.push(
+      (
+        Vec3D::{
+          x: at.x.to_double(),
+          y: at.y.to_double(),
+          z: at.z.to_double(),
+        },
+        rsi_linear(js_string(lamp, "color"), space),
+        js_float(lamp, "intensity").to_double(),
+      ),
+    )
+  }
+  let base = js_numbers(
+    to_js(@renderer.draw_base_color(to_js(draw), to_js(plan))),
+  )
+  let read = @renderer.analytic_radiance(@renderer.AnalyticSurface::{
+    position: Vec3D::{
+      x: point.x.to_double(),
+      y: point.y.to_double(),
+      z: point.z.to_double(),
+    },
+    normal: Vec3D::{
+      x: normal.x.to_double(),
+      y: normal.y.to_double(),
+      z: normal.z.to_double(),
+    },
+    camera: Vec3D::{
+      x: scene.camera.x.to_double(),
+      y: scene.camera.y.to_double(),
+      z: scene.camera.z.to_double(),
+    },
+    base: Vec3D::{
+      x: if base.length() > 0 {
+        base[0].to_double()
+      } else {
+        0.0
+      },
+      y: if base.length() > 1 {
+        base[1].to_double()
+      } else {
+        0.0
+      },
+      z: if base.length() > 2 {
+        base[2].to_double()
+      } else {
+        0.0
+      },
+    },
+    metallic: js_float(draw, "metallic").to_double(),
+    roughness: js_float(draw, "roughness").to_double(),
+    emissive: js_float(draw, "emissive").to_double(),
+    clearcoat: js_float(draw, "clearcoat").to_double(),
+    specular: js_float(draw, "specular").to_double(),
+    occlusion: 1.0,
+    shadow: shadow.to_double(),
+    light: Vec3D::{
+      x: scene.light.x.to_double(),
+      y: scene.light.y.to_double(),
+      z: scene.light.z.to_double(),
+    },
+    light_colour: rsi_linear(plan.light.color, space),
+    ambient_colour: rsi_linear(plan.environment.ambientColor, space),
+    ambient_intensity: plan.environment.ambientIntensity.to_double(),
+    exposure: plan.environment.exposure.to_double(),
+    linear: if metric.space == "linear" {
+      1.0
+    } else {
+      0.0
+    },
+    lamps,
+  })
+  let reading = if metric.channel == "r" {
+    read[0]
+  } else if metric.channel == "g" {
+    read[1]
+  } else if metric.channel == "b" {
+    read[2]
+  } else {
+    0.2126 * read[0] + 0.7152 * read[1] + 0.0722 * read[2]
+  }
+  (Float::from_double(reading), uncovered)
 }
 
 ///|
@@ -2195,6 +2965,9 @@ fn rsi_score_object(score : RsiScore) -> JsValue {
   js_set(object, "metrics", to_js(rsi_metric_objects(score)))
   js_set(object, "stateHash", to_js(score.state_hash))
   js_set(object, "planHash", to_js(score.plan_hash))
+  if score.has_cost {
+    js_set(object, "cost", to_js(rsi_cost_object(score)))
+  }
   to_js(object)
 }
 
@@ -2223,6 +2996,9 @@ fn rsi_entry(
       js_set(entry, "metrics", to_js(rsi_metric_objects(score)))
       js_set(entry, "stateHash", to_js(score.state_hash))
       js_set(entry, "planHash", to_js(score.plan_hash))
+      if score.has_cost {
+        js_set(entry, "cost", to_js(rsi_cost_object(score)))
+      }
     }
     None => ()
   }
@@ -2377,6 +3153,11 @@ fn run_rsi(api : JsObject, state : EngineState, value : JsValue) -> RsiResult {
       )
     }
     Ok(scored) => scored
+  }
+  if opening.uncovered != "" {
+    parse.findings.push(
+      rsi_finding("AF210", "warning", "metrics", opening.uncovered),
+    )
   }
   // the baseline's plan hash is the published one, so it compares with what
   // the caller rendered before the run; a candidate's own is its staged identity

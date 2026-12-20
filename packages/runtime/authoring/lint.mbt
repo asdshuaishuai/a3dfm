@@ -42,7 +42,7 @@ fn mesh_extents(
 }
 
 ///|
-fn box_half(
+pub fn entity_box_half(
   manifest : InstallManifest,
   draw : JsValue,
 ) -> (Float, Float, Float) {
@@ -140,7 +140,7 @@ pub fn lint_scene(
     if id == structure_id {
       carrier_drawn = true
     }
-    let (half_x, half_y, half_z) = box_half(manifest, draw)
+    let (half_x, half_y, half_z) = entity_box_half(manifest, draw)
     let origin_x = model[12] - camera_x
     let origin_y = model[13] - camera_y
     let origin_z = model[14] - camera_z

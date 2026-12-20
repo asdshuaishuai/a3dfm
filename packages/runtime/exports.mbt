@@ -323,3 +323,106 @@ pub fn frame_cost(
 pub fn cost_statement() -> JsObject {
   @renderer.cost_statement()
 }
+
+///|
+// the default path of the main shaders as the analytic tree states it, function by
+// function and statement by statement, in the spelling of each language:
+// { glsl: { analyticKey: [...], ... }, wgsl: { ... } }. tests/shader-twins.test.mjs
+// holds every statement to the main shaders' own text
+#export_name("analytic_statements")
+pub fn analytic_statements() -> JsObject {
+  let sets = js_object_new()
+  for language in ["glsl", "wgsl"] {
+    let set = js_object_new()
+    for (name, lines) in @renderer.analytic_statements(language == "wgsl") {
+      let listed : Array[JsValue] = []
+      for line in lines {
+        listed.push(to_js(line))
+      }
+      js_set(set, name, to_js(js_array_from(listed)))
+    }
+    js_set(sets, language, to_js(set))
+  }
+  sets
+}
+
+///|
+// a vector of the surface as the page states it, read as the doubles it holds
+fn analytic_point(object : JsValue, key : String) -> Vec3D {
+  let listed = js_get(object, key)
+  let part = [0.0, 0.0, 0.0]
+  for axis in 0..<3 {
+    let lane = js_array_get(listed, axis)
+    if js_is_number(lane) {
+      part[axis] = js_double_or_nan(lane)
+    }
+  }
+  Vec3D::{ x: part[0], y: part[1], z: part[2], }
+}
+
+///|
+fn analytic_level(object : JsValue, key : String, default : Float) -> Double {
+  let value = js_get(object, key)
+  if js_is_number(value) {
+    js_double_or_nan(value)
+  } else {
+    default.to_double()
+  }
+}
+
+///|
+// the colour of one surface towards its camera, by the default path of the main
+// shaders and without a frame: [red, green, blue]. The surface is { position,
+// normal, camera, base, metallic, roughness, emissive, clearcoat, specular,
+// occlusion, shadow, light, lightColor, ambientColor, ambientIntensity, exposure,
+// linear, lamps: [{ position, color, intensity }] }: the positions in world units,
+// the colours the linear radiance the shaders are given, `shadow` what the key
+// light's shadow map holds for the surface (1 in the light and 0 under a caster: the
+// shader's own mix leaves a quarter of the direct light), `linear` 1 when the frame is
+// read out before the tone curve.
+// Left out, specular and occlusion are 1, shadow is 1, exposure is 1, linear is 0
+#export_name("analytic_radiance")
+pub fn analytic_radiance(surface : JsValue) -> JsValue {
+  let lamps : Array[(Vec3D, Vec3D, Double)] = []
+  let listed = js_get(surface, "lamps")
+  let lamp_count = if js_is_undefined(listed) {
+    0
+  } else {
+    js_array_length(listed)
+  }
+  for index in 0..<lamp_count {
+    let lamp = js_array_get(listed, index)
+    lamps.push(
+      (
+        analytic_point(lamp, "position"),
+        analytic_point(lamp, "color"),
+        analytic_level(lamp, "intensity", 0.0F),
+      ),
+    )
+  }
+  let read = @renderer.analytic_radiance(@renderer.AnalyticSurface::{
+    position: analytic_point(surface, "position"),
+    normal: analytic_point(surface, "normal"),
+    camera: analytic_point(surface, "camera"),
+    base: analytic_point(surface, "base"),
+    metallic: analytic_level(surface, "metallic", 0.0F),
+    roughness: analytic_level(surface, "roughness", 0.5F),
+    emissive: analytic_level(surface, "emissive", 0.0F),
+    clearcoat: analytic_level(surface, "clearcoat", 0.0F),
+    specular: analytic_level(surface, "specular", 1.0F),
+    occlusion: analytic_level(surface, "occlusion", 1.0F),
+    shadow: analytic_level(surface, "shadow", 1.0F),
+    light: analytic_point(surface, "light"),
+    light_colour: analytic_point(surface, "lightColor"),
+    ambient_colour: analytic_point(surface, "ambientColor"),
+    ambient_intensity: analytic_level(surface, "ambientIntensity", 1.0F),
+    exposure: analytic_level(surface, "exposure", 1.0F),
+    linear: analytic_level(surface, "linear", 0.0F),
+    lamps,
+  })
+  let lanes : Array[JsValue] = []
+  for lane in read {
+    lanes.push(to_js(lane))
+  }
+  to_js(js_array_from(lanes))
+}

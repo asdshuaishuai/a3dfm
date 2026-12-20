@@ -31,7 +31,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { shader_core, wgsl_shaders } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { analytic_statements, shader_core, wgsl_shaders } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { glslShaderConstants } from "./helpers.mjs";
 
 const RENDERER = new URL("../packages/runtime/renderer/", import.meta.url);
@@ -887,5 +887,485 @@ test("the statements of the two main fragment shaders are the same statements, g
   for (const [name, listed] of Object.entries(INLINE_DIFFERENT)) {
     assert.ok(name in left || name in right, `${name} is listed, but no statement of either main shader assigns it any more`);
     assert.ok(listed.mayDiffer[0] + listed.mayDiffer[1] > 0, `${name} is listed as allowed to differ and reads the same on both sides now: take it out of INLINE_DIFFERENT`);
+  }
+});
+
+// ------------------------------------------------------------ the analytic path
+//
+// The default path of the two main shaders is written once more, as a tree the engine
+// evaluates in double precision without a frame (packages/runtime/renderer/
+// shader_analytic.mbt): the radiance metric of rsi reads a surface by it. A third copy is
+// a third place to drift, so it is held to the shaders' own text here, on both sides:
+// every statement of the tree is a statement the default path takes — the same name and
+// the same right side, in the shader's order — and every assignment the default path
+// takes is either the tree's or is listed in SKIPPED with the reason it is left out. What
+// the default path is, is declared here too: the program with none of the macros of
+// VARIANTS on, and every branch it meets is in BRANCHES, so a new `if` fails the test until
+// the tree states it or the table says why the reading need not carry it.
+
+const ANALYTIC = analytic_statements();
+
+// the macros the GLSL main asks about; the default program has none of them on
+const VARIANTS = {
+  HEIGHT_MAP: "the parallax lookup of a height map",
+  CUTOUT: "the discard of the cutout mode",
+  SPECULAR_AA: "the roughness widened by the normal's variance",
+  LAMP_SHADOWS: "a lamp's shadow",
+  LIGHT_RAMP: "the toon ramp",
+  SCREEN_SCENE: "the reflection and the transmission read off the screen",
+  REFRACTION: "the refracting volume",
+  SKY_TABLE: "the sky's irradiance table",
+  SCENE_INDIRECT: "the scene's own indirect light",
+  SCREEN_OCCLUSION: "the occlusion off the screen",
+  AO_MAP: "the occlusion map",
+  SHELL: "the shell's opacity",
+};
+
+// a branch the default path meets, by its condition as `canonical` below spells it:
+// `off` is left and its else taken, `on` is taken whenever there is direct light to
+// shade, `guard` is the lamp loop's own bound, and `texel` is a texture's decode, which
+// the reading is given instead of reading. A number is the Float32 the shader reads
+const BRANCH = {
+  glsl: {
+    "srgb > 0.5": ["texel", "the decode of a texel under the sRGB colour space"],
+    "pattern . x > 2.5": ["off", "the foam of a pattern"],
+    "toon . z > 0.0001": ["off", "the anisotropic highlight"],
+    "brdf > 0.5": ["off", "the energy-conserving model"],
+    "toon . x > 0.5": ["off", "the toon shade"],
+    "scatter > 0.0001 && toon . x < 0.5": ["off", "material scatter"],
+    "shadeDiffuse > 0.0 || shadeSpecular > 0.0 || scatter > 0.0001 && toon . x < 0.5": ["on", "the shadow of what direct light there is"],
+    "i >= fillCount": ["guard", "the lamps there are"],
+    "skyModel > 1.5": ["off", "a constant ambient light"],
+    "sky > 0.0001": ["off", "the sky dome"],
+    "fog . x > 0.0001": ["off", "haze; its else is the fog"],
+    "opacityMode == 3": ["off", "the additive blend"],
+  },
+  wgsl: {
+    "heightScale > 0.0": ["off", "the parallax lookup of a height map"],
+    "srgb > 0.5": ["texel", "the decode of a texel under the sRGB colour space"],
+    "cutoutPass && opacityMode > 1.5 && opacityMode < 2.5 && opacity * texel . a < 0.5": ["off", "the discard of the cutout mode"],
+    "specularAA": ["off", "the roughness widened by the normal's variance"],
+    "pattern . x > 2.5": ["off", "the foam of a pattern"],
+    "toon . z > 0.0001": ["off", "the anisotropic highlight"],
+    "brdf > 0.5": ["off", "the energy-conserving model"],
+    "toon . x > 0.5": ["off", "the toon shade"],
+    "scatter > 0.0001 && toon . x < 0.5": ["off", "material scatter"],
+    "shadeDiffuse > 0.0 || shadeSpecular > 0.0 || scatter > 0.0001 && toon . x < 0.5": ["on", "the shadow of what direct light there is"],
+    "i >= fillCount": ["guard", "the lamps there are"],
+    "fillNDotL > 0.0 && lampShadows > 0.0001": ["off", "a lamp's shadow"],
+    "skyModel > 1.5": ["off", "a constant ambient light"],
+    "sky > 0.0001": ["off", "the sky dome"],
+    "skyModel > 0.5 && skyModel < 1.5": ["off", "the sky's irradiance table"],
+    "skyModel > 0.5": ["off", "the ambient by the sky's table"],
+    sceneIndirect: ["off", "the scene's own indirect light"],
+    "aoMapFlag > 0.5": ["off", "the occlusion map"],
+    "ssr > 0.0001 && roughness <= 0.6": ["off", "the reflection off the screen"],
+    "fog . x > 0.0001": ["off", "haze; its else is the fog"],
+    "transmission > 0.0001": ["off", "the transmission through the surface"],
+    "shellPass && ( shell . x > 0.0001 || shell . y > 0.0001 )": ["off", "the shell's opacity"],
+    "opacityMode > 2.5": ["off", "the additive blend"],
+  },
+};
+
+const BRANCHES = Object.fromEntries(
+  ["glsl", "wgsl"].map((side) => [side, Object.fromEntries(Object.entries(BRANCH[side]).map(([condition, branch]) => [condition.split(" ").map((token) => number(token) ?? token).join(" "), branch]))]),
+);
+
+// an assignment the default path takes that the tree does not state, by what it
+// assigns, with the reason: what it computes is given to the reading instead, or is
+// another path's own
+const SKIPPED = {
+  glsl: {
+    uv: "the texture coordinate: a texture's business",
+    n: "the surface's normal, given to the reading",
+    heightVisibility: "the parallax's own shadow: 1 without a height map",
+    v: "the direction to the camera, given to the reading with the camera",
+    patternBase: "the base colour under a pattern: the base colour is given, and a pattern is another path",
+    texel: "a texel of the base colour's texture",
+    texelColour: "a texel of the base colour's texture",
+    base: "the base colour, given to the reading",
+    metallic: "the material, given to the reading",
+    roughness: "the material, given to the reading",
+    emissive: "the material, given to the reading",
+    clearcoat: "the material, given to the reading",
+    foam: "the foam of a pattern: 0 without one",
+    split: "the energy model's split sum: 0 under the legacy model",
+    shadeDiffuse: "the toon shade of the diffuse: nDotL under the PBR shade",
+    diffuseLight: "the light the sky's table replaces: the environment on the default path",
+    specularLight: "the light the reflection replaces: the environment on the default path",
+    screenOcclusion: "the occlusion off the screen, given to the reading",
+    occlusion: "the occlusion, given to the reading",
+    emissiveTexel: "a texel of the emissive texture",
+    emission: "the colour that emits: the base colour without an emissive texture, given to the reading",
+    outColor: "the frame's blending and cutout, not the surface's colour",
+    outOpacity: "the frame's blending and cutout, not the surface's colour",
+  },
+  wgsl: {
+    uv: "the texture coordinate: a texture's business",
+    bumped: "the normal as a height map bumps it: the input normal without one",
+    hasBump: "whether a height map bumped the normal: false without one",
+    n: "the surface's normal, given to the reading",
+    heightVisibility: "the parallax's own shadow: 1 without a height map",
+    v: "the direction to the camera, given to the reading with the camera",
+    patternBase: "the base colour under a pattern: the base colour is given, and a pattern is another path",
+    texel: "a texel of the base colour's texture",
+    texelColour: "a texel of the base colour's texture",
+    base: "the base colour, given to the reading",
+    metallic: "the material, given to the reading",
+    roughness: "the material, given to the reading",
+    emissive: "the material, given to the reading",
+    clearcoat: "the material, given to the reading",
+    foam: "the foam of a pattern: 0 without one",
+    split: "the energy model's split sum: 0 under the legacy model",
+    shadeDiffuse: "the toon shade of the diffuse: nDotL under the PBR shade",
+    diffuseLight: "the light the sky's table or the scene's indirect light replaces: the environment on the default path",
+    screenOcclusion: "the occlusion off the screen, given to the reading",
+    occlusion: "the occlusion, given to the reading",
+    emissiveTexel: "a texel of the emissive texture",
+    emission: "the colour that emits: the base colour without an emissive texture, given to the reading",
+    outOpacity: "the frame's blending and cutout, not the surface's colour",
+  },
+};
+
+// what the default path does that assigns nothing, in order, their types left out: the lamp
+// loop's bound and the frame's own output
+const CONTROL = { glsl: ["break"], wgsl: ["break", "return ( surface , outOpacity )"] };
+
+// the one thing each set writes where the tree writes `shadow`: the shadow map read the
+// caller answers with a ray; and the lamp the tree leaves unnamed, `[i]` in the loop
+const REWRITES = {
+  glsl: [[/\bshadowFactor\s*\(\s*n\s*,\s*l\s*\)/g, "shadow"]],
+  wgsl: [[/\bshadowFactor\s*\(\s*input\s*\.\s*shadowCoord\s*,\s*n\s*,\s*input\s*\.\s*normal\s*,\s*l\s*,\s*input\s*\.\s*position\s*\.\s*xyz\s*\)/g, "shadow"]],
+  tree: { glsl: [[/\buFill(Position|Color|Intensity)\b/g, "uFill$1[i]"]], wgsl: [] },
+};
+
+// the raw body of the main fragment shader that shades a surface, its comments cut
+function rawMain(text, wgsl) {
+  text = text.replace(/\/\/[^\n]*/g, "");
+  const header = wgsl ? /\bfn fragmentMain\(/g : /\bvoid main\(\) \{/g;
+  for (const match of text.matchAll(header)) {
+    const open = text.indexOf("{", match.index);
+    let depth = 0;
+    for (let index = open; index < text.length; index += 1) {
+      if (text[index] === "{") depth += 1;
+      if (text[index] === "}") depth -= 1;
+      if (depth === 0) {
+        const body = text.slice(open + 1, index);
+        if (body.includes("boundedHighlight(")) return body;
+        break;
+      }
+    }
+  }
+  return assert.fail(`no main fragment shader that calls boundedHighlight in the ${wgsl ? "WGSL" : "GLSL"} set`);
+}
+
+const RANK = { "?": 1, "||": 2, "&&": 3, "==": 4, "!=": 4, "<": 5, "<=": 5, ">": 5, ">=": 5, "+": 6, "-": 6, "*": 7, "/": 7 };
+
+// the bracket that closes the one at `index`
+function bracketOf(stream, index, open, close) {
+  let depth = 0;
+  for (let at = index; at < stream.length; at += 1) {
+    if (stream[at] === open) depth += 1;
+    if (stream[at] === close) {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return -1;
+}
+
+// an expression read as a tree of its operators, from `at` up to an operator looser
+// than `floor`
+function readValue(stream, at, floor) {
+  let node;
+  if (stream[at] === "-" || stream[at] === "!") {
+    const inner = readValue(stream, at + 1, 9);
+    node = { op: stream[at], args: [inner.node] };
+    at = inner.at;
+  } else if (stream[at] === "(") {
+    const close = closeOf(stream, at);
+    assert.ok(close >= 0, `a bracket that never closes: ${stream.slice(at, at + 8).join(" ")}`);
+    const inner = readValue(stream, at + 1, 1);
+    assert.equal(inner.at, close, `one expression in the brackets: ${stream.slice(at, close + 1).join(" ")}`);
+    node = inner.node;
+    at = close + 1;
+  } else {
+    assert.equal(typeof stream[at], "string", `an expression ends early: ${stream.join(" ")}`);
+    node = stream[at];
+    at += 1;
+  }
+  for (;;) {
+    if (stream[at] === "(") {
+      const close = closeOf(stream, at);
+      assert.ok(close >= 0, `a call that never closes: ${stream.slice(at, at + 8).join(" ")}`);
+      const arguments_ = [];
+      let from = at + 1;
+      let depth = 0;
+      for (let inner = at + 1; inner <= close; inner += 1) {
+        if (stream[inner] === "(" || stream[inner] === "[") depth += 1;
+        if (stream[inner] === ")" || stream[inner] === "]") depth -= 1;
+        if (inner === close || (stream[inner] === "," && depth === 0)) {
+          arguments_.push(lean(stream.slice(from, inner)));
+          from = inner + 1;
+        }
+      }
+      if (arguments_.length === 1 && arguments_[0].length === 0) arguments_.length = 0;
+      node = { op: "call", args: [node, ...arguments_] };
+      at = close + 1;
+    } else if (stream[at] === "[") {
+      const close = bracketOf(stream, at, "[", "]");
+      assert.ok(close >= 0, `an index that never closes: ${stream.slice(at, at + 8).join(" ")}`);
+      node = { op: "index", args: [node, lean(stream.slice(at + 1, close))] };
+      at = close + 1;
+    } else if (stream[at] === "." && /^[A-Za-z_0-9]+$/.test(stream[at + 1] ?? "")) {
+      node = { op: "member", args: [node, stream[at + 1]] };
+      at += 2;
+    } else break;
+  }
+  for (;;) {
+    if (stream[at] === "?") {
+      const yes = readValue(stream, at + 1, 2);
+      assert.equal(stream[yes.at], ":", `a choice without its other value: ${stream.join(" ")}`);
+      const no = readValue(stream, yes.at + 1, 2);
+      node = { op: "?", args: [node, yes.node, no.node] };
+      at = no.at;
+      continue;
+    }
+    const precedence = RANK[stream[at]];
+    if (precedence === undefined || precedence < floor) break;
+    const right = readValue(stream, at + 1, precedence + 1);
+    node = { op: stream[at], args: [node, right.node] };
+    at = right.at;
+  }
+  return { node, at };
+}
+
+// the tree back as tokens, with brackets only where an operator needs them to keep
+// the order the tokens had: `(a + b) * c` keeps its brackets, `(d * g * f) / max(...)`
+// loses them, and `a + (b + c)` keeps its own
+function writeValue(node, need) {
+  if (typeof node === "string") return [node];
+  const tight = node.op === "call" || node.op === "index" || node.op === "member";
+  const unary = node.op === "-" || node.op === "!";
+  const precedence = tight ? 11 : unary ? 9 : RANK[node.op];
+  const out = [];
+  if (precedence < need) out.push("(");
+  if (tight) {
+    out.push(...writeValue(node.args[0], 11));
+    if (node.op === "call") out.push("(", ...node.args.slice(1).flatMap((argument, at) => (at ? [","] : []).concat(argument)), ")");
+    else if (node.op === "index") out.push("[", ...node.args[1], "]");
+    else out.push(".", node.args[1]);
+  } else if (node.op === "?") out.push(...writeValue(node.args[0], 2), "?", ...writeValue(node.args[1], 2), ":", ...writeValue(node.args[2], 2));
+  else if (unary) out.push(node.op, ...writeValue(node.args[0], 9));
+  else out.push(...writeValue(node.args[0], precedence), node.op, ...writeValue(node.args[1], precedence + 1));
+  if (precedence < need) out.push(")");
+  return out;
+}
+
+function lean(stream) {
+  if (stream[0] === "return") return ["return", ...lean(stream.slice(1))];
+  // an assignment's two sides are expressions of their own
+  let depth = 0;
+  const at = stream.findIndex((token, index) => {
+    const own = depth === 0;
+    if (token === "(" || token === "[") depth += 1;
+    if (token === ")" || token === "]") depth -= 1;
+    return token === "=" && own && index > 0;
+  });
+  if (at >= 0) return [...lean(stream.slice(0, at)), "=", ...lean(stream.slice(at + 1))];
+  const read = readValue(stream, 0, 1);
+  assert.equal(read.at, stream.length, `one expression: ${stream.join(" ")}`);
+  return writeValue(read.node, 0);
+}
+
+// one statement, a condition or a whole tree statement as one spelling: the declared
+// rewrites, the normalisation both sets go through, and brackets only where an
+// operator needs them
+function canonical(text, side, tree = false) {
+  const wgsl = side === "wgsl";
+  for (const [from, to] of (tree ? REWRITES.tree : REWRITES)[side]) text = text.replace(from, to);
+  assert.equal(/\bshadowFactor\b/.test(text), false, `${side}: \`${text}\` reads the shadow map as the tree cannot: declare how it is rewritten to \`shadow\` in REWRITES`);
+  // a statement ends with its semicolon, which the compound assignments are read by
+  if (!/;\s*$/.test(text)) text = `${text};`;
+  const stream = normalise(`{ ${text} }`, wgsl, MACROS[wgsl ? "wgsl" : "glsl"]);
+  return lean(stream.at(-1) === ";" ? stream.slice(0, -1) : stream);
+}
+
+// whether `part` lies in `whole` as a continuous run of tokens
+function contains(whole, part) {
+  return whole.length >= part.length && whole.some((_, at) => at + part.length <= whole.length && whole.slice(at, at + part.length).every((token, inner) => token === part[inner]));
+}
+
+// the statements of a main shader with whether the default path takes them
+function pathStatements(side) {
+  const kept = [];
+  const takes = [];
+  for (const line of rawMain(side === "wgsl" ? WGSL : GLSL, side === "wgsl").split("\n")) {
+    const directive = /^\s*#(ifdef|ifndef|else|endif)\b\s*(\S*)/.exec(line);
+    if (!directive) {
+      if (takes.every((take) => take)) kept.push(line);
+      continue;
+    }
+    const [ , kind, name] = directive;
+    if (kind === "ifdef" || kind === "ifndef") {
+      assert.ok(name in VARIANTS, `${side}: the main shader asks about ${name}, and VARIANTS does not list it`);
+      takes.push(kind === "ifdef" ? false : true);
+    } else if (kind === "else") {
+      takes[takes.length - 1] = !takes.at(-1);
+    } else {
+      takes.pop();
+    }
+  }
+  assert.equal(takes.length, 0, `${side}: a branch of the preprocessor is left open`);
+  const stream = tokens(kept.join("\n"));
+  const out = [];
+  const frames = [];
+  const seen = [];
+  const unknown = [];
+  const active = () => frames.every((frame) => frame.active);
+  let waiting = null;
+  let index = 0;
+  let start = 0;
+  let depth = 0;
+  const flush = (end) => {
+    if (end > start) out.push({ tokens: stream.slice(start, end), active: active() });
+    start = end;
+  };
+  // the branch an `else` opens after the `if` frame `frame` closed: a block, or one
+  // statement; `else if` hands the chain on to the `if` that follows
+  const elseAfter = (frame) => {
+    index += 1;
+    if (stream[index] === "if") {
+      waiting = { parent: frame.parent, taken: frame.taken };
+      return;
+    }
+    const braced = stream[index] === "{";
+    if (braced) index += 1;
+    frames.push({ kind: "else", active: frame.parent && !frame.taken, braced });
+    start = index;
+  };
+  while (index < stream.length) {
+    const token = stream[index];
+    if (["if", "for", "while"].includes(token) && stream[index + 1] === "(") {
+      flush(index);
+      const close = closeOf(stream, index + 1);
+      assert.ok(close >= 0, `${side}: a branch condition that never closes: ${stream.slice(index, index + 8).join(" ")}`);
+      const parent = waiting?.parent ?? active();
+      const taken = waiting?.taken ?? false;
+      waiting = null;
+      if (token === "if") {
+        const condition = canonical(stream.slice(index + 2, close).join(" "), side).join(" ");
+        const branch = parent ? BRANCHES[side][condition] : undefined;
+        if (parent && branch) seen.push(condition);
+        if (parent && !branch) unknown.push(`${stream.slice(index, close + 1).join(" ")}   as \`${condition}\``);
+        const on = branch !== undefined && (branch[0] === "on" || branch[0] === "guard");
+        frames.push({ kind: "if", active: on, braced: stream[close + 1] === "{", parent, taken: taken || on });
+      } else {
+        frames.push({ kind: "loop", active: true, braced: stream[close + 1] === "{" });
+      }
+      // a branch in brackets holds its own opening bracket: it closes with its frame
+      index = frames.at(-1).braced ? close + 2 : close + 1;
+      start = index;
+      continue;
+    }
+    if (token === "{") {
+      flush(index);
+      frames.push({ kind: "block", active: true, braced: true });
+      index += 1;
+      start = index;
+      continue;
+    }
+    if (token === "}") {
+      flush(index);
+      const frame = frames.pop();
+      assert.ok(frame && frame.braced, `${side}: a block closes that never opened`);
+      index += 1;
+      start = index;
+      if (frame.kind === "if" && stream[index] === "else") elseAfter(frame);
+      continue;
+    }
+    if (token === ";" && depth === 0) {
+      flush(index);
+      index += 1;
+      start = index;
+      // a branch without brackets holds one statement
+      while (frames.length > 0 && !frames.at(-1).braced) {
+        const frame = frames.pop();
+        if (frame.kind === "if" && stream[index] === "else") {
+          elseAfter(frame);
+          break;
+        }
+      }
+      continue;
+    }
+    if (token === "(" || token === "[") depth += 1;
+    if (token === ")" || token === "]") depth -= 1;
+    index += 1;
+  }
+  flush(stream.length);
+  assert.equal(frames.length, 0, `${side}: a block of the main shader is left open`);
+  assert.deepEqual(unknown, [], `${side}: the main shader branches on these, and BRANCHES does not say whether the default path takes them (state it in BRANCH, or change the tree)`);
+  for (const statement of out) {
+    if (["return", "discard", "break", "continue"].includes(statement.tokens[0])) statement.control = true;
+    else {
+      let inner = 0;
+      statement.tokens.forEach((token, at) => {
+        if (token === "(" || token === "[") inner += 1;
+        if (token === ")" || token === "]") inner -= 1;
+        // `x += e` is read as `x + = e`
+        if (token === "=" && inner === 0 && statement.lhs === undefined) statement.lhs = "+-*/".includes(statement.tokens[at - 1]) ? statement.tokens[at - 2] : statement.tokens[at - 1];
+      });
+    }
+    statement.canonical = memo(() => {
+      try {
+        return canonical(statement.tokens.join(" "), side);
+      } catch (error) {
+        return assert.fail(`${side}: the statement \`${statement.tokens.join(" ")}\` does not read as one: ${error.message.split("\n")[0]}`);
+      }
+    });
+  }
+  return { statements: out, seen };
+}
+
+// a value read once
+function memo(read) {
+  let read_ = null;
+  return () => read_ ?? (read_ = read());
+}
+
+test("the analytic path is the default path of both main shaders: every statement of the tree is one the path takes, and every assignment the path takes is the tree's or is listed", () => {
+  for (const side of ["glsl", "wgsl"]) {
+    const { statements, seen } = pathStatements(side);
+    const taken = statements.filter((statement) => statement.active);
+    // nothing on the path returns, discards or jumps but what is declared
+    assert.deepEqual(taken.filter((statement) => statement.control).map((statement) => statement.tokens.filter((token) => !TYPE.test(TYPE_ALIAS[token] ?? token)).join(" ")), CONTROL[side], `${side}: the statements of the default path that assign nothing`);
+    const assigned = taken.filter((statement) => statement.lhs !== undefined);
+    const matched = new Set();
+    const skipped = new Set();
+    for (const [function_, lines] of Object.entries(ANALYTIC[side])) {
+      let last = -1;
+      for (const line of lines) {
+        const tokens_ = canonical(line, side, true);
+        const returned = tokens_[0] === "return";
+        const lhs = returned ? undefined : tokens_[0];
+        const value = returned ? tokens_.slice(1) : tokens_.slice(2);
+        // a bare name returned is the local the path assigned last
+        const at = returned && value.length === 1
+          ? assigned.findLastIndex((statement) => statement.lhs === value[0])
+          : assigned.findIndex((statement) => (returned || statement.lhs === lhs) && contains(returned ? statement.canonical() : statement.canonical().slice(2), value));
+        assert.ok(at >= 0, `${side} ${function_}: the tree writes \`${line}\` and the default path has no statement that says the same:
+    ${taken.filter((statement) => returned ? !statement.control : statement.lhs === lhs).map((statement) => statement.tokens.join(" ")).join("\n    ")}`);
+        assert.ok(at >= last, `${side} ${function_}: the tree writes \`${line}\` after one that matches a later statement of the shader (${last}, then ${at}): the tree's order is the shader's`);
+        last = at;
+        matched.add(at);
+      }
+    }
+    assigned.forEach((statement, at) => {
+      if (matched.has(at)) return;
+      if (!(statement.lhs in SKIPPED[side])) assert.fail(`${side}: the default path takes \`${statement.tokens.join(" ")}\` and no statement of the tree says the same: state it in shader_analytic.mbt, or list ${statement.lhs} in SKIPPED with the reason`);
+      skipped.add(statement.lhs);
+    });
+    for (const name of Object.keys(SKIPPED[side])) assert.ok(skipped.has(name), `${side}: ${name} is listed in SKIPPED, and the default path no longer assigns it: take it out`);
+    for (const condition of Object.keys(BRANCHES[side])) assert.ok(seen.includes(condition), `${side}: the branch \`${condition}\` is listed in BRANCHES, and the main shader no longer takes it: take it out`);
   }
 });

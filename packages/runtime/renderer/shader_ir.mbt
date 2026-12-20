@@ -201,7 +201,12 @@ fn Expr::parts(
     Name(name) => (ATOM, name)
     Uniform(glsl, wgsl_field) =>
       if wgsl {
-        (ATOM, "uniforms.\{wgsl_field}")
+        // a field of the stage input is not the block's
+        if wgsl_field.has_prefix("input.") {
+          (ATOM, wgsl_field)
+        } else {
+          (ATOM, "uniforms.\{wgsl_field}")
+        }
       } else {
         (ATOM, glsl)
       }
@@ -374,6 +379,7 @@ fn Expr::call_text(
 pub(all) enum Stmt {
   Let(String, Ty, Expr)
   Return(Expr)
+  Assign(String, String, Expr)
 }
 
 ///|
@@ -388,6 +394,16 @@ fn Stmt::emit(self : Stmt, wgsl : Bool, env : Map[String, Ty]) -> String {
       }
     }
     Return(value) => "  return \{value.emit(wgsl, env, CHOICE)};"
+    Assign(name, op, value) =>
+      // a local given a new value, out of its own and another's: `direct *= ...` as
+      // the main shaders write it. Only the analytic model (shader_analytic.mbt)
+      // holds one: its trees are read and compared as text, never compiled, and WGSL
+      // would want the local a var to take one
+      if op == "" {
+        "  \{name} = \{value.emit(wgsl, env, CHOICE)};"
+      } else {
+        "  \{name} \{op}= \{value.emit(wgsl, env, CHOICE)};"
+      }
   }
 }
 
@@ -598,6 +614,13 @@ pub fn let_(name : String, ty : Ty, value : Expr) -> Stmt {
 ///|
 pub fn ret(value : Expr) -> Stmt {
   Return(value)
+}
+
+///|
+// a local made new: with no operator it is given the value, with one the value is
+// combined into it (`+`, `*`, ...)
+pub fn assign(name : String, op : String, value : Expr) -> Stmt {
+  Assign(name, op, value)
 }
 
 ///|

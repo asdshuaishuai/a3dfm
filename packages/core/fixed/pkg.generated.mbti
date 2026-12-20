@@ -54,6 +54,8 @@ pub fn dexp(Double) -> Double
 
 pub fn div(Int32, Int32) -> Int32
 
+pub fn dln(Double) -> Double
+
 pub fn dsin(Double) -> Double
 
 pub fn dtan(Double) -> Double
@@ -101,6 +103,8 @@ pub fn soft_atan2(Double, Double) -> Double
 pub fn soft_cos(Double) -> Double
 
 pub fn soft_exp(Double) -> Double
+
+pub fn soft_log(Double) -> Double
 
 pub fn soft_sin(Double) -> Double
 

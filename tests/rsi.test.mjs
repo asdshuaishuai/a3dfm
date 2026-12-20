@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
-import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
+import { analytic_radiance, create_agent_field, frame_cost } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
 
 const fresh = () => create_agent_field(bytes);
@@ -587,4 +587,224 @@ test("the agent CLI runs a spec against a scene file without a browser", async (
   const usage = await run(["nope"]);
   assert.equal(usage.code, 2);
   await Promise.all([unlink(scene), unlink(spec)]);
+});
+
+test("a cost metric reads the cost model's account of the frame on the backend it names, a budget makes it a shortfall, and a tier says what the frame pays for", () => {
+  const engine = fresh();
+  const target = orbScene(engine);
+  const idle = { op: "set", ops: [] };
+  const account = frame_cost(engine.renderPlan(), engine.installManifest(), {});
+  const cost = engine.rsi({ target, metrics: [{ kind: "cost" }], mutations: [idle] });
+  near(cost.baseline.cost.webgl2, account.webgl2.total, 1e-9);
+  near(cost.baseline.cost.webgpu, account.webgpu.total, 1e-9);
+  // both backends by default: the larger of the two accounts
+  near(cost.baseline.metrics[0].value, Math.max(account.webgl2.total, account.webgpu.total), 1e-6);
+  assert.equal(cost.baseline.metrics[0].name, "cost");
+  near(cost.history[0].cost.webgl2, account.webgl2.total, 1e-9);
+  const value = (metric, spec = {}) => engine.rsi({ target, metrics: [metric], mutations: [idle], ...spec }).baseline.metrics[0].value;
+  near(value({ kind: "cost", backend: "webgl2" }), account.webgl2.total, 1e-6);
+  near(value({ kind: "cost", backend: "webgpu" }), account.webgpu.total, 1e-6);
+  near(value({ kind: "cost", backend: "max" }), Math.max(account.webgl2.total, account.webgpu.total), 1e-6);
+  // a budget: nothing within it, the shortfall past it
+  assert.equal(value({ kind: "cost", budget: account.webgl2.total + account.webgpu.total }), 0);
+  near(value({ kind: "cost", budget: account.webgl2.total / 2, backend: "webgl2" }), account.webgl2.total / 2, 1e-6);
+  // the quality levers the cost is read at: an effect the tier switches off is not paid for
+  engine.environment({ ssrStrength: 0.8, aoStrength: 0.5, bloomStrength: 0.4 });
+  const on = value({ kind: "cost", backend: "webgl2" });
+  const off = value({ kind: "cost", backend: "webgl2" }, { tier: { ssr: false, ao: false, bloom: false, antialias: false } });
+  assert.ok(on > account.webgl2.total && off < on, `${account.webgl2.total} plain, ${on} with the effects on, ${off} with the tier switching them off`);
+  const levered = engine.rsi({ target, metrics: [{ kind: "cost" }], mutations: [idle], tier: { ssr: false, bogus: 1 } });
+  assert.deepEqual(levered.diagnostics.map((finding) => finding.code), ["AF201"]);
+  assert.match(levered.diagnostics[0].message, /tier: unknown key bogus/);
+  assert.equal(engine.rsi({ target, metrics: [{ kind: "cost" }], mutations: [idle], tier: 3 }).code, -5);
+  // a smaller orb costs less: the scale that shrinks it is taken, and the run reports the
+  // candidate's own cost
+  engine.environment({ ssrStrength: 0, aoStrength: 0, bloomStrength: 0 });
+  const smaller = engine.rsi({ target, metrics: [{ kind: "cost", backend: "webgl2" }], mutations: [{ op: "scale", rate: 0.5, to: 0.25 }], budget: { candidates: 1 } });
+  assert.equal(smaller.accepted, 1);
+  assert.ok(smaller.best.cost.webgl2 < smaller.baseline.cost.webgl2);
+  near(smaller.history[0].cost.webgl2, smaller.best.cost.webgl2, 1e-9);
+  // without a cost metric nothing of the cost is reported
+  const plain = engine.rsi({ target, metrics: [{ kind: "distance" }], mutations: [{ op: "move", rate: 0.5 }] });
+  assert.equal("cost" in plain.baseline, false);
+  assert.ok(plain.history.length > 0 && plain.history.every((entry) => !("cost" in entry)));
+});
+
+test("a hard cost holds a frame to the smallest budget a cost metric names, and needs one to hold it to", () => {
+  const engine = fresh();
+  const target = orbScene(engine);
+  const effects = { ssrStrength: 0.8, aoStrength: 0.5, bloomStrength: 0.4 };
+  engine.environment(effects);
+  // the account of the frame with its reflection on and the account with it off, on the
+  // backend that costs more of each: the budget sits between the two
+  const account = (environment) => {
+    engine.environment(environment);
+    const statement = frame_cost(engine.renderPlan(), engine.installManifest(), {});
+    return [statement.webgl2.total, statement.webgpu.total];
+  };
+  const [withGl, withGpu] = account(effects);
+  const [withoutGl, withoutGpu] = account({ ...effects, ssrStrength: 0 });
+  const heavier = withGl > withGpu ? "webgl2" : "webgpu";
+  assert.ok(withGl > withoutGl * 1.05 && withGpu > withoutGpu * 1.05, `${withGl} / ${withGpu} with the reflection, ${withoutGl} / ${withoutGpu} without`);
+  engine.environment(effects);
+  const budget = (Math.max(withGl, withGpu) + Math.max(withoutGl, withoutGpu)) / 2;
+  const held = engine.rsi({ target, metrics: [{ kind: "coverage" }, { kind: "cost", budget }, { kind: "cost", name: "gpu", backend: "webgpu", budget: withGpu * 8 }], hard: ["cost"], mutations: [
+    { op: "set", ops: [{ method: "environment", args: [{ ...effects, bloomStrength: 0.5 }] }] },
+    { op: "set", ops: [{ method: "environment", args: [{ ...effects, ssrStrength: 0 }] }] },
+  ], budget: { candidates: 2 } });
+  assert.equal(held.code, 0, held.error);
+  // the frame with its reflection on breaks the budget and is rejected whatever it scores;
+  // the one without it is within the smallest budget named, and is taken
+  assert.equal(held.history[0].rejected, "hard: cost");
+  assert.equal(held.history[1].accepted, true);
+  assert.ok(Math.max(held.history[1].cost.webgl2, held.history[1].cost.webgpu) < budget && held.history[1].cost.webgpu < withGpu * 8);
+  assert.ok(held.history[0].cost[heavier] > budget, `the frame with its reflection breaks the budget on ${heavier}`);
+  near(engine.renderPlan().environment.ssrStrength, 0);
+  // the refusals: a hard cost with no budget to hold to; a backend that is not one is an
+  // unknown name (-2), and a budget below zero is out of range
+  const refused = fresh();
+  const orb = orbScene(refused);
+  const lack = refused.rsi({ target: orb, metrics: [{ kind: "coverage" }], hard: ["cost"], mutations: [{ op: "scale", rate: 1, to: 3 }] });
+  assert.equal(lack.code, -5);
+  assert.deepEqual(lack.diagnostics.map((finding) => [finding.code, finding.param]), [["AF202", "hard"]]);
+  assert.match(lack.diagnostics[0].message, /the hard constraint cost holds a frame to a budget, so the spec needs a cost metric with one/);
+  const wrong = refused.rsi({ target: orb, metrics: [{ kind: "cost", backend: "directx" }, { kind: "cost", budget: -1 }], mutations: [{ op: "scale", rate: 1, to: 3 }] });
+  assert.deepEqual(wrong.diagnostics.map((finding) => [finding.code, finding.param]), [["AF101", "backend"]]);
+  const below = refused.rsi({ target: orb, metrics: [{ kind: "cost", budget: -1 }], mutations: [{ op: "scale", rate: 1, to: 3 }] });
+  assert.equal(below.code, -5);
+  assert.deepEqual(below.diagnostics.map((finding) => [finding.code, finding.param]), [["AF202", "budget"]]);
+});
+
+const sub = (a, b) => a.map((x, axis) => x - b[axis]);
+const add = (a, b) => a.map((x, axis) => x + b[axis]);
+const scale = (a, factor) => a.map((x) => x * factor);
+const unit = (a) => scale(a, 1 / Math.hypot(...a));
+
+// the reading the radiance metric gives a target, built here from the plan by the analytic
+// export: the surface point is the entity's centre plus its reach along the facing, every
+// colour is decoded in the plan's colour space, and the lamps are the plan's own
+function expectedReading(engine, target, { as = "luminance", space = "display", normal, shadow = 1 } = {}) {
+  const plan = engine.renderPlan();
+  const draw = plan.draws.find((item) => item.id === target);
+  const centre = vec(draw.position);
+  const facing = normal ?? unit(sub(vec(plan.camera.position), centre));
+  const reach = Math.max(...vec(draw.scale));
+  assert.equal(plan.environment.colourSpace, "gamma22", "the colours below are decoded by the gamma of 2.2");
+  const decode = (hex) => [16, 8, 0].map((shift) => (Number.parseInt(hex.slice(1), 16) >> shift) & 255).map((level) => (level / 255) ** 2.2);
+  const lanes = analytic_radiance({
+    position: add(centre, scale(facing, reach)),
+    normal: facing,
+    camera: vec(plan.camera.position),
+    base: decode(draw.color),
+    metallic: draw.metallic,
+    roughness: draw.roughness,
+    emissive: draw.emissive,
+    clearcoat: draw.clearcoat,
+    specular: draw.specular,
+    shadow,
+    light: vec(plan.light.position),
+    lightColor: decode(plan.light.color),
+    ambientColor: decode(plan.environment.ambientColor),
+    ambientIntensity: plan.environment.ambientIntensity,
+    exposure: plan.environment.exposure,
+    linear: space === "linear" ? 1 : 0,
+    lamps: plan.lamps.map((lamp) => ({ position: vec(lamp.position), color: decode(lamp.color), intensity: lamp.intensity })),
+  });
+  return as === "luminance" ? 0.2126 * lanes[0] + 0.7152 * lanes[1] + 0.0722 * lanes[2] : lanes["rgb".indexOf(as)];
+}
+
+test("a radiance metric reads the target's surface by the default path of the main shaders: what the plan holds, the shadow by the other entities' shapes, and every lamp", () => {
+  const engine = fresh();
+  const target = orbScene(engine);
+  const idle = { op: "set", ops: [] };
+  const metric = (radiance) => engine.rsi({ target, metrics: [radiance], mutations: [idle] }).baseline.metrics[0];
+  const plain = metric({ kind: "radiance", to: 0.5 });
+  assert.equal(plain.name, "radiance");
+  near(plain.read, expectedReading(engine, target), 1e-6);
+  near(plain.value, Math.abs(plain.read - 0.5), 1e-6);
+  assert.equal(plain.term, Math.round(Math.abs(plain.read - 0.5) * 1000));
+  // the channel and the space are the metric's to name
+  near(metric({ kind: "radiance", to: 0, as: "r" }).read, expectedReading(engine, target, { as: "r" }), 1e-6);
+  near(metric({ kind: "radiance", to: 0, as: "b" }).read, expectedReading(engine, target, { as: "b" }), 1e-6);
+  const linear = metric({ kind: "radiance", to: 0, space: "linear" }).read;
+  near(linear, expectedReading(engine, target, { space: "linear" }), 1e-6);
+  assert.ok(linear > plain.read, `the linear frame holds more than it shows: ${linear} against ${plain.read}`);
+  // a facing of its own, in world units
+  const down = metric({ kind: "radiance", to: 0, normal: [0, -1, 0] }).read;
+  near(down, expectedReading(engine, target, { normal: [0, -1, 0] }), 1e-6);
+  assert.ok(down < plain.read, `the underside reads darker: ${down} against ${plain.read}`);
+  // a slab between the key light and the surface: a quarter of the direct light by the
+  // shader's own mix; hidden, it is nothing; gone, it is nothing
+  const slab = engine.spawn({ shape: "cube", position: [-0.92, 4.43, 3.23], scale: [0.5, 0.5, 0.5], color: 0x888888 }).lastSpawned;
+  const shaded = metric({ kind: "radiance", to: 0 }).read;
+  near(shaded, expectedReading(engine, target, { shadow: 0 }), 1e-6);
+  assert.ok(shaded < plain.read, `in the slab's shadow: ${shaded} against ${plain.read}`);
+  engine.opacityMode(slab, "hidden");
+  near(metric({ kind: "radiance", to: 0 }).read, plain.read, 1e-9);
+  engine.delete(slab);
+  // a lamp: its holder clear of the lines to the camera and to the key light, its light added
+  const holder = engine.spawn({ shape: "orb", position: [3, 2.5, 2], scale: [0.05, 0.05, 0.05], color: 0x000000 }).lastSpawned;
+  engine.lamp({ target: holder, color: 0xffd9a0, intensity: 2 });
+  const lit = metric({ kind: "radiance", to: 0 }).read;
+  near(lit, expectedReading(engine, target), 1e-6);
+  assert.ok(lit > plain.read, `the lamp lights the surface: ${lit} against ${plain.read}`);
+  // a shape the whole scene sits inside is neither a caster nor in the way: the camera, the
+  // surface and the light are all within it, and the line between any two enters it never
+  engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [14, 14, 14], color: 0x222222 });
+  near(metric({ kind: "radiance", to: 0 }).read, lit, 1e-9);
+  // a run moves the reading towards its objective, and the published scene reads as the best one did
+  const run = engine.rsi({ target, metrics: [{ kind: "radiance", to: 0.2, goal: 0.02 }], mutations: [{ op: "environment", exposure: 0.5, rate: 0.5 }, { op: "material", emissive: 0.5, rate: 0.5 }], budget: { candidates: 6 } });
+  assert.equal(run.code, 0, run.error);
+  assert.ok(run.best.metrics[0].value < run.baseline.metrics[0].value);
+  near(run.best.metrics[0].read, expectedReading(engine, target), 1e-6);
+  assert.ok(run.history.every((entry) => entry.metrics[0].read !== undefined));
+});
+
+test("a radiance metric says, as AF210, what the scene has on that the default path does not draw, and is refused when its spec is wrong", () => {
+  const engine = fresh();
+  const target = orbScene(engine);
+  const idle = { op: "set", ops: [] };
+  const spec = (radiance, extra = {}) => ({ target, metrics: [radiance], mutations: [idle], budget: { candidates: 1 }, ...extra });
+  const read = (radiance, extra) => engine.rsi(spec(radiance, extra));
+  assert.deepEqual(read({ kind: "radiance", to: 0 }).diagnostics, []);
+  engine.environment({ ssrStrength: 0.8 });
+  const reflected = read({ kind: "radiance", to: 0 });
+  assert.deepEqual(reflected.diagnostics.map((finding) => finding.code), ["AF210"]);
+  assert.match(reflected.diagnostics[0].message, /the radiance metric reads the default path of the main shaders, and the scene has screen-space reflection on \(ssrStrength\): the frame differs from the reading/);
+  assert.equal(reflected.diagnostics[0].severity, "warning");
+  assert.equal(reflected.code, 0);
+  // the run goes on, and says it once however many candidates it tried
+  assert.equal(engine.rsi({ ...spec({ kind: "radiance", to: 0 }), mutations: [{ op: "move", rate: 0.1 }, { op: "scale", to: 2 }], budget: { candidates: 2 } }).diagnostics.length, 1);
+  engine.environment({ ssrStrength: 0 });
+  // a texture on the target, an entity between the camera and it, a transmission through it
+  const texture = engine.uploadProceduralTexture({ kind: "wood", width: 32, height: 32, seed: 3 });
+  engine.texture(target, texture.id);
+  assert.match(read({ kind: "radiance", to: 0 }).diagnostics[0].message, /the scene has a texture on the target on/);
+  engine.texture(target, 0);
+  const wall = engine.spawn({ shape: "cube", position: [3.1, 1.95, 4.2], scale: [0.3, 1.2, 0.3], color: 0x888888 }).lastSpawned;
+  assert.match(read({ kind: "radiance", to: 0 }).diagnostics[0].message, new RegExp(`the scene has entity ${wall} between the camera and the target`));
+  engine.opacityMode(wall, "additive");
+  assert.match(read({ kind: "radiance", to: 0 }).diagnostics[0].message, /between the camera and the target/);
+  engine.opacityMode(wall, "hidden");
+  assert.deepEqual(read({ kind: "radiance", to: 0 }).diagnostics, []);
+  engine.transmission(target, 0.5);
+  assert.match(read({ kind: "radiance", to: 0 }).diagnostics[0].message, /transmission on the target on/);
+  engine.transmission(target, 0);
+  engine.move(target, [15, 0.5, 0]);
+  assert.match(read({ kind: "radiance", to: 0 }).diagnostics[0].message, /the target is left out of the frame, so none of its surface is drawn/);
+  // the refusals: the value to reach is needed and cannot be negative, the channel and the
+  // space are enums, the facing is a vector, and the target is needed
+  const refused = fresh();
+  const orb = orbScene(refused);
+  const why = (radiance, extra) => refused.rsi(spec(radiance, extra)).diagnostics.map((finding) => [finding.code, finding.severity, finding.param]);
+  assert.deepEqual(why({ kind: "radiance" }), [["AF202", "error", "to"]]);
+  assert.deepEqual(why({ kind: "radiance", to: -0.5 }), [["AF202", "error", "to"]]);
+  assert.deepEqual(why({ kind: "radiance", to: 0, as: "luma" }), [["AF101", "error", "as"]]);
+  assert.match(refused.rsi(spec({ kind: "radiance", to: 0, as: "lum" })).diagnostics[0].message, /as must be one of luminance, r, g, b; got lum/);
+  assert.deepEqual(why({ kind: "radiance", to: 0, space: "hdr" }), [["AF101", "error", "space"]]);
+  assert.deepEqual(why({ kind: "radiance", to: 0, normal: [1, 2] }), [["AF202", "error", "normal"]]);
+  assert.deepEqual(why({ kind: "radiance", to: 0, normal: [0, 0, 0] }), [["AF202", "error", "normal"]]);
+  assert.deepEqual(why({ kind: "radiance", to: 0, bogus: 1 }), [["AF201", "warning", "bogus"]]);
+  assert.equal(refused.rsi(spec({ kind: "radiance", to: 0, bogus: 1 })).code, 0);
+  assert.deepEqual(refused.rsi({ metrics: [{ kind: "radiance", to: 0 }], mutations: [idle] }).diagnostics.map((finding) => [finding.code, finding.param]), [["AF202", "target"]]);
 });

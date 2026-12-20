@@ -321,6 +321,7 @@ pub using @authoring {
   colour_ok,
   diagnostics_for,
   diagnostics_schema,
+  entity_box_half,
   finding_object,
   lint_scene,
   note_config,

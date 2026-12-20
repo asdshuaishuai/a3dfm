@@ -838,6 +838,9 @@ pub fn diagnostics_schema() -> JsArray {
       "AF209", "warning", "an uploaded mesh has an edge two faces run the same way: a face is wound against its neighbours (an error under uploadMesh strict)",
     ),
     (
+      "AF210", "warning", "a reading does not cover an effect the scene has on: the radiance metric reads the default path of the main shaders",
+    ),
+    (
       "AF301", "error", "a resource limit is full (the entity table says how to raise it)",
     ),
     (

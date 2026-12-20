@@ -33,6 +33,7 @@ pub using @fixed {
   datan2,
   dcos,
   dexp,
+  dln,
   div,
   dsin,
   dtan,

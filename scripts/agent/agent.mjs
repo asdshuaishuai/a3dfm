@@ -7,7 +7,7 @@
 //   node scripts/agent/agent.mjs observe scene.mjs [--tick N] [--json]
 //   node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
 //   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
-//   node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--json]
+//   node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
 //                                        run one controlled improvement; the spec is a JSON file or inline JSON
 //   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
 //                                        [--backend webgl2|webgpu] [--session ep.json]
@@ -154,6 +154,14 @@ async function commandRsi(options) {
     throw new Error(`the spec is not JSON: ${error.message}`);
   }
   if (options.target !== undefined) spec = { ...spec, target: Number(options.target) };
+  // a cost metric is read at the quality levers of the tier named, as the page states it;
+  // left out, the model reads every effect as on
+  if (options.tier !== undefined) {
+    const tiers = await loadTiers();
+    const tier = tiers.find((entry) => entry.name === options.tier);
+    if (!tier) throw new Error(`--tier must be one of ${tiers.map((entry) => entry.name).join(", ")}`);
+    spec = { ...spec, tier: { ...tier.config, sceneIndirectStride: 1 } };
+  }
   const result = engine.rsi(spec);
   if (options.json) console.log(JSON.stringify(plain(result), null, 2));
   else {

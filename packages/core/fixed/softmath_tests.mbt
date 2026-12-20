@@ -926,3 +926,46 @@ test "the double functions keep the signed zeros, and name every impossible resu
   // the result is the same quiet NaN whatever named it
   assert_eq(bits(soft_asin(2.0)), bits(soft_cos(infinity)))
 }
+
+///|
+test "the engine's own logarithm is what the series says, within two units of the last place, on every target" {
+  let bits = fn(x : Double) -> UInt64 { x.reinterpret_as_uint64() }
+  let infinity = soft_words(0x7FF00000U, 0)
+  let neg_infinity = soft_words(0xFFF00000U, 0)
+  // two units of the last place of a number
+  let near = fn(read : Double, known : Double) -> Bool {
+    (read - known).abs() <= 4.5e-16 * known.abs()
+  }
+  // the constants every handbook carries
+  assert_true(near(dln(2.0), 0.6931471805599453))
+  assert_true(near(dln(10.0), 2.302585092994046))
+  assert_true(near(dln(0.5), -0.6931471805599453))
+  assert_true(near(dln(1.0e-300), -690.7755278982137))
+  assert_true(near(dln(1.0e300), 690.7755278982137))
+  // the logarithm of one is nothing, exactly; a power of two is that many ln 2
+  assert_eq(dln(1.0), 0.0)
+  assert_true((dln(1024.0) - 10.0 * dln(2.0)).abs() < 1.0e-15)
+  // the exponent and the logarithm bring the number back: each is within a few units of the
+  // last place, and the way back is longer than either
+  for x in [0.001, 0.25, 0.9, 1.1, 2.0, 3.0, 7.5, 1000.0, 1.0e12] {
+    let forward = (soft_exp(dln(x)) - x).abs() / x.abs()
+    if forward > 1.0e-14 {
+      fail("exp(ln(\{x})) is off by \{forward}")
+    }
+  }
+  for x in [0.001, 0.25, 0.9, 1.1, 2.0, 3.0, 7.5, 100.0] {
+    let backward = (dln(soft_exp(x)) - x).abs()
+    if backward > 1.0e-14 {
+      fail("ln(exp(\{x})) is off by \{backward}")
+    }
+  }
+  // the smallest normal and a subnormal are finite numbers' logarithms, far down
+  assert_true(
+    (dln(2.2250738585072014e-308) + 708.3964185322641).abs() < 1.0e-12,
+  )
+  assert_true((dln(5.0e-324) + 744.4400719213812).abs() < 1.0e-12)
+  // the impossible ones are named as every other function names them
+  assert_true(dln(-1.0).is_nan())
+  assert_eq(bits(dln(0.0)), bits(neg_infinity))
+  assert_eq(bits(dln(infinity)), bits(infinity))
+}

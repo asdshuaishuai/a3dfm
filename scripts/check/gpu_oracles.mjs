@@ -222,6 +222,34 @@ async function pageOracles(config) {
     const { distance, cos } = lampGeometry(height);
     return albedo * attenuation(distance) * cos / Math.PI * 30 * exposure * (1 + specToDiffuse(cos));
   };
+  // A camera-facing plane at the origin with the colour, the material, the key light, the
+  // ambient, the exposure and the lamps a case names, with a slab over the centre when it
+  // names one. What the radiance metric of rsi reads of the plane's centre is held to the
+  // frame's own pixel there. Every case stays on the default path of the main shaders (no
+  // map, no screen effect), which is what the reading covers, and is exposed so the
+  // reading lands near a radiance of 1, where a level of the frame costs about 1.5% of it
+  // (17% at 0.02, 10% at 4).
+  const analyticPlane = (engine, color, material, key, ambient, exposure, light, slab, lampHeight) => {
+    engine.reset(93);
+    const plane = engine.buildMesh({ kind: "plane", width: 6, depth: 6 });
+    const target = engine.spawnMesh({ meshId: plane.id, position: [0, 0, 0], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 1], color });
+    engine.material(target.lastSpawned, { metallic: material[0], roughness: material[1], emissive: 0, pattern: 0, patternScale: 1, clearcoat: material[2] });
+    engine.camera([0, 0, 5], [0, 0, 0]);
+    engine.light(light, key);
+    if (slab) engine.spawn({ shape: "cube", position: slab, scale: [0.3, 1, 0.3], color: 0x808080 });
+    if (lampHeight) {
+      const holder = engine.spawn({ shape: "orb", position: [0, 1.5, lampHeight], scale: [0.01, 0.01, 0.01], color: 0x000000 });
+      engine.lamp({ target: holder.lastSpawned, color: 0xffffff, intensity: 1 });
+    }
+    engine.environment({ exposure, ambientColor: 0xffffff, ambientIntensity: ambient });
+    return target.lastSpawned;
+  };
+  // the three lanes of the plane's centre in the linear frame, by the metric itself; the
+  // one candidate is the scene as it stands, so the run commits nothing
+  const analyticReading = (engine, target) => {
+    const reading = engine.rsi({ target, metrics: ["r", "g", "b"].map((lane) => ({ kind: "radiance", name: lane, as: lane, space: "linear", to: 0 })), mutations: [{ op: "set", ops: [] }], budget: { candidates: 1 } });
+    return { lanes: reading.code === 0 ? reading.baseline.metrics.map((metric) => metric.read) : [NaN, NaN, NaN], code: reading.code, findings: (reading.diagnostics ?? []).map((finding) => finding.code) };
+  };
   const sphereScene = (engine, distance) => {
     engine.reset(78);
     engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [0.5, 0.5, 0.5], color: 0xffffff });
@@ -1393,6 +1421,23 @@ async function pageOracles(config) {
     for (const [label, height, keyColor, exposure] of [["near", 3, 0x000000, 1], ["far", 4, 0x000000, 1], ["both", 3, 0xffffff, 0.25]]) {
       lampScene(engine, height, keyColor, exposure);
       lamp[label] = centreRadiance(await capture(engine, backend));
+    }
+    // the analytic reading against the frame: under the key light alone, under the
+    // hemisphere alone, by a lamp, under a slab's shadow, and in a metal with a coat. The
+    // expected value is read the way the pixel is: each lane through the tone curve, then
+    // the mean undone, so a coloured surface compares with its own
+    const analytic = {};
+    for (const [label, color, material, key, ambient, exposure, light, slab, lampHeight] of [
+      ["key", 0x808080, [0, 1, 0], 0xffffff, 0, 0.7, [0, 0, 8], null, 0],
+      ["ambient", 0xffffff, [0, 1, 0], 0x000000, 2, 1.2, [0, 0, 8], null, 0],
+      ["lamp", 0x808080, [0, 1, 0], 0x000000, 0, 1.25, [0, 0, 8], null, 3],
+      ["shadow", 0x808080, [0, 1, 0], 0xffffff, 0.2, 2.3, [6, 0, 6], [3, 0, 3], 0],
+      ["coat", 0xc08040, [0.8, 0.7, 0.5], 0xffffff, 0.3, 0.25, [1, 0, 8], null, 0],
+    ]) {
+      const target = analyticPlane(engine, color, material, key, ambient, exposure, light, slab, lampHeight);
+      const reading = analyticReading(engine, target);
+      const expected = reading.lanes.reduce((sum, lane) => sum + aces(lane) / 3, 0);
+      analytic[label] = { measured: centreRadiance(await capture(engine, backend)), expected: unaces(expected), lanes: reading.lanes, code: reading.code, findings: reading.findings };
     }
     const corner = {};
     for (const [label, strength, light, ambient] of [["lit", 0, 0xfff1d6, 0], ["litAo", 1, 0xfff1d6, 0], ["shade", 0, 0x000000, 1], ["shadeAo", 1, 0x000000, 1]]) {
@@ -6178,6 +6223,7 @@ async function pageOracles(config) {
       penumbra: { measured: shadows.softFar / shadows.softNear, expected: (1.6 + slabHeight / 2) / (1 + slabHeight / 2), nearPx: shadows.softNear, farPx: shadows.softFar },
       hardEdge: { measured: Math.max(shadows.hardNear, shadows.hardFar), limit: 6, nearPx: shadows.hardNear, farPx: shadows.hardFar },
       grazingShadow,
+      ...Object.fromEntries(Object.entries(analytic).map(([label, value]) => [`analytic${label[0].toUpperCase()}${label.slice(1)}`, { measured: value.measured, expected: value.expected, lanes: value.lanes, code: value.code, findings: value.findings }])),
       lampLevel: { measured: lamp.near, expected: lampRadiance(3, 1) },
       lampFalloff: { measured: lamp.near / lamp.far, expected: lampRadiance(3, 1) / lampRadiance(4, 1) },
       superposition: { measured: lamp.both / (near[0] + lamp.near * 0.25), expected: 1 },
@@ -6235,7 +6281,7 @@ export async function runPhysics(connect, DEMO_URL) {
       const entry = outcome.results[backend];
       console.log(`${backend}: GL error ${outcome.glError}, WebGPU errors ${outcome.gpuErrors.length}, WebGPU device ${outcome.deviceState}`);
       if (process.env.TRACE) for (const message of outcome.gpuErrors.slice(0, 4)) console.log(`    gpu error: ${message.slice(0, 400)}`);
-      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["fieldDensityEngine", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06], ["normalUp", 0.04], ["normalUm", 0.04], ["normalVp", 0.04], ["normalVm", 0.04]]) {
+      for (const [name, tolerance] of [["falloff", 0.06], ["lambert", 0.06], ["level", 0.08], ["projection", 0.06], ["penumbra", 0.25], ["lampLevel", 0.08], ["lampFalloff", 0.08], ["superposition", 0.06], ["analyticKey", 0.02], ["analyticAmbient", 0.02], ["analyticLamp", 0.02], ["analyticShadow", 0.02], ["analyticCoat", 0.03], ["reflection", 0.06], ["reflectionAlpha", 0.06], ["reflectionThrough", 0.06], ["volumeAlpha", 0.1], ["fieldDensity", 0.1], ["fieldDensityEngine", 0.1], ["ambientView", 0.06], ["ssrSpecular", 0.06], ["ssrExposure", 0.06], ["ssrExposureBlend", 0.06], ["aoDirect", 0.02], ["aoOpen", 0.06], ["cutoutBelow", 0.02], ["cutoutBlend", 0.06], ["normalUp", 0.04], ["normalUm", 0.04], ["normalVp", 0.04], ["normalVm", 0.04]]) {
         const oracle = entry[name];
         const error = Math.abs(oracle.measured / oracle.expected - 1);
         const ok = error <= tolerance;

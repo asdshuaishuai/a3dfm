@@ -1071,3 +1071,56 @@ pub fn soft_acos(x : Double) -> Double {
     return 2.0 * (df + w)
   }
 }
+
+///|
+// the natural logarithm by the engine's own arithmetic: the ninth double function, and the
+// one with no twin in the toolchain, because nothing in the module calls it, so there is no
+// second implementation to keep equal. x is m · 2^e with m in (1/√2, √2]; ln m is the series
+// of the area hyperbolic tangent on z = (m - 1) / (m + 1), |z| < 0.172, where the odd powers
+// stop changing the sum at the twenty-first; then e · ln 2
+pub fn soft_log(x : Double) -> Double {
+  if x.is_nan() || x < 0.0 {
+    return soft_words(0x7FF80000U, 1)
+  }
+  if x == 0.0 {
+    return soft_words(0xFFF00000U, 0)
+  }
+  if !x.is_finite() {
+    return soft_words(0x7FF00000U, 0)
+  }
+  let bits = x.reinterpret_as_uint64()
+  let biased = ((bits >> 52) & 0x7FFUL).to_int()
+  let mut exponent = biased - 1023
+  let mut mantissa = ((bits & 0x000FFFFFFFFFFFFFUL) | 0x3FF0000000000000UL).reinterpret_as_double()
+  if biased == 0 {
+    // a subnormal is its fraction times 2^-1074: the fraction, 1.f - 1 above, at the
+    // least normal exponent; the loop below counts the rest in
+    mantissa = mantissa - 1.0
+    exponent = -1022
+  }
+  while mantissa < 1.0 {
+    mantissa = mantissa * 2.0
+    exponent = exponent - 1
+  }
+  if mantissa > 1.4142135623730951 {
+    mantissa = mantissa * 0.5
+    exponent = exponent + 1
+  }
+  let z = (mantissa - 1.0) / (mantissa + 1.0)
+  let square = z * z
+  // Horner from the highest odd power down: 1/21, 1/19, …, 1
+  let mut series = 1.0 / 21.0
+  for step in 0..<10 {
+    series = 1.0 / (19 - 2 * step).to_double() + square * series
+  }
+  // ln 2 in two parts, the first with its low bits clear, so that the exponent times it is
+  // exact and is rounded once against the series
+  2.0 * z * series +
+  exponent.to_double() * 1.9082149292705877e-10 +
+  exponent.to_double() * 0.6931471803691238
+}
+
+///|
+pub fn dln(x : Double) -> Double {
+  soft_log(x)
+}

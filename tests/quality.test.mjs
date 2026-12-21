@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { RUNTIME, TIERS, loadTiers, qualityText } from "../scripts/agent/lib.mjs";
+import { RUNTIME, TIERS, loadTiers, qualityText } from "../plugin/lib/lib.mjs";
 import { quality_tier_config, quality_tier_resolution } from "../_build/js/release/build/demo/src/src.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -40,6 +40,9 @@ test("the page's tiers are whole statements, cheapest first, and the two that sh
     assert.equal(quality_tier_config(tier.name).temporalUp, tier.config.temporalUp);
   }
   assert.deepEqual(tiers.map((tier) => tier.scale), [0.5, 0.75, 1]);
+  // the copy the plugin keeps for where the page was never built (plugin/lib/tiers.json,
+  // written by `npm run tiers`) is the page's own table
+  assert.deepEqual(JSON.parse(read("plugin/lib/tiers.json")), tiers);
   // an unknown name is the final tier
   assert.equal(quality_tier_resolution("no-such-tier"), 1);
   assert.deepEqual(quality_tier_config("no-such-tier"), quality_tier_config("final"));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { abi_constants, shader_core } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { engineBytes } from "../scripts/dev/engine.mjs";
+import { engineBytes } from "../plugin/lib/engine.mjs";
 
 // the engine under test: the wasm-gc build, or the one ENGINE_TARGET names
 export const bytes = await engineBytes();

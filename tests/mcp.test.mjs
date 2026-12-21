@@ -7,7 +7,7 @@ import { create_agent_field } from "../_build/js/release/build/packages/runtime/
 import { MCP_MODERN, MCP_VERSION_KEY, bytes, mcpClient } from "./helpers.mjs";
 
 // one MCP server over its stdio pipes, with the small client of tests/helpers.mjs
-const start = (...flags) => mcpClient(process.execPath, ["scripts/agent/mcp.mjs", ...flags]);
+const start = (...flags) => mcpClient(process.execPath, ["plugin/bin/a3dfm.mjs", "mcp", ...flags]);
 
 const VERSION = MCP_VERSION_KEY;
 const modern = MCP_MODERN;
@@ -324,7 +324,7 @@ test("gym steps state time that one call's budget does not reach, and a step bac
     await client.close();
   }
   // and a fresh server replays the logged session to the same answers
-  const replayed = spawnSync(process.execPath, ["scripts/agent/mcp.mjs", "--replay", log], { encoding: "utf8" });
+  const replayed = spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", "mcp", "--replay", log], { encoding: "utf8" });
   assert.equal(replayed.status, 0, replayed.stderr);
   assert.match(replayed.stdout, /3 calls replayed into a fresh engine, every code and hash identical/);
   rmSync(dir, { recursive: true, force: true });
@@ -468,7 +468,7 @@ test("a logged session replays with identical answers, and a tampered log is cau
   assert.notEqual(entries[3].canonical.world, entries[0].canonical.world);
   assert.equal(entries[2].canonical, null);
   assert.equal(entries[5].canonical, null);
-  const replay = (...args) => spawnSync(process.execPath, ["scripts/agent/mcp.mjs", ...args], { encoding: "utf8" });
+  const replay = (...args) => spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", "mcp", ...args], { encoding: "utf8" });
   const good = replay("--replay", log);
   assert.equal(good.status, 0, good.stderr);
   assert.match(good.stdout, /7 calls replayed into a fresh engine, every code and hash identical/);

@@ -13,7 +13,7 @@
 import { execSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import os from "node:os";
-import { connect, toolUrl } from "../agent/lib.mjs";
+import { connect, toolUrl } from "../../plugin/lib/lib.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {

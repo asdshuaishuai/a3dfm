@@ -1,6 +1,11 @@
 ---
 name: a3dfm-scene-authoring
 description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi, sheet and criteria.
+license: AGPL-3.0-only
+compatibility: Requires Node.js 22+ and the a3dfm engine of the release the plugin is bound to (engine.json): a project's own copy when it is that release, else loaded from the release page and kept under PLUGIN_DATA. sheet, visual and a criterion's checks need a checkout of the repository with the showcase page.
+metadata:
+  author: kelthas
+  plugin: a3dfm
 ---
 
 # AgentField-min scene authoring
@@ -10,19 +15,44 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
 
 ## Setup
 
-Two ways to get the server, and both serve the same eight tools:
+This skill is part of the `a3dfm` plugin: guidance, and the tools that carry it out. The engine
+needs no plugin, but the plugin needs the engine, and it is bound to one release of it
+(`engine.json`): its tools run on that release and no other, so that a command means the same to
+the tool that checks a scene and to the page that draws it. The engine is a package like any
+other — a project brings it in from a CDN, npm, GitHub or a download — and the tools find it the
+way the plugin's standard says:
 
-- **The agent suite's package** (`a3dfm-agent-suite-alpha-0.1.zip`, on the release page): unpack it
-  anywhere. It carries the engine and needs Node.js 22+ and nothing else — no checkout, no build.
-  A client's configuration names it: `{ "mcpServers": { "a3dfm": { "command": "node", "args":
-  ["<suite>/scripts/agent/mcp.mjs"] } } }`.
-- **A checkout** of the repository: `npm run build`, then `"args": ["scripts/agent/mcp.mjs"]`.
+1. `A3DFM_ENGINE_HOME`: a directory holding `runtime.js`, `engine-gc.wasm` and `engine.wasm`
+   (offline); it is held to the bound release too.
+2. A checkout of the repository: its release build (`npm run build`).
+3. The project a command runs in, when it holds the engine (the `a3dfm` package under
+   `node_modules`, or a directory with the three files). The bound release is used where it lies;
+   another release is refused — bring the project to the bound one, up or down, with
+   `a3dfm engine install` (it names the dependency or the address to change for a project that
+   takes the engine from npm or a CDN, and with `--rewrite` changes the address).
+4. Else the bound release is loaded from its release page (`A3DFM_ENGINE_URL` may name a
+   mirror), checked against the SHA-256 the plugin carries, and kept under `PLUGIN_DATA`;
+   `a3dfm engine install` then puts it into the project (`engine/`) with the lines a page loads
+   it by.
 
-`sheet` draws inside the showcase page, and the checks behind the criteria are the repository's
-tests and oracles: both need the checkout, and in the package they answer that they do
-(`criteria list` works everywhere). Everything else — `inspect`, `applyScene`, `observe`, `tx`,
-`gym`, `rsi`, and `repair` on the command line — runs headless in either. The complete guide is
-`docs/usage.md` in the checkout and `usage.md` in the package.
+Start in a project with `../../bin/a3dfm.mjs doctor` (two directories up from this skill): it
+says what the project holds, whether that is the bound release, and whether the engine loads.
+
+- **A client that loads Agent Plugins** reads the plugin's `plugin.json` and starts the server
+  itself (`mcp.json`: `./bin/a3dfm.mjs mcp`), and the hooks the same way (`hooks.json`).
+- **ZCode, Claude Code and the like** read `.claude-plugin/plugin.json` and `.mcp.json` in the same
+  directory.
+- **Any MCP client** can be told by hand, `<plugin>` being the plugin's directory:
+  `{ "mcpServers": { "a3dfm": { "command": "node", "args": ["<plugin>/bin/a3dfm.mjs", "mcp"] } } }`.
+- **The command line** without a client: `node <plugin>/bin/a3dfm.mjs lint scene.mjs`; in a
+  checkout `npm run agent -- lint plugin/scenes/orbital.mjs`.
+
+All of them serve the same tools. `sheet` draws inside the showcase page, and the checks behind
+the criteria are the repository's tests and oracles: both need the checkout, and elsewhere they
+answer that they do (`criteria list` works everywhere). Everything else — `inspect`, `applyScene`,
+`observe`, `tx`, `gym`, `rsi`, and `repair` on the command line — runs headless anywhere. The
+complete guide (in Chinese) is `docs/usage.md` in the checkout, and `a3dfm schema` prints the
+whole API reference.
 
 ## The loop
 
@@ -165,7 +195,7 @@ A chapter that is expensive to model can be written out once and loaded afterwar
   field from tick to tick: `observe().timeMode` reads `"stateful"`, and a tick weighs more than one
   simulation step, so `renderAt`, `sampleScatter` and `still` throw `AF206` on a tick one call does
   not reach. Call `warmSimulation(tick)` until `done`, or let `gym`, `lint` and `sheet` do it;
-  `scripts/agent/scenes/lingering.mjs` is the example.
+  `plugin/scenes/lingering.mjs` in a checkout is the example.
 - **A run owns its revisions.** `rsi` is refused while `tx` has a revision open: commit or roll back first.
 - **A hard constraint needs a mutation that can repair it.** Each candidate is one mutation, so a
   constraint no single mutation can satisfy (the subject on the centre probe while two mutations are
@@ -173,6 +203,6 @@ A chapter that is expensive to model can be written out once and loaded afterwar
 
 ## Sessions
 
-Start the server with `--log session.jsonl` and every call is recorded with its hashes;
-`node scripts/agent/mcp.mjs --replay session.jsonl` replays the calls that changed something into a fresh
+Start the server with `mcp --log session.jsonl` and every call is recorded with its hashes;
+`a3dfm mcp --replay session.jsonl` replays the calls that changed something into a fresh
 engine and fails on the first hash that differs.

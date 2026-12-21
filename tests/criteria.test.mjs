@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { CRITERIA, FAMILIES, HISTORY, STATES, byId, select, tables } from "../scripts/agent/criteria/registry.mjs";
-import { makeReceipt, parseOracles, parseTap, runCriteria } from "../scripts/agent/criteria/run.mjs";
+import { CRITERIA, FAMILIES, HISTORY, STATES, byId, select, tables } from "../plugin/lib/criteria/registry.mjs";
+import { makeReceipt, parseOracles, parseTap, runCriteria } from "../plugin/lib/criteria/run.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const command = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
+const command = (...args) => spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", ...args], { encoding: "utf8" });
 
 test("the register holds the four baselines: ids unique and numbered in order, a state of the six, and every run naming a test, an oracle or a frames environment that exists", () => {
   const ids = CRITERIA.map((criterion) => criterion.id);
@@ -139,7 +139,7 @@ test("the criteria command lists, runs and documents from the command line", () 
 });
 
 test("the MCP server's criteria tool lists, runs and refuses an unknown id", async () => {
-  const { createSession, callTool } = await import("../scripts/agent/mcp.mjs");
+  const { createSession, callTool } = await import("../plugin/lib/mcp.mjs");
   const session = createSession();
   const call = (args) => callTool(session, { name: "criteria", arguments: args }, "2026-07-28");
   const listed = await call({ action: "list", prefix: "PH" });

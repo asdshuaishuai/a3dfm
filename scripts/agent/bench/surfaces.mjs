@@ -5,8 +5,8 @@
 // generic tool that runs any engine method and answers with its whole result
 // as JSON, and the flat reference in the system prompt. Both answer a tool call
 // with { text, isError }; both hand the run the engine to judge.
-import { flatReference, loadEngine, plain } from "../lib.mjs";
-import { callTool, createSession, INSTRUCTIONS, TOOL_LIST } from "../mcp.mjs";
+import { flatReference, loadEngine, plain } from "../../../plugin/lib/lib.mjs";
+import { callTool, createSession, INSTRUCTIONS, TOOL_LIST } from "../../../plugin/lib/mcp.mjs";
 
 const MODERN = "2026-07-28";
 // a result the control surface may return, in bytes; the whole scene of a big

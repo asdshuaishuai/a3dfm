@@ -1,4 +1,4 @@
-// A scene is one function of the engine. See scripts/agent/agent.mjs for the tools
+// A scene is one function of the engine. See plugin/bin/a3dfm.mjs for the tools
 // that lint it, step through it and render contact sheets of it.
 //
 // A scatter field is a function of the tick unless it carries a share of itself

@@ -1,34 +1,48 @@
-// Agent-facing tools for AgentField-min, in the spirit of a closed authoring
-// loop: the engine describes its own API, explains every rejected command,
-// lints a scene, and lets an agent step through time deterministically.
+// The plugin's command line, the `a3dfm` behind bin/a3dfm.mjs: agent-facing tools for
+// AgentField-min in the spirit of a closed authoring loop — the engine describes its own
+// API, explains every rejected command, lints a scene, and lets an agent step through time
+// deterministically. The MCP server (mcp.mjs) is the `mcp` command here.
 //
-//   node scripts/agent/agent.mjs schema [--json]        API reference (llms.txt style) or JSON
-//   node scripts/agent/agent.mjs lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
-//   node scripts/agent/agent.mjs observe scene.mjs [--tick N] [--json]
-//   node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
-//   node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
-//   node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
+//   plugin/bin/a3dfm.mjs mcp [--log session.jsonl] | --replay session.jsonl | --tools
+//                                        the MCP server on stdio (what mcp.json launches)
+//   plugin/bin/a3dfm.mjs schema [--json]        API reference (llms.txt style) or JSON
+//   plugin/bin/a3dfm.mjs inspect [topic]        the API by topic, as the MCP tool inspect does
+//   plugin/bin/a3dfm.mjs lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
+//   plugin/bin/a3dfm.mjs observe scene.mjs [--tick N] [--json]
+//   plugin/bin/a3dfm.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
+//   plugin/bin/a3dfm.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
+//   plugin/bin/a3dfm.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
 //                                        run one controlled improvement; the spec is a JSON file or inline JSON
-//   node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
+//   plugin/bin/a3dfm.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
 //                                        [--backend webgl2|webgpu] [--session ep.json]
 //                                        [--quality final|preview|interactive]
 //                                        [--width 768] [--height 480] [--columns 3]; the sheet goes to tmp/sheet.png
 //                                        (drawn with the statement of a page tier, final by default)
-//   node scripts/agent/agent.mjs diff actual.png reference.png [--out diff.png]
+//   plugin/bin/a3dfm.mjs diff actual.png reference.png [--out diff.png]
 //                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
-//   node scripts/agent/agent.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
+//   plugin/bin/a3dfm.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
 //                                        [--out frame.png] [--diff-out diff.png]
 //                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
-//   node scripts/agent/agent.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
-//   node scripts/agent/agent.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
+//   plugin/bin/a3dfm.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
+//   plugin/bin/a3dfm.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
 //                                        the criteria of the four baselines (docs/baselines-and-repair-workflow.md)
-//   node scripts/agent/agent.mjs criteria run <id|TM|PH|MO|CC|all> [...] [--status 现有] [--browser] [--json]
+//   plugin/bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [...] [--status 现有] [--browser] [--json]
 //                                        the tests and oracles behind them; a pixel criterion needs --browser
 //                                        and the verification browser (CDP_URL, DEMO_URL); exit 1 on a failure
-//   node scripts/agent/agent.mjs criteria receipt [--out file.json] [--browser]
+//   plugin/bin/a3dfm.mjs criteria receipt [--out file.json] [--browser]
 //                                        what a run of all of them read: commit, tree, environment, every result
-//   node scripts/agent/agent.mjs criteria doc
+//   plugin/bin/a3dfm.mjs criteria doc
 //                                        the four tables the baselines document carries, printed from the register
+//   plugin/bin/a3dfm.mjs tiers                 the page's quality tiers as JSON (`npm run tiers` keeps a copy for the plugin)
+//   plugin/bin/a3dfm.mjs engine                the release the plugin is bound to, what this project holds, and whether they agree;
+//                                        engine install [--dir D] [--rewrite] brings the project to the bound release,
+//                                        engine forget drops the kept copy of it
+//   plugin/bin/a3dfm.mjs doctor [--json]      what this copy of the plugin is, has, and can reach
+//   plugin/bin/a3dfm.mjs version [--json]
+//
+// In a checkout the same commands are `npm run agent -- <command>` (and `npm run mcp`). The
+// entry is .mjs on purpose: it is a module by its extension, so it runs the same under every
+// Node 22 whether or not a package.json sits above it.
 //
 // A scene file default-exports one function of the engine:
 //
@@ -38,28 +52,41 @@
 //     engine.camera([4, 3, 6], [0, 0.5, 0]);
 //   };
 //
-// schema, lint, observe and gym need Node and a release build (`npm run build`)
-// and no browser. sheet also needs the demo server and a browser with a DevTools
-// port (CDP_URL, DEMO_URL, as for scripts/check/gpu.mjs). The same engine is an
-// MCP server (scripts/agent/mcp.mjs); what both share is in scripts/agent/lib.mjs. A gym step applies its
-// actions (`[{ method, args }]`) and then advances; every call replays the scene
-// and the logged steps from tick 0, so the same session always gives the same
-// observation. `--compact` prints the step as engine.observeText() text (what
-// changed since the previous step) instead of the full projection, and `observe`
-// prints the scene as one compact listing. `rsi` is the improvement loop of
-// design doc §11 without a page: the scene is replayed to --tick (default 0),
-// then engine.rsi runs the objective spec (target entity id, metrics, hard
-// constraints, mutations, budget, acceptance; see `agent.mjs schema`) and the
-// answer is printed: what stopped the run, the baseline and the best score, one
-// line per candidate. --target overrides spec.target; it needs no browser.
+// schema, inspect, lint, observe, gym and rsi need Node and the engine (a release build in a
+// checkout, `npm run build`; the published files in the plugin's package) and no browser.
+// sheet also needs the demo server and a browser with a DevTools port (CDP_URL, DEMO_URL,
+// as for scripts/check/gpu.mjs). A gym step applies its actions (`[{ method, args }]`) and
+// then advances; every call replays the scene and the logged steps from tick 0, so the same
+// session always gives the same observation. `--compact` prints the step as
+// engine.observeText() text (what changed since the previous step) instead of the full
+// projection, and `observe` prints the scene as one compact listing. `rsi` is the improvement
+// loop of design doc §11 without a page: the scene is replayed to --tick (default 0), then
+// engine.rsi runs the objective spec (target entity id, metrics, hard constraints, mutations,
+// budget, acceptance; see `a3dfm schema`) and the answer is printed: what stopped the run,
+// the baseline and the best score, one line per candidate. --target overrides spec.target;
+// it needs no browser.
 //
 // Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable.
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { failures, loadEngine, loadLevers, loadTiers, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText, TIERS } from "./lib.mjs";
+import { fileURLToPath } from "node:url";
+import { bound, canonical, forgetEngine, inProject, installEngine, isRelease, locateEngine } from "./engine.mjs";
+import { HAS_PAGE, NO_PAGE, PLUGIN, ROOT, failures, identity, indexText, loadEngine, loadLevers, loadTiers, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText, topicText, TIERS } from "./lib.mjs";
+import { serveMain } from "./mcp.mjs";
 import { CRITERIA, FAMILIES, select, tables } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
+
+// the plugin's manifest: plugin.json at the plugin's root, when this is one
+async function manifest() {
+  try {
+    const { name, version } = JSON.parse(await readFile(new URL("plugin.json", PLUGIN), "utf8"));
+    return { name, version };
+  } catch {
+    return null;
+  }
+}
 
 async function commandSchema(options) {
   const engine = await loadEngine();
@@ -323,16 +350,163 @@ async function commandCriteria(options) {
   return outcome.summary.fail > 0 ? 1 : 0;
 }
 
-const commands = { schema: commandSchema, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair, criteria: commandCriteria };
+const commands = { mcp: (options) => serveMain(options), schema: commandSchema, inspect: commandInspect, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair, criteria: commandCriteria, tiers: commandTiers, engine: commandEngine, doctor: commandDoctor, version: commandVersion };
 
-const { command, options } = parse(process.argv.slice(2));
-if (!commands[command]) {
-  console.error("usage: node scripts/agent/agent.mjs <schema|lint|observe|gym|rsi|sheet|diff|visual|repair|criteria> ... (see the header of this file)");
-  process.exit(2);
+const USAGE = `usage: a3dfm <command> ...
+
+  mcp        the MCP server on stdio: [--log session.jsonl] | --replay session.jsonl | --tools
+  schema     the API reference (llms.txt), or --json
+  inspect    the API by topic: [topic] (no topic lists them)
+  lint       lint a scene file: scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
+  observe    the scene as one compact listing: scene.mjs [--tick N] [--json]
+  gym        reset scene.mjs --session ep.json [--ticks N] | step --session ep.json --ticks N [--actions '<json>']
+  rsi        one controlled improvement: scene.mjs --spec spec.json [--target N] [--tick N] [--tier T] [--json]
+  sheet      a contact sheet: scene.mjs --ticks 0,30,60 [--out file.png] [--backend B] [--quality Q]
+  diff       two PNGs against each other: actual.png reference.png [--out diff.png] [--max-mean N] ...
+  visual     a scene against a reference PNG: scene.mjs --ref reference.png [--tick N] ...
+  repair     fix framing and physics findings: scene.mjs [--tick N] [--max-rounds N] [--json]
+  criteria   the criteria of the four baselines: list | run <id|prefix|all> | receipt | doc
+  engine     the release the plugin is bound to and what this project holds: [install [--dir D] [--rewrite] | forget]
+  doctor     what this copy of the plugin is, has, and can reach [--json]
+  version    the plugin's version [--json]
+
+every command and flag is written out in the header of plugin/lib/cli.mjs`;
+
+// the entry's one call: the exit code of the command, with what a command throws reported
+// as one line (the command line is what an agent reads, so the reason comes first)
+export async function run(argv) {
+  const { command, options } = parse(argv);
+  if (!command || command === "help" || options.help === true) {
+    (command ? console.log : console.error)(USAGE);
+    return command ? 0 : 2;
+  }
+  const handler = commands[command];
+  if (!handler) {
+    console.error(`a3dfm: no command "${command}"\n\n${USAGE}`);
+    return 2;
+  }
+  try {
+    return await handler(options);
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    return 1;
+  }
 }
-try {
-  process.exit(await commands[command](options));
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exit(1);
+
+// the API by topic, the text the MCP tool `inspect` answers with; `lint` there reads the
+// session's scene, which the command line does not have
+async function commandInspect(options) {
+  const [topic] = options.positionals;
+  if (topic === "lint") throw new Error('there is no scene here to read: lint takes a scene file (a3dfm lint scene.mjs); over MCP, inspect({ topic: "lint" }) reads the session\'s scene');
+  const engine = await loadEngine();
+  const schema = engine.apiSchema();
+  if (topic === undefined) {
+    console.log(indexText(schema));
+    return 0;
+  }
+  const text = topicText(schema, engine.diagnosticCodes(), topic, engine.fieldOpcodes?.(), await loadLevers(), await loadTiers());
+  if (text === undefined) throw new Error(`unknown topic "${topic}": inspect with no topic lists them`);
+  console.log(text);
+  return 0;
+}
+
+// what the project a command runs in holds of the engine, against the release the plugin is
+// bound to: the same lines in `a3dfm engine` and in `a3dfm doctor`
+function projectLines(lock, project = process.cwd()) {
+  const local = inProject(project);
+  if (!local) return ["project: no engine here — a tool loads the bound release and keeps it; a3dfm engine install puts it into the project"];
+  if (local.kind === "npm") return [`project: the engine from npm (${local.from}); a3dfm engine install says the dependency to change`];
+  if (local.kind === "address") {
+    return [local.base === canonical(lock) ? `project: its page loads the bound release from ${local.base}` : `project: its page loads the engine from ${local.base}, not the bound release — a3dfm engine install --rewrite changes it`];
+  }
+  return [`project: ${local.from}, ${isRelease(local.dir, lock) ? "the bound release" : "another release — a3dfm engine install replaces it with the bound one"}`];
+}
+
+// the release the plugin is bound to, what this project holds, and where a tool here loads
+// the engine from; `install` brings the project to the bound release, `forget` drops the
+// kept copy of it
+async function commandEngine(options) {
+  const [action] = options.positionals;
+  const lock = await bound();
+  if (action === "forget") {
+    console.log(`the kept copy of ${lock.release} is dropped`);
+    return 0;
+  }
+  if (action === "install") {
+    const result = await installEngine({ dir: options.dir ?? null, rewrite: options.rewrite === true });
+    console.log(result.lines.join("\n"));
+    return result.code;
+  }
+  if (action !== undefined) throw new Error(`engine takes install [--dir D] [--rewrite] or forget, and alone it says where the engine is; not ${action}`);
+  console.log(`this plugin is bound to ${lock.release} (a3dfm ${lock.version}, Protocol ${lock.protocol} / Plan ${lock.plan})`);
+  for (const line of projectLines(lock)) console.log(line);
+  try {
+    console.log(`a tool here loads: ${(await locateEngine()).from}`);
+  } catch (error) {
+    console.log(`a tool here refuses: ${error.message}`);
+  }
+  return 0;
+}
+
+// what this copy is and can reach, for the first minutes after an install: the version, the
+// release of the engine it is bound to and what this project holds of the engine, where a tool
+// loads the engine from, whether the page and the repository's tests are here, and the two
+// variables a plugin client gives its subprocesses. Exit 0 when the engine loads: that is
+// what every other command needs first
+async function commandDoctor(options) {
+  const self = await identity();
+  const lock = await bound();
+  const report = {
+    a3dfm: self.version,
+    release: self.release,
+    copy: self.where,
+    plugin: await manifest(),
+    node: process.version,
+    bound: { release: lock.release, version: lock.version, protocol: lock.protocol, plan: lock.plan },
+  };
+  const lines = [`a3dfm ${self.version}${self.release ? ` (the release ${self.release})` : ""}: ${self.where}`];
+  lines.push(report.plugin ? `plugin: ${report.plugin.name} ${report.plugin.version} (plugin.json)` : "plugin: no plugin.json beside lib/ — not a plugin root");
+  lines.push(`node ${process.version}${Number(process.versions.node.split(".")[0]) < 22 ? "  (Node 22 or newer is needed)" : ""}`);
+  lines.push(`engine bound to: ${lock.release} (a3dfm ${lock.version}, Protocol ${lock.protocol} / Plan ${lock.plan})`);
+  for (const line of projectLines(lock)) lines.push(line);
+  report.page = HAS_PAGE;
+  report.tests = existsSync(new URL("tests/", ROOT));
+  lines.push(HAS_PAGE ? "page: built here, so sheet, visual and a criterion's pixel check run" : `page: not here — ${NO_PAGE}`);
+  lines.push(report.tests ? "criteria: the repository's tests are here, so criteria run works" : "criteria: the repository's tests are not here — criteria list works, criteria run needs a checkout");
+  report.pluginRoot = process.env.PLUGIN_ROOT ?? null;
+  report.pluginData = process.env.PLUGIN_DATA ?? null;
+  lines.push(process.env.PLUGIN_DATA ? `PLUGIN_DATA ${process.env.PLUGIN_DATA} (where the engine is kept and the hooks keep their memory)` : "PLUGIN_DATA not set: no plugin client started this, so a loaded engine and the hooks' memory go to the system's temporary directory");
+  try {
+    const source = await locateEngine();
+    report.engine = { from: source.from, release: source.release, wasm: fileURLToPath(source.wasm("wasm-gc")), runtime: fileURLToPath(source.runtime) };
+    lines.push(`engine: ${source.from}`);
+    const engine = await loadEngine();
+    report.engine.protocol = engine.exports.protocol_version();
+    report.engine.plan = engine.exports.plan_version();
+    lines.push(`engine: Protocol ${report.engine.protocol} / Plan ${report.engine.plan}, loaded`);
+    lines.push("ok");
+  } catch (error) {
+    report.error = error.message;
+    lines.push(`engine: cannot load it — ${error.message}`);
+    lines.push("not ok");
+  }
+  if (options.json) console.log(JSON.stringify(report, null, 2));
+  else console.log(lines.join("\n"));
+  return report.error ? 1 : 0;
+}
+
+// the page's tiers as the plugin keeps them (`npm run tiers` writes plugin/lib/tiers.json):
+// what a tool reads where the page was never built, and what tests/quality.test.mjs holds
+// to the page's own table
+async function commandTiers() {
+  console.log(JSON.stringify(await loadTiers(), null, 1));
+  return 0;
+}
+
+async function commandVersion(options) {
+  const self = await identity();
+  const plugin = await manifest();
+  if (options.json) console.log(JSON.stringify({ a3dfm: self.version, release: self.release, plugin }, null, 2));
+  else console.log(`a3dfm ${self.version}${self.release ? ` (the release ${self.release})` : ""}${plugin ? `  plugin ${plugin.name} ${plugin.version}` : ""}`);
+  return 0;
 }

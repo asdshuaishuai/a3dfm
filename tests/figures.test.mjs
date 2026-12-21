@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
-import buildWatcherHead from "../scripts/agent/scenes/figures/watcher_head.mjs";
+import buildWatcherHead from "../plugin/scenes/figures/watcher_head.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);

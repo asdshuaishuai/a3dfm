@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "a3dfm",
+  "version": "0.1.0",
+  "displayName": "a3dfm",
+  "description": "Guidance and tools for agents using a3dfm, a deterministic 3D engine for the browser (MoonBit, WebGPU with a WebGL2 fallback): skills that say how to build, check and improve scenes, and the MCP server and command line that carry it out. Bound to one release of the engine and carrying none of it: the engine is a package a project brings in from a CDN, npm, GitHub or a download.",
+  "author": {
+    "name": "kelthas",
+    "url": "https://github.com/asdshuaishuai"
+  },
+  "homepage": "https://asdshuaishuai.github.io/a3dfm/",
+  "repository": "https://github.com/asdshuaishuai/a3dfm",
+  "license": "AGPL-3.0-only",
+  "keywords": ["3d", "webgpu", "webgl2", "wasm", "moonbit", "mcp", "scene", "deterministic"]
+}

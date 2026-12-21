@@ -1,0 +1,65 @@
+[
+ {
+  "name": "interactive",
+  "scale": 0.5,
+  "config": {
+   "ssr": false,
+   "ao": false,
+   "bloom": false,
+   "softShadows": false,
+   "parallaxOcclusion": false,
+   "refraction": false,
+   "sceneIndirect": false,
+   "antialias": true,
+   "ssrDenoise": false,
+   "aoBilateral": false,
+   "volumeDenoise": true,
+   "anisotropy": 2,
+   "volumeResolution": 0.25,
+   "volumeSteps": 28,
+   "temporalUp": true
+  }
+ },
+ {
+  "name": "preview",
+  "scale": 0.75,
+  "config": {
+   "ssr": false,
+   "ao": true,
+   "bloom": true,
+   "softShadows": false,
+   "parallaxOcclusion": true,
+   "refraction": true,
+   "sceneIndirect": false,
+   "antialias": true,
+   "ssrDenoise": false,
+   "aoBilateral": true,
+   "volumeDenoise": true,
+   "anisotropy": 8,
+   "volumeResolution": 0.5,
+   "volumeSteps": 48,
+   "temporalUp": true
+  }
+ },
+ {
+  "name": "final",
+  "scale": 1,
+  "config": {
+   "ssr": true,
+   "ao": true,
+   "bloom": true,
+   "softShadows": true,
+   "parallaxOcclusion": true,
+   "refraction": true,
+   "sceneIndirect": true,
+   "antialias": true,
+   "ssrDenoise": true,
+   "aoBilateral": true,
+   "volumeDenoise": true,
+   "anisotropy": 16,
+   "volumeResolution": 0.5,
+   "volumeSteps": 64,
+   "temporalUp": false
+  }
+ }
+]

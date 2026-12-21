@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes, scene } from "./helpers.mjs";
-import { REPAIRS, SCENES, TOPICS } from "../scripts/agent/lib.mjs";
+import { REPAIRS, SCENES, TOPICS } from "../plugin/lib/lib.mjs";
 
 test("rejected commands explain themselves with a code, a parameter and a range", () => {
   const engine = create_agent_field(bytes);
@@ -603,7 +603,7 @@ test("the ML diffusion interfaces accept exactly the ranges the schema table dec
 });
 
 test("the agent tools lint, step and document the engine from the release build", () => {
-  const spawn = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
+  const spawn = (...args) => spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", ...args], { encoding: "utf8" });
   const run = (...args) => {
     const result = spawn(...args);
     assert.equal(result.status, 0, result.stderr);
@@ -614,19 +614,19 @@ test("the agent tools lint, step and document the engine from the release build"
   const schema = JSON.parse(run("schema", "--json"));
   assert.ok(schema.commands.length >= 15 && schema.diagnostics.length >= 15);
   // a scene full of mistakes fails with named findings
-  const failed = spawn("lint", "scripts/agent/scenes/broken.mjs", "--json");
+  const failed = spawn("lint", "plugin/scenes/broken.mjs", "--json");
   assert.equal(failed.status, 1);
   const broken = JSON.parse(failed.stdout);
   const codes = [...broken.diagnostics.flatMap((entry) => entry.diagnostics.map((item) => item.code)), ...broken.lint.findings.map((finding) => finding.code)];
   for (const code of ["AF101", "AF201", "AF202", "AF311"]) assert.ok(codes.includes(code), `${code} missing from ${codes}`);
   assert.ok(broken.diagnostics.some((entry) => entry.diagnostics.some((item) => /did you mean color\?/.test(item.message))));
-  assert.match(spawn("lint", "scripts/agent/scenes/broken.mjs").stdout, /AF202 track: id must be an integer from 1 to 128; got 130/);
-  const clean = JSON.parse(run("lint", "scripts/agent/scenes/orbital.mjs", "--tick", "60", "--json"));
+  assert.match(spawn("lint", "plugin/scenes/broken.mjs").stdout, /AF202 track: id must be an integer from 1 to 128; got 130/);
+  const clean = JSON.parse(run("lint", "plugin/scenes/orbital.mjs", "--tick", "60", "--json"));
   assert.deepEqual(clean.failures, []);
   assert.equal(clean.lint.inView, 4);
   // the gym replays deterministically: the same steps give the same observation
   const session = mkdtempSync(join(tmpdir(), "agentfield-gym-")) + "/ep.json";
-  run("gym", "reset", "scripts/agent/scenes/orbital.mjs", "--session", session, "--watch", "3");
+  run("gym", "reset", "plugin/scenes/orbital.mjs", "--session", session, "--watch", "3");
   const first = JSON.parse(run("gym", "step", "--session", session, "--ticks", "60", "--actions", JSON.stringify([{ method: "scale", args: [3, [0.4, 0.4, 0.4]] }]), "--watch", "3"));
   const second = JSON.parse(run("gym", "step", "--session", session, "--ticks", "60", "--actions", "[]", "--watch", "3"));
   assert.equal(first.tick, 60);
@@ -651,19 +651,19 @@ test("the agent tools lint, step and document the engine from the release build"
 });
 
 test("a scene with a field that carries lints clean, and the gym steps it past what one call's budget affords", () => {
-  const spawn = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
+  const spawn = (...args) => spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", ...args], { encoding: "utf8" });
   const run = (...args) => {
     const result = spawn(...args);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
-  const clean = JSON.parse(run("lint", "scripts/agent/scenes/lingering.mjs", "--tick", "40", "--json"));
+  const clean = JSON.parse(run("lint", "plugin/scenes/lingering.mjs", "--tick", "40", "--json"));
   assert.deepEqual(clean.failures, []);
   assert.equal(clean.lint.inView, 3);
   // the scene is state time, and 200 ticks of it weigh more than one call's
   // step budget: the tool warms them in slices and replays to the same bits
   const session = mkdtempSync(join(tmpdir(), "agentfield-gym-")) + "/ep.json";
-  run("gym", "reset", "scripts/agent/scenes/lingering.mjs", "--session", session);
+  run("gym", "reset", "plugin/scenes/lingering.mjs", "--session", session);
   const stepped = JSON.parse(run("gym", "step", "--session", session, "--ticks", "200"));
   assert.equal(stepped.tick, 200);
   assert.equal(stepped.replayEnvelope.timeMode, "stateful");

@@ -1,0 +1,12 @@
+{
+  "release": "alpha-0.1",
+  "version": "0.1.0",
+  "protocol": 74,
+  "plan": 75,
+  "url": "https://github.com/asdshuaishuai/a3dfm/releases/download/{release}/",
+  "sha256": {
+    "runtime.js": "c22fbc350245f279f59517b7cd9c36da45ca78bcc01470982767fc52e630b584",
+    "engine-gc.wasm": "86b4422a3f191cf229ecd0789c5b2412091a28dbc3326fa856d3cac4553a8802",
+    "engine.wasm": "00095ea10e809790db47e4f3ce05aef30f1b01cf184aaa26a4d4d05da313374f"
+  }
+}

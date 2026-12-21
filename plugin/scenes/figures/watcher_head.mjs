@@ -6,7 +6,7 @@
 // studio with a key light and two practicals.
 //
 // The handle the builder returns is what tests/figures.test.mjs addresses; a
-// scene run through `agent.mjs` ignores it.
+// scene run through `a3dfm lint` ignores it.
 
 const watcherBust = {
   name: "watcher-bust",

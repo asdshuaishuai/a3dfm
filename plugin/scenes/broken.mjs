@@ -1,4 +1,4 @@
-// Every line here is a mistake an author is likely to make; `node scripts/agent/agent.mjs lint`
+// Every line here is a mistake an author is likely to make; `plugin/bin/a3dfm.mjs lint`
 // names each one.
 export default (engine) => {
   engine.reset(7);

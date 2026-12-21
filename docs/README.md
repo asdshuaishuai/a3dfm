@@ -1,6 +1,6 @@
 # docs 索引
 
-[《使用说明》](usage.md)（`usage.md`，随发布物与 agent 套件的包一起发）与设计文档都在这里，用中文写；标识符、命令与测试名保持英文。工作区的英文说明在上一级的 `AGENTS.md`。
+[《使用说明》](usage.md)（`usage.md`）与设计文档都在这里，用中文写；标识符、命令与测试名保持英文。工作区的英文说明在上一级的 `AGENTS.md`。
 
 ## 读什么，按什么顺序
 
@@ -24,10 +24,10 @@
 
 ## 约定
 
-- **Agent 技能文件**：仓库根的 `SKILL.md` 是给 MCP 服务器使用者（模型）看的工作流与陷阱清单，用英文写，内容与 `llms.txt`、工具描述同源；改工具或示例时一起改。
+- **Agent 插件**：`plugin/` 是 agent 插件（按 Agent Plugins 标准打包，用英文写）：`plugin/skills/a3dfm-scene-authoring/SKILL.md` 是给 MCP 服务器使用者（模型）看的工作流与陷阱清单，内容与 `llms.txt`、工具描述同源；改工具或示例时一起改。插件不内置引擎，绑定引擎的一个发布（《使用说明》第 7 节）。
 - **审计日志只追加**：每个落地的功能在权威文档 §20.1 加一条，带证据（哈希、像素读回、GL error），后面依次是 §20.2（未覆盖）与 §20.3（恢复顺序）。总目标在 §20.2 还有条目时视为未完成，没有证据不要改这一点。**2026-12-04 用户确认当前目标达成（v0.1 收尾）**：§20.2 的条目从此是下一版本的输入，逐项现状以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 的清单为准；此后新发现的缺口写进那份清单并落位到 V2 路线图，落地时仍在 §20.1 记证据。
 - **引用章节时带文档名**：三份文档都有 §1、§2……，写“设计文档 §20.2”而不是只写“§20.2”。
-- **脚本与测试的路径**以仓库根目录的 `package.json` 和 `AGENTS.md` 的 Commands 为准；文档里的路径改动时一起改。2026-12-03 完成独立根仓 `a3dfm` 目录标准化：拆掉原 `agentfield-min/` 套娃层，划分为 `packages/{core,wasm,runtime}`、`demo/{src,web}`、`docs/`、`scripts/{dev,check,agent}` 与 `tests/`。
+- **脚本与测试的路径**以仓库根目录的 `package.json` 和 `AGENTS.md` 的 Commands 为准；文档里的路径改动时一起改。2026-12-03 完成独立根仓 `a3dfm` 目录标准化：拆掉原 `agentfield-min/` 套娃层，划分为 `packages/{core,wasm,runtime}`、`demo/{src,web}`、`docs/`、`scripts/{dev,check,agent}` 与 `tests/`；2026-12-21 起 agent 的工具与技能是 `plugin/` 里的插件，`scripts/agent/` 只留模型行为基准。
 - **不改 `reference/vork/`**：`vork-source-analysis.md` 引用了它的行号。
 - **V2 是开发阶段的代号，不是版本号**（用户，2026-12-11）：既不是 2.0 也不是 0.2。路线图里的 V2.1–V2.5 是前一版计划里五段的编号；“V2 新计划”是 2026-12-11 定向后的计划，在一页纸 `agentfield-status-and-plan.md` 第 6 节；V2 剩余与新计划的具体开发计划叫 **V2.1 开发计划**：路线图 §七（2026-12-04）是前一版，`v2.1-dev-plan.md` 是 2026-12-11 的更新版，只有这一份（用户同日稍后定）。对外发布的版本号在发布分支 `release/alpha` 上的 `docs/release-alpha.md` 里定。
 - **分支**（2026-12-11 定，2026-12-21 改）：`main` 是当前版本与文档；`dev` 是新计划的开发集成，每个工作包从它切一个分支、做完合回去；`alpha-2` 是 alpha 的发布线，标签 `alpha-0.1` 打在它的头上（旧的 `release/alpha` 只放过一份对着旧 `main` 的发布注意事项，已删）。发布怎么做在一页纸第 9 节。

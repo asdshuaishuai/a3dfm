@@ -29,8 +29,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
-import { compareImages, composeSideBySide, cropImage, decodePng, encodePng, resizeImage } from "../agent/visual.mjs";
+import { CDP_URL, DEMO_URL, connect, toolUrl } from "../../plugin/lib/lib.mjs";
+import { compareImages, composeSideBySide, cropImage, decodePng, encodePng, resizeImage } from "../../plugin/lib/visual.mjs";
 
 const DEFAULT_CROPS = {
   full: [0, 0, 1, 1],

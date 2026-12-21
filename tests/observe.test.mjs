@@ -325,7 +325,7 @@ test("observeText is in the schema and explains an unknown key like any command"
 });
 
 test("the agent tools observe a scene and step a session compactly", () => {
-  const spawn = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
+  const spawn = (...args) => spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", ...args], { encoding: "utf8" });
   const folder = mkdtempSync(join(tmpdir(), "a3dfm-observe-"));
   const sceneFile = join(folder, "scene.mjs");
   writeFileSync(sceneFile, 'export default (engine) => {\n  engine.reset(4);\n  engine.spawn({ shape: "orb", position: [0, 0.5, 0] });\n  engine.camera([3, 2, 4], [0, 0.5, 0]);\n};\n');

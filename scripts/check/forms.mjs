@@ -11,16 +11,16 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { renderSheet, sceneSource } from "../agent/lib.mjs";
+import { renderSheet, sceneSource } from "../../plugin/lib/lib.mjs";
 
 const FORMS = [
-  ["mechanical", "scripts/agent/scenes/forms/mechanical.mjs"],
-  ["axial", "scripts/agent/scenes/forms/axial.mjs"],
-  ["multi-leg", "scripts/agent/scenes/forms/multileg.mjs"],
-  ["humanoid", "scripts/agent/scenes/forms/humanoid.mjs"],
-  ["winged", "scripts/agent/scenes/forms/winged.mjs"],
-  ["mixed-limbs", "scripts/agent/scenes/forms/mixedlimbs.mjs"],
-  ["plant", "scripts/agent/scenes/forms/plant.mjs"],
+  ["mechanical", "plugin/scenes/forms/mechanical.mjs"],
+  ["axial", "plugin/scenes/forms/axial.mjs"],
+  ["multi-leg", "plugin/scenes/forms/multileg.mjs"],
+  ["humanoid", "plugin/scenes/forms/humanoid.mjs"],
+  ["winged", "plugin/scenes/forms/winged.mjs"],
+  ["mixed-limbs", "plugin/scenes/forms/mixedlimbs.mjs"],
+  ["plant", "plugin/scenes/forms/plant.mjs"],
 ];
 
 function argument(name, fallback) {

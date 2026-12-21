@@ -37,7 +37,7 @@ import { runTask } from "./bench/run.mjs";
 import { selftest } from "./bench/selftest.mjs";
 import { SURFACES } from "./bench/surfaces.mjs";
 import { GROUPS, TASKS } from "./bench/tasks.mjs";
-import { parse } from "./lib.mjs";
+import { parse } from "../../plugin/lib/lib.mjs";
 
 const USAGE = "usage: node scripts/agent/bench.mjs --models a,b [--surface mcp|raw|both] [--tasks m1,t1] [--runs 1] [--max-rounds 24] [--config file.json] [--out file.json] [--transcripts dir] | --list | --selftest";
 const stamp = (date) => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}-${String(date.getHours()).padStart(2, "0")}${String(date.getMinutes()).padStart(2, "0")}`;

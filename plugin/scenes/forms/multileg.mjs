@@ -5,7 +5,7 @@
 // evaluated world position with the target instead of the joint angles.
 //
 // The handle the builder returns is what the acceptance table addresses; a
-// scene run through `agent.mjs` ignores it.
+// scene run through `a3dfm lint` ignores it.
 
 const walker = {
   name: "multiLeg",

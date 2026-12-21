@@ -10,9 +10,9 @@ import { readFile } from "node:fs/promises";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { headless_export_scene } from "../_build/js/release/build/demo/src/src.js";
 import { sameBytes, sameText } from "./helpers.mjs";
-import { ENGINE_TARGETS, engineBytes, engineUrl } from "../scripts/dev/engine.mjs";
+import { ENGINE_TARGETS, engineBytes, locateEngine } from "../plugin/lib/engine.mjs";
 
-const builds = Object.fromEntries(await Promise.all(ENGINE_TARGETS.map(async (target) => [target, new Uint8Array(await readFile(engineUrl(target)))])));
+const builds = Object.fromEntries(await Promise.all(ENGINE_TARGETS.map(async (target) => [target, new Uint8Array(await readFile((await locateEngine()).wasm(target)))])));
 const hasGc = WebAssembly.validate(builds["wasm-gc"]);
 // paint with a seed off the layout (forge), the stateful simulation (physics), a
 // scatter field over tracks (solar), a skinned bird over tracks (pelican), a

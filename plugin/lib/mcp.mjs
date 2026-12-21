@@ -2,27 +2,29 @@
 // runtime (runtime.js + engine.wasm, no browser) and exposes eight tools. Zero
 // dependencies: JSON-RPC 2.0, one message per line.
 //
-//   node scripts/agent/mcp.mjs [--log session.jsonl]    serve a client on stdin/stdout
-//   node scripts/agent/mcp.mjs --replay session.jsonl    replay a logged session and check its hashes
-//   node scripts/agent/mcp.mjs --tools                   print the tool list and its token estimate
+// It is the `mcp` command of the plugin's command line (bin/a3dfm.mjs):
 //
-// A client's configuration names this file, in a checkout:
+//   plugin/bin/a3dfm.mjs mcp [--log session.jsonl]    serve a client on stdin/stdout
+//   plugin/bin/a3dfm.mjs mcp --replay session.jsonl    replay a logged session and check its hashes
+//   plugin/bin/a3dfm.mjs mcp --tools                   print the tool list and its token estimate
 //
-//   { "mcpServers": { "a3dfm": { "command": "node", "args": ["scripts/agent/mcp.mjs"] } } }
+// A client finds it through the plugin: one that loads Agent Plugins reads mcp.json
+// ("./bin/a3dfm.mjs" with the argument mcp), one of the Claude family reads .mcp.json, and
+// any MCP client can be told by hand (`<plugin>` is the plugin's directory: plugin/ in a
+// checkout, or a3dfm/ where the zip was unpacked):
 //
-// or in the agent suite's package, which carries the engine and needs no build
-// (scripts/dev/pack.mjs; `<suite>` is where it was unpacked):
+//   { "mcpServers": { "a3dfm": { "command": "node", "args": ["<plugin>/bin/a3dfm.mjs", "mcp"] } } }
 //
-//   { "mcpServers": { "a3dfm": { "command": "node", "args": ["<suite>/scripts/agent/mcp.mjs"] } } }
-//
-// In a checkout it needs a release build (`npm run build`). The tools: applyScene (build or
+// In a checkout it loads the engine from the release build (`npm run build`); anywhere else it
+// loads it online the first time it runs, the way a page loads three.js (lib/engine.mjs). The
+// tools: applyScene (build or
 // edit the scene atomically), observe (the compact delta), inspect (the API by
 // topic, worked examples, lint), tx (stage, then commit or rollback), gym (move
 // time), rsi (one controlled improvement run of a spec) and sheet (a contact
 // sheet; it starts the verification browser and the demo server when they are
 // not up) and criteria (the numbered criteria of the four baselines: listed, run,
 // or written up as a receipt). `sheet` and a criterion's checks are the checkout's
-// (the showcase page, the tests and the oracles): in the package they say so.
+// (the showcase page, the tests and the oracles): outside a checkout they say so.
 //
 // Protocol revisions. The server is dual-era (MCP 2026-07-28): a request that
 // carries params._meta["io.modelcontextprotocol/protocolVersion"] is served
@@ -49,7 +51,7 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { CDP_URL, DEMO_URL, EXTRA_TOPICS, HAS_PAGE, NO_PAGE, TOPICS, answering, indexText, loadEngine, loadLevers, loadTiers, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
+import { CDP_URL, DEMO_URL, EXTRA_TOPICS, HAS_PAGE, NO_PAGE, TOPICS, answering, identity, indexText, loadEngine, loadLevers, loadTiers, renderSheet, rsiLines, topicText } from "./lib.mjs";
 import { CRITERIA, byId, select } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, composeSideBySide, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage, resizeImage } from "./visual.mjs";
@@ -59,17 +61,10 @@ const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SUPPORTED = [MODERN, ...LEGACY];
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const ROOT = new URL("../../", import.meta.url);
-// the suite's version: the checkout's package.json, or in the agent suite's package the release
-// its suite.json names (alpha-0.1), else the version beside it
-const version = await (async () => {
-  try {
-    return JSON.parse(await readFile(new URL("package.json", ROOT), "utf8")).version;
-  } catch {
-    const suite = JSON.parse(await readFile(new URL("engine/suite.json", ROOT), "utf8"));
-    return suite.release ?? suite.version;
-  }
-})();
-const SERVER = { name: "a3dfm", version };
+// what the server calls itself: the checkout's version, or on its own the release it was
+// published with, which is the engine it loads (engine.json)
+const self = await identity();
+const SERVER = { name: "a3dfm", version: self.release ?? self.version };
 const MAX_TICK = 5_184_000;
 const INSTRUCTIONS = "You author deterministic 3D scenes in AgentField-min. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit. When a goal can be stated as metrics (frame a subject, bring a material to given values), rsi searches for you: write the spec instead of looping by hand.";
 
@@ -610,31 +605,32 @@ async function replay(path) {
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // parse expects a command word first; this server has flags only
-  const { options } = parse(["mcp", ...process.argv.slice(2)]);
+// the `mcp` command: --tools prints the list, --replay checks a logged session, and
+// anything else serves a client on stdin/stdout (--log recording the calls)
+export async function serveMain(options) {
   if (options.tools) {
     const bytes = Buffer.byteLength(JSON.stringify(TOOL_LIST));
     console.log(`${TOOL_LIST.length} tools, ${bytes} bytes, about ${Math.ceil(bytes / 4)} tokens (bytes / 4)`);
     console.log(JSON.stringify(TOOL_LIST, null, 1));
-    process.exit(0);
+    return 0;
   }
   if (options.replay) {
     try {
-      process.exit(await replay(String(options.replay)));
+      return await replay(String(options.replay));
     } catch (error) {
       console.error(`cannot replay ${options.replay}: ${error.message}`);
-      process.exit(2);
+      return 2;
     }
   }
   if (options.log === true) {
-    console.error("usage: node scripts/agent/mcp.mjs [--log session.jsonl] | --replay session.jsonl | --tools");
-    process.exit(2);
+    console.error("usage: a3dfm mcp [--log session.jsonl] | --replay session.jsonl | --tools");
+    return 2;
   }
   try {
     await serve(options.log ? await openLog(String(options.log)) : null);
   } catch (error) {
     console.error(`cannot start: ${error.message}`);
-    process.exit(2);
+    return 2;
   }
+  return 0;
 }

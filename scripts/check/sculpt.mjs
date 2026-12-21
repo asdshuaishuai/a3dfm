@@ -40,8 +40,8 @@
 // Exit codes: 0 written, 2 environment unusable or no entity carries the label.
 import { mkdir, writeFile } from "node:fs/promises";
 
-import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
-import { decodePng, encodePng } from "../agent/visual.mjs";
+import { CDP_URL, DEMO_URL, connect, toolUrl } from "../../plugin/lib/lib.mjs";
+import { decodePng, encodePng } from "../../plugin/lib/visual.mjs";
 
 const [scene, label, ...rest] = process.argv.slice(2);
 const options = { out: `tmp/sculpt/${label ?? "part"}`, eye: [0, 1.465, 0.66], aim: [0, 1.462, 0], focal: 3.4, views: ["front", "three", "side", "below"], keep: [], light: [1.4, 2.4, 2.4], clay: null, exposure: 0.6, crop: [800, 800], tick: 0 };

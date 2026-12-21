@@ -560,7 +560,7 @@ test("the agent CLI runs a spec against a scene file without a browser", async (
   ].join("\n"));
   await writeFile(spec, JSON.stringify({ metrics: [{ kind: "distance" }, { kind: "picking" }], mutations: [{ op: "cameraFocus", rate: 0.5 }, { op: "move", rate: 0.5 }], acceptance: { threshold: 99_000 } }));
   const run = (args) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["scripts/agent/agent.mjs", ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, ["plugin/bin/a3dfm.mjs", ...args], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
     child.stdout.on("data", (chunk) => { out += chunk; });

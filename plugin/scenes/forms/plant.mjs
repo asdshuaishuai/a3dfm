@@ -4,7 +4,7 @@
 // table compares each leaf with that two-link chain in closed form.
 //
 // The handle the builder returns is what the acceptance table addresses; a
-// scene run through `agent.mjs` ignores it.
+// scene run through `a3dfm lint` ignores it.
 
 const plant = {
   name: "plant",

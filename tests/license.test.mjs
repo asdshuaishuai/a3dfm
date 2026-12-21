@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { engines, scripts, bannerOf, licenseOf, publish, sections, sourceOf, sourcePage, textPage, withBanner, withLicenseSection } from "../scripts/dev/copy-wasm.mjs";
-import { engineBytes } from "../scripts/dev/engine.mjs";
+import { engineBytes } from "../plugin/lib/engine.mjs";
 import { adapted, compiler, coreLibrary, problems, readCore, referenceNotice, repository, thirdPartySection } from "../scripts/dev/licenses.mjs";
 
 // What `npm run build` publishes carries the licenses of everything in it. The third-party

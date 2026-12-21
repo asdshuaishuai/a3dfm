@@ -19,7 +19,7 @@
 | 你是 | 做什么 | 读哪一节 |
 | --- | --- | --- |
 | 把引擎接进网页 | 下载三个文件，照最小示例写 | 第 1、2、3 节 |
-| 写场景（人或 agent） | 用 agent 套件：`inspect` 读规格，一次 `applyScene` 发整张场景，读它指名的毛病 | 第 7 节，配合 `llms.txt` 与 `SKILL.md` |
+| 写场景（人或 agent） | 用 agent 套件：`inspect` 读规格，一次 `applyScene` 发整张场景，读它指名的毛病 | 第 7 节，配合 `llms.txt` 与 `plugin/skills/a3dfm-scene-authoring/SKILL.md` |
 | 改引擎 | 克隆仓库，构建，跑门禁 | 第 8 节，配合 `AGENTS.md` |
 
 ## 1. 拿到引擎
@@ -35,7 +35,7 @@
 | `runtime.js` | 运行时（ESM）：加载器、命令的桥接、两个渲染器 | 带 |
 | `llms.txt` | API 规格：每条命令的参数、范围与规则 | 给 agent 读 |
 | `quickstart.zip` | 最小示例（`index.html` 加上面三个文件） | 可选 |
-| `a3dfm-agent-suite-alpha-0.1.zip` | agent 套件：命令行、MCP 服务器、引擎、规格、工作流与本说明 | 用 agent 时 |
+| `a3dfm-agent-suite-alpha-0.1.zip` | agent 套件的第一个版本（自定义的包，自带引擎的发布物）；从下一个发布起换成 Agent Plugins 标准的插件 `a3dfm-plugin-<发布>.zip`（第 7 节） | 用 agent 时 |
 | `LICENSE`、`NOTICE`、`licenses/Apache-2.0.txt`、`SHA256SUMS` | AGPL 全文、第三方声明、Apache-2.0 全文、校验和 | 再分发时带上 |
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**
@@ -55,7 +55,7 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 
 ### 1.3 两个构建怎么选
 
-同一份源码构建两次。`engine-gc.wasm` 需要 WasmGC，是给当前的浏览器的；`engine.wasm` 在任何 WebAssembly 实现上都能跑。两者给出的摘要、计划与固化的场景逐字节相同，所以选哪个是设备的事：`load_agent_field(gcUrl, plainUrl)` 自己判断；在 Node 里（agent 套件就是这么做的）`scripts/dev/engine.mjs` 的 `engineBytes()` 用同一条规则——这个运行时跑不了 WasmGC 就回落，并说一声。
+同一份源码构建两次。`engine-gc.wasm` 需要 WasmGC，是给当前的浏览器的；`engine.wasm` 在任何 WebAssembly 实现上都能跑。两者给出的摘要、计划与固化的场景逐字节相同，所以选哪个是设备的事：`load_agent_field(gcUrl, plainUrl)` 自己判断；在 Node 里（agent 套件就是这么做的）`plugin/lib/engine.mjs` 的 `engineBytes()` 用同一条规则——这个运行时跑不了 WasmGC 就回落，并说一声。
 
 ## 2. 接进网页
 
@@ -333,45 +333,62 @@ const result = engine.applyScene({
 
   离核显上 60 fps 还远；重场景最大的一笔是不透明通道（几何与着色），`gallery`、`atrium`、`lens` 的屏幕空间反射与 `atrium`、`city`、`yggdrasil` 的体积各占一成到四成。1080p 没有在这个版本上重测。
 
-## 7. agent 套件
+## 7. agent 插件
 
 ### 7.1 它是什么
 
-**第一个版本**（`a3dfm-agent-suite-alpha-0.1`）是 agent 使用引擎的标准：工具、说明书与规范。
+agent 插件是 agent 使用引擎的标准：一个 MCP 服务器、一条命令行和技能，按 [Agent Plugins 1.1.0](https://agent-plugins.org/specification) 打包。源码项目里它就是 `plugin/` 目录（不压缩的版本），发布时打成 `a3dfm-plugin-<发布>.zip`。
 
 | 件 | 是什么 | 给谁 |
 | --- | --- | --- |
-| MCP 服务器 `scripts/agent/mcp.mjs` | 8 个工具，stdio 上的 JSON-RPC 2.0，零依赖 | 模型 |
-| 命令行 `scripts/agent/agent.mjs` | `schema`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria` | 写脚本的人、CI |
-| `SKILL.md` | 工作流与常见陷阱（英文） | 模型 |
-| `llms.txt` | API 规格（与 `inspect` 同源） | 模型 |
-| 判据注册表 `scripts/agent/criteria/` | 四条基准线的 60 条判据、它们的状态与背后的测试 | 人与 agent |
-| `baselines.md` | 四条基准线与属于套件的强制流程（规范） | 人 |
+| `plugin.json`、`mcp.json` | 标准的清单：插件叫什么、服务器怎么起（`./bin/a3dfm.mjs mcp`） | 客户端 |
+| 命令行 `bin/a3dfm.mjs` | `mcp`、`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria`、`engine`、`doctor`、`version` | 写脚本的人、CI |
+| MCP 服务器（`bin/a3dfm.mjs mcp`） | 8 个工具，stdio 上的 JSON-RPC 2.0，零依赖 | 模型 |
+| `skills/a3dfm-scene-authoring/SKILL.md` | 搭场景的工作流与常见陷阱（英文，Agent Skills 规范） | 模型 |
+| [`llms.txt`](../llms.txt)（仓库根） | API 规格（与 `inspect` 同源；`a3dfm schema` 打印的就是它） | 模型 |
+| 判据注册表 `plugin/lib/criteria/` | 四条基准线的 60 条判据、它们的状态与背后的测试 | 人与 agent |
+| [四条基准线](baselines-and-repair-workflow.md) | 基准线与属于套件的强制流程（规范） | 人 |
 | 本说明 | 怎么用 | 人 |
+
+**插件与引擎。** 插件是一组使用说明、指导和管线规范（技能），外加让它们可执行的命令行与 MCP 服务器。引擎不需要插件，插件需要引擎——它的说明和能力都是引擎赋予的，所以**插件绑定一个引擎的发布**（`plugin/engine.json`：发布名、地址和三个文件的 SHA-256），它的工具只在这个发布上运行：同一条命令，对检查场景的工具和对画面的页面必须是同一个意思。引擎本身是个普通的包，和 npm / WASM / JS 包没有区别，项目从 CDN、npm、GitHub 或直接下载引入哪一个都行。工具找引擎，按插件的使用标准：
+
+1. 环境变量 `A3DFM_ENGINE_HOME` 指的目录——里面放着 `runtime.js`、`engine-gc.wasm`、`engine.wasm`，离线时用；它同样按绑定的发布核对；
+2. 仓库检出里的 `_build`（`npm run build` 之后）——插件和引擎一起开发的地方；
+3. 命令运行的那个项目自己的引擎：`node_modules` 里的 `a3dfm` 包，或项目里放着那三个文件的目录。和绑定的发布逐字节一样就原地用；**不一样就拒绝**——`a3dfm engine install` 把项目升级或降级到绑定的发布：下载来的文件原地替换，npm 依赖给出要改的版本，页面从地址加载的给出要改的地址（`--rewrite` 直接改）；
+4. 都没有：从发布页加载绑定的发布（`A3DFM_ENGINE_URL` 可以指一个镜像），逐个文件按 SHA-256 核对，留在 `PLUGIN_DATA/engine/` 下（没有 `PLUGIN_DATA` 就在系统临时目录），之后不再联网；`a3dfm engine install` 把它放进项目的 `engine/`，并给出页面加载它的几行。
+
+`node bin/a3dfm.mjs doctor` 说这份插件绑定哪个发布、项目里的引擎是不是它、引擎能不能加载，退出 0 就是好了。
 
 **不在这个版本里的**：强制流程那一层（规范卡、方向闸、三层递归的 skill 与钩子）——它由独立于引擎仓库的套件来做，引擎只给基准线与判据接口；60 条判据里 18 条有检查，其余是先红、需补或现无（`criteria list` 看每一条的状态）。
 
 ### 7.2 安装
 
-**用包**（不用克隆、不用构建）：解压 `a3dfm-agent-suite-alpha-0.1.zip`，要 Node.js 22 或更新，零依赖。目录里有 `README.md`、`SKILL.md`、`llms.txt`、`usage.md`（本说明）、`baselines.md`、`engine/`（引擎的发布物）、`scripts/agent/`、许可与 `SHA256SUMS`。
+三种装法，装完是同一套东西：
 
-**用仓库**：克隆并 `npm run build`，然后 `npm run agent -- <子命令>`、`npm run mcp`。仓库里多两样：展厅页（`sheet` 与 `visual` 要在它里面画）与判据背后的检查（`criteria run`）。要把套件单独拿出去，`node scripts/dev/pack.mjs` 打的就是上面那个包。
+1. **支持 Agent Plugins 的客户端**：把插件目录（zip 解压出来的 `a3dfm/`，或仓库里的 `plugin/`）交给它。它读 `plugin.json`，按 `mcp.json` 起服务器，`skills/` 里的技能按 Agent Skills 规范加载。
+2. **ZCode、Claude Code 这一类**：它们读的是 `.claude-plugin/plugin.json` 那一套，插件目录里放了一份薄的（`.claude-plugin/plugin.json` 与 `.mcp.json`），指向同一套技能和同一个入口。
+3. **任何 MCP 客户端，手工配**（`<plugin>` 换成插件目录）：
 
-三步验证（包或仓库都一样）：
+   ```json
+   { "mcpServers": { "a3dfm": { "command": "node", "args": ["<plugin>/bin/a3dfm.mjs", "mcp"] } } }
+   ```
+
+要 Node.js 22 或更新，零依赖。Windows 上命令行写 `node bin\a3dfm.mjs …`。
+
+**用仓库**：克隆并 `npm run build`，然后 `npm run agent -- <子命令>`、`npm run mcp`。仓库里多两样：展厅页（`sheet` 与 `visual` 要在它里面画）与判据背后的检查（`criteria run`）。`node scripts/dev/pack.mjs` 把 `plugin/` 里已提交的文件打成 `a3dfm-plugin-<发布>.zip`（名字跟着 HEAD 上的标签）。
+
+三步验证（插件或仓库都一样；示例场景在插件里是 `scenes/orbital.mjs`，在仓库里是 `plugin/scenes/orbital.mjs`）：
 
 ```sh
-node scripts/agent/agent.mjs schema | head -40
-node scripts/agent/agent.mjs lint scripts/agent/scenes/orbital.mjs --tick 60
-node scripts/agent/mcp.mjs --tools
+node bin/a3dfm.mjs doctor
+node bin/a3dfm.mjs engine
+node bin/a3dfm.mjs lint scenes/orbital.mjs --tick 60
+node bin/a3dfm.mjs mcp --tools
 ```
 
 ### 7.3 MCP
 
-客户端的配置里加一个服务器（包里把 `<suite>` 换成解压的目录）：
-
-```json
-{ "mcpServers": { "a3dfm": { "command": "node", "args": ["<suite>/scripts/agent/mcp.mjs"] } } }
-```
+手工配置时在客户端里加一个服务器（7.2 的第 3 种）；走插件的客户端不用配，它按 `mcp.json` 自己起。
 
 服务器同时说两个时代的协议：带 `params._meta` 里协议版本的请求按 2026-07-28 无状态地服务；不带的按 2025-11-25（`initialize` 之后 `tools/list`、`tools/call`）。被引擎拒绝的工具调用是 `isError: true` 加诊断——模型能照着修；协议错误才是 JSON-RPC 错误。
 
@@ -386,37 +403,44 @@ node scripts/agent/mcp.mjs --tools
 | `sheet` | `ticks`，`out?`，`image?`，`backend?`，`quality?`，`ref?`，`sideBySide?`，`diffOut?`，`gate?` | 接触表；给 `ref` 就做像素对比。**慢**（一帧几秒），要展厅页与验证浏览器 |
 | `criteria` | `action`，`ids?`，`prefix?`，`status?` | `list`、`run`、`receipt` |
 
-**读一份回答**：头一行 `ok seq=… rev=… tick=… entities=… state=<哈希>`，下面是变化（`+` 加了、`~` 变了、`-` 删了）、相机、光、环境、计数，最后 `created:` 列出每个 op 造出的 id。开着修订时头一行有 `staged`。`sheet` 与像素判据在包里回答“这里没有展厅页”，`criteria run` 回答“检查在仓库里”——都是 `isError`，不是崩溃。
+**读一份回答**：头一行 `ok seq=… rev=… tick=… entities=… state=<哈希>`，下面是变化（`+` 加了、`~` 变了、`-` 删了）、相机、光、环境、计数，最后 `created:` 列出每个 op 造出的 id。开着修订时头一行有 `staged`。`sheet` 与像素判据在仓库之外回答“这里没有展厅页”，`criteria run` 回答“检查在仓库里”——都是 `isError`，不是崩溃。
 
-**会话日志**：`node scripts/agent/mcp.mjs --log session.jsonl` 把每次调用连同它的三个哈希记下（文件已存在则拒绝）；`--replay session.jsonl` 在新引擎上重放改动了东西的调用，第一个哈希不同就失败。
+**会话日志**：`node bin/a3dfm.mjs mcp --log session.jsonl` 把每次调用连同它的三个哈希记下（文件已存在则拒绝）；`mcp --replay session.jsonl` 在新引擎上重放改动了东西的调用，第一个哈希不同就失败。
 
 ### 7.4 命令行
 
+每条命令和每个参数写在 `plugin/lib/cli.mjs` 的头注释里；不带参数运行打印用法。
+
 ```sh
-node scripts/agent/agent.mjs schema [--json]             # 规格（与 llms.txt 同一份）或 JSON
-node scripts/agent/agent.mjs lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
-node scripts/agent/agent.mjs observe scene.mjs [--tick N] [--json]
-node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
-node scripts/agent/agent.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
-node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
-node scripts/agent/agent.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png] [--backend webgl2|webgpu] [--quality final|preview|interactive]
-node scripts/agent/agent.mjs diff actual.png reference.png [--out diff.png] [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
-node scripts/agent/agent.mjs visual scene.mjs --ref reference.png [--tick N] [--out frame.png] [--diff-out diff.png]
-node scripts/agent/agent.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
-node scripts/agent/agent.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
-node scripts/agent/agent.mjs criteria run <id|TM|PH|MO|CC|all> [--browser] [--json]
-node scripts/agent/agent.mjs criteria receipt [--out file.json] [--browser]
-node scripts/agent/agent.mjs criteria doc
+node bin/a3dfm.mjs mcp [--log session.jsonl] | --replay session.jsonl | --tools   # MCP 服务器
+node bin/a3dfm.mjs schema [--json]             # 规格（与 llms.txt 同一份）或 JSON
+node bin/a3dfm.mjs inspect [topic]             # 按专题读规格，与 MCP 的 inspect 同一份文本
+node bin/a3dfm.mjs lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
+node bin/a3dfm.mjs observe scene.mjs [--tick N] [--json]
+node bin/a3dfm.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
+node bin/a3dfm.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
+node bin/a3dfm.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
+node bin/a3dfm.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png] [--backend webgl2|webgpu] [--quality final|preview|interactive]
+node bin/a3dfm.mjs diff actual.png reference.png [--out diff.png] [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
+node bin/a3dfm.mjs visual scene.mjs --ref reference.png [--tick N] [--out frame.png] [--diff-out diff.png]
+node bin/a3dfm.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
+node bin/a3dfm.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
+node bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [--browser] [--json]
+node bin/a3dfm.mjs criteria receipt [--out file.json] [--browser]
+node bin/a3dfm.mjs criteria doc
+node bin/a3dfm.mjs engine [install [--dir D] [--rewrite] | forget]   # 绑定的发布、项目里有什么、工具从哪里加载；install 把项目带到绑定的发布
+node bin/a3dfm.mjs doctor [--json]             # 这份插件是什么、绑定的发布、项目里的引擎一不一致、能不能加载
+node bin/a3dfm.mjs version [--json]
 ```
 
-退出码：0 正常；1 有错误的发现或场景失败；2 环境不可用。`schema`、`lint`、`observe`、`gym`、`rsi`、`repair`、`diff` 与判据的 Node 那一半只要 Node 和引擎；`sheet`、`visual` 与像素判据还要展厅服务器（`DEMO_URL`，默认 `http://127.0.0.1:4173/`）和一个带 DevTools 端口的浏览器（`CDP_URL`，默认 `http://127.0.0.1:9333`；`node scripts/check/browser.mjs software` 起一个）。
+退出码：0 正常；1 有错误的发现或场景失败；2 环境不可用。`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`repair`、`diff` 与判据的 Node 那一半只要 Node 和引擎（引擎从哪里来见 7.1）；`sheet`、`visual` 与像素判据还要展厅服务器（`DEMO_URL`，默认 `http://127.0.0.1:4173/`）和一个带 DevTools 端口的浏览器（`CDP_URL`，默认 `http://127.0.0.1:9333`；`node scripts/check/browser.mjs software` 起一个）。
 
 ### 7.5 场景文件
 
 一个场景文件默认导出一个以引擎为参数的函数：
 
 ```js
-// scripts/agent/scenes/orbital.mjs
+// plugin/scenes/orbital.mjs
 export default (engine) => {
   engine.reset(7);
   engine.spawn({ shape: "cube", position: [0, -0.5, 0], scale: [8, 0.25, 8], color: 0x26344a });
@@ -435,13 +459,13 @@ export default (engine) => {
 `lint` 与 `observe` 的样子：
 
 ```text
-$ node scripts/agent/agent.mjs lint scripts/agent/scenes/orbital.mjs --tick 60
+$ node plugin/bin/a3dfm.mjs lint plugin/scenes/orbital.mjs --tick 60
 tick 60: 4 entities, 4 in view, frame coverage 100.0%
 readiness topology: not-applicable; no meshes to report
 …
 no errors
 
-$ node scripts/agent/agent.mjs gym reset scripts/agent/scenes/orbital.mjs --session ep.json --ticks 60 --compact
+$ node plugin/bin/a3dfm.mjs gym reset plugin/scenes/orbital.mjs --session ep.json --ticks 60 --compact
 ok seq=15 rev=30 tick=60 entities=4 state=365d02e455b8662f
 ~ e2 scale=[0.6029, 0.6184, 0.5963] rotation=[0.0000, 1.5708, 0.0000]
 ~ e3 position=[0.0000, 1.0000, 2.0000]
@@ -450,7 +474,7 @@ unchanged: 2 entities and world
 
 ### 7.6 工作流
 
-`SKILL.md` 是给模型读的完整版。循环是：
+`plugin/skills/a3dfm-scene-authoring/SKILL.md` 是给模型读的完整版。循环是：
 
 1. `inspect` 一次不带专题：看能问什么。
 2. `inspect({ topic })` 读这个场景要的那几段，**只读那几段**；写一个 op 之前先读它的专题，不猜键、枚举与范围。
@@ -470,8 +494,8 @@ unchanged: 2 entities and world
 ### 7.7 `gym`：确定性的观察循环
 
 ```sh
-node scripts/agent/agent.mjs gym reset scene.mjs --session ep.json --ticks 60
-node scripts/agent/agent.mjs gym step --session ep.json --ticks 60 --actions '[{ "method": "camera", "args": [[6, 4, 8], [0, 1, 0]] }]'
+node plugin/bin/a3dfm.mjs gym reset scene.mjs --session ep.json --ticks 60
+node plugin/bin/a3dfm.mjs gym step --session ep.json --ticks 60 --actions '[{ "method": "camera", "args": [[6, 4, 8], [0, 1, 0]] }]'
 ```
 
 会话文件记下场景与每一步（tick 数、动作）。**每次调用都从 tick 0 重放场景与记下的步骤**，所以同一个会话永远给出同样的观察。观察带 `replayEnvelope`：`timeMode`、`simDigestHex`、`externalFeedDigest`（外部推进来的网格内容的滚动摘要，没有就是 `null`）。一步可以带 `expectedFeedDigest`，与重放对不上是 `AF205` 错误（退出 1）；第一次见到的摘要会写回会话文件。`--compact` 打 `observeText` 的文本，`--watch id,id` 只看几个实体。
@@ -492,17 +516,17 @@ node scripts/agent/agent.mjs gym step --session ep.json --ticks 60 --actions '[{
 - `sheet scene.mjs --ticks 0,30,60 --out sheet.png [--quality interactive]`：接触表。`--quality` 用页面一档的声明画（默认 `final`）；内部分辨率低于基准尺寸的档位把基准尺寸显示出来，所以取景用 `interactive` 迭代，判断光与跑门禁用 `final`。
 - `diff actual.png reference.png`：两张图逐像素比（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图），可以给阈值。
 - `visual scene.mjs --ref reference.png`：渲染一帧并与参考图比；`--max-mean`、`--min-ssim`、`--min-iou`、`--min-edge-iou` 四个阈值是确定性的像素回归门禁（不给阈值只报告不判定）。两个后端之间不是逐位相同的，阈值要按容差给。
-- `repair scene.mjs [--tick N] [--max-rounds N]`：在 lint 与物理的发现上自动修复，走的是 `rsi` 的 `autoRepair`，所以不要页面、不要浏览器，包里也能用；修完仍有 lint 错误或物理发现时退出 1。
+- `repair scene.mjs [--tick N] [--max-rounds N]`：在 lint 与物理的发现上自动修复，走的是 `rsi` 的 `autoRepair`，所以不要页面、不要浏览器，插件里也能用；修完仍有 lint 错误或物理发现时退出 1。
 
 ### 7.10 判据与规范
 
 四条基准线各有编号的判据：`TM` 时空结构、`PH` 物理规则、`MO` 运动规则、`CC` 接触与碰撞。每一条有状态——`现有`（有检查守着）、`部分`、`需补`、`先红`（故意红：测试标着 todo，机制没做）、`现无`、`不排`。
 
 ```sh
-node scripts/agent/agent.mjs criteria list                 # 全部，带状态
-node scripts/agent/agent.mjs criteria run TM               # 时空结构这一族背后的测试与判据；失败退出 1
-node scripts/agent/agent.mjs criteria run all --browser    # 连像素判据一起（要验证浏览器）
-node scripts/agent/agent.mjs criteria receipt --out r.json # 全部跑一遍，带提交、工作树与环境
+node plugin/bin/a3dfm.mjs criteria list                 # 全部，带状态
+node plugin/bin/a3dfm.mjs criteria run TM               # 时空结构这一族背后的测试与判据；失败退出 1
+node plugin/bin/a3dfm.mjs criteria run all --browser    # 连像素判据一起（要验证浏览器）
+node plugin/bin/a3dfm.mjs criteria receipt --out r.json # 全部跑一遍，带提交、工作树与环境
 ```
 
 判据背后的检查是仓库自己的：`node --test` 的测试（按名）、`scripts/check/gpu.mjs physics` 的解析判据、真机上 `gpu.mjs cost --scene all` 的帧（TM-12）。注册表点名了一个测试文件里没有的测试，是一条失败——注册表不能指向空处。一个 `fail` 是引擎的事（或者注册表点名了已经不在的测试），只改注册表修不好它。
@@ -520,7 +544,7 @@ npm run bake         # 把每一章写成 bundle（demo/web/bundles/），逐章
 npm run llms         # 从规格表重新生成 llms.txt（测试守着它与规格表同步）
 npm run agent -- …   # 第 7.4 节的命令行
 npm run mcp          # MCP 服务器
-node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]   # 打 agent 套件的包
+node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]   # 把 agent 插件打成 zip
 ```
 
 门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 494 项（51 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
@@ -554,7 +578,7 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 
 **报缺陷**请附：浏览器与版本、操作系统、显卡（`renderer.adapterInfo`，或展厅页左下角的适配器信息）；最小复现（`applyScene` 的 `ops` JSON，或一个场景文件）；回执（`engine.canonicalDigest()` 与 `observe()` 的哈希部分）；期望与实际，截图或一段录屏。
 
-**问用法**：先看 `llms.txt` 与 `SKILL.md`，再问。
+**问用法**：先看 `llms.txt` 与 `plugin/skills/a3dfm-scene-authoring/SKILL.md`，再问。
 
 **许可**：GNU AGPL v3（仅 v3）。发布物含 MoonBit 标准库（Apache-2.0）与 MoonBit 编译器运行时的声明，见 `NOTICE`。
 

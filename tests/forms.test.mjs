@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { bytes } from "./helpers.mjs";
-import buildMechanical from "../scripts/agent/scenes/forms/mechanical.mjs";
-import buildAxial from "../scripts/agent/scenes/forms/axial.mjs";
-import buildMultiLeg from "../scripts/agent/scenes/forms/multileg.mjs";
-import buildHumanoid from "../scripts/agent/scenes/forms/humanoid.mjs";
-import buildWinged from "../scripts/agent/scenes/forms/winged.mjs";
-import buildCentaur from "../scripts/agent/scenes/forms/mixedlimbs.mjs";
-import buildPlant from "../scripts/agent/scenes/forms/plant.mjs";
+import buildMechanical from "../plugin/scenes/forms/mechanical.mjs";
+import buildAxial from "../plugin/scenes/forms/axial.mjs";
+import buildMultiLeg from "../plugin/scenes/forms/multileg.mjs";
+import buildHumanoid from "../plugin/scenes/forms/humanoid.mjs";
+import buildWinged from "../plugin/scenes/forms/winged.mjs";
+import buildCentaur from "../plugin/scenes/forms/mixedlimbs.mjs";
+import buildPlant from "../plugin/scenes/forms/plant.mjs";
 
 const fresh = () => {
   const engine = create_agent_field(bytes);

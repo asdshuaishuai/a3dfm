@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "a3dfm": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/a3dfm.mjs", "mcp"]
+    }
+  }
+}

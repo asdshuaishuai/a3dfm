@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { autoRepairScene, compareImages, composeSideBySide, cropImage, decodePng, edgeDensityOf, encodePng, gateVisual, renderDiffImage, resizeImage, toneDistribution } from "../scripts/agent/visual.mjs";
+import { autoRepairScene, compareImages, composeSideBySide, cropImage, decodePng, edgeDensityOf, encodePng, gateVisual, renderDiffImage, resizeImage, toneDistribution } from "../plugin/lib/visual.mjs";
 import { bytes } from "./helpers.mjs";
 
 function rectImage(width, height, bg, box, fg) {
@@ -151,13 +151,13 @@ test("agent.mjs diff and repair subcommands work offline with deterministic exit
     writeFileSync(aPath, encodePng(ref));
     writeFileSync(bPath, encodePng(moved));
 
-    const passRun = spawnSync(process.execPath, ["scripts/agent/agent.mjs", "diff", aPath, aPath, "--min-ssim", "0.99", "--min-iou", "0.99", "--json"], { encoding: "utf8" });
+    const passRun = spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", "diff", aPath, aPath, "--min-ssim", "0.99", "--min-iou", "0.99", "--json"], { encoding: "utf8" });
     assert.equal(passRun.status, 0, passRun.stderr);
     const passJson = JSON.parse(passRun.stdout);
     assert.equal(passJson.gate.pass, true);
     assert.equal(passJson.silhouetteIoU, 1);
 
-    const failRun = spawnSync(process.execPath, ["scripts/agent/agent.mjs", "diff", bPath, aPath, "--out", diffPath, "--min-iou", "0.9", "--json"], { encoding: "utf8" });
+    const failRun = spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", "diff", bPath, aPath, "--out", diffPath, "--min-iou", "0.9", "--json"], { encoding: "utf8" });
     assert.equal(failRun.status, 1);
     const failJson = JSON.parse(failRun.stdout);
     assert.equal(failJson.gate.pass, false);
@@ -170,7 +170,7 @@ test("agent.mjs diff and repair subcommands work offline with deterministic exit
       engine.spawn({ shape: "orb", position: [0, 0, 0], scale: [1, 1, 1], color: 0xffcc66 });
       engine.camera([0, 0, 5], [0, 0, 12]);
     };\n`);
-    const repairRun = spawnSync(process.execPath, ["scripts/agent/agent.mjs", "repair", repairScenePath, "--json"], { encoding: "utf8" });
+    const repairRun = spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", "repair", repairScenePath, "--json"], { encoding: "utf8" });
     assert.equal(repairRun.status, 0, repairRun.stderr);
     const repairJson = JSON.parse(repairRun.stdout);
     assert.equal(repairJson.improved, true);
@@ -181,7 +181,7 @@ test("agent.mjs diff and repair subcommands work offline with deterministic exit
 });
 
 test("MCP rsi({ autoRepair: true }) fixes framing and physics and replays identically", async () => {
-  const { createSession, callTool } = await import("../scripts/agent/mcp.mjs");
+  const { createSession, callTool } = await import("../plugin/lib/mcp.mjs");
   const session = createSession();
   const applyRes = await callTool(session, {
     name: "applyScene",

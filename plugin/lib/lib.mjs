@@ -1,30 +1,53 @@
 // What the agent tools share: loading the engine headlessly, replaying a scene,
 // the API reference text (llms.txt and inspect(topic) are written by the same
 // functions), the worked examples, the contact sheet that runs inside the demo
-// page, and the DevTools connection that drives it. agent.mjs (the command
-// line) and mcp.mjs (the MCP server) both import it. Nothing here writes to
-// stdout or exits, so a server can call it.
+// page, and the DevTools connection that drives it. cli.mjs (the command line behind
+// bin/a3dfm.mjs) and mcp.mjs (the MCP server) both import it. Nothing here writes to
+// stdout or exits, so a server can call it. The engine itself is not here: engine.mjs
+// says where it is loaded from.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { engineBytes } from "../dev/engine.mjs";
+import { BUILT_RUNTIME, engineBytes, locateEngine } from "./engine.mjs";
 
 import { criteriaReference } from "./criteria/run.mjs";
 
-// Where the runtime is loaded from: a checkout that was built keeps it in _build, and the agent
-// suite's package (scripts/dev/pack.mjs) carries the published one beside the engine's files
-const BUILT_RUNTIME = new URL("../../_build/js/release/build/packages/runtime/runtime.js", import.meta.url);
-export const RUNTIME = existsSync(BUILT_RUNTIME) ? BUILT_RUNTIME : new URL("../../engine/runtime.js", import.meta.url);
+// the repository's root (a checkout) and the plugin's root (this directory's parent)
+export const ROOT = new URL("../../", import.meta.url);
+export const PLUGIN = new URL("../", import.meta.url);
+
+// what this copy says about itself: a checkout (package.json at the repository's root), or
+// the plugin on its own (plugin.json names the version, engine.json the release it loads)
+export async function identity() {
+  try {
+    const pkg = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
+    return { version: pkg.version, release: null, where: "a checkout of the repository" };
+  } catch {
+    const { version } = JSON.parse(await readFile(new URL("plugin.json", PLUGIN), "utf8"));
+    const { release } = JSON.parse(await readFile(new URL("engine.json", PLUGIN), "utf8"));
+    return { version, release, where: "the plugin on its own" };
+  }
+}
+
+// Where the runtime is loaded from: the release build of a checkout that was built, or the
+// engine a tool finds when it is not in one (engine.mjs says where: a directory, or online the
+// way a page loads three.js). RUNTIME is the build's, for what only ever runs in a checkout
+// (the tests); a tool asks runtimeUrl()
+export const RUNTIME = BUILT_RUNTIME;
+export async function runtimeUrl() {
+  return (await locateEngine()).runtime;
+}
 // the page's own module: its quality tiers are the page's, not the engine's
 export const PAGE = new URL("../../_build/js/release/build/demo/src/src.js", import.meta.url);
 // what needs the showcase page (a contact sheet, a pixel criterion) runs where the page's module
-// was built: a checkout after `npm run build`, never the agent suite's package
+// was built: a checkout after `npm run build`, never the plugin's package
 export const HAS_PAGE = existsSync(PAGE);
 export const NO_PAGE = "the showcase page is not here: this needs a checkout of the repository built with `npm run build`, its demo server (`npm run dev`) and a browser with a DevTools port (CDP_URL)";
-// the page's tiers as the package carries them: pack.mjs writes them from the page's own table
-const PACKED_TIERS = new URL("../../engine/tiers.json", import.meta.url);
+// the page's tiers as the plugin carries them: generated from the page's own table (`npm run
+// tiers`), and what a tool reads where the page was never built
+const PACKED_TIERS = new URL("./tiers.json", import.meta.url);
 export const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 export const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
 // The page takes its internal resolution from the visitor's canvas. A tool measures and
@@ -73,13 +96,13 @@ export function parse(argv) {
 }
 
 export async function loadEngine() {
-  const runtime = await import(RUNTIME.href);
+  const runtime = await import((await runtimeUrl()).href);
   return runtime.create_agent_field(await engineBytes());
 }
 
 // every lever a quality statement names, from the table the reference is written from
 export async function loadLevers() {
-  const runtime = await import(RUNTIME.href);
+  const runtime = await import((await runtimeUrl()).href);
   return runtime.quality_levers();
 }
 

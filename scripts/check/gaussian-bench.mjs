@@ -11,7 +11,7 @@
 // backend pays the shader compile; `frames` timed frames follow one warm-up.
 // Exit codes: 0 measured, 1 check failed, 2 environment unusable.
 
-import { CDP_URL, DEMO_URL, connect, toolUrl } from "../agent/lib.mjs";
+import { CDP_URL, DEMO_URL, connect, toolUrl } from "../../plugin/lib/lib.mjs";
 
 function usage() {
   console.error("gaussian-bench: usage: node scripts/check/gaussian-bench.mjs [--backend webgl2|webgpu|both] [--counts 100000] [--seed 1] [--frames 3]");

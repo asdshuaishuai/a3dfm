@@ -319,13 +319,13 @@ test("the chart table carries each chart's stretch, and so does the schema", () 
 });
 
 test("the agent's lint names the stretch of a chart against a budget", () => {
-  const spawn = (...args) => spawnSync(process.execPath, ["scripts/agent/agent.mjs", ...args], { encoding: "utf8" });
+  const spawn = (...args) => spawnSync(process.execPath, ["plugin/bin/a3dfm.mjs", ...args], { encoding: "utf8" });
   const run = (...args) => {
     const result = spawn(...args);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
-  const scene = "scripts/agent/scenes/unwrap.mjs";
+  const scene = "plugin/scenes/unwrap.mjs";
   // the scene is clean, and its charts are within the budget they were cut to
   const clean = JSON.parse(run("lint", scene, "--readiness", "--stretch-budget", "2", "--json"));
   assert.deepEqual(clean.failures, []);

@@ -3,7 +3,7 @@
 // page's final tier alone), and the time a new tick takes to plan, by the measure of a fixed
 // load planned in the same process, in blocks beside the chapter's own tries. The budgets
 // they are held to are in
-// scripts/agent/criteria/cost-budget.json: `--record` writes them from this machine, and
+// plugin/lib/criteria/cost-budget.json: `--record` writes them from this machine, and
 // without it every chapter is read against them: a frame over a tenth over what was recorded
 // of it fails, and a plan over a quarter.
 //
@@ -12,10 +12,10 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_TARGET } from "../dev/engine.mjs";
+import { DEFAULT_TARGET } from "../../plugin/lib/engine.mjs";
 
 export const ROOT = new URL("../../", import.meta.url);
-export const BUDGETS = new URL("scripts/agent/criteria/cost-budget.json", ROOT);
+export const BUDGETS = new URL("plugin/lib/criteria/cost-budget.json", ROOT);
 export const BACKENDS = ["webgl2", "webgpu"];
 // a record is the median of this many readings, taken one after another past a first pass that
 // warms the code up and is not used: a reading is one pass over the chapters, and with nine
@@ -47,7 +47,7 @@ export const ENGINE = process.env.ENGINE_TARGET ?? DEFAULT_TARGET;
 export async function loadCostTools(root = ROOT) {
   const runtime = await import(pathToFileURL(new URL("_build/js/release/build/packages/runtime/runtime.js", root).pathname).href);
   const page = await import(pathToFileURL(new URL("_build/js/release/build/demo/src/src.js", root).pathname).href);
-  const { engineBytes } = await import(pathToFileURL(new URL("scripts/dev/engine.mjs", root).pathname).href);
+  const { engineBytes } = await import(pathToFileURL(new URL("plugin/lib/engine.mjs", root).pathname).href);
   return { runtime, page, bytes: await engineBytes() };
 }
 

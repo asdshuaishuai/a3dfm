@@ -178,7 +178,7 @@
 //                                        did to the frame;
 //                                        `--scene all` reads every showcase chapter
 //                                        against the frames recorded for it in
-//                                        scripts/agent/criteria/cost-budget.json
+//                                        plugin/lib/criteria/cost-budget.json
 //                                        (`--environment <name>`; `--record` writes
 //                                        them), the lightest frame before and
 //                                        after: a chapter is over its budget when
@@ -223,7 +223,7 @@
 //              validation scope and the trace lines report it
 //   ENGINE_TARGET=wasm   run against the engine's other build, the one for a device
 //              without WasmGC; by default the engine is the build the page takes
-//              on this device (scripts/dev/engine.mjs)
+//              on this device (plugin/lib/engine.mjs)
 //
 // Exit codes: 0 pass, 1 check failed, 2 environment unusable.
 import { writeFile } from "node:fs/promises";

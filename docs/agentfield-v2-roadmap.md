@@ -137,10 +137,10 @@ v0.1（Protocol 46 / Plan 47，2026-12-04 收尾）的核心天花板来自两�
    - 增加掠射角菲涅尔衰减大气壳材质模式（`pow(1 - |n·v|, p)`），解决行星大气/光晕硬切边问题；
    - 补齐 `autoExposure`（确定性帧平均亮度反馈，防止云顶/太阳过曝）与高面数内置球体。
 3. **标准化 MCP Server 与视觉闭环（Agent 基础设施）**：
-   - 把 `scripts/agent/agent.mjs` 的能力封装为标准 stdio MCP 服务器（Node 进程里跑无头的 `runtime.js` 加 `engine.wasm`，不需要浏览器）；工具不超过六个：`applyScene`（批量场景协议，事务内求值）、`observe`（D6 的紧凑观察）、`inspect`（`topic` 按需取规格专题，如轨道、体积场、蒙皮、时空结构；`lint` 与 `checkPhysics` 走结构化诊断）、`tx`（`begin` / `commit` / `rollback`）、`sheet`（按需拉起验证浏览器出接触表）、`gym`（确定性 reset / step）；
+   - 把 `plugin/bin/a3dfm.mjs` 的能力封装为标准 stdio MCP 服务器（Node 进程里跑无头的 `runtime.js` 加 `engine.wasm`，不需要浏览器）；工具不超过六个：`applyScene`（批量场景协议，事务内求值）、`observe`（D6 的紧凑观察）、`inspect`（`topic` 按需取规格专题，如轨道、体积场、蒙皮、时空结构；`lint` 与 `checkPhysics` 走结构化诊断）、`tx`（`begin` / `commit` / `rollback`）、`sheet`（按需拉起验证浏览器出接触表）、`gym`（确定性 reset / step）；
    - **工具 schema 的 token 预算**：全部工具的 schema 合计不超过 1,200 token（我们的面比 Forma 宽：有时间结构、体积场与时空结构）；完整规格不进 schema，靠 `inspect(topic)` 渐进披露，专题来自规格表（`apiSchema`），与 `llms.txt` 同源；
    - 每个工具响应都带 `stateHash` / `planHash` / `diagnostics`；`--log` 把一次会话记成 JSONL，可按哈希回放；
-   - 在 `llms.txt` 末尾补充精炼 few-shot 场景模板与常见诊断自修复示例，并加一份 `SKILL.md`（Agent 技能文件：token 高效的工作流程与常见陷阱）；GBNF 语法约束解码暂不做，本地模型成为目标时再加。
+   - 在 `llms.txt` 末尾补充精炼 few-shot 场景模板与常见诊断自修复示例，并加一份 `SKILL.md`（Agent 技能文件：token 高效的工作流程与常见陷阱；现在在 `plugin/skills/a3dfm-scene-authoring/`）；GBNF 语法约束解码暂不做，本地模型成为目标时再加。
 4. **CI GPU 渲染门禁与多硬件基准矩阵（解决 Q11 / Q12）**：
    - 在 GitHub Actions 新增独立 job：安装无头 Chromium + SwiftShader，自动执行 `gpu.mjs wgsl` 与 `gpu.mjs physics`（118 项物理判据，59 条 × 两后端），让着色器与管线变更进入 CI 强门禁；
    - 补全多硬件基准表（Intel UHD 730 / 桌面独显 / Apple Silicon / Android WebView），随版本更新写入文档。
@@ -296,7 +296,7 @@ v0.1（Protocol 46 / Plan 47，2026-12-04 收尾）的核心天花板来自两�
 
 - **观察**：`observe_state`（`packages/runtime/bridge.mbt:238`）每次返回约 40 个顶层字段，每个实体约 36 个字段。运行时里没有任何 diff / since 机制，`sequence` 是唯一的单调计数。16 个实体的场景估计 15–20 KB JSON（未实测）。
 - **事务**：`transact`（`bridge.mbt:2376`）已经是“begin → 回调 → 失败回滚 / 成功提交”，批量协议可以直接架在它上面。
-- **Agent 工具**：`scripts/agent/agent.mjs` 已能无头加载引擎（`loadEngine`），有 `schema / lint / gym / sheet`；`gym step` 打印整份投影（`observe`），没有任何 token 计量。规格表 `api_schema()` 是平铺的 42 条，没有主题分组。
+- **Agent 工具**：`plugin/bin/a3dfm.mjs` 已能无头加载引擎（`loadEngine`），有 `schema / lint / gym / sheet`；`gym step` 打印整份投影（`observe`），没有任何 token 计量。规格表 `api_schema()` 是平铺的 42 条，没有主题分组。
 - **资源**：`MeshStore` / `TextureStore` 只增不删（只有 `truncate`）；事务回滚只会“截断新增 + 还原暂存网格”。两个渲染器的 GPU 资源表按 id 存放、从不删除；WebGPU 已有 `retired_buffers` 延迟销毁，WebGL2 没有。
 - **CI**：只有一个构建作业，没有浏览器，也没有 GPU 检查；`browser.mjs` 通过 `CHROME` 环境变量找 Chrome。
 - **软阴影**：两个后端各一份 `softShadow`（GLSL `webgl2.mbt:301`，WGSL `webgpu.mbt:387`），阻塞搜索与过滤各 16 次采样，每次采样都做纹素吸附、`tapAllowance`（含除法）和 `grad` 点积。
@@ -330,9 +330,9 @@ v0.1（Protocol 46 / Plan 47，2026-12-04 收尾）的核心天花板来自两�
 **1.3 MCP 服务器（D3，中）— 关闭 AGT-2 的一部分**（已完成，2026-12-04；记录见权威文档 §20.1）
 
 - `CommandSchema` 加 `topic` 字段（`packages/runtime/authoring/schema.mbt`），`llms.txt` 与 `inspect(topic)` 同源分组。
-- 把 `agent.mjs` 里可复用的部分（`loadEngine`、`loadScene`、`replay`、`observe`、`pageSheet`、CDP `connect`）抽到 `scripts/agent/lib.mjs`，`agent.mjs` 改为引用。
-- 新文件 `scripts/agent/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0；工具 `applyScene`、`observe`、`inspect`、`tx`、`sheet`、`gym`；`--log` 记 JSONL 会话。
-- 新增仓库根的 `SKILL.md`；`llms.txt` 末尾加 few-shot 与自修复示例。
+- 把 `agent.mjs` 里可复用的部分（`loadEngine`、`loadScene`、`replay`、`observe`、`pageSheet`、CDP `connect`）抽到 `plugin/lib/lib.mjs`，`agent.mjs` 改为引用。
+- 新文件 `plugin/lib/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0；工具 `applyScene`、`observe`、`inspect`、`tx`、`sheet`、`gym`；`--log` 记 JSONL 会话。
+- 新增 `SKILL.md`（现在在 `plugin/skills/a3dfm-scene-authoring/`）；`llms.txt` 末尾加 few-shot 与自修复示例。
 - 测试：`tests/mcp.test.mjs` 起子进程握手；`tools/list` 的 schema 在预算内（≤ 1,200 token，按字节 / 4 估）；一次 `applyScene` + `observe` 往返得到的哈希与直接调 API 相同。
 
 - 落地时与上文不同的五处（原因都记在权威文档 §20.1）：① 规范在 2026-07-28 改成了每个请求带 `_meta`、没有协商握手、`server/discover` 必须实现，服务器做成双时代（旧版客户端仍走 `initialize`）；规范站讲 `_meta` 必填字段的那一页当天取不到，“缺 `_meta` 怎么回”是自己的选择。② 工具里没有单独的 `patchScene`：它是 `applyScene` 的 `mode: patch`；`inspect` 另有 `examples`、`diagnostics`、`lint` 三个非规格专题。③ `tx` 要能用，批量协议必须能加入 `beginRevision` 打开的修订（成功留在暂存态，失败把整个修订回滚），并让回滚恢复 tick 与外部馈送摘要；批量结果多了 `created`。④ 示例不止写在文档里：三个场景模板与六条自修复由测试在引擎上跑过。⑤ 顺手补了诊断的四处缺口（AF203 / AF204 的话术、`camera` / `cameraFocal` 没有诊断、修订命令残留上一条诊断）与 `sheet` 对自定义网格的顺序问题；本工作包没有动着色器与通道，没有重跑 `compare`。
@@ -379,7 +379,7 @@ V2.1 的现状（2026-12-05）：1.1、1.2、1.3、1.6、1.7、1.8 已落地，1
 - **2.2 受控 RSI 第一刀（D8，中）— 关闭 AGT-9 的第一刀**（已完成，2026-12-05；按用户指示先于 1.6–1.8 与 2.1 落地；记录见权威文档 §20.1）：
   - 新文件 `packages/runtime/rsi.mbt`：`engine.rsi(spec)`。Objective Spec 可传入、一次运行内不可改；七种结构指标（距离、字段、拾取、lint、覆盖、物理、间隙，复用 `lint_scene` 与 `checkPhysics` 的报告），四种硬约束；候选一律在暂存修订上求值，接受即新修订，拒绝即回滚；声明式变异算子、确定性参数扫描（`sweep`）、带种子的偏移（`jitter`）、显式提议（`set`）；预算（候选数、墙钟）与接受策略（`score` / `pareto`、阈值）写在 Spec 里。
   - 落地时与计划不同的四处（原因都记在权威文档 §20.1）：① 无头入口不止页面按钮：`engine.rsi`、`agent.mjs rsi` 子命令、MCP 第七个工具 `rsi`（1.3 定的是“六个工具”；`tools/list` 3 117 字节、约 780 token，预算 1 200 不变）。② 墙钟预算默认关闭（`ms: 0`）：墙钟让停点依赖机器，候选预算才满足“同 Spec 同种子逐位相同”。③ 位置读 authored 值：轨道驱动的实体不按求值后的位姿评分，留给像素指标那一刀一起看。④ 页面按钮改成固定 Spec 的一份（取景、归一化材质、对光、曝光），页面自己的评分与九种变异代码删除。
-  - 怎么跑：`node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json --target 3 [--tick N] [--json]`，不需要浏览器；`npm test` 里的 `tests/rsi.test.mjs`（十三项）覆盖 D8 的四条验收。
+  - 怎么跑：`node plugin/bin/a3dfm.mjs rsi scene.mjs --spec spec.json --target 3 [--tick N] [--json]`，不需要浏览器；`npm test` 里的 `tests/rsi.test.mjs`（十三项）覆盖 D8 的四条验收。
 - **2.3 精细化建模（E5，中到大）**：骨架搭建与蒙皮权重沉淀为机制；IK 与姿态定成引擎轨道种类或页面层共用库；第二类角色（植物或人物）由用户定。
   - 第 1 步（2026-12-05；记录见权威文档 §20.1“骨架成为公共库”）：`demo/src/rig_common.mbt`，不认识场景——`rig_bind`（骨表 → 隐藏实体、父子链、每条通道一条每拍一个键的循环轨道、`skin`）、`RigSkin`（权重填写）、`rig_two_bone`（两连杆 IK）、`rig_euler` / `rig_rot_*`。鹈鹕改用它：交给引擎的每个哈希逐位不变（状态、安装、十二拍的计划与快照、调色板、draw 矩阵），两个环境 `compare` 的 24 个摘要与上一条相同；`npm test` 119 / 209。它顺带抓出两处矩阵抄写错（一处是 2.1 第二步留下的潜伏错）。
   - 第 2 步（2026-12-05，缩减；记录见权威文档 §20.1）：原计划做第二类角色来检验公共库。做出过一个提灯的守灯人，循环接缝、脚落地与眨眼的三个测试都过；但用户看过后定下精细度底线（§7.6），按该标准它是几何堆砌，封存在本地分支 `park/keeper-character`，不进主线。进主线的是与角色无关的三件公共件：眼的一族建造器（`shape_common.mbt`）、`s_gull`（`scene_common.mbt`）、`rig_carry`（`rig_common.mbt`），鹈鹕逐位不变。**这一步没有完成**：E5 的“第二类角色”要等建模手段与上限补齐（§7.6）。
@@ -429,7 +429,7 @@ V2.1 的现状（2026-12-05）：1.1、1.2、1.3、1.6、1.7、1.8 已落地，1
   - 5.1（设计与落地记录在下一版设计文档 §17.20）：**已落地**（2026-12-08，协议不变，渲染图版本 2，`physics` 150 项）。场景探针从结构的中心画六个面，时空通道挪到不透明通道之后按深度比较，按出射方向取探针；判据 `structureGeometry` 以严格的轨道方程参考为准（环心 0.50 px 以内）。第 12 章第一版按默认方案放了一圈只发光的细柱；**2026-12-09 用户授权由开发侧自主决定第 12 章后方几何，并定下最终要呈现具备建模感的立体角色**（排入 **5.8**）。没做的（按方向只取一次、没有距离；半透明分组不进探针）记在 §17.20 末尾。
   - 5.2（设计与落地记录在下一版设计文档 §17.21–§17.23）：E4 三件里的第一件 **REN-9 已落地**（2026-12-08，协议不变，`physics` 154 项）——高度场是一个体积：视差遮挡的多步搜索与主光自阴影，渲染器的质量杠杆，默认关。E4 的第二件 **REN-10 已落地**（2026-12-08，协议不变，`physics` 158 项）——光穿过一个介质：背面深度、双界面折射与内散射，渲染器的质量杠杆，默认关。E4 的第三件 **REN-6 已落地**（2026-12-08，协议不变，`physics` 164 项）——来自场景的间接光：单点小探针（有时空结构时复用其探针，盒内退回相机）加 17×32 世界方位角积分表，渲染器的质量杠杆（默认关），着色器变体保住默认路径零回归。**5.2 / E4 三件全部落地**（2026-12-09 用户定：REN-10 折射率与内散射值、REN-6 间接光探针的放置与单/多探针先搁置，留待所有任务结束后在 **5.8** 提供方案供用户抉择）。
   - 5.3（设计与记录在下一版设计文档 §17.24）：D2 四件按 5.3a MOD-2 → 5.3b REN-11 → 5.3c REN-5 → 5.3d MOD-1 拆分推进，**四件已全部落地收口**。**5.3a MOD-2 已落地**（2026-12-08，协议不变，`physics` 166 项）——独立 `orb` 实体用 3 级细分 1280 面（`orbRoundness` 偏差 0.70%、峰谷比 1.0088，`structureGeometry` 圆度 1.25 px），粒子发射器的 `orb` 实例组自动分级用 1 级细分 80 面避免微三角形暴涨。**5.3b REN-11 已落地**（2026-12-08，Protocol 59 / Plan 63，`physics` 168 项）——`engine.shell(id, { edge, rim })` 按几何外向法线剔除背半球并用峰值归一化包络 `μ^e (1−μ)^r / h_max` 缩放不透明度或加色辐射度，WebGL2 放 `#ifdef SHELL` 变体保默认路径零回归（两环境 48 摘要逐字节不变）。**5.3c REN-5 已落地**（2026-12-08，Protocol 60 / Plan 64，`physics` 170 项）——`environment({ autoExposure })` 单帧纯函数 GPU 16×16 → 1×1 对数平均亮度归约，零跨帧状态保确定性，`present` / `present_lens` / 静帧全覆盖（两环境 48 摘要逐字节不变，默认路径零回归）。**5.3d MOD-1 已落地**（2026-12-08，Protocol 61 / Plan 65，`physics` 172 项）——`buildMesh({ kind: "polyline" | "lines", points, closed? })` + `engine.lineWidth(id, width)`（0.5–32 px），两后端懒编译专用轻量屏幕空间宽线管线（近平面裁剪、恒定像素宽度、逐顶点色与深度测试），主三角形着色器零改动（两环境 48 摘要逐字节不变，默认路径成对均值 WebGPU +0.06 / WebGL2 +0.02 ms）。
-  - 5.4（D3 视觉闭环与 D4 多硬件基准；设计与落地记录在下一版设计文档 §17.25 与附录 A.2）：**已落地**（2026-12-09，协议不变，Node 297/297）——零依赖参考图对比与像素级帧门禁（`scripts/agent/visual.mjs` + `agent.mjs diff`/`visual`/`repair` + MCP `sheet`/`rsi` 扩展，仍 7 工具 804 token）、CI GPU 门禁工作流（`.github/workflows/gpu-gate.yml`）与多硬件基准采集工具（`scripts/check/bench-hw.mjs`，真机 WebGPU 12/12 章 5/5 轮 100% 稳定）。
+  - 5.4（D3 视觉闭环与 D4 多硬件基准；设计与落地记录在下一版设计文档 §17.25 与附录 A.2）：**已落地**（2026-12-09，协议不变，Node 297/297）——零依赖参考图对比与像素级帧门禁（`plugin/lib/visual.mjs` + `agent.mjs diff`/`visual`/`repair` + MCP `sheet`/`rsi` 扩展，仍 7 工具 804 token）、CI GPU 门禁工作流（`.github/workflows/gpu-gate.yml`）与多硬件基准采集工具（`scripts/check/bench-hw.mjs`，真机 WebGPU 12/12 章 5/5 轮 100% 稳定）。
   - **5.5 E7 工程收口：大文件按职责拆分与常量统一（中，协议不变）**：**已落地**（2026-12-09，0 警告，`npm test` 191/297，两环境 `compare` 48 摘要 100% 逐字节不变，`physics` 172/172 全过，真机 5 轮成对 WebGL2 −0.06 ms / WebGPU +0.19 ms）。
     - **克制按职责拆分**：`webgl2.mbt` → 5 模块（`webgl2_shaders`/`webgl2_resources`/`webgl2_passes`/`webgl2_post`/`webgl2`）；`webgpu.mbt` & `webgpu_post.mbt` → 5 模块（`webgpu_shaders`/`webgpu_resources`/`webgpu`/`webgpu_post_shaders`/`webgpu_post`）；`wasm/engine.mbt` → 3 模块（`emit_observe`/`emit_plan`/`engine`）；`runtime/bridge.mbt` → 3 模块（`bridge_plan`/`bridge_commands`/`bridge`）；`scripts/check/gpu.mjs` → `gpu.mjs`（1,006 行）+ `gpu_oracles.mjs`（4,827 行）。
     - **常量单一真源**：`abi_constants()` 导出 + `tests/helpers.mjs` 统一承接 `ABI`（清理 7 个测试文件里的硬编码魔数）；`GL_UNIT_*`（18 单元）与 `WGPU_BIND_*`/`WGPU_U_*` 接入真实调用点。
@@ -469,7 +469,7 @@ V2.1 的现状（2026-12-05）：1.1、1.2、1.3、1.6、1.7、1.8 已落地，1
 
 1. 开工前读对应的清单条目（下一版设计文档 §18.3）与路线图条目；涉及 ABI 或硬规则的，先在下一版设计文档写一小段设计，并把要用户定的事问清。
    - **开工时先用一句话回答：这个机制是通用概念，还是针对性适配？**（用户，2026-12-06：“通用 3d 引擎，尽可能不要做场景的垂直适配”。）通用概念对任何场景、任何硬件都成立；针对性适配是为某一章、某一类场景或某一家硬件做的。只做前者。某一章需要的特殊处理，要么提炼成对任何场景都成立的性质，要么留在页面层。引擎的三个包（`core`、`wasm`、`runtime`）里不出现章节名、不出现硬件厂家名、不出现按适配器名走的分支，也不出现只为某一章的观感调出来的常数。天空辐照表是这件事的样例：通用概念（环境辐照度按半球积分），积的是引擎自己的解析天空，输入只有 `environment` 与 `light` 的参数，边界是模型的边界（只积解析天空、一帧一个太阳方向），不是场景的。
-2. 引擎代码只用 MoonBit；工具（MCP、基准）放 `scripts/agent/`。
+2. 引擎代码只用 MoonBit；工具（MCP 服务器、命令行、技能）是 `plugin/` 里的 Agent Plugins 插件，基准放 `scripts/agent/`。
 3. 机制配 MoonBit 或 Node 测试；动通道或着色器配解析判据。
 4. 门禁：`npm test`；`wgsl`；动了通道或着色器就在 SwiftShader 与真机各跑 `compare`、`physics`，帧时间前后对照，摘要重新记录。
 5. 文档：权威文档 §20.1 一条带证据；清单条目更新；约定变了改 `AGENTS.md`；规格表变了跑 `npm run llms`。
@@ -558,7 +558,7 @@ V2.1 的现状（2026-12-05）：1.1、1.2、1.3、1.6、1.7、1.8 已落地，1
 
 | 工作包 | 内容 | 体量 | 协议 | 门禁 |
 |---|---|---|---|---|
-| 0 参照尺子 | 在 `scripts/agent/visual.mjs`（已有 PSNR、SSIM、剪影 IoU、边缘 IoU 与零依赖的 PNG 解码）与 `scripts/check/sculpt.mjs` 上长出参照对比：固定三个距离（全身、半身、脸）与正侧剪影，1080p 出图，把参考图的裁剪放在旁边；三个数（剪影重合度、边缘密度、色阶分布）；MCP 的 `sheet` 能出这张并排图 | 小 | 不变 | 对一对已知的图给出对的数；三个距离的图可复现 |
+| 0 参照尺子 | 在 `plugin/lib/visual.mjs`（已有 PSNR、SSIM、剪影 IoU、边缘 IoU 与零依赖的 PNG 解码）与 `scripts/check/sculpt.mjs` 上长出参照对比：固定三个距离（全身、半身、脸）与正侧剪影，1080p 出图，把参考图的裁剪放在旁边；三个数（剪影重合度、边缘密度、色阶分布）；MCP 的 `sheet` 能出这张并排图 | 小 | 不变 | 对一对已知的图给出对的数；三个距离的图可复现 |
 | 1 预算分档（G1） | 作者声明资产预算：网格单件顶点、贴图单张与总量、骨数、轨道数；线性内存的输入区、安装区、骨骼区按档位布局，wasm 内存上限放开；顺带让页面换章时能释放（MOD-5） | 中 | Plan 升版 | 默认档下两个环境十三章摘要逐字节不变；新档位建得出 6 万顶点的网格与 2048² 的贴图；大网格下 `plan-bench` 与 `updateMesh` 的代价记档 |
 | 2 多边形建模与细分曲面（G2） | 带邻接的网格工作结构；控制笼加 Catmull-Clark 细分（带折痕）；挤出面、桥接环、镜像焊中缝、焊接、倒角、平滑；贴图坐标保留 | 大 | 协议升版 | 细分的极限面对闭式（球、环面）的误差记档；镜像的中缝无裂缝；同一输入两次得到同一网格哈希；两个后端画细分球的读数一致 |
 | 3 雕刻与部件工具（G3） | `engine.sculpt` 与七种笔刷；`strand`（发束）；`drape`（布褶）；声明式画层；`demo/src/sculpt_common.mbt` 改为调引擎 | 大 | 协议升版 | 每种笔刷一条 MoonBit 测试（衰减、不撕裂、确定性）；`strand`、`drape` 的截面与脊柱读回；画层渲染出的图逐字节确定；第 13 章改用引擎版后摘要不变或重录 |

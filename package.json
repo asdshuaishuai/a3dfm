@@ -10,10 +10,12 @@
     "test": "moon fmt --check && moon test --target wasm-gc && moon test --target wasm && moon test --target js -p asdshuaishuai/a3dfm/packages/core/fixed && moon test --target js -p asdshuaishuai/a3dfm/packages/runtime && moon build packages/wasm --target wasm-gc --release && moon build packages/wasm --target wasm --release && moon build packages/runtime --target js --release && moon build demo/src --target js --release && node --test tests/*.test.mjs && ENGINE_TARGET=wasm node --test tests/*.test.mjs && node scripts/dev/copy-wasm.mjs",
     "dev": "node scripts/dev/serve.mjs",
     "bake": "node scripts/dev/bake.mjs",
-    "llms": "node scripts/agent/agent.mjs schema > llms.txt",
+    "llms": "node plugin/bin/a3dfm.mjs schema > llms.txt",
     "licenses": "node scripts/dev/licenses.mjs",
-    "agent": "node scripts/agent/agent.mjs",
-    "mcp": "node scripts/agent/mcp.mjs",
-    "bench": "node scripts/agent/bench.mjs"
+    "agent": "node plugin/bin/a3dfm.mjs",
+    "mcp": "node plugin/bin/a3dfm.mjs mcp",
+    "bench": "node scripts/agent/bench.mjs",
+    "tiers": "node plugin/bin/a3dfm.mjs tiers > plugin/lib/tiers.json",
+    "pack": "node scripts/dev/pack.mjs"
   }
 }

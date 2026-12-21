@@ -1442,7 +1442,7 @@ fn rain_environment_build(state : AppState) -> Float {
   drop_cached_ids(state.mesh_cache, released_sources)
   engine_do(state, "light", [
     to_js(vec3_array(s_v(-5.5F, 9.5F, 7.5F))),
-    to_js(0x395B86),
+    to_js(0x6A92C6),
   ])
   road_y
 }

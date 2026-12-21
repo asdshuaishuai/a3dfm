@@ -65,22 +65,6 @@ fn rain_root(state : AppState, pos : Vec3F, label : String) -> Int32 {
 }
 
 ///|
-fn rain_part(
-  state : AppState,
-  parent : Int32,
-  shape : String,
-  pos : Vec3F,
-  scale : Vec3F,
-  rot : Vec3F,
-  color : Int32,
-  label : String,
-) -> Int32 {
-  let id = s_spawn(state, shape, pos, scale, rot, color, label~)
-  engine_do(state, "parent", [to_js(id), to_js(parent)])
-  id
-}
-
-///|
 fn rain_mesh_part(
   state : AppState,
   parent : Int32,
@@ -422,16 +406,6 @@ fn rain_camera_samples() -> FixedArray[Bool] {
 
 ///|
 fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
-  s_track_keys(state, 3, rig.son, "rotation", "loop", "smooth", RAIN_LOOP, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(600.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(900.0F, 0.0F, 1.8F, 0.0F),
-    s_key4(1080.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(2520.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(2640.0F, 0.0F, 1.4F, 0.0F),
-    s_key4(2760.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(Float::from_int(RAIN_LOOP), 0.0F, 0.0F, 0.0F),
-  ])
   s_track_keys(state, 130, rig.son, "position", "loop", "smooth", RAIN_LOOP, [
     s_key4(0.0F, -1.6F, 0.55F, 0.1F),
     s_key4(600.0F, -1.6F, 0.55F, 0.1F),
@@ -885,80 +859,6 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
     aperture=0.0F,
     focus=6.0F,
   )
-}
-
-///|
-fn rain_son_build(state : AppState, car : Int32) -> Int32 {
-  let root = rain_root(state, s_v(-0.30F, 0.55F, 0.10F), "Char_ChuZihang")
-  engine_do(state, "parent", [to_js(root), to_js(car)])
-  let torso = rain_part(
-    state,
-    root,
-    "cube",
-    s_v(0.0F, 0.18F, 0.0F),
-    s_v(0.22F, 0.30F, 0.16F),
-    Vec3F::zero(),
-    0x3A4E6A,
-    "Char_ChuZihang_Torso",
-  )
-  s_mat(state, torso, 0.0F, 0.82F)
-  let head = rain_part(
-    state,
-    root,
-    "orb",
-    s_v(0.0F, 0.43F, -0.02F),
-    s_v(0.09F, 0.11F, 0.09F),
-    Vec3F::zero(),
-    0xB89B87,
-    "Char_ChuZihang_Head",
-  )
-  s_mat(state, head, 0.0F, 0.76F)
-  for side in [-1.0F, 1.0F] {
-    let arm = rain_part(
-      state,
-      root,
-      "cube",
-      s_v(side * 0.23F, 0.17F, -0.20F),
-      s_v(0.065F, 0.30F, 0.065F),
-      s_v(1.15F, 0.0F, side * 0.18F),
-      0x2B3A4E,
-      "Char_ChuZihang_Arm_\{if side < 0.0F { "L" } else { "R" }}",
-    )
-    s_mat(state, arm, 0.0F, 0.84F)
-  }
-  let wheel_mesh = s_mesh(
-    state,
-    "rain-car-steering-wheel",
-    s_merge_spec([
-      s_merge_part(
-        s_build_torus(state, 0.16F, 0.018F, 18, 6),
-        Vec3F::zero(),
-        Vec3F::one(),
-      ),
-      s_merge_part(
-        s_build_box(state, 0.28F, 0.025F, 0.025F),
-        Vec3F::zero(),
-        Vec3F::one(),
-      ),
-      s_merge_part(
-        s_build_box(state, 0.025F, 0.025F, 0.28F),
-        Vec3F::zero(),
-        Vec3F::one(),
-      ),
-    ]),
-  )
-  let wheel = rain_mesh_part(
-    state,
-    car,
-    wheel_mesh,
-    s_v(-0.30F, 0.92F, -0.42F),
-    Vec3F::one(),
-    s_v(1.5707963F, 0.0F, 0.0F),
-    0x10151C,
-    "Car_SteeringWheel",
-  )
-  s_mat(state, wheel, 0.15F, 0.58F)
-  root
 }
 
 ///|

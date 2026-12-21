@@ -755,11 +755,17 @@ fn rain_father_grip() -> MeshRot {
 
 ///|
 fn rain_father_world(tick : Int32) -> Array[RigBone] {
+  rain_body_world(rain_father_animated_pose(tick), 1.0F)
+}
+
+///|
+// a figure's skeleton from a pose in its root's frame: the father's lengths, times `scale`
+// (the son stands at nine tenths of him); the pose's points are in the father's units too
+fn rain_body_world(pose : RainFatherPose, scale : Float) -> Array[RigBone] {
   let bones : Array[RigBone] = []
   for _index in 0..<RAIN_F_BONES {
     bones.push(rig_bone_new())
   }
-  let pose = rain_father_animated_pose(tick)
   let body = s_rot_mul(
     s_rot_mul(s_rot_axis(1, pose.yaw), s_rot_axis(0, pose.lean)),
     s_rot_axis(2, pose.roll),
@@ -774,24 +780,28 @@ fn rain_father_world(tick : Int32) -> Array[RigBone] {
     s_rot_mul(s_rot_axis(1, pose.head_yaw), s_rot_axis(0, pose.head_pitch)),
   )
   let pelvis = bones[RAIN_F_PELVIS]
-  pelvis.position = pose.hip
+  pelvis.position = s_v(
+    pose.hip.x * scale,
+    pose.hip.y * scale,
+    pose.hip.z * scale,
+  )
   pelvis.rotation = body
   let spine_bone = bones[RAIN_F_SPINE]
   spine_bone.position = vector_add(
     pelvis.position,
-    s_rot_apply(body, s_v(0.0F, 0.20F, 0.0F)),
+    s_rot_apply(body, s_v(0.0F, 0.20F * scale, 0.0F)),
   )
   spine_bone.rotation = spine
   let chest_bone = bones[RAIN_F_CHEST]
   chest_bone.position = vector_add(
     spine_bone.position,
-    s_rot_apply(spine, s_v(0.0F, 0.22F, 0.0F)),
+    s_rot_apply(spine, s_v(0.0F, 0.22F * scale, 0.0F)),
   )
   chest_bone.rotation = chest
   let head_bone = bones[RAIN_F_HEAD]
   head_bone.position = vector_add(
     chest_bone.position,
-    s_rot_apply(chest, s_v(0.0F, 0.22F, 0.0F)),
+    s_rot_apply(chest, s_v(0.0F, 0.22F * scale, 0.0F)),
   )
   head_bone.rotation = head
   for
@@ -801,11 +811,18 @@ fn rain_father_world(tick : Int32) -> Array[RigBone] {
     ] {
     let shoulder = vector_add(
       chest_bone.position,
-      s_rot_apply(chest, s_v(side * 0.235F, 0.07F, 0.0F)),
+      s_rot_apply(chest, s_v(side * 0.235F * scale, 0.07F * scale, 0.0F)),
     )
-    let authored = if side < 0.0F { pose.hand_l } else { pose.hand_r }
-    let wrist = rain_father_reach(shoulder, authored, 0.56F)
-    let (elbow, _) = rig_two_bone(shoulder, wrist, 0.29F, 0.27F, pole)
+    let reach = if side < 0.0F { pose.hand_l } else { pose.hand_r }
+    let authored = s_v(reach.x * scale, reach.y * scale, reach.z * scale)
+    let wrist = rain_father_reach(shoulder, authored, 0.56F * scale)
+    let (elbow, _) = rig_two_bone(
+      shoulder,
+      wrist,
+      0.29F * scale,
+      0.27F * scale,
+      s_v(pole.x * scale, pole.y * scale, pole.z * scale),
+    )
     let upper = bones[arm]
     upper.position = shoulder
     upper.rotation = rig_carry(
@@ -826,12 +843,17 @@ fn rain_father_world(tick : Int32) -> Array[RigBone] {
     ] {
     let hip = vector_add(
       pelvis.position,
-      s_rot_apply(body, s_v(side * 0.115F, -0.02F, 0.0F)),
+      s_rot_apply(body, s_v(side * 0.115F * scale, -0.02F * scale, 0.0F)),
     )
-    let authored = if side < 0.0F { pose.foot_l } else { pose.foot_r }
-    let ankle = rain_father_reach(hip, authored, 0.86F)
-    let pole = s_v(hip.x + pose.knee_pole.x, pose.knee_pole.y, pose.knee_pole.z)
-    let (knee, _) = rig_two_bone(hip, ankle, 0.43F, 0.43F, pole)
+    let step = if side < 0.0F { pose.foot_l } else { pose.foot_r }
+    let authored = s_v(step.x * scale, step.y * scale, step.z * scale)
+    let ankle = rain_father_reach(hip, authored, 0.86F * scale)
+    let pole = s_v(
+      hip.x + pose.knee_pole.x * scale,
+      pose.knee_pole.y * scale,
+      pose.knee_pole.z * scale,
+    )
+    let (knee, _) = rig_two_bone(hip, ankle, 0.43F * scale, 0.43F * scale, pole)
     let upper = bones[thigh]
     upper.position = hip
     upper.rotation = rig_carry(s_v(0.0F, -1.0F, 0.0F), vector_sub(knee, hip))
@@ -981,7 +1003,7 @@ fn rain_father_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
     let wear = s_value_noise(a, b, 8, 41)
     let damp = s_value_noise(a, b, 4, 46)
     skin_shade(
-      0x222D3D,
+      0x2C3A4E,
       0.98F +
       0.050F * (wear - 0.5F) -
       0.060F * damp +
@@ -993,15 +1015,15 @@ fn rain_father_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
     let edge = 1.0F - s_sstep(0.0F, 0.13F, s_abs(a - 0.5F) * 2.0F)
     let weave = s_sin(502.6548F * (a + b * 0.35F))
     s_mix_colour(
-      skin_shade(0x111923, 0.96F + 0.020F * weave),
-      0x3B4A5C,
+      skin_shade(0x18212E, 0.96F + 0.020F * weave),
+      0x46566A,
       edge * 0.48F,
     )
   } else if region == RAIN_F_SK_LEATHER {
     let grain = s_value_noise(a * 3.0F, b * 3.0F, 8, 43)
     let pore = s_value_noise(a * 8.0F, b * 8.0F, 8, 44)
     s_mix_colour(
-      skin_shade(0x121820, 0.94F + 0.12F * (grain - 0.5F)),
+      skin_shade(0x171D26, 0.94F + 0.12F * (grain - 0.5F)),
       0x463C34,
       s_clamp01((grain - 0.58F) * 2.0F) * 0.38F + pore * 0.05F,
     )
@@ -1009,7 +1031,7 @@ fn rain_father_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
     let twill = s_sin(439.823F * (a * 0.65F - b))
     let weave = s_sin(301.5929F * b)
     skin_shade(
-      0x1C2734,
+      0x243144,
       0.96F +
       0.040F * (s_value_noise(a, b, 8, 47) - 0.5F) +
       0.020F * twill +
@@ -1044,8 +1066,8 @@ fn rain_father_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
         0x4A403A,
         stubble * (0.24F + dots * 0.18F),
       ),
-      0x9C6258,
-      cheek * 0.08F,
+      0xA87868,
+      cheek * 0.035F,
     )
   } else if region == RAIN_F_SK_METAL {
     let brush = s_value_noise(a * 2.0F, b * 12.0F, 8, 67)
@@ -1086,8 +1108,8 @@ fn rain_father_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
   } else {
     let satin = s_sin(301.5929F * (a + b * 0.5F))
     s_mix_colour(
-      skin_shade(0x301A20, 0.96F + 0.035F * satin),
-      0x5A323B,
+      skin_shade(0x3A1F26, 0.96F + 0.035F * satin),
+      0x6A3C46,
       0.20F + 0.10F * satin,
     )
   }
@@ -3008,10 +3030,17 @@ fn rain_father_write(sink : MeshSink, skin : RigSkin) -> Unit {
 
 ///|
 fn rain_father_body_mesh(state : AppState) -> (Int32, RigSkin) {
+  rain_body_mesh(state, "rain-father-body")
+}
+
+///|
+// the figure's body mesh under a cache key: the same geometry for the father and the son,
+// each skin bound to the copy his own skeleton poses
+fn rain_body_mesh(state : AppState, key : String) -> (Int32, RigSkin) {
   let counting = s_sink_new(8192 * 8, true)
   let skin = rig_skin_new(RAIN_F_STILL)
   rain_father_write(counting, skin)
-  let cached = js_get(to_js(state.mesh_cache), "rain-father-body")
+  let cached = js_get(to_js(state.mesh_cache), key)
   if !(js_is_undefined(cached) || js_is_null(cached)) {
     return (from_js(cached), skin)
   }
@@ -3025,7 +3054,7 @@ fn rain_father_body_mesh(state : AppState) -> (Int32, RigSkin) {
     ]),
     "id",
   )
-  js_set(state.mesh_cache, "rain-father-body", to_js(id))
+  js_set(state.mesh_cache, key, to_js(id))
   (id, skin)
 }
 
@@ -3036,23 +3065,47 @@ fn rain_father_bind_sampled(
   mesh_id : Int32,
   skin : RigSkin,
 ) -> Array[Int32] {
+  rain_body_bind_sampled(
+    state,
+    root,
+    mesh_id,
+    skin,
+    rain_father_world,
+    RAIN_F_TRACK,
+    rain_father_label,
+  )
+}
+
+///|
+// the bind the father's rig uses, for any figure built on his skeleton: the hidden bones are
+// spawned under the root, the skeleton is declared, and every channel of the figure's closed
+// form is sampled into a track of its own from `first_track` on
+fn rain_body_bind_sampled(
+  state : AppState,
+  root : Int32,
+  mesh_id : Int32,
+  skin : RigSkin,
+  world : (Int32) -> Array[RigBone],
+  first_track : Int32,
+  label : (Int32) -> String,
+) -> Array[Int32] {
   let spec = RigSpec::{
     root,
     mesh_id,
     bones: RAIN_F_BONES,
     parent: rain_father_parent,
-    label: rain_father_label,
+    label,
     channels: rain_father_channels(),
-    world: rain_father_world,
-    first_track: RAIN_F_TRACK,
+    world,
+    first_track,
     loop_ticks: RAIN_LOOP,
     skin,
   }
-  let world = rain_father_world(0)
+  let rest = world(0)
   let bones : Array[JsValue] = [to_js(root)]
   for slot in 1..<RAIN_F_BONES {
-    let in_parent = rig_local(world, slot, rain_father_parent)
-    let bone = world[slot]
+    let in_parent = rig_local(rest, slot, rain_father_parent)
+    let bone = rest[slot]
     let id = s_spawn(
       state,
       "orb",
@@ -3060,7 +3113,7 @@ fn rain_father_bind_sampled(
       s_v(bone.sx, bone.sy, bone.sz),
       rig_euler(in_parent.rotation),
       0,
-      label=rain_father_label(slot),
+      label=label(slot),
     )
     let parent = rain_father_parent(slot)
     engine_do(state, "parent", [
@@ -3078,7 +3131,7 @@ fn rain_father_bind_sampled(
   }
   let mut tick = 0
   while tick <= RAIN_LOOP {
-    let posed = rain_father_world(tick)
+    let posed = world(tick)
     for index in 0..<channels.length() {
       let channel = channels[index]
       keys[index].push(
@@ -3102,7 +3155,7 @@ fn rain_father_bind_sampled(
     }
     s_track_keys(
       state,
-      RAIN_F_TRACK + index,
+      first_track + index,
       from_js(bones[channel.slot]),
       channel.property,
       "loop",

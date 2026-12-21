@@ -1220,6 +1220,13 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(fatherMesh.vertexCount >= 7000, "the father carries detailed geometry");
   assert.equal(fatherMesh.bones.length, 17, "the father is one skinned mesh");
   assert.equal(fatherMesh.skin.length, fatherMesh.vertexCount * 2, "every father vertex carries skin words");
+  const son = observation.entities.find((entity) => entity.label === "Char_ChuZihang");
+  const sonBody = observation.entities.find((entity) => entity.label === "Char_ChuZihang_Body");
+  assert.equal(engine.skeletonReport({ target: son.id }).bones, 17, "the son stands on his father's skeleton");
+  const sonMesh = engine.installManifest().meshes.find((mesh) => mesh.id === sonBody.meshId);
+  assert.equal(sonMesh.vertexCount, fatherMesh.vertexCount, "the son wears his father's body geometry");
+  assert.notEqual(sonMesh.id, fatherMesh.id, "bound to the copy his own bones pose");
+  assert.equal(sonMesh.skin.length, sonMesh.vertexCount * 2, "every son vertex carries skin words");
   const manifest = engine.installManifest();
   const meshByLabel = (label) => {
     const entity = observation.entities.find((item) => item.label === label);
@@ -1305,6 +1312,9 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(trackAt(2840, "FX_WaterWall_Fragment_0", "opacity").x > 0.3, "the water wall breaks as the car passes");
   assert.ok(trackAt(0, "Char_ChuZihang", "position").x < -1.5, "the son starts outside the car");
   assert.ok(trackAt(660, "Char_ChuZihang", "position").x > -0.4, "the son gets into the driver seat");
+  assert.ok(near(trackAt(0, "Char_ChuZihang_Pelvis", "position").y, 0.314, 0.02), "the son stands on the road by the open door");
+  assert.ok(trackAt(700, "Char_ChuZihang_Pelvis", "position").y < 0.05, "the son sits in the driver's seat once in");
+  assert.ok(trackAt(900, "Char_ChuZihang_Head", "rotation").y > trackAt(700, "Char_ChuZihang_Head", "rotation").y + 0.3, "the son turns to his father through the window");
   assert.ok(trackAt(630, "Maybach_Driver_Door_Hinge", "rotation").y < -0.5, "the driver door opens outward");
   assert.ok(trackAt(1980, "Prop_Gungnir", "rotation").x > 0.4, "Odin thrusts Gungnir");
   assert.ok(trackAt(2760, "Prop_LongBlade_Thrown", "position").z < -5.0, "the father throws his blade");

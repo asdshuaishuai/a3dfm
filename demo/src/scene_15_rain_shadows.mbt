@@ -911,9 +911,9 @@ fn rain_shadows_build(state : AppState) -> Array[RainShadowRig] {
       Vec3F::one(),
       Vec3F::zero(),
       if index % 3 == 0 {
-        0x3A4557
+        0x46536A
       } else {
-        0x333E50
+        0x3E4A60
       },
       "FX_ShadowAssassin_\{key}_Body",
     )

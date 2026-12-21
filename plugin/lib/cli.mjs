@@ -37,8 +37,8 @@
 //                                        the four tables the baselines document carries, printed from the register
 //   plugin/bin/a3dfm.mjs tiers                 the page's quality tiers as JSON (`npm run tiers` keeps a copy for the plugin)
 //   plugin/bin/a3dfm.mjs engine                the release the plugin is bound to, what this project holds, and whether they agree;
-//                                        engine install [--dir D] [--rewrite] brings the project to the bound release,
-//                                        engine forget drops the kept copy of it
+//                                        engine install [--way npm|cdn|offline] [--dir D] [--rewrite] brings the project to the
+//                                        bound release the way it brings the engine in; engine forget drops what a tool kept
 //   plugin/bin/a3dfm.mjs spec open <slug> | status | round start|end | revise | close ...
 //                                        the spec card and the rounds of a change to the engine (spec.mjs):
 //                                        the flow of docs/baselines-and-repair-workflow.md §4
@@ -62,7 +62,8 @@
 //   };
 //
 // schema, inspect, lint, observe, gym and rsi need Node and the engine (a release build in a
-// checkout, `npm run build`; the published files in the plugin's package) and no browser.
+// checkout, `npm run build`; elsewhere what the project holds — its package, its files, or what
+// its page loads from an address — as engine.mjs says) and no browser.
 // sheet also needs the demo server and a browser with a DevTools port (CDP_URL, DEMO_URL,
 // as for scripts/check/gpu.mjs). A gym step applies its actions (`[{ method, args }]`) and
 // then advances; every call replays the scene and the logged steps from tick 0, so the same
@@ -80,7 +81,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bound, canonical, forgetEngine, inProject, installEngine, isRelease, locateEngine } from "./engine.mjs";
+import { WAYS, bound, forgetEngine, installEngine, locateEngine, projectLines } from "./engine.mjs";
 import { HAS_PAGE, NO_PAGE, PLUGIN, ROOT, failures, identity, indexText, loadEngine, loadLevers, loadTiers, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText, topicText, TIERS } from "./lib.mjs";
 import { serveMain } from "./mcp.mjs";
 import { CRITERIA, FAMILIES, select, tables } from "./criteria/registry.mjs";
@@ -377,7 +378,7 @@ const USAGE = `usage: a3dfm <command> ...
   visual     a scene against a reference PNG: scene.mjs --ref reference.png [--tick N] ...
   repair     fix framing and physics findings: scene.mjs [--tick N] [--max-rounds N] [--json]
   criteria   the criteria of the four baselines: list | run <id|prefix|all> | receipt | doc
-  engine     the release the plugin is bound to and what this project holds: [install [--dir D] [--rewrite] | forget]
+  engine     the release the plugin is bound to and what this project holds: [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]
   spec       the spec card and the rounds of a change to the engine: open <slug> | status | round start | round end | revise | close
   hook       one hook event on stdin, its decision on stdout: [--format claude]
   hooks      whether the hooks decide here: status | off | on
@@ -424,34 +425,24 @@ async function commandInspect(options) {
   return 0;
 }
 
-// what the project a command runs in holds of the engine, against the release the plugin is
-// bound to: the same lines in `a3dfm engine` and in `a3dfm doctor`
-function projectLines(lock, project = process.cwd()) {
-  const local = inProject(project);
-  if (!local) return ["project: no engine here — a tool loads the bound release and keeps it; a3dfm engine install puts it into the project"];
-  if (local.kind === "npm") return [`project: the engine from npm (${local.from}); a3dfm engine install says the dependency to change`];
-  if (local.kind === "address") {
-    return [local.base === canonical(lock) ? `project: its page loads the bound release from ${local.base}` : `project: its page loads the engine from ${local.base}, not the bound release — a3dfm engine install --rewrite changes it`];
-  }
-  return [`project: ${local.from}, ${isRelease(local.dir, lock) ? "the bound release" : "another release — a3dfm engine install replaces it with the bound one"}`];
-}
-
 // the release the plugin is bound to, what this project holds, and where a tool here loads
-// the engine from; `install` brings the project to the bound release, `forget` drops the
-// kept copy of it
+// the engine from; `install` brings the project to the bound release the way the project brings
+// the engine in, `forget` drops what a tool kept of it
 async function commandEngine(options) {
   const [action] = options.positionals;
   const lock = await bound();
   if (action === "forget") {
-    console.log(`the kept copy of ${lock.release} is dropped`);
+    await forgetEngine();
+    console.log(`what a tool kept of ${lock.release} is dropped`);
     return 0;
   }
   if (action === "install") {
-    const result = await installEngine({ dir: options.dir ?? null, rewrite: options.rewrite === true });
+    if (options.way !== undefined && !WAYS.includes(options.way)) throw new Error(`--way takes ${WAYS.join(", ")}: the way the project brings the engine in; not ${options.way}`);
+    const result = await installEngine({ dir: options.dir ?? null, rewrite: options.rewrite === true, way: options.way ?? null });
     console.log(result.lines.join("\n"));
     return result.code;
   }
-  if (action !== undefined) throw new Error(`engine takes install [--dir D] [--rewrite] or forget, and alone it says where the engine is; not ${action}`);
+  if (action !== undefined) throw new Error(`engine takes install [--way npm|cdn|offline] [--dir D] [--rewrite] or forget, and alone it says where the engine is; not ${action}`);
   console.log(`this plugin is bound to ${lock.release} (a3dfm ${lock.version}, Protocol ${lock.protocol} / Plan ${lock.plan})`);
   for (const line of projectLines(lock)) console.log(line);
   try {
@@ -489,7 +480,7 @@ async function commandDoctor(options) {
   lines.push(report.tests ? "criteria: the repository's tests are here, so criteria run works" : "criteria: the repository's tests are not here — criteria list works, criteria run needs a checkout");
   report.pluginRoot = process.env.PLUGIN_ROOT ?? null;
   report.pluginData = process.env.PLUGIN_DATA ?? null;
-  lines.push(process.env.PLUGIN_DATA ? `PLUGIN_DATA ${process.env.PLUGIN_DATA} (where the engine is kept and the hooks keep their memory)` : "PLUGIN_DATA not set: no plugin client started this, so a loaded engine and the hooks' memory go to the system's temporary directory");
+  lines.push(process.env.PLUGIN_DATA ? `PLUGIN_DATA ${process.env.PLUGIN_DATA} (where what a page loads from an address is kept for the tools, and the hooks keep their memory)` : "PLUGIN_DATA not set: no plugin client started this, so a page's engine and the hooks' memory go to the system's temporary directory");
   try {
     const source = await locateEngine();
     report.engine = { from: source.from, release: source.release, wasm: fileURLToPath(source.wasm("wasm-gc")), runtime: fileURLToPath(source.runtime) };

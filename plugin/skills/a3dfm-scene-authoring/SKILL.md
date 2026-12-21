@@ -2,7 +2,7 @@
 name: a3dfm-scene-authoring
 description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi, sheet and criteria.
 license: AGPL-3.0-only
-compatibility: Requires Node.js 22+ and the a3dfm engine of the release the plugin is bound to (engine.json), a project's own copy when it is that release, else loaded from the release page and kept under PLUGIN_DATA. sheet, visual and a criterion's checks need a checkout of the repository with the showcase page.
+compatibility: Requires Node.js 22+ and the a3dfm engine of the release the plugin is bound to (engine.json), taken from the project the way the project brings it in - the npm package under node_modules, the address its page loads, or the project's own files. sheet, visual and a criterion's checks need a checkout of the repository with the showcase page.
 metadata:
   author: kelthas
   plugin: a3dfm
@@ -18,25 +18,33 @@ the same commands always give the same hashes. Work with it in rounds, not in ed
 This skill is part of the `a3dfm` plugin: guidance, and the tools that carry it out. The engine
 needs no plugin, but the plugin needs the engine, and it is bound to one release of it
 (`engine.json`): its tools run on that release and no other, so that a command means the same to
-the tool that checks a scene and to the page that draws it. The engine is a package like any
-other — a project brings it in from a CDN, npm, GitHub or a download — and the tools find it the
-way the plugin's standard says:
+the tool that checks a scene and to the page that draws it. The engine is a web dependency like
+any other, and a tool takes it from where the project has it — the way the project manages its
+dependencies, never from a copy of the plugin's own:
 
 1. `A3DFM_ENGINE_HOME`: a directory holding `runtime.js`, `engine-gc.wasm` and `engine.wasm`
    (offline); it is held to the bound release too.
 2. A checkout of the repository: its release build (`npm run build`).
-3. The project a command runs in, when it holds the engine (the `a3dfm` package under
-   `node_modules`, or a directory with the three files). The bound release is used where it lies;
-   another release is refused — bring the project to the bound one, up or down, with
-   `a3dfm engine install` (it names the dependency or the address to change for a project that
-   takes the engine from npm or a CDN, and with `--rewrite` changes the address).
-4. Else the bound release is loaded from its release page (`A3DFM_ENGINE_URL` may name a
-   mirror), checked against the SHA-256 the plugin carries, and kept under `PLUGIN_DATA`;
-   `a3dfm engine install` then puts it into the project (`engine/`) with the lines a page loads
-   it by.
+3. The project a command runs in. What a page says it loads decides first: a page that imports
+   `runtime.js` from an address (a CDN) is the CDN way, and the tool takes the three files from
+   that same address; one that loads them by a relative path names the project's own directory.
+   Then the `a3dfm` package under `node_modules` (the npm way: npm, pnpm, yarn or bun put it
+   there), then the three files anywhere in the project (offline).
+4. None of these: the tool refuses, and the answer is the one thing to do — `a3dfm engine
+   install`, which brings the bound release in the way the project manages its dependencies.
+
+The bound release is used where it lies. Another release is refused, and is brought to the bound
+one — up or down — by the way it came: `a3dfm engine install` runs the project's own package
+manager with `a3dfm@<version>` at an exact version, replaces the project's files with the bound
+release's from its release page, or with `--rewrite` changes the address the page loads to the
+bound one. `--way npm|cdn|offline` says which when the project holds none; unsaid, a project
+with a package.json takes it from npm and any other gets the files in `engine/`, with the lines
+a page loads them by; `--way cdn` only prints those lines.
 
 Start in a project with `../../bin/a3dfm.mjs doctor` (two directories up from this skill): it
 says what the project holds, whether that is the bound release, and whether the engine loads.
+When it says the project holds none, `a3dfm engine install` brings the bound release in — by the
+way the project manages its dependencies — before anything else.
 
 - **A client that loads Agent Plugins** reads the plugin's `plugin.json` and starts the server
   itself (`mcp.json`: `./bin/a3dfm.mjs mcp`), and the hooks the same way (`hooks.json`).

@@ -45,7 +45,7 @@ function git(allowDirty) {
   const tracked = run(["ls-files", "-z", "--", PLUGIN]).split("\0").filter(Boolean);
   if (!tracked.length) return null;
   const changes = [
-    ...lines(run(["status", "--porcelain", "--untracked-files=no"]).split("\n").map((line) => line.slice(3))),
+    ...lines(run(["status", "--porcelain", "--untracked-files=no"])).map((line) => line.slice(3)),
     ...lines(run(["ls-files", "--others", "--exclude-standard", "--", PLUGIN])),
   ];
   if (changes.length && !allowDirty) throw new Error(`the tree has changes in it${changes.length <= 3 ? ` (${changes.join(", ")})` : ""}: a package names one commit (commit first, or --allow-dirty for a package that is not a release)`);

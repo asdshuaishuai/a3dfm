@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { publish } from "../scripts/dev/copy-wasm.mjs";
 import { pack, releaseName } from "../scripts/dev/pack.mjs";
@@ -14,10 +14,12 @@ import { MCP_MODERN, bytes, mcpClient } from "./helpers.mjs";
 // The agent plugin (plugin/): that it is one an Agent Plugins client can load, that the package
 // scripts/dev/pack.mjs writes is what the commit holds, and that the plugin as unpacked anywhere
 // — with no checkout and no build beside it — works the way it says. The plugin is bound to one
-// release of the engine (plugin/engine.json) and runs on that one and no other: a project that
-// holds it is used where it lies, one that holds another release is brought to the bound one,
-// and a project with none gets it. The packages are made under tmp/, and every command here
-// runs an unpacked copy of the plugin with only what a plugin client gives a subprocess.
+// release of the engine (plugin/engine.json) and runs on that one and no other: a tool takes
+// the engine from where the project has it, the way the project manages its dependencies —
+// npm's package, the address its page loads, its own files; one that holds another release is
+// brought to the bound one by that same way, and a project with none is told it. The packages
+// are made under tmp/, and every command here runs an unpacked copy of the plugin with only
+// what a plugin client gives a subprocess.
 const PLUGIN = realpathSync("plugin");
 const ENGINE = ["engine-gc.wasm", "engine.wasm", "runtime.js"];
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -160,13 +162,19 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
   // documents of the repository travel with it
   const carried = filesUnder(PLUGIN);
   assert.deepEqual(carried.filter((file) => file.endsWith(".wasm") || file.endsWith("/runtime.js") || /^(LICENSE|NOTICE|licenses|docs)(\/|$)/.test(file) || file.includes("/_build/") || file.includes("/node_modules/")), []);
-  // it is bound to one release of the engine instead: a name, an address, and what the release's
-  // three files weigh, so that whatever is found or loaded is held to it
+  // it is bound to one release of the engine instead: its name, its version, where a project
+  // brings it in from by each of the three ways a web project has — npm, a CDN, the release
+  // page — and what the release's three files weigh, so that whatever is found is held to it
   const lock = JSON.parse(read("engine.json"));
   assert.match(lock.release, /^[a-z0-9][a-z0-9.-]*$/);
   assert.equal(lock.version, manifest.version);
   assert.ok(Number.isInteger(lock.protocol) && Number.isInteger(lock.plan));
-  assert.ok(lock.url.startsWith("https://") && lock.url.includes("{release}"), lock.url);
+  assert.deepEqual(Object.keys(lock).sort(), ["cdn", "github", "npm", "plan", "protocol", "release", "sha256", "version"]);
+  // the package the plugin is named after, the repository the manifest names, and the npm
+  // package on a CDN (which answers once `a3dfm` is on npm)
+  assert.equal(lock.npm, `${manifest.name}@${lock.version}`);
+  assert.equal(lock.github, `${manifest.repository}/releases/download/${lock.release}/`);
+  assert.equal(lock.cdn, `https://cdn.jsdelivr.net/npm/${manifest.name}@${lock.version}/`);
   assert.deepEqual(Object.keys(lock.sha256).sort(), ENGINE.slice().sort());
   for (const digest of Object.values(lock.sha256)) assert.match(digest, /^[0-9a-f]{64}$/);
 });
@@ -202,14 +210,18 @@ const theUnpacked = async () => {
   const home = await release();
   const lock = JSON.parse(readFileSync(join(root, "engine.json"), "utf8"));
   lock.sha256 = Object.fromEntries(ENGINE.map((file) => [file, sha256(join(home, file))]));
+  // and the addresses it names lead nowhere: every file a test loads comes from an address the
+  // test serves, never from the internet
+  lock.cdn = "http://127.0.0.1:1/";
+  lock.github = "http://127.0.0.1:1/";
   writeFileSync(join(root, "engine.json"), `${JSON.stringify(lock, null, 2)}\n`);
-  unpacked = { root, bin: join(root, "bin", "a3dfm.mjs"), data: join(dir, "data") };
+  unpacked = { root, bin: join(root, "bin", "a3dfm.mjs"), data: join(dir, "data"), lock };
   return unpacked;
 };
 
 // a command of the unpacked plugin, given only what a plugin client gives a subprocess: the
-// path and the two variables; this process keeps running meanwhile, so a command may load
-// the engine from an address this test serves. `project` is where it runs
+// path and the two variables; this process keeps running meanwhile, so a command may take the
+// engine from an address this test serves. `project` is where it runs
 async function run(args, env = {}, project = null) {
   const { bin, root, data } = await theUnpacked();
   const child = spawn(process.execPath, [bin, ...args], { cwd: project ?? root, env: { PATH: process.env.PATH, PLUGIN_ROOT: root, PLUGIN_DATA: data, ...env } });
@@ -219,18 +231,26 @@ async function run(args, env = {}, project = null) {
   return new Promise((done) => child.on("close", (status) => done({ status, ...out })));
 }
 
-// the release's address, on this machine: its files over HTTP, and what was asked for
+// the release as a CDN or a release page serves it, on this machine: its three files under
+// a3dfm@0.1.0/ (the bound release, named by its version) and under latest/ (the same bytes,
+// named by no version), another release's under a3dfm@0.9.0/, under flaky/ the network fails
+// the first time each file is asked for, nothing anywhere else; and what was asked for
 async function serveRelease() {
   const home = await release();
+  const other = otherRelease(home);
   const asked = [];
+  const failed = new Set();
   const site = createServer((request, response) => {
     asked.push(request.url);
-    const file = join(home, decodeURIComponent(request.url.slice(1)));
-    if (!existsSync(file)) { response.statusCode = 404; response.end(); return; }
-    response.end(readFileSync(file));
+    const found = /^\/(a3dfm@0\.1\.0|a3dfm@0\.9\.0|latest|flaky)\/([\w.-]+)$/.exec(request.url);
+    const file = found ? ENGINE.find((name) => name === found[2]) : null;
+    if (!file) { response.statusCode = 404; response.end(); return; }
+    if (found[1] === "flaky" && !failed.has(file)) { failed.add(file); request.socket.destroy(); return; }
+    response.end(readFileSync(join(found[1] === "a3dfm@0.9.0" ? other : home, file)));
   });
   await new Promise((ready) => site.listen(0, "127.0.0.1", ready));
-  return { home, asked, url: `http://127.0.0.1:${site.address().port}/`, close: () => new Promise((done) => site.close(done)) };
+  const served = (prefix) => asked.filter((url) => url.startsWith(`/${prefix}/`));
+  return { home, other, asked, served, url: `http://127.0.0.1:${site.address().port}/`, close: () => new Promise((done) => site.close(done)) };
 }
 
 // a directory holding "another release" of the engine: the same files but for one line of
@@ -241,6 +261,40 @@ function otherRelease(home) {
   writeFileSync(join(dir, "runtime.js"), `${readFileSync(join(dir, "runtime.js"), "utf8")}\n// another build\n`);
   return dir;
 }
+
+// a package manager standing in for npm, pnpm, yarn and bun at once: it notes the line it was
+// given, and brings the bound release in the way npm would — into node_modules — or answers as
+// npm does for a package the registry does not have. The script is CommonJS by its extension,
+// for an extensionless file takes the module type of the package.json above it
+function fakeManager(home, answer = "ok") {
+  const dir = scratch("a3dfm-bin-");
+  const log = join(dir, "asked.log");
+  const script = join(dir, "manager.cjs");
+  writeFileSync(script, [
+    'const { copyFileSync, mkdirSync, writeFileSync } = require("node:fs");',
+    'const spec = process.argv.find((word) => word.startsWith("a3dfm@"));',
+    ...(answer === "missing" ? [
+      'console.error("npm error 404 Not Found - GET https://registry.npmjs.org/" + spec + " - Not found");',
+      "process.exit(1);",
+    ] : []),
+    'mkdirSync("node_modules/a3dfm", { recursive: true });',
+    'writeFileSync("node_modules/a3dfm/package.json", JSON.stringify({ name: "a3dfm", version: spec.split("@")[1] }));',
+    `for (const file of ${JSON.stringify(ENGINE)}) copyFileSync(${JSON.stringify(home)} + "/" + file, "node_modules/a3dfm/" + file);`,
+    "",
+  ].join("\n"));
+  for (const name of ["npm", "pnpm", "yarn", "bun"]) {
+    const file = join(dir, name);
+    writeFileSync(file, `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\nexec node ${JSON.stringify(script)} "$@"\n`);
+    chmodSync(file, 0o755);
+  }
+  return { log, path: `${dir}${delimiter}${process.env.PATH}` };
+}
+
+// the three files in the order a tool asks for them, as the paths they are asked by under a base
+const ASKED = ["runtime.js", "engine-gc.wasm", "engine.wasm"].map((file) => `/a3dfm@0.1.0/${file}`);
+
+// a page that loads the engine from a base, the way a page on a CDN does
+const pageFrom = (base) => `<script type="module">\n  import { load_agent_field } from "${base}runtime.js";\n  const engine = await load_agent_field("${base}engine-gc.wasm", "${base}engine.wasm");\n</script>\n`;
 
 test("the package is what the commit holds, under one directory, with sums that hold, and the same bytes every time", async () => {
   const { out, ...packed } = await thePackage();
@@ -293,8 +347,8 @@ test("the plugin unpacked anywhere is a working plugin: its command line, and th
   // a directory said to hold the engine is held to the bound release: another one is refused
   const refused = await run(["inspect", "camera"], { A3DFM_ENGINE_HOME: otherRelease(home) });
   assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /holds another release of the engine\. This plugin is bound to alpha-0\.1/);
-  assert.match(refused.stderr, /a3dfm engine install/);
+  assert.match(refused.stderr, /A3DFM_ENGINE_HOME \(.*\) holds another release of the engine\. This plugin is bound to alpha-0\.1/);
+  assert.match(refused.stderr, /point it at a directory holding the bound release/);
   const schema = await run(["schema"], { A3DFM_ENGINE_HOME: home });
   assert.equal(schema.status, 0, schema.stderr);
   // the same reference the checkout writes to llms.txt, to the byte
@@ -361,137 +415,223 @@ test("the plugin's MCP server, launched the way a client launches it, serves the
   }
 });
 
-test("a project that holds the bound release is used where it lies; the bound release is loaded once, weighed, and kept", async () => {
+test("a tool takes the engine from where the project has it: its own files, or the address its page loads it from", async () => {
   const site = await serveRelease();
   try {
-    const { data, bin } = await theUnpacked();
-    const fresh = { PLUGIN_DATA: join(data, "kept") };
-    rmSync(fresh.PLUGIN_DATA, { recursive: true, force: true });
-    // a project holding the bound release's files: used where they lie, nothing asked of anyone
+    const { data, root, lock } = await theUnpacked();
+    const env = { PLUGIN_DATA: join(data, "where") };
+    rmSync(env.PLUGIN_DATA, { recursive: true, force: true });
+    // offline: the files in the project, whether a page loads them or not: read where they lie,
+    // and nothing is asked of anyone
     const project = scratch("a3dfm-project-");
     mkdirSync(join(project, "public", "engine"), { recursive: true });
     for (const file of ENGINE) copyFileSync(join(site.home, file), join(project, "public", "engine", file));
-    const here = await run(["doctor", "--json"], fresh, project);
+    const here = await run(["doctor", "--json"], env, project);
     assert.equal(here.status, 0, here.stderr);
     assert.equal(JSON.parse(here.stdout).engine.from, "the engine files in this project (public/engine)");
-    assert.equal(site.asked.length, 0);
-    assert.match((await run(["engine"], fresh, project)).stdout, /the engine files in this project \(public\/engine\), the bound release/);
-    // with no engine around, the first command loads the bound release from its address (here
-    // a mirror, through A3DFM_ENGINE_URL): each file once, then kept and not asked for again
-    const online = { ...fresh, PLUGIN_DATA: join(data, "online"), A3DFM_ENGINE_URL: site.url };
-    rmSync(online.PLUGIN_DATA, { recursive: true, force: true });
-    const first = await run(["inspect", "camera"], online);
+    assert.match((await run(["engine"], env, project)).stdout, /project: the engine files in this project \(public\/engine\), the bound release\n/);
+    // a page that loads them by a relative path names them
+    writeFileSync(join(project, "index.html"), pageFrom("./public/engine/"));
+    assert.equal(JSON.parse((await run(["doctor", "--json"], env, project)).stdout).engine.from, "the engine files its page loads (public/engine)");
+    assert.match((await run(["engine"], env, project)).stdout, /project: the engine files its page loads \(public\/engine\), the bound release\n/);
+    // cdn: the page's own address is where a tool takes the files from — whatever the address
+    // is — each once, weighed, and kept for the tool under PLUGIN_DATA
+    const cdn = scratch("a3dfm-project-");
+    writeFileSync(join(cdn, "index.html"), pageFrom(`${site.url}a3dfm@0.1.0/`));
+    const first = await run(["inspect", "camera"], env, cdn);
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stdout, /^## camera:/);
-    assert.deepEqual(site.asked.slice().sort(), ENGINE.map((file) => `/${file}`));
-    const kept = join(online.PLUGIN_DATA, "engine", "alpha-0.1");
-    for (const file of ENGINE) assert.equal(sha256(join(kept, file)), sha256(join(site.home, file)), `${file} is kept as it was published`);
-    assert.equal((await run(["inspect", "camera"], online)).status, 0);
-    assert.equal(site.asked.length, 3);
-    assert.match(JSON.parse((await run(["doctor", "--json"], online)).stdout).engine.from, /^alpha-0\.1 \(kept under /);
-    // a kept file that is no longer the release's is asked for again; a served file that is
-    // not the release's is refused, and nothing pretends the engine loaded
-    writeFileSync(join(kept, "runtime.js"), "export {};\n");
-    assert.equal((await run(["inspect", "camera"], online)).status, 0);
-    assert.equal(site.asked.length, 4);
-    const honest = readFileSync(join(site.home, "runtime.js"));
-    writeFileSync(join(site.home, "runtime.js"), `${honest}\n// another build\n`);
-    rmSync(online.PLUGIN_DATA, { recursive: true, force: true });
-    const tampered = await run(["inspect", "camera"], online);
-    assert.equal(tampered.status, 1);
-    assert.match(tampered.stderr, /runtime\.js from .* is not the alpha-0\.1 release: its SHA-256 is/);
-    assert.deepEqual(readdirSync(kept), []);
-    writeFileSync(join(site.home, "runtime.js"), honest);
-    // an address with nothing there says so, and where the engine can come from instead
-    const nowhere = await run(["inspect", "camera"], { ...online, PLUGIN_DATA: join(data, "nowhere"), A3DFM_ENGINE_URL: "http://127.0.0.1:1/" });
-    assert.equal(nowhere.status, 1);
-    assert.match(nowhere.stderr, /cannot load the engine from http:\/\/127\.0\.0\.1:1\/runtime\.js/);
-    assert.match(nowhere.stderr, /A3DFM_ENGINE_HOME/);
-  } finally {
-    await site.close();
-  }
-});
-
-test("a project that holds another release is refused until `engine install` brings it to the bound one; a project with none gets it", async () => {
-  const site = await serveRelease();
-  try {
-    const { data } = await theUnpacked();
-    const env = { PLUGIN_DATA: join(data, "install"), A3DFM_ENGINE_URL: site.url };
-    rmSync(env.PLUGIN_DATA, { recursive: true, force: true });
-    // downloaded files of another release: a tool refuses, and says what to do
-    const project = scratch("a3dfm-project-");
-    const other = otherRelease(site.home);
-    mkdirSync(join(project, "lib", "engine"), { recursive: true });
-    for (const file of ENGINE) copyFileSync(join(other, file), join(project, "lib", "engine", file));
-    const refused = await run(["inspect", "camera"], env, project);
-    assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /The engine files in this project \(lib\/engine\) holds another release of the engine\. This plugin is bound to alpha-0\.1/);
-    const status = await run(["engine"], env, project);
-    assert.match(status.stdout, /the engine files in this project \(lib\/engine\), another release — a3dfm engine install replaces it/);
-    // install brings the project to the bound release, up or down: the files where they lie
-    const installed = await run(["engine", "install"], env, project);
-    assert.equal(installed.status, 0, installed.stderr);
-    assert.match(installed.stdout, /lib\/engine held another release: it now holds the bound release alpha-0\.1/);
-    for (const file of ENGINE) assert.equal(sha256(join(project, "lib", "engine", file)), sha256(join(site.home, file)), file);
-    assert.match((await run(["engine"], env, project)).stdout, /the engine files in this project \(lib\/engine\), the bound release/);
-    const after = await run(["inspect", "camera"], env, project);
-    assert.equal(after.status, 0, after.stderr);
-    assert.equal(JSON.parse((await run(["doctor", "--json"], env, project)).stdout).engine.from, "the engine files in this project (lib/engine)");
-    // a project with no engine at all gets the bound release in engine/, with the lines a page
-    // loads it by; from then on its own files are used and nothing is loaded again
-    const empty = scratch("a3dfm-project-");
-    const fresh = await run(["engine", "install"], env, empty);
-    assert.equal(fresh.status, 0, fresh.stderr);
-    assert.match(fresh.stdout, /the bound release alpha-0\.1 \(a3dfm 0\.1\.0\) is in engine\. A page loads it with:/);
-    assert.match(fresh.stdout, /from "\.\/engine\/runtime\.js"/);
-    assert.match(fresh.stdout, /load_agent_field\("\.\/engine\/engine-gc\.wasm", "\.\/engine\/engine\.wasm"\)/);
-    for (const file of ENGINE) assert.equal(sha256(join(empty, "engine", file)), sha256(join(site.home, file)), file);
-    const asked = site.asked.length;
-    assert.equal((await run(["inspect", "camera"], env, empty)).status, 0);
-    assert.equal(site.asked.length, asked);
-    assert.match((await run(["engine"], env, empty)).stdout, /the engine files in this project \(engine\), the bound release/);
-  } finally {
-    await site.close();
-  }
-});
-
-test("a project that takes the engine from npm, or loads it from an address, is told the change that brings it to the bound release", async () => {
-  const site = await serveRelease();
-  try {
-    const { data } = await theUnpacked();
-    const env = { PLUGIN_DATA: join(data, "ways"), A3DFM_ENGINE_URL: site.url };
-    rmSync(env.PLUGIN_DATA, { recursive: true, force: true });
-    // npm: the installed package is the engine, used where node_modules put it when it is the
-    // bound release, and the dependency to change when it is not
-    const npm = scratch("a3dfm-project-");
-    mkdirSync(join(npm, "node_modules", "a3dfm"), { recursive: true });
-    writeFileSync(join(npm, "package.json"), '{ "name": "a-page", "dependencies": { "a3dfm": "0.9.0" } }\n');
-    writeFileSync(join(npm, "node_modules", "a3dfm", "package.json"), '{ "name": "a3dfm", "version": "0.9.0" }\n');
-    for (const file of ENGINE) copyFileSync(join(otherRelease(site.home), file), join(npm, "node_modules", "a3dfm", file));
-    assert.equal((await run(["inspect", "camera"], env, npm)).status, 1);
-    const told = await run(["engine", "install"], env, npm);
-    assert.equal(told.status, 1);
-    assert.match(told.stdout, /takes the engine from npm.*bound to alpha-0\.1: change the dependency to that release,\n  npm install a3dfm@0\.1\.0 --save-exact/);
-    for (const file of ENGINE) copyFileSync(join(site.home, file), join(npm, "node_modules", "a3dfm", file));
-    assert.equal(JSON.parse((await run(["doctor", "--json"], env, npm)).stdout).engine.from, "the a3dfm package under node_modules/a3dfm");
-    // an address: the page's own import is not second-guessed; the tool runs on the bound
-    // release, and the address to change is named — and changed with --rewrite
-    const cdn = scratch("a3dfm-project-");
-    writeFileSync(join(cdn, "index.html"), '<script type="module">\n  import { load_agent_field } from "https://cdn.example/a3dfm@0.9.0/runtime.js";\n  const engine = await load_agent_field("https://cdn.example/a3dfm@0.9.0/engine-gc.wasm", "https://cdn.example/a3dfm@0.9.0/engine.wasm");\n</script>\n');
+    assert.deepEqual(site.served("a3dfm@0.1.0"), ASKED);
+    const kept = join(env.PLUGIN_DATA, "engine", "alpha-0.1");
+    assert.equal(readdirSync(kept).length, 1, "one kept copy, by the address");
+    for (const file of ENGINE) assert.equal(sha256(join(kept, readdirSync(kept)[0], file)), sha256(join(site.home, file)), `${file} is kept as it was served`);
     assert.equal((await run(["inspect", "camera"], env, cdn)).status, 0);
-    assert.match((await run(["engine"], env, cdn)).stdout, /its page loads the engine from https:\/\/cdn\.example\/a3dfm@0\.9\.0\/, not the bound release — a3dfm engine install --rewrite changes it/);
-    const held = await run(["engine", "install"], env, cdn);
+    assert.equal(site.served("a3dfm@0.1.0").length, 3, "an address that names the version is asked once");
+    assert.match(JSON.parse((await run(["doctor", "--json"], env, cdn)).stdout).engine.from, /^alpha-0\.1, as its page loads it from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/ \(kept under /);
+    assert.match((await run(["engine"], env, cdn)).stdout, /project: its page loads the engine from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/; a tool takes it from the same address\n/);
+    assert.match((await run(["engine", "install"], env, cdn)).stdout, /its page already loads the bound release from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\//);
+    // a page on another release: refused, with the version its address names and the way to
+    // change it; --rewrite changes it to the address the plugin names for the bound release
+    const stale = scratch("a3dfm-project-");
+    writeFileSync(join(stale, "index.html"), pageFrom(`${site.url}a3dfm@0.9.0/`));
+    const refused = await run(["inspect", "camera"], env, stale);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /The address its page loads the engine from \(http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.9\.0\/\) holds another release of the engine \(a3dfm 0\.9\.0\)\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: a3dfm engine install --way cdn --rewrite changes the address to the bound one \(http:\/\/127\.0\.0\.1:1\/\)/);
+    // (the unpacked copy names the address this test serves for the bound release)
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify({ ...lock, cdn: `${site.url}a3dfm@0.1.0/` }, null, 2)}\n`);
+    const held = await run(["engine", "install"], env, stale);
     assert.equal(held.status, 1);
-    assert.match(held.stdout, /a3dfm engine install --rewrite changes the address where the page says it/);
-    assert.match(readFileSync(join(cdn, "index.html"), "utf8"), /a3dfm@0\.9\.0\/runtime\.js/);
-    const rewritten = await run(["engine", "install", "--rewrite"], env, cdn);
-    assert.equal(rewritten.status, 0, rewritten.stderr);
-    assert.match(rewritten.stdout, /index\.html: https:\/\/cdn\.example\/a3dfm@0\.9\.0\/ -> https:\/\/github\.com\/asdshuaishuai\/a3dfm\/releases\/download\/alpha-0\.1\//);
-    const page = readFileSync(join(cdn, "index.html"), "utf8");
+    assert.match(held.stdout, /which serves another release\. This plugin is bound to alpha-0\.1.*; the address it is published at is http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/\n  a3dfm engine install --way cdn --rewrite changes the address where the page says it/);
+    assert.match(readFileSync(join(stale, "index.html"), "utf8"), /a3dfm@0\.9\.0\/runtime\.js/);
+    const rewritten = await run(["engine", "install", "--rewrite"], env, stale);
+    assert.equal(rewritten.status, 0, `${rewritten.stderr}${rewritten.stdout}`);
+    assert.match(rewritten.stdout, /index\.html: http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.9\.0\/ -> http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/\n$/);
+    const page = readFileSync(join(stale, "index.html"), "utf8");
     assert.doesNotMatch(page, /0\.9\.0/);
-    assert.match(page, /releases\/download\/alpha-0\.1\/runtime\.js/);
-    assert.equal((await run(["engine", "install", "--rewrite"], env, cdn)).status, 0);
-    assert.equal((await run(["engine", "forget"], env, cdn)).stdout, "the kept copy of alpha-0.1 is dropped\n");
+    assert.match(page, /a3dfm@0\.1\.0\/runtime\.js/);
+    assert.equal((await run(["inspect", "camera"], env, stale)).status, 0);
+    // an address that names no version is not trusted from one run to the next: asked again by
+    // every tool that starts
+    const moving = scratch("a3dfm-project-");
+    writeFileSync(join(moving, "index.html"), pageFrom(`${site.url}latest/`));
+    assert.equal((await run(["inspect", "camera"], env, moving)).status, 0);
+    assert.equal((await run(["inspect", "camera"], env, moving)).status, 0);
+    assert.equal(site.served("latest").length, 6);
+    // one that answers nothing: refused by name, and nothing pretends the engine loaded
+    writeFileSync(join(moving, "index.html"), pageFrom(`${site.url}nowhere/`));
+    const nowhere = await run(["inspect", "camera"], env, moving);
+    assert.equal(nowhere.status, 1);
+    assert.match(nowhere.stderr, /The address its page loads the engine from \(http:\/\/127\.0\.0\.1:\d+\/nowhere\/\) serves nothing\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: a3dfm engine install --way offline brings the release in as the project's own files instead \(from http:\/\/127\.0\.0\.1:1\/\), or, with a directory at hand, point A3DFM_ENGINE_HOME at it\. \(runtime\.js, engine-gc\.wasm, engine\.wasm not had from http:\/\/127\.0\.0\.1:\d+\/nowhere\/: http:\/\/127\.0\.0\.1:\d+\/nowhere\/runtime\.js: HTTP 404; .*\)\n$/);
+    assert.match((await run(["engine", "install"], env, moving)).stdout, /which serves nothing a tool can reach\..*\n  a3dfm engine install --way offline brings the release in as the project's own files instead \(from http:\/\/127\.0\.0\.1:1\/\)/);
+    // a network that fails is tried once more, at the same address and no other
+    const flaky = scratch("a3dfm-project-");
+    writeFileSync(join(flaky, "index.html"), pageFrom(`${site.url}flaky/`));
+    const twice = await run(["inspect", "camera"], env, flaky);
+    assert.equal(twice.status, 0, twice.stderr);
+    assert.deepEqual(site.served("flaky"), ASKED.map((url) => url.replace("/a3dfm@0.1.0/", "/flaky/")).flatMap((url) => [url, url]));
+    assert.equal((await run(["engine", "forget"], env, moving)).stdout, "what a tool kept of alpha-0.1 is dropped\n");
+    assert.deepEqual(readdirSync(join(env.PLUGIN_DATA, "engine")), []);
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify(lock, null, 2)}\n`);
+  } finally {
+    await site.close();
+  }
+});
+
+test("an npm project's engine is npm's to manage: the installed package is read where npm put it, and another release is replaced by npm itself", async () => {
+  const site = await serveRelease();
+  try {
+    const { data } = await theUnpacked();
+    const fake = fakeManager(site.home);
+    const env = { PLUGIN_DATA: join(data, "npm"), PATH: fake.path };
+    rmSync(env.PLUGIN_DATA, { recursive: true, force: true });
+    // installed at another release: refused, and the line that brings it to the bound one is npm's
+    const npm = scratch("a3dfm-project-");
+    writeFileSync(join(npm, "package.json"), '{ "name": "a-page", "dependencies": { "a3dfm": "0.9.0" } }\n');
+    mkdirSync(join(npm, "node_modules", "a3dfm"), { recursive: true });
+    writeFileSync(join(npm, "node_modules", "a3dfm", "package.json"), '{ "name": "a3dfm", "version": "0.9.0" }\n');
+    for (const file of ENGINE) copyFileSync(join(site.other, file), join(npm, "node_modules", "a3dfm", file));
+    const refused = await run(["inspect", "camera"], env, npm);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /The a3dfm package under node_modules\/a3dfm holds another release of the engine\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: bring the project to it with npm install a3dfm@0\.1\.0 --save-exact \(a3dfm engine install runs it\)/);
+    assert.match((await run(["engine"], env, npm)).stdout, /project: the a3dfm package under node_modules\/a3dfm, another release — a3dfm engine install runs what brings it to the bound one\n/);
+    // engine install runs the line a person would type, and from then on npm's package is the engine
+    const installed = await run(["engine", "install"], env, npm);
+    assert.equal(installed.status, 0, `${installed.stderr}${installed.stdout}`);
+    assert.match(installed.stdout, /The a3dfm package under node_modules\/a3dfm holds another release; npm manages this project's dependencies, so it brings the engine to the release this plugin is bound to:\n  npm install a3dfm@0\.1\.0 --save-exact\nThe a3dfm package under node_modules\/a3dfm is the bound release alpha-0\.1 \(a3dfm 0\.1\.0\) now\n$/);
+    assert.equal(readFileSync(fake.log, "utf8"), "install a3dfm@0.1.0 --save-exact\n");
+    assert.equal(JSON.parse((await run(["doctor", "--json"], env, npm)).stdout).engine.from, "the a3dfm package under node_modules/a3dfm");
+    assert.match((await run(["engine"], env, npm)).stdout, /project: the a3dfm package under node_modules\/a3dfm, the bound release\n/);
+    assert.match((await run(["engine", "install"], env, npm)).stdout, /this project already holds the bound release \(the a3dfm package under node_modules\/a3dfm\)\n/);
+    assert.equal(site.asked.length, 0, "nothing is taken from any address: the package manager brought it");
+    // the project's own package manager is the one that runs — pnpm by its lockfile — for a
+    // project that declares a3dfm but has not installed it, and for one that does not declare it
+    const pnpm = scratch("a3dfm-project-");
+    writeFileSync(join(pnpm, "package.json"), '{ "name": "b-page", "dependencies": { "a3dfm": "^0.1.0" } }\n');
+    writeFileSync(join(pnpm, "pnpm-lock.yaml"), "");
+    assert.match((await run(["engine"], env, pnpm)).stdout, /project: a package manager brings the dependencies here, and a3dfm is declared in package.json but not installed — a3dfm engine install adds the bound release\n/);
+    const added = await run(["engine", "install"], env, pnpm);
+    assert.equal(added.status, 0, `${added.stderr}${added.stdout}`);
+    assert.match(added.stdout, /pnpm manages this project's dependencies.*\n  pnpm add a3dfm@0\.1\.0 --save-exact\n/);
+    assert.equal(readFileSync(fake.log, "utf8"), "install a3dfm@0.1.0 --save-exact\nadd a3dfm@0.1.0 --save-exact\n");
+    assert.equal((await run(["inspect", "camera"], env, pnpm)).status, 0);
+    const plain = scratch("a3dfm-project-");
+    writeFileSync(join(plain, "package.json"), '{ "name": "c-page" }\n');
+    const none = await run(["inspect", "camera"], env, plain);
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /this project's package\.json holds no a3dfm\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: a3dfm engine install runs npm install a3dfm@0\.1\.0 --save-exact — its dependencies are its package manager's to bring — then a3dfm doctor; offline, point A3DFM_ENGINE_HOME at a directory holding the release's three files \(runtime\.js, engine-gc\.wasm, engine\.wasm\)/);
+    // a registry that has no a3dfm@0.1.0: npm's own answer, and the way that works meanwhile
+    const absent = fakeManager(site.home, "missing");
+    const failed = await run(["engine", "install"], { ...env, PATH: absent.path }, plain);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stdout, /  npm install a3dfm@0\.1\.0 --save-exact\n  npm error 404 Not Found - GET https:\/\/registry\.npmjs\.org\/a3dfm@0\.1\.0 - Not found\na3dfm@0\.1\.0 is not on the npm registry, so no CDN mirror of npm has it either: the release's files are on its GitHub release \(a3dfm engine install --way offline\)\n$/);
+    // no package manager on the PATH: the line to run
+    assert.match((await run(["engine", "install"], { ...env, PATH: "/nowhere" }, plain)).stdout, /npm is not on the PATH here: run the line above, then a3dfm doctor\n$/);
+    assert.equal(existsSync(join(plain, "node_modules")), false, "nothing was written into the project");
+  } finally {
+    await site.close();
+  }
+});
+
+test("a project with no engine is refused, with the way to bring it in; engine install brings it in by that way", async () => {
+  const site = await serveRelease();
+  try {
+    const { data, root, lock } = await theUnpacked();
+    const env = { PLUGIN_DATA: join(data, "install") };
+    rmSync(env.PLUGIN_DATA, { recursive: true, force: true });
+    // the unpacked copy names, for the release page and the CDN, the address this test serves
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify({ ...lock, github: `${site.url}a3dfm@0.1.0/`, cdn: `${site.url}a3dfm@0.1.0/` }, null, 2)}\n`);
+    // another release's files in the project: refused; install replaces them where they lie
+    const project = scratch("a3dfm-project-");
+    mkdirSync(join(project, "lib", "engine"), { recursive: true });
+    for (const file of ENGINE) copyFileSync(join(site.other, file), join(project, "lib", "engine", file));
+    assert.equal((await run(["inspect", "camera"], env, project)).status, 1);
+    assert.match((await run(["engine"], env, project)).stdout, /project: the engine files in this project \(lib\/engine\), another release — a3dfm engine install replaces it with the bound one\n/);
+    const before = site.asked.length;
+    const replaced = await run(["engine", "install"], env, project);
+    assert.equal(replaced.status, 0, `${replaced.stderr}${replaced.stdout}`);
+    assert.match(replaced.stdout, /lib\/engine held another release: it now holds the bound release alpha-0\.1 \(a3dfm 0\.1\.0\)\.\n$/);
+    // the files came from the release page, each weighed, and are kept for the next project
+    assert.deepEqual(site.asked.slice(before), ASKED);
+    for (const file of ENGINE) assert.equal(sha256(join(project, "lib", "engine", file)), sha256(join(site.home, file)), file);
+    assert.equal(JSON.parse((await run(["doctor", "--json"], env, project)).stdout).engine.from, "the engine files in this project (lib/engine)");
+    // a project with none at all: refused, and the answer is the way in — its files from the
+    // release page, a page's lines from a CDN, or a directory at hand
+    const empty = scratch("a3dfm-project-");
+    const none = await run(["inspect", "camera"], env, empty);
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /this project holds no engine\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: a3dfm engine install puts the release's files from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/ into engine\/ \(or, with --way cdn, gives its page the lines to load them from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/\); offline, point A3DFM_ENGINE_HOME at a directory holding the release's three files \(runtime\.js, engine-gc\.wasm, engine\.wasm\)\n$/);
+    assert.match((await run(["engine"], env, empty)).stdout, /project: no engine here — a3dfm engine install puts the release's files into engine\/, or with --way cdn gives its page the lines to load them from a CDN\n/);
+    // install: a project with no package.json gets the release's files — from the copy kept
+    // from the release page — with the lines a page loads them by
+    const fresh = await run(["engine", "install"], env, empty);
+    assert.equal(fresh.status, 0, `${fresh.stderr}${fresh.stdout}`);
+    assert.match(fresh.stdout, /the bound release alpha-0\.1 \(a3dfm 0\.1\.0\) is in engine\. A page loads it with:\n  import \{ load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph \} from "\.\/engine\/runtime\.js";\n  const engine = await load_agent_field\("\.\/engine\/engine-gc\.wasm", "\.\/engine\/engine\.wasm"\);\n$/);
+    for (const file of ENGINE) assert.equal(sha256(join(empty, "engine", file)), sha256(join(site.home, file)), file);
+    // from then on the project's own files are the engine, and nothing is taken from anywhere
+    assert.equal((await run(["inspect", "camera"], env, empty)).status, 0);
+    assert.equal(site.asked.length, before + 3);
+    assert.match((await run(["engine"], env, empty)).stdout, /project: the engine files in this project \(engine\), the bound release\n/);
+    // a second project takes them from the kept copy of the release page
+    const second = scratch("a3dfm-project-");
+    const again = await run(["engine", "install"], env, second);
+    assert.equal(again.status, 0, `${again.stderr}${again.stdout}`);
+    assert.equal(site.asked.length, before + 3);
+    // --way cdn: the lines for a page, and nothing written
+    const page = scratch("a3dfm-project-");
+    const lines = await run(["engine", "install", "--way", "cdn"], env, page);
+    assert.equal(lines.status, 0, lines.stderr);
+    assert.match(lines.stdout, /a page loads the bound release alpha-0\.1 \(a3dfm 0\.1\.0\) from a CDN with:\n  <script type="importmap">\{ "imports": \{ "a3dfm": "http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/runtime\.js" \} \}<\/script>\n  import \{ load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph \} from "a3dfm";\n  const engine = await load_agent_field\("http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/engine-gc\.wasm", "http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/engine\.wasm"\);\n/);
+    assert.deepEqual(readdirSync(page), []);
+    // --way npm where no package manager manages anything: refused, with the ways that work
+    const notNpm = await run(["engine", "install", "--way", "npm"], env, page);
+    assert.equal(notNpm.status, 1);
+    assert.match(notNpm.stdout, /this project has no package\.json, so no package manager brings its dependencies in: a3dfm engine install alone puts the release's files into it, and --way cdn gives its page the lines to load the release from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.1\.0\/\n$/);
+    assert.equal((await run(["engine", "install", "--way", "svn"], env, page)).status, 1, "a way that is not one");
+    // a directory at hand that holds the release comes before the release page
+    const third = scratch("a3dfm-project-");
+    const atHand = await run(["engine", "install"], { ...env, A3DFM_ENGINE_HOME: site.home }, third);
+    assert.equal(atHand.status, 0, `${atHand.stderr}${atHand.stdout}`);
+    assert.equal(site.asked.length, before + 3);
+    // the plugin's own directory is no project
+    assert.match((await run(["engine"], env)).stdout, /project: none — this runs inside the plugin's own directory, which carries no engine\n/);
+    // the engine's own repository, not built here: its build is the engine, not npm's package
+    const repository = scratch("a3dfm-project-");
+    for (const dir of ["packages/core", "packages/wasm"]) mkdirSync(join(repository, dir), { recursive: true });
+    writeFileSync(join(repository, "package.json"), '{ "name": "a3dfm", "private": true }\n');
+    const unbuilt = await run(["engine"], env, repository);
+    assert.match(unbuilt.stdout, /project: the engine's own repository, not built here — npm run build makes the pair a tool loads\n/);
+    assert.match(unbuilt.stdout, /a tool here refuses: this is the engine's own repository, and its build is not here: the plugin and the engine are made together, so `npm run build` makes the pair a tool loads \(the release build under _build\); or point A3DFM_ENGINE_HOME at a directory holding the release's three files/);
+    // what the release page serves that is not the release is not put into a project
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify({ ...lock, github: `${site.url}a3dfm@0.9.0/` }, null, 2)}\n`);
+    const fourth = scratch("a3dfm-project-");
+    const tampered = await run(["engine", "install"], { ...env, PLUGIN_DATA: join(data, "tampered") }, fourth);
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /^error: runtime\.js not had from http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.9\.0\/: http:\/\/127\.0\.0\.1:\d+\/a3dfm@0\.9\.0\/runtime\.js: other bytes than the release's \(SHA-256 \w{12}…\)\n$/);
+    assert.equal(existsSync(join(fourth, "engine")), false);
+    // forget drops what a tool kept
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify(lock, null, 2)}\n`);
+    assert.equal((await run(["engine", "forget"], env, fourth)).stdout, "what a tool kept of alpha-0.1 is dropped\n");
+    assert.deepEqual(readdirSync(join(env.PLUGIN_DATA, "engine")), []);
   } finally {
     await site.close();
   }

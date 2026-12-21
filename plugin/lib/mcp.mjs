@@ -63,7 +63,7 @@ const SUPPORTED = [MODERN, ...LEGACY];
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const ROOT = new URL("../../", import.meta.url);
 // what the server calls itself: the checkout's version, or on its own the release it was
-// published with, which is the engine it loads (engine.json)
+// published with: the release of the engine it is bound to (engine.json)
 const self = await identity();
 const SERVER = { name: "a3dfm", version: self.release ?? self.version };
 const MAX_TICK = 5_184_000;

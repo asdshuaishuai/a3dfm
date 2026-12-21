@@ -32,8 +32,8 @@ export async function identity() {
 }
 
 // Where the runtime is loaded from: the release build of a checkout that was built, or the
-// engine a tool finds when it is not in one (engine.mjs says where: a directory, or online the
-// way a page loads three.js). RUNTIME is the build's, for what only ever runs in a checkout
+// engine a tool finds when it is not in one (engine.mjs says where: the project's own package,
+// its files, or the address its page loads). RUNTIME is the build's, for what only ever runs in a checkout
 // (the tests); a tool asks runtimeUrl()
 export const RUNTIME = BUILT_RUNTIME;
 export async function runtimeUrl() {

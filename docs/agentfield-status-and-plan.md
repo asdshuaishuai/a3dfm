@@ -237,7 +237,7 @@ alpha 只承诺三件事：用命令与轨道搭确定性场景；两个后端�
 
 同日稍后用户定：展厅先发布到 GitHub Pages——切一个新的分支 `alpha-2`，`dev` 合并到 `main`（推送即部署），不打标签、不建 GitHub Release；所以发布物与标签那两步仍然没有做，线上的展厅是 `main` 上合入第 15 章之后的版本。
 
-**2026-12-21 发布 `alpha-0.1`。** 用户定：`alpha-2` 是真正的 alpha 发布线，标签叫 `alpha-0.1`，GitHub 上标为预发布，旧版本的分支 `release/alpha` 删掉；同时发 agent 套件的第一个版本，并更新文档与完整的《使用说明》。发布线从 `dev` 快进，标签打在它的头上；发布物从标签那次构建取（独立的工作树里 `npm run check` 与 `npm test` 过一遍，带上 `SHA256SUMS`），附在发布页上的还有快速开始、`a3dfm-agent-suite-alpha-0.1.zip`（命令行、MCP 服务器、引擎的发布物、`SKILL.md`、`llms.txt`、《使用说明》、规范与许可，`node scripts/dev/pack.mjs` 打的）与发布说明。读数与核对见[`v2.1-dev-plan.md`](v2.1-dev-plan.md) 的 11.5 节；《使用说明》是[`usage.md`](usage.md)。
+**2026-12-21 发布 `alpha-0.1`。** 用户定：`alpha-2` 是真正的 alpha 发布线，标签叫 `alpha-0.1`，GitHub 上标为预发布，旧版本的分支 `release/alpha` 删掉；同时发 agent 套件的第一个版本，并更新文档与完整的《使用说明》。发布线从 `dev` 快进，标签打在它的头上；发布物从标签那次构建取（独立的工作树里 `npm run check` 与 `npm test` 过一遍，带上 `SHA256SUMS`），附在发布页上的还有快速开始、`a3dfm-agent-suite-alpha-0.1.zip`（命令行、MCP 服务器、引擎的发布物、`SKILL.md`、`llms.txt`、《使用说明》、规范与许可，`node scripts/dev/pack.mjs` 打的）与发布说明。读数与核对在[`v2.1-dev-plan.md`](v2.1-dev-plan.md) 的 11.5 节：标签在 `ce5a342`，干净工作树里门禁全过，真机上三个检查全过，快速开始四种组合都是橙色的球；发布后九个文件重新下载校验全对，套件在下载后跑通并与仓库同哈希。《使用说明》是[`usage.md`](usage.md)。
 
 ## 10. 已定的事与还开着的
 

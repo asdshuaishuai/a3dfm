@@ -38,7 +38,7 @@ createServer(async (request, response) => {
     // the committed page takes the engine from the release's tag on a CDN; this server is a
     // checkout's own, so the page it serves takes it from the build beside it
     if (file === resolve(root, "index.html")) body = Buffer.from(body.toString("utf8").replace(ENGINE, '$1./$2'));
-    response.writeHead(200, { "content-type": typeOf(file) });
+    response.writeHead(200, { "content-type": typeOf(file), "cache-control": "no-store" });
     response.end(body);
   } catch {
     response.writeHead(404).end("Not found");

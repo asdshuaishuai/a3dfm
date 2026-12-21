@@ -39,6 +39,8 @@ priv struct AppState {
   texture_cache : JsObject
   mesh_cache : JsObject
   mut current_scene : String
+  mut render_at_original : JsValue
+  mut lens_shot : Int32
   mut style_ramp_id : Int32
   scene_code : JsObject
   scene_title : JsObject
@@ -414,8 +416,15 @@ fn scene_load(state : AppState, id : String, install : () -> Unit) -> JsValue {
     engine_do(state, "rollbackRevision", [])
   }
   let old_manifest = call_engine(state, "installManifest", [])
+  engine_do(state, "reset", [to_js(1)])
+  let empty_manifest = js_object_new()
+  js_set(empty_manifest, "meshes", to_js(js_array_new()))
+  js_set(empty_manifest, "textures", to_js(js_array_new()))
+  release_unused_resources(state, old_manifest, to_js(empty_manifest))
   let meta = find_scene(id)
   state.current_scene = meta.id
+  state.lens_shot = -1
+  js_set_body_scene(meta.id)
   state.pool = None
   state.pelican = None
   state.selected_id = 0
@@ -436,10 +445,6 @@ fn scene_load(state : AppState, id : String, install : () -> Unit) -> JsValue {
   if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
     apply_quality(state, refresh=false)
   }
-  // what this chapter drew that the one before it did not: release it before
-  // the first frame, so the new chapter's install is the only one that remains
-  let new_manifest = call_engine(state, "installManifest", [])
-  release_unused_resources(state, old_manifest, new_manifest)
   let plan = show_tick(state, meta.default_tick)
   set_stage(state, "validate", "done")
   set_stage(state, "render", "done")
@@ -1561,6 +1566,27 @@ fn finish_setup(state : AppState) -> Unit {
   window_on_resize(fn() { follow_window_resize(state) })
   engine_do(state, "setRenderer", [state.renderer])
   apply_quality(state, refresh=false)
+  if js_is_null(state.render_at_original) {
+    state.render_at_original = js_get(state.engine, "renderAt")
+    js_set(
+      from_js(state.engine),
+      "renderAt",
+      to_js(fn(tick : Int32) -> JsValue {
+        if state.current_scene == "rain" {
+          let shot = rain_camera_shot(tick)
+          if state.lens_shot != shot {
+            rain_apply_camera_lens(state, tick)
+            state.lens_shot = shot
+          }
+        }
+        js_apply(
+          state.render_at_original,
+          state.engine,
+          js_array_from([to_js(tick)]),
+        )
+      }),
+    )
+  }
   let api = js_object_new()
   js_set(api, "engine", state.engine)
   js_set(api, "renderer", state.renderer)
@@ -1702,10 +1728,9 @@ pub fn headless_build_scene(engine : JsValue, id : String) -> JsValue {
 let headless_before : Array[JsValue] = []
 
 ///|
-// The page's own way from one chapter to the next, without a page: the chapter is
-// built as `headless_build_scene` builds it, and what the chapter before it held
-// and this one does not list is released, as `load_scene` does for a visitor. A
-// session holds one chapter's list
+// The page's own way from one chapter to the next, without a page: reset the
+// world, release what the previous chapter held, then build the next chapter,
+// as `load_scene` does for a visitor. A session holds one chapter's list
 #export_name("headless_open_scene")
 pub fn headless_open_scene(engine : JsValue, id : String) -> JsValue {
   let state = new_app_state(headless_element, "")
@@ -1715,11 +1740,15 @@ pub fn headless_open_scene(engine : JsValue, id : String) -> JsValue {
   } else {
     js_null()
   }
+  if !js_is_null(before) {
+    engine_do(state, "reset", [to_js(1)])
+    let empty_manifest = js_object_new()
+    js_set(empty_manifest, "meshes", to_js(js_array_new()))
+    js_set(empty_manifest, "textures", to_js(js_array_new()))
+    release_unused_resources(state, before, to_js(empty_manifest))
+  }
   build_showcase_scene(state, id)
   let after = call_engine(state, "installManifest", [])
-  if !js_is_null(before) {
-    release_unused_resources(state, before, after)
-  }
   headless_before.clear()
   headless_before.push(after)
   call_engine(state, "observe", [])
@@ -1820,6 +1849,8 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     } else {
       find_scene(scene).id
     },
+    render_at_original: js_null(),
+    lens_shot: -1,
     style_ramp_id: 0,
   }
 }

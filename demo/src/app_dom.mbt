@@ -240,6 +240,10 @@ extern "js" fn request_frame(callback : () -> Unit) -> Unit =
   #| (callback) => { requestAnimationFrame(() => callback()); }
 
 ///|
+extern "js" fn js_set_body_scene(value : String) -> Unit =
+  #| (value) => { document.body.dataset.scene = value; }
+
+///|
 extern "js" fn canvas_data_url(canvas : JsObject) -> String =
   #| (canvas) => canvas.toDataURL("image/png")
 

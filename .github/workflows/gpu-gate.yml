@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       run_compare:
-        description: "Also run the full 13-chapter WebGL2 vs WebGPU pixel compare"
+        description: "Also run the full 15-chapter WebGL2 vs WebGPU pixel compare"
         type: boolean
         default: false
 

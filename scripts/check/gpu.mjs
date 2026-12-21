@@ -233,8 +233,8 @@ import { CALIBRATION, calibrationScene } from "./cost_scenes.mjs";
 import { BACKENDS, COST_TOLERANCE, measuredPasses } from "./cost_fit.mjs";
 import { BUDGETS, TOLERANCE as BUDGET_TOLERANCE, readBudgets } from "./cost_budget.mjs";
 const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
-// The page takes its internal resolution from the visitor's canvas; every check here measures
-// and compares at the page's own 768x480 frame, which the address's `frame=` pins.
+// The page takes its internal resolution from the visitor's canvas; the address's `frame=` pins
+// the 768x480 base, and a chapter may scale it (rain uses 1.25x, so its checks read 960x600).
 const pinnedFrame = (url) => `${url}${url.includes("?") ? "&" : "?"}frame=768x480`;
 const DEMO_URL = pinnedFrame(process.env.DEMO_URL ?? "http://127.0.0.1:4173/");
 const MODE = process.argv[2];
@@ -729,8 +729,11 @@ async function checkPhysics() {
 // 0.26, city 0.09 / 0.09, yggdrasil 0.02 / 0.03. Two chapters keep a share with its cause still
 // open (REN-19): gallery 0.46 / 0.46, nearly all its screen-space reflection (0.07 with SSR
 // off), and pelican 1.61 / 1.66, the silhouettes of fine geometry, where the two backends put
-// their MSAA samples differently and WebGPU draws a non-opaque group single-sample. Lower one
-// when its cause is fixed.
+// their MSAA samples differently and WebGPU draws a non-opaque group single-sample. The rain
+// chapter keeps 0.28 / 0.27 (hardware / SwiftShader) at tick 1500 after the articulated shadow,
+// smoke, impact, follow-camera, per-shot lens and weather pass, with 98.61% / 98.58% of pixels
+// within 16 levels; the remaining far share is fine facade windows, transparent assassins,
+// smoke, rain and volume edges. Lower one when its cause is fixed.
 const farCeilings = {
   forge: 0.1,
   gallery: 0.6,
@@ -738,6 +741,7 @@ const farCeilings = {
   pelican: 1.9,
   city: 0.15,
   yggdrasil: 0.1,
+  rain: 0.3,
 };
 
 // The share of pixels within 16 levels of each other that a textured chapter may fall to,

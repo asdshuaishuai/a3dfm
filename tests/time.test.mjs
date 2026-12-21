@@ -924,7 +924,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   assert.ok(start.bones.every((value, index) => Math.abs(value - again.bones[index]) < 1e-6), "a bone moves across the seam");
   // A visitor's session holds one chapter's list: the page releases what the chapter before it
   // held and the new one does not list (`headless_open_scene` is that way, without a page). The
-  // page released nothing until V2.1 1.1, step 2c, and this test built all fourteen in one
+  // page released nothing until V2.1 1.1, step 2c, and this test built all fifteen in one
   // engine; the harbour's figures, each skinned to its own mesh, took that past 128.
   const all = create_agent_field(bytes);
   // An upload the store refuses is not a failed command: the chapter builds without that map.
@@ -1158,7 +1158,14 @@ test("the page lists fifteen chapters, the rain last", () => {
   assert.equal(scenes[13].id, "yggdrasil");
   assert.equal(scenes[13].playLength, 1440);
   assert.equal(scenes[14].id, "rain");
-  assert.equal(scenes[14].playLength, 1080);
+  assert.equal(scenes[14].code, "15");
+  assert.equal(scenes[14].playLength, 2880);
+  assert.equal(scenes[14].defaultTick, 0);
+  assert.equal(scenes[14].compareTick, 1500);
+  assert.equal(scenes[14].stillSamples, 32);
+  assert.equal(scenes[14].frameScale, 1.25);
+  assert.equal(scenes[14].autoQuality, false);
+  assert.equal(scenes[14].stillAperture, 0);
   // the page's cards are the chapters, in order
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
@@ -1167,6 +1174,7 @@ test("the page lists fifteen chapters, the rain last", () => {
   // tag, changed together with the lock by a release (the dev server swaps in the checkout's build)
   const engine = /<meta name="a3dfm-engine" content="([^"]*)">/.exec(page)?.[1];
   assert.equal(engine, JSON.parse(readFileSync(new URL("../plugin/engine.json", import.meta.url), "utf8")).cdn);
+  assert.doesNotMatch(page, /id="orbit-view"/, "the chapter uses cinematic camera movement, not an inspection button");
   // a step of the page wraps round the list
   for (const scene of scenes) {
     for (const delta of [-1, 1]) {
@@ -1180,31 +1188,137 @@ test("the page lists fifteen chapters, the rain last", () => {
   assert.equal(scenes[headless_scene_step(14, 1)].id, "studio");
 });
 
-test("the rain chapter holds the car, Odin, the riders and its weather through the whole film", () => {
+test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, Sleipnir, a shadow swarm and volumetric weather", () => {
   const engine = create_agent_field(bytes);
   engine.transact(() => headless_build_scene(engine, "rain"));
   const observation = engine.observe();
-  assert.equal(observation.entityCount, 220);
-  assert.equal(observation.scatterCount, 1);
-  assert.equal(observation.trackCount, 35);
-  const labels = new Set(observation.entities.map((entity) => entity.label));
-  for (const label of ["迈巴赫 · 别回头", "楚子航的父亲", "楚子航", "奥丁 · 雨中的神", "奥丁的八骑", "雨幕西", "桥面雨雾"]) {
-    assert.ok(labels.has(label), label);
+  assert.ok(observation.entityCount > 150 && observation.entityCount <= 512, "chapter entity budget");
+  assert.equal(observation.scatterCount, 2);
+  assert.equal(observation.lampCount, 3);
+  assert.ok(observation.trackCount >= 250 && observation.trackCount <= 500, "chapter track budget");
+  assert.equal(engine.tickRate(), 60);
+  const labels = observation.entities.map((entity) => entity.label);
+  for (const prefix of ["Car_MaiBach", "Char_Father", "Char_ChuZihang", "God_Odin", "Horse_Sleipnir", "Prop_Case", "Prop_LongBlade", "Prop_Gungnir", "FX_Rain", "FX_ShadowAssassin", "FX_ShadowSmoke", "FX_AuraDomain", "FX_GungnirRain", "FX_GungnirImpact", "FX_BloodMist", "FX_WaterWall", "FX_CityTraffic", "FX_CarWheelSpray", "Car_SteeringWheel", "rain-static-viaduct-deck", "rain-static-concrete-barriers", "rain-static-city-towers"]) {
+    assert.ok(labels.some((label) => label.startsWith(prefix)), prefix);
   }
-  // the road wears the asphalt the chapter uploads. Until 2026-12-21 the pixels went in
-  // packed four to an integer, a quarter of the length uploadTexture takes, so the upload
-  // was refused and the chapter built without its one texture
-  const textures = engine.installManifest().textures ?? [];
-  assert.equal(textures.length, 1, "the chapter uploads one texture");
-  assert.deepEqual([textures[0].width, textures[0].height], [256, 256]);
-  const road = engine.renderAt(420).draws.find((draw) => draw.label === "雨夜高架桥");
-  assert.equal(road.textureId, textures[0].id, "the road wears the asphalt");
-  for (const tick of [0, 180, 360, 420, 540, 660, 720, 840, 900, 1080]) {
+  assert.equal(labels.filter((label) => /^FX_ShadowAssassin_\d{2}$/.test(label)).length, 20);
+  assert.equal(labels.filter((label) => label.startsWith("FX_ShadowAssassin_")).length, 180);
+  assert.equal(labels.filter((label) => /^FX_ShadowAssassin_\d{2}_(Arm|Leg)[LR]$/.test(label)).length, 80);
+  assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Leg").length, 8);
+  assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Knee").length, 8);
+  assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Hoof").length, 8);
+  assert.equal(labels.filter((label) => label.startsWith("FX_GungnirRain_Spear_")).length, 4);
+  assert.equal(labels.filter((label) => label.startsWith("FX_GungnirRain_Trail_")).length, 4);
+  assert.equal(labels.filter((label) => label.startsWith("FX_WaterWall_Fragment_")).length, 8);
+  const father = observation.entities.find((entity) => entity.label === "Char_Father");
+  const fatherBody = observation.entities.find((entity) => entity.label === "Char_Father_Body");
+  const rig = engine.skeletonReport({ target: father.id });
+  assert.equal(rig.code, 0);
+  assert.equal(rig.bones, 17, "the father has a full body rig");
+  assert.equal(rig.roots, 1);
+  const fatherMesh = engine.installManifest().meshes.find((mesh) => mesh.id === fatherBody.meshId);
+  assert.ok(fatherMesh.vertexCount >= 7000, "the father carries detailed geometry");
+  assert.equal(fatherMesh.bones.length, 17, "the father is one skinned mesh");
+  assert.equal(fatherMesh.skin.length, fatherMesh.vertexCount * 2, "every father vertex carries skin words");
+  const manifest = engine.installManifest();
+  const meshByLabel = (label) => {
+    const entity = observation.entities.find((item) => item.label === label);
+    return manifest.meshes.find((mesh) => mesh.id === entity.meshId);
+  };
+  assert.ok(meshByLabel("Maybach_Paint").vertexCount >= 6000, "the Maybach keeps its continuous hero body");
+  assert.ok(meshByLabel("God_Odin_Armor").vertexCount >= 2000, "Odin keeps layered hero armour");
+  assert.ok(meshByLabel("Horse_Sleipnir_Body").vertexCount >= 1500, "Sleipnir keeps sculpted hero anatomy");
+  const assassinMesh = meshByLabel("FX_ShadowAssassin_00_Body");
+  assert.ok(assassinMesh.vertexCount >= 1600 && assassinMesh.indices.length >= 7000, "the assassins are modelled humanoids, not merged silhouettes");
+  assert.equal(assassinMesh.bones.length, 8, "each assassin keeps its own rig");
+  assert.equal(assassinMesh.colours.length, assassinMesh.vertexCount, "each assassin carries material tinting");
+  const fatherPose = (tick) => {
     const plan = engine.renderAt(tick);
-    assert.equal(plan.scatters.length, 1, `field at ${tick}`);
-    assert.equal(plan.draws.reduce((sum, draw) => sum + (draw.particleCount || 0), 0), 1024, `weather at ${tick}`);
+    const draw = plan.draws.find((entry) => entry.label === "Char_Father_Body");
+    assert.ok(draw, `father body at ${tick}`);
+    return Array.from(plan.bones.slice(draw.boneBase * 16, (draw.boneBase + 17) * 16));
+  };
+  const firstPose = fatherPose(0);
+  assert.notDeepEqual(fatherPose(720), firstPose, "the sampled rig turns for the last stand");
+  assert.notDeepEqual(fatherPose(2340), firstPose, "the sampled rig leaps into the finishing strike");
+  for (const tick of [0, 300, 510, 600, 720, 900, 1080, 1200, 1500, 1800, 1940, 2160, 2340, 2460, 2520, 2600, 2700, 2760, 2840, 2880]) {
+    const plan = engine.renderAt(tick);
+    assert.equal(plan.tick, tick);
+    assert.equal(plan.tickRate, 60);
+    assert.equal(plan.scatters.length, 2, `fields at ${tick}`);
+    assert.ok(plan.draws.reduce((sum, draw) => sum + (draw.particleCount || 0), 0) <= 1024, `particle budget at ${tick}`);
     assert.deepEqual(engine.lint().findings.filter((finding) => finding.severity === "error"), [], `lint at ${tick}`);
   }
+  const cameraAt = (tick) => {
+    const samples = engine.sampleTracks(tick);
+    return {
+      position: samples.find((sample) => sample.property === "cameraPosition").value,
+      target: samples.find((sample) => sample.property === "cameraTarget").value,
+    };
+  };
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const opening = cameraAt(0);
+  assert.ok(opening.position.x > 6.5 && opening.position.y > 2.0, "the opening looks across the elevated bridge from outside its edge");
+  assert.ok(opening.target.y < 0, "the opening aims below deck height so the piers and lower city read");
+  const spearView = cameraAt(1800);
+  assert.ok(spearView.position.y > 7.0 && spearView.target.y < 0, "the spear shot keeps the viaduct section in view");
+  for (const cut of [300, 600, 900, 1080, 1800, 2160, 2520, 2760]) {
+    assert.ok(distance(cameraAt(cut - 1).position, cameraAt(cut).position) > 1.5, `hard cut into shot at ${cut}`);
+  }
+  const orbit = [1080, 1260, 1440, 1620, 1799].map((tick) => ({ tick, ...cameraAt(tick) }));
+  for (const sample of orbit) {
+    const radius = Math.hypot(sample.position.x - sample.target.x, sample.position.z - sample.target.z);
+    assert.ok(Math.abs(radius - 6.2) < 0.02, `orbit radius at ${sample.tick}`);
+    assert.ok(Math.abs(sample.target.x + 0.4) < 1e-3 && Math.abs(sample.target.y - 1.2) < 1e-3 && Math.abs(sample.target.z + 3.2) < 1e-3, `orbit target at ${sample.tick}`);
+    assert.ok(sample.position.y >= 2.39 && sample.position.y <= 3.01, `orbit height at ${sample.tick}`);
+  }
+  let swept = 0;
+  for (let index = 1; index < orbit.length; index += 1) {
+    const previous = orbit[index - 1];
+    const current = orbit[index];
+    const a = Math.atan2(previous.position.z - previous.target.z, previous.position.x - previous.target.x);
+    const b = Math.atan2(current.position.z - current.target.z, current.position.x - current.target.x);
+    let delta = b - a;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    swept += delta;
+  }
+  assert.ok(near(swept, Math.PI * 1.5, 0.02), `the cinematic orbit sweeps 270 degrees, swept ${swept}`);
+  const trackAt = (tick, label, property) => {
+    const target = observation.entities.find((entity) => entity.label === label).id;
+    return engine.sampleTracks(tick).find((sample) => sample.target === target && sample.property === property).value;
+  };
+  const carAt = (tick) => trackAt(tick, "Car_MaiBach", "position");
+  assert.ok(trackAt(30, "Char_Father_Chest", "position").y > trackAt(0, "Char_Father_Chest", "position").y + 0.005, "the father keeps a subtle breathing cycle");
+  assert.ok(near(carAt(1500).z, carAt(1320).z, 1e-4), "the Maybach holds through the battle");
+  assert.ok(carAt(2700).z > carAt(2640).z + 1.5, "the Maybach reverses before the escape");
+  assert.ok(carAt(2840).z < -12, "the Maybach clears the water wall");
+  assert.ok(trackAt(420, "Prop_Case", "position").y > 2.9, "the suitcase rises from the throw");
+  assert.ok(trackAt(510, "Prop_Case", "position").z < -3.7, "the suitcase lands beyond the father");
+  assert.ok(trackAt(2340, "Char_Father", "position").y > 1.3, "the father leaps for the finishing strike");
+  assert.ok(trackAt(1200, "FX_AuraDomain", "scale").x > 7.9, "the aura domain opens");
+  assert.ok(trackAt(1980, "FX_AuraDomain", "scale").x < 0.02, "the aura domain closes");
+  assert.ok(trackAt(1890, "FX_GungnirRain_0", "position").y < 4, "the first Gungnir spear falls");
+  assert.ok(trackAt(1950, "FX_GungnirRain_0", "position").y < 0.2, "the first Gungnir spear reaches the road");
+  assert.ok(trackAt(1950, "FX_GungnirImpact_0", "opacity").x > 0.8, "the first Gungnir impact flashes");
+  assert.ok(trackAt(2740, "FX_WaterWall", "opacity").x > 0.29, "the water wall rises across the escape");
+  assert.ok(trackAt(2840, "FX_WaterWall_Fragment_0", "opacity").x > 0.3, "the water wall breaks as the car passes");
+  assert.ok(trackAt(0, "Char_ChuZihang", "position").x < -1.5, "the son starts outside the car");
+  assert.ok(trackAt(660, "Char_ChuZihang", "position").x > -0.4, "the son gets into the driver seat");
+  assert.ok(trackAt(630, "Maybach_Driver_Door_Hinge", "rotation").y < -0.5, "the driver door opens outward");
+  assert.ok(trackAt(1980, "Prop_Gungnir", "rotation").x > 0.4, "Odin thrusts Gungnir");
+  assert.ok(trackAt(2760, "Prop_LongBlade_Thrown", "position").z < -5.0, "the father throws his blade");
+  assert.ok(carAt(2879).z < -12.9, "the escape holds on the final storybeat instead of rewinding");
+  assert.ok(cameraAt(2340).target.y > cameraAt(2160).target.y + 1.0, "the camera follows the father's leap");
+  assert.ok(distance(cameraAt(2460).position, trackAt(2460, "Char_Father", "position")) < 5.0, "the camera stays with the father's fall");
+  assert.ok(Math.abs(distance(cameraAt(2760).position, carAt(2760)) - distance(cameraAt(2840).position, carAt(2840))) < 0.4, "the escape camera tracks the car at a stable following distance");
+  assert.ok(trackAt(540, "Prop_Case_Glow", "opacity").x > 0.8, "the suitcase glows to lure the swarm");
+  assert.ok(trackAt(1500, "FX_ShadowAssassin_00_Body", "opacity").x > 0.9, "the assassins freeze inside the domain");
+  assert.ok(trackAt(1920, "FX_ShadowAssassin_00_Body", "opacity").x < 0.4, "the frozen assassins break apart");
+  assert.ok(distance(trackAt(480, "FX_ShadowAssassin_00", "position"), trackAt(1980, "FX_ShadowAssassin_00", "position")) > 2.0, "each assassin scatters individually");
+  assert.notDeepEqual(trackAt(480, "FX_ShadowAssassin_00_ArmL", "rotation"), trackAt(1920, "FX_ShadowAssassin_00_ArmL", "rotation"), "the assassins have articulated limbs");
+  assert.ok(trackAt(2820, "FX_GungnirRain_3", "position").z > -0.1, "the second Gungnir strike reaches the water wall");
+  assert.ok(trackAt(2820, "FX_WaterWall_Impact", "opacity").x > 0.8, "the water wall impact flashes");
 });
 
 test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its coil lies still while the tail wags, Ratatoskr carries the eagle's words to the dragon and climbs the bark for the eagle's answer, the Norns scoop their well over the root of the ash where their shot stands nearest, the eagle turns its head right round to the squirrel on its limb, the four of the tale are drawn, and the loop closes", () => {

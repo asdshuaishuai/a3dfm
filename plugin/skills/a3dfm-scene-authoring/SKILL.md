@@ -39,7 +39,9 @@ manager with `a3dfm@<version>` at an exact version, replaces the project's files
 release's from its release page, or with `--rewrite` changes the address the page loads to the
 bound one. `--way npm|cdn|offline` says which when the project holds none; unsaid, a project
 with a package.json takes it from npm and any other gets the files in `engine/`, with the lines
-a page loads them by; `--way cdn` only prints those lines.
+a page loads them by; `--way cdn` only prints those lines, once the address has been found to
+serve the bound release (the release's files travel in its tag, so a CDN mirroring GitHub serves
+them with no npm).
 
 Start in a project with `../../bin/a3dfm.mjs doctor` (two directories up from this skill): it
 says what the project holds, whether that is the bound release, and whether the engine loads.

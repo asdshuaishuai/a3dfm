@@ -7,12 +7,12 @@
 | 项目怎么引入引擎 | 工具从哪里拿 | 版本不对，或还没有时 |
 | --- | --- | --- |
 | **npm**：工程里有 `package.json` | `node_modules/a3dfm`——包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install a3dfm@<版本> --save-exact` 这一行，升级、降级都由它 |
-| **CDN**：页面里 `import … "https://…/runtime.js"` | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
-| **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用绑定发布的文件原地替换 |
+| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<发布>/dist/runtime.js"` 这样的地址 | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
+| **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用绑定发布的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
 页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具不偷偷下载一份自己用，而是拒绝并说清下一步：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器，没有的把发布页的三个文件放进 `engine/`（`--way cdn` 只给页面要加的几行）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录，和仓库检出里的 `_build`（插件和引擎一起开发的地方），同样按绑定的发布核对。
 
-> `a3dfm` 至今没有发到 npm（`package.json` 是 `private`），所以 npm 与 CDN 两条路今天还走不通：包管理器答 404，CDN 上没有文件，工具都如实说。今天走得通的是离线——发布页上的三个文件。发不发 npm 由你定。
+> CDN 这条不依赖 npm：发布的三个文件随发布的标签提交在 `dist/` 里，镜像 GitHub 的 CDN 直接取得到——`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`（alpha-0.1 的标签早于这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身）。`a3dfm` 至今没有发到 npm，所以 npm 那条今天走不通（包管理器答 404，工具如实说）；发不发由你定。
 
 ## 装
 
@@ -48,7 +48,7 @@ a3dfm/
 ├── plugin.json                 Agent Plugins 清单
 ├── mcp.json                    MCP 服务器：./bin/a3dfm.mjs mcp
 ├── hooks.json                   钩子：./bin/a3dfm.mjs hook（PreToolUse、PostToolUse）
-├── engine.json                 绑定的引擎发布：名字、npm 版本、三种引入方式各一条地址（npm、CDN、发布页）、三个文件的 SHA-256
+├── engine.json                 绑定的引擎发布：名字、npm 版本、三种引入方式各一条地址（npm、镜像 GitHub 标签的 CDN、发布页）、三个文件的 SHA-256
 ├── bin/a3dfm.mjs               命令行（唯一的入口）
 ├── lib/                        命令行、MCP 服务器、公共库、判据注册表、引擎定位、规范卡（spec.mjs）、钩子（hook.mjs）
 ├── skills/

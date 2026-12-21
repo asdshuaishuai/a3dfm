@@ -241,7 +241,6 @@ function nothing(lock, project, local) {
 // the one the package names
 async function fromAddress(base, lock, home) {
   const weighs = (file) => existsSync(join(home, file)) && fileSha(join(home, file)) === lock.sha256[file];
-  await mkdir(home, { recursive: true });
   const said = [];
   for (const file of FILES.filter((file) => !weighs(file))) {
     const url = new URL(file, base).href;
@@ -252,6 +251,8 @@ async function fromAddress(base, lock, home) {
         const bytes = new Uint8Array(await response.arrayBuffer());
         const digest = sha256(bytes);
         if (digest !== lock.sha256[file]) throw new Error(`other bytes than the release's (SHA-256 ${digest.slice(0, 12)}…)`);
+        // kept only once it weighed: an address that serves nothing leaves nothing behind
+        await mkdir(home, { recursive: true });
         const part = join(home, `${file}.${process.pid}.part`);
         await writeFile(part, bytes);
         await rename(part, join(home, file));
@@ -365,7 +366,7 @@ export async function installEngine({ project = process.cwd(), dir = null, rewri
     const said = `${run.stdout}${run.stderr}`.split("\n").map((line) => line.trimEnd()).filter((line) => line && !/complete log/i.test(line));
     if (run.status !== 0) {
       lines.push(...said.slice(-5).map((line) => `  ${line.slice(0, 240)}`));
-      if (/\b404\b/.test(said.join("\n"))) lines.push(`a3dfm@${lock.version} is not on the npm registry, so no CDN mirror of npm has it either: the release's files are on its GitHub release (a3dfm engine install --way offline)`);
+      if (/\b404\b/.test(said.join("\n"))) lines.push(`a3dfm@${lock.version} is not on the npm registry, so no CDN mirror of npm has it either: bring the release in from its GitHub release (a3dfm engine install --way offline) or from a CDN of the repository (--way cdn)`);
       return { code: 1, lines };
     }
     const after = inProject(root);
@@ -378,7 +379,19 @@ export async function installEngine({ project = process.cwd(), dir = null, rewri
   }
   if (kind === "cdn") {
     const published = slashed(lock.cdn);
+    // the address the plugin names is asked whether it serves the bound release before a page
+    // is pointed at it: an address that serves nothing is no advice, and never a rewrite's target
+    let serves = true;
+    try {
+      await kept(published, lock);
+    } catch (error) {
+      serves = /other bytes/.test(error.message) ? "another release" : "nothing a tool can reach";
+    }
     if (local?.kind !== "cdn") {
+      if (serves !== true) {
+        lines.push(`the CDN address named for the ${lock.release} release, ${published}, serves ${serves}: a page cannot load the engine from it yet. a3dfm engine install --way offline brings the release in as the project's own files instead (from ${slashed(lock.github)})`);
+        return { code: 1, lines };
+      }
       lines.push(`a page loads the bound release ${lock.release} (a3dfm ${lock.version}) from a CDN with:`);
       lines.push(`  <script type="importmap">{ "imports": { "a3dfm": "${published}runtime.js" } }</script>`);
       lines.push(`  import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";`);
@@ -403,10 +416,10 @@ export async function installEngine({ project = process.cwd(), dir = null, rewri
       return { code: 0, lines };
     }
     for (const [base, state] of stale) lines.push(`its page loads the engine from ${base}, which serves ${state}. This plugin is bound to ${lock.release} (a3dfm ${lock.version}); the address it is published at is ${published}`);
-    // an address that serves nothing is not another release: changing it would only name the
-    // bound address, which may serve nothing either — the files are the way that works
-    if ([...stale.values()].every((state) => state !== "another release")) {
-      lines.push(`  a3dfm engine install --way offline brings the release in as the project's own files instead (from ${slashed(lock.github)})`);
+    // a page is turned to that address only when it serves the bound release itself; a page
+    // on an address that serves nothing is turned too, when the bound one serves
+    if (serves !== true) {
+      lines.push(`  that address serves ${serves} itself, so the page is left as it is: a3dfm engine install --way offline brings the release in as the project's own files instead (from ${slashed(lock.github)})`);
       return { code: 1, lines };
     }
     if (!rewrite) {
@@ -423,9 +436,12 @@ export async function installEngine({ project = process.cwd(), dir = null, rewri
   if (!lock.github) throw new Error(`the plugin names no release page for the ${lock.release} release (plugin/engine.json)`);
   const to = dir ? resolve(dir) : local?.kind === "offline" ? local.dir : join(root, "engine");
   const held = local?.kind === "offline" ? (isRelease(to, lock) ? "the same release" : "another release") : null;
-  // the files: from a directory at hand that holds the release, else from the release page
+  // the files: from what is at hand — a directory A3DFM_ENGINE_HOME names, or a copy a tool
+  // kept of an address — each held to the bound release; else from the release page
   const home = process.env.A3DFM_ENGINE_HOME ? resolve(process.env.A3DFM_ENGINE_HOME) : null;
-  const from = home && hasFiles(home) && isRelease(home, lock) ? home : await fromAddress(slashed(lock.github), lock, join(DATA(), "engine", lock.release, "github"));
+  const kept_ = join(DATA(), "engine", lock.release);
+  const atHand = [home, ...(existsSync(kept_) ? readdirSync(kept_).map((name) => join(kept_, name)) : [])].find((dir) => dir && hasFiles(dir) && isRelease(dir, lock));
+  const from = atHand ?? await fromAddress(slashed(lock.github), lock, join(kept_, "github"));
   await mkdir(to, { recursive: true });
   for (const file of FILES) await copyFile(join(from, file), join(to, file));
   if (held) lines.push(`${shown(root, to)} held ${held}: it now holds the bound release ${lock.release} (a3dfm ${lock.version}).`);

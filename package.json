@@ -16,6 +16,7 @@
     "mcp": "node plugin/bin/a3dfm.mjs mcp",
     "bench": "node scripts/agent/bench.mjs",
     "tiers": "node plugin/bin/a3dfm.mjs tiers > plugin/lib/tiers.json",
-    "pack": "node scripts/dev/pack.mjs"
+    "pack": "node scripts/dev/pack.mjs",
+    "dist": "node scripts/dev/dist.mjs"
   }
 }

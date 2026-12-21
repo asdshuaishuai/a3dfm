@@ -22,7 +22,7 @@
 
 完整的说明在[《使用说明》](docs/usage.md)（随发布物一起发）。三条路：
 
-- **接进网页**：从[发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js`，照《使用说明》第 2 节的最小示例写——`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。
+- **接进网页**：从[发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js`，照《使用说明》第 2 节的最小示例写（或让页面直接从 CDN 引入：`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`，第 2.1 节末尾）——`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。
 - **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<发布>.zip`（下一个发布起挂在发布页上；`alpha-0.1` 挂的还是旧的套件包）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件绑定引擎的一个发布（`plugin/engine.json`）而不内置它：项目里的引擎是它就原地用，是别的发布就由 `a3dfm engine install` 升级或降级，工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
 - **从源码构建**：见下文“本地构建与运行”。
 
@@ -134,7 +134,7 @@ a3dfm/
 │   └── web/                 #   静态站点入口（index.html / style.css 是源文件，其余由构建生成）
 ├── docs/                    # 《使用说明》usage.md，与中文设计、演进文档（见 docs/README.md）
 ├── scripts/                 # 工具链：dev（服务、复制、烘焙、打包 agent 插件）/ check / agent（模型行为基准）
-├── tests/                   # Node 领域自动化测试（511 项，五十三个文件）
+├── tests/                   # Node 领域自动化测试（512 项，五十三个文件）
 └── .github/workflows/       # deploy-pages.yml（构建、测试并发布展厅）；gpu-gate.yml（SwiftShader 上的 WGSL 编译与物理判据门禁）
 ```
 

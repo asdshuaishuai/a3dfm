@@ -232,7 +232,7 @@ fn rain_city_traffic_build(state : AppState) -> Array[Int32] {
   for index in 0..<3 {
     let root = rain_root(
       state,
-      s_v(-14.0F + Float::from_int(index) * 7.0F, 1.98F, -15.15F),
+      s_v(-14.0F + Float::from_int(index) * 7.0F, 3.33F, -15.15F),
       "FX_CityTraffic_\{index}",
     )
     engine_do(state, "scale", [

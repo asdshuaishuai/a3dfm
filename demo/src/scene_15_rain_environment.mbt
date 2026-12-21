@@ -195,6 +195,40 @@ fn rain_env_road_mesh(state : AppState) -> Int32 {
 }
 
 ///|
+// the light pool a sodium lamp under the deck leaves on the ground: amber, falling off from
+// the middle to nothing at the rim of the quad it is mapped on
+fn rain_env_soffit_lights(state : AppState) -> Int32 {
+  s_upload_bytes_cached(
+    state,
+    "rain-static-underpass-pool",
+    32,
+    32,
+    @core.TEXTURE_WRAP_CLAMP,
+    fn() -> JsUint8Array {
+      let data = js_u8_array_new(32 * 32 * 4)
+      let mut at = 0
+      for y in 0..<32 {
+        let v = Float::from_int(y) / 31.0F * 2.0F - 1.0F
+        for x in 0..<32 {
+          let u = Float::from_int(x) / 31.0F * 2.0F - 1.0F
+          let mut fall = 1.0F - (u * u + v * v)
+          if fall < 0.0F {
+            fall = 0.0F
+          }
+          fall = fall * fall
+          u8_set(data, at, rain_byte(255.0F * fall))
+          u8_set(data, at + 1, rain_byte(186.0F * fall))
+          u8_set(data, at + 2, rain_byte(118.0F * fall))
+          u8_set(data, at + 3, 255)
+          at += 4
+        }
+      }
+      data
+    },
+  )
+}
+
+///|
 fn rain_env_puddle_mesh(state : AppState) -> Int32 {
   s_sink_upload(
     state,
@@ -504,27 +538,15 @@ fn rain_environment_build(state : AppState) -> Float {
       )
       rain_env_static_add(
         batches,
-        "city-cool-windows",
-        "cool-city-windows",
+        "deck-edge-lights",
+        "viaduct-edge-lights",
         box,
-        rain_env_road_point(z, side * 4.50F, -0.34F),
-        s_v(0.045F, 0.085F, 0.20F),
+        rain_env_road_point(z, side * 4.742F, -0.20F),
+        s_v(0.035F, 0.05F, 1.96F),
         yaw,
-        0x3D6F8F,
-        roughness=0.38F,
-        emissive=0.65F,
-      )
-      rain_env_static_add(
-        batches,
-        "city-cool-windows",
-        "cool-city-windows",
-        box,
-        rain_env_road_point(z, side * 4.48F, -1.04F),
-        s_v(0.055F, 0.055F, 0.26F),
-        yaw,
-        0x6AA6C8,
+        0xD4EBFF,
         roughness=0.30F,
-        emissive=1.35F,
+        emissive=0.90F,
       )
     }
   }
@@ -555,54 +577,124 @@ fn rain_environment_build(state : AppState) -> Float {
       roughness=0.62F,
     )
   }
+  let column = s_mesh(
+    state,
+    "rain-static-viaduct-column",
+    s_cylinder_spec(0.5F, 0.5F, 1.0F, 16),
+  )
+  let concrete = 0x5A6673
   for pier_z in [-10.25F, 0.0F, 10.25F] {
     let yaw = rain_env_road_yaw(pier_z)
     for side in [-1.0F, 1.0F] {
+      let offset = side * 3.55F
       rain_env_static_add(
         batches,
-        "bridge-structure",
-        "viaduct-pier",
+        "bridge-concrete",
+        "viaduct-concrete",
         box,
-        rain_env_road_point(pier_z, side * 3.45F, -3.25F),
-        s_v(0.92F, 6.10F, 1.05F),
+        rain_env_road_point(pier_z, offset, -5.87F),
+        s_v(1.34F, 0.26F, 1.34F),
         yaw,
-        0x222D3A,
-        roughness=0.84F,
+        concrete,
+        roughness=0.88F,
       )
       rain_env_static_add(
         batches,
-        "bridge-structure",
-        "viaduct-pier-cap",
-        box,
-        rain_env_road_point(pier_z, side * 3.45F, -0.58F),
-        s_v(1.30F, 0.55F, 1.50F),
+        "bridge-concrete",
+        "viaduct-concrete",
+        column,
+        rain_env_road_point(pier_z, offset, -4.07F),
+        s_v(1.06F, 3.86F, 1.06F),
         yaw,
-        0x18222E,
-        roughness=0.76F,
+        concrete,
+        roughness=0.88F,
+      )
+      for band in 0..<3 {
+        rain_env_static_add(
+          batches,
+          "pier-bands",
+          "viaduct-hazard-bands",
+          column,
+          rain_env_road_point(
+            pier_z,
+            offset,
+            -5.62F + Float::from_int(band) * 0.52F,
+          ),
+          s_v(1.10F, 0.22F, 1.10F),
+          yaw,
+          0xDFA14C,
+          roughness=0.60F,
+          emissive=0.42F,
+        )
+      }
+      rain_env_static_add(
+        batches,
+        "bridge-steel",
+        "viaduct-steel",
+        box,
+        rain_env_road_point(pier_z, offset, -1.545F),
+        s_v(0.62F, 0.42F, 0.62F),
+        yaw,
+        0x556070,
+        metallic=0.70F,
+        roughness=0.42F,
       )
     }
     rain_env_static_add(
       batches,
-      "bridge-structure",
-      "viaduct-pier-crossbeam",
+      "bridge-concrete",
+      "viaduct-concrete",
       box,
-      rain_env_road_point(pier_z, 0.0F, -1.08F),
-      s_v(8.65F, 0.65F, 0.90F),
+      rain_env_road_point(pier_z, 0.0F, -1.98F),
+      s_v(9.05F, 0.46F, 1.25F),
       yaw,
-      0x131C27,
-      roughness=0.78F,
+      concrete,
+      roughness=0.88F,
+    )
+  }
+  let soffit_lights = rain_env_soffit_lights(state)
+  for bay in 0..<8 {
+    let z = -12.25F + Float::from_int(bay) * 3.5F
+    let yaw = rain_env_road_yaw(z)
+    for side in [-1.0F, 1.0F] {
+      rain_env_static_add(
+        batches,
+        "underpass-lights",
+        "underpass-lights",
+        box,
+        rain_env_road_point(z, side * 2.3F, -1.35F),
+        s_v(0.50F, 0.035F, 0.20F),
+        yaw,
+        0xFFC084,
+        roughness=0.40F,
+        emissive=1.90F,
+      )
+    }
+    rain_env_static_add(
+      batches,
+      "underpass-pools",
+      "underpass-light-pools",
+      box,
+      rain_env_road_point(z, 0.0F, -5.935F),
+      s_v(5.40F, 0.012F, 2.90F),
+      yaw,
+      0xFFFFFF,
+      roughness=0.80F,
+      emissive=0.62F,
+      texture=soffit_lights,
+      emissive_texture=soffit_lights,
     )
   }
   for end_z in [-15.35F, 15.35F] {
     rain_env_static_add(
       batches,
-      "bridge-structure",
-      "viaduct-abutment",
+      "bridge-concrete",
+      "viaduct-concrete",
       box,
       rain_env_road_point(end_z, 0.0F, -3.15F),
       s_v(9.30F, 5.70F, 1.15F),
       rain_env_road_yaw(end_z),
-      0x1B2532,
+      concrete,
       roughness=0.88F,
     )
   }
@@ -611,7 +703,7 @@ fn rain_environment_build(state : AppState) -> Float {
     "bridge-structure",
     "distant-overpass",
     box,
-    s_v(0.0F, 1.65F, -15.15F),
+    s_v(0.0F, 3.00F, -15.15F),
     s_v(31.0F, 0.55F, 1.15F),
     0.0F,
     0x111A26,
@@ -623,8 +715,8 @@ fn rain_environment_build(state : AppState) -> Float {
       "bridge-structure",
       "distant-overpass-pier",
       box,
-      s_v(side * 12.4F, -2.2F, -15.15F),
-      s_v(1.1F, 7.6F, 1.25F),
+      s_v(side * 12.4F, -1.5F, -15.15F),
+      s_v(1.1F, 9.0F, 1.25F),
       0.0F,
       0x1B2532,
       roughness=0.86F,
@@ -685,8 +777,8 @@ fn rain_environment_build(state : AppState) -> Float {
       batches,
       "bridge-structure",
       box,
-      s_v(-12.4F, 1.20F, -15.15F + side * 0.52F),
-      s_v(0.0F, 2.10F, -15.15F + side * 0.52F),
+      s_v(-12.4F, 2.55F, -15.15F + side * 0.52F),
+      s_v(0.0F, 3.45F, -15.15F + side * 0.52F),
       0.08F,
       0.08F,
     )
@@ -694,25 +786,26 @@ fn rain_environment_build(state : AppState) -> Float {
       batches,
       "bridge-structure",
       box,
-      s_v(0.0F, 1.20F, -15.15F + side * 0.52F),
-      s_v(-12.4F, 2.10F, -15.15F + side * 0.52F),
+      s_v(0.0F, 2.55F, -15.15F + side * 0.52F),
+      s_v(-12.4F, 3.45F, -15.15F + side * 0.52F),
       0.08F,
       0.08F,
     )
   }
-  for pier_z in [-10.25F, 0.0F, 10.25F] {
-    for side in [-1.0F, 1.0F] {
+  for side in [-1.0F, 1.0F] {
+    for beam in 0..<9 {
+      let z = -14.0F + Float::from_int(beam) * 3.5F
       rain_env_static_add(
         batches,
-        "bridge-structure",
-        "viaduct-pier-collar",
+        "bridge-steel",
+        "viaduct-steel",
         box,
-        rain_env_road_point(pier_z, side * 3.45F, -1.30F),
-        s_v(1.18F, 0.24F, 1.34F),
-        rain_env_road_yaw(pier_z),
-        0x101925,
-        metallic=0.25F,
-        roughness=0.54F,
+        rain_env_road_point(z, side * 4.70F, -0.85F),
+        s_v(0.07F, 1.20F, 0.07F),
+        rain_env_road_yaw(z),
+        0x556070,
+        metallic=0.70F,
+        roughness=0.42F,
       )
     }
   }
@@ -1250,8 +1343,8 @@ fn rain_environment_build(state : AppState) -> Float {
       emissive=1.8F,
     )
   }
-  for road in 0..<3 {
-    let z = -10.5F + Float::from_int(road) * 10.5F
+  for road in 0..<2 {
+    let z = -5.125F + Float::from_int(road) * 10.25F
     rain_env_static_add(
       batches,
       "under-city-roads",
@@ -1260,42 +1353,46 @@ fn rain_environment_build(state : AppState) -> Float {
       s_v(0.0F, -5.965F, z),
       s_v(28.0F, 0.05F, 4.40F),
       0.0F,
-      0x070D16,
+      0x0A1019,
       metallic=0.08F,
       roughness=0.72F,
       clearcoat=0.20F,
     )
     for side in [-1.0F, 1.0F] {
-      let warm = (road + (if side < 0.0F { 1 } else { 0 })) % 2 == 0
-      let key = if warm { "city-warm-windows" } else { "city-cool-windows" }
-      let label = if warm { "warm-city-windows" } else { "cool-city-windows" }
-      let colour = if warm { 0xFFB86C } else { 0x6FA8D0 }
       rain_env_static_add(
         batches,
-        key,
-        label,
+        "bridge-concrete",
+        "viaduct-concrete",
         box,
-        s_v(0.0F, -5.925F, z + side * 2.28F),
-        s_v(27.4F, 0.025F, 0.060F),
+        s_v(0.0F, -5.93F, z + side * 2.31F),
+        s_v(28.0F, 0.14F, 0.22F),
         0.0F,
-        colour,
-        metallic=0.05F,
-        roughness=0.32F,
-        emissive=1.8F,
+        concrete,
+        roughness=0.88F,
+      )
+      rain_env_static_add(
+        batches,
+        "under-road-lines",
+        "underpass-road-lines",
+        box,
+        s_v(0.0F, -5.930F, z + side * 1.90F),
+        s_v(27.6F, 0.012F, 0.060F),
+        0.0F,
+        0x7A7166,
+        roughness=0.70F,
       )
     }
     for dash in 0..<14 {
       rain_env_static_add(
         batches,
-        "markings",
-        "lane-markings",
+        "under-road-lines",
+        "underpass-road-lines",
         box,
-        s_v(-13.0F + Float::from_int(dash) * 2.0F, -5.918F, z),
+        s_v(-13.0F + Float::from_int(dash) * 2.0F, -5.930F, z),
         s_v(0.55F, 0.012F, 0.035F),
         0.0F,
-        0x777E8A,
+        0x6E7682,
         roughness=0.70F,
-        clearcoat=0.24F,
       )
     }
   }
@@ -1304,7 +1401,7 @@ fn rain_environment_build(state : AppState) -> Float {
     "under-city-roads",
     "under-city-roads",
     box,
-    s_v(0.0F, 2.225F, -15.15F),
+    s_v(0.0F, 3.575F, -15.15F),
     s_v(31.0F, 0.045F, 1.05F),
     0.0F,
     0x101927,
@@ -1317,7 +1414,7 @@ fn rain_environment_build(state : AppState) -> Float {
       "streetlight-metal",
       "streetlight-metal",
       box,
-      s_v(0.0F, 2.38F, -15.15F + side * 0.52F),
+      s_v(0.0F, 3.73F, -15.15F + side * 0.52F),
       s_v(31.0F, 0.08F, 0.08F),
       0.0F,
       0x111A24,
@@ -1331,7 +1428,7 @@ fn rain_environment_build(state : AppState) -> Float {
       "streetlight-metal",
       "streetlight-metal",
       box,
-      s_v(-14.4F + Float::from_int(post) * 2.4F, 2.02F, -15.15F),
+      s_v(-14.4F + Float::from_int(post) * 2.4F, 3.37F, -15.15F),
       s_v(0.08F, 0.72F, 0.08F),
       0.0F,
       0x111A24,
@@ -1340,7 +1437,7 @@ fn rain_environment_build(state : AppState) -> Float {
     )
   }
   rain_env_static_flush(state, batches)
-  let static_sources = [box, pole]
+  let static_sources = [box, pole, column]
   let released_sources = release_ids(state, static_sources, "releaseMesh")
   drop_cached_ids(state.mesh_cache, released_sources)
   engine_do(state, "light", [

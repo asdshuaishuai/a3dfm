@@ -668,26 +668,57 @@ fn rain_city_detail(
         emissive=2.2F,
       )
     }
+    for sx in [-1.0F, 1.0F] {
+      rain_env_static_add(
+        batches,
+        "city-roof-lights",
+        "city-roof-lights",
+        box,
+        s_v(
+          tower.x + sx * tower.width * 0.24F,
+          top - 0.26F,
+          tower.z - tower.depth * 0.22F,
+        ),
+        s_v(0.30F, 0.03F, 0.30F),
+        0.0F,
+        0xFFE2B8,
+        roughness=0.3F,
+        emissive=0.85F,
+      )
+    }
     if tower.near {
       // the podium at its foot: a shop band and a canopy toward the road, plant on its roof
       let podium_depth = tower.depth + 1.4F
       let away = if tower.x < 0.0F { -1.0F } else { 1.0F }
-      // the podium stands between the tower and the road, touching the tower's face
-      let centre_x = tower.x - away * (half_w + 1.5F)
+      // the podium stands between the tower and the road, touching the tower's face; its face
+      // toward the road keeps a sidewalk of two and a half metres beside the viaduct
+      let centre_x = tower.x - away * (half_w + 1.1F)
       rain_env_static_add(
         batches,
         "city-relief",
         "city-podiums",
         box,
         s_v(centre_x, RAIN_CITY_STREET + 1.6F, tower.z),
-        s_v(3.0F, 3.2F, podium_depth),
+        s_v(2.2F, 3.2F, podium_depth),
         0.0F,
         0x2A313C,
         metallic=0.0F,
         roughness=0.82F,
         clearcoat=0.14F,
       )
-      let inner = centre_x - away * 1.53F
+      rain_env_static_add(
+        batches,
+        "city-roofs",
+        "city-podium-roofs",
+        box,
+        s_v(centre_x, RAIN_CITY_STREET + 3.24F, tower.z),
+        s_v(2.1F, 0.08F, podium_depth - 0.1F),
+        0.0F,
+        0x3A4450,
+        metallic=0.1F,
+        roughness=0.78F,
+      )
+      let inner = centre_x - away * 1.13F
       let toward = -away
       rain_env_static_add(
         batches,
@@ -725,13 +756,31 @@ fn rain_city_detail(
         roughness=0.3F,
         emissive=1.2F,
       )
+      for strip in 0..<4 {
+        rain_env_static_add(
+          batches,
+          "city-roof-lights",
+          "city-roof-lights",
+          box,
+          s_v(
+            centre_x - toward * 0.35F,
+            RAIN_CITY_STREET + 3.30F,
+            tower.z + (Float::from_int(strip) - 1.5F) * podium_depth * 0.2F,
+          ),
+          s_v(0.6F, 0.03F, 0.09F),
+          0.0F,
+          0xFFE2B8,
+          roughness=0.3F,
+          emissive=0.75F,
+        )
+      }
       rain_env_static_add(
         batches,
         "city-roofs",
         "city-podium-plant",
         box,
         s_v(
-          centre_x + toward * 0.3F,
+          centre_x + toward * 0.2F,
           RAIN_CITY_STREET + 3.5F,
           tower.z + podium_depth * 0.2F,
         ),

@@ -157,9 +157,9 @@ fn rain_camera_point(tick : Int32) -> (Vec3F, Vec3F) {
     (
       0,
       300,
-      s_v(7.8F, 2.6F, 5.5F),
+      s_v(7.6F, 3.5F, 7.6F),
       s_v(5.2F, 1.50F, 5.8F),
-      s_v(0.0F, -1.3F, -1.0F),
+      s_v(1.0F, -2.6F, -1.6F),
       s_v(0.0F, 1.0F, -1.4F),
     ),
     (
@@ -381,15 +381,23 @@ fn rain_follow_camera(
   }
   if tick >= 2760 {
     let car = rain_sample_vec(state, rig.car, "position", sample_tick)
-    let t = Float::from_int(tick - 2760) / 120.0F
-    let angle = 1.00F - t * 0.14F
-    let radius = 6.60F
+    let t = s_smooth(Float::from_int(tick - 2760) / 120.0F)
+    // the camera keeps pace until the car passes the middle pier, then loses it: it slows to a
+    // stop while the car goes on through the pylon gate to the end of the bridge
+    let mut u = (car.z + 8.8F) / 8.8F
+    if u < 0.0F {
+      u = 0.0F
+    }
+    if u > 1.0F {
+      u = 1.0F
+    }
     return (
-      vector_add(
-        car,
-        s_v(s_sin(angle) * radius, 1.15F + t * 0.30F, s_cos(angle) * radius),
+      s_v(
+        car.x + 5.2F,
+        1.6F + t * 1.3F,
+        -4.2F + 8.8F * (2.0F * u * u - u * u * u),
       ),
-      vector_add(car, s_v(0.0F, 0.80F, -5.5F)),
+      vector_add(car, s_v(0.0F, 0.45F, -0.9F - t * 0.9F)),
     )
   }
   (base_pos, base_look)
@@ -571,8 +579,8 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
       "linear",
       600,
       [
-        s_key4(0.0F, start, 1.98F, -15.15F),
-        s_key4(600.0F, start + 28.0F, 1.98F, -15.15F),
+        s_key4(0.0F, start, 3.33F, -15.15F),
+        s_key4(600.0F, start + 28.0F, 3.33F, -15.15F),
       ],
     )
   }

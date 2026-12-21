@@ -1311,7 +1311,9 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(carAt(2879).z < -12.9, "the escape holds on the final storybeat instead of rewinding");
   assert.ok(cameraAt(2340).target.y > cameraAt(2160).target.y + 1.0, "the camera follows the father's leap");
   assert.ok(distance(cameraAt(2460).position, trackAt(2460, "Char_Father", "position")) < 5.0, "the camera stays with the father's fall");
-  assert.ok(Math.abs(distance(cameraAt(2760).position, carAt(2760)) - distance(cameraAt(2840).position, carAt(2840))) < 0.4, "the escape camera tracks the car at a stable following distance");
+  assert.ok(Math.abs(distance(cameraAt(2790).position, carAt(2790)) - distance(cameraAt(2760).position, carAt(2760))) < 0.8, "the escape camera keeps pace as the car pulls away");
+  assert.ok(near(cameraAt(2879).position.z, -4.2, 1e-3) && near(cameraAt(2830).position.z, cameraAt(2879).position.z, 1e-6), "the escape camera slows to a stop by the middle pier");
+  assert.ok(distance(cameraAt(2879).position, carAt(2879)) > distance(cameraAt(2760).position, carAt(2760)) + 3.0, "the car goes on through the pylon gate and leaves the camera behind");
   assert.ok(trackAt(540, "Prop_Case_Glow", "opacity").x > 0.8, "the suitcase glows to lure the swarm");
   assert.ok(trackAt(1500, "FX_ShadowAssassin_00_Body", "opacity").x > 0.9, "the assassins freeze inside the domain");
   assert.ok(trackAt(1920, "FX_ShadowAssassin_00_Body", "opacity").x < 0.4, "the frozen assassins break apart");

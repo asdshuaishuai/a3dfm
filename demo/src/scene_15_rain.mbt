@@ -413,6 +413,28 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
     s_key4(660.0F, -0.3F, 0.55F, 0.1F),
     s_key4(Float::from_int(RAIN_LOOP), -0.3F, 0.55F, 0.1F),
   ])
+  // lightning: two double strokes, the moon going white for a few ticks — the second over the
+  // car as it breaks the water wall; the colour between is the key light's own
+  let moon = s_v(0.416F, 0.573F, 0.776F)
+  let bolt : Array[JsValue] = [s_key4(0.0F, moon.x, moon.y, moon.z)]
+  for (at, first, gap, second, tail) in [(1548, 2, 4, 3, 6), (2784, 2, 4, 3, 6)] {
+    bolt.push(s_key4(Float::from_int(at), moon.x, moon.y, moon.z))
+    bolt.push(s_key4(Float::from_int(at + first), 1.0F, 1.0F, 1.0F))
+    bolt.push(s_key4(Float::from_int(at + first + gap), 0.52F, 0.62F, 0.80F))
+    bolt.push(
+      s_key4(Float::from_int(at + first + gap + second), 0.96F, 0.98F, 1.0F),
+    )
+    bolt.push(
+      s_key4(
+        Float::from_int(at + first + gap + second + tail),
+        moon.x,
+        moon.y,
+        moon.z,
+      ),
+    )
+  }
+  bolt.push(s_key4(Float::from_int(RAIN_LOOP), moon.x, moon.y, moon.z))
+  s_track_keys(state, 97, 0, "lightColor", "loop", "linear", RAIN_LOOP, bolt)
   s_track_keys(state, 5, rig.car, "rotation", "loop", "smooth", RAIN_LOOP, [
     s_key4(0.0F, 0.0F, 0.0F, 0.0F),
     s_key4(2640.0F, 0.0F, 0.0F, 0.0F),
@@ -633,16 +655,17 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
       s_key4(Float::from_int(start + 138), 0.001F, 0.001F, 0.001F),
     ]
     if index == 3 {
+      // the second strike meets the water wall at z = -6, a breath before the car does
       position_keys.push(s_key4(2700.0F, x, 9.0F, -9.0F))
-      position_keys.push(s_key4(2780.0F, x, 9.0F, -9.0F))
-      position_keys.push(s_key4(2810.0F, 1.2F, 4.0F, -2.0F))
-      position_keys.push(s_key4(2820.0F, 1.2F, 1.4F, 0.0F))
-      position_keys.push(s_key4(Float::from_int(RAIN_LOOP), 1.2F, 1.4F, 0.0F))
+      position_keys.push(s_key4(2752.0F, x, 9.0F, -9.0F))
+      position_keys.push(s_key4(2782.0F, 1.2F, 4.0F, -6.3F))
+      position_keys.push(s_key4(2792.0F, 1.2F, 1.4F, -6.0F))
+      position_keys.push(s_key4(Float::from_int(RAIN_LOOP), 1.2F, 1.4F, -6.0F))
       scale_keys.push(s_key4(2700.0F, 0.001F, 0.001F, 0.001F))
-      scale_keys.push(s_key4(2780.0F, 0.001F, 0.001F, 0.001F))
-      scale_keys.push(s_key4(2784.0F, 1.0F, 1.0F, 1.0F))
-      scale_keys.push(s_key4(2820.0F, 1.0F, 1.0F, 1.0F))
-      scale_keys.push(s_key4(2828.0F, 0.001F, 0.001F, 0.001F))
+      scale_keys.push(s_key4(2752.0F, 0.001F, 0.001F, 0.001F))
+      scale_keys.push(s_key4(2756.0F, 1.0F, 1.0F, 1.0F))
+      scale_keys.push(s_key4(2792.0F, 1.0F, 1.0F, 1.0F))
+      scale_keys.push(s_key4(2800.0F, 0.001F, 0.001F, 0.001F))
       scale_keys.push(
         s_key4(Float::from_int(RAIN_LOOP), 0.001F, 0.001F, 0.001F),
       )
@@ -721,10 +744,11 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
     RAIN_LOOP,
     [
       s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(2640.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(2740.0F, 0.30F, 0.0F, 0.0F),
-      s_key4(2820.0F, 0.38F, 0.0F, 0.0F),
-      s_key4(2860.0F, 0.0F, 0.0F, 0.0F),
+      s_key4(2680.0F, 0.0F, 0.0F, 0.0F),
+      s_key4(2735.0F, 0.42F, 0.0F, 0.0F),
+      s_key4(2796.0F, 0.52F, 0.0F, 0.0F),
+      s_key4(2808.0F, 0.12F, 0.0F, 0.0F),
+      s_key4(2824.0F, 0.0F, 0.0F, 0.0F),
       s_key4(Float::from_int(RAIN_LOOP), 0.0F, 0.0F, 0.0F),
     ],
   )
@@ -738,10 +762,10 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
     RAIN_LOOP,
     [
       s_key4(0.0F, 0.001F, 0.001F, 0.001F),
+      s_key4(2788.0F, 0.001F, 0.001F, 0.001F),
+      s_key4(2792.0F, 1.0F, 1.0F, 1.0F),
+      s_key4(2804.0F, 2.2F, 2.2F, 2.2F),
       s_key4(2816.0F, 0.001F, 0.001F, 0.001F),
-      s_key4(2820.0F, 1.0F, 1.0F, 1.0F),
-      s_key4(2832.0F, 2.2F, 2.2F, 2.2F),
-      s_key4(2844.0F, 0.001F, 0.001F, 0.001F),
       s_key4(Float::from_int(RAIN_LOOP), 0.001F, 0.001F, 0.001F),
     ],
   )
@@ -755,10 +779,10 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
     RAIN_LOOP,
     [
       s_key4(0.0F, 0.0F, 0.0F, 0.0F),
+      s_key4(2788.0F, 0.0F, 0.0F, 0.0F),
+      s_key4(2792.0F, 0.85F, 0.0F, 0.0F),
+      s_key4(2804.0F, 0.35F, 0.0F, 0.0F),
       s_key4(2816.0F, 0.0F, 0.0F, 0.0F),
-      s_key4(2820.0F, 0.85F, 0.0F, 0.0F),
-      s_key4(2832.0F, 0.35F, 0.0F, 0.0F),
-      s_key4(2844.0F, 0.0F, 0.0F, 0.0F),
       s_key4(Float::from_int(RAIN_LOOP), 0.0F, 0.0F, 0.0F),
     ],
   )
@@ -775,15 +799,15 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
       "linear",
       RAIN_LOOP,
       [
-        s_key4(0.0F, x, y, 0.0F),
-        s_key4(2820.0F, x, y, 0.0F),
+        s_key4(0.0F, x, y, -6.0F),
+        s_key4(2794.0F, x, y, -6.0F),
         s_key4(
-          2860.0F,
+          2834.0F,
           x + (rain_hash(index, 1, 704) - 0.5F) * 3.0F,
           y + rain_hash(index, 2, 705) * 2.0F,
-          -2.0F - rain_hash(index, 3, 706) * 2.0F,
+          -8.0F - rain_hash(index, 3, 706) * 2.0F,
         ),
-        s_key4(Float::from_int(RAIN_LOOP), x, y, 0.0F),
+        s_key4(Float::from_int(RAIN_LOOP), x, y, -6.0F),
       ],
     )
     s_track_keys(
@@ -796,9 +820,9 @@ fn rain_animate(state : AppState, rig : RainSceneRig) -> Unit {
       RAIN_LOOP,
       [
         s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-        s_key4(2820.0F, 0.0F, 0.0F, 0.0F),
-        s_key4(2830.0F, 0.45F, 0.0F, 0.0F),
-        s_key4(2870.0F, 0.0F, 0.0F, 0.0F),
+        s_key4(2794.0F, 0.0F, 0.0F, 0.0F),
+        s_key4(2804.0F, 0.45F, 0.0F, 0.0F),
+        s_key4(2844.0F, 0.0F, 0.0F, 0.0F),
         s_key4(Float::from_int(RAIN_LOOP), 0.0F, 0.0F, 0.0F),
       ],
     )

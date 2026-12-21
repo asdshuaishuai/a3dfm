@@ -434,14 +434,20 @@ fn rain_fx_build(state : AppState, father : Int32, car : Int32) -> RainFxRig {
   let water_wall = s_spawn_mesh(
     state,
     water_wall_mesh,
-    s_v(0.0F, 1.4F, 0.0F),
+    s_v(0.0F, 1.4F, -6.0F),
     Vec3F::one(),
     s_v(1.5707963F, 0.0F, 0.0F),
-    0x8FC7DD,
+    0xBFE6F2,
     label="FX_WaterWall",
   )
-  s_mat(state, water_wall, 0.05F, 0.1F, emissive=0.04F, clearcoat=1.0F)
+  // the curtain is lit from behind by the street: its own streaks glow, or at night it reads
+  // as a pane of dark glass across the road
+  s_mat(state, water_wall, 0.05F, 0.1F, emissive=0.70F, clearcoat=1.0F)
   engine_do(state, "texture", [
+    to_js(water_wall),
+    to_js(rain_fx_water_texture(state)),
+  ])
+  engine_do(state, "emissiveTexture", [
     to_js(water_wall),
     to_js(rain_fx_water_texture(state)),
   ])
@@ -473,7 +479,7 @@ fn rain_fx_build(state : AppState, father : Int32, car : Int32) -> RainFxRig {
   let water_impact = s_spawn_mesh(
     state,
     s_build_sphere(state, 0.32F, 12, 8),
-    s_v(1.2F, 1.4F, 0.0F),
+    s_v(1.2F, 1.4F, -6.0F),
     s_v(0.001F, 0.001F, 0.001F),
     Vec3F::zero(),
     0xFFD27A,

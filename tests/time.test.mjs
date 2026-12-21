@@ -1309,7 +1309,8 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(trackAt(1950, "FX_GungnirRain_0", "position").y < 0.2, "the first Gungnir spear reaches the road");
   assert.ok(trackAt(1950, "FX_GungnirImpact_0", "opacity").x > 0.8, "the first Gungnir impact flashes");
   assert.ok(trackAt(2740, "FX_WaterWall", "opacity").x > 0.29, "the water wall rises across the escape");
-  assert.ok(trackAt(2840, "FX_WaterWall_Fragment_0", "opacity").x > 0.3, "the water wall breaks as the car passes");
+  assert.ok(trackAt(2806, "FX_WaterWall_Fragment_0", "opacity").x > 0.3, "the water wall breaks as the car passes");
+  assert.ok(near(trackAt(2792, "FX_GungnirRain_3", "position").z, -6.0, 0.05) && carAt(2792).z > -6.0 && carAt(2804).z < -6.0, "the wall stands at z = -6 and the car goes through it after the spear");
   assert.ok(trackAt(0, "Char_ChuZihang", "position").x < -1.5, "the son starts outside the car");
   assert.ok(trackAt(660, "Char_ChuZihang", "position").x > -0.4, "the son gets into the driver seat");
   assert.ok(near(trackAt(0, "Char_ChuZihang_Pelvis", "position").y, 0.314, 0.02), "the son stands on the road by the open door");
@@ -1329,8 +1330,8 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(trackAt(1920, "FX_ShadowAssassin_00_Body", "opacity").x < 0.4, "the frozen assassins break apart");
   assert.ok(distance(trackAt(480, "FX_ShadowAssassin_00", "position"), trackAt(1980, "FX_ShadowAssassin_00", "position")) > 2.0, "each assassin scatters individually");
   assert.notDeepEqual(trackAt(480, "FX_ShadowAssassin_00_ArmL", "rotation"), trackAt(1920, "FX_ShadowAssassin_00_ArmL", "rotation"), "the assassins have articulated limbs");
-  assert.ok(trackAt(2820, "FX_GungnirRain_3", "position").z > -0.1, "the second Gungnir strike reaches the water wall");
-  assert.ok(trackAt(2820, "FX_WaterWall_Impact", "opacity").x > 0.8, "the water wall impact flashes");
+  assert.ok(trackAt(2792, "FX_GungnirRain_3", "scale").x > 0.9, "the second Gungnir strike reaches the water wall");
+  assert.ok(trackAt(2792, "FX_WaterWall_Impact", "opacity").x > 0.8, "the water wall impact flashes");
 });
 
 test("the ash is alive and Norse: Níðhöggr gnaws at the root in bouts and its coil lies still while the tail wags, Ratatoskr carries the eagle's words to the dragon and climbs the bark for the eagle's answer, the Norns scoop their well over the root of the ash where their shot stands nearest, the eagle turns its head right round to the squirrel on its limb, the four of the tale are drawn, and the loop closes", () => {

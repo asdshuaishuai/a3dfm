@@ -31,7 +31,9 @@ async function openMcp() {
   const engine = await session.engine;
   return {
     engine,
-    tools: TOOL_LIST,
+    // the spec card is the flow of a change to the engine, not a tool of scene authoring,
+    // which is the only thing the benchmark measures
+    tools: TOOL_LIST.filter((tool) => tool.name !== "spec"),
     system: () => INSTRUCTIONS,
     async execute(name, args) {
       const result = await callTool(session, { name, arguments: args }, MODERN);

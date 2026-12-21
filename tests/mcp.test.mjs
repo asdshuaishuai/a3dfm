@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { MCP_MODERN, MCP_VERSION_KEY, bytes, mcpClient } from "./helpers.mjs";
+import { template } from "../plugin/lib/spec.mjs";
 
 // one MCP server over its stdio pipes, with the small client of tests/helpers.mjs
 const start = (...flags) => mcpClient(process.execPath, ["plugin/bin/a3dfm.mjs", "mcp", ...flags]);
@@ -32,7 +33,7 @@ function direct(tick = 0) {
   return { state: engine.observe().stateHashHex, plan: plan.hashHex, install: plan.installHashHex, created: batch.created, canonical: { version: digest.version, staged: digest.staged, tick: digest.tick, code: digest.code, world: digest.worldSha256, install: digest.installSha256, plan: digest.planSha256 } };
 }
 
-test("a modern client discovers the server and lists eight tools inside the token budget", async () => {
+test("a modern client discovers the server and lists nine tools inside the token budget", async () => {
   const client = start();
   try {
     const discovered = await client.send("server/discover", modern);
@@ -44,7 +45,7 @@ test("a modern client discovers the server and lists eight tools inside the toke
     const listed = await client.send("tools/list", modern);
     assert.equal(listed.result.resultType, "complete");
     const tools = listed.result.tools;
-    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet", "criteria"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["applyScene", "observe", "inspect", "tx", "gym", "rsi", "sheet", "spec", "criteria"]);
     for (const tool of tools) {
       assert.match(tool.name, /^[A-Za-z0-9_.-]{1,128}$/);
       assert.equal(tool.inputSchema.type, "object");
@@ -76,10 +77,10 @@ test("a legacy client shakes hands and gets the same tools without _meta", async
     client.notify("notifications/initialized");
     assert.equal((await client.send("ping", {})).id, client.seq);
     const listed = await client.send("tools/list", {});
-    assert.equal(listed.result.tools.length, 8);
+    assert.equal(listed.result.tools.length, 9);
     assert.equal(listed.result.nextCursor, undefined);
     // a request without a params field at all is a listing too
-    assert.equal((await client.send("tools/list")).result.tools.length, 8);
+    assert.equal((await client.send("tools/list")).result.tools.length, 9);
     const built = await call(client, "applyScene", { ops: stage }, {});
     assert.equal(built.isError, false);
     assert.ok(built.structuredContent.planHash);
@@ -492,4 +493,43 @@ test("a logged session replays with identical answers, and a tampered log is cau
   assert.match(caughtDigest.stdout, /applyScene\) answers differently after replay\n  canonical: logged .*"world":"0{64}".*, replayed /);
   assert.equal(replay("--replay", join(dir, "missing.jsonl")).status, 2);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("the spec tool keeps a card through its rounds in the repository it names, a pass carrying the receipt itself", async () => {
+  const client = start();
+  mkdirSync("tmp", { recursive: true });
+  const project = resolve(mkdtempSync(join("tmp", "a3dfm-mcp-spec-")));
+  const text = (answer) => answer.content.map((item) => item.text ?? "").join("\n");
+  try {
+    // a server's working directory is the plugin's, so the repository is named
+    assert.equal((await call(client, "spec", { action: "status" })).isError, true);
+    assert.match(text(await call(client, "spec", { action: "status", project: "relative" })).replace(/^error spec: /, ""), /project is the repository's directory, an absolute path/);
+    assert.equal((await call(client, "spec", { action: "spin", project })).isError, true);
+    const opened = await call(client, "spec", { action: "open", project, slug: "k1" });
+    assert.equal(opened.isError, true);
+    assert.match(text(opened), /written from the template/);
+    writeFileSync(join(project, "specs", "k1", "card.md"), template("k1")
+      .replace("- 目标：", "- 目标：the feet stay on the pedals")
+      .replace("- 方向：", "- 方向：time structure first")
+      .replace("- 层级：", "- 层级：引擎机制")
+      .replace("- 不变量：", "- 不变量：the reference scene's hashes")
+      .replace("- 穿模：", "- 穿模：脚与踏板，CC-23"));
+    assert.equal((await call(client, "spec", { action: "open", project, slug: "k1" })).isError, false);
+    assert.equal((await call(client, "spec", { action: "start", project, options: { direction: "general; passes; byte-identical" } })).isError, false);
+    assert.match(text(await call(client, "spec", { action: "end", project, options: { gate: "pass", receipt: { kit: "a3dfm-criteria", summary: { pass: 3, fail: 1 } } } })), /has 1 failing criterion: that is --gate fail, not a pass/);
+    const passed = await call(client, "spec", { action: "end", project, options: { gate: "pass", receipt: { kit: "a3dfm-criteria", summary: { pass: 4, fail: 0 } }, changed: "pedal constraint" } });
+    assert.equal(passed.isError, false);
+    assert.match(text(passed), /round 1 \(R1\) ends: 过 — 回执 the receipt · /);
+    assert.deepEqual(passed.structuredContent.lines, passed.content.map(() => passed.content[0].text).join("\n").split("\n"));
+    const status = await call(client, "spec", { action: "status", project });
+    assert.equal(status.structuredContent.code, 0);
+    assert.match(text(status), /the card k1, version 1, 进行中; 1 of 12 rounds used\n(?:.*\n)*  round 1 R1 过 — 回执 the receipt/);
+    assert.equal((await call(client, "spec", { action: "revise", project, options: { reason: "narrower", criteria: "CC-23" } })).isError, true);
+    assert.equal((await call(client, "spec", { action: "revise", project, options: { reason: "narrower", criteria: "CC-23", confirmedByUser: true } })).isError, false);
+    assert.equal((await call(client, "spec", { action: "close", project, options: { summary: "done" } })).isError, false);
+    assert.equal((await call(client, "spec", { action: "start", project })).isError, true);
+  } finally {
+    await client.close();
+    rmSync(project, { recursive: true, force: true });
+  }
 });

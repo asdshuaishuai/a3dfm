@@ -138,6 +138,12 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
     assert.ok(fields.description?.length >= 1 && fields.description.length <= 1024, `${dir}: description`);
     if (fields.compatibility !== undefined) assert.ok(fields.compatibility.length >= 1 && fields.compatibility.length <= 500, `${dir}: compatibility`);
     assert.ok(body.split("\n").length < 500, `${dir}: the body is under 500 lines`);
+    // the frontmatter is YAML and a client parses it strictly: an unquoted plain scalar holds
+    // neither a colon with a space (a second mapping) nor a hash with a space before it (a comment)
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === "metadata") continue;
+      assert.doesNotMatch(value, /: | #/, `${dir}: ${key} reads as YAML`);
+    }
   }
   // the plugin imports nothing from outside itself: every relative import of its modules
   // resolves to a file under plugin/

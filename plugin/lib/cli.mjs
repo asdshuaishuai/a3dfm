@@ -1,7 +1,9 @@
 // The plugin's command line, the `a3dfm` behind bin/a3dfm.mjs: agent-facing tools for
 // AgentField-min in the spirit of a closed authoring loop — the engine describes its own
 // API, explains every rejected command, lints a scene, and lets an agent step through time
-// deterministically. The MCP server (mcp.mjs) is the `mcp` command here.
+// deterministically. The MCP server (mcp.mjs) is the `mcp` command here; the hooks a plugin
+// client runs are `hook` (hook.mjs); the spec cards and the rounds of a change to the engine are
+// `spec` (spec.mjs).
 //
 //   plugin/bin/a3dfm.mjs mcp [--log session.jsonl] | --replay session.jsonl | --tools
 //                                        the MCP server on stdio (what mcp.json launches)
@@ -37,6 +39,13 @@
 //   plugin/bin/a3dfm.mjs engine                the release the plugin is bound to, what this project holds, and whether they agree;
 //                                        engine install [--dir D] [--rewrite] brings the project to the bound release,
 //                                        engine forget drops the kept copy of it
+//   plugin/bin/a3dfm.mjs spec open <slug> | status | round start|end | revise | close ...
+//                                        the spec card and the rounds of a change to the engine (spec.mjs):
+//                                        the flow of docs/baselines-and-repair-workflow.md §4
+//   plugin/bin/a3dfm.mjs hook [--format agent-plugins|claude]
+//                                        one hook event on stdin, its decision on stdout (what hooks.json runs)
+//   plugin/bin/a3dfm.mjs hooks status|off|on
+//                                        whether the hooks decide here, and the switch — a person's to throw
 //   plugin/bin/a3dfm.mjs doctor [--json]      what this copy of the plugin is, has, and can reach
 //   plugin/bin/a3dfm.mjs version [--json]
 //
@@ -77,6 +86,8 @@ import { serveMain } from "./mcp.mjs";
 import { CRITERIA, FAMILIES, select, tables } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
+import { OFF, hookMain, hooksOff, setHooks } from "./hook.mjs";
+import { closeSpec, endRound, openSpec, reviseSpec, specStatus, startRound } from "./spec.mjs";
 
 // the plugin's manifest: plugin.json at the plugin's root, when this is one
 async function manifest() {
@@ -350,7 +361,7 @@ async function commandCriteria(options) {
   return outcome.summary.fail > 0 ? 1 : 0;
 }
 
-const commands = { mcp: (options) => serveMain(options), schema: commandSchema, inspect: commandInspect, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair, criteria: commandCriteria, tiers: commandTiers, engine: commandEngine, doctor: commandDoctor, version: commandVersion };
+const commands = { mcp: (options) => serveMain(options), schema: commandSchema, inspect: commandInspect, lint: commandLint, observe: commandObserve, gym: commandGym, rsi: commandRsi, sheet: commandSheet, diff: commandDiff, visual: commandVisual, repair: commandRepair, criteria: commandCriteria, tiers: commandTiers, engine: commandEngine, spec: commandSpec, hook: commandHook, hooks: commandHooks, doctor: commandDoctor, version: commandVersion };
 
 const USAGE = `usage: a3dfm <command> ...
 
@@ -367,6 +378,9 @@ const USAGE = `usage: a3dfm <command> ...
   repair     fix framing and physics findings: scene.mjs [--tick N] [--max-rounds N] [--json]
   criteria   the criteria of the four baselines: list | run <id|prefix|all> | receipt | doc
   engine     the release the plugin is bound to and what this project holds: [install [--dir D] [--rewrite] | forget]
+  spec       the spec card and the rounds of a change to the engine: open <slug> | status | round start | round end | revise | close
+  hook       one hook event on stdin, its decision on stdout: [--format claude]
+  hooks      whether the hooks decide here: status | off | on
   doctor     what this copy of the plugin is, has, and can reach [--json]
   version    the plugin's version [--json]
 
@@ -500,6 +514,42 @@ async function commandDoctor(options) {
 // to the page's own table
 async function commandTiers() {
   console.log(JSON.stringify(await loadTiers(), null, 1));
+  return 0;
+}
+
+// the flow of a change to the engine, around the card in specs/<slug>/card.md (spec.mjs says
+// every step); the project is the working directory, and a card other than the one open is
+// named with --slug
+async function commandSpec(options) {
+  const [action = "status", word, slug] = options.positionals;
+  const project = process.cwd();
+  const named = options.slug ?? (["status", "close", "revise"].includes(action) ? word : null);
+  let result;
+  if (action === "open") result = await openSpec({ project, slug: slug ?? word ?? options.slug });
+  else if (action === "status") result = specStatus({ project, slug: named });
+  else if (action === "close") result = await closeSpec({ project, slug: named, summary: options.summary });
+  else if (action === "revise") result = await reviseSpec({ project, slug: named, reason: options.reason, criteria: options.criteria, confirmedByUser: options["confirmed-by-user"] === true });
+  else if (action === "round" && word === "start") result = await startRound({ project, slug: options.slug, layer: options.layer ?? "R1", direction: options.direction });
+  else if (action === "round" && word === "end") result = await endRound({ project, slug: options.slug, gate: options.gate, receipt: options.receipt, worst: options.worst, changed: options.changed, before: options.before, after: options.after, summary: options.summary });
+  else throw new Error(`spec takes open <slug>, status, round start, round end, revise or close; not ${options.positionals.join(" ") || "nothing"}`);
+  console.log(result.lines.join("\n"));
+  return result.code;
+}
+
+// what hooks.json runs: one event on stdin, the decision on stdout
+async function commandHook(options) {
+  if (options.format !== undefined && !["agent-plugins", "claude"].includes(options.format)) throw new Error("--format is agent-plugins or claude");
+  return hookMain({ format: options.format ?? "agent-plugins" });
+}
+
+// whether the hooks decide in this project, and the switch: specs/.hooks-off, a person's to throw
+async function commandHooks(options) {
+  const [action = "status"] = options.positionals;
+  const project = process.cwd();
+  if (action === "off") console.log(setHooks(project, true) ? `the hooks are off for this project (${OFF}); delete the file to switch them on again` : "");
+  else if (action === "on") console.log(setHooks(project, false) ? "the hooks are on again for this project" : "the hooks were on already");
+  else if (action === "status") console.log(hooksOff(project) ? `the hooks are off for this project (${OFF})` : "the hooks are on for this project");
+  else throw new Error("hooks takes status, off or on");
   return 0;
 }
 

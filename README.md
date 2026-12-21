@@ -23,7 +23,7 @@
 完整的说明在[《使用说明》](docs/usage.md)（随发布物一起发）。三条路：
 
 - **接进网页**：从[发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js`，照《使用说明》第 2 节的最小示例写——`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。
-- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<发布>.zip`（下一个发布起挂在发布页上；`alpha-0.1` 挂的还是旧的套件包）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件绑定引擎的一个发布（`plugin/engine.json`）而不内置它：项目里的引擎是它就原地用，是别的发布就由 `a3dfm engine install` 升级或降级，没有就从发布页加载并可以放进项目。工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
+- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<发布>.zip`（下一个发布起挂在发布页上；`alpha-0.1` 挂的还是旧的套件包）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件绑定引擎的一个发布（`plugin/engine.json`）而不内置它：项目里的引擎是它就原地用，是别的发布就由 `a3dfm engine install` 升级或降级，没有就从发布页加载并可以放进项目。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
 - **从源码构建**：见下文“本地构建与运行”。
 
 ---
@@ -57,7 +57,7 @@
   - 规范化回执 `engine.canonicalDigest()`：三份 SHA-256——`worldSha256`（权威世界的版本化字流，每个字段不论默认与否都在）、`installSha256`（安装区加每个被引用网格与贴图的内容字节）、`planSha256`（当前 tick 的计划），由内核里的 MoonBit 实现（`packages/core/fixed/sha256.mbt`，FIPS 向量钉住）计算，同一份状态在任何平台、任何后端上是同一串字节；`applyScene` / `patchScene` 的 `canonical: true`、页面 `deliverPng()` 的回执与 MCP 的回执都带它。按需计算（小场景 3–7 ms，每 MiB 被引用的贴图字节约 50 ms），不在每帧路径上；64 位的 `stateHash` / `planHash` 仍是引擎内部的缓存键与场景的名字。流的定义见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md) §5。
   - 紧凑观察 `engine.observeText()`：只回报相对上一次观察的变化（读的是轨道求值后的状态；数值由 Q16.16 整数按四位小数格式化，同一状态在任何后端打印出同一串字节）；失败的命令只带诊断且不推进基线；帧计划或静帧比当前修订旧时给出 `sync:` 行。参考场景（16 个实体）无变化 91 字节、移动一个实体 155 字节，对照完整 `observe()` 的 11 856 字节。
   - Agent 行为基准 `node scripts/agent/bench.mjs`：十二个只有自然语言规格的任务（建模、时间结构、渲染参数、物理规则各三题）与求值状态上的闭式判据，`mcp` 与 `raw`（批量协议之前的接口形态）两种工具面对照，OpenAI 兼容端点适配器，JSON 与 Markdown 报告；`--selftest` 不联网验证十二个判据。
-  - MCP 服务器 `node plugin/bin/a3dfm.mjs mcp`：零依赖的 stdio JSON-RPC 2.0，双时代（2026-07-28 的每请求 `_meta`，与 2025-11-25 的 `initialize` 握手）；八个工具的 schema 合计约 1064 token（预算 1200），规格按十个专题由 `inspect(topic)` 渐进披露；`--log` 记录会话、`--replay` 按哈希回放校验；`applyScene` 的 `canonical: true` 另带三份 SHA-256 回执，回放一并比对。整个套件是一个 Agent Plugins 标准的插件（`plugin/`；`node scripts/dev/pack.mjs` 把它打成 `a3dfm-plugin-<发布>.zip`）：插件绑定引擎的一个发布而不内置它：项目里有就用项目的，版本不一致就升级或降级到绑定的发布，没有就从发布页加载，所以不用克隆、不用构建，除了 `sheet`、`visual` 与判据背后的检查之外都能在插件里跑。
+  - MCP 服务器 `node plugin/bin/a3dfm.mjs mcp`：零依赖的 stdio JSON-RPC 2.0，双时代（2026-07-28 的每请求 `_meta`，与 2025-11-25 的 `initialize` 握手）；九个工具的 schema 合计约 1190 token（预算 1200），规格按十个专题由 `inspect(topic)` 渐进披露；`--log` 记录会话、`--replay` 按哈希回放校验；`applyScene` 的 `canonical: true` 另带三份 SHA-256 回执，回放一并比对。整个套件是一个 Agent Plugins 标准的插件（`plugin/`；`node scripts/dev/pack.mjs` 把它打成 `a3dfm-plugin-<发布>.zip`）：插件绑定引擎的一个发布而不内置它：项目里有就用项目的，版本不一致就升级或降级到绑定的发布，没有就从发布页加载，所以不用克隆、不用构建，除了 `sheet`、`visual` 与判据背后的检查之外都能在插件里跑。
   - 受控改进 `engine.rsi(spec)`：把目标写成指标（取景距离、材质与环境字段、拾取命中、lint、物理、间隙），Objective Spec 一次给定、运行中不可改；候选一律在暂存修订上求值，接受才提交、拒绝即回滚，已发布状态、tick 与拾取选中不被触碰；声明式变异算子、确定性参数扫描（`sweep`）、带种子的偏移（`jitter`）与显式提议（`set`），预算与接受策略写在 Spec 里；同 Spec 同种子得到逐位相同的历史，无头、不读像素。入口：`node plugin/bin/a3dfm.mjs rsi scene.mjs --spec spec.json`、MCP 的 `rsi` 工具与页面的“静态 RSI”按钮，跑的是同一个循环。
   - 视觉闭环与 CI 门禁：`a3dfm diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 127 条物理判据（两个后端）；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
 
@@ -134,7 +134,7 @@ a3dfm/
 │   └── web/                 #   静态站点入口（index.html / style.css 是源文件，其余由构建生成）
 ├── docs/                    # 《使用说明》usage.md，与中文设计、演进文档（见 docs/README.md）
 ├── scripts/                 # 工具链：dev（服务、复制、烘焙、打包 agent 插件）/ check / agent（模型行为基准）
-├── tests/                   # Node 领域自动化测试（498 项，五十一个文件）
+├── tests/                   # Node 领域自动化测试（511 项，五十三个文件）
 └── .github/workflows/       # deploy-pages.yml（构建、测试并发布展厅）；gpu-gate.yml（SwiftShader 上的 WGSL 编译与物理判据门禁）
 ```
 

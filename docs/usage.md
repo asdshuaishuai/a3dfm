@@ -266,7 +266,7 @@ const result = engine.applyScene({
 - `authoring` 专题里的 `applyScene`、`patchScene`、`observeText`、`canonicalDigest`、`frameSize`、`worldBudget`、`assetBudget`。
 - 规格表之外的 `observe`、`reset`、`transact`、`beginRevision`、`commitRevision`、`rollbackRevision`、`renderAt`、`sampleTracks`、`lint`、`checkPhysics`、`query`。
 - `runtime.js` 的 39 个导出里接进网页用的 5 个：`load_agent_field`、`create_agent_field`、`create_webgpu_renderer`、`create_webgl2_renderer`、`build_render_graph`。
-- agent 套件：MCP 的 8 个工具、命令行的子命令、场景文件的形状、判据的编号。
+- agent 插件：MCP 的 9 个工具、命令行的子命令、规范卡与轮次的命令、场景文件的形状、判据的编号。
 
 **不算稳定**：协议号与计划号（会升）；线性内存的布局与 `abi_constants`；`diffusion` 专题；`still` 与 `rsi` 的参数细节；`renderer.*` 的内部方法与质量杠杆；其余 34 个 `runtime.js` 导出；页面层的 `agentfield.*`（那是演示页的接口）。
 
@@ -337,14 +337,16 @@ const result = engine.applyScene({
 
 ### 7.1 它是什么
 
-agent 插件是 agent 使用引擎的标准：一个 MCP 服务器、一条命令行和技能，按 [Agent Plugins 1.1.0](https://agent-plugins.org/specification) 打包。源码项目里它就是 `plugin/` 目录（不压缩的版本），发布时打成 `a3dfm-plugin-<发布>.zip`。
+agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管线规范（两份技能）、几个钩子，外加让它们可执行的一条命令行和一个 MCP 服务器，按 [Agent Plugins 1.1.0](https://agent-plugins.org/specification) 打包。源码项目里它就是 `plugin/` 目录（不压缩的版本），发布时打成 `a3dfm-plugin-<发布>.zip`。
 
 | 件 | 是什么 | 给谁 |
 | --- | --- | --- |
 | `plugin.json`、`mcp.json` | 标准的清单：插件叫什么、服务器怎么起（`./bin/a3dfm.mjs mcp`） | 客户端 |
-| 命令行 `bin/a3dfm.mjs` | `mcp`、`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria`、`engine`、`doctor`、`version` | 写脚本的人、CI |
-| MCP 服务器（`bin/a3dfm.mjs mcp`） | 8 个工具，stdio 上的 JSON-RPC 2.0，零依赖 | 模型 |
+| 命令行 `bin/a3dfm.mjs` | `mcp`、`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria`、`engine`、`spec`、`hooks`、`doctor`、`version` | 写脚本的人、CI |
+| MCP 服务器（`bin/a3dfm.mjs mcp`） | 9 个工具，stdio 上的 JSON-RPC 2.0，零依赖 | 模型 |
 | `skills/a3dfm-scene-authoring/SKILL.md` | 搭场景的工作流与常见陷阱（英文，Agent Skills 规范） | 模型 |
+| `skills/a3dfm-engine-change/SKILL.md` | 改引擎：规范先行、方向闸、三层递归、穿模清单 | 模型 |
+| `hooks.json` | 规范文档 §4 的几道闸：没有规范卡不改 `packages/`，没有带回执的通过不提交 | 客户端 |
 | [`llms.txt`](../llms.txt)（仓库根） | API 规格（与 `inspect` 同源；`a3dfm schema` 打印的就是它） | 模型 |
 | 判据注册表 `plugin/lib/criteria/` | 四条基准线的 60 条判据、它们的状态与背后的测试 | 人与 agent |
 | [四条基准线](baselines-and-repair-workflow.md) | 基准线与属于套件的强制流程（规范） | 人 |
@@ -359,14 +361,14 @@ agent 插件是 agent 使用引擎的标准：一个 MCP 服务器、一条命�
 
 `node bin/a3dfm.mjs doctor` 说这份插件绑定哪个发布、项目里的引擎是不是它、引擎能不能加载，退出 0 就是好了。
 
-**不在这个版本里的**：强制流程那一层（规范卡、方向闸、三层递归的 skill 与钩子）——它由独立于引擎仓库的套件来做，引擎只给基准线与判据接口；60 条判据里 18 条有检查，其余是先红、需补或现无（`criteria list` 看每一条的状态）。
+**还在路上的**：60 条判据里 18 条有检查，其余是先红、需补或现无（`criteria list` 看每一条的状态）。强制流程那一层（规范卡、方向闸、三层递归、钩子）在插件里，第 7.11 节。
 
 ### 7.2 安装
 
 三种装法，装完是同一套东西：
 
-1. **支持 Agent Plugins 的客户端**：把插件目录（zip 解压出来的 `a3dfm/`，或仓库里的 `plugin/`）交给它。它读 `plugin.json`，按 `mcp.json` 起服务器，`skills/` 里的技能按 Agent Skills 规范加载。
-2. **ZCode、Claude Code 这一类**：它们读的是 `.claude-plugin/plugin.json` 那一套，插件目录里放了一份薄的（`.claude-plugin/plugin.json` 与 `.mcp.json`），指向同一套技能和同一个入口。
+1. **支持 Agent Plugins 的客户端**：把插件目录（zip 解压出来的 `a3dfm/`，或仓库里的 `plugin/`）交给它。它读 `plugin.json`，按 `mcp.json` 起服务器，按 `hooks.json` 跑钩子，`skills/` 里的技能按 Agent Skills 规范加载。
+2. **ZCode、Claude Code 这一类**：它们读的是 `.claude-plugin/plugin.json` 那一套，插件目录里放了一份薄的（`.claude-plugin/plugin.json`、`.mcp.json` 与 `hooks/hooks.json`），指向同一套技能、同一个入口、同一批钩子。
 3. **任何 MCP 客户端，手工配**（`<plugin>` 换成插件目录）：
 
    ```json
@@ -402,6 +404,7 @@ node bin/a3dfm.mjs mcp --tools
 | `rsi` | `spec?`，`autoRepair?`，`maxRounds?` | 一次受控改进：给 `spec`，或 `autoRepair: true` 修取景与物理的发现 |
 | `sheet` | `ticks`，`out?`，`image?`，`backend?`，`quality?`，`ref?`，`sideBySide?`，`diffOut?`，`gate?` | 接触表；给 `ref` 就做像素对比。**慢**（一帧几秒），要展厅页与验证浏览器 |
 | `criteria` | `action`，`ids?`，`prefix?`，`status?` | `list`、`run`、`receipt` |
+| `spec` | `action`，`project`，`slug?`，`options?` | 改引擎的规范卡与轮次：`open`、`status`、`start`、`end`、`revise`、`close`（第 7.11 节）；`project` 是仓库的绝对路径 |
 
 **读一份回答**：头一行 `ok seq=… rev=… tick=… entities=… state=<哈希>`，下面是变化（`+` 加了、`~` 变了、`-` 删了）、相机、光、环境、计数，最后 `created:` 列出每个 op 造出的 id。开着修订时头一行有 `staged`。`sheet` 与像素判据在仓库之外回答“这里没有展厅页”，`criteria run` 回答“检查在仓库里”——都是 `isError`，不是崩溃。
 
@@ -429,6 +432,8 @@ node bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [--browser] [--json]
 node bin/a3dfm.mjs criteria receipt [--out file.json] [--browser]
 node bin/a3dfm.mjs criteria doc
 node bin/a3dfm.mjs engine [install [--dir D] [--rewrite] | forget]   # 绑定的发布、项目里有什么、工具从哪里加载；install 把项目带到绑定的发布
+node bin/a3dfm.mjs spec open|status|round|revise|close …   # 改引擎的规范卡与轮次（第 7.11 节）
+node bin/a3dfm.mjs hooks status|off|on       # 钩子在不在管；off 是给人的开关
 node bin/a3dfm.mjs doctor [--json]             # 这份插件是什么、绑定的发布、项目里的引擎一不一致、能不能加载
 node bin/a3dfm.mjs version [--json]
 ```
@@ -532,6 +537,27 @@ node plugin/bin/a3dfm.mjs criteria receipt --out r.json # 全部跑一遍，带�
 判据背后的检查是仓库自己的：`node --test` 的测试（按名）、`scripts/check/gpu.mjs physics` 的解析判据、真机上 `gpu.mjs cost --scene all` 的帧（TM-12）。注册表点名了一个测试文件里没有的测试，是一条失败——注册表不能指向空处。一个 `fail` 是引擎的事（或者注册表点名了已经不在的测试），只改注册表修不好它。
 
 `baselines.md` 是规范：四条基准线要什么、接触标准与穿模的七对、属于套件的强制流程（规范卡、方向闸、三层递归）、规避清单，以及套件可以调用的引擎能力。
+
+### 7.11 改引擎：规范卡、轮次与钩子
+
+改引擎自己的代码（`packages/`、判据注册表）有它的一份技能 `plugin/skills/a3dfm-engine-change/SKILL.md`，规范在[四条基准线](baselines-and-repair-workflow.md) §4：规范先行、方向闸、三层递归。状态只有一个文件——项目里的 `specs/<slug>/card.md`——工具读它、写它，钩子也读它。
+
+```sh
+node bin/a3dfm.mjs spec open <slug>             # 从模板写下规范卡；目标、方向、层级、不变量、穿模、预算空着就不打开
+node bin/a3dfm.mjs spec round start --direction "<方向闸三问的答案>"    # 开一轮（R1；R2、R3 用 --layer）
+node bin/a3dfm.mjs criteria receipt --out tmp/receipt.json              # 门禁：跑全部判据，写回执
+node bin/a3dfm.mjs spec round end --gate pass --receipt tmp/receipt.json --changed "改了什么"
+node bin/a3dfm.mjs spec round end --gate fail --worst <判据编号>         # 不过：点名最差的那一条
+node bin/a3dfm.mjs spec revise --reason "…" [--criteria <编号,…> --confirmed-by-user]
+node bin/a3dfm.mjs spec status                  # 这张卡说到哪了，下一轮是什么
+node bin/a3dfm.mjs spec close [--summary "…"]
+node bin/a3dfm.mjs hooks status|off|on
+```
+
+- 一轮只改一个因果；过门必须带 `criteria receipt` 的回执且没有不通过的判据（需要浏览器的判据记数、不判）。MCP 里是 `spec` 工具，多一个必填的 `project`（仓库的绝对路径），回执可以直接给对象。
+- §4.4 的参数由命令执行：同一条判据连续 3 轮不通过，第 4 次 R1 被拒并指向 R2；R2 两轮不收敛指向 R3；R3 的一轮是一次修订，`spec revise` 结束它；到预算的上限再开一轮被拒。
+- 判据只能通过一次带用户确认的修订来退役、放宽或改基线（`--criteria … --confirmed-by-user`），这是钩子放行注册表改动的唯一凭据。
+- **钩子**（`plugin/hooks.json`，`a3dfm hook`）只在实现了 Agent Plugins 钩子并给出工具侧写的客户端里生效（ZCode、Claude Code 一类经 `hooks/hooks.json`）：没有打开的规范卡，拦下对 `packages/` 的改动；没有那样的修订，拦下对判据注册表的改动；这一轮没有以带回执的通过结束、或那之后受管的文件又改过，拦下 `git commit`。拦不到的如实说：没有钩子的客户端、不给侧写的客户端、经 shell 命令做的改动、经别的工具做的提交。`hooks off` 是给人的开关（写 `specs/.hooks-off`），卡打开时 agent 不许自己关。
 
 ## 8. 从源码构建、测试与门禁
 

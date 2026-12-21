@@ -2,7 +2,7 @@
 name: a3dfm-scene-authoring
 description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi, sheet and criteria.
 license: AGPL-3.0-only
-compatibility: Requires Node.js 22+ and the a3dfm engine of the release the plugin is bound to (engine.json): a project's own copy when it is that release, else loaded from the release page and kept under PLUGIN_DATA. sheet, visual and a criterion's checks need a checkout of the repository with the showcase page.
+compatibility: Requires Node.js 22+ and the a3dfm engine of the release the plugin is bound to (engine.json), a project's own copy when it is that release, else loaded from the release page and kept under PLUGIN_DATA. sheet, visual and a criterion's checks need a checkout of the repository with the showcase page.
 metadata:
   author: kelthas
   plugin: a3dfm

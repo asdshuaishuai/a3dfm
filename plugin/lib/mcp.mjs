@@ -1,5 +1,5 @@
 // The engine as an MCP server over stdio: a Node process that runs the headless
-// runtime (runtime.js + engine.wasm, no browser) and exposes eight tools. Zero
+// runtime (runtime.js + engine.wasm, no browser) and exposes nine tools. Zero
 // dependencies: JSON-RPC 2.0, one message per line.
 //
 // It is the `mcp` command of the plugin's command line (bin/a3dfm.mjs):
@@ -47,7 +47,7 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -55,6 +55,7 @@ import { CDP_URL, DEMO_URL, EXTRA_TOPICS, HAS_PAGE, NO_PAGE, TOPICS, answering, 
 import { CRITERIA, byId, select } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, composeSideBySide, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage, resizeImage } from "./visual.mjs";
+import { closeSpec, endRound, openSpec, reviseSpec, specStatus, startRound } from "./spec.mjs";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -91,7 +92,8 @@ const TOOL_LIST = [
   { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
   { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
   { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings automatically on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
-  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image. Drawn with a page tier's statement (quality; final by default): the answer names the tier, its internal resolution and the history frames.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, quality: { type: "string", enum: ["final", "preview", "interactive"], description: "the page tier's statement the frames are drawn with; final by default" }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
+  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image. Drawn with a page tier's statement (quality; final by default), which the answer names.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, quality: { type: "string", enum: ["final", "preview", "interactive"] }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
+  { name: "spec", description: "The spec card and rounds of a change to the engine (baselines doc section 4): open, status, round start and end (a pass carries a criteria receipt), revise, close. project is the repository; the hooks read the same card.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["open", "status", "start", "end", "revise", "close"] }, project: { type: "string" }, slug: { type: "string" }, options: { type: "object", description: "layer, direction, gate, receipt, worst, changed, before, after, reason, criteria, confirmedByUser, summary" } }, required: ["project"], additionalProperties: false } },
   { name: "criteria", description: "The numbered criteria of the four baselines: TM time structure, PH physics, MO motion, CC contact and collision. list: ids and states, by ids, prefix or status. run: the tests and oracles behind them, each pass, fail, todo (red on purpose) or absent; a pixel criterion needs the verification browser. receipt: all of them with the commit, the tree and the environment.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "run", "receipt"] }, ids: { type: "array", items: { type: "string" } }, prefix: { type: "string" }, status: { type: "string" } }, additionalProperties: false } },
 ];
 
@@ -396,6 +398,29 @@ const TOOLS = {
       structured: { action, summary: outcome.summary, results: outcome.results.map(({ id, result, ms, reason }) => ({ id, result, ms: Math.round(ms), ...(reason ? { reason } : {}) })) },
       failed: outcome.summary.fail > 0,
     };
+  },
+
+  // the spec card and the rounds of a change to the engine (spec.mjs): the same as
+  // `a3dfm spec`, with the repository named, for a server's working directory is the
+  // plugin's and not the project's
+  async spec(session, args) {
+    const action = args.action ?? "status";
+    if (!["open", "status", "start", "end", "revise", "close"].includes(action)) throw new ToolError("action is open, status, start, end, revise or close");
+    if (typeof args.project !== "string" || !isAbsolute(args.project)) throw new ToolError("project is the repository's directory, an absolute path (the server's working directory is the plugin's, so a relative one would not reach it)");
+    const project = args.project;
+    if (args.slug !== undefined && typeof args.slug !== "string") throw new ToolError("slug is a string");
+    const slug = args.slug ?? null;
+    const options = args.options ?? {};
+    if (typeof options !== "object" || Array.isArray(options)) throw new ToolError("options is an object");
+    const result = await (({
+      open: () => openSpec({ project, slug: slug ?? options.slug }),
+      status: () => Promise.resolve(specStatus({ project, slug })),
+      close: () => closeSpec({ project, slug, summary: options.summary }),
+      revise: () => reviseSpec({ project, slug, reason: options.reason, criteria: options.criteria, confirmedByUser: options.confirmedByUser === true }),
+    })[action]?.() ?? (action === "start"
+      ? startRound({ project, slug, layer: options.layer ?? "R1", direction: options.direction })
+      : endRound({ project, slug, gate: options.gate, receipt: options.receipt, worst: options.worst, changed: options.changed, before: options.before, after: options.after, summary: options.summary })));
+    return { text: result.lines.join("\n"), structured: { action, code: result.code, lines: result.lines }, failed: result.code !== 0 };
   },
 };
 

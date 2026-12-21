@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- where the engine's two wasm builds are taken from: the release's tag on a CDN (the same
+       address as plugin/engine.json's cdn; a release changes both). The repository's dev server
+       (`npm run dev`) swaps in the checkout's own build -->
+  <meta name="a3dfm-engine" content="https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/">
   <title>a3dfm · Agent Operate 3D with Moon</title>
   <link rel="stylesheet" href="./style.css">
 </head>

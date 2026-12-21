@@ -18,6 +18,8 @@ const types = {
   ".br": "application/brotli",
 };
 
+const ENGINE = /(<meta name="a3dfm-engine" content=")[^"]*(")/;
+
 // A file without an extension (LICENSE, NOTICE) is text, so that it can be read here.
 const typeOf = (file) => {
   const extension = extname(file);
@@ -32,7 +34,10 @@ createServer(async (request, response) => {
       response.writeHead(403).end("Forbidden");
       return;
     }
-    const body = await readFile(file);
+    let body = await readFile(file);
+    // the committed page takes the engine from the release's tag on a CDN; this server is a
+    // checkout's own, so the page it serves takes it from the build beside it
+    if (file === resolve(root, "index.html")) body = Buffer.from(body.toString("utf8").replace(ENGINE, '$1./$2'));
     response.writeHead(200, { "content-type": typeOf(file) });
     response.end(body);
   } catch {

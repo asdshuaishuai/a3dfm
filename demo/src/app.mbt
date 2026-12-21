@@ -1958,7 +1958,13 @@ fn setup_button_events(state : AppState) -> Unit {
 pub fn start_agentfield_app() -> Unit {
   let state = create_app_state()
   setup_events(state)
-  let loaded = to_js(load_agent_field("./engine-gc.wasm", "./engine.wasm"))
+  // the engine's two builds from where the page says (a meta tag): the committed page takes
+  // them from the release's tag on a CDN, and the repository's dev server swaps in the
+  // checkout's own build
+  let base = meta_base("a3dfm-engine")
+  let loaded = to_js(
+    load_agent_field(base + "engine-gc.wasm", base + "engine.wasm"),
+  )
   let webgpu = js_promise_then(
     loaded,
     fn(engine : JsValue) -> JsValue {

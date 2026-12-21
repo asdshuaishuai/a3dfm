@@ -5,6 +5,7 @@
 **a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写、面向 AI Agent 操控的确定性 3D 空间引擎——更底层的建模、渲染与物理规则保障引擎，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
+  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`，页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
 - **直达第 10 章 · 机械臂自动化封装产线**：<https://asdshuaishuai.github.io/a3dfm/?scene=assembly>
 - **直达第 11 章 · 西海岸鹈鹕骑车**：<https://asdshuaishuai.github.io/a3dfm/?scene=pelican>

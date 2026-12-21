@@ -3,6 +3,15 @@ extern "js" fn document_query(selector : String) -> JsObject =
   #| (selector) => document.querySelector(selector)
 
 ///|
+// what a meta tag of the page says, with a base kept ending in a slash
+extern "js" fn meta_base(name : String) -> String =
+  #| (name) => {
+  #|   const meta = document.querySelector(`meta[name="${name}"]`);
+  #|   const content = meta && meta.content ? meta.content : "./";
+  #|   return content.endsWith("/") ? content : `${content}/`;
+  #| }
+
+///|
 extern "js" fn url_query_param(name : String) -> String =
   #| (name) => {
   #|   try {

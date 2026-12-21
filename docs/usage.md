@@ -55,6 +55,8 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 
 工具链没有钉版本：`moon` 总是装最新的，不同版本编出的字节与 `NOTICE` 可能不同，哈希与像素不应变。发布物以标签那次构建为准。
 
+仓库的开发服务器（`npm run dev`）跑的是你这次检出的构建：它把页面里的引擎地址换成了本地的。提交的页面本身从发布标签在 CDN 上的 `dist/` 取两个 wasm 构建——地址写在页面的 `<meta name="a3dfm-engine">` 里，和插件 `engine.json` 的 `cdn` 是同一个，发版时一起改。
+
 ### 1.3 两个构建怎么选
 
 同一份源码构建两次。`engine-gc.wasm` 需要 WasmGC，是给当前的浏览器的；`engine.wasm` 在任何 WebAssembly 实现上都能跑。两者给出的摘要、计划与固化的场景逐字节相同，所以选哪个是设备的事：`load_agent_field(gcUrl, plainUrl)` 自己判断；在 Node 里（agent 套件就是这么做的）`plugin/lib/engine.mjs` 的 `engineBytes()` 用同一条规则——这个运行时跑不了 WasmGC 就回落，并说一声。

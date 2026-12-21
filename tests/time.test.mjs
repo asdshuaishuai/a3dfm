@@ -1163,6 +1163,10 @@ test("the page lists fifteen chapters, the rain last", () => {
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(cards, scenes.map((item) => item.id));
+  // the page takes the engine from where the plugin is bound to find it on a CDN: the release's
+  // tag, changed together with the lock by a release (the dev server swaps in the checkout's build)
+  const engine = /<meta name="a3dfm-engine" content="([^"]*)">/.exec(page)?.[1];
+  assert.equal(engine, JSON.parse(readFileSync(new URL("../plugin/engine.json", import.meta.url), "utf8")).cdn);
   // a step of the page wraps round the list
   for (const scene of scenes) {
     for (const delta of [-1, 1]) {

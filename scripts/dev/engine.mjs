@@ -12,13 +12,25 @@
 // A default that this runtime cannot run (WasmGC came with Node 22) falls back to `wasm`
 // and says so; a target asked for by name that cannot run is an error, for a test that
 // silently ran against the other build proves nothing.
+//
+// Where the bytes are read from. A checkout that was built keeps them in `_build`; the agent
+// suite's package (scripts/dev/pack.mjs) carries the published ones, named as the release
+// names them, in `engine/` two levels above this file; `A3DFM_ENGINE_HOME` names a directory
+// holding those two files anywhere else.
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const ENGINE_TARGETS = ["wasm-gc", "wasm"];
 
 export const DEFAULT_TARGET = "wasm-gc";
 
-export const engineUrl = (target) => new URL(`../../_build/${target}/release/build/packages/wasm/wasm.wasm`, import.meta.url);
+const PUBLISHED = { "wasm-gc": "engine-gc.wasm", wasm: "engine.wasm" };
+const built = (target) => new URL(`../../_build/${target}/release/build/packages/wasm/wasm.wasm`, import.meta.url);
+const published = (target) => pathToFileURL(join(process.env.A3DFM_ENGINE_HOME ?? fileURLToPath(new URL("../../engine/", import.meta.url)), PUBLISHED[target]));
+
+export const engineUrl = (target) => (!process.env.A3DFM_ENGINE_HOME && existsSync(built(target)) ? built(target) : published(target));
 
 export async function engineBytes(target = process.env.ENGINE_TARGET ?? DEFAULT_TARGET) {
   if (!ENGINE_TARGETS.includes(target)) {

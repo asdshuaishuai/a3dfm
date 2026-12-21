@@ -12,8 +12,19 @@
 - **直达第 13 章 · 暮光港湾 · 浮光之城**：<https://asdshuaishuai.github.io/a3dfm/?scene=city>
 - **直达第 14 章 · 黑龙尼德霍格与世界之树**：<https://asdshuaishuai.github.io/a3dfm/?scene=yggdrasil>
 - **直达第 15 章 · 雨夜高架桥**：<https://asdshuaishuai.github.io/a3dfm/?scene=rain>
+- **当前发布 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)**（预发布；发布线是分支 `alpha-2`）：引擎的发布物、agent 套件的第一个版本（命令行 + MCP 服务器 + 工作流 + 判据，打成独立的包，不用构建）、完整的[《使用说明》](docs/usage.md)
 
-**当前版本**（`main` 与 `dev` 是同一个提交，Protocol 74 / Plan 75，2026-12-21）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；预览版 alpha 的发布在分支 `release/alpha` 上单独进行。
+**当前版本**（`main` 与 `dev` 是同一个提交，Protocol 74 / Plan 75，2026-12-21）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；alpha 的发布线是分支 `alpha-2`，第一个发布是标签 `alpha-0.1`（2026-12-21）。怎么用见[《使用说明》](docs/usage.md)。
+
+---
+
+## 怎么用
+
+完整的说明在[《使用说明》](docs/usage.md)（随发布物一起发，agent 套件的包里也带一份）。三条路：
+
+- **接进网页**：从[发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js`，照《使用说明》第 2 节的最小示例写——`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。
+- **让 agent 搭场景**：下载 `a3dfm-agent-suite-alpha-0.1.zip` 解压（只要 Node.js 22+，零依赖），把 `scripts/agent/mcp.mjs` 配进 MCP 客户端；工作流在 [`SKILL.md`](SKILL.md)，每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
+- **从源码构建**：见下文“本地构建与运行”。
 
 ---
 
@@ -46,9 +57,9 @@
   - 规范化回执 `engine.canonicalDigest()`：三份 SHA-256——`worldSha256`（权威世界的版本化字流，每个字段不论默认与否都在）、`installSha256`（安装区加每个被引用网格与贴图的内容字节）、`planSha256`（当前 tick 的计划），由内核里的 MoonBit 实现（`packages/core/fixed/sha256.mbt`，FIPS 向量钉住）计算，同一份状态在任何平台、任何后端上是同一串字节；`applyScene` / `patchScene` 的 `canonical: true`、页面 `deliverPng()` 的回执与 MCP 的回执都带它。按需计算（小场景 3–7 ms，每 MiB 被引用的贴图字节约 50 ms），不在每帧路径上；64 位的 `stateHash` / `planHash` 仍是引擎内部的缓存键与场景的名字。流的定义见 [`docs/deterministic-hash-spec.md`](docs/deterministic-hash-spec.md) §5。
   - 紧凑观察 `engine.observeText()`：只回报相对上一次观察的变化（读的是轨道求值后的状态；数值由 Q16.16 整数按四位小数格式化，同一状态在任何后端打印出同一串字节）；失败的命令只带诊断且不推进基线；帧计划或静帧比当前修订旧时给出 `sync:` 行。参考场景（16 个实体）无变化 91 字节、移动一个实体 155 字节，对照完整 `observe()` 的 11 856 字节。
   - Agent 行为基准 `node scripts/agent/bench.mjs`：十二个只有自然语言规格的任务（建模、时间结构、渲染参数、物理规则各三题）与求值状态上的闭式判据，`mcp` 与 `raw`（批量协议之前的接口形态）两种工具面对照，OpenAI 兼容端点适配器，JSON 与 Markdown 报告；`--selftest` 不联网验证十二个判据。
-  - MCP 服务器 `node scripts/agent/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0，双时代（2026-07-28 的每请求 `_meta`，与 2025-11-25 的 `initialize` 握手）；七个工具的 schema 合计约 801 token（预算 1,200），规格按十个专题由 `inspect(topic)` 渐进披露；`--log` 记录会话、`--replay` 按哈希回放校验；`applyScene` 的 `canonical: true` 另带三份 SHA-256 回执，回放一并比对。
+  - MCP 服务器 `node scripts/agent/mcp.mjs`：零依赖的 stdio JSON-RPC 2.0，双时代（2026-07-28 的每请求 `_meta`，与 2025-11-25 的 `initialize` 握手）；八个工具的 schema 合计约 1064 token（预算 1200），规格按十个专题由 `inspect(topic)` 渐进披露；`--log` 记录会话、`--replay` 按哈希回放校验；`applyScene` 的 `canonical: true` 另带三份 SHA-256 回执，回放一并比对。整个套件能打成一个独立的包（`node scripts/dev/pack.mjs`，随 `alpha-0.1` 发在发布页上）：带着引擎的发布物，不用克隆、不用构建，除了 `sheet`、`visual` 与判据背后的检查之外都能在包里跑。
   - 受控改进 `engine.rsi(spec)`：把目标写成指标（取景距离、材质与环境字段、拾取命中、lint、物理、间隙），Objective Spec 一次给定、运行中不可改；候选一律在暂存修订上求值，接受才提交、拒绝即回滚，已发布状态、tick 与拾取选中不被触碰；声明式变异算子、确定性参数扫描（`sweep`）、带种子的偏移（`jitter`）与显式提议（`set`），预算与接受策略写在 Spec 里；同 Spec 同种子得到逐位相同的历史，无头、不读像素。入口：`node scripts/agent/agent.mjs rsi scene.mjs --spec spec.json`、MCP 的 `rsi` 工具与页面的“静态 RSI”按钮，跑的是同一个循环。
-  - 视觉闭环与 CI 门禁：`agent.mjs diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 202 项物理判据；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
+  - 视觉闭环与 CI 门禁：`agent.mjs diff` / `visual` / `repair` 把渲染与参考图逐像素比较（PSNR、SSIM、剪影 IoU、边缘 IoU、差异热图）并在 lint 与物理发现上自动修复；`.github/workflows/gpu-gate.yml` 在 SwiftShader 上自动跑 WGSL 编译与 127 条物理判据（两个后端）；`scripts/check/bench-hw.mjs` 一键采集多硬件基准。
 
 ---
 
@@ -121,9 +132,9 @@ a3dfm/
 ├── demo/                    # 独立演示工程与静态展厅
 │   ├── src/                 #   暗色展厅外壳与 01–15 展示章节（第 13 章是幻想城市，第 14 章是黑龙尼德霍格与世界树，第 15 章是雨夜高架桥；编译为 demo/web/demo.js）
 │   └── web/                 #   静态站点入口（index.html / style.css 是源文件，其余由构建生成）
-├── docs/                    # 中文设计与演进文档（见 docs/README.md）
-├── scripts/                 # 工具链：dev / check / agent
-├── tests/                   # Node 领域自动化测试（488 项，五十个文件）
+├── docs/                    # 《使用说明》usage.md，与中文设计、演进文档（见 docs/README.md）
+├── scripts/                 # 工具链：dev（服务、复制、烘焙、打包 agent 套件）/ check / agent
+├── tests/                   # Node 领域自动化测试（494 项，五十一个文件）
 └── .github/workflows/       # deploy-pages.yml（构建、测试并发布展厅）；gpu-gate.yml（SwiftShader 上的 WGSL 编译与物理判据门禁）
 ```
 
@@ -138,6 +149,8 @@ npm run check   # 全目标类型检查
 npm run build   # 编译 engine-gc.wasm / engine.wasm / runtime.js / demo.js 并复制到 demo/web/
 npm run dev     # 启动本地展厅服务：http://127.0.0.1:4173/
 npm test        # 完整门禁：格式检查 → MoonBit 测试（两个 wasm 目标）→ Release 构建 → Node 测试（两个引擎构建各一遍）
+npm run agent -- …          # agent 工具的命令行（schema / lint / observe / gym / rsi / criteria …）；npm run mcp 是 MCP 服务器
+node scripts/dev/pack.mjs  # 把 agent 套件打成独立的包（tmp/pack/，名字跟着 HEAD 上的标签，如 alpha-0.1）
 ```
 
 ---

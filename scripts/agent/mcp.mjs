@@ -6,17 +6,23 @@
 //   node scripts/agent/mcp.mjs --replay session.jsonl    replay a logged session and check its hashes
 //   node scripts/agent/mcp.mjs --tools                   print the tool list and its token estimate
 //
-// A client's configuration names this file:
+// A client's configuration names this file, in a checkout:
 //
 //   { "mcpServers": { "a3dfm": { "command": "node", "args": ["scripts/agent/mcp.mjs"] } } }
 //
-// It needs a release build (`npm run build`). The tools: applyScene (build or
+// or in the agent suite's package, which carries the engine and needs no build
+// (scripts/dev/pack.mjs; `<suite>` is where it was unpacked):
+//
+//   { "mcpServers": { "a3dfm": { "command": "node", "args": ["<suite>/scripts/agent/mcp.mjs"] } } }
+//
+// In a checkout it needs a release build (`npm run build`). The tools: applyScene (build or
 // edit the scene atomically), observe (the compact delta), inspect (the API by
 // topic, worked examples, lint), tx (stage, then commit or rollback), gym (move
 // time), rsi (one controlled improvement run of a spec) and sheet (a contact
 // sheet; it starts the verification browser and the demo server when they are
 // not up) and criteria (the numbered criteria of the four baselines: listed, run,
-// or written up as a receipt).
+// or written up as a receipt). `sheet` and a criterion's checks are the checkout's
+// (the showcase page, the tests and the oracles): in the package they say so.
 //
 // Protocol revisions. The server is dual-era (MCP 2026-07-28): a request that
 // carries params._meta["io.modelcontextprotocol/protocolVersion"] is served
@@ -43,7 +49,7 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { CDP_URL, DEMO_URL, EXTRA_TOPICS, TOPICS, answering, indexText, loadEngine, loadLevers, loadTiers, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
+import { CDP_URL, DEMO_URL, EXTRA_TOPICS, HAS_PAGE, NO_PAGE, TOPICS, answering, indexText, loadEngine, loadLevers, loadTiers, parse, renderSheet, rsiLines, topicText } from "./lib.mjs";
 import { CRITERIA, byId, select } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, composeSideBySide, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage, resizeImage } from "./visual.mjs";
@@ -53,7 +59,17 @@ const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SUPPORTED = [MODERN, ...LEGACY];
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const ROOT = new URL("../../", import.meta.url);
-const SERVER = { name: "a3dfm", version: JSON.parse(await readFile(new URL("package.json", ROOT), "utf8")).version };
+// the suite's version: the checkout's package.json, or in the agent suite's package the release
+// its suite.json names (alpha-0.1), else the version beside it
+const version = await (async () => {
+  try {
+    return JSON.parse(await readFile(new URL("package.json", ROOT), "utf8")).version;
+  } catch {
+    const suite = JSON.parse(await readFile(new URL("engine/suite.json", ROOT), "utf8"));
+    return suite.release ?? suite.version;
+  }
+})();
+const SERVER = { name: "a3dfm", version };
 const MAX_TICK = 5_184_000;
 const INSTRUCTIONS = "You author deterministic 3D scenes in AgentField-min. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit. When a goal can be stated as metrics (frame a subject, bring a material to given values), rsi searches for you: write the spec instead of looping by hand.";
 
@@ -393,6 +409,7 @@ const owned = [];
 let startedBrowser = false;
 
 async function ensureDemoServer() {
+  if (!HAS_PAGE) throw new ToolError(NO_PAGE);
   if (await answering(DEMO_URL)) return "demo server running";
   const child = spawn(process.execPath, [fileURLToPath(new URL("scripts/dev/serve.mjs", ROOT))], { detached: true, stdio: "ignore" });
   child.unref();

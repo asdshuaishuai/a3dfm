@@ -8,6 +8,22 @@ description: Author deterministic 3D scenes in AgentField-min (a3dfm) through it
 The engine is a space-time structure evaluator: a scene is state, motion is a track sampled at a tick, and
 the same commands always give the same hashes. Work with it in rounds, not in edits.
 
+## Setup
+
+Two ways to get the server, and both serve the same eight tools:
+
+- **The agent suite's package** (`a3dfm-agent-suite-alpha-0.1.zip`, on the release page): unpack it
+  anywhere. It carries the engine and needs Node.js 22+ and nothing else — no checkout, no build.
+  A client's configuration names it: `{ "mcpServers": { "a3dfm": { "command": "node", "args":
+  ["<suite>/scripts/agent/mcp.mjs"] } } }`.
+- **A checkout** of the repository: `npm run build`, then `"args": ["scripts/agent/mcp.mjs"]`.
+
+`sheet` draws inside the showcase page, and the checks behind the criteria are the repository's
+tests and oracles: both need the checkout, and in the package they answer that they do
+(`criteria list` works everywhere). Everything else — `inspect`, `applyScene`, `observe`, `tx`,
+`gym`, `rsi`, and `repair` on the command line — runs headless in either. The complete guide is
+`docs/usage.md` in the checkout and `usage.md` in the package.
+
 ## The loop
 
 1. `inspect` once, without a topic: the list of what can be asked.

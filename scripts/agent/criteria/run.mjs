@@ -6,6 +6,8 @@
 // register is what says a criterion is covered, and it may not point at nothing. A red
 // criterion is a test marked todo, and reads as one
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CRITERIA, FAMILIES, HISTORY, STATES, escapePattern, select, tables } from "./registry.mjs";
@@ -13,6 +15,9 @@ import { CRITERIA, FAMILIES, HISTORY, STATES, escapePattern, select, tables } fr
 const exec = promisify(execFile);
 export const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export const RESULTS = ["pass", "fail", "todo", "needs-browser", "absent"];
+// the checks a criterion stands on are the checkout's: its tests and its oracles. The agent
+// suite's package lists the criteria and carries their reference, and runs none of them
+export const NO_CHECKOUT = "the checks behind the criteria are the repository's own tests and oracles: run them from a checkout of the repository (`npm run agent -- criteria run …`); this package lists the criteria and carries their reference";
 
 // the test runner's TAP: one line per top-level test, with its directive if it has one
 export function parseTap(text) {
@@ -115,6 +120,7 @@ async function runOracles(root) {
 
 // the criteria a selection names, each with its reading
 export async function runCriteria(selection, { root = ROOT, browser = false } = {}) {
+  if (!existsSync(join(root, "tests"))) throw new Error(NO_CHECKOUT);
   const wanted = new Set(selection.map((criterion) => criterion.id));
   const files = new Map();
   let wantsOracles = false;

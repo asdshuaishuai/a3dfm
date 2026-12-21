@@ -1,52 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { bytes } from "./helpers.mjs";
+import { MCP_MODERN, MCP_VERSION_KEY, bytes, mcpClient } from "./helpers.mjs";
 
-// one MCP server over its stdio pipes, with a small client: requests are
-// answered in order, every stdout line must be a JSON-RPC message
-function start(...flags) {
-  const child = spawn(process.execPath, ["scripts/agent/mcp.mjs", ...flags], { stdio: ["pipe", "pipe", "pipe"] });
-  const client = { child, stderr: "", seq: 0, pending: new Map(), lines: [] };
-  let buffer = "";
-  child.stderr.on("data", (chunk) => { client.stderr += chunk; });
-  child.stdin.on("error", () => { /* the server is gone already */ });
-  child.stdout.on("data", (chunk) => {
-    buffer += chunk;
-    let cut;
-    while ((cut = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, cut);
-      buffer = buffer.slice(cut + 1);
-      client.lines.push(line);
-      const message = JSON.parse(line);
-      if (client.pending.has(message.id)) {
-        client.pending.get(message.id)(message);
-        client.pending.delete(message.id);
-      }
-    }
-  });
-  client.send = (method, params) => {
-    const id = ++client.seq;
-    const answer = new Promise((resolve) => client.pending.set(id, resolve));
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) })}\n`);
-    return answer;
-  };
-  // a line that is not a request is written as it is; it is answered with id null
-  client.raw = (line) => child.stdin.write(`${line}\n`);
-  client.notify = (method, params) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
-  client.close = () => new Promise((resolve) => {
-    if (child.exitCode !== null) { resolve(child.exitCode); return; }
-    child.on("exit", resolve);
-    child.stdin.end();
-  });
-  return client;
-}
+// one MCP server over its stdio pipes, with the small client of tests/helpers.mjs
+const start = (...flags) => mcpClient(process.execPath, ["scripts/agent/mcp.mjs", ...flags]);
 
-const VERSION = "io.modelcontextprotocol/protocolVersion";
-const modern = { _meta: { [VERSION]: "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" }, "io.modelcontextprotocol/clientCapabilities": {} } };
+const VERSION = MCP_VERSION_KEY;
+const modern = MCP_MODERN;
 const call = (client, name, args, meta = modern) => client.send("tools/call", { ...meta, name, arguments: args }).then((message) => message.result);
 const stage = [
   { method: "buildMesh", args: [{ kind: "plane", width: 12, depth: 12 }] },

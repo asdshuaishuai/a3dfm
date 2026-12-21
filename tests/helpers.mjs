@@ -1,10 +1,55 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { abi_constants, shader_core } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { engineBytes } from "../scripts/dev/engine.mjs";
 
 // the engine under test: the wasm-gc build, or the one ENGINE_TARGET names
 export const bytes = await engineBytes();
+
+// One MCP server over its stdio pipes, with a small client: requests are answered in order,
+// every stdout line must be a JSON-RPC message. The server is whatever command is given, so
+// the one a package carries is driven the way the checkout's is
+export function mcpClient(command, args, options = {}) {
+  const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], ...options });
+  const client = { child, stderr: "", seq: 0, pending: new Map(), lines: [] };
+  let buffer = "";
+  child.stderr.on("data", (chunk) => { client.stderr += chunk; });
+  child.stdin.on("error", () => { /* the server is gone already */ });
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let cut;
+    while ((cut = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 1);
+      client.lines.push(line);
+      const message = JSON.parse(line);
+      if (client.pending.has(message.id)) {
+        client.pending.get(message.id)(message);
+        client.pending.delete(message.id);
+      }
+    }
+  });
+  client.send = (method, params) => {
+    const id = ++client.seq;
+    const answer = new Promise((resolve) => client.pending.set(id, resolve));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) })}\n`);
+    return answer;
+  };
+  // a line that is not a request is written as it is; it is answered with id null
+  client.raw = (line) => child.stdin.write(`${line}\n`);
+  client.notify = (method, params) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+  client.close = () => new Promise((resolve) => {
+    if (child.exitCode !== null) { resolve(child.exitCode); return; }
+    child.on("exit", resolve);
+    child.stdin.end();
+  });
+  return client;
+}
+
+export const MCP_VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
+// a modern request's `_meta`: the revision it is served by, and who asks
+export const MCP_MODERN = { _meta: { [MCP_VERSION_KEY]: "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" }, "io.modelcontextprotocol/clientCapabilities": {} } };
 
 // Two answers are compared as the text of their JSON and two byte arrays by their
 // bytes, never through an assertion's own diff: a diff of a bundle's megabytes is

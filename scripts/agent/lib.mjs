@@ -4,6 +4,7 @@
 // page, and the DevTools connection that drives it. agent.mjs (the command
 // line) and mcp.mjs (the MCP server) both import it. Nothing here writes to
 // stdout or exits, so a server can call it.
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,9 +13,18 @@ import { engineBytes } from "../dev/engine.mjs";
 
 import { criteriaReference } from "./criteria/run.mjs";
 
-export const RUNTIME = new URL("../../_build/js/release/build/packages/runtime/runtime.js", import.meta.url);
+// Where the runtime is loaded from: a checkout that was built keeps it in _build, and the agent
+// suite's package (scripts/dev/pack.mjs) carries the published one beside the engine's files
+const BUILT_RUNTIME = new URL("../../_build/js/release/build/packages/runtime/runtime.js", import.meta.url);
+export const RUNTIME = existsSync(BUILT_RUNTIME) ? BUILT_RUNTIME : new URL("../../engine/runtime.js", import.meta.url);
 // the page's own module: its quality tiers are the page's, not the engine's
 export const PAGE = new URL("../../_build/js/release/build/demo/src/src.js", import.meta.url);
+// what needs the showcase page (a contact sheet, a pixel criterion) runs where the page's module
+// was built: a checkout after `npm run build`, never the agent suite's package
+export const HAS_PAGE = existsSync(PAGE);
+export const NO_PAGE = "the showcase page is not here: this needs a checkout of the repository built with `npm run build`, its demo server (`npm run dev`) and a browser with a DevTools port (CDP_URL)";
+// the page's tiers as the package carries them: pack.mjs writes them from the page's own table
+const PACKED_TIERS = new URL("../../engine/tiers.json", import.meta.url);
 export const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 export const DEMO_URL = process.env.DEMO_URL ?? "http://127.0.0.1:4173/";
 // The page takes its internal resolution from the visitor's canvas. A tool measures and
@@ -77,6 +87,7 @@ export async function loadLevers() {
 // the internal resolution it shades at
 export const TIERS = ["interactive", "preview", "final"];
 export async function loadTiers() {
+  if (!HAS_PAGE) return JSON.parse(await readFile(PACKED_TIERS, "utf8"));
   const page = await import(PAGE.href);
   return TIERS.map((name) => ({ name, scale: page.quality_tier_resolution(name), config: page.quality_tier_config(name) }));
 }
@@ -745,6 +756,7 @@ export async function answering(url) {
 // serve two instances, so the page starts on WebGL2 and WebGPU is handed back
 // once the page is up.
 export async function renderSheet(config, url = CDP_URL) {
+  if (!HAS_PAGE) throw new Error(NO_PAGE);
   const browser = await connect(url);
   try {
     await browser.send("Runtime.enable");

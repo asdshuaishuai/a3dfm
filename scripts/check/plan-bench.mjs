@@ -28,7 +28,7 @@
 //
 //   node scripts/check/plan-bench.mjs        needs a release build first (npm run build)
 import { create_agent_field, build_instance_groups } from "../../_build/js/release/build/packages/runtime/runtime.js";
-import { engineBytes } from "../dev/engine.mjs";
+import { engineBytes } from "../../plugin/lib/engine.mjs";
 
 const engine = create_agent_field(await engineBytes());
 const exports = engine.exports;

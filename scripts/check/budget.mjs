@@ -14,7 +14,7 @@
 //   node scripts/check/budget.mjs --all    also list the largest meshes and textures
 import { create_agent_field } from "../../_build/js/release/build/packages/runtime/runtime.js";
 import { headless_build_scene, headless_open_scene } from "../../_build/js/release/build/demo/src/src.js";
-import { engineBytes } from "../dev/engine.mjs";
+import { engineBytes } from "../../plugin/lib/engine.mjs";
 
 const bytes = await engineBytes();
 const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];

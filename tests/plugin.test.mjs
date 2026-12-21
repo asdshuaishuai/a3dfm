@@ -22,6 +22,9 @@ import { MCP_MODERN, bytes, mcpClient } from "./helpers.mjs";
 // are made under tmp/, and every command here runs an unpacked copy of the plugin with only
 // what a plugin client gives a subprocess.
 const PLUGIN = realpathSync("plugin");
+// what an npm project installs: the release's archive on GitHub, as the tag that carries dist/
+const ARCHIVE = "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz";
+const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ENGINE = ["engine-gc.wasm", "engine.wasm", "runtime.js"];
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const read = (file) => readFileSync(join(PLUGIN, file), "utf8");
@@ -175,9 +178,11 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
   // and a CDN mirroring the tag that carries the release's files in dist/ — the release's own
   // tag, or (alpha-0.1 predates the convention) a second tag on its tree with dist/ added
   const repository = manifest.repository.replace(/^https:\/\/github\.com\//, "");
-  assert.equal(lock.npm, `${manifest.name}@${lock.version}`);
   assert.equal(lock.github, `${manifest.repository}/releases/download/${lock.release}/`);
-  assert.match(lock.cdn, new RegExp(`^https://cdn\\.jsdelivr\\.net/gh/${repository.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@${lock.release}(?:-dist)?/dist/$`));
+  assert.match(lock.cdn, new RegExp(`^https://cdn\\.jsdelivr\\.net/gh/${quoted(repository)}@${lock.release}(?:-dist)?/dist/$`));
+  // and an npm project installs that same tag's archive: the tarball of its tree, over HTTPS
+  const tag = /@([^/]+)\/dist\/$/.exec(lock.cdn)?.[1];
+  assert.equal(lock.npm, `https://github.com/${repository}/archive/refs/tags/${tag}.tar.gz`);
   assert.deepEqual(Object.keys(lock.sha256).sort(), ENGINE.slice().sort());
   for (const digest of Object.values(lock.sha256)) assert.match(digest, /^[0-9a-f]{64}$/);
 });
@@ -266,23 +271,24 @@ function otherRelease(home) {
 }
 
 // a package manager standing in for npm, pnpm, yarn and bun at once: it notes the line it was
-// given, and brings the bound release in the way npm would — into node_modules — or answers as
-// npm does for a package the registry does not have. The script is CommonJS by its extension,
-// for an extensionless file takes the module type of the package.json above it
+// given, and brings the bound release in the way one does from the release's archive on GitHub —
+// the files where the tag keeps them, under node_modules/a3dfm/dist/ — or answers as npm does
+// for an address that serves nothing. The script is CommonJS by its extension, for an
+// extensionless file takes the module type of the package.json above it
 function fakeManager(home, answer = "ok") {
   const dir = scratch("a3dfm-bin-");
   const log = join(dir, "asked.log");
   const script = join(dir, "manager.cjs");
   writeFileSync(script, [
     'const { copyFileSync, mkdirSync, writeFileSync } = require("node:fs");',
-    'const spec = process.argv.find((word) => word.startsWith("a3dfm@"));',
+    'const spec = process.argv.slice(2).findLast((word) => !word.startsWith("-"));',
     ...(answer === "missing" ? [
-      'console.error("npm error 404 Not Found - GET https://registry.npmjs.org/" + spec + " - Not found");',
+      'console.error("npm error 404 Not Found - GET " + spec + " - Not found");',
       "process.exit(1);",
     ] : []),
-    'mkdirSync("node_modules/a3dfm", { recursive: true });',
-    'writeFileSync("node_modules/a3dfm/package.json", JSON.stringify({ name: "a3dfm", version: spec.split("@")[1] }));',
-    `for (const file of ${JSON.stringify(ENGINE)}) copyFileSync(${JSON.stringify(home)} + "/" + file, "node_modules/a3dfm/" + file);`,
+    'mkdirSync("node_modules/a3dfm/dist", { recursive: true });',
+    'writeFileSync("node_modules/a3dfm/package.json", JSON.stringify({ name: "a3dfm", version: "0.1.0" }));',
+    `for (const file of ${JSON.stringify(ENGINE)}) copyFileSync(${JSON.stringify(home)} + "/" + file, "node_modules/a3dfm/dist/" + file);`,
     "",
   ].join("\n"));
   for (const name of ["npm", "pnpm", "yarn", "bun"]) {
@@ -510,56 +516,65 @@ test("a tool takes the engine from where the project has it: its own files, or t
   }
 });
 
-test("an npm project's engine is npm's to manage: the installed package is read where npm put it, and another release is replaced by npm itself", async () => {
+test("an npm project's engine is npm's to manage: installed from the release's archive on GitHub, read where npm put it, and another release replaced by npm itself", async () => {
   const site = await serveRelease();
   try {
-    const { data } = await theUnpacked();
+    const { data, root, lock } = await theUnpacked();
     const fake = fakeManager(site.home);
     const env = { PLUGIN_DATA: join(data, "npm"), PATH: fake.path };
     rmSync(env.PLUGIN_DATA, { recursive: true, force: true });
-    // installed at another release: refused, and the line that brings it to the bound one is npm's
+    const line = `npm install ${ARCHIVE}`;
+    // installed at another release — the files where the tag keeps them, under dist/: refused,
+    // and the line that brings it to the bound one is the package manager's own
     const npm = scratch("a3dfm-project-");
-    writeFileSync(join(npm, "package.json"), '{ "name": "a-page", "dependencies": { "a3dfm": "0.9.0" } }\n');
-    mkdirSync(join(npm, "node_modules", "a3dfm"), { recursive: true });
+    writeFileSync(join(npm, "package.json"), '{ "name": "a-page", "dependencies": { "a3dfm": "https://example/another.tar.gz" } }\n');
+    mkdirSync(join(npm, "node_modules", "a3dfm", "dist"), { recursive: true });
     writeFileSync(join(npm, "node_modules", "a3dfm", "package.json"), '{ "name": "a3dfm", "version": "0.9.0" }\n');
-    for (const file of ENGINE) copyFileSync(join(site.other, file), join(npm, "node_modules", "a3dfm", file));
+    for (const file of ENGINE) copyFileSync(join(site.other, file), join(npm, "node_modules", "a3dfm", "dist", file));
     const refused = await run(["inspect", "camera"], env, npm);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /The a3dfm package under node_modules\/a3dfm holds another release of the engine\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: bring the project to it with npm install a3dfm@0\.1\.0 --save-exact \(a3dfm engine install runs it\)/);
+    assert.match(refused.stderr, new RegExp(`The a3dfm package under node_modules/a3dfm holds another release of the engine\\. This plugin is bound to alpha-0\\.1 \\(a3dfm 0\\.1\\.0\\) and its tools run on that one and no other: bring the project to it with ${quoted(line)} \\(a3dfm engine install runs it\\)`));
     assert.match((await run(["engine"], env, npm)).stdout, /project: the a3dfm package under node_modules\/a3dfm, another release — a3dfm engine install runs what brings it to the bound one\n/);
-    // engine install runs the line a person would type, and from then on npm's package is the engine
+    // engine install runs the line a person would type — the release's archive, over HTTPS, no
+    // git, ssh or registry — and from then on the package manager's package is the engine
     const installed = await run(["engine", "install"], env, npm);
     assert.equal(installed.status, 0, `${installed.stderr}${installed.stdout}`);
-    assert.match(installed.stdout, /The a3dfm package under node_modules\/a3dfm holds another release; npm manages this project's dependencies, so it brings the engine to the release this plugin is bound to:\n  npm install a3dfm@0\.1\.0 --save-exact\nThe a3dfm package under node_modules\/a3dfm is the bound release alpha-0\.1 \(a3dfm 0\.1\.0\) now\n$/);
-    assert.equal(readFileSync(fake.log, "utf8"), "install a3dfm@0.1.0 --save-exact\n");
+    assert.match(installed.stdout, new RegExp(`The a3dfm package under node_modules/a3dfm holds another release; npm manages this project's dependencies, so it brings the engine to the release this plugin is bound to:\\n  ${quoted(line)}\\nThe a3dfm package under node_modules/a3dfm is the bound release alpha-0\\.1 \\(a3dfm 0\\.1\\.0\\) now\\n$`));
+    assert.equal(readFileSync(fake.log, "utf8"), `install ${ARCHIVE}\n`);
     assert.equal(JSON.parse((await run(["doctor", "--json"], env, npm)).stdout).engine.from, "the a3dfm package under node_modules/a3dfm");
     assert.match((await run(["engine"], env, npm)).stdout, /project: the a3dfm package under node_modules\/a3dfm, the bound release\n/);
     assert.match((await run(["engine", "install"], env, npm)).stdout, /this project already holds the bound release \(the a3dfm package under node_modules\/a3dfm\)\n/);
-    assert.equal(site.asked.length, 0, "nothing is taken from any address: the package manager brought it");
+    assert.equal(site.asked.length, 0, "nothing is taken from any address by the tool: the package manager brought it");
     // the project's own package manager is the one that runs — pnpm by its lockfile — for a
     // project that declares a3dfm but has not installed it, and for one that does not declare it
     const pnpm = scratch("a3dfm-project-");
-    writeFileSync(join(pnpm, "package.json"), '{ "name": "b-page", "dependencies": { "a3dfm": "^0.1.0" } }\n');
+    writeFileSync(join(pnpm, "package.json"), '{ "name": "b-page", "dependencies": { "a3dfm": "https://example/old.tar.gz" } }\n');
     writeFileSync(join(pnpm, "pnpm-lock.yaml"), "");
     assert.match((await run(["engine"], env, pnpm)).stdout, /project: a package manager brings the dependencies here, and a3dfm is declared in package.json but not installed — a3dfm engine install adds the bound release\n/);
     const added = await run(["engine", "install"], env, pnpm);
     assert.equal(added.status, 0, `${added.stderr}${added.stdout}`);
-    assert.match(added.stdout, /pnpm manages this project's dependencies.*\n  pnpm add a3dfm@0\.1\.0 --save-exact\n/);
-    assert.equal(readFileSync(fake.log, "utf8"), "install a3dfm@0.1.0 --save-exact\nadd a3dfm@0.1.0 --save-exact\n");
+    assert.match(added.stdout, new RegExp(`pnpm manages this project's dependencies.*\\n  pnpm add ${quoted(ARCHIVE)}\\n`));
+    assert.equal(readFileSync(fake.log, "utf8"), `install ${ARCHIVE}\nadd ${ARCHIVE}\n`);
     assert.equal((await run(["inspect", "camera"], env, pnpm)).status, 0);
     const plain = scratch("a3dfm-project-");
     writeFileSync(join(plain, "package.json"), '{ "name": "c-page" }\n');
     const none = await run(["inspect", "camera"], env, plain);
     assert.equal(none.status, 1);
-    assert.match(none.stderr, /this project's package\.json holds no a3dfm\. This plugin is bound to alpha-0\.1 \(a3dfm 0\.1\.0\) and its tools run on that one and no other: a3dfm engine install runs npm install a3dfm@0\.1\.0 --save-exact — its dependencies are its package manager's to bring — then a3dfm doctor; offline, point A3DFM_ENGINE_HOME at a directory holding the release's three files \(runtime\.js, engine-gc\.wasm, engine\.wasm\)/);
-    // a registry that has no a3dfm@0.1.0: npm's own answer, and the way that works meanwhile
+    assert.match(none.stderr, new RegExp(`this project's package\\.json holds no a3dfm\\. This plugin is bound to alpha-0\\.1 \\(a3dfm 0\\.1\\.0\\) and its tools run on that one and no other: a3dfm engine install runs ${quoted(line)} — its dependencies are its package manager's to bring — then a3dfm doctor; offline, point A3DFM_ENGINE_HOME at a directory holding the release's three files \\(runtime\\.js, engine-gc\\.wasm, engine\\.wasm\\)`));
+    // an address that answers nothing: the package manager's own words, and the way that works
     const absent = fakeManager(site.home, "missing");
     const failed = await run(["engine", "install"], { ...env, PATH: absent.path }, plain);
     assert.equal(failed.status, 1);
-    assert.match(failed.stdout, /  npm install a3dfm@0\.1\.0 --save-exact\n  npm error 404 Not Found - GET https:\/\/registry\.npmjs\.org\/a3dfm@0\.1\.0 - Not found\na3dfm@0\.1\.0 is not on the npm registry, so no CDN mirror of npm has it either: bring the release in from its GitHub release \(a3dfm engine install --way offline\) or from a CDN of the repository \(--way cdn\)\n$/);
+    assert.match(failed.stdout, new RegExp(`  ${quoted(line)}\\n  npm error 404 Not Found - GET ${quoted(ARCHIVE)} - Not found\\nnothing is served at ${quoted(ARCHIVE)} \\(yet\\): a3dfm engine install --way offline brings the release in as the project's own files instead\\n$`));
     // no package manager on the PATH: the line to run
     assert.match((await run(["engine", "install"], { ...env, PATH: "/nowhere" }, plain)).stdout, /npm is not on the PATH here: run the line above, then a3dfm doctor\n$/);
     assert.equal(existsSync(join(plain, "node_modules")), false, "nothing was written into the project");
+    // a release published to the registry instead is asked for by name, at an exact version
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify({ ...lock, npm: "a3dfm@0.1.0" }, null, 2)}\n`);
+    assert.match((await run(["engine"], env, plain)).stdout, /a3dfm engine install runs npm install a3dfm@0\.1\.0 --save-exact/);
+    const unpublished = await run(["engine", "install"], { ...env, PATH: absent.path }, plain);
+    assert.match(unpublished.stdout, /  npm install a3dfm@0\.1\.0 --save-exact\n  npm error 404 Not Found - GET a3dfm@0\.1\.0 - Not found\na3dfm@0\.1\.0 is not on the npm registry, so no CDN mirror of npm has it either: bring the release in from its GitHub release \(a3dfm engine install --way offline\) or from a CDN of the repository \(--way cdn\)\n$/);
+    writeFileSync(join(root, "engine.json"), `${JSON.stringify(lock, null, 2)}\n`);
   } finally {
     await site.close();
   }

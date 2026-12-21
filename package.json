@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
   "private": true,
+  "main": "dist/runtime.js",
+  "exports": {
+    ".": "./dist/runtime.js",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist"],
   "type": "module",
   "scripts": {
     "build": "moon build packages/wasm --target wasm-gc --release && moon build packages/wasm --target wasm --release && moon build packages/runtime --target js --release && moon build demo/src --target js --release && node scripts/dev/copy-wasm.mjs",

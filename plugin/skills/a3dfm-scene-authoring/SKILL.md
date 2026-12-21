@@ -48,6 +48,14 @@ says what the project holds, whether that is the bound release, and whether the 
 When it says the project holds none, `a3dfm engine install` brings the bound release in — by the
 way the project manages its dependencies — before anything else.
 
+## Wiring a page to the engine
+
+When the project has no engine yet, or its page has to load it, `references/wiring-a-page.md`
+in this directory has the three ways — an import map naming a CDN, an install of the release's
+archive on GitHub, the files in the project — the lines each needs, and the three steps of a
+frame. `a3dfm engine install` does the bringing-in in the project; `a3dfm doctor` says whether
+what the project holds is the bound release.
+
 - **A client that loads Agent Plugins** reads the plugin's `plugin.json` and starts the server
   itself (`mcp.json`: `./bin/a3dfm.mjs mcp`), and the hooks the same way (`hooks.json`).
 - **ZCode, Claude Code and the like** read `.claude-plugin/plugin.json` and `.mcp.json` in the same

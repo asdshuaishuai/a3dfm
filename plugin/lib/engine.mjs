@@ -82,12 +82,16 @@ const UNPAGES = new Set(["tests", "test", "__tests__", "spec", "specs", "docs", 
 // the project written relative to the page
 const RUNTIME_IMPORT = /((?:https?:\/\/|[.]{1,2}\/)[^\s"'`<>\\]*\/)runtime\.js/g;
 // what manages an npm project's dependencies: said by package.json's packageManager, else by
-// its lockfile, else npm; and the line that brings a dependency in at an exact version
+// its lockfile, else npm; and the line that brings a dependency in — an exact version from
+// the registry, or from an address (the release's archive on GitHub, which needs no git, no
+// ssh and no registry)
+const fromAddressSpec = /^[a-z][a-z0-9+]*:\/\//i;
+const unlessFromAddress = (flag) => (spec) => (fromAddressSpec.test(spec) ? [] : [flag]);
 const MANAGERS = [
-  { name: "pnpm", locks: ["pnpm-lock.yaml"], add: (spec) => ["add", spec, "--save-exact"] },
-  { name: "yarn", locks: ["yarn.lock"], add: (spec) => ["add", spec, "--exact"] },
-  { name: "bun", locks: ["bun.lock", "bun.lockb"], add: (spec) => ["add", spec, "--exact"] },
-  { name: "npm", locks: ["package-lock.json"], add: (spec) => ["install", spec, "--save-exact"] },
+  { name: "pnpm", locks: ["pnpm-lock.yaml"], add: (spec) => ["add", spec, ...unlessFromAddress("--save-exact")(spec)] },
+  { name: "yarn", locks: ["yarn.lock"], add: (spec) => ["add", spec, ...unlessFromAddress("--exact")(spec)] },
+  { name: "bun", locks: ["bun.lock", "bun.lockb"], add: (spec) => ["add", spec, ...unlessFromAddress("--exact")(spec)] },
+  { name: "npm", locks: ["package-lock.json"], add: (spec) => ["install", spec, ...unlessFromAddress("--save-exact")(spec)] },
 ];
 
 const builtWasm = (target) => new URL(`../../_build/${target}/release/build/packages/wasm/wasm.wasm`, import.meta.url);
@@ -183,7 +187,9 @@ export function inProject(project) {
   }
   try {
     const pkg = dirname(createRequire(join(root, "package.json")).resolve("a3dfm/package.json"));
-    if (hasFiles(pkg)) return { kind: "npm", from: `the a3dfm package under ${relative(root, pkg) || "."}`, dir: pkg, declared };
+    // installed from the tag's archive, the files are where the tag keeps them, under dist/
+    const engine = [pkg, join(pkg, "dist")].find(hasFiles);
+    if (engine) return { kind: "npm", from: `the a3dfm package under ${relative(root, pkg) || "."}`, dir: engine, declared };
   } catch {
     // not installed here
   }
@@ -366,7 +372,9 @@ export async function installEngine({ project = process.cwd(), dir = null, rewri
     const said = `${run.stdout}${run.stderr}`.split("\n").map((line) => line.trimEnd()).filter((line) => line && !/complete log/i.test(line));
     if (run.status !== 0) {
       lines.push(...said.slice(-5).map((line) => `  ${line.slice(0, 240)}`));
-      if (/\b404\b/.test(said.join("\n"))) lines.push(`a3dfm@${lock.version} is not on the npm registry, so no CDN mirror of npm has it either: bring the release in from its GitHub release (a3dfm engine install --way offline) or from a CDN of the repository (--way cdn)`);
+      if (/\b404\b/.test(said.join("\n"))) lines.push(fromAddressSpec.test(lock.npm)
+        ? `nothing is served at ${lock.npm} (yet): a3dfm engine install --way offline brings the release in as the project's own files instead`
+        : `a3dfm@${lock.version} is not on the npm registry, so no CDN mirror of npm has it either: bring the release in from its GitHub release (a3dfm engine install --way offline) or from a CDN of the repository (--way cdn)`);
       return { code: 1, lines };
     }
     const after = inProject(root);

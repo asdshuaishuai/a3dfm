@@ -6,13 +6,72 @@
 
 | 项目怎么引入引擎 | 工具从哪里拿 | 版本不对，或还没有时 |
 | --- | --- | --- |
-| **npm**：工程里有 `package.json` | `node_modules/a3dfm`——包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install a3dfm@<版本> --save-exact` 这一行，升级、降级都由它 |
-| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<发布>/dist/runtime.js"` 这样的地址 | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
+| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`——从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/<带文件的标签>.tar.gz` 这一行，升级、降级都由它 |
+| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<带文件的标签>/dist/runtime.js"` 这样的地址 | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
 | **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用绑定发布的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
 页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具不偷偷下载一份自己用，而是拒绝并说清下一步：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器，没有的把发布页的三个文件放进 `engine/`（`--way cdn` 只给页面要加的几行）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录，和仓库检出里的 `_build`（插件和引擎一起开发的地方），同样按绑定的发布核对。
 
-> CDN 这条不依赖 npm：发布的三个文件随发布的标签提交在 `dist/` 里，镜像 GitHub 的 CDN 直接取得到——`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`（alpha-0.1 的标签早于这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身）。`a3dfm` 至今没有发到 npm，所以 npm 那条今天走不通（包管理器答 404，工具如实说）；发不发由你定。
+> 三种引入都不经过 npm 仓库。发布的三个文件随发布的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz`，纯 HTTPS）。alpha-0.1 的标签早于这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
+
+## 把引擎接进页面
+
+引擎是个普通的 web 依赖包，三种引入任选一种，接好以后写法完全一样。
+
+| 方式 | 怎么做 | 适合 |
+| --- | --- | --- |
+| **CDN** | 页面里一行 import map，指向发布标签在 CDN 上的 `dist/` | 纯 HTML 页面，什么都不用装 |
+| **npm** | `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz`（pnpm / yarn / bun 同理） | 有构建的工具链（Vite、webpack……） |
+| **离线** | 三个文件（`runtime.js`、`engine-gc.wasm`、`engine.wasm`）放进工程 | WebView、内网、不能联网的页面 |
+
+当前绑定 `alpha-0.1`；带着三个文件的标签是 `alpha-0.1-dist`。地址和三个文件的 SHA-256 都在 `engine.json` 里。**让 agent 替你接**：在工程里跑 `node bin/a3dfm.mjs engine install [--way cdn|npm|offline]`，它按工程自己的方式引入绑定版本（npm 工程跑包管理器、CDN 给出 import map、离线把文件放进 `engine/`），并给出页面要加的几行。
+
+**CDN**
+
+```html
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/runtime.js" } }</script>
+<script type="module">
+  import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/";
+  const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
+</script>
+```
+
+**npm**：装好以后引擎在 `node_modules/a3dfm/dist/`；以 Vite 为例，两个 wasm 用 `?url` 取地址：
+
+```js
+import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm/dist/runtime.js";
+import withGc from "a3dfm/dist/engine-gc.wasm?url";
+import plain from "a3dfm/dist/engine.wasm?url";
+
+const engine = await load_agent_field(withGc, plain);
+```
+
+**离线**：`import … from "./engine/runtime.js"`，两个 wasm 用 `./engine/engine-gc.wasm`、`./engine/engine.wasm`。
+
+**然后三种方式是同一套写法**：加载器自己挑构建（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），渲染器 WebGPU 优先、WebGL2 回落，一帧是三步：
+
+```js
+let renderer = null;
+try { renderer = await create_webgpu_renderer(canvas); } catch { /* 没有 WebGPU */ }
+if (!renderer) {
+  const fresh = canvas.cloneNode();        // 试过 WebGPU 的画布要换一张新的才能拿到 WebGL2
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+  renderer = create_webgl2_renderer(canvas);
+}
+engine.setRenderer(renderer);
+engine.frameSize(768, 480);
+engine.reset(1);
+engine.spawn({ shape: "orb", position: [0, 0.5, 0], scale: [0.5, 0.5, 0.5], color: 0xe07030 });
+engine.camera([2.4, 1.8, 3.2], [0, 0.4, 0]);
+
+const plan = engine.renderAt(0);                      // ① 这个 tick 的计划
+renderer.render(plan, build_render_graph(plan));      // ② 通道图，提交
+await renderer.finish();                              // 量时间或截图之前先等它
+```
+
+模块脚本、`fetch` 与 wasm 不能从 `file://` 加载，页面要过一个静态服务器。三种引入都在软件渲染的无头 Chromium（WebGL2）上照这段跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`、画面中央一个橙色的球。每条命令的参数、范围与规则在 `a3dfm schema`（仓库的 `llms.txt`），按专题读用 `a3dfm inspect <专题>`；完整的说明是仓库里的 `docs/usage.md`。
 
 ## 装
 

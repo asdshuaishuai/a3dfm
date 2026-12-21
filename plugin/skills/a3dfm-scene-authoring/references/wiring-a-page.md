@@ -1,0 +1,94 @@
+# Wiring a page to the engine
+
+The engine is a web dependency like any other. Bring it in one of three ways — nothing else
+differs afterwards: the same `runtime.js`, the same two wasm builds, the same calls.
+
+| Way | What a project does | Suits |
+| --- | --- | --- |
+| CDN | An import map in the page naming the release's `dist/` on a CDN that mirrors GitHub | Plain HTML, nothing to install |
+| npm | `npm install <the release's archive on GitHub>` (pnpm, yarn and bun the same) | A bundler (Vite, webpack, …) |
+| Offline | The three files in the project: `runtime.js`, `engine-gc.wasm`, `engine.wasm` | A WebView, an intranet, a page that must not reach out |
+
+Which release, and the SHA-256 of its three files, is `plugin/engine.json`: the tag that
+carries `dist/`, its address on a CDN, its archive for npm, its release page for downloads. For
+`alpha-0.1` that tag is `alpha-0.1-dist` (the release's own tag predates the convention that a
+release's files travel in its tree); from the next release on it is the release's tag itself.
+
+Let the command line do it, in the project: `node <plugin>/bin/a3dfm.mjs engine install
+[--way cdn|npm|offline]` brings the bound release in the way the project manages its
+dependencies — an npm project's own package manager is run, a page is given its import map, a
+project with none of these gets the files in `engine/` — and prints the lines a page needs.
+`a3dfm doctor` then says whether what the project holds is the bound release.
+
+## CDN
+
+```html
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/runtime.js" } }</script>
+<script type="module">
+  import { load_agent_field } from "a3dfm";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/";
+  const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
+</script>
+```
+
+The CDN sends `Access-Control-Allow-Origin: *`, so any page may import it. The assets of the
+release page do not: they are for downloads and tools.
+
+## npm
+
+```sh
+npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz
+```
+
+The archive is plain HTTPS: no git, no ssh, no registry. (The `github:` and `git+https:` forms
+make npm probe GitHub over ssh first, which fails on a machine that has an ssh agent but no key
+for GitHub.) The package lands with its files where the tag keeps them, under `dist/`; with Vite
+the wasm files are asked for as addresses:
+
+```js
+import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm/dist/runtime.js";
+import withGc from "a3dfm/dist/engine-gc.wasm?url";
+import plain from "a3dfm/dist/engine.wasm?url";
+
+const engine = await load_agent_field(withGc, plain);
+```
+
+## Offline
+
+`a3dfm engine install` (or `--way offline`) puts the three files in `engine/`:
+
+```js
+import { load_agent_field } from "./engine/runtime.js";
+const engine = await load_agent_field("./engine/engine-gc.wasm", "./engine/engine.wasm");
+```
+
+## Then, the same from every way
+
+The loader picks the build the device can run (`engine-gc.wasm` where WasmGC is, else
+`engine.wasm`). The renderer is WebGPU first and WebGL2 otherwise; a canvas that has been
+offered to WebGPU and got nothing back has to be replaced by a fresh one before WebGL2 takes
+it. A frame is three steps:
+
+```js
+let renderer = null;
+try { renderer = await create_webgpu_renderer(canvas); } catch { /* no WebGPU */ }
+if (!renderer) {
+  const fresh = canvas.cloneNode();
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+  renderer = create_webgl2_renderer(canvas);
+}
+engine.setRenderer(renderer);
+engine.frameSize(768, 480);
+engine.reset(1);
+engine.spawn({ shape: "orb", position: [0, 0.5, 0], scale: [0.5, 0.5, 0.5], color: 0xe07030 });
+engine.camera([2.4, 1.8, 3.2], [0, 0.4, 0]);
+
+const plan = engine.renderAt(0);                  // the plan of this tick
+renderer.render(plan, build_render_graph(plan));  // the graph of passes, submitted
+await renderer.finish();                          // before timing or a screenshot
+```
+
+A module script, a `fetch` and a wasm file do not load from `file://`: serve the page. Every
+command's parameters, ranges and rules are in `a3dfm schema` (the repository's `llms.txt`), by
+topic through `a3dfm inspect <topic>`; the whole guide is `docs/usage.md` in the repository.

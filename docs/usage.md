@@ -40,7 +40,7 @@
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**
 
-**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里，页面可以直接从一个镜像 GitHub 的 CDN 加载它们（写法在第 2.1 节末尾），不必经过 npm。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
+**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程直接装这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz`（纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
 
 ### 1.2 从源码构建
 
@@ -124,6 +124,24 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 ```
 
 `alpha-0.1` 的标签早于“文件随标签提交”这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身。这样接出来的页面在软件渲染的无头 Chromium（WebGL2）上跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`，画面中央一个橙色的球。
+
+**通过 npm 和构建工具。** 有构建的工具链（Vite、webpack……）就从 GitHub 的标签装，不需要发包：
+
+```sh
+npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz
+```
+
+纯 HTTPS：不用 git、不用 ssh、不用 npm 仓库（`github:…` 简写和 `git+https://…` 会让 npm 先用 ssh 去探 GitHub，在有 ssh agent 却没有 GitHub 公钥的机器上直接失败）。装好以后引擎在 `node_modules/a3dfm/dist/`；以 Vite 为例，两个 wasm 用 `?url` 取地址：
+
+```js
+import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm/dist/runtime.js";
+import withGc from "a3dfm/dist/engine-gc.wasm?url";
+import plain from "a3dfm/dist/engine.wasm?url";
+
+const engine = await load_agent_field(withGc, plain);
+```
+
+其余与上面相同。这样接出来的工程（Vite 8）构建后在同一个环境里跑过，读数相同。agent 替你接的话是 `node plugin/bin/a3dfm.mjs engine install`：它在 npm 工程里跑的就是上面那一行安装命令（第 7.1 节）。
 
 ### 2.2 一帧是三步
 
@@ -372,13 +390,13 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 
 | 项目怎么引入引擎 | 工具从哪里拿 | 版本不对，或还没有时 |
 | --- | --- | --- |
-| **npm**：工程里有 `package.json` | `node_modules/a3dfm`，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认），把依赖改到绑定的版本——升级、降级都由它 |
-| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<发布>/dist/runtime.js"` 这样的地址 | 页面里那个地址，不换成别的，网络断了同一个地址再试一次；取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下（没有 `PLUGIN_DATA` 就在系统临时目录）；地址里没写版本的，每次工具启动都重新取 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
+| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`，从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认），把依赖改到绑定的版本——升级、降级都由它 |
+| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<带文件的标签>/dist/runtime.js"` 这样的地址 | 页面里那个地址，不换成别的，网络断了同一个地址再试一次；取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下（没有 `PLUGIN_DATA` 就在系统临时目录）；地址里没写版本的，每次工具启动都重新取 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
 | **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用绑定发布的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
 页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具**不私自下载一份自己用，而是拒绝并说清下一步**：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器；没有的从发布页取三个文件放进 `engine/`，并给出页面加载它的几行；`--way cdn` 只给页面要加的几行（import map 与 wasm 的地址）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录（里面放着 `runtime.js`、`engine-gc.wasm`、`engine.wasm`），和仓库检出里的 `_build`（`npm run build` 之后，插件和引擎一起开发的地方），两者同样按绑定的发布核对。
 
-> CDN 这条不依赖 npm：发布的三个文件随发布的标签提交在 `dist/` 里，镜像 GitHub 的 CDN 直接取得到——`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`（alpha-0.1 的标签早于这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身）。`a3dfm` 至今没有发到 npm，所以 npm 那条今天走不通（包管理器答 404，工具如实说）；发不发由你定。
+> 三种引入都不经过 npm 仓库。发布的三个文件随发布的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz`，纯 HTTPS）。alpha-0.1 的标签早于这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
 
 `node bin/a3dfm.mjs doctor` 说这份插件绑定哪个发布、项目里的引擎是不是它、引擎能不能加载，退出 0 就是好了。
 

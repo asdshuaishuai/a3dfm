@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "protocol": 74,
   "plan": 75,
-  "npm": "a3dfm@0.1.0",
+  "npm": "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz",
   "cdn": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/",
   "github": "https://github.com/asdshuaishuai/a3dfm/releases/download/alpha-0.1/",
   "sha256": {

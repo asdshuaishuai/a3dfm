@@ -23,21 +23,13 @@ fn rain_fx_water_texture(state : AppState) -> Int32 {
           let streak = @core.tile_noise_smooth(u, v, 42, 3, 163)
           let fine = @core.tile_noise_smooth(u, v, 64, 11, 167)
           let foam = s_clamp01(edge * 0.7F + broad * 0.35F + streak * 0.2F)
-          u8_set(data, at, s_clamp_byte(38.0F + broad * 42.0F + foam * 90.0F))
-          u8_set(
-            data,
-            at + 1,
-            s_clamp_byte(78.0F + broad * 58.0F + foam * 82.0F),
-          )
-          u8_set(
-            data,
-            at + 2,
-            s_clamp_byte(102.0F + broad * 62.0F + foam * 68.0F),
-          )
+          u8_set(data, at, rain_byte(38.0F + broad * 42.0F + foam * 90.0F))
+          u8_set(data, at + 1, rain_byte(78.0F + broad * 58.0F + foam * 82.0F))
+          u8_set(data, at + 2, rain_byte(102.0F + broad * 62.0F + foam * 68.0F))
           u8_set(
             data,
             at + 3,
-            s_clamp_byte(70.0F + broad * 90.0F + streak * 45.0F + fine * 20.0F),
+            rain_byte(70.0F + broad * 90.0F + streak * 45.0F + fine * 20.0F),
           )
           at += 4
         }

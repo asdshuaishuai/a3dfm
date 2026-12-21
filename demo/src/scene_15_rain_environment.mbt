@@ -269,9 +269,9 @@ fn rain_env_asphalt_textures(state : AppState) -> (Int32, Int32, Int32) {
           let grain = @core.tile_noise_smooth(u, v, 96, 96, 233)
           let speck = rain_hash(x, y, 17)
           let value = 16.0F + broad * 18.0F + grain * 7.0F + speck * 3.0F
-          u8_set(data, at, s_clamp_byte(value * 0.76F))
-          u8_set(data, at + 1, s_clamp_byte(value * 0.86F))
-          u8_set(data, at + 2, s_clamp_byte(value * 1.0F))
+          u8_set(data, at, rain_byte(value * 0.76F))
+          u8_set(data, at + 1, rain_byte(value * 0.86F))
+          u8_set(data, at + 2, rain_byte(value * 1.0F))
           u8_set(data, at + 3, 255)
           at += 4
         }
@@ -300,9 +300,9 @@ fn rain_env_asphalt_textures(state : AppState) -> (Int32, Int32, Int32) {
           let nx = -dx * 3.8F
           let ny = -dy * 3.8F
           let length = (1.0F + nx * nx + ny * ny).sqrt()
-          u8_set(data, at, s_clamp_byte(128.0F + nx / length * 127.0F))
-          u8_set(data, at + 1, s_clamp_byte(128.0F + ny / length * 127.0F))
-          u8_set(data, at + 2, s_clamp_byte(128.0F + 127.0F / length))
+          u8_set(data, at, rain_byte(128.0F + nx / length * 127.0F))
+          u8_set(data, at + 1, rain_byte(128.0F + ny / length * 127.0F))
+          u8_set(data, at + 2, rain_byte(128.0F + 127.0F / length))
           u8_set(data, at + 3, 255)
           at += 4
         }
@@ -326,7 +326,7 @@ fn rain_env_asphalt_textures(state : AppState) -> (Int32, Int32, Int32) {
           let wet = @core.tile_noise_smooth(u, v, 7, 7, 61)
           let fine = @core.tile_noise_smooth(u, v, 53, 53, 97)
           let value = 150.0F - wet * 62.0F + (fine - 0.5F) * 26.0F
-          let byte = s_clamp_byte(value)
+          let byte = rain_byte(value)
           u8_set(data, at, byte)
           u8_set(data, at + 1, byte)
           u8_set(data, at + 2, byte)
@@ -448,17 +448,17 @@ fn rain_env_facade_maps() -> (JsUint8Array, JsUint8Array, JsUint8Array) {
         nr = 128.0F + (grain - 0.5F) * 4.0F
         ng = 128.0F + (grain - 0.5F) * 4.0F
       }
-      u8_set(albedo, at, s_clamp_byte(ar))
-      u8_set(albedo, at + 1, s_clamp_byte(ag))
-      u8_set(albedo, at + 2, s_clamp_byte(ab))
+      u8_set(albedo, at, rain_byte(ar))
+      u8_set(albedo, at + 1, rain_byte(ag))
+      u8_set(albedo, at + 2, rain_byte(ab))
       u8_set(albedo, at + 3, 255)
-      u8_set(emissive, at, s_clamp_byte(er))
-      u8_set(emissive, at + 1, s_clamp_byte(eg))
-      u8_set(emissive, at + 2, s_clamp_byte(eb))
+      u8_set(emissive, at, rain_byte(er))
+      u8_set(emissive, at + 1, rain_byte(eg))
+      u8_set(emissive, at + 2, rain_byte(eb))
       u8_set(emissive, at + 3, 255)
-      u8_set(normal, at, s_clamp_byte(nr))
-      u8_set(normal, at + 1, s_clamp_byte(ng))
-      u8_set(normal, at + 2, s_clamp_byte(nb))
+      u8_set(normal, at, rain_byte(nr))
+      u8_set(normal, at + 1, rain_byte(ng))
+      u8_set(normal, at + 2, rain_byte(nb))
       u8_set(normal, at + 3, 255)
       at += 4
     }

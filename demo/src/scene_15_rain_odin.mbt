@@ -2287,9 +2287,9 @@ fn rain_odin_surface_pixels(
             let nx = -dx * strength
             let ny = -dy * strength
             let length = (1.0F + nx * nx + ny * ny).sqrt()
-            u8_set(data, at, s_clamp_byte(128.0F + nx / length * 127.0F))
-            u8_set(data, at + 1, s_clamp_byte(128.0F + ny / length * 127.0F))
-            u8_set(data, at + 2, s_clamp_byte(128.0F + 127.0F / length))
+            u8_set(data, at, rain_byte(128.0F + nx / length * 127.0F))
+            u8_set(data, at + 1, rain_byte(128.0F + ny / length * 127.0F))
+            u8_set(data, at + 2, rain_byte(128.0F + 127.0F / length))
           } else {
             let broad = @core.tile_noise_smooth(u, v, 6, 6, seed)
             let mid = @core.tile_noise_smooth(u, v, 24, 24, seed + 17)
@@ -2334,7 +2334,7 @@ fn rain_odin_surface_pixels(
               232.0F + (strand - 0.5F) * 20.0F + (fine - 0.5F) * 10.0F
             }
             let value = base + (height - 0.5F) * 4.0F
-            let byte = s_clamp_byte(value)
+            let byte = rain_byte(value)
             u8_set(data, at, byte)
             u8_set(data, at + 1, byte)
             u8_set(data, at + 2, byte)

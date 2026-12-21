@@ -97,6 +97,21 @@ fn rain_mesh_part(
 }
 
 ///|
+// a byte out of a value on the 0..255 scale, as the chapter's texture writers count them
+// (s_clamp_byte takes a 0..1 share and scales it: until 2026-12-22 these writers gave it
+// bytes, so every map they wrote came out white)
+fn rain_byte(v : Float) -> Int32 {
+  let n = (v + 0.5F).to_int()
+  if n < 0 {
+    0
+  } else if n > 255 {
+    255
+  } else {
+    n
+  }
+}
+
+///|
 fn rain_hash(a : Int32, b : Int32, seed : Int32) -> Float {
   let n = (a * 374761393 + b * 668265263 + seed * 1442695041) & 0x7FFFFFFF
   Float::from_int(n % 10007) / 10007.0F

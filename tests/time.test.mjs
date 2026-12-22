@@ -1229,6 +1229,15 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(sonMesh.vertexCount > fatherMesh.vertexCount && sonMesh.vertexCount - fatherMesh.vertexCount < 200, "the son wears his own copy of the body with a hood down his back");
   assert.notEqual(sonMesh.id, fatherMesh.id, "bound to the copy his own bones pose");
   assert.equal(sonMesh.skin.length, sonMesh.vertexCount * 2, "every son vertex carries skin words");
+  // the copy is carried into the son's own frame: nine tenths of the father's geometry and 0.55 lower,
+  // so his ankles stand on the road under a root hung 0.55 over it (until 2026-12-22 the copy went up
+  // as it was written, full size with its feet at the root, and the son stood in the air beside the car)
+  const heightRange = (mesh) => { let lo = Infinity, hi = -Infinity; for (let v = 0; v < mesh.vertexCount; v += 1) { lo = Math.min(lo, mesh.vertices[v * 8 + 1]); hi = Math.max(hi, mesh.vertices[v * 8 + 1]); } return [lo, hi]; };
+  const [fatherLo, fatherHi] = heightRange(fatherMesh);
+  const [sonLo, sonHi] = heightRange(sonMesh);
+  assert.ok(Math.abs(sonLo - (0.9 * fatherLo - 0.55)) < 0.002, `the son's lowest vertex ${sonLo} is nine tenths of the father's ${fatherLo}, 0.55 lower`);
+  assert.ok(Math.abs(sonHi - (0.9 * fatherHi - 0.55)) < 0.002, `the son's highest vertex ${sonHi} is nine tenths of the father's ${fatherHi}, 0.55 lower`);
+  assert.ok(Math.abs((sonHi - sonLo) - 0.9 * (fatherHi - fatherLo)) < 0.002, "the son's copy is nine tenths of the father's height");
   const manifest = engine.installManifest();
   const meshByLabel = (label) => {
     const entity = observation.entities.find((item) => item.label === label);

@@ -158,7 +158,28 @@ fn rain_son_world(tick : Int32) -> Array[RigBone] {
 fn rain_son_build(state : AppState, car : Int32) -> Int32 {
   let root = rain_root(state, s_v(-0.30F, 0.55F, 0.10F), "Char_ChuZihang")
   engine_do(state, "parent", [to_js(root), to_js(car)])
-  let (mesh_id, skin) = rain_body_mesh(state, "rain-son-body", hood=true)
+  // the body is written in the father's still stance, tick 0 of his own frame; the son's copy is
+  // carried into his: scaled like his skeleton, and moved until the pelvis of his rest stance
+  // (tick 0 of his frame, a hand above his root) lies where the still pelvis does. Until
+  // 2026-12-22 the copy went up as it was written — full size, its feet at the root, 0.55 over
+  // the road — and the son stood in the air beside the car, hidden by it in every shot
+  let still = rain_father_world(RAIN_F_STILL)
+  let rest = rain_son_world(0)
+  let shift = s_v(
+    rest[RAIN_F_PELVIS].position.x -
+    RAIN_SON_SCALE * still[RAIN_F_PELVIS].position.x,
+    rest[RAIN_F_PELVIS].position.y -
+    RAIN_SON_SCALE * still[RAIN_F_PELVIS].position.y,
+    rest[RAIN_F_PELVIS].position.z -
+    RAIN_SON_SCALE * still[RAIN_F_PELVIS].position.z,
+  )
+  let (mesh_id, skin) = rain_body_mesh(
+    state,
+    "rain-son-body",
+    hood=true,
+    scale=RAIN_SON_SCALE,
+    shift~,
+  )
   let mesh = rain_mesh_part(
     state,
     root,

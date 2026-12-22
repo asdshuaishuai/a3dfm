@@ -2455,6 +2455,8 @@ fn rain_body_mesh(
   state : AppState,
   key : String,
   hood~ : Bool = false,
+  scale~ : Float = 1.0F,
+  shift~ : Vec3F = Vec3F::zero(),
 ) -> (Int32, RigSkin) {
   let counting = s_sink_new(16384 * 8, true)
   let skin = rig_skin_new(RAIN_F_STILL)
@@ -2466,6 +2468,26 @@ fn rain_body_mesh(
   let data = js_f32_array_new(counting.cursor)
   let sink = MeshSink::{ data, cursor: 0, indices: [], indexed: false, }
   rain_father_write(sink, rig_skin_new(RAIN_F_STILL), hood~)
+  // a figure built on this skeleton in another frame — the son, nine tenths of his father with
+  // his root 0.55 over the road — takes the geometry carried into that frame: the positions
+  // alone, for the skin's weights were read off the still stance the geometry was written in
+  if scale != 1.0F || shift.x != 0.0F || shift.y != 0.0F || shift.z != 0.0F {
+    let mut at = 0
+    while at < sink.cursor {
+      float_set(sink.data, at, float_get(sink.data, at) * scale + shift.x)
+      float_set(
+        sink.data,
+        at + 1,
+        float_get(sink.data, at + 1) * scale + shift.y,
+      )
+      float_set(
+        sink.data,
+        at + 2,
+        float_get(sink.data, at + 2) * scale + shift.z,
+      )
+      at += 8
+    }
+  }
   let id = js_int(
     call_engine(state, "uploadMesh", [
       to_js(data),

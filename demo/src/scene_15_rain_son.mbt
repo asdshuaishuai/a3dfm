@@ -35,13 +35,7 @@ fn rain_son_colour(region : Int32, a : Float, b : Float) -> Int32 {
       s_clamp01(0.22F + 0.30F * strand + 0.16F * (sheen - 0.5F)),
     )
   } else if region == RAIN_F_SK_FACE {
-    let skin = s_value_noise(a, b, 8, 61)
-    let cheek = s_bump(a, 0.5F, 0.5F) * s_bump(b, 0.46F, 0.34F)
-    s_mix_colour(
-      skin_shade(0xC9A08A, 0.97F + 0.035F * (skin - 0.5F) + cheek * 0.025F),
-      0xB08478,
-      cheek * 0.045F,
-    )
+    rain_face_colour(a, b, skin=0xC9A08A, stubble=0.0F, hair=0x14161A)
   } else {
     rain_father_skin_colour(region, a, b)
   }
@@ -164,7 +158,7 @@ fn rain_son_world(tick : Int32) -> Array[RigBone] {
 fn rain_son_build(state : AppState, car : Int32) -> Int32 {
   let root = rain_root(state, s_v(-0.30F, 0.55F, 0.10F), "Char_ChuZihang")
   engine_do(state, "parent", [to_js(root), to_js(car)])
-  let (mesh_id, skin) = rain_body_mesh(state, "rain-son-body")
+  let (mesh_id, skin) = rain_body_mesh(state, "rain-son-body", hood=true)
   let mesh = rain_mesh_part(
     state,
     root,

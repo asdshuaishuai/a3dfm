@@ -1226,7 +1226,7 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   const sonBody = observation.entities.find((entity) => entity.label === "Char_ChuZihang_Body");
   assert.equal(engine.skeletonReport({ target: son.id }).bones, 17, "the son stands on his father's skeleton");
   const sonMesh = engine.installManifest().meshes.find((mesh) => mesh.id === sonBody.meshId);
-  assert.equal(sonMesh.vertexCount, fatherMesh.vertexCount, "the son wears his father's body geometry");
+  assert.ok(sonMesh.vertexCount > fatherMesh.vertexCount && sonMesh.vertexCount - fatherMesh.vertexCount < 200, "the son wears his own copy of the body with a hood down his back");
   assert.notEqual(sonMesh.id, fatherMesh.id, "bound to the copy his own bones pose");
   assert.equal(sonMesh.skin.length, sonMesh.vertexCount * 2, "every son vertex carries skin words");
   const manifest = engine.installManifest();

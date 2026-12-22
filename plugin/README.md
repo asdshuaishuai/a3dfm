@@ -6,13 +6,13 @@
 
 | 项目怎么引入引擎 | 工具从哪里拿 | 版本不对，或还没有时 |
 | --- | --- | --- |
-| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`——从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/<带文件的标签>.tar.gz` 这一行，升级、降级都由它 |
-| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<带文件的标签>/dist/runtime.js"` 这样的地址 | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
+| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`——从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install <引擎标签的 archive 地址>` 这一行（`engine.json` 的 `npm`），升级、降级都由它 |
+| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<发布>-engine/dist/runtime.js"` 这样的地址 | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
 | **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用绑定发布的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
 页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具不偷偷下载一份自己用，而是拒绝并说清下一步：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器，没有的把发布页的三个文件放进 `engine/`（`--way cdn` 只给页面要加的几行）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录，和仓库检出里的 `_build`（插件和引擎一起开发的地方），同样按绑定的发布核对。
 
-> 三种引入都不经过 npm 仓库。发布的三个文件随发布的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz`，纯 HTTPS）。alpha-0.1 的标签早于这个约定，`alpha-0.1-dist` 是在它的树上加上 `dist/` 的第二个标签，字节与发布页相同；从下一个发布起就是 `@<发布>` 本身。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
+> 三种引入都不经过 npm 仓库。**发布按日期命名，一次发布两个标签**：`<阶段>-<年.月.日>-engine` 是引擎产物，`<阶段>-<年.月.日>-plugin` 是本插件——这次是 `alpha-2026.12.23`（预发布）。引擎的三个文件随引擎标签提交在 `dist/` 里，文件里“对应源代码”一行写的也是这个标签，所以在标签上重新构建，得到的就是 `dist/` 里的字节：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`，纯 HTTPS）。早先的 `alpha-0.1` 早于这个约定，带着文件的是补的第二个标签 `alpha-0.1-dist`。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
 
 ## 把引擎接进页面
 
@@ -21,18 +21,18 @@
 | 方式 | 怎么做 | 适合 |
 | --- | --- | --- |
 | **CDN** | 页面里一行 import map，指向发布标签在 CDN 上的 `dist/` | 纯 HTML 页面，什么都不用装 |
-| **npm** | `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz`（pnpm / yarn / bun 同理） | 有构建的工具链（Vite、webpack……） |
+| **npm** | `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`（pnpm / yarn / bun 同理） | 有构建的工具链（Vite、webpack……） |
 | **离线** | 三个文件（`runtime.js`、`engine-gc.wasm`、`engine.wasm`）放进工程 | WebView、内网、不能联网的页面 |
 
-当前绑定 `alpha-0.1`；带着三个文件的标签是 `alpha-0.1-dist`。地址和三个文件的 SHA-256 都在 `engine.json` 里。**让 agent 替你接**：在工程里跑 `node bin/a3dfm.mjs engine install [--way cdn|npm|offline]`，它按工程自己的方式引入绑定版本（npm 工程跑包管理器、CDN 给出 import map、离线把文件放进 `engine/`），并给出页面要加的几行。
+当前绑定 `alpha-2026.12.23`；引擎标签是 `alpha-2026.12.23-engine`，插件标签是 `alpha-2026.12.23-plugin`（本插件的包挂在它的发布页上：`a3dfm-plugin-alpha-2026.12.23.zip`）。地址和三个文件的 SHA-256 都在 `engine.json` 里。**让 agent 替你接**：在工程里跑 `node bin/a3dfm.mjs engine install [--way cdn|npm|offline]`，它按工程自己的方式引入绑定版本（npm 工程跑包管理器、CDN 给出 import map、离线把文件放进 `engine/`），并给出页面要加的几行。
 
 **CDN**
 
 ```html
-<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/runtime.js" } }</script>
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/runtime.js" } }</script>
 <script type="module">
   import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
-  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
 </script>
 ```

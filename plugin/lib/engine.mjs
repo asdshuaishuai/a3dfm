@@ -42,7 +42,7 @@ import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathS
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const ENGINE_TARGETS = ["wasm-gc", "wasm"];
@@ -187,6 +187,11 @@ export function inProject(project) {
   }
   try {
     const pkg = dirname(createRequire(join(root, "package.json")).resolve("a3dfm/package.json"));
+    // the engine's own checkout answers to its name from every directory inside it (a package
+    // refers to itself by name once it has exports) and, since a release's files travel in its
+    // tag, holds them under dist/: that is the checkout the project sits in, not a package a
+    // package manager installed, and the project brings the engine in by its own ways
+    if (root === pkg || root.startsWith(`${pkg}${sep}`)) throw new Error("the engine's own checkout, not an installed package");
     // installed from the tag's archive, the files are where the tag keeps them, under dist/
     const engine = [pkg, join(pkg, "dist")].find(hasFiles);
     if (engine) return { kind: "npm", from: `the a3dfm package under ${relative(root, pkg) || "."}`, dir: engine, declared };

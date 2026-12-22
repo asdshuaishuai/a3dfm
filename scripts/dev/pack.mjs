@@ -7,8 +7,9 @@
 //   node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]
 //
 // Writes <out>/a3dfm/ and, unless --no-zip, <out>/a3dfm-plugin-<release>.zip with its SHA-256
-// in a .sha256 file beside it, and prints the digest. The release is the tag on HEAD (alpha-0.1
-// on the release line), else `v` and package.json's version. The package is what a commit
+// in a .sha256 file beside it, and prints the digest. The release is named by the plugin's tag
+// on HEAD — a release has two tags named by date, `<release>-engine` and `<release>-plugin` —
+// else `v` and package.json's version. The package is what a commit
 // holds: the tracked files of plugin/, each with its time set to the commit's, so that packing
 // one commit twice gives the same bytes; a tree with changes in it is refused unless
 // --allow-dirty is given, for a package is a release and names one commit.
@@ -66,11 +67,15 @@ async function walked(prefix = `${PLUGIN}/`) {
   return found.sort();
 }
 
-// the release the package belongs to: the tag on the commit it is made from (the release line
-// is tagged before the package is made), else null and package.json's version stands in
+// the release the package belongs to: the plugin's tag on the commit it is made from, without
+// its `-plugin` (a release has two tags named by date, the engine's and the plugin's, and the
+// release line is tagged before the package is made); a commit tagged the first way round gives
+// that tag; else null and package.json's version stands in
 export function releaseName() {
   try {
     const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n").filter(Boolean);
+    const plugin = tags.find((tag) => tag.endsWith("-plugin"));
+    if (plugin) return plugin.slice(0, -"-plugin".length);
     return tags.find((tag) => /^alpha-/.test(tag)) ?? tags[0] ?? null;
   } catch {
     return null;

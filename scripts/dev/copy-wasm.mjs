@@ -113,19 +113,33 @@ export function bannerOf(script) {
   return script.startsWith("/*! ") && end > 0 ? script.slice(0, end + 4) : null;
 }
 
-// The commit the published files were built from: the one GitHub Actions checked out, or
-// the head of the repository this runs in, with a note when it has changes of its own
+// The engine's tag: a release's name and `-engine` (the plugin's is `-plugin`); its tree is
+// what the release's files name as their source and carries them in dist/
+const ENGINE_TAG = /^[a-z0-9][a-z0-9.-]*-engine$/;
+
+// The source the published files name: the one GitHub Actions checked out, or the head of the
+// repository this runs in, with a note when it has changes of its own. A release's commit is
+// named by the engine's tag when it carries one, or by the tag a build is made for before the
+// tag exists (`A3DFM_SOURCE_REF`): a commit cannot hold the build of its own hash, and the tag's
+// tree carries files that building the tag gives back byte for byte
 export function sourceOf(environment = process.env) {
   const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
   const commit = environment.GITHUB_SHA || git(["rev-parse", "HEAD"]);
   if (!/^[0-9a-f]{40}$/.test(commit)) return { commit: null, url: repository, note: "" };
   const dirty = environment.GITHUB_SHA ? "" : git(["status", "--porcelain", "--untracked-files=no"]);
-  return { commit, url: `${repository}/tree/${commit}`, note: dirty ? "(built from a working tree that has changes of its own to that source)" : "" };
+  const note = dirty ? "(built from a working tree that has changes of its own to that source)" : "";
+  if (environment.GITHUB_SHA) return { commit, url: `${repository}/tree/${commit}`, note };
+  const given = environment.A3DFM_SOURCE_REF;
+  if (given && !ENGINE_TAG.test(given)) throw new Error(`A3DFM_SOURCE_REF names the engine's tag (<release>-engine: lowercase letters, digits, dots and hyphens), not ${given}`);
+  const tag = given || git(["tag", "--points-at", "HEAD"]).split("\n").find((name) => ENGINE_TAG.test(name));
+  return { commit, url: `${repository}/tree/${tag || commit}`, note };
 }
 
-// The page the footer's source link opens: it goes on to the commit's tree
+// The page the footer's source link opens: it goes on to the tree the files name, by the tag
+// when there is one and by the commit otherwise
 export function sourcePage(source) {
-  const name = source.commit ? `asdshuaishuai/a3dfm@${source.commit.slice(0, 12)}` : "asdshuaishuai/a3dfm";
+  const ref = source.url.startsWith(`${repository}/tree/`) ? source.url.slice(`${repository}/tree/`.length) : null;
+  const name = ref ? `asdshuaishuai/a3dfm@${ref.length === 40 ? ref.slice(0, 12) : ref}` : "asdshuaishuai/a3dfm";
   return `<!doctype html>
 <html lang="zh-CN">
 <head>

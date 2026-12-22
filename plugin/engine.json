@@ -1,14 +1,14 @@
 {
-  "release": "alpha-0.1",
+  "release": "alpha-2026.12.23",
   "version": "0.1.0",
   "protocol": 74,
   "plan": 75,
-  "npm": "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz",
-  "cdn": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/",
-  "github": "https://github.com/asdshuaishuai/a3dfm/releases/download/alpha-0.1/",
+  "npm": "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz",
+  "cdn": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/",
+  "github": "https://github.com/asdshuaishuai/a3dfm/releases/download/alpha-2026.12.23-engine/",
   "sha256": {
-    "runtime.js": "c22fbc350245f279f59517b7cd9c36da45ca78bcc01470982767fc52e630b584",
-    "engine-gc.wasm": "86b4422a3f191cf229ecd0789c5b2412091a28dbc3326fa856d3cac4553a8802",
-    "engine.wasm": "00095ea10e809790db47e4f3ce05aef30f1b01cf184aaa26a4d4d05da313374f"
+    "runtime.js": "1da20e24cb8417965cb3efc6c0e17164d8e4f9bf48f7e7a74e4ec73c3fc1864b",
+    "engine-gc.wasm": "2b4931c67c593b3b41f9fe0188bca036fe5d501f3ea9b698e580de4d34361dca",
+    "engine.wasm": "32dfd3de007936da49585b8950cbbed263b323a007b96b62b11823b48ab4d531"
   }
 }

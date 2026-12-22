@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -256,12 +257,27 @@ test("a text shown as a page is that text and nothing else", () => {
   assert.ok(textPage("a title", "NOTICE", "x", '<a href="./x">more</a>').includes('<a href="./x">more</a>'));
 });
 
-test("the source a build names is the commit GitHub Actions checked out, or the head of the repository", () => {
+test("the source a build names is the commit GitHub Actions checked out, or the head of the repository — by the engine's tag when it carries one", () => {
   const sha = "0123456789abcdef0123456789abcdef01234567";
   assert.deepEqual(sourceOf({ GITHUB_SHA: sha }), { commit: sha, url: `${repository}/tree/${sha}`, note: "" });
-  assert.match(sourceOf({}).commit, /^[0-9a-f]{40}$/);
-  assert.equal(sourceOf({}).url, `${repository}/tree/${sourceOf({}).commit}`);
-  assert.match(sourcePage(sourceOf({ GITHUB_SHA: sha })), /@0123456789ab/);
+  const head = sourceOf({});
+  assert.match(head.commit, /^[0-9a-f]{40}$/);
+  // a release's commit is named by the engine's tag (`<release>-engine`, the tag whose tree
+  // carries the release's files in dist/): building the tag gives them back byte for byte,
+  // which a build naming the commit's own hash never can
+  const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+  const engine = tags.find((tag) => /^[a-z0-9][a-z0-9.-]*-engine$/.test(tag));
+  assert.equal(head.url, `${repository}/tree/${engine ?? head.commit}`);
+  // before the tag exists, a build made for it names it; any other name is refused
+  const ahead = sourceOf({ A3DFM_SOURCE_REF: "alpha-2026.12.23-engine" });
+  assert.equal(ahead.url, `${repository}/tree/alpha-2026.12.23-engine`);
+  assert.deepEqual([ahead.commit, ahead.note], [head.commit, head.note]);
+  assert.throws(() => sourceOf({ A3DFM_SOURCE_REF: "alpha-2026.12.23-plugin" }), /A3DFM_SOURCE_REF names the engine's tag \(<release>-engine: lowercase letters, digits, dots and hyphens\), not alpha-2026\.12\.23-plugin/);
+  assert.throws(() => sourceOf({ A3DFM_SOURCE_REF: "main" }), /A3DFM_SOURCE_REF names the engine's tag/);
+  // in GitHub Actions the commit checked out is named, whatever is tagged or asked for
+  assert.deepEqual(sourceOf({ GITHUB_SHA: sha, A3DFM_SOURCE_REF: "alpha-2026.12.23-engine" }), { commit: sha, url: `${repository}/tree/${sha}`, note: "" });
+  assert.match(sourcePage(sourceOf({ GITHUB_SHA: sha })), /asdshuaishuai\/a3dfm@0123456789ab</);
+  assert.match(sourcePage(ahead), /asdshuaishuai\/a3dfm@alpha-2026\.12\.23-engine</);
   assert.ok(sourcePage({ commit: null, url: repository, note: "" }).includes(`url=${repository}"`));
 });
 

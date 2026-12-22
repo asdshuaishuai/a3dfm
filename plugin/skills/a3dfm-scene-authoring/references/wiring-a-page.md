@@ -5,14 +5,16 @@ differs afterwards: the same `runtime.js`, the same two wasm builds, the same ca
 
 | Way | What a project does | Suits |
 | --- | --- | --- |
-| CDN | An import map in the page naming the release's `dist/` on a CDN that mirrors GitHub | Plain HTML, nothing to install |
+| CDN | An import map in the page naming the engine tag's `dist/` on a CDN that mirrors GitHub | Plain HTML, nothing to install |
 | npm | `npm install <the release's archive on GitHub>` (pnpm, yarn and bun the same) | A bundler (Vite, webpack, …) |
 | Offline | The three files in the project: `runtime.js`, `engine-gc.wasm`, `engine.wasm` | A WebView, an intranet, a page that must not reach out |
 
-Which release, and the SHA-256 of its three files, is `plugin/engine.json`: the tag that
-carries `dist/`, its address on a CDN, its archive for npm, its release page for downloads. For
-`alpha-0.1` that tag is `alpha-0.1-dist` (the release's own tag predates the convention that a
-release's files travel in its tree); from the next release on it is the release's tag itself.
+Which release, and the SHA-256 of its three files, is `plugin/engine.json`: the engine's tag
+— a release is named by its date and has two tags, `<release>-engine` for the engine and
+`<release>-plugin` for the plugin, and the engine's carries `dist/` in its tree — with its
+address on a CDN, its archive for npm and its release page for downloads. The files name the
+tag as their source, so building the engine's tag gives back what its `dist/` holds, byte for
+byte.
 
 Let the command line do it, in the project: `node <plugin>/bin/a3dfm.mjs engine install
 [--way cdn|npm|offline]` brings the bound release in the way the project manages its
@@ -23,10 +25,10 @@ project with none of these gets the files in `engine/` — and prints the lines 
 ## CDN
 
 ```html
-<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/runtime.js" } }</script>
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/runtime.js" } }</script>
 <script type="module">
   import { load_agent_field } from "a3dfm";
-  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-0.1-dist/dist/";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
 </script>
 ```
@@ -37,7 +39,7 @@ release page do not: they are for downloads and tools.
 ## npm
 
 ```sh
-npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-0.1-dist.tar.gz
+npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz
 ```
 
 The archive is plain HTTPS: no git, no ssh, no registry. (The `github:` and `git+https:` forms

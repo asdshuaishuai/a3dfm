@@ -701,7 +701,7 @@ fn sle_mane(sink : MeshSink, plan : SkinPlan, axon : SkinAxon) -> Unit {
   )
   for index in 0..<22 {
     let b = 0.365F + 0.315F * Float::from_int(index) / 21.0F
-    let sweep = 1.70F + rain_hash(index, 2, 413) * 0.60F
+    let sweep = 0.55F + rain_hash(index, 2, 413) * 0.35F
     let stations : Array[(Vec3F, Float)] = []
     for k in 0..<=5 {
       let s = Float::from_int(k) / 5.0F
@@ -711,9 +711,9 @@ fn sle_mane(sink : MeshSink, plan : SkinPlan, axon : SkinAxon) -> Unit {
         (
           sle_coat(
             axon,
-            b - 0.014F * s,
+            b - 0.055F * s,
             0.5F - turn / 6.2831853F,
-            radius * (0.55F + 0.3F * s),
+            radius * (0.5F + 0.9F * s),
           ),
           radius,
         ),

@@ -95,6 +95,7 @@ fn rain_shadow_write_coloured(
   sink : MeshSink,
   skin : RigSkin,
   colours : Array[Float],
+  plan : SkinPlan,
 ) -> Unit {
   let torso_rows : Array[(Float, Float, Float)] = [
     (0.66F, 0.24F, 0.16F),
@@ -120,8 +121,13 @@ fn rain_shadow_write_coloured(
     torso_backs.push(s_v(0.0F, y, 0.0F))
   }
   let torso_start = sink.cursor / 8
-  s_loft(sink, torso_rings, torso_backs, true, fn(i, j) {
-    (Float::from_int(j) / 14.0F, Float::from_int(i) / 6.0F)
+  s_loft(sink, torso_rings, torso_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_CLOTH,
+      Float::from_int(j) / 14.0F,
+      Float::from_int(i) / 6.0F,
+    )
   })
   skin.run(sink.cursor / 8 - torso_start, fn(at : Int32) -> Unit {
     let row = at / 14
@@ -137,7 +143,7 @@ fn rain_shadow_write_coloured(
       skin.one(RAIN_SH_CHEST)
     }
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - torso_start, 0x6E798B)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - torso_start, 0xFFFFFF)
   let belt_start = sink.cursor / 8
   let belt_rings : Array[Array[Vec3F]] = []
   let belt_backs : Array[Vec3F] = []
@@ -150,13 +156,18 @@ fn rain_shadow_write_coloured(
     belt_rings.push(ring)
     belt_backs.push(s_v(0.0F, y, 0.0F))
   }
-  s_loft(sink, belt_rings, belt_backs, true, fn(i, j) {
-    (Float::from_int(j) / 14.0F, Float::from_int(i))
+  s_loft(sink, belt_rings, belt_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_LEATHER,
+      Float::from_int(j) / 14.0F,
+      Float::from_int(i),
+    )
   })
   skin.run(sink.cursor / 8 - belt_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_PELVIS)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - belt_start, 0x887C76)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - belt_start, 0xFFFFFF)
   let fauld_start = sink.cursor / 8
   let fauld_rings : Array[Array[Vec3F]] = []
   let fauld_backs : Array[Vec3F] = []
@@ -174,13 +185,18 @@ fn rain_shadow_write_coloured(
     fauld_rings.push(ring)
     fauld_backs.push(s_v(0.0F, y, -0.10F))
   }
-  s_loft(sink, fauld_rings, fauld_backs, true, fn(i, j) {
-    (Float::from_int(j) / 10.0F, Float::from_int(i) / 2.0F)
+  s_loft(sink, fauld_rings, fauld_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_STEEL,
+      Float::from_int(j) / 10.0F,
+      Float::from_int(i) / 2.0F,
+    )
   })
   skin.run(sink.cursor / 8 - fauld_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_PELVIS)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - fauld_start, 0xB8C3D4)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - fauld_start, 0xFFFFFF)
   let plate_start = sink.cursor / 8
   let plate_rings : Array[Array[Vec3F]] = []
   let plate_backs : Array[Vec3F] = []
@@ -199,8 +215,13 @@ fn rain_shadow_write_coloured(
     plate_rings.push(ring)
     plate_backs.push(s_v(0.0F, y, -0.12F))
   }
-  s_loft(sink, plate_rings, plate_backs, true, fn(i, j) {
-    (Float::from_int(j) / 12.0F, Float::from_int(i) / 3.0F)
+  s_loft(sink, plate_rings, plate_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_STEEL,
+      Float::from_int(j) / 12.0F,
+      Float::from_int(i) / 3.0F,
+    )
   })
   skin.run(sink.cursor / 8 - plate_start, fn(at : Int32) -> Unit {
     if at / 12 == 0 {
@@ -209,7 +230,7 @@ fn rain_shadow_write_coloured(
       skin.one(RAIN_SH_CHEST)
     }
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - plate_start, 0xB8C3D4)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - plate_start, 0xFFFFFF)
   let ridge_start = sink.cursor / 8
   let ridge_rings : Array[Array[Vec3F]] = []
   let ridge_backs : Array[Vec3F] = []
@@ -222,13 +243,18 @@ fn rain_shadow_write_coloured(
     ridge_rings.push(ring)
     ridge_backs.push(s_v(0.0F, y, -0.20F))
   }
-  s_loft(sink, ridge_rings, ridge_backs, true, fn(i, j) {
-    (Float::from_int(j) / 6.0F, Float::from_int(i) / 2.0F)
+  s_loft(sink, ridge_rings, ridge_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_STEEL,
+      Float::from_int(j) / 6.0F,
+      Float::from_int(i) / 2.0F,
+    )
   })
   skin.run(sink.cursor / 8 - ridge_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_CHEST)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - ridge_start, 0xDCE4EF)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - ridge_start, 0xFFFFFF)
   for side in [-1.0F, 1.0F] {
     let strap_start = sink.cursor / 8
     let strap_rows : Array[(Float, Float, Float)] = [
@@ -243,8 +269,13 @@ fn rain_shadow_write_coloured(
       strap_rings.push([s_v(x - 0.022F, y, z), s_v(x + 0.022F, y, z)])
       strap_backs.push(s_v(x, y, z + 0.05F))
     }
-    s_loft(sink, strap_rings, strap_backs, false, fn(i, j) {
-      (Float::from_int(j), Float::from_int(i) / 3.0F)
+    s_loft(sink, strap_rings, strap_backs, false, fn(i : Int32, j : Int32) {
+      rain_shadow_uv(
+        plan,
+        RAIN_SH_SK_LEATHER,
+        Float::from_int(j),
+        Float::from_int(i) / 3.0F,
+      )
     })
     skin.run(sink.cursor / 8 - strap_start, fn(at : Int32) -> Unit {
       let row = at / 2
@@ -256,7 +287,7 @@ fn rain_shadow_write_coloured(
         skin.one(RAIN_SH_PELVIS)
       }
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - strap_start, 0x887C76)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - strap_start, 0xFFFFFF)
   }
   for side in [-1.0F, 1.0F] {
     let cloak_start = sink.cursor / 8
@@ -288,8 +319,13 @@ fn rain_shadow_write_coloured(
       cloak_rings.push(ring)
       cloak_backs.push(s_v(side * 0.14F, y, 0.04F))
     }
-    s_loft(sink, cloak_rings, cloak_backs, false, fn(i, j) {
-      (Float::from_int(j) / 6.0F, Float::from_int(i) / 5.0F)
+    s_loft(sink, cloak_rings, cloak_backs, false, fn(i : Int32, j : Int32) {
+      rain_shadow_uv(
+        plan,
+        RAIN_SH_SK_CLOTH,
+        Float::from_int(j) / 6.0F,
+        Float::from_int(i) / 5.0F,
+      )
     })
     skin.run(sink.cursor / 8 - cloak_start, fn(at : Int32) -> Unit {
       let row = at / 7
@@ -305,7 +341,7 @@ fn rain_shadow_write_coloured(
       colours,
       sink.cursor / 8 - cloak_start,
       if side < 0.0F {
-        0x6E798B
+        0xFFFFFF
       } else {
         0x737E90
       },
@@ -328,8 +364,13 @@ fn rain_shadow_write_coloured(
     collar_rings.push(ring)
     collar_backs.push(s_v(0.0F, y, 0.0F))
   }
-  s_loft(sink, collar_rings, collar_backs, true, fn(i, j) {
-    (Float::from_int(j) / 12.0F, Float::from_int(i) / 2.0F)
+  s_loft(sink, collar_rings, collar_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_CLOTH,
+      Float::from_int(j) / 12.0F,
+      Float::from_int(i) / 2.0F,
+    )
   })
   skin.run(sink.cursor / 8 - collar_start, fn(at : Int32) -> Unit {
     let row = at / 12
@@ -341,14 +382,14 @@ fn rain_shadow_write_coloured(
       skin.one(RAIN_SH_HEAD)
     }
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - collar_start, 0x6E798B)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - collar_start, 0xFFFFFF)
   let neck_start = sink.cursor / 8
   s_hose(
     sink,
     [s_v(0.0F, 1.50F, 0.0F), s_v(0.0F, 1.68F, 0.0F)],
     [0.08F, 0.07F],
     8,
-    rain_props_hose_uv(2, 8),
+    rain_shadow_uv_hose(plan, RAIN_SH_SK_CLOTH, 2, 8),
   )
   skin.run(sink.cursor / 8 - neck_start, fn(at : Int32) -> Unit {
     if at / 8 == 0 {
@@ -357,7 +398,7 @@ fn rain_shadow_write_coloured(
       skin.one(RAIN_SH_HEAD)
     }
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - neck_start, 0x887C76)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - neck_start, 0xFFFFFF)
   let head_start = sink.cursor / 8
   s_ball(
     sink,
@@ -366,12 +407,12 @@ fn rain_shadow_write_coloured(
     s_rot_identity(),
     10,
     7,
-    rain_props_ball_uv(10, 7),
+    rain_shadow_uv_ball(plan, RAIN_SH_SK_CLOTH, 10, 7),
   )
   skin.run(sink.cursor / 8 - head_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_HEAD)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - head_start, 0x141821)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - head_start, 0xFFFFFF)
   let hood_start = sink.cursor / 8
   let hood_rows : Array[(Float, Float, Float)] = [
     (1.60F, 0.17F, 0.17F),
@@ -397,13 +438,18 @@ fn rain_shadow_write_coloured(
     hood_rings.push(ring)
     hood_backs.push(s_v(0.0F, y, 0.0F))
   }
-  s_loft(sink, hood_rings, hood_backs, false, fn(i, j) {
-    (Float::from_int(j) / 8.0F, Float::from_int(i) / 4.0F)
+  s_loft(sink, hood_rings, hood_backs, false, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_CLOTH,
+      Float::from_int(j) / 8.0F,
+      Float::from_int(i) / 4.0F,
+    )
   })
   skin.run(sink.cursor / 8 - hood_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_HEAD)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - hood_start, 0x6E798B)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - hood_start, 0xFFFFFF)
   let rim_start = sink.cursor / 8
   s_hose(
     sink,
@@ -418,12 +464,12 @@ fn rain_shadow_write_coloured(
     ],
     [0.018F, 0.018F, 0.018F, 0.018F, 0.018F, 0.018F, 0.018F],
     6,
-    rain_props_hose_uv(7, 6),
+    rain_shadow_uv_hose(plan, RAIN_SH_SK_STEEL, 7, 6),
   )
   skin.run(sink.cursor / 8 - rim_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_HEAD)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - rim_start, 0xB8C3D4)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - rim_start, 0xFFFFFF)
   let mask_start = sink.cursor / 8
   let mask_rings : Array[Array[Vec3F]] = []
   let mask_backs : Array[Vec3F] = []
@@ -441,13 +487,18 @@ fn rain_shadow_write_coloured(
     mask_rings.push(ring)
     mask_backs.push(s_v(0.0F, y, -0.10F))
   }
-  s_loft(sink, mask_rings, mask_backs, true, fn(i, j) {
-    (Float::from_int(j) / 8.0F, Float::from_int(i) / 2.0F)
+  s_loft(sink, mask_rings, mask_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_CLOTH,
+      Float::from_int(j) / 8.0F,
+      Float::from_int(i) / 2.0F,
+    )
   })
   skin.run(sink.cursor / 8 - mask_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_HEAD)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - mask_start, 0x887C76)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - mask_start, 0xFFFFFF)
   let guard_start = sink.cursor / 8
   let guard_rings : Array[Array[Vec3F]] = []
   let guard_backs : Array[Vec3F] = []
@@ -460,13 +511,18 @@ fn rain_shadow_write_coloured(
     guard_rings.push(ring)
     guard_backs.push(s_v(0.0F, y, -0.15F))
   }
-  s_loft(sink, guard_rings, guard_backs, true, fn(i, j) {
-    (Float::from_int(j) / 4.0F, Float::from_int(i) / 2.0F)
+  s_loft(sink, guard_rings, guard_backs, true, fn(i : Int32, j : Int32) {
+    rain_shadow_uv(
+      plan,
+      RAIN_SH_SK_STEEL,
+      Float::from_int(j) / 4.0F,
+      Float::from_int(i) / 2.0F,
+    )
   })
   skin.run(sink.cursor / 8 - guard_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_HEAD)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - guard_start, 0xDCE4EF)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - guard_start, 0xFFFFFF)
   let visor_start = sink.cursor / 8
   s_ball(
     sink,
@@ -475,12 +531,12 @@ fn rain_shadow_write_coloured(
     s_rot_identity(),
     8,
     4,
-    rain_props_ball_uv(8, 4),
+    rain_shadow_uv_ball(plan, RAIN_SH_SK_STEEL, 8, 4),
   )
   skin.run(sink.cursor / 8 - visor_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_HEAD)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - visor_start, 0x141821)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - visor_start, 0xFFFFFF)
   for (side, bone) in [(-1.0F, RAIN_SH_ARM_L), (1.0F, RAIN_SH_ARM_R)] {
     let shoulder_start = sink.cursor / 8
     s_hose(
@@ -492,7 +548,7 @@ fn rain_shadow_write_coloured(
       ],
       [0.11F, 0.15F, 0.12F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_STEEL, 3, 8),
     )
     skin.run(sink.cursor / 8 - shoulder_start, fn(at : Int32) -> Unit {
       if at / 8 == 0 {
@@ -501,7 +557,7 @@ fn rain_shadow_write_coloured(
         skin.one(bone)
       }
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - shoulder_start, 0xB8C3D4)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - shoulder_start, 0xFFFFFF)
     let arm_start = sink.cursor / 8
     s_hose(
       sink,
@@ -512,7 +568,7 @@ fn rain_shadow_write_coloured(
       ],
       [0.075F, 0.068F, 0.060F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_CLOTH, 3, 8),
     )
     s_ball(
       sink,
@@ -521,7 +577,7 @@ fn rain_shadow_write_coloured(
       s_rot_identity(),
       8,
       5,
-      rain_props_ball_uv(8, 5),
+      rain_shadow_uv_ball(plan, RAIN_SH_SK_CLOTH, 8, 5),
     )
     s_hose(
       sink,
@@ -532,12 +588,12 @@ fn rain_shadow_write_coloured(
       ],
       [0.062F, 0.055F, 0.040F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_CLOTH, 3, 8),
     )
     skin.run(sink.cursor / 8 - arm_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - arm_start, 0x6E798B)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - arm_start, 0xFFFFFF)
     let bracer_start = sink.cursor / 8
     s_hose(
       sink,
@@ -548,12 +604,12 @@ fn rain_shadow_write_coloured(
       ],
       [0.070F, 0.060F, 0.045F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_STEEL, 3, 8),
     )
     skin.run(sink.cursor / 8 - bracer_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - bracer_start, 0xB8C3D4)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - bracer_start, 0xFFFFFF)
     let hand_start = sink.cursor / 8
     s_ball(
       sink,
@@ -562,7 +618,7 @@ fn rain_shadow_write_coloured(
       s_rot_identity(),
       8,
       5,
-      rain_props_ball_uv(8, 5),
+      rain_shadow_uv_ball(plan, RAIN_SH_SK_LEATHER, 8, 5),
     )
     for finger in 0..<3 {
       let x = side * 0.35F + (Float::from_int(finger) - 1.0F) * 0.022F
@@ -571,7 +627,7 @@ fn rain_shadow_write_coloured(
         [s_v(x, 0.88F, -0.18F), s_v(x, 0.81F, -0.17F)],
         [0.012F, 0.009F],
         5,
-        rain_props_hose_uv(2, 5),
+        rain_shadow_uv_hose(plan, RAIN_SH_SK_LEATHER, 2, 5),
       )
     }
     s_hose(
@@ -579,12 +635,12 @@ fn rain_shadow_write_coloured(
       [s_v(side * 0.31F, 0.91F, -0.16F), s_v(side * 0.30F, 0.86F, -0.19F)],
       [0.014F, 0.010F],
       5,
-      rain_props_hose_uv(2, 5),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_LEATHER, 2, 5),
     )
     skin.run(sink.cursor / 8 - hand_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - hand_start, 0x887C76)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - hand_start, 0xFFFFFF)
   }
   for (side, bone) in [(-1.0F, RAIN_SH_LEG_L), (1.0F, RAIN_SH_LEG_R)] {
     let thigh_start = sink.cursor / 8
@@ -597,12 +653,12 @@ fn rain_shadow_write_coloured(
       ],
       [0.100F, 0.085F, 0.070F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_CLOTH, 3, 8),
     )
     skin.run(sink.cursor / 8 - thigh_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - thigh_start, 0x6E798B)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - thigh_start, 0xFFFFFF)
     let thigh_plate_start = sink.cursor / 8
     let thigh_plate_rings : Array[Array[Vec3F]] = []
     let thigh_plate_backs : Array[Vec3F] = []
@@ -621,8 +677,16 @@ fn rain_shadow_write_coloured(
       thigh_plate_rings.push(ring)
       thigh_plate_backs.push(s_v(side * 0.13F, y, -0.04F))
     }
-    s_loft(sink, thigh_plate_rings, thigh_plate_backs, true, fn(i, j) {
-      (Float::from_int(j) / 6.0F, Float::from_int(i) / 2.0F)
+    s_loft(sink, thigh_plate_rings, thigh_plate_backs, true, fn(
+      i : Int32,
+      j : Int32,
+    ) {
+      rain_shadow_uv(
+        plan,
+        RAIN_SH_SK_STEEL,
+        Float::from_int(j) / 6.0F,
+        Float::from_int(i) / 2.0F,
+      )
     })
     skin.run(sink.cursor / 8 - thigh_plate_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
@@ -630,7 +694,7 @@ fn rain_shadow_write_coloured(
     rain_shadow_colour_run(
       colours,
       sink.cursor / 8 - thigh_plate_start,
-      0xB8C3D4,
+      0xFFFFFF,
     )
     let knee_start = sink.cursor / 8
     s_ball(
@@ -640,12 +704,12 @@ fn rain_shadow_write_coloured(
       s_rot_identity(),
       8,
       5,
-      rain_props_ball_uv(8, 5),
+      rain_shadow_uv_ball(plan, RAIN_SH_SK_STEEL, 8, 5),
     )
     skin.run(sink.cursor / 8 - knee_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - knee_start, 0xB8C3D4)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - knee_start, 0xFFFFFF)
     let shin_start = sink.cursor / 8
     s_hose(
       sink,
@@ -656,12 +720,12 @@ fn rain_shadow_write_coloured(
       ],
       [0.068F, 0.060F, 0.045F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_CLOTH, 3, 8),
     )
     skin.run(sink.cursor / 8 - shin_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - shin_start, 0x6E798B)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - shin_start, 0xFFFFFF)
     let shin_plate_start = sink.cursor / 8
     let shin_plate_rings : Array[Array[Vec3F]] = []
     let shin_plate_backs : Array[Vec3F] = []
@@ -680,8 +744,16 @@ fn rain_shadow_write_coloured(
       shin_plate_rings.push(ring)
       shin_plate_backs.push(s_v(side * 0.15F, y, -0.04F))
     }
-    s_loft(sink, shin_plate_rings, shin_plate_backs, true, fn(i, j) {
-      (Float::from_int(j) / 6.0F, Float::from_int(i) / 2.0F)
+    s_loft(sink, shin_plate_rings, shin_plate_backs, true, fn(
+      i : Int32,
+      j : Int32,
+    ) {
+      rain_shadow_uv(
+        plan,
+        RAIN_SH_SK_STEEL,
+        Float::from_int(j) / 6.0F,
+        Float::from_int(i) / 2.0F,
+      )
     })
     skin.run(sink.cursor / 8 - shin_plate_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
@@ -689,7 +761,7 @@ fn rain_shadow_write_coloured(
     rain_shadow_colour_run(
       colours,
       sink.cursor / 8 - shin_plate_start,
-      0xB8C3D4,
+      0xFFFFFF,
     )
     let boot_start = sink.cursor / 8
     s_hose(
@@ -701,7 +773,7 @@ fn rain_shadow_write_coloured(
       ],
       [0.075F, 0.065F, 0.055F],
       8,
-      rain_props_hose_uv(3, 8),
+      rain_shadow_uv_hose(plan, RAIN_SH_SK_LEATHER, 3, 8),
     )
     s_ball(
       sink,
@@ -710,7 +782,7 @@ fn rain_shadow_write_coloured(
       s_rot_identity(),
       8,
       5,
-      rain_props_ball_uv(8, 5),
+      rain_shadow_uv_ball(plan, RAIN_SH_SK_LEATHER, 8, 5),
     )
     s_ball(
       sink,
@@ -719,7 +791,7 @@ fn rain_shadow_write_coloured(
       s_rot_identity(),
       8,
       4,
-      rain_props_ball_uv(8, 4),
+      rain_shadow_uv_ball(plan, RAIN_SH_SK_LEATHER, 8, 4),
     )
     s_ball(
       sink,
@@ -728,12 +800,12 @@ fn rain_shadow_write_coloured(
       s_rot_identity(),
       8,
       4,
-      rain_props_ball_uv(8, 4),
+      rain_shadow_uv_ball(plan, RAIN_SH_SK_LEATHER, 8, 4),
     )
     skin.run(sink.cursor / 8 - boot_start, fn(_at : Int32) -> Unit {
       skin.one(bone)
     })
-    rain_shadow_colour_run(colours, sink.cursor / 8 - boot_start, 0x887C76)
+    rain_shadow_colour_run(colours, sink.cursor / 8 - boot_start, 0xFFFFFF)
   }
   let buckle_start = sink.cursor / 8
   s_ball(
@@ -743,17 +815,17 @@ fn rain_shadow_write_coloured(
     s_rot_identity(),
     8,
     4,
-    rain_props_ball_uv(8, 4),
+    rain_shadow_uv_ball(plan, RAIN_SH_SK_STEEL, 8, 4),
   )
   skin.run(sink.cursor / 8 - buckle_start, fn(_at : Int32) -> Unit {
     skin.one(RAIN_SH_PELVIS)
   })
-  rain_shadow_colour_run(colours, sink.cursor / 8 - buckle_start, 0xDCE4EF)
+  rain_shadow_colour_run(colours, sink.cursor / 8 - buckle_start, 0xFFFFFF)
 }
 
 ///|
 fn rain_shadow_write(sink : MeshSink, skin : RigSkin) -> Unit {
-  rain_shadow_write_coloured(sink, skin, [])
+  rain_shadow_write_coloured(sink, skin, [], rain_shadow_skin_plan())
 }
 
 ///|
@@ -771,7 +843,12 @@ fn rain_shadow_body_geometry() -> (JsFloat32Array, JsArray, RigSkin) {
 fn rain_shadow_body_colours() -> Array[Float] {
   let counting = s_sink_new(4096 * 8, true)
   let colours : Array[Float] = []
-  rain_shadow_write_coloured(counting, rig_skin_new(RAIN_SH_STILL), colours)
+  rain_shadow_write_coloured(
+    counting,
+    rig_skin_new(RAIN_SH_STILL),
+    colours,
+    rain_shadow_skin_plan(),
+  )
   colours
 }
 
@@ -917,8 +994,9 @@ fn rain_shadows_build(state : AppState) -> Array[RainShadowRig] {
       },
       "FX_ShadowAssassin_\{key}_Body",
     )
+    skin_bind(state, rain_shadow_skin_plan(), "rain-shadow-skin", mesh)
     let metallic = 0.32F + rain_hash(index, 7, 643) * 0.10F
-    let roughness = 0.34F + rain_hash(index, 8, 647) * 0.08F
+    let roughness = 0.50F + rain_hash(index, 8, 647) * 0.08F
     let clearcoat = 0.46F + rain_hash(index, 9, 653) * 0.14F
     s_mat(state, mesh, metallic, roughness, emissive=0.0F, clearcoat~)
     let bones : Array[JsValue] = [to_js(root)]

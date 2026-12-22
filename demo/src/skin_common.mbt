@@ -418,6 +418,29 @@ fn skin_scales(
 }
 
 ///|
+// fur: fine streaks across a coat, `across` whole periods of them, over broader
+// waves half as many, drawn out `along` times: a streak is many times longer
+// than it is wide. Returns the albedo multiplier and the relief
+fn skin_fur(
+  a : Float,
+  b : Float,
+  across : Int32,
+  along : Float,
+  seed : Int32,
+) -> (Float, Float) {
+  let fine = s_value_noise(a * Float::from_int(across), b * along, 8, seed) -
+    0.5F
+  let broad = s_value_noise(
+      a * Float::from_int(across / 2),
+      b * along * 0.5F,
+      8,
+      seed + 1,
+    ) -
+    0.5F
+  (1.0F + 0.14F * fine + 0.1F * broad, 0.5F + 0.5F * fine + 0.3F * broad)
+}
+
+///|
 // The axon of a creature: one surface from its hinder end to its nose, read
 // from a table of stations — where the spine passes and how tall and how wide
 // the section is there — through splines, `steps` rings between two stations.

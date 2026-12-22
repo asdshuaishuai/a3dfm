@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, serp_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, serp_skin_debug, sle_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1206,7 +1206,9 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.equal(labels.filter((label) => /^FX_ShadowAssassin_\d{2}_(Arm|Leg)[LR]$/.test(label)).length, 80);
   assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Leg").length, 8);
   assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Knee").length, 8);
-  assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Hoof").length, 8);
+  for (const label of ["Horse_Sleipnir_Body", "Horse_Sleipnir_Neck", "Horse_Sleipnir_Head", "Horse_Sleipnir_Tail", "Horse_Sleipnir_Ear_L", "Horse_Sleipnir_Ear_R", "Horse_Sleipnir_Tack", "Horse_Sleipnir_Armor", "Horse_Sleipnir_Gold"]) {
+    assert.equal(labels.filter((item) => item === label).length, 1, label);
+  }
   assert.equal(labels.filter((label) => label.startsWith("FX_GungnirRain_Spear_")).length, 4);
   assert.equal(labels.filter((label) => label.startsWith("FX_GungnirRain_Trail_")).length, 4);
   assert.equal(labels.filter((label) => label.startsWith("FX_WaterWall_Fragment_")).length, 8);
@@ -1234,7 +1236,11 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   };
   assert.ok(meshByLabel("Maybach_Paint").vertexCount >= 6000, "the Maybach keeps its continuous hero body");
   assert.ok(meshByLabel("God_Odin_Armor").vertexCount >= 2000, "Odin keeps layered hero armour");
-  assert.ok(meshByLabel("Horse_Sleipnir_Body").vertexCount >= 1500, "Sleipnir keeps sculpted hero anatomy");
+  const steedMesh = meshByLabel("Horse_Sleipnir_Body");
+  assert.ok(steedMesh.vertexCount >= 15000, "Sleipnir carries one sculpted hide: barrel, neck and head, eight legs, hooves, feather, mane and tail");
+  assert.equal(steedMesh.bones.length, 22, "Sleipnir is one skinned mesh on root, neck, head, tail, two ears, eight upper and eight lower legs");
+  assert.equal(steedMesh.skin.length, steedMesh.vertexCount * 2, "every steed vertex carries skin words");
+  assert.ok(meshByLabel("Horse_Sleipnir_Tack").vertexCount >= 1500 && meshByLabel("Horse_Sleipnir_Gold").vertexCount >= 2500, "the tack and its gold stand on the body");
   const assassinMesh = meshByLabel("FX_ShadowAssassin_00_Body");
   assert.ok(assassinMesh.vertexCount >= 1600 && assassinMesh.indices.length >= 7000, "the assassins are modelled humanoids, not merged silhouettes");
   assert.equal(assassinMesh.bones.length, 8, "each assassin keeps its own rig");
@@ -2200,6 +2206,79 @@ test("the hart skin is one atlas per map: every albedo texel opaque, the back da
     for (let column = 931; column < 1021; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
   }
   assert.ok(leastEye <= 0.1 * 255 + 1, `the eye is the glossiest thing on the hart (${leastEye})`);
+  let worst = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const x = (normal[at] - 127.5) / 127.5;
+    const y = (normal[at + 1] - 127.5) / 127.5;
+    const z = (normal[at + 2] - 127.5) / 127.5;
+    assert.ok(z > 0, `a normal turned into its surface at texel ${at / 4}`);
+    worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
+  }
+  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+});
+
+
+test("the Sleipnir skin is one atlas per map: every albedo texel opaque, the belly blackest and the flank lightest with the coat one across its seam, a pale blaze down the bridge of a dark face, the muzzle dark and the nose blacker and smoother than the coat, the leg darkening toward the hoof, the hair near black, the hoof dark horn, the ear's cup lighter than its back, the pupil black in an amber eye that is the glossiest thing on it, the normal map a unit field", () => {
+  const albedo = new Uint8Array(sle_skin_debug(0));
+  const normal = new Uint8Array(sle_skin_debug(1));
+  const roughness = new Uint8Array(sle_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 512 * 4);
+  assert.equal(normal.length, 512 * 256 * 4);
+  assert.equal(roughness.length, 512 * 256 * 4);
+  let leastAlpha = 255;
+  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+  assert.equal(leastAlpha, 255);
+  // the axon's rectangle is the atlas's left 640 columns, all of its height: `a` rounds the steed from
+  // its underside (the left and right edges) through its right flank to its back or the bridge of its
+  // face (the middle), and `b` runs from the rump (the bottom) to the nose (the top)
+  const light = ([x, y, w, h]) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        const at = (row * 1024 + column) * 4;
+        sum += (albedo[at] + albedo[at + 1] + albedo[at + 2]) / 3;
+        count += 1;
+      }
+    }
+    return sum / count;
+  };
+  const rough = ([x, y, w, h]) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        sum += roughness[((row >> 1) * 512 + (column >> 1)) * 4];
+        count += 1;
+      }
+    }
+    return sum / count / 255;
+  };
+  const belly = light([2, 110, 8, 40]);
+  const back = light([300, 110, 40, 40]);
+  const flank = light([150, 110, 30, 40]);
+  assert.ok(Math.abs(light([630, 110, 8, 40]) - belly) < 12, "the coat is one across its seam");
+  assert.ok(belly < back * 0.8 && back < flank * 0.9, `the belly reads blackest (${belly.toFixed(0)}), the back between (${back.toFixed(0)}), the flank lightest (${flank.toFixed(0)})`);
+  const blaze = light([314, 378, 12, 22]);
+  const cheek = light([224, 378, 16, 22]);
+  assert.ok(blaze > cheek * 3 && blaze > 80, `a pale blaze runs down the bridge of a dark face (${blaze.toFixed(0)} against the cheek's ${cheek.toFixed(0)})`);
+  const muzzle = light([64, 448, 16, 8]);
+  const nose = light([312, 497, 16, 5]);
+  assert.ok(muzzle < 45 && nose < muzzle * 0.75, `the muzzle reads dark (${muzzle.toFixed(0)}) and the nose blacker (${nose.toFixed(0)})`);
+  assert.ok(rough([312, 497, 16, 5]) < 0.5 && rough([150, 100, 60, 60]) > 0.8, `the nose is smoother than the coat (${rough([312, 497, 16, 5]).toFixed(2)} against ${rough([150, 100, 60, 60]).toFixed(2)})`);
+  // the leg's rectangle runs down the leg along its columns; the hair and the hoof are dark and the hoof smooth
+  assert.ok(light([646, 380, 8, 40]) > light([756, 380, 8, 40]) * 1.12, `the leg darkens toward the hoof (${light([646, 380, 8, 40]).toFixed(0)} against ${light([756, 380, 8, 40]).toFixed(0)})`);
+  assert.ok(light([800, 380, 40, 40]) < 32, `the hair reads near black (${light([800, 380, 40, 40]).toFixed(0)})`);
+  assert.ok(light([912, 276, 32, 24]) < 70 && rough([912, 276, 32, 24]) < 0.55, `the hoof reads dark horn (${light([912, 276, 32, 24]).toFixed(0)}, roughness ${rough([912, 276, 32, 24]).toFixed(2)})`);
+  // the ear's cup faces a quarter of the way up its rectangle and its back three quarters
+  assert.ok(light([986, 284, 24, 8]) > light([986, 348, 24, 8]) * 1.2, `the ear's cup (${light([986, 284, 24, 8]).toFixed(0)}) is lighter than its back (${light([986, 348, 24, 8]).toFixed(0)})`);
+  // the eye: a black pupil at the centre of its disc in an amber iris, and the glossiest thing on the steed
+  assert.ok(light([940, 428, 8, 8]) < 20 && light([920, 428, 6, 8]) > 50, `the pupil reads black (${light([940, 428, 8, 8]).toFixed(0)}) in an amber iris (${light([920, 428, 6, 8]).toFixed(0)})`);
+  let leastEye = 255;
+  for (let row = 387; row < 477; row += 1) {
+    for (let column = 899; column < 989; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
+  }
+  assert.ok(leastEye <= 0.1 * 255 + 1, `the eye is the glossiest thing on the steed (${leastEye})`);
   let worst = 0;
   for (let at = 0; at < normal.length; at += 4) {
     const x = (normal[at] - 127.5) / 127.5;

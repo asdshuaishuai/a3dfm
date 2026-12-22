@@ -19,6 +19,9 @@ priv struct RainOdinRig {
   horse : Int32
   legs : Array[Int32]
   spear : Int32
+  steed_neck : Int32
+  steed_head : Int32
+  steed_tail : Int32
 }
 
 ///|
@@ -273,20 +276,29 @@ fn rain_apply_camera_lens(state : AppState, tick : Int32) -> Unit {
   let mut target = Vec3F::zero()
   let mut found_pos = false
   let mut found_target = false
+  let mut borrowed = false
   for index in 0..<js_array_length(samples) {
     let sample = js_array_get(samples, index)
     if js_int(sample, "target") == 0 {
       let property = js_string(sample, "property")
+      // the engine lets the track of the highest id win, and so does this: a camera on
+      // another track (the bare-model check's) keeps the lens, and the chapter stands back
       if property == "cameraPosition" {
         pos = js_vec3(js_get(sample, "value"))
         found_pos = true
+        if js_int(sample, "id") != 1 {
+          borrowed = true
+        }
       } else if property == "cameraTarget" {
         target = js_vec3(js_get(sample, "value"))
         found_target = true
+        if js_int(sample, "id") != 2 {
+          borrowed = true
+        }
       }
     }
   }
-  if found_pos && found_target {
+  if found_pos && found_target && !borrowed {
     engine_do(state, "cameraFocal", [
       to_js(vec3_array(pos)),
       to_js(vec3_array(target)),

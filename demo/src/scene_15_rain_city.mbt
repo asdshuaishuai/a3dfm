@@ -489,8 +489,58 @@ fn rain_city_detail(
   batches : Array[RainEnvStaticBatch],
   box : Int32,
   towers : Array[RainCityTower],
+  signs : Array[Int32],
 ) -> Unit {
   for tower in towers {
+    let away = if tower.x < 0.0F { -1.0F } else { 1.0F }
+    let toward = -away
+    let kind = (tower.seed % 3).to_int()
+    if tower.near {
+      // two signs standing out of the shop band toward the road
+      for one in 0..<2 {
+        rain_env_static_add(
+          batches,
+          "city-signs-\{kind}",
+          "city-signs",
+          box,
+          s_v(
+            tower.x - away * (tower.width / 2.0F + 1.1F) + toward * 1.50F,
+            RAIN_CITY_STREET + 4.6F + Float::from_int(one) * 0.8F,
+            tower.z +
+            (Float::from_int(one) * 2.0F - 1.0F) * (tower.depth + 1.4F) * 0.27F,
+          ),
+          s_v(0.20F, 5.0F + Float::from_int(one) * 0.7F, 0.80F),
+          0.0F,
+          0xFFFFFF,
+          roughness=0.4F,
+          emissive=0.9F,
+          texture=signs[kind],
+          emissive_texture=signs[kind],
+        )
+      }
+    }
+    // a sign higher on the face toward the road, on a near tower or a far one alike
+    let rise = 13.0F + rain_hash(tower.seed, 3, 991) * 10.0F
+    if rise + 9.0F < tower.height {
+      rain_env_static_add(
+        batches,
+        "city-signs-\{(kind + 1) % 3}",
+        "city-signs",
+        box,
+        s_v(
+          tower.x + toward * (tower.width / 2.0F + 0.42F),
+          RAIN_CITY_STREET + rise,
+          tower.z + (rain_hash(tower.seed, 5, 993) - 0.5F) * tower.depth * 0.5F,
+        ),
+        s_v(0.20F, 6.8F, 1.0F),
+        0.0F,
+        0xFFFFFF,
+        roughness=0.4F,
+        emissive=0.9F,
+        texture=signs[(kind + 1) % 3],
+        emissive_texture=signs[(kind + 1) % 3],
+      )
+    }
     let top = RAIN_CITY_STREET + tower.height
     let half_w = tower.width / 2.0F
     let half_d = tower.depth / 2.0F
@@ -807,5 +857,92 @@ fn rain_city_build(
     }
   }
   rain_city_walls(state, towers)
-  rain_city_detail(batches, box, towers)
+  rain_city_detail(batches, box, towers, rain_city_sign_textures(state))
+}
+
+///|
+// A sign's face: a dark panel with a thin frame and five characters of strokes down it,
+// white, for the batch's colour to light; `seed` picks the strokes
+fn rain_city_sign_map(seed : Int32, colour : Int32) -> JsUint8Array {
+  let wide = 32
+  let tall = 160
+  let data = js_u8_array_new(wide * tall * 4)
+  let mut at = 0
+  for y in 0..<tall {
+    for x in 0..<wide {
+      let cell = (y - 4) / 31
+      let row = (y - 4) % 31
+      let column = x - 4
+      let inside = x >= 4 &&
+        x < 28 &&
+        y >= 4 &&
+        y < 159 &&
+        cell >= 0 &&
+        cell < 5 &&
+        column < 24 &&
+        row < 28
+      let mut lit = false
+      if inside {
+        for stroke in 0..<5 {
+          let h = rain_hash(seed * 7 + cell, stroke, 977)
+          let v = rain_hash(seed * 7 + cell, stroke, 979)
+          if rain_hash(seed * 7 + cell, stroke, 981) > 0.5F {
+            let line = 3 + (v * 22.0F).to_int()
+            if (row - line).abs() <= 1 &&
+              column >= 2 + (h * 4.0F).to_int() &&
+              column <= 20 - ((1.0F - h) * 4.0F).to_int() {
+              lit = true
+            }
+          } else {
+            let line = 3 + (h * 18.0F).to_int()
+            if (column - line).abs() <= 1 &&
+              row >= 2 + (v * 4.0F).to_int() &&
+              row <= 24 - ((1.0F - v) * 4.0F).to_int() {
+              lit = true
+            }
+          }
+        }
+      }
+      if lit {
+        u8_set(data, at, rain_byte(Float::from_int((colour >> 16) & 0xFF)))
+        u8_set(data, at + 1, rain_byte(Float::from_int((colour >> 8) & 0xFF)))
+        u8_set(data, at + 2, rain_byte(Float::from_int(colour & 0xFF)))
+      } else if inside {
+        u8_set(data, at, 30)
+        u8_set(data, at + 1, 26)
+        u8_set(data, at + 2, 34)
+      } else {
+        u8_set(data, at, 10)
+        u8_set(data, at + 1, 12)
+        u8_set(data, at + 2, 16)
+      }
+      u8_set(data, at + 3, 255)
+      at += 4
+    }
+  }
+  data
+}
+
+///|
+// the three sign faces, one a colour of signs
+fn rain_city_sign_textures(state : AppState) -> Array[Int32] {
+  let signs : Array[Int32] = []
+  for kind in 0..<3 {
+    signs.push(
+      s_upload_bytes_cached(
+        state,
+        "rain-city-sign-\{kind}",
+        32,
+        160,
+        @core.TEXTURE_WRAP_CLAMP,
+        fn() -> JsUint8Array {
+          rain_city_sign_map(
+            kind * 13 + 5,
+            [0xFFB054, 0x60DCFF, 0xFF6096][kind],
+          )
+        },
+      ),
+    )
+  }
+  signs
 }

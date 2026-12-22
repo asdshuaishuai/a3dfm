@@ -1,63 +1,4 @@
 ///|
-fn rain_odin_ball_uv(
-  segments : Int32,
-  rings : Int32,
-) -> (Int32, Int32) -> (Float, Float) {
-  fn(i : Int32, j : Int32) -> (Float, Float) {
-    (
-      Float::from_int(j) / Float::from_int(segments),
-      Float::from_int(i) / Float::from_int(rings),
-    )
-  }
-}
-
-///|
-fn rain_odin_ball(
-  sink : MeshSink,
-  centre : Vec3F,
-  radii : Vec3F,
-  segments : Int32,
-  rings : Int32,
-) -> Unit {
-  s_ball(
-    sink,
-    centre,
-    radii,
-    s_rot_identity(),
-    segments,
-    rings,
-    rain_odin_ball_uv(segments, rings),
-  )
-}
-
-///|
-fn rain_odin_loft_y(
-  sink : MeshSink,
-  sections : Array[(Float, Float, Float, Float, Float)],
-  sides : Int32,
-  power~ : Int32 = 2,
-) -> Unit {
-  let rings : Array[Array[Vec3F]] = []
-  let backs : Array[Vec3F] = []
-  for (y, x, z, width, depth) in sections {
-    let centre = s_v(x, y, z)
-    rings.push(
-      s_ring(
-        centre,
-        s_v(1.0F, 0.0F, 0.0F),
-        s_v(0.0F, 0.0F, 1.0F),
-        width,
-        depth,
-        sides,
-        power,
-      ),
-    )
-    backs.push(centre)
-  }
-  s_loft(sink, rings, backs, true, rain_odin_path_uv(sections.length(), sides))
-}
-
-///|
 fn rain_odin_path_uv(
   count : Int32,
   sides : Int32,
@@ -84,17 +25,6 @@ fn rain_odin_hose(
     radii.push(radius(Float::from_int(index) / Float::from_int(count - 1)))
   }
   s_hose(sink, spine, radii, sides, rain_odin_path_uv(count, sides))
-}
-
-///|
-fn rain_odin_line(
-  sink : MeshSink,
-  from : Vec3F,
-  to : Vec3F,
-  radius : Float,
-  sides~ : Int32 = 6,
-) -> Unit {
-  s_hose(sink, [from, to], [radius, radius], sides, rain_odin_path_uv(2, sides))
 }
 
 ///|
@@ -613,289 +543,6 @@ fn rain_odin_horse_gold_mesh(state : AppState) -> Int32 {
 }
 
 ///|
-// where the cloak's centre line passes at `t` of its length from the shoulders,
-// its half width there and how far its sides hang below it: down the rider's
-// back to the saddle, back over the croup, and down behind the rump
-fn rain_odin_cloak_key(t : Float) -> (Float, Float, Float, Float) {
-  let keys = [
-    (0.0F, 0.00F, 0.00F, 0.28F, 0.03F),
-    (0.22F, -0.52F, -0.04F, 0.33F, 0.07F),
-    (0.42F, -0.90F, -0.10F, 0.40F, 0.13F),
-    (0.62F, -0.95F, -0.52F, 0.45F, 0.20F),
-    (0.82F, -1.06F, -0.90F, 0.46F, 0.26F),
-    (1.0F, -1.30F, -1.02F, 0.44F, 0.30F),
-  ]
-  let last = keys[keys.length() - 1]
-  let mut y = last.1
-  let mut z = last.2
-  let mut wide = last.3
-  let mut drape = last.4
-  for index in 1..<keys.length() {
-    let before = keys[index - 1]
-    let after = keys[index]
-    if t <= after.0 {
-      let s = s_smooth((t - before.0) / (after.0 - before.0))
-      y = before.1 + (after.1 - before.1) * s
-      z = before.2 + (after.2 - before.2) * s
-      wide = before.3 + (after.3 - before.3) * s
-      drape = before.4 + (after.4 - before.4) * s
-      break
-    }
-  }
-  (y, z, wide, drape)
-}
-
-///|
-// a point of the cloak: `t` of the way down it and `across` it from one edge to
-// the other, with folds that deepen toward the hem, a hem that waves, and the
-// sides hanging; `offset` lifts it off its other layer
-fn rain_odin_cloak_point(t : Float, across : Float, offset : Float) -> Vec3F {
-  let (y, z, wide, drape) = rain_odin_cloak_key(t)
-  let fold = s_sin(across * 10.9955743F + t * 2.2F) * (0.012F + t * 0.030F) +
-    s_sin(across * 5.4977871F - t * 1.8F) * (0.008F + t * 0.014F)
-  let hem = s_cos(across * 12.5663706F + 0.35F) * 0.070F * t * t * t * t
-  s_v(
-    across * wide * (1.0F + s_sin(t * 3.1415927F) * 0.03F),
-    y - drape * across * across + hem - across * t * 0.02F,
-    z + fold + across * across * (0.05F + 0.10F * t) + offset,
-  )
-}
-
-///|
-// the cloak in two layers that read the cloth of the atlas, and a collar of fur
-// across the shoulders that reads its fur
-fn rain_odin_cloak_mesh(state : AppState) -> Int32 {
-  let plan = odin_skin_plan()
-  s_sink_upload(
-    state,
-    "rain-odin-cloak",
-    fn(sink : MeshSink) {
-      for layer in 0..<2 {
-        let offset = if layer == 0 { -0.010F } else { 0.010F }
-        let rings : Array[Array[Vec3F]] = []
-        let backs : Array[Vec3F] = []
-        for row in 0..<24 {
-          let t = Float::from_int(row) / 23.0F
-          let ring : Array[Vec3F] = []
-          for column in 0..<25 {
-            let across = Float::from_int(column) / 12.0F * 2.0F - 1.0F
-            ring.push(rain_odin_cloak_point(t, across, offset))
-          }
-          rings.push(ring)
-          let (y, z, _, _) = rain_odin_cloak_key(t)
-          backs.push(s_v(0.0F, y, if layer == 0 { z + 1.0F } else { z - 1.0F }))
-        }
-        s_loft(sink, rings, backs, false, fn(i : Int32, j : Int32) {
-          skin_uv(
-            plan,
-            ODN_SK_CLOAK,
-            Float::from_int(j) / 24.0F,
-            Float::from_int(i) / 23.0F,
-          )
-        })
-      }
-      let collar : Array[Vec3F] = []
-      let thick : Array[Float] = []
-      for k in 0..<15 {
-        let s = Float::from_int(k) / 14.0F * 2.0F - 1.0F
-        collar.push(
-          s_v(s * 0.36F, 0.03F - 0.07F * s * s, 0.06F - 0.21F * (1.0F - s * s)),
-        )
-        thick.push(0.050F + s_sin((s + 1.0F) * 1.5707963F) * 0.016F)
-      }
-      s_hose(sink, collar, thick, 10, fn(i : Int32, j : Int32) {
-        skin_uv(
-          plan,
-          ODN_SK_FUR,
-          Float::from_int(j) / 10.0F,
-          0.1F + Float::from_int(i) / 18.0F,
-        )
-      })
-    },
-    capacity=3000,
-  )
-}
-
-///|
-fn rain_odin_cloak_trim_mesh(state : AppState) -> Int32 {
-  s_sink_upload(
-    state,
-    "rain-odin-cloak-trim",
-    fn(sink : MeshSink) {
-      for side in [-1.0F, 1.0F] {
-        let points : Array[Vec3F] = []
-        for row in 0..<18 {
-          points.push(
-            rain_odin_cloak_point(Float::from_int(row) / 17.0F, side, -0.014F),
-          )
-        }
-        rain_odin_hose(sink, points, 25, fn(_t : Float) -> Float { 0.010F }, 6)
-      }
-      let hem : Array[Vec3F] = []
-      for column in 0..<15 {
-        hem.push(
-          rain_odin_cloak_point(
-            1.0F,
-            Float::from_int(column) / 14.0F * 2.0F - 1.0F,
-            -0.014F,
-          ),
-        )
-      }
-      rain_odin_hose(sink, hem, 21, fn(_t : Float) -> Float { 0.010F }, 6)
-    },
-    capacity=600,
-  )
-}
-
-///|
-fn rain_odin_gungnir_shaft_mesh(state : AppState) -> Int32 {
-  s_sink_upload(
-    state,
-    "rain-odin-gungnir-shaft",
-    fn(sink : MeshSink) {
-      rain_odin_hose(
-        sink,
-        [
-          s_v(0.0F, -1.16F, 0.0F),
-          s_v(0.0F, -0.42F, 0.0F),
-          s_v(0.0F, 0.42F, 0.0F),
-          s_v(0.0F, 1.34F, 0.0F),
-        ],
-        12,
-        fn(t : Float) -> Float { 0.027F - t * 0.011F },
-        10,
-      )
-      rain_odin_loop(
-        sink,
-        s_v(0.0F, -0.08F, 0.0F),
-        s_v(1.0F, 0.0F, 0.0F),
-        s_v(0.0F, 0.0F, 1.0F),
-        0.027F,
-        0.027F,
-        0.006F,
-        14,
-      )
-      rain_odin_loop(
-        sink,
-        s_v(0.0F, 0.16F, 0.0F),
-        s_v(1.0F, 0.0F, 0.0F),
-        s_v(0.0F, 0.0F, 1.0F),
-        0.026F,
-        0.026F,
-        0.006F,
-        14,
-      )
-    },
-    capacity=240,
-  )
-}
-
-///|
-fn rain_odin_gungnir_gold_mesh(state : AppState) -> Int32 {
-  s_sink_upload(
-    state,
-    "rain-odin-gungnir-gold",
-    fn(sink : MeshSink) {
-      rain_odin_loft_y(
-        sink,
-        [
-          (1.27F, 0.0F, 0.0F, 0.050F, 0.022F),
-          (1.43F, 0.0F, 0.0F, 0.125F, 0.034F),
-          (1.66F, 0.0F, 0.0F, 0.095F, 0.027F),
-          (1.86F, 0.0F, 0.0F, 0.045F, 0.016F),
-          (2.02F, 0.0F, 0.0F, 0.002F, 0.002F),
-        ],
-        4,
-      )
-      rain_odin_hose(
-        sink,
-        [
-          s_v(-0.23F, 1.34F, 0.0F),
-          s_v(-0.12F, 1.27F, 0.0F),
-          s_v(0.0F, 1.25F, 0.0F),
-          s_v(0.12F, 1.27F, 0.0F),
-          s_v(0.23F, 1.34F, 0.0F),
-        ],
-        11,
-        fn(t : Float) -> Float { 0.012F + s_sin(t * 3.1415927F) * 0.010F },
-        8,
-      )
-      rain_odin_ball(
-        sink,
-        s_v(0.0F, 1.255F, 0.0F),
-        s_v(0.048F, 0.058F, 0.048F),
-        12,
-        8,
-      )
-    },
-    capacity=180,
-  )
-}
-
-///|
-fn rain_odin_gungnir_runes_mesh(state : AppState) -> Int32 {
-  s_sink_upload(
-    state,
-    "rain-odin-gungnir-runes",
-    fn(sink : MeshSink) {
-      rain_odin_line(
-        sink,
-        s_v(0.0F, -0.92F, 0.027F),
-        s_v(0.0F, 1.20F, 0.017F),
-        0.0045F,
-      )
-      for y in [-0.72F, -0.34F, 0.04F, 0.42F, 0.80F, 1.12F] {
-        s_disc(
-          sink,
-          s_v(0.0F, y, 0.0F),
-          s_v(0.0F, 1.0F, 0.0F),
-          0.023F,
-          0.027F,
-          12,
-          fn(i : Int32, j : Int32) {
-            (Float::from_int(j) / 2.0F, Float::from_int(i) / 12.0F)
-          },
-        )
-      }
-      rain_odin_line(
-        sink,
-        s_v(0.0F, 1.34F, 0.035F),
-        s_v(0.0F, 1.91F, 0.006F),
-        0.005F,
-      )
-    },
-    capacity=180,
-  )
-}
-
-///|
-// the wings on the helm: five feathers a side that sweep back and up from
-// above the ears, and one standing up from the crown
-fn rain_odin_helm_wings_mesh(state : AppState) -> Int32 {
-  s_sink_upload(state, "rain-odin-helm-wings", fn(sink : MeshSink) {
-    for side in [-1.0F, 1.0F] {
-      for index in 0..<5 {
-        let t = Float::from_int(index) / 4.0F
-        rain_odin_feather(
-          sink,
-          s_v(side * 0.112F, 1.445F - t * 0.030F, -0.020F - t * 0.010F),
-          s_v(side * (0.30F + t * 0.13F), 1.66F - t * 0.42F, -0.09F - t * 0.20F),
-          0.056F - t * 0.010F,
-          0.012F,
-        )
-      }
-    }
-    rain_odin_feather(
-      sink,
-      s_v(0.0F, 1.520F, -0.030F),
-      s_v(0.0F, 1.760F, -0.110F),
-      0.060F,
-      0.018F,
-    )
-  })
-}
-
-///|
 fn rain_odin_surface_height(
   kind : String,
   seed : Int32,
@@ -1076,11 +723,14 @@ fn rain_odin_material(
 }
 
 ///|
+// Odin on Sleipnir: the steed with its tack — the saddle, its straps and the reins up to the
+// rider's two clips — its armour and the gold on it; the rider on the figure's skeleton, his
+// sway and the horse's nod and tail over the loop
 fn rain_odin_build(state : AppState, road_y : Float) -> RainOdinRig {
-  let horse = rain_root(state, s_v(0.0F, road_y, -7.2F), "Horse_Sleipnir")
+  let horse = rain_root(state, s_v(0.0, road_y, -7.2), "Horse_Sleipnir")
   let steed = rain_sleipnir_bind(state, horse)
-  let odin = rain_odin_bind(state, horse)
-  let seat = s_v(0.0F, 1.58F, -0.04F)
+  let seat = s_v(0.0, 1.58, -0.04)
+  let odin = rain_odin_bind(state, horse, seat)
   let tack = rain_mesh_part(
     state,
     horse,
@@ -1099,10 +749,10 @@ fn rain_odin_build(state : AppState, road_y : Float) -> RainOdinRig {
     state,
     tack,
     "leather",
-    0.04F,
-    0.64F,
-    clearcoat=0.08F,
-    uv_scale=5.0F,
+    0.04,
+    0.64,
+    clearcoat=0.08,
+    uv_scale=5.0,
   )
   let horse_armor = rain_mesh_part(
     state,
@@ -1118,10 +768,10 @@ fn rain_odin_build(state : AppState, road_y : Float) -> RainOdinRig {
     state,
     horse_armor,
     "armor",
-    0.88F,
-    0.34F,
-    clearcoat=0.18F,
-    uv_scale=2.5F,
+    0.88,
+    0.34,
+    clearcoat=0.18,
+    uv_scale=2.5,
   )
   let horse_gold = rain_mesh_part(
     state,
@@ -1137,160 +787,37 @@ fn rain_odin_build(state : AppState, road_y : Float) -> RainOdinRig {
     state,
     horse_gold,
     "gold",
-    0.92F,
-    0.26F,
-    emissive=0.04F,
-    uv_scale=3.0F,
+    0.92,
+    0.26,
+    emissive=0.04,
+    uv_scale=3.0,
   )
-  let root = odin.root
-  let helm_wings = rain_mesh_part(
-    state,
-    root,
-    rain_odin_helm_wings_mesh(state),
-    Vec3F::zero(),
-    Vec3F::one(),
-    Vec3F::zero(),
-    0xC0923D,
-    "God_Odin_HelmWings",
-  )
-  rain_odin_material(
-    state,
-    helm_wings,
-    "gold",
-    0.90F,
-    0.24F,
-    emissive=0.08F,
-    uv_scale=3.0F,
-  )
-  let cloak = rain_root(state, s_v(0.0F, 0.92F, -0.15F), "God_Odin_CloakPivot")
-  engine_do(state, "parent", [to_js(cloak), to_js(root)])
-  let cloak_mesh = rain_mesh_part(
-    state,
-    cloak,
-    rain_odin_cloak_mesh(state),
-    Vec3F::zero(),
-    Vec3F::one(),
-    Vec3F::zero(),
-    0xFFFFFF,
-    "God_Odin_Cloak",
-  )
-  skin_bind(state, odin_skin_plan(), "rain-odin-skin", cloak_mesh)
-  s_mat(state, cloak_mesh, 0.0F, 0.92F)
-  let cloak_trim = rain_mesh_part(
-    state,
-    cloak,
-    rain_odin_cloak_trim_mesh(state),
-    Vec3F::zero(),
-    Vec3F::one(),
-    Vec3F::zero(),
-    0xA8792D,
-    "God_Odin_CloakTrim",
-  )
-  rain_odin_material(
-    state,
-    cloak_trim,
-    "gold",
-    0.90F,
-    0.30F,
-    emissive=0.03F,
-    uv_scale=3.0F,
-  )
-  let spear = rain_root(state, odin.spear, "Prop_Gungnir")
-  engine_do(state, "parent", [to_js(spear), to_js(root)])
-  let shaft = rain_mesh_part(
-    state,
-    spear,
-    rain_odin_gungnir_shaft_mesh(state),
-    Vec3F::zero(),
-    Vec3F::one(),
-    Vec3F::zero(),
-    0x171E28,
-    "Prop_Gungnir_Shaft",
-  )
-  rain_odin_material(
-    state,
-    shaft,
-    "leather",
-    0.72F,
-    0.30F,
-    clearcoat=0.16F,
-    uv_scale=4.0F,
-  )
-  let blade = rain_mesh_part(
-    state,
-    spear,
-    rain_odin_gungnir_gold_mesh(state),
-    Vec3F::zero(),
-    Vec3F::one(),
-    Vec3F::zero(),
-    0xC0923D,
-    "Prop_Gungnir_Blade",
-  )
-  rain_odin_material(
-    state,
-    blade,
-    "gold",
-    0.94F,
-    0.20F,
-    emissive=0.12F,
-    uv_scale=3.0F,
-  )
-  let runes = rain_mesh_part(
-    state,
-    spear,
-    rain_odin_gungnir_runes_mesh(state),
-    Vec3F::zero(),
-    Vec3F::one(),
-    Vec3F::zero(),
-    0xD8A84A,
-    "Prop_Gungnir_Runes",
-  )
-  s_mat(state, runes, 0.20F, 0.20F, emissive=2.6F)
-  s_track_keys(state, 60, root, "rotation", "loop", "smooth", 360, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(90.0F, 0.012F, 0.0F, 0.006F),
-    s_key4(180.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(270.0F, -0.010F, 0.0F, -0.006F),
-    s_key4(360.0F, 0.0F, 0.0F, 0.0F),
-  ])
-  s_track_keys(state, 61, cloak, "rotation", "loop", "smooth", 360, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(90.0F, -0.022F, 0.0F, -0.018F),
-    s_key4(180.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(270.0F, 0.026F, 0.0F, 0.020F),
-    s_key4(360.0F, 0.0F, 0.0F, 0.0F),
+  s_track_keys(state, 60, odin.root, "rotation", "loop", "smooth", 360, [
+    s_key4(0.0, 0.0, 0.0, 0.0),
+    s_key4(90.0, 0.012, 0.0, 0.006),
+    s_key4(180.0, 0.0, 0.0, 0.0),
+    s_key4(270.0, -0.01, 0.0, -0.006),
+    s_key4(360.0, 0.0, 0.0, 0.0),
   ])
   s_track_keys(state, 62, steed.neck, "rotation", "loop", "smooth", 240, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(60.0F, 0.014F, 0.0F, 0.022F),
-    s_key4(120.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(180.0F, -0.012F, 0.0F, -0.020F),
-    s_key4(240.0F, 0.0F, 0.0F, 0.0F),
+    s_key4(0.0, 0.0, 0.0, 0.0),
+    s_key4(60.0, 0.014, 0.0, 0.022),
+    s_key4(120.0, 0.0, 0.0, 0.0),
+    s_key4(180.0, -0.012, 0.0, -0.02),
+    s_key4(240.0, 0.0, 0.0, 0.0),
   ])
   s_track_keys(state, 63, steed.tail, "rotation", "loop", "smooth", 300, [
-    s_key4(0.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(75.0F, -0.055F, 0.0F, 0.070F),
-    s_key4(150.0F, 0.0F, 0.0F, 0.0F),
-    s_key4(225.0F, 0.060F, 0.0F, -0.075F),
-    s_key4(300.0F, 0.0F, 0.0F, 0.0F),
-  ])
-  s_track_keys(state, 64, spear, "rotation", "loop", "smooth", RAIN_LOOP, [
-    s_key4(0.0F, 0.06F, 0.0F, -0.10F),
-    s_key4(1800.0F, 0.06F, 0.0F, -0.10F),
-    s_key4(1860.0F, -0.32F, 0.0F, -0.28F),
-    s_key4(1980.0F, 0.48F, 0.0F, 0.18F),
-    s_key4(2100.0F, 0.06F, 0.0F, -0.10F),
-    s_key4(2280.0F, -0.24F, 0.0F, -0.22F),
-    s_key4(2360.0F, 0.52F, 0.0F, 0.20F),
-    s_key4(2440.0F, 0.12F, 0.0F, -0.04F),
-    s_key4(2700.0F, 0.06F, 0.0F, -0.10F),
-    s_key4(Float::from_int(RAIN_LOOP), 0.06F, 0.0F, -0.10F),
+    s_key4(0.0, 0.0, 0.0, 0.0),
+    s_key4(75.0, -0.055, 0.0, 0.07),
+    s_key4(150.0, 0.0, 0.0, 0.0),
+    s_key4(225.0, 0.06, 0.0, -0.075),
+    s_key4(300.0, 0.0, 0.0, 0.0),
   ])
   RainOdinRig::{
-    root,
+    root: odin.root,
     horse,
     legs: steed.legs,
-    spear,
+    spear: odin.spear_prop,
     steed_neck: steed.neck,
     steed_head: steed.head,
     steed_tail: steed.tail,

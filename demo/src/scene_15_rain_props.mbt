@@ -1,30 +1,4 @@
 ///|
-fn rain_props_hose_uv(
-  count : Int32,
-  sides : Int32,
-) -> (Int32, Int32) -> (Float, Float) {
-  fn(i, j) {
-    (
-      Float::from_int(i) / Float::from_int(count - 1),
-      Float::from_int(j) / Float::from_int(sides),
-    )
-  }
-}
-
-///|
-fn rain_props_ball_uv(
-  segments : Int32,
-  rings : Int32,
-) -> (Int32, Int32) -> (Float, Float) {
-  fn(i, j) {
-    (
-      Float::from_int(j) / Float::from_int(segments),
-      Float::from_int(i) / Float::from_int(rings),
-    )
-  }
-}
-
-///|
 fn rain_case_build(state : AppState) -> (Int32, Int32) {
   let root = rain_root(state, s_v(-1.1F, 1.2F, 0.8F), "Prop_Case")
   let unit = s_build_box(state, 1.0F, 1.0F, 1.0F)

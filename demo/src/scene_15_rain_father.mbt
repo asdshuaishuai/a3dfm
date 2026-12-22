@@ -1,2493 +1,1198 @@
 ///|
-const RAIN_F_STILL : Int32 = 0
+// The father as a figure of bricks (`brick_common`): black hair swept back, a stern face printed
+// with a day's stubble, a grey vest and a buckled belt under a long navy coat with a standing
+// collar, gloves and boots, and a long blade in his right clip. Where he stands and what he does
+// is a table of placements solved by the rig, eased key by key — a strike gathers and whips, a
+// recovery runs out — with his feet planted on the road step by step, so he walks under the
+// cameras that follow him instead of sliding.
 
 ///|
-const RAIN_F_PELVIS : Int32 = 1
-
-///|
-const RAIN_F_SPINE : Int32 = 2
-
-///|
-const RAIN_F_CHEST : Int32 = 3
-
-///|
-const RAIN_F_HEAD : Int32 = 4
-
-///|
-const RAIN_F_ARM_L : Int32 = 5
-
-///|
-const RAIN_F_FORE_L : Int32 = 6
-
-///|
-const RAIN_F_HAND_L : Int32 = 7
-
-///|
-const RAIN_F_ARM_R : Int32 = 8
-
-///|
-const RAIN_F_FORE_R : Int32 = 9
-
-///|
-const RAIN_F_HAND_R : Int32 = 10
-
-///|
-const RAIN_F_THIGH_L : Int32 = 11
-
-///|
-const RAIN_F_SHIN_L : Int32 = 12
-
-///|
-const RAIN_F_FOOT_L : Int32 = 13
-
-///|
-const RAIN_F_THIGH_R : Int32 = 14
-
-///|
-const RAIN_F_SHIN_R : Int32 = 15
-
-///|
-const RAIN_F_FOOT_R : Int32 = 16
-
-///|
-const RAIN_F_BONES : Int32 = 17
-
-///|
+// the first of the seventeen tracks his skeleton is sampled into
 const RAIN_F_TRACK : Int32 = 22
 
 ///|
 const RAIN_F_STEP : Int32 = 3
 
 ///|
-const RAIN_F_SK_COAT : Int32 = 0
+// the tick his figure is written at: the first placement, standing on the road
+const RAIN_F_STILL : Int32 = 0
 
 ///|
-const RAIN_F_SK_LAPEL : Int32 = 1
+// how the way into a key is eased: both ways smooth; a strike, held back and then whipped
+// through in its last four tenths; a recovery, off at once and settling out
+const RAIN_F_EASE : Int32 = 0
 
 ///|
-const RAIN_F_SK_LEATHER : Int32 = 2
+const RAIN_F_STRIKE : Int32 = 1
 
 ///|
-const RAIN_F_SK_TROUSERS : Int32 = 3
+const RAIN_F_RECOVER : Int32 = 2
 
 ///|
-const RAIN_F_SK_SKIN : Int32 = 4
-
-///|
-const RAIN_F_SK_HAIR : Int32 = 5
-
-///|
-const RAIN_F_SK_FACE : Int32 = 6
-
-///|
-const RAIN_F_SK_METAL : Int32 = 7
-
-///|
-const RAIN_F_SK_EYE : Int32 = 8
-
-///|
-const RAIN_F_SK_LINING : Int32 = 9
-
-///|
-const RAIN_F_SK_REGIONS : Int32 = 10
-
-///|
-priv struct RainFatherPose {
-  mut hip : Vec3F
-  yaw : Float
-  mut lean : Float
-  roll : Float
-  twist : Float
-  head_yaw : Float
-  head_pitch : Float
-  mut hand_l : Vec3F
-  mut hand_r : Vec3F
-  mut foot_l : Vec3F
-  mut foot_r : Vec3F
-  pole_l : Vec3F
-  pole_r : Vec3F
-  knee_pole : Vec3F
-}
-
-///|
-fn rain_father_pose(
-  hip~ : Vec3F = s_v(0.0F, 0.96F, 0.0F),
-  yaw~ : Float = 0.0F,
-  lean~ : Float = 0.0F,
-  roll~ : Float = 0.0F,
-  twist~ : Float = 0.0F,
-  head_yaw~ : Float = 0.0F,
-  head_pitch~ : Float = 0.0F,
-  hand_l~ : Vec3F = s_v(-0.31F, 0.93F, 0.02F),
-  hand_r~ : Vec3F = s_v(0.31F, 0.93F, 0.02F),
-  foot_l~ : Vec3F = s_v(-0.14F, 0.12F, 0.03F),
-  foot_r~ : Vec3F = s_v(0.14F, 0.12F, 0.03F),
-  pole_l~ : Vec3F = s_v(-0.62F, 1.10F, 0.28F),
-  pole_r~ : Vec3F = s_v(0.62F, 1.10F, 0.28F),
-  knee_pole~ : Vec3F = s_v(0.0F, 0.52F, -1.0F),
-) -> RainFatherPose {
-  RainFatherPose::{
-    hip,
-    yaw,
-    lean,
-    roll,
-    twist,
-    head_yaw,
-    head_pitch,
-    hand_l,
-    hand_r,
-    foot_l,
-    foot_r,
-    pole_l,
-    pole_r,
-    knee_pole,
+// the colours of the father's parts: a warm skin, near-black hair, a navy coat and sleeves, a
+// grey vest, charcoal trousers, a black belt, gloves and boots
+fn rain_father_colours() -> BrickColours {
+  BrickColours::{
+    skin: 0xD9A577,
+    hair: 0x241F1D,
+    torso: 0x596070,
+    hips: 0x1C1816,
+    legs: 0x262B35,
+    boots: 0x14161A,
+    arms: 0x32537F,
+    hands: 0x14161A,
+    coat: 0x32537F,
+    trim: 0x1C1816,
   }
 }
 
 ///|
-let rain_father_keys : Array[(Int32, RainFatherPose)] = [
-  (0, rain_father_pose()),
-  (120, rain_father_pose(head_yaw=-0.08F, head_pitch=0.02F)),
+// his face, printed over the front of the head: black eyes under heavy brows that come down
+// toward the nose, a hard mouth, and the stubble of a day dotted over the jaw and the lip. The
+// print's a runs across the face, half way at its middle, and its b up it
+fn rain_father_face(a : Float, b : Float) -> Int32 {
+  let skin = rain_father_colours().skin
+  let ink = 0x15110F
+  let across = s_abs(a - 0.5F)
+  let jaw = (1.0F - s_sstep(0.27F, 0.34F, b)) *
+    s_sstep(0.16F, 0.26F, a) *
+    (1.0F - s_sstep(0.74F, 0.84F, a))
+  let dot = pel_hash(
+    (a * 256.0F).floor().to_int(),
+    (b * 128.0F).floor().to_int(),
+    17,
+  )
+  let mut colour = s_mix_colour(
+    skin,
+    0x6B523F,
+    jaw * s_sstep(0.34F, 0.62F, dot),
+  )
+  // the eyes, each with a glint
+  for side in [-1.0F, 1.0F] {
+    let eye = brick_ellipse(
+      a,
+      b,
+      0.5F + side * 0.15F,
+      0.5F,
+      0.05F,
+      0.07F,
+      0.14F,
+    )
+    colour = s_mix_colour(colour, ink, eye)
+    let glint = brick_ellipse(
+      a,
+      b,
+      0.5F + side * 0.132F,
+      0.522F,
+      0.012F,
+      0.016F,
+      0.3F,
+    )
+    colour = s_mix_colour(colour, 0xF2F2EE, glint * 0.9F)
+  }
+  // the brows: a bar over each eye, lower at its inner end
+  if across > 0.05F && across < 0.235F {
+    let line = 0.612F + (across - 0.05F) * 0.26F
+    let brow = brick_line(s_abs(b - line), 0.018F, 0.032F) *
+      shape_brow_end(across)
+    colour = s_mix_colour(colour, 0x1C1714, brow)
+  }
+  // the mouth: a line that turns down at its ends
+  if across < 0.12F {
+    let mouth = 0.25F - 0.024F * s_sstep(0.05F, 0.115F, across)
+    colour = s_mix_colour(
+      colour,
+      0x3A201C,
+      brick_line(s_abs(b - mouth), 0.006F, 0.013F) *
+      (1.0F - s_sstep(0.105F, 0.12F, across)),
+    )
+    let lower = brick_line(s_abs(b - (mouth - 0.045F)), 0.004F, 0.01F)
+    colour = s_mix_colour(
+      colour,
+      0x8A6248,
+      lower * (1.0F - s_sstep(0.07F, 0.1F, across)),
+    )
+  }
+  colour
+}
+
+///|
+// the brow fades out toward the temple
+fn shape_brow_end(across : Float) -> Float {
+  1.0F - s_sstep(0.2F, 0.235F, across)
+}
+
+///|
+// what is printed on the father: his face over the head's front; over the torso, which the coat
+// leaves open down its front (three quarters round it), the vest with its buttons and the shirt
+// at the neck; over the hips, a buckle on the belt
+fn rain_father_print(region : Int32, a : Float, b : Float) -> Int32 {
+  if region == BRICK_SK_FACE {
+    rain_father_face(a, b)
+  } else if region == BRICK_SK_TORSO {
+    let colours = rain_father_colours()
+    let front = s_abs(a - 0.75F)
+    let edge = if b > 0.84F { 0.0F } else { 0.07F }
+    if front > edge && front < 0.215F {
+      colours.arms
+    } else if b > 0.9F && front < 0.075F {
+      0xB9BEC6
+    } else {
+      let mut button = 0.0F
+      for height in [0.25F, 0.4F, 0.55F, 0.7F] {
+        if brick_in_ellipse(a, b, 0.75F, height, 0.011F, 0.03F) {
+          button = 1.0F
+        }
+      }
+      if button > 0.0F {
+        0x15110F
+      } else {
+        -1
+      }
+    }
+  } else if region == BRICK_SK_HIPS {
+    let front = s_abs(a - 0.75F)
+    if front < 0.016F && s_abs(b - 0.5F) < 0.16F {
+      0x1C1816
+    } else if front < 0.03F && s_abs(b - 0.5F) < 0.28F {
+      0xC8B060
+    } else {
+      -1
+    }
+  } else {
+    -1
+  }
+}
+
+///|
+// the atlas of the father's parts
+fn rain_father_plan() -> SkinPlan {
+  brick_plan(BrickColours::atlas(rain_father_colours()), rain_father_print)
+}
+
+///|
+// where he is placed through the chapter, key by key: the point his pelvis turns about, how the
+// body stands on it, where the head is turned, and where the hands reach, in his own frame. The
+// feet are where they stand before his first step and through his two leaps; after that the
+// steps place them. The blade is told where to point at the keys that name it, and points that
+// way until the next of them. Each key says how the way into it is eased
+let rain_father_keys : Array[(Int32, Int32, BrickPose)] = [
+  (
+    0,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8000F, 0.0000F),
+      foot_l=s_v(-0.1190F, 0.1300F, 0.0219F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.360, 0.860, -0.060),
+      hand_r=s_v(0.360, 0.860, -0.060),
+    ),
+  ),
+  (
+    120,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8000F, 0.0000F),
+      head_yaw=-0.0800F,
+      head_pitch=0.0200F,
+      foot_l=s_v(-0.1190F, 0.1300F, 0.0219F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.360, 0.860, -0.060),
+      hand_r=s_v(0.360, 0.860, -0.060),
+    ),
+  ),
   (
     180,
-    rain_father_pose(
-      lean=-0.06F,
-      twist=-0.28F,
-      hand_l=s_v(-0.40F, 1.20F, 0.24F),
-      hand_r=s_v(0.34F, 1.00F, 0.04F),
-      head_yaw=0.18F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8000F, 0.0000F),
+      lean=-0.0600F,
+      twist=-0.2800F,
+      head_yaw=0.1800F,
+      foot_l=s_v(-0.1190F, 0.1300F, 0.0219F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.300, 1.220, 0.100),
+      hand_r=s_v(0.360, 0.900, -0.020),
     ),
   ),
   (
     225,
-    rain_father_pose(
-      lean=-0.14F,
-      twist=0.38F,
-      hand_l=s_v(-0.20F, 1.27F, -0.52F),
-      hand_r=s_v(0.35F, 0.98F, 0.08F),
-      head_yaw=-0.12F,
+    1,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8000F, 0.0000F),
+      lean=-0.1400F,
+      twist=0.3800F,
+      head_yaw=-0.1200F,
+      foot_l=s_v(-0.1190F, 0.1300F, 0.0219F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.140, 1.180, -0.460),
+      hand_r=s_v(0.360, 0.880, -0.020),
     ),
   ),
   (
     270,
-    rain_father_pose(
-      lean=-0.08F,
-      twist=0.16F,
-      hand_l=s_v(-0.13F, 1.02F, -0.40F),
-      hand_r=s_v(0.33F, 0.95F, 0.05F),
+    2,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8000F, 0.0000F),
+      lean=-0.0800F,
+      twist=0.1600F,
+      foot_l=s_v(-0.1190F, 0.1300F, 0.0219F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.220, 1.000, -0.340),
+      hand_r=s_v(0.360, 0.860, -0.020),
     ),
   ),
   (
     330,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.94F, 0.0F),
-      lean=0.08F,
-      hand_l=s_v(-0.32F, 1.00F, -0.18F),
-      hand_r=s_v(0.32F, 1.00F, 0.20F),
-      foot_l=s_v(-0.14F, 0.12F, -0.20F),
-      foot_r=s_v(0.14F, 0.12F, 0.22F),
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7854F, 0.0000F),
+      lean=0.0800F,
+      foot_l=s_v(-0.1190F, 0.1300F, -0.1460F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.340, 0.950, -0.160),
+      hand_r=s_v(0.340, 0.950, -0.100),
     ),
   ),
   (
     420,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.95F, 0.0F),
-      lean=0.09F,
-      hand_l=s_v(-0.32F, 1.00F, 0.20F),
-      hand_r=s_v(0.32F, 1.00F, -0.18F),
-      foot_l=s_v(-0.14F, 0.12F, 0.22F),
-      foot_r=s_v(0.14F, 0.12F, -0.20F),
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7927F, 0.0000F),
+      lean=0.0900F,
+      foot_l=s_v(-0.1190F, 0.1300F, 0.1606F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.240, 1.020, -0.300),
+      hand_r=s_v(0.260, 1.040, -0.260),
     ),
   ),
   (
     510,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.94F, 0.0F),
-      yaw=-0.12F,
-      lean=0.07F,
-      twist=-0.18F,
-      hand_l=s_v(-0.34F, 1.04F, -0.16F),
-      hand_r=s_v(0.30F, 0.98F, 0.20F),
-      foot_l=s_v(-0.16F, 0.12F, -0.18F),
-      foot_r=s_v(0.16F, 0.12F, 0.20F),
-      head_yaw=0.22F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7854F, 0.0000F),
+      yaw=-0.1200F,
+      lean=0.0700F,
+      twist=-0.1800F,
+      head_yaw=0.2200F,
+      foot_l=s_v(-0.1360F, 0.1300F, -0.1314F),
+      foot_r=s_v(0.1360F, 0.1300F, 0.1460F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.220, 1.020, -0.320),
+      hand_r=s_v(0.280, 1.060, -0.220),
     ),
   ),
   (
     600,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.95F, 0.0F),
-      yaw=-0.20F,
-      lean=0.06F,
-      twist=-0.30F,
-      hand_l=s_v(-0.35F, 1.02F, 0.18F),
-      hand_r=s_v(0.30F, 1.00F, -0.16F),
-      foot_l=s_v(-0.16F, 0.12F, 0.18F),
-      foot_r=s_v(0.16F, 0.12F, -0.18F),
-      head_yaw=0.32F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7927F, 0.0000F),
+      yaw=-0.2000F,
+      lean=0.0600F,
+      twist=-0.3000F,
+      head_yaw=0.3200F,
+      foot_l=s_v(-0.1360F, 0.1300F, 0.1314F),
+      foot_r=s_v(0.1360F, 0.1300F, -0.1314F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.220, 1.000, -0.320),
+      hand_r=s_v(0.260, 1.050, -0.260),
     ),
   ),
   (
     690,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.90F, 0.0F),
-      yaw=-0.28F,
-      lean=0.02F,
-      twist=-0.42F,
-      hand_l=s_v(-0.38F, 1.06F, 0.10F),
-      hand_r=s_v(0.28F, 1.02F, -0.08F),
-      foot_l=s_v(-0.18F, 0.12F, 0.10F),
-      foot_r=s_v(0.18F, 0.12F, -0.12F),
-      head_yaw=0.42F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7562F, 0.0000F),
+      yaw=-0.2800F,
+      lean=0.0200F,
+      twist=-0.4200F,
+      head_yaw=0.4200F,
+      foot_l=s_v(-0.1530F, 0.1300F, 0.0730F),
+      foot_r=s_v(0.1530F, 0.1300F, -0.0876F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.240, 1.000, -0.300),
+      hand_r=s_v(0.240, 1.020, -0.300),
     ),
   ),
   (
     750,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.92F, 0.0F),
-      yaw=-0.10F,
-      twist=-0.20F,
-      hand_l=s_v(-0.36F, 1.08F, 0.02F),
-      hand_r=s_v(0.30F, 1.04F, -0.04F),
-      foot_l=s_v(-0.18F, 0.12F, 0.06F),
-      foot_r=s_v(0.18F, 0.12F, -0.08F),
-      head_yaw=0.20F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7708F, 0.0000F),
+      yaw=-0.1000F,
+      twist=-0.2000F,
+      head_yaw=0.2000F,
+      foot_l=s_v(-0.1530F, 0.1300F, 0.0438F),
+      foot_r=s_v(0.1530F, 0.1300F, -0.0584F),
+      blade_r=s_v(1.0000F, -0.2500F, 0.1500F),
+      hand_l=s_v(-0.260, 1.020, -0.260),
+      hand_r=s_v(0.300, 1.050, -0.160),
     ),
   ),
   (
     840,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.90F, 0.0F),
-      lean=-0.08F,
-      twist=-0.58F,
-      hand_l=s_v(-0.22F, 1.18F, -0.12F),
-      hand_r=s_v(0.50F, 1.36F, 0.28F),
-      foot_l=s_v(-0.20F, 0.12F, 0.08F),
-      foot_r=s_v(0.20F, 0.12F, -0.10F),
-      head_yaw=-0.28F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7562F, 0.0000F),
+      lean=-0.0800F,
+      twist=-0.5800F,
+      head_yaw=-0.2800F,
+      foot_l=s_v(-0.1700F, 0.1300F, 0.0584F),
+      foot_r=s_v(0.1700F, 0.1300F, -0.0730F),
+      blade_r=s_v(0.3000F, 0.9000F, 0.3500F),
+      hand_l=s_v(-0.200, 1.100, -0.300),
+      hand_r=s_v(0.500, 1.200, 0.140),
     ),
   ),
   (
     900,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.88F, 0.0F),
-      lean=-0.20F,
-      twist=0.76F,
-      hand_l=s_v(-0.18F, 1.12F, -0.22F),
-      hand_r=s_v(-0.40F, 1.16F, -0.48F),
-      foot_l=s_v(-0.22F, 0.12F, 0.12F),
-      foot_r=s_v(0.22F, 0.12F, -0.14F),
-      head_yaw=0.32F,
+    1,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7416F, 0.0000F),
+      lean=-0.2000F,
+      twist=0.7600F,
+      head_yaw=0.3200F,
+      foot_l=s_v(-0.1870F, 0.1300F, 0.0876F),
+      foot_r=s_v(0.1870F, 0.1300F, -0.1022F),
+      blade_r=s_v(-0.8500F, 0.1000F, -0.5000F),
+      hand_l=s_v(-0.140, 1.020, -0.400),
+      hand_r=s_v(-0.020, 1.120, -0.440),
     ),
   ),
   (
     960,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.86F, 0.0F),
-      lean=-0.16F,
-      twist=0.44F,
-      hand_l=s_v(-0.16F, 1.02F, -0.18F),
-      hand_r=s_v(-0.50F, 0.96F, -0.22F),
-      foot_l=s_v(-0.24F, 0.12F, 0.14F),
-      foot_r=s_v(0.24F, 0.12F, -0.16F),
-      head_yaw=0.18F,
+    2,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7270F, 0.0000F),
+      lean=-0.1600F,
+      twist=0.4400F,
+      head_yaw=0.1800F,
+      foot_l=s_v(-0.2040F, 0.1300F, 0.1022F),
+      foot_r=s_v(0.2040F, 0.1300F, -0.1168F),
+      blade_r=s_v(-0.6000F, 0.3000F, -0.5000F),
+      hand_l=s_v(-0.180, 0.980, -0.340),
+      hand_r=s_v(0.020, 1.020, -0.300),
     ),
   ),
   (
     1020,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.80F, 0.0F),
-      lean=-0.24F,
-      twist=0.18F,
-      hand_l=s_v(-0.42F, 1.08F, -0.22F),
-      hand_r=s_v(0.46F, 1.00F, -0.38F),
-      foot_l=s_v(-0.29F, 0.12F, 0.16F),
-      foot_r=s_v(0.29F, 0.12F, -0.18F),
-      head_yaw=-0.12F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6832F, 0.0000F),
+      lean=-0.2400F,
+      twist=0.1800F,
+      head_yaw=-0.1200F,
+      foot_l=s_v(-0.2465F, 0.1300F, 0.1168F),
+      foot_r=s_v(0.2465F, 0.1300F, -0.1314F),
+      blade_r=s_v(-0.2000F, -0.6000F, -0.5000F),
+      hand_l=s_v(-0.300, 0.960, -0.260),
+      hand_r=s_v(0.340, 0.980, -0.300),
     ),
   ),
   (
     1080,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.77F, 0.0F),
-      lean=-0.28F,
-      twist=0.10F,
-      hand_l=s_v(-0.44F, 1.06F, -0.26F),
-      hand_r=s_v(0.52F, 0.92F, -0.52F),
-      foot_l=s_v(-0.31F, 0.12F, 0.18F),
-      foot_r=s_v(0.31F, 0.12F, -0.20F),
-      head_yaw=-0.16F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6613F, 0.0000F),
+      lean=-0.2800F,
+      twist=0.1000F,
+      head_yaw=-0.1600F,
+      foot_l=s_v(-0.2635F, 0.1300F, 0.1314F),
+      foot_r=s_v(0.2635F, 0.1300F, -0.1460F),
+      blade_r=s_v(0.6000F, -0.3000F, -0.3000F),
+      hand_l=s_v(-0.280, 0.920, -0.320),
+      hand_r=s_v(0.300, 0.940, -0.300),
     ),
   ),
   (
     1200,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.82F, 0.0F),
-      lean=-0.22F,
-      twist=-0.12F,
-      hand_l=s_v(-0.40F, 1.10F, -0.18F),
-      hand_r=s_v(0.48F, 1.02F, -0.44F),
-      foot_l=s_v(-0.30F, 0.12F, 0.16F),
-      foot_r=s_v(0.30F, 0.12F, -0.18F),
-      head_yaw=0.12F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6978F, 0.0000F),
+      lean=-0.2200F,
+      twist=-0.1200F,
+      head_yaw=0.1200F,
+      foot_l=s_v(-0.2550F, 0.1300F, 0.1168F),
+      foot_r=s_v(0.2550F, 0.1300F, -0.1314F),
+      blade_r=s_v(0.6000F, -0.3000F, -0.3000F),
+      hand_l=s_v(-0.240, 0.980, -0.340),
+      hand_r=s_v(0.280, 1.020, -0.280),
     ),
   ),
   (
     1320,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.84F, 0.0F),
-      lean=-0.12F,
-      twist=-0.52F,
-      hand_l=s_v(-0.24F, 1.20F, -0.08F),
-      hand_r=s_v(0.52F, 1.34F, 0.22F),
-      foot_l=s_v(-0.28F, 0.12F, 0.14F),
-      foot_r=s_v(0.28F, 0.12F, -0.16F),
-      head_yaw=-0.24F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7124F, 0.0000F),
+      lean=-0.1200F,
+      twist=-0.5200F,
+      head_yaw=-0.2400F,
+      foot_l=s_v(-0.2380F, 0.1300F, 0.1022F),
+      foot_r=s_v(0.2380F, 0.1300F, -0.1168F),
+      blade_r=s_v(0.3000F, 0.9000F, 0.3500F),
+      hand_l=s_v(-0.180, 1.080, -0.320),
+      hand_r=s_v(0.500, 1.180, 0.120),
     ),
   ),
   (
     1410,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.80F, 0.0F),
-      lean=-0.26F,
-      twist=0.82F,
-      hand_l=s_v(-0.20F, 1.12F, -0.24F),
-      hand_r=s_v(-0.52F, 1.06F, -0.52F),
-      foot_l=s_v(-0.31F, 0.12F, 0.18F),
-      foot_r=s_v(0.31F, 0.12F, -0.20F),
-      head_yaw=0.30F,
+    1,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6832F, 0.0000F),
+      lean=-0.2600F,
+      twist=0.8200F,
+      head_yaw=0.3000F,
+      foot_l=s_v(-0.2635F, 0.1300F, 0.1314F),
+      foot_r=s_v(0.2635F, 0.1300F, -0.1460F),
+      blade_r=s_v(-0.8500F, 0.1000F, -0.5000F),
+      hand_l=s_v(-0.120, 1.000, -0.400),
+      hand_r=s_v(0.000, 1.100, -0.440),
     ),
   ),
   (
     1500,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.78F, 0.0F),
-      lean=-0.30F,
-      twist=0.56F,
-      hand_l=s_v(-0.18F, 1.00F, -0.20F),
-      hand_r=s_v(-0.48F, 0.86F, -0.36F),
-      foot_l=s_v(-0.32F, 0.12F, 0.20F),
-      foot_r=s_v(0.32F, 0.12F, -0.22F),
-      head_yaw=0.16F,
+    2,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6686F, 0.0000F),
+      lean=-0.3000F,
+      twist=0.5600F,
+      head_yaw=0.1600F,
+      foot_l=s_v(-0.2720F, 0.1300F, 0.1460F),
+      foot_r=s_v(0.2720F, 0.1300F, -0.1606F),
+      blade_r=s_v(-0.7000F, 0.0000F, -0.5000F),
+      hand_l=s_v(-0.180, 0.920, -0.320),
+      hand_r=s_v(0.060, 0.980, -0.340),
     ),
   ),
   (
     1620,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.86F, 0.0F),
-      lean=-0.12F,
-      twist=0.16F,
-      hand_l=s_v(-0.34F, 1.06F, -0.12F),
-      hand_r=s_v(-0.30F, 0.94F, -0.24F),
-      foot_l=s_v(-0.26F, 0.12F, 0.14F),
-      foot_r=s_v(0.26F, 0.12F, -0.16F),
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7270F, 0.0000F),
+      lean=-0.1200F,
+      twist=0.1600F,
+      foot_l=s_v(-0.2210F, 0.1300F, 0.1022F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(0.6000F, -0.4000F, -0.3000F),
+      hand_l=s_v(-0.260, 0.980, -0.260),
+      hand_r=s_v(0.200, 0.980, -0.300),
     ),
   ),
   (
     1740,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.94F, 0.0F),
-      lean=0.02F,
-      hand_l=s_v(-0.32F, 0.98F, 0.02F),
-      hand_r=s_v(0.34F, 0.96F, -0.08F),
-      foot_l=s_v(-0.18F, 0.12F, 0.06F),
-      foot_r=s_v(0.18F, 0.12F, -0.06F),
-      head_yaw=-0.10F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7854F, 0.0000F),
+      lean=0.0200F,
+      head_yaw=-0.1000F,
+      foot_l=s_v(-0.1530F, 0.1300F, 0.0438F),
+      foot_r=s_v(0.1530F, 0.1300F, -0.0438F),
+      blade_r=s_v(0.6000F, -0.4000F, -0.3000F),
+      hand_l=s_v(-0.320, 0.920, -0.160),
+      hand_r=s_v(0.340, 0.920, -0.140),
     ),
   ),
   (
     1800,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.72F, 0.0F),
-      lean=-0.32F,
-      hand_l=s_v(-0.40F, 1.02F, 0.18F),
-      hand_r=s_v(0.42F, 1.10F, 0.22F),
-      foot_l=s_v(-0.26F, 0.12F, 0.18F),
-      foot_r=s_v(0.26F, 0.12F, -0.18F),
-      head_pitch=0.10F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6248F, 0.0000F),
+      lean=-0.3200F,
+      head_pitch=0.1000F,
+      foot_l=s_v(-0.2210F, 0.1300F, 0.1314F),
+      foot_r=s_v(0.2210F, 0.1300F, -0.1314F),
+      blade_r=s_v(0.7000F, -0.3000F, 0.1000F),
+      hand_l=s_v(-0.300, 0.880, -0.280),
+      hand_r=s_v(0.320, 0.900, -0.260),
     ),
   ),
   (
     1860,
-    rain_father_pose(
-      hip=s_v(0.0F, 1.16F, 0.0F),
-      lean=-0.10F,
-      hand_l=s_v(-0.34F, 1.52F, 0.06F),
-      hand_r=s_v(0.24F, 1.92F, 0.12F),
-      foot_l=s_v(-0.20F, 0.42F, 0.24F),
-      foot_r=s_v(0.20F, 0.38F, -0.20F),
-      head_pitch=0.16F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.9460F, 0.0000F),
+      lean=-0.1000F,
+      head_pitch=0.1600F,
+      foot_l=s_v(-0.1700F, 0.3490F, 0.1752F),
+      foot_r=s_v(0.1700F, 0.3198F, -0.1460F),
+      blade_r=s_v(0.4000F, 0.7000F, -0.5000F),
+      hand_l=s_v(-0.340, 1.200, -0.200),
+      hand_r=s_v(0.360, 1.280, -0.120),
     ),
   ),
   (
     1920,
-    rain_father_pose(
-      hip=s_v(0.0F, 1.24F, 0.0F),
-      lean=-0.24F,
-      twist=0.62F,
-      hand_l=s_v(-0.22F, 1.42F, -0.28F),
-      hand_r=s_v(-0.46F, 1.54F, -0.56F),
-      foot_l=s_v(-0.22F, 0.48F, 0.30F),
-      foot_r=s_v(0.24F, 0.44F, -0.26F),
-      head_yaw=0.24F,
-      head_pitch=0.08F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 1.0044F, 0.0000F),
+      lean=-0.2400F,
+      twist=0.6200F,
+      head_yaw=0.2400F,
+      head_pitch=0.0800F,
+      foot_l=s_v(-0.1870F, 0.3928F, 0.2190F),
+      foot_r=s_v(0.2040F, 0.3636F, -0.1898F),
+      blade_r=s_v(0.8000F, 0.1000F, -0.4000F),
+      hand_l=s_v(-0.200, 1.060, -0.360),
+      hand_r=s_v(0.100, 1.180, -0.400),
     ),
   ),
   (
     1980,
-    rain_father_pose(
-      hip=s_v(0.0F, 1.04F, 0.0F),
-      lean=-0.18F,
-      twist=0.30F,
-      hand_l=s_v(-0.20F, 1.22F, -0.20F),
-      hand_r=s_v(-0.50F, 1.18F, -0.40F),
-      foot_l=s_v(-0.22F, 0.30F, 0.22F),
-      foot_r=s_v(0.22F, 0.28F, -0.20F),
-      head_yaw=0.12F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8584F, 0.0000F),
+      lean=-0.1800F,
+      twist=0.3000F,
+      head_yaw=0.1200F,
+      foot_l=s_v(-0.1870F, 0.2614F, 0.1606F),
+      foot_r=s_v(0.1870F, 0.2468F, -0.1460F),
+      blade_r=s_v(0.8000F, 0.1000F, -0.4000F),
+      hand_l=s_v(-0.260, 1.000, -0.260),
+      hand_r=s_v(0.220, 1.040, -0.340),
     ),
   ),
   (
     2040,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.70F, 0.0F),
-      lean=-0.34F,
-      hand_l=s_v(-0.42F, 0.94F, -0.16F),
-      hand_r=s_v(-0.44F, 0.90F, -0.30F),
-      foot_l=s_v(-0.28F, 0.12F, 0.20F),
-      foot_r=s_v(0.28F, 0.12F, -0.22F),
-      head_pitch=0.04F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6102F, 0.0000F),
+      lean=-0.3400F,
+      head_pitch=0.0400F,
+      foot_l=s_v(-0.2380F, 0.1300F, 0.1460F),
+      foot_r=s_v(0.2380F, 0.1300F, -0.1606F),
+      blade_r=s_v(0.3000F, -0.5000F, -0.7000F),
+      hand_l=s_v(-0.340, 0.860, -0.220),
+      hand_r=s_v(0.300, 0.900, -0.300),
     ),
   ),
   (
     2100,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.88F, 0.0F),
-      lean=0.24F,
-      roll=-0.12F,
-      twist=-0.34F,
-      hand_l=s_v(-0.42F, 1.14F, 0.12F),
-      hand_r=s_v(0.46F, 1.22F, 0.20F),
-      foot_l=s_v(-0.22F, 0.12F, 0.12F),
-      foot_r=s_v(0.22F, 0.12F, -0.14F),
-      head_yaw=-0.30F,
-      head_pitch=-0.08F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7416F, 0.0000F),
+      lean=0.2400F,
+      roll=-0.1200F,
+      twist=-0.3400F,
+      head_yaw=-0.3000F,
+      head_pitch=-0.0800F,
+      foot_l=s_v(-0.1870F, 0.1300F, 0.0876F),
+      foot_r=s_v(0.1870F, 0.1300F, -0.1022F),
+      blade_r=s_v(0.2000F, 0.9000F, 0.3000F),
+      hand_l=s_v(-0.300, 1.040, -0.140),
+      hand_r=s_v(0.480, 1.120, 0.100),
     ),
   ),
   (
     2160,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.74F, 0.0F),
-      lean=0.36F,
-      roll=-0.24F,
-      twist=-0.42F,
-      hand_l=s_v(-0.46F, 1.00F, 0.18F),
-      hand_r=s_v(0.50F, 1.06F, 0.26F),
-      foot_l=s_v(-0.24F, 0.12F, 0.16F),
-      foot_r=s_v(0.24F, 0.12F, -0.18F),
-      head_yaw=-0.36F,
-      head_pitch=-0.12F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.6394F, 0.0000F),
+      lean=0.3600F,
+      roll=-0.2400F,
+      twist=-0.4200F,
+      head_yaw=-0.3600F,
+      head_pitch=-0.1200F,
+      foot_l=s_v(-0.2040F, 0.1300F, 0.1168F),
+      foot_r=s_v(0.2040F, 0.1300F, -0.1314F),
+      blade_r=s_v(0.2000F, 0.9000F, 0.3000F),
+      hand_l=s_v(-0.300, 0.960, -0.200),
+      hand_r=s_v(0.440, 1.040, 0.140),
     ),
   ),
   (
     2220,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.46F, 0.0F),
-      lean=0.62F,
-      roll=-0.42F,
-      twist=-0.30F,
-      hand_l=s_v(-0.50F, 0.66F, 0.24F),
-      hand_r=s_v(0.52F, 0.72F, 0.30F),
-      foot_l=s_v(-0.26F, 0.12F, 0.24F),
-      foot_r=s_v(0.26F, 0.12F, -0.24F),
-      head_yaw=-0.28F,
-      head_pitch=-0.18F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.4350F, 0.0000F),
+      lean=0.6200F,
+      roll=-0.4200F,
+      twist=-0.3000F,
+      head_yaw=-0.2800F,
+      head_pitch=-0.1800F,
+      foot_l=s_v(-0.2210F, 0.1300F, 0.1752F),
+      foot_r=s_v(0.2210F, 0.1300F, -0.1752F),
+      blade_r=s_v(0.2000F, 0.9000F, 0.3500F),
+      hand_l=s_v(-0.300, 0.740, -0.240),
+      hand_r=s_v(0.460, 0.800, 0.100),
     ),
   ),
   (
     2280,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.28F, 0.0F),
-      lean=0.78F,
-      roll=-0.62F,
-      twist=-0.16F,
-      hand_l=s_v(-0.48F, 0.34F, 0.30F),
-      hand_r=s_v(0.50F, 0.38F, 0.34F),
-      foot_l=s_v(-0.28F, 0.12F, 0.28F),
-      foot_r=s_v(0.28F, 0.12F, -0.28F),
-      head_yaw=-0.20F,
-      head_pitch=-0.22F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.3036F, 0.0000F),
+      lean=0.7800F,
+      roll=-0.6200F,
+      twist=-0.1600F,
+      head_yaw=-0.2000F,
+      head_pitch=-0.2200F,
+      foot_l=s_v(-0.2380F, 0.1300F, 0.2044F),
+      foot_r=s_v(0.2380F, 0.1300F, -0.2044F),
+      blade_r=s_v(0.2000F, 0.9500F, 0.2500F),
+      hand_l=s_v(-0.220, 0.860, -0.300),
+      hand_r=s_v(0.360, 1.100, 0.140),
     ),
   ),
   (
     2340,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.28F, 0.0F),
-      lean=0.78F,
-      roll=-0.62F,
-      twist=-0.16F,
-      hand_l=s_v(-0.48F, 0.34F, 0.30F),
-      hand_r=s_v(0.50F, 0.38F, 0.34F),
-      foot_l=s_v(-0.28F, 0.12F, 0.28F),
-      foot_r=s_v(0.28F, 0.12F, -0.28F),
-      head_yaw=-0.20F,
-      head_pitch=-0.22F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.3036F, 0.0000F),
+      lean=0.7800F,
+      roll=-0.6200F,
+      twist=-0.1600F,
+      head_yaw=-0.2000F,
+      head_pitch=-0.2200F,
+      foot_l=s_v(-0.2380F, 0.1300F, 0.2044F),
+      foot_r=s_v(0.2380F, 0.1300F, -0.2044F),
+      blade_r=s_v(0.2000F, 0.9500F, 0.2500F),
+      hand_l=s_v(-0.220, 0.860, -0.300),
+      hand_r=s_v(0.360, 1.100, 0.140),
     ),
   ),
   (
     2400,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.64F, 0.0F),
-      lean=0.34F,
-      roll=-0.18F,
-      hand_l=s_v(-0.44F, 0.88F, 0.18F),
-      hand_r=s_v(0.44F, 0.92F, 0.20F),
-      foot_l=s_v(-0.24F, 0.12F, 0.18F),
-      foot_r=s_v(0.24F, 0.12F, -0.20F),
-      head_yaw=-0.12F,
+    1,
+    brick_pose(
+      hip=s_v(0.0000F, 0.5664F, 0.0000F),
+      lean=0.3400F,
+      roll=-0.1800F,
+      head_yaw=-0.1200F,
+      foot_l=s_v(-0.2040F, 0.1300F, 0.1314F),
+      foot_r=s_v(0.2040F, 0.1300F, -0.1460F),
+      blade_r=s_v(0.1000F, -0.5000F, -0.8500F),
+      hand_l=s_v(-0.240, 0.760, -0.440),
+      hand_r=s_v(0.160, 0.800, -0.500),
     ),
   ),
   (
     2460,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.98F, 0.0F),
-      lean=-0.16F,
-      hand_l=s_v(-0.46F, 1.22F, 0.06F),
-      hand_r=s_v(0.46F, 1.22F, 0.06F),
-      foot_l=s_v(-0.20F, 0.12F, 0.10F),
-      foot_r=s_v(0.20F, 0.12F, -0.10F),
-      head_yaw=0.08F,
-      head_pitch=0.28F,
+    2,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8146F, 0.0000F),
+      lean=-0.1600F,
+      head_yaw=0.0800F,
+      head_pitch=0.2800F,
+      foot_l=s_v(-0.1700F, 0.1300F, 0.0730F),
+      foot_r=s_v(0.1700F, 0.1300F, -0.0730F),
+      blade_r=s_v(0.8000F, -0.5000F, 0.1000F),
+      hand_l=s_v(-0.460, 1.100, 0.040),
+      hand_r=s_v(0.460, 1.100, 0.040),
     ),
   ),
   (
     2520,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.98F, 0.0F),
-      lean=-0.12F,
-      hand_l=s_v(-0.48F, 1.20F, 0.02F),
-      hand_r=s_v(0.48F, 1.20F, 0.02F),
-      foot_l=s_v(-0.20F, 0.12F, 0.10F),
-      foot_r=s_v(0.20F, 0.12F, -0.10F),
-      head_yaw=-0.08F,
-      head_pitch=0.24F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.8146F, 0.0000F),
+      lean=-0.1200F,
+      head_yaw=-0.0800F,
+      head_pitch=0.2400F,
+      foot_l=s_v(-0.1700F, 0.1300F, 0.0730F),
+      foot_r=s_v(0.1700F, 0.1300F, -0.0730F),
+      blade_r=s_v(0.8000F, -0.6000F, 0.1000F),
+      hand_l=s_v(-0.440, 1.040, 0.020),
+      hand_r=s_v(0.440, 1.040, 0.020),
     ),
   ),
   (
     2580,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.92F, 0.0F),
-      lean=-0.06F,
-      twist=-0.52F,
-      hand_l=s_v(-0.26F, 1.10F, -0.10F),
-      hand_r=s_v(0.46F, 1.36F, 0.26F),
-      foot_l=s_v(-0.20F, 0.12F, 0.10F),
-      foot_r=s_v(0.20F, 0.12F, -0.12F),
-      head_yaw=-0.24F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7708F, 0.0000F),
+      lean=-0.0600F,
+      twist=-0.5200F,
+      head_yaw=-0.2400F,
+      foot_l=s_v(-0.1700F, 0.1300F, 0.0730F),
+      foot_r=s_v(0.1700F, 0.1300F, -0.0876F),
+      blade_r=s_v(0.2000F, 0.9000F, 0.4000F),
+      hand_l=s_v(-0.220, 0.980, -0.220),
+      hand_r=s_v(0.480, 1.160, 0.200),
     ),
   ),
   (
     2640,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.90F, 0.0F),
-      lean=-0.16F,
-      twist=0.54F,
-      hand_l=s_v(-0.22F, 1.06F, -0.16F),
-      hand_r=s_v(0.18F, 1.26F, -0.58F),
-      foot_l=s_v(-0.22F, 0.12F, 0.12F),
-      foot_r=s_v(0.22F, 0.12F, -0.14F),
-      head_yaw=0.22F,
+    1,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7562F, 0.0000F),
+      lean=-0.1600F,
+      twist=0.5400F,
+      head_yaw=0.2200F,
+      foot_l=s_v(-0.1870F, 0.1300F, 0.0876F),
+      foot_r=s_v(0.1870F, 0.1300F, -0.1022F),
+      blade_r=s_v(0.1000F, 0.6000F, -0.7000F),
+      hand_l=s_v(-0.240, 0.960, -0.160),
+      hand_r=s_v(0.160, 1.100, -0.520),
     ),
   ),
   (
     2660,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.94F, 0.0F),
-      lean=-0.12F,
-      twist=0.38F,
-      hand_l=s_v(-0.34F, 1.16F, -0.02F),
-      hand_r=s_v(0.24F, 1.68F, -0.22F),
-      foot_l=s_v(-0.20F, 0.12F, 0.10F),
-      foot_r=s_v(0.20F, 0.12F, -0.12F),
-      head_yaw=0.42F,
-      head_pitch=-0.08F,
+    2,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7854F, 0.0000F),
+      lean=-0.1200F,
+      twist=0.3800F,
+      head_yaw=0.4200F,
+      head_pitch=-0.0800F,
+      foot_l=s_v(-0.1700F, 0.1300F, 0.0730F),
+      foot_r=s_v(0.1700F, 0.1300F, -0.0876F),
+      blade_r=s_v(0.1000F, 0.9000F, -0.3000F),
+      hand_l=s_v(-0.300, 0.940, -0.100),
+      hand_r=s_v(0.240, 1.360, -0.300),
     ),
   ),
   (
     2700,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.92F, 0.0F),
-      lean=-0.08F,
-      twist=0.20F,
-      hand_l=s_v(-0.28F, 1.00F, -0.12F),
-      hand_r=s_v(0.12F, 0.96F, -0.38F),
-      foot_l=s_v(-0.18F, 0.12F, 0.10F),
-      foot_r=s_v(0.18F, 0.12F, -0.10F),
-      head_yaw=0.10F,
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7708F, 0.0000F),
+      lean=-0.0800F,
+      twist=0.2000F,
+      head_yaw=0.1000F,
+      foot_l=s_v(-0.1530F, 0.1300F, 0.0730F),
+      foot_r=s_v(0.1530F, 0.1300F, -0.0730F),
+      blade_r=s_v(0.1000F, 0.9000F, -0.3000F),
+      hand_l=s_v(-0.340, 0.900, -0.100),
+      hand_r=s_v(0.300, 0.960, -0.260),
     ),
   ),
   (
     2760,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.95F, 0.0F),
-      lean=0.04F,
-      hand_l=s_v(-0.32F, 0.98F, 0.04F),
-      hand_r=s_v(0.32F, 0.98F, 0.04F),
-      foot_l=s_v(-0.16F, 0.12F, 0.08F),
-      foot_r=s_v(0.16F, 0.12F, -0.08F),
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7927F, 0.0000F),
+      lean=0.0400F,
+      foot_l=s_v(-0.1360F, 0.1300F, 0.0584F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(0.1000F, 0.9000F, -0.3000F),
+      hand_l=s_v(-0.360, 0.860, -0.060),
+      hand_r=s_v(0.360, 0.860, -0.060),
     ),
   ),
   (
     2880,
-    rain_father_pose(
-      hip=s_v(0.0F, 0.95F, 0.0F),
-      lean=0.04F,
-      hand_l=s_v(-0.32F, 0.98F, 0.04F),
-      hand_r=s_v(0.32F, 0.98F, 0.04F),
-      foot_l=s_v(-0.16F, 0.12F, 0.08F),
-      foot_r=s_v(0.16F, 0.12F, -0.08F),
+    0,
+    brick_pose(
+      hip=s_v(0.0000F, 0.7927F, 0.0000F),
+      lean=0.0400F,
+      foot_l=s_v(-0.1360F, 0.1300F, 0.0584F),
+      foot_r=s_v(0.1190F, 0.1300F, 0.0219F),
+      blade_r=s_v(0.1000F, 0.9000F, -0.3000F),
+      hand_l=s_v(-0.360, 0.860, -0.060),
+      hand_r=s_v(0.360, 0.860, -0.060),
     ),
   ),
 ]
 
 ///|
-fn rain_father_mix(
-  a : RainFatherPose,
-  b : RainFatherPose,
-  t : Float,
-) -> RainFatherPose {
-  rain_father_pose(
-    hip=s_lerp(a.hip, b.hip, t),
-    yaw=a.yaw + (b.yaw - a.yaw) * t,
-    lean=a.lean + (b.lean - a.lean) * t,
-    roll=a.roll + (b.roll - a.roll) * t,
-    twist=a.twist + (b.twist - a.twist) * t,
-    head_yaw=a.head_yaw + (b.head_yaw - a.head_yaw) * t,
-    head_pitch=a.head_pitch + (b.head_pitch - a.head_pitch) * t,
-    hand_l=s_lerp(a.hand_l, b.hand_l, t),
-    hand_r=s_lerp(a.hand_r, b.hand_r, t),
-    foot_l=s_lerp(a.foot_l, b.foot_l, t),
-    foot_r=s_lerp(a.foot_r, b.foot_r, t),
-    pole_l=s_lerp(a.pole_l, b.pole_l, t),
-    pole_r=s_lerp(a.pole_r, b.pole_r, t),
-    knee_pole=s_lerp(a.knee_pole, b.knee_pole, t),
-  )
+// a table of (tick, value) read at a tick, the way into the later key smooth, as the engine
+// reads a smooth track
+fn rain_key_at(table : Array[(Int32, Float)], tick : Int32) -> Float {
+  let mut index = 0
+  while index + 1 < table.length() && tick > table[index + 1].0 {
+    index += 1
+  }
+  if index + 1 >= table.length() {
+    return table[table.length() - 1].1
+  }
+  let (from, a) = table[index]
+  let (to, b) = table[index + 1]
+  a +
+  (b - a) * s_smooth(Float::from_int(tick - from) / Float::from_int(to - from))
 }
 
 ///|
-fn rain_father_pose_at(tick : Int32) -> RainFatherPose {
+// a table of (tick, x, y, z) read the same way
+fn rain_key_vec(
+  table : Array[(Int32, Float, Float, Float)],
+  tick : Int32,
+) -> Vec3F {
+  let mut index = 0
+  while index + 1 < table.length() && tick > table[index + 1].0 {
+    index += 1
+  }
+  if index + 1 >= table.length() {
+    let (_, x, y, z) = table[table.length() - 1]
+    return s_v(x, y, z)
+  }
+  let (from, ax, ay, az) = table[index]
+  let (to, bx, by, bz) = table[index + 1]
+  let t = s_smooth(Float::from_int(tick - from) / Float::from_int(to - from))
+  s_v(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t)
+}
+
+///|
+// where his root stands through the chapter and how it is turned: the keys the page's two tracks
+// of him carry, read here the way the engine reads them, so his feet can be planted on the road
+// under a root that moves. Heights are over the road; the two between 2160 and 2580 are the leap
+// and the fall
+let rain_father_path : Array[(Int32, Float, Float, Float)] = [
+  (0, -0.9F, 0.0F, 0.5F),
+  (300, -0.9F, 0.0F, 0.5F),
+  (600, -0.8F, 0.0F, -0.2F),
+  (900, -0.7F, 0.0F, -1.2F),
+  (1200, -0.9F, 0.0F, -2.4F),
+  (1500, -0.5F, 0.0F, -3.2F),
+  (1800, -0.4F, 0.0F, -3.8F),
+  (2160, -0.2F, 0.0F, -4.4F),
+  (2340, -0.4F, 1.4F, -4.6F),
+  (2460, -0.9F, 0.2F, -3.4F),
+  (2580, -1.0F, 0.0F, -2.8F),
+  (2700, -1.0F, 0.0F, -2.6F),
+  (2880, -1.0F, 0.0F, -2.6F),
+]
+
+///|
+let rain_father_turns : Array[(Int32, Float)] = [
+  (0, 0.0F),
+  (600, 0.0F),
+  (720, 2.4F),
+  (780, 0.0F),
+  (2340, 0.0F),
+  (2580, 2.7F),
+  (2700, 0.0F),
+  (2880, 0.0F),
+]
+
+///|
+fn rain_father_root_at(tick : Int32, road_y : Float) -> Vec3F {
+  let place = rain_key_vec(rain_father_path, tick)
+  s_v(place.x, place.y + road_y, place.z)
+}
+
+///|
+fn rain_father_root_yaw_at(tick : Int32) -> Float {
+  rain_key_at(rain_father_turns, tick)
+}
+
+///|
+// where his feet come down: the tick each lands, which foot, where in his root's frame, and how
+// long the step takes. The case is thrown standing. He walks up the road in four steps, pivots on
+// his left foot as he turns for the last stand and plants the right for the cut, then four steps
+// to the middle of the bridge. In the domain each cut is a lunge and a recovery. He hops a
+// shadow's blade and lands, gathers and leaps — through both of which his feet are the
+// placement's own — and staggers to a stop when he comes down, where he stays for the throw
+let rain_father_steps : Array[BrickStep] = [
+  BrickStep::{
+    tick: 345,
+    side: -1,
+    at: s_v(-0.13F, BRICK_ANKLE, -0.3F),
+    swing: 16,
+  },
+  BrickStep::{
+    tick: 435,
+    side: 1,
+    at: s_v(0.14F, BRICK_ANKLE, -0.34F),
+    swing: 16,
+  },
+  BrickStep::{
+    tick: 525,
+    side: -1,
+    at: s_v(-0.14F, BRICK_ANKLE, -0.38F),
+    swing: 16,
+  },
+  BrickStep::{
+    tick: 615,
+    side: 1,
+    at: s_v(0.15F, BRICK_ANKLE, -0.3F),
+    swing: 16,
+  },
+  BrickStep::{
+    tick: 690,
+    side: -1,
+    at: s_v(-0.34F, BRICK_ANKLE, 0.14F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 762,
+    side: 1,
+    at: s_v(0.36F, BRICK_ANKLE, -0.24F),
+    swing: 16,
+  },
+  BrickStep::{
+    tick: 850,
+    side: -1,
+    at: s_v(-0.18F, BRICK_ANKLE, -0.36F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 935,
+    side: 1,
+    at: s_v(0.15F, BRICK_ANKLE, -0.34F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1015,
+    side: -1,
+    at: s_v(-0.15F, BRICK_ANKLE, -0.36F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1095,
+    side: 1,
+    at: s_v(0.17F, BRICK_ANKLE, -0.36F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1175,
+    side: -1,
+    at: s_v(-0.2F, BRICK_ANKLE, -0.22F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1255,
+    side: 1,
+    at: s_v(0.2F, BRICK_ANKLE, -0.5F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 1320,
+    side: -1,
+    at: s_v(-0.22F, BRICK_ANKLE, 0.02F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1400,
+    side: 1,
+    at: s_v(0.18F, BRICK_ANKLE, -0.48F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 1470,
+    side: -1,
+    at: s_v(-0.22F, BRICK_ANKLE, -0.1F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1600,
+    side: -1,
+    at: s_v(-0.2F, BRICK_ANKLE, -0.46F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 1680,
+    side: 1,
+    at: s_v(0.18F, BRICK_ANKLE, -0.14F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1750,
+    side: -1,
+    at: s_v(-0.16F, BRICK_ANKLE, -0.2F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 1835,
+    side: 1,
+    at: s_v(0.18F, BRICK_ANKLE, -0.3F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 1990,
+    side: -1,
+    at: s_v(-0.2F, BRICK_ANKLE, -0.3F),
+    swing: 10,
+  },
+  BrickStep::{
+    tick: 2030,
+    side: 1,
+    at: s_v(0.2F, BRICK_ANKLE, -0.06F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 2100,
+    side: -1,
+    at: s_v(-0.18F, BRICK_ANKLE, -0.16F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 2160,
+    side: 1,
+    at: s_v(0.16F, BRICK_ANKLE, -0.1F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 2490,
+    side: -1,
+    at: s_v(-0.3F, BRICK_ANKLE, -0.18F),
+    swing: 10,
+  },
+  BrickStep::{
+    tick: 2530,
+    side: 1,
+    at: s_v(0.26F, BRICK_ANKLE, 0.06F),
+    swing: 12,
+  },
+  BrickStep::{
+    tick: 2600,
+    side: -1,
+    at: s_v(-0.18F, BRICK_ANKLE, 0.0F),
+    swing: 14,
+  },
+  BrickStep::{
+    tick: 2650,
+    side: 1,
+    at: s_v(0.15F, BRICK_ANKLE, -0.08F),
+    swing: 12,
+  },
+]
+
+///|
+// the two spans his feet are off the road: the hop through the spear rain and the leap
+let rain_father_air : Array[(Int32, Int32)] = [(1852, 1988), (2282, 2488)]
+
+///|
+// the placement at a tick, eased into the key it is on its way to
+fn rain_father_pose_at(tick : Int32) -> BrickPose {
   let keys = rain_father_keys
   if tick <= keys[0].0 {
-    return keys[0].1
+    return keys[0].2
   }
   let mut index = 0
   while index + 1 < keys.length() && tick > keys[index + 1].0 {
     index += 1
   }
   if index + 1 >= keys.length() {
-    return keys[keys.length() - 1].1
+    return keys[keys.length() - 1].2
   }
-  let a = keys[index]
-  let b = keys[index + 1]
-  let t = s_smooth(Float::from_int(tick - a.0) / Float::from_int(b.0 - a.0))
-  rain_father_mix(a.1, b.1, t)
+  let (from, _, a) = keys[index]
+  let (to, ease, b) = keys[index + 1]
+  let t = s_clamp01(Float::from_int(tick - from) / Float::from_int(to - from))
+  let way = if ease == RAIN_F_STRIKE {
+    s_smooth(s_clamp01((t - 0.55F) / 0.45F))
+  } else if ease == RAIN_F_RECOVER {
+    1.0F - o_pow(1.0F - t, 2.4F)
+  } else if ease == RAIN_F_EASE {
+    s_smooth(t)
+  } else {
+    s_smooth(t)
+  }
+  brick_mix(a, b, way)
 }
 
 ///|
-fn rain_father_animated_pose(tick : Int32) -> RainFatherPose {
+// his skeleton at a tick: the placement, settled under the feet as they come down, and with the
+// feet planted on the road step by step under the root's own way along it
+fn rain_father_skeleton(tick : Int32, road_y : Float) -> Array[RigBone] {
   let pose = rain_father_pose_at(tick)
-  let run_a = s_sstep(300.0F, 340.0F, Float::from_int(tick)) *
-    (1.0F - s_sstep(680.0F, 720.0F, Float::from_int(tick)))
-  let run_b = s_sstep(2720.0F, 2760.0F, Float::from_int(tick)) *
-    (1.0F - s_sstep(2820.0F, 2860.0F, Float::from_int(tick)))
-  let run = if run_a > run_b { run_a } else { run_b }
-  if run <= 0.0F {
-    return pose
-  }
-  let phase_tick = if run_a >= run_b { tick - 300 } else { tick - 2720 }
-  let phase = 6.2831853F * Float::from_int(phase_tick) / 24.0F
-  let stride = s_sin(phase)
-  let lift_l = if stride > 0.0F { stride * 0.17F } else { 0.0F }
-  let lift_r = if stride < 0.0F { -stride * 0.17F } else { 0.0F }
-  pose.hip = s_v(
-    pose.hip.x,
-    pose.hip.y + s_abs(s_sin(phase * 2.0F)) * 0.028F * run,
-    pose.hip.z,
+  brick_settle(pose, tick, rain_father_steps)
+  brick_planted(
+    pose,
+    tick,
+    rain_father_pose_at,
+    fn(at : Int32) -> Vec3F { rain_father_root_at(at, road_y) },
+    rain_father_root_yaw_at,
+    rain_father_steps,
+    rain_father_air,
   )
-  pose.foot_l = s_lerp(
-    pose.foot_l,
-    s_v(-0.15F, 0.12F + lift_l, 0.03F + stride * 0.30F),
-    run,
-  )
-  pose.foot_r = s_lerp(
-    pose.foot_r,
-    s_v(0.15F, 0.12F + lift_r, 0.03F - stride * 0.30F),
-    run,
-  )
-  pose.hand_l = s_lerp(
-    pose.hand_l,
-    s_v(-0.32F, 1.00F, 0.02F - stride * 0.24F),
-    run,
-  )
-  pose.hand_r = s_lerp(
-    pose.hand_r,
-    s_v(0.32F, 1.00F, 0.02F + stride * 0.24F),
-    run,
-  )
-  pose.lean = pose.lean + 0.08F * run
-  pose
+  brick_world(pose, 1.0F)
 }
 
 ///|
-fn rain_father_reach(root : Vec3F, target : Vec3F, length : Float) -> Vec3F {
-  let delta = vector_sub(target, root)
-  let distance = rig_length(delta)
-  if distance <= length || distance < 1.0e-6F {
-    target
-  } else {
-    vector_add(root, vector_scale(delta, length / distance))
-  }
-}
-
-///|
-fn rain_father_grip() -> MeshRot {
-  s_rot_axis(0, -0.12F)
-}
-
-///|
-fn rain_father_world(tick : Int32) -> Array[RigBone] {
-  rain_body_world(rain_father_animated_pose(tick), 1.0F)
-}
-
-///|
-// a figure's skeleton from a pose in its root's frame: the father's lengths, times `scale`
-// (the son stands at nine tenths of him); the pose's points are in the father's units too
-fn rain_body_world(pose : RainFatherPose, scale : Float) -> Array[RigBone] {
-  let bones : Array[RigBone] = []
-  for _index in 0..<RAIN_F_BONES {
-    bones.push(rig_bone_new())
-  }
-  let body = s_rot_mul(
-    s_rot_mul(s_rot_axis(1, pose.yaw), s_rot_axis(0, pose.lean)),
-    s_rot_axis(2, pose.roll),
-  )
-  let spine = s_rot_mul(body, s_rot_axis(0, pose.lean * 0.35F))
-  let chest = s_rot_mul(
-    spine,
-    s_rot_mul(s_rot_axis(1, pose.twist), s_rot_axis(2, -pose.roll * 0.20F)),
-  )
-  let head = s_rot_mul(
-    chest,
-    s_rot_mul(s_rot_axis(1, pose.head_yaw), s_rot_axis(0, pose.head_pitch)),
-  )
-  let pelvis = bones[RAIN_F_PELVIS]
-  pelvis.position = s_v(
-    pose.hip.x * scale,
-    pose.hip.y * scale,
-    pose.hip.z * scale,
-  )
-  pelvis.rotation = body
-  let spine_bone = bones[RAIN_F_SPINE]
-  spine_bone.position = vector_add(
-    pelvis.position,
-    s_rot_apply(body, s_v(0.0F, 0.20F * scale, 0.0F)),
-  )
-  spine_bone.rotation = spine
-  let chest_bone = bones[RAIN_F_CHEST]
-  chest_bone.position = vector_add(
-    spine_bone.position,
-    s_rot_apply(spine, s_v(0.0F, 0.22F * scale, 0.0F)),
-  )
-  chest_bone.rotation = chest
-  let head_bone = bones[RAIN_F_HEAD]
-  head_bone.position = vector_add(
-    chest_bone.position,
-    s_rot_apply(chest, s_v(0.0F, 0.22F * scale, 0.0F)),
-  )
-  head_bone.rotation = head
-  for
-    (side, arm, fore, hand, pole) in [
-      (-1.0F, RAIN_F_ARM_L, RAIN_F_FORE_L, RAIN_F_HAND_L, pose.pole_l),
-      (1.0F, RAIN_F_ARM_R, RAIN_F_FORE_R, RAIN_F_HAND_R, pose.pole_r),
-    ] {
-    let shoulder = vector_add(
-      chest_bone.position,
-      s_rot_apply(chest, s_v(side * 0.235F * scale, 0.07F * scale, 0.0F)),
-    )
-    let reach = if side < 0.0F { pose.hand_l } else { pose.hand_r }
-    let authored = s_v(reach.x * scale, reach.y * scale, reach.z * scale)
-    let wrist = rain_father_reach(shoulder, authored, 0.56F * scale)
-    let (elbow, _) = rig_two_bone(
-      shoulder,
-      wrist,
-      0.29F * scale,
-      0.27F * scale,
-      s_v(pole.x * scale, pole.y * scale, pole.z * scale),
-    )
-    let upper = bones[arm]
-    upper.position = shoulder
-    upper.rotation = rig_carry(
-      s_v(0.0F, -1.0F, 0.0F),
-      vector_sub(elbow, shoulder),
-    )
-    let lower = bones[fore]
-    lower.position = elbow
-    lower.rotation = rig_carry(s_v(0.0F, -1.0F, 0.0F), vector_sub(wrist, elbow))
-    let hand_bone = bones[hand]
-    hand_bone.position = wrist
-    hand_bone.rotation = s_rot_mul(lower.rotation, rain_father_grip())
-  }
-  for
-    (side, thigh, shin, foot) in [
-      (-1.0F, RAIN_F_THIGH_L, RAIN_F_SHIN_L, RAIN_F_FOOT_L),
-      (1.0F, RAIN_F_THIGH_R, RAIN_F_SHIN_R, RAIN_F_FOOT_R),
-    ] {
-    let hip = vector_add(
-      pelvis.position,
-      s_rot_apply(body, s_v(side * 0.115F * scale, -0.02F * scale, 0.0F)),
-    )
-    let step = if side < 0.0F { pose.foot_l } else { pose.foot_r }
-    let authored = s_v(step.x * scale, step.y * scale, step.z * scale)
-    let ankle = rain_father_reach(hip, authored, 0.86F * scale)
-    let pole = s_v(
-      hip.x + pose.knee_pole.x * scale,
-      pose.knee_pole.y * scale,
-      pose.knee_pole.z * scale,
-    )
-    let (knee, _) = rig_two_bone(hip, ankle, 0.43F * scale, 0.43F * scale, pole)
-    let upper = bones[thigh]
-    upper.position = hip
-    upper.rotation = rig_carry(s_v(0.0F, -1.0F, 0.0F), vector_sub(knee, hip))
-    let lower = bones[shin]
-    lower.position = knee
-    lower.rotation = rig_carry(s_v(0.0F, -1.0F, 0.0F), vector_sub(ankle, knee))
-    let foot_bone = bones[foot]
-    foot_bone.position = ankle
-    foot_bone.rotation = s_rot_mul(
-      s_rot_axis(1, pose.yaw),
-      s_rot_axis(0, -pose.lean * 0.20F),
-    )
-  }
-  bones
-}
-
-///|
-fn rain_father_parent(slot : Int32) -> Int32 {
-  if slot == RAIN_F_PELVIS || slot == RAIN_F_THIGH_L || slot == RAIN_F_THIGH_R {
-    0
-  } else if slot == RAIN_F_SPINE {
-    RAIN_F_PELVIS
-  } else if slot == RAIN_F_CHEST {
-    RAIN_F_SPINE
-  } else if slot == RAIN_F_HEAD || slot == RAIN_F_ARM_L || slot == RAIN_F_ARM_R {
-    RAIN_F_CHEST
-  } else if slot == RAIN_F_FORE_L {
-    RAIN_F_ARM_L
-  } else if slot == RAIN_F_FORE_R {
-    RAIN_F_ARM_R
-  } else if slot == RAIN_F_HAND_L {
-    RAIN_F_FORE_L
-  } else if slot == RAIN_F_HAND_R {
-    RAIN_F_FORE_R
-  } else if slot == RAIN_F_SHIN_L {
-    RAIN_F_THIGH_L
-  } else if slot == RAIN_F_SHIN_R {
-    RAIN_F_THIGH_R
-  } else {
-    slot - 1
-  }
-}
-
-///|
-fn rain_father_label(slot : Int32) -> String {
-  let names = [
-    "Char_Father_Pelvis", "Char_Father_Spine", "Char_Father_Chest", "Char_Father_Head",
-    "Char_Father_UpperArm_L", "Char_Father_Forearm_L", "Char_Father_Hand_L", "Char_Father_UpperArm_R",
-    "Char_Father_Forearm_R", "Char_Father_Hand_R", "Char_Father_Thigh_L", "Char_Father_Shin_L",
-    "Char_Father_Foot_L", "Char_Father_Thigh_R", "Char_Father_Shin_R", "Char_Father_Foot_R",
-  ]
-  names[slot - 1]
-}
-
-///|
-fn rain_father_channels() -> Array[RigChannel] {
-  let list : Array[RigChannel] = []
-  let add = fn(slot : Int32, property : String) -> Unit {
-    list.push(RigChannel::{ slot, property, })
-  }
-  add(RAIN_F_PELVIS, "position")
-  add(RAIN_F_PELVIS, "rotation")
-  add(RAIN_F_SPINE, "rotation")
-  add(RAIN_F_CHEST, "rotation")
-  add(RAIN_F_HEAD, "rotation")
-  for
-    (arm, fore, hand) in [
-      (RAIN_F_ARM_L, RAIN_F_FORE_L, RAIN_F_HAND_L),
-      (RAIN_F_ARM_R, RAIN_F_FORE_R, RAIN_F_HAND_R),
-    ] {
-    add(arm, "rotation")
-    add(fore, "position")
-    add(fore, "rotation")
-    add(hand, "position")
-    add(hand, "rotation")
-  }
-  for
-    (thigh, shin, foot) in [
-      (RAIN_F_THIGH_L, RAIN_F_SHIN_L, RAIN_F_FOOT_L),
-      (RAIN_F_THIGH_R, RAIN_F_SHIN_R, RAIN_F_FOOT_R),
-    ] {
-    add(thigh, "rotation")
-    add(shin, "position")
-    add(shin, "rotation")
-    add(foot, "position")
-    add(foot, "rotation")
-  }
-  list
-}
-
-///|
-fn rain_father_skin_rect(region : Int32) -> (Int32, Int32, Int32, Int32) {
-  if region == RAIN_F_SK_COAT {
-    (0, 256, 512, 256)
-  } else if region == RAIN_F_SK_LAPEL {
-    (512, 256, 256, 128)
-  } else if region == RAIN_F_SK_LEATHER {
-    (512, 384, 256, 128)
-  } else if region == RAIN_F_SK_TROUSERS {
-    (768, 256, 256, 256)
-  } else if region == RAIN_F_SK_SKIN {
-    (0, 128, 256, 128)
-  } else if region == RAIN_F_SK_HAIR {
-    (256, 128, 256, 128)
-  } else if region == RAIN_F_SK_FACE {
-    (512, 128, 256, 128)
-  } else if region == RAIN_F_SK_METAL {
-    (768, 128, 128, 128)
-  } else if region == RAIN_F_SK_EYE {
-    (896, 128, 128, 128)
-  } else {
-    (0, 0, 256, 128)
-  }
-}
-
-///|
-fn rain_father_skin_metric(region : Int32) -> (Float, Float, Float) {
-  if region == RAIN_F_SK_COAT {
-    (1.10F, 0.90F, 0.0036F)
-  } else if region == RAIN_F_SK_LAPEL {
-    (0.55F, 0.65F, 0.0018F)
-  } else if region == RAIN_F_SK_LEATHER {
-    (0.45F, 0.45F, 0.0032F)
-  } else if region == RAIN_F_SK_TROUSERS {
-    (0.55F, 0.85F, 0.0026F)
-  } else if region == RAIN_F_SK_SKIN {
-    (0.32F, 0.38F, 0.0012F)
-  } else if region == RAIN_F_SK_HAIR {
-    (0.32F, 0.32F, 0.0034F)
-  } else if region == RAIN_F_SK_FACE {
-    (0.26F, 0.32F, 0.0010F)
-  } else if region == RAIN_F_SK_METAL {
-    (0.12F, 0.12F, 0.0012F)
-  } else if region == RAIN_F_SK_EYE {
-    (0.05F, 0.05F, 0.0002F)
-  } else {
-    (0.80F, 0.60F, 0.0018F)
-  }
-}
-
-///|
-fn rain_father_skin_colour(region : Int32, a : Float, b : Float) -> Int32 {
-  if region == RAIN_F_SK_COAT {
-    let warp = s_sin(226.1947F * a)
-    let weft = s_sin(452.3893F * b)
-    let twill = s_sin(188.4956F * (a + b * 0.5F))
-    let wear = s_value_noise(a, b, 8, 41)
-    let damp = s_value_noise(a, b, 4, 46)
-    skin_shade(
-      0x2C3A4E,
-      0.98F +
-      0.050F * (wear - 0.5F) -
-      0.060F * damp +
-      0.020F * warp +
-      0.012F * weft +
-      0.010F * twill,
-    )
-  } else if region == RAIN_F_SK_LAPEL {
-    let edge = 1.0F - s_sstep(0.0F, 0.13F, s_abs(a - 0.5F) * 2.0F)
-    let weave = s_sin(502.6548F * (a + b * 0.35F))
-    s_mix_colour(
-      skin_shade(0x18212E, 0.96F + 0.020F * weave),
-      0x46566A,
-      edge * 0.48F,
-    )
-  } else if region == RAIN_F_SK_LEATHER {
-    let grain = s_value_noise(a * 3.0F, b * 3.0F, 8, 43)
-    let pore = s_value_noise(a * 8.0F, b * 8.0F, 8, 44)
-    s_mix_colour(
-      skin_shade(0x171D26, 0.94F + 0.12F * (grain - 0.5F)),
-      0x463C34,
-      s_clamp01((grain - 0.58F) * 2.0F) * 0.38F + pore * 0.05F,
-    )
-  } else if region == RAIN_F_SK_TROUSERS {
-    let twill = s_sin(439.823F * (a * 0.65F - b))
-    let weave = s_sin(301.5929F * b)
-    skin_shade(
-      0x243144,
-      0.96F +
-      0.040F * (s_value_noise(a, b, 8, 47) - 0.5F) +
-      0.020F * twill +
-      0.008F * weave,
-    )
-  } else if region == RAIN_F_SK_SKIN {
-    let warmth = s_value_noise(a, b, 8, 53)
-    let pore = s_value_noise(a * 5.0F, b * 5.0F, 8, 54)
-    s_mix_colour(
-      skin_shade(0xB98A72, 0.97F + 0.045F * (warmth - 0.5F)),
-      0xC89A82,
-      pore * 0.16F,
-    )
-  } else if region == RAIN_F_SK_HAIR {
-    let strand = s_sin(289.0265F * a + 7.0F * s_sin(b * 12.5664F))
-    let fine = s_sin(578.0532F * a - 11.0F * b)
-    let sheen = s_value_noise(a, b, 8, 59)
-    s_mix_colour(
-      skin_shade(0x171716, 0.94F + 0.08F * strand + 0.035F * fine),
-      0x4A3A30,
-      s_clamp01(0.30F + 0.34F * strand + 0.18F * (sheen - 0.5F)),
-    )
-  } else if region == RAIN_F_SK_FACE {
-    rain_face_colour(a, b, skin=0xB98A72, stubble=1.0F, hair=0x171716)
-  } else if region == RAIN_F_SK_METAL {
-    let brush = s_value_noise(a * 2.0F, b * 12.0F, 8, 67)
-    let scratch = s_sstep(
-      0.93F,
-      0.99F,
-      s_abs(s_sin(150.7964F * (a + b * 0.18F))),
-    )
-    skin_shade(0x8A939C, 0.92F + 0.14F * brush + 0.16F * scratch)
-  } else if region == RAIN_F_SK_EYE {
-    let dx = a - 0.75F
-    let dy = b - 0.50F
-    let radius = (dx * dx + dy * dy).sqrt()
-    let iris = 1.0F - s_sstep(0.105F, 0.145F, radius)
-    let pupil = 1.0F - s_sstep(0.032F, 0.052F, radius)
-    let fibres = s_sin(439.823F * s_atan2(dy, dx) + radius * 180.0F)
-    let limbal = s_sstep(0.082F, 0.125F, radius) * iris
-    let primary = 1.0F -
-      s_sstep(0.012F, 0.026F, rig_length(s_v(dx - 0.028F, dy - 0.034F, 0.0F)))
-    let secondary = 1.0F -
-      s_sstep(0.006F, 0.013F, rig_length(s_v(dx + 0.022F, dy - 0.018F, 0.0F)))
-    let white = skin_shade(
-      0xC9C2B8,
-      0.90F + 0.10F * (1.0F - s_sstep(0.10F, 0.34F, radius)),
-    )
-    let iris_colour = s_mix_colour(0x3B2B20, 0x715239, 0.35F + 0.30F * fibres)
-    let coloured = s_mix_colour(white, iris_colour, iris)
-    let coloured = s_mix_colour(
-      coloured,
-      0x100D0B,
-      pupil * 0.96F + limbal * 0.32F,
-    )
-    if primary > 0.5F || secondary > 0.5F {
-      0xF4FAFF
-    } else {
-      coloured
-    }
-  } else {
-    let satin = s_sin(301.5929F * (a + b * 0.5F))
-    s_mix_colour(
-      skin_shade(0x3A1F26, 0.96F + 0.035F * satin),
-      0x6A3C46,
-      0.20F + 0.10F * satin,
-    )
-  }
-}
-
-///|
-fn rain_father_skin_relief(region : Int32, a : Float, b : Float) -> Float {
-  if region == RAIN_F_SK_COAT {
-    let warp = s_sin(226.1947F * a)
-    let weft = s_sin(452.3893F * b)
-    let twill = s_sin(188.4956F * (a + b * 0.5F))
-    0.50F +
-    0.055F * warp +
-    0.032F * weft +
-    0.026F * twill +
-    0.045F * (s_value_noise(a, b, 8, 41) - 0.5F)
-  } else if region == RAIN_F_SK_LAPEL {
-    0.50F + 0.026F * s_sin(502.6548F * (a + b * 0.35F))
-  } else if region == RAIN_F_SK_LEATHER {
-    let grain = s_value_noise(a * 3.0F, b * 3.0F, 8, 43)
-    let pore = s_value_noise(a * 8.0F, b * 8.0F, 8, 44)
-    0.50F + 0.16F * (grain - 0.5F) + 0.08F * (pore - 0.5F)
-  } else if region == RAIN_F_SK_TROUSERS {
-    0.50F +
-    0.038F * s_sin(439.823F * (a * 0.65F - b)) +
-    0.014F * s_sin(301.5929F * b)
-  } else if region == RAIN_F_SK_SKIN || region == RAIN_F_SK_FACE {
-    let pore = s_value_noise(a * 5.0F, b * 5.0F, 8, 54)
-    0.50F + 0.030F * (s_value_noise(a, b, 8, 53) - 0.5F) + 0.018F * pore
-  } else if region == RAIN_F_SK_HAIR {
-    let strand = s_sin(289.0265F * a + 7.0F * s_sin(b * 12.5664F))
-    let fine = s_sin(578.0532F * a - 11.0F * b)
-    0.50F + 0.15F * strand + 0.055F * fine
-  } else if region == RAIN_F_SK_LINING {
-    0.50F + 0.055F * s_sin(301.5929F * (a + b * 0.5F))
-  } else if region == RAIN_F_SK_METAL {
-    let scratch = s_sstep(
-      0.93F,
-      0.99F,
-      s_abs(s_sin(150.7964F * (a + b * 0.18F))),
-    )
-    0.50F +
-    0.045F * (s_value_noise(a * 2.0F, b * 12.0F, 8, 67) - 0.5F) -
-    0.08F * scratch
-  } else {
-    0.50F
-  }
-}
-
-///|
-fn rain_father_skin_rough(region : Int32, a : Float, b : Float) -> Float {
-  if region == RAIN_F_SK_METAL {
-    let brush = s_value_noise(a * 2.0F, b * 12.0F, 8, 67)
-    let scratch = s_sstep(
-      0.93F,
-      0.99F,
-      s_abs(s_sin(150.7964F * (a + b * 0.18F))),
-    )
-    0.16F + 0.18F * brush + 0.10F * scratch
-  } else if region == RAIN_F_SK_EYE {
-    0.10F
-  } else if region == RAIN_F_SK_LEATHER {
-    let grain = s_value_noise(a * 3.0F, b * 3.0F, 8, 43)
-    let pore = s_value_noise(a * 8.0F, b * 8.0F, 8, 44)
-    0.42F + 0.16F * grain + 0.05F * pore
-  } else if region == RAIN_F_SK_LAPEL {
-    let edge = 1.0F - s_sstep(0.0F, 0.13F, s_abs(a - 0.5F) * 2.0F)
-    0.74F - 0.14F * edge + 0.035F * s_value_noise(a, b, 8, 45)
-  } else if region == RAIN_F_SK_SKIN || region == RAIN_F_SK_FACE {
-    let warmth = s_value_noise(a, b, 8, 53)
-    let pore = s_value_noise(a * 5.0F, b * 5.0F, 8, 54)
-    0.48F + 0.12F * warmth + 0.04F * pore
-  } else if region == RAIN_F_SK_HAIR {
-    0.60F + 0.16F * s_value_noise(a, b, 8, 59) + 0.04F * s_sin(289.0265F * a)
-  } else if region == RAIN_F_SK_LINING {
-    0.58F + 0.08F * s_value_noise(a, b, 8, 71)
-  } else if region == RAIN_F_SK_COAT {
-    let damp = s_sstep(0.38F, 0.74F, s_value_noise(a, b, 4, 46))
-    let weave = s_value_noise(a, b, 8, 41)
-    0.90F - 0.26F * damp + 0.050F * (weave - 0.5F)
-  } else if region == RAIN_F_SK_TROUSERS {
-    0.82F + 0.06F * s_value_noise(a, b, 8, 47)
-  } else {
-    0.82F + 0.08F * s_value_noise(a, b, 8, 41)
-  }
-}
-
-///|
-fn rain_father_skin_plan() -> SkinPlan {
-  let rects : Array[(Int32, Int32, Int32, Int32)] = []
-  let metrics : Array[(Float, Float, Float)] = []
-  for region in 0..<RAIN_F_SK_REGIONS {
-    rects.push(rain_father_skin_rect(region))
-    metrics.push(rain_father_skin_metric(region))
-  }
-  SkinPlan::{
-    width: 1024,
-    height: 512,
-    inset: 3.0F,
-    rects,
-    metrics,
-    colour: rain_father_skin_colour,
-    relief: rain_father_skin_relief,
-    rough: rain_father_skin_rough,
-  }
-}
-
-///|
-fn rain_father_loft(
+// what the father wears over the figure: his hair, a crop swept back with a jagged fringe; the
+// coat, a skirt from the hips to below the knee open up the front; its collar standing round the
+// neck and its two lapels over the chest
+fn rain_father_dress(
   sink : MeshSink,
   skin : RigSkin,
-  rings : Array[Array[Vec3F]],
-  backs : Array[Vec3F],
-  closed : Bool,
-  region : Int32,
+  rest : Array[RigBone],
   plan : SkinPlan,
-  weight : (Int32) -> Unit,
+  scale : Float,
 ) -> Unit {
-  let rows = rings.length()
-  let sides = rings[0].length()
-  let start = sink.cursor / 8
-  s_loft(sink, rings, backs, closed, fn(i : Int32, j : Int32) {
-    let across = if closed { sides } else { sides - 1 }
-    skin_uv(
-      plan,
-      region,
-      Float::from_int(j) / Float::from_int(across),
-      Float::from_int(i) / Float::from_int(rows - 1),
-    )
-  })
-  skin.run(sink.cursor / 8 - start, weight)
-}
-
-///|
-fn rain_father_ball(
-  sink : MeshSink,
-  skin : RigSkin,
-  centre : Vec3F,
-  radii : Vec3F,
-  rot : MeshRot,
-  segments : Int32,
-  rings : Int32,
-  region : Int32,
-  plan : SkinPlan,
-  bone : Int32,
-) -> Unit {
-  let start = sink.cursor / 8
-  s_ball(sink, centre, radii, rot, segments, rings, fn(i : Int32, j : Int32) {
-    skin_uv(
-      plan,
-      region,
-      Float::from_int(j) / Float::from_int(segments),
-      Float::from_int(i) / Float::from_int(rings),
-    )
-  })
-  skin.run(sink.cursor / 8 - start, fn(_at : Int32) -> Unit { skin.one(bone) })
-}
-
-///|
-fn rain_father_ball_blend(
-  sink : MeshSink,
-  skin : RigSkin,
-  centre : Vec3F,
-  radii : Vec3F,
-  rot : MeshRot,
-  segments : Int32,
-  rings : Int32,
-  region : Int32,
-  plan : SkinPlan,
-  first : Int32,
-  second : Int32,
-  share : Float,
-) -> Unit {
-  let start = sink.cursor / 8
-  s_ball(sink, centre, radii, rot, segments, rings, fn(i : Int32, j : Int32) {
-    skin_uv(
-      plan,
-      region,
-      Float::from_int(j) / Float::from_int(segments),
-      Float::from_int(i) / Float::from_int(rings),
-    )
-  })
-  skin.run(sink.cursor / 8 - start, fn(_at : Int32) -> Unit {
-    skin.share(first, share, second)
-  })
-}
-
-///|
-fn rain_father_hose(
-  sink : MeshSink,
-  skin : RigSkin,
-  points : Array[Vec3F],
-  radii : Array[Float],
-  sides : Int32,
-  region : Int32,
-  plan : SkinPlan,
-  bone : Int32,
-) -> Unit {
-  let start = sink.cursor / 8
-  s_hose(sink, points, radii, sides, fn(i : Int32, j : Int32) {
-    skin_uv(
-      plan,
-      region,
-      Float::from_int(i) / Float::from_int(points.length() - 1),
-      Float::from_int(j) / Float::from_int(sides),
-    )
-  })
-  skin.run(sink.cursor / 8 - start, fn(_at : Int32) -> Unit { skin.one(bone) })
-}
-
-///|
-fn rain_father_points(from : Vec3F, to : Vec3F, count : Int32) -> Array[Vec3F] {
-  let points : Array[Vec3F] = []
-  for index in 0..<count {
-    points.push(
-      s_lerp(from, to, Float::from_int(index) / Float::from_int(count - 1)),
-    )
-  }
-  points
-}
-
-///|
-fn rain_father_panel(
-  sink : MeshSink,
-  skin : RigSkin,
-  rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)],
-  region : Int32,
-  plan : SkinPlan,
-  weight : (Int32) -> Unit,
-) -> Unit {
-  let rings : Array[Array[Vec3F]] = []
-  let backs : Array[Vec3F] = []
-  for (centre, across, normal, half, depth) in rows {
-    rings.push(
-      s_ring_ribbon(
-        centre,
-        vector_normalize(across),
-        vector_normalize(normal),
-        half,
-        depth,
-      ),
-    )
-    backs.push(centre)
-  }
-  let start = sink.cursor / 8
-  s_loft(sink, rings, backs, false, fn(i : Int32, j : Int32) {
-    skin_uv(
-      plan,
-      region,
-      Float::from_int(j) / 3.0F,
-      Float::from_int(i) / Float::from_int(rows.length() - 1),
-    )
-  })
-  skin.run(sink.cursor / 8 - start, weight)
-}
-
-///|
-fn rain_father_write(
-  sink : MeshSink,
-  skin : RigSkin,
-  hood~ : Bool = false,
-) -> Unit {
-  let rest = rain_father_world(0)
-  let plan = rain_father_skin_plan()
-  let pelvis = rest[RAIN_F_PELVIS]
-  let spine = rest[RAIN_F_SPINE]
-  let chest = rest[RAIN_F_CHEST]
-  let head = rest[RAIN_F_HEAD]
-  let body_x = s_rot_apply(pelvis.rotation, s_v(1.0F, 0.0F, 0.0F))
-  let body_z = s_rot_apply(pelvis.rotation, s_v(0.0F, 0.0F, 1.0F))
-  let torso_rows = 13
-  let torso_sides = 20
-  let torso_rings : Array[Array[Vec3F]] = []
-  let torso_backs : Array[Vec3F] = []
-  for index in 0..<torso_rows {
-    let t = Float::from_int(index) / Float::from_int(torso_rows - 1)
-    let y = 0.02F + 0.50F * t
-    let waist = 1.0F - 0.17F * s_bump(t, 0.34F, 0.20F)
-    let rx = (0.188F + 0.062F * s_sin(t * 1.5707963F)) * waist +
-      0.012F * s_sstep(0.55F, 1.0F, t)
-    let rz = (0.122F + 0.026F * t) * (1.0F - 0.08F * s_bump(t, 0.34F, 0.20F))
-    let centre = vector_add(
-      pelvis.position,
-      s_rot_apply(pelvis.rotation, s_v(0.0F, y, 0.0F)),
-    )
-    torso_rings.push(s_ring(centre, body_x, body_z, rx, rz, torso_sides, 4))
-    torso_backs.push(centre)
-  }
-  rain_father_loft(
+  let s = scale
+  brick_wear(
     sink,
     skin,
-    torso_rings,
-    torso_backs,
-    true,
-    RAIN_F_SK_COAT,
+    rest,
     plan,
-    fn(at : Int32) -> Unit {
-      let row = at / torso_sides
-      let y = 0.02F + 0.50F * Float::from_int(row) / 12.0F
-      if y < 0.12F {
-        skin.one(RAIN_F_PELVIS)
-      } else if y < 0.28F {
-        skin.share(RAIN_F_PELVIS, 1.0F - s_sstep(0.12F, 0.28F, y), RAIN_F_SPINE)
-      } else if y < 0.40F {
-        skin.one(RAIN_F_SPINE)
-      } else if y < 0.50F {
-        skin.share(RAIN_F_SPINE, 1.0F - s_sstep(0.40F, 0.50F, y), RAIN_F_CHEST)
-      } else {
-        skin.one(RAIN_F_CHEST)
-      }
+    s,
+    BrickWear::{
+      front: 0.335F,
+      side: 0.215F,
+      back: 0.09F,
+      top: 0.035F,
+      lean: 0.035F,
+      off: 0.016F,
+      teeth: 5,
+      tooth: 0.026F,
+      grooves: 7,
+      groove: 0.006F,
     },
+    BRICK_SK_HAIR,
   )
-  let skirt_rows = 11
-  let skirt_sides = 20
-  let skirt_rings : Array[Array[Vec3F]] = []
-  let skirt_backs : Array[Vec3F] = []
-  for index in 0..<skirt_rows {
-    let t = Float::from_int(index) / Float::from_int(skirt_rows - 1)
-    let y = 0.04F - 0.56F * t
-    let rx = 0.192F +
-      0.020F * s_bump(t, 0.0F, 0.18F) +
-      0.070F * t +
-      0.014F * s_bump(t, 0.20F, 0.18F)
-    let rz = 0.140F + 0.058F * t
-    let centre = vector_add(
-      pelvis.position,
-      s_rot_apply(pelvis.rotation, s_v(0.0F, y, 0.018F * t)),
-    )
-    let ring = s_ring(centre, body_x, body_z, rx, rz, skirt_sides, 2)
-    for column in 0..<skirt_sides {
-      let theta = 6.2831853F *
-        Float::from_int(column) /
-        Float::from_int(skirt_sides)
-      let fold = 1.0F +
-        0.038F * t * s_cos(theta * 6.0F + 0.35F) +
-        0.014F * t * s_cos(theta * 12.0F - 0.20F)
-      ring[column] = vector_add(
-        centre,
-        vector_scale(vector_sub(ring[column], centre), fold),
-      )
-    }
-    skirt_rings.push(ring)
-    skirt_backs.push(centre)
-  }
-  rain_father_loft(
+  brick_coat(sink, skin, rest, plan, s, 0.52F, 0.07F, 0.2F)
+  let neck = rest[BRICK_B_HEAD].position
+  let chest = rest[BRICK_B_CHEST].rotation
+  let from = sink.cursor / 8
+  brick_band(
     sink,
-    skin,
-    skirt_rings,
-    skirt_backs,
-    true,
-    RAIN_F_SK_COAT,
-    plan,
-    fn(at : Int32) -> Unit {
-      let row = at / skirt_sides
-      if row < 2 {
-        skin.share(RAIN_F_PELVIS, 0.72F, RAIN_F_SPINE)
-      } else {
-        skin.one(RAIN_F_PELVIS)
-      }
-    },
+    s_v(neck.x, neck.y - 0.02F * s, neck.z),
+    0.2F * s,
+    0.075F * s,
+    0.08F * s,
+    sides=40,
+    uv=brick_uv(plan, BRICK_SK_COAT),
   )
+  skin.run(sink.cursor / 8 - from, fn(_at : Int32) { skin.one(BRICK_B_CHEST) })
   for side in [-1.0F, 1.0F] {
-    let lapel_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    let lining_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<8 {
-      let t = Float::from_int(index) / 7.0F
-      let x = side * (0.045F + 0.105F * s_sin(t * 2.15F))
-      let y = 0.48F - 0.56F * t
-      let z = -0.118F - 0.065F * s_sin(t * 1.5707963F)
-      let half = 0.020F + 0.027F * s_sin(t * 3.1415927F)
-      let centre = vector_add(
-        pelvis.position,
-        s_rot_apply(pelvis.rotation, s_v(x, y, z)),
-      )
-      lapel_rows.push(
-        (centre, body_x, vector_scale(body_z, -1.0F), half, 0.008F),
-      )
-      lining_rows.push(
-        (
-          vector_add(
-            centre,
-            s_rot_apply(pelvis.rotation, s_v(0.0F, 0.0F, 0.006F)),
-          ),
-          body_x,
-          vector_scale(body_z, -1.0F),
-          half * 0.72F,
-          0.004F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, lapel_rows, RAIN_F_SK_LAPEL, plan, fn(
-      at : Int32,
-    ) -> Unit {
-      let row = at / 4
-      if row < 2 {
-        skin.share(RAIN_F_CHEST, 0.82F, RAIN_F_HEAD)
-      } else if row < 5 {
-        skin.one(RAIN_F_CHEST)
-      } else {
-        skin.share(RAIN_F_CHEST, 0.72F, RAIN_F_SPINE)
-      }
-    })
-    rain_father_panel(sink, skin, lining_rows, RAIN_F_SK_LINING, plan, fn(
-      at : Int32,
-    ) -> Unit {
-      let row = at / 4
-      if row < 3 {
-        skin.one(RAIN_F_CHEST)
-      } else {
-        skin.share(RAIN_F_CHEST, 0.70F, RAIN_F_SPINE)
-      }
-    })
-    let collar_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<6 {
-      let t = Float::from_int(index) / 5.0F
-      let radial = s_v(
-        side * s_sin(t * 3.1415927F),
-        0.0F,
-        -s_cos(t * 3.1415927F),
-      )
-      let centre = vector_add(
-        pelvis.position,
-        s_rot_apply(
-          pelvis.rotation,
-          s_v(
-            side * (0.038F + 0.070F * s_sin(t * 3.1415927F)),
-            0.505F + 0.032F * s_sin(t * 3.1415927F),
-            -0.082F + 0.164F * t,
-          ),
-        ),
-      )
-      collar_rows.push(
-        (
-          centre,
-          s_rot_apply(pelvis.rotation, s_v(0.0F, 1.0F, 0.0F)),
-          s_rot_apply(pelvis.rotation, radial),
-          0.027F,
-          0.006F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, collar_rows, RAIN_F_SK_LAPEL, plan, fn(
-      at : Int32,
-    ) -> Unit {
-      let row = at / 4
-      if row < 3 {
-        skin.share(RAIN_F_CHEST, 0.62F, RAIN_F_HEAD)
-      } else {
-        skin.share(RAIN_F_CHEST, 0.88F, RAIN_F_HEAD)
-      }
-    })
+    let from = sink.cursor / 8
+    let turn = s_rot_mul(chest, s_rot_axis(2, -side * 0.5F))
+    let base = s_rot_apply(
+      chest,
+      s_v(side * 0.055F * s, neck.y - 0.22F * s, -0.178F * s),
+    )
+    brick_solid(
+      sink,
+      base,
+      turn,
+      0.19F * s,
+      (0.07F * s, 0.014F * s),
+      (0.088F * s, 0.014F * s),
+      fillet=0.006F * s,
+      sides=16,
+      uv=brick_uv(plan, BRICK_SK_COAT),
+    )
+    skin.run(sink.cursor / 8 - from, fn(_at : Int32) { skin.one(BRICK_B_CHEST) })
   }
-  let back_collar_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-  for index in 0..<5 {
-    let t = Float::from_int(index) / 4.0F
-    back_collar_rows.push(
-      (
-        vector_add(
-          pelvis.position,
-          s_rot_apply(
-            pelvis.rotation,
-            s_v(-0.072F + 0.144F * t, 0.515F, 0.086F),
-          ),
-        ),
-        s_rot_apply(pelvis.rotation, s_v(0.0F, 1.0F, 0.0F)),
-        body_z,
-        0.030F,
-        0.006F,
-      ),
-    )
-  }
-  rain_father_panel(sink, skin, back_collar_rows, RAIN_F_SK_LAPEL, plan, fn(
-    _at : Int32,
-  ) -> Unit {
-    skin.share(RAIN_F_CHEST, 0.58F, RAIN_F_HEAD)
-  })
-  for side in [-1.0F, 1.0F] {
-    let coat_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    let facing_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<9 {
-      let t = Float::from_int(index) / 8.0F
-      let waist = s_bump(t, 0.43F, 0.22F)
-      let half = 0.082F - 0.024F * waist + 0.030F * t
-      let gap = 0.010F + 0.040F * s_sstep(0.28F, 1.0F, t)
-      let centre = vector_add(
-        pelvis.position,
-        s_rot_apply(
-          pelvis.rotation,
-          s_v(
-            side * (half + gap),
-            0.405F - 0.91F * t,
-            -0.145F - 0.006F * waist - 0.006F * t,
-          ),
-        ),
-      )
-      coat_rows.push(
-        (
-          centre,
-          body_x,
-          vector_scale(body_z, -1.0F),
-          half,
-          0.006F + 0.003F * (1.0F - waist),
-        ),
-      )
-      facing_rows.push(
-        (
-          vector_add(
-            centre,
-            s_rot_apply(
-              pelvis.rotation,
-              s_v(-side * (half - 0.014F), 0.0F, -0.004F),
-            ),
-          ),
-          body_x,
-          vector_scale(body_z, -1.0F),
-          0.014F,
-          0.003F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, coat_rows, RAIN_F_SK_COAT, plan, fn(
-      at : Int32,
-    ) -> Unit {
-      let row = at / 4
-      if row < 2 {
-        skin.one(RAIN_F_CHEST)
-      } else if row < 4 {
-        skin.share(
-          RAIN_F_CHEST,
-          1.0F - Float::from_int(row - 1) * 0.42F,
-          RAIN_F_SPINE,
-        )
-      } else if row < 6 {
-        skin.share(
-          RAIN_F_SPINE,
-          1.0F - Float::from_int(row - 3) * 0.46F,
-          RAIN_F_PELVIS,
-        )
-      } else {
-        skin.one(RAIN_F_PELVIS)
-      }
-    })
-    rain_father_panel(sink, skin, facing_rows, RAIN_F_SK_LINING, plan, fn(
-      at : Int32,
-    ) -> Unit {
-      let row = at / 4
-      if row < 3 {
-        skin.share(RAIN_F_CHEST, 0.72F, RAIN_F_SPINE)
-      } else if row < 6 {
-        skin.share(RAIN_F_SPINE, 0.68F, RAIN_F_PELVIS)
-      } else {
-        skin.one(RAIN_F_PELVIS)
-      }
-    })
-    let tail_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    let tail_lining : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<8 {
-      let t = Float::from_int(index) / 7.0F
-      let centre = vector_add(
-        pelvis.position,
-        s_rot_apply(
-          pelvis.rotation,
-          s_v(
-            side * (0.092F + 0.088F * t),
-            -0.015F - 0.66F * t + 0.012F * s_sin(t * 3.1415927F),
-            0.150F + 0.105F * t + 0.016F * s_sin(t * 3.1415927F),
-          ),
-        ),
-      )
-      tail_rows.push((centre, body_x, body_z, 0.100F + 0.020F * t, 0.009F))
-      tail_lining.push(
-        (
-          vector_add(
-            centre,
-            s_rot_apply(pelvis.rotation, s_v(0.0F, 0.0F, -0.007F)),
-          ),
-          body_x,
-          vector_scale(body_z, -1.0F),
-          0.086F + 0.018F * t,
-          0.004F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, tail_rows, RAIN_F_SK_COAT, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(RAIN_F_PELVIS)
-    })
-    rain_father_panel(sink, skin, tail_lining, RAIN_F_SK_LINING, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(RAIN_F_PELVIS)
-    })
-  }
-  let yoke_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-  for index in 0..<7 {
-    let t = Float::from_int(index) / 6.0F
-    yoke_rows.push(
-      (
-        vector_add(
-          pelvis.position,
-          s_rot_apply(
-            pelvis.rotation,
-            s_v(-0.205F + 0.410F * t, 0.455F, 0.148F),
-          ),
-        ),
-        s_rot_apply(pelvis.rotation, s_v(0.0F, 1.0F, 0.0F)),
-        body_z,
-        0.036F,
-        0.007F,
-      ),
-    )
-  }
-  rain_father_panel(sink, skin, yoke_rows, RAIN_F_SK_COAT, plan, fn(
-    at : Int32,
-  ) -> Unit {
-    let column = at / 4 % 7
-    if column < 2 {
-      skin.share(RAIN_F_CHEST, 0.55F, RAIN_F_SPINE)
-    } else if column > 4 {
-      skin.share(RAIN_F_CHEST, 0.55F, RAIN_F_SPINE)
-    } else {
-      skin.one(RAIN_F_CHEST)
-    }
-  })
-  for index in 0..<6 {
-    let base_theta = -2.85F + 5.70F * Float::from_int(index) / 5.0F
-    let pleat_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for row in 0..<6 {
-      let t = Float::from_int(row) / 5.0F
-      let theta = base_theta + (Float::from_int(index) - 2.5F) * 0.022F * t
-      let rx = 0.210F + 0.090F * t
-      let rz = 0.150F + 0.066F * t
-      let radial = s_rot_apply(
-        pelvis.rotation,
-        s_v(s_cos(theta), 0.0F, s_sin(theta)),
-      )
-      let centre = vector_add(
-        pelvis.position,
-        s_rot_apply(
-          pelvis.rotation,
-          s_v(
-            s_cos(theta) * rx,
-            0.015F - 0.55F * t,
-            s_sin(theta) * rz + 0.018F * t,
-          ),
-        ),
-      )
-      pleat_rows.push(
-        (
-          centre,
-          s_rot_apply(pelvis.rotation, s_v(-s_sin(theta), 0.0F, s_cos(theta))),
-          radial,
-          0.006F + 0.010F * t,
-          0.003F + 0.007F * t,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, pleat_rows, RAIN_F_SK_COAT, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(RAIN_F_PELVIS)
-    })
-  }
-  let belt_rings : Array[Array[Vec3F]] = []
-  let belt_backs : Array[Vec3F] = []
-  for index in 0..<3 {
-    let t = Float::from_int(index) / 2.0F
-    let centre = vector_add(
-      pelvis.position,
-      s_rot_apply(pelvis.rotation, s_v(0.0F, 0.015F + 0.055F * t, 0.0F)),
-    )
-    belt_rings.push(s_ring(centre, body_x, body_z, 0.211F, 0.141F, 18, 4))
-    belt_backs.push(centre)
-  }
-  rain_father_loft(
-    sink,
-    skin,
-    belt_rings,
-    belt_backs,
-    true,
-    RAIN_F_SK_LEATHER,
-    plan,
-    fn(_at : Int32) -> Unit { skin.one(RAIN_F_PELVIS) },
-  )
-  rain_father_ball(
-    sink,
-    skin,
-    vector_add(
-      pelvis.position,
-      s_rot_apply(pelvis.rotation, s_v(0.0F, 0.045F, -0.158F)),
-    ),
-    s_v(0.045F, 0.032F, 0.012F),
-    pelvis.rotation,
-    12,
-    8,
-    RAIN_F_SK_METAL,
-    plan,
-    RAIN_F_PELVIS,
-  )
-  rain_father_ball(
-    sink,
-    skin,
-    vector_add(
-      pelvis.position,
-      s_rot_apply(pelvis.rotation, s_v(0.0F, 0.045F, -0.171F)),
-    ),
-    s_v(0.032F, 0.021F, 0.006F),
-    pelvis.rotation,
-    10,
-    6,
-    RAIN_F_SK_LEATHER,
-    plan,
-    RAIN_F_PELVIS,
-  )
-  rain_father_hose(
-    sink,
-    skin,
-    [
-      vector_add(
-        pelvis.position,
-        s_rot_apply(pelvis.rotation, s_v(-0.028F, 0.045F, -0.179F)),
-      ),
-      vector_add(
-        pelvis.position,
-        s_rot_apply(pelvis.rotation, s_v(0.030F, 0.045F, -0.179F)),
-      ),
-    ],
-    [0.003F, 0.002F],
-    5,
-    RAIN_F_SK_METAL,
-    plan,
-    RAIN_F_PELVIS,
-  )
-  for index in 0..<10 {
-    let theta = -3.1415927F + 6.2831853F * Float::from_int(index) / 10.0F
-    if s_abs(s_wrap_angle(theta + 1.5707963F)) < 0.30F {
-      continue
-    }
-    let radial = vector_add(
-      vector_scale(body_x, s_cos(theta)),
-      vector_scale(body_z, s_sin(theta)),
-    )
-    let tangent = vector_add(
-      vector_scale(body_x, -s_sin(theta)),
-      vector_scale(body_z, s_cos(theta)),
-    )
-    let loop_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for row in 0..<3 {
-      let centre = vector_add(
-        pelvis.position,
-        s_rot_apply(
-          pelvis.rotation,
-          s_v(
-            0.216F * s_cos(theta),
-            0.005F + 0.040F * Float::from_int(row),
-            0.147F * s_sin(theta),
-          ),
-        ),
-      )
-      loop_rows.push((centre, tangent, radial, 0.008F, 0.004F))
-    }
-    rain_father_panel(sink, skin, loop_rows, RAIN_F_SK_LEATHER, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(RAIN_F_PELVIS)
-    })
-  }
-  for side in [-1.0F, 1.0F] {
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        pelvis.position,
-        s_rot_apply(pelvis.rotation, s_v(side * 0.235F, -0.025F, -0.015F)),
-      ),
-      s_v(0.052F, 0.072F, 0.042F),
-      pelvis.rotation,
-      10,
-      7,
-      RAIN_F_SK_LEATHER,
-      plan,
-      RAIN_F_PELVIS,
-    )
-    let flap_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<4 {
-      let t = Float::from_int(index) / 3.0F
-      flap_rows.push(
-        (
-          vector_add(
-            pelvis.position,
-            s_rot_apply(
-              pelvis.rotation,
-              s_v(side * 0.262F, 0.020F, -0.060F + 0.090F * t),
-            ),
-          ),
-          s_rot_apply(pelvis.rotation, s_v(0.0F, 1.0F, 0.0F)),
-          vector_scale(body_x, side),
-          0.038F,
-          0.005F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, flap_rows, RAIN_F_SK_LEATHER, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(RAIN_F_PELVIS)
-    })
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        pelvis.position,
-        s_rot_apply(pelvis.rotation, s_v(side * 0.269F, 0.022F, -0.052F)),
-      ),
-      s_v(0.007F, 0.009F, 0.007F),
-      pelvis.rotation,
-      6,
-      4,
-      RAIN_F_SK_METAL,
-      plan,
-      RAIN_F_PELVIS,
-    )
-  }
-  for index in 0..<4 {
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        chest.position,
-        s_rot_apply(
-          chest.rotation,
-          s_v(0.035F, 0.14F - Float::from_int(index) * 0.075F, -0.158F),
-        ),
-      ),
-      s_v(0.012F, 0.012F, 0.008F),
-      chest.rotation,
-      8,
-      6,
-      RAIN_F_SK_METAL,
-      plan,
-      RAIN_F_CHEST,
-    )
-  }
-  for
-    (side, arm, fore, hand) in [
-      (-1.0F, RAIN_F_ARM_L, RAIN_F_FORE_L, RAIN_F_HAND_L),
-      (1.0F, RAIN_F_ARM_R, RAIN_F_FORE_R, RAIN_F_HAND_R),
-    ] {
-    let upper = rest[arm]
-    let lower = rest[fore]
-    let hand_bone = rest[hand]
-    rain_father_ball_blend(
-      sink,
-      skin,
-      upper.position,
-      s_v(0.100F, 0.062F, 0.105F),
-      chest.rotation,
-      12,
-      8,
-      RAIN_F_SK_COAT,
-      plan,
-      RAIN_F_CHEST,
-      arm,
-      0.32F,
-    )
-    let shoulder_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<5 {
-      let t = Float::from_int(index) / 4.0F
-      shoulder_rows.push(
-        (
-          vector_add(
-            chest.position,
-            s_rot_apply(
-              chest.rotation,
-              s_v(side * (0.060F + 0.170F * t), 0.145F - 0.055F * t, -0.005F),
-            ),
-          ),
-          s_rot_apply(chest.rotation, s_v(0.0F, 0.0F, 1.0F)),
-          s_rot_apply(chest.rotation, s_v(0.0F, 1.0F, 0.0F)),
-          0.064F - 0.016F * t,
-          0.010F - 0.003F * t,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, shoulder_rows, RAIN_F_SK_COAT, plan, fn(
-      at : Int32,
-    ) -> Unit {
-      let row = at / 4
-      if row < 2 {
-        skin.share(RAIN_F_CHEST, 0.68F, arm)
-      } else {
-        skin.share(RAIN_F_CHEST, 0.38F, arm)
-      }
-    })
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(upper.position, lower.position, 5),
-      [0.084F, 0.089F, 0.080F, 0.068F, 0.057F],
-      10,
-      RAIN_F_SK_COAT,
-      plan,
-      arm,
-    )
-    rain_father_ball_blend(
-      sink,
-      skin,
-      lower.position,
-      s_v(0.062F, 0.062F, 0.062F),
-      lower.rotation,
-      10,
-      7,
-      RAIN_F_SK_COAT,
-      plan,
-      arm,
-      fore,
-      0.5F,
-    )
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(lower.position, hand_bone.position, 5),
-      [0.061F, 0.065F, 0.058F, 0.048F, 0.042F],
-      10,
-      RAIN_F_SK_COAT,
-      plan,
-      fore,
-    )
-    let cuff_from = s_lerp(lower.position, hand_bone.position, 0.76F)
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(cuff_from, hand_bone.position, 3),
-      [0.052F, 0.049F, 0.045F],
-      10,
-      RAIN_F_SK_LEATHER,
-      plan,
-      hand,
-    )
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        hand_bone.position,
-        s_rot_apply(hand_bone.rotation, s_v(0.0F, -0.047F, 0.0F)),
-      ),
-      s_v(0.046F, 0.066F, 0.040F),
-      hand_bone.rotation,
-      12,
-      8,
-      RAIN_F_SK_LEATHER,
-      plan,
-      hand,
-    )
-    let glove_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<4 {
-      let t = Float::from_int(index) / 3.0F
-      glove_rows.push(
-        (
-          vector_add(
-            hand_bone.position,
-            s_rot_apply(
-              hand_bone.rotation,
-              s_v(
-                0.0F,
-                -0.010F - 0.075F * t,
-                -0.034F - 0.008F * s_sin(t * 3.1415927F),
-              ),
-            ),
-          ),
-          s_rot_apply(hand_bone.rotation, s_v(1.0F, 0.0F, 0.0F)),
-          s_rot_apply(hand_bone.rotation, s_v(0.0F, 0.0F, -1.0F)),
-          0.041F - 0.009F * t,
-          0.007F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, glove_rows, RAIN_F_SK_LEATHER, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(hand)
-    })
-    rain_father_hose(
-      sink,
-      skin,
-      [
-        vector_add(
-          hand_bone.position,
-          s_rot_apply(hand_bone.rotation, s_v(-side * 0.040F, -0.018F, -0.006F)),
-        ),
-        vector_add(
-          hand_bone.position,
-          s_rot_apply(hand_bone.rotation, s_v(-side * 0.060F, -0.050F, -0.020F)),
-        ),
-        vector_add(
-          hand_bone.position,
-          s_rot_apply(hand_bone.rotation, s_v(-side * 0.048F, -0.078F, -0.036F)),
-        ),
-      ],
-      [0.015F, 0.013F, 0.009F],
-      6,
-      RAIN_F_SK_LEATHER,
-      plan,
-      hand,
-    )
-    for finger in 0..<3 {
-      let x = -0.028F + 0.027F * Float::from_int(finger)
-      let tip = if finger == 0 {
-        0.148F
-      } else if finger == 1 {
-        0.158F
-      } else {
-        0.151F
-      }
-      rain_father_hose(
-        sink,
-        skin,
-        [
-          vector_add(
-            hand_bone.position,
-            s_rot_apply(hand_bone.rotation, s_v(x, -0.096F, -0.004F)),
-          ),
-          vector_add(
-            hand_bone.position,
-            s_rot_apply(hand_bone.rotation, s_v(x, -0.126F, -0.018F)),
-          ),
-          vector_add(
-            hand_bone.position,
-            s_rot_apply(hand_bone.rotation, s_v(x, -tip, -0.036F)),
-          ),
-        ],
-        [0.011F, 0.010F, 0.0075F],
-        5,
-        RAIN_F_SK_LEATHER,
-        plan,
-        hand,
-      )
-    }
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        hand_bone.position,
-        s_rot_apply(hand_bone.rotation, s_v(side * 0.043F, -0.028F, -0.038F)),
-      ),
-      s_v(0.007F, 0.008F, 0.005F),
-      hand_bone.rotation,
-      6,
-      4,
-      RAIN_F_SK_METAL,
-      plan,
-      hand,
-    )
-    let _ = side
-  }
-  for
-    (thigh, shin, foot) in [
-      (RAIN_F_THIGH_L, RAIN_F_SHIN_L, RAIN_F_FOOT_L),
-      (RAIN_F_THIGH_R, RAIN_F_SHIN_R, RAIN_F_FOOT_R),
-    ] {
-    let upper = rest[thigh]
-    let lower = rest[shin]
-    let foot_bone = rest[foot]
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(upper.position, lower.position, 6),
-      [0.105F, 0.110F, 0.102F, 0.090F, 0.080F, 0.074F],
-      12,
-      RAIN_F_SK_TROUSERS,
-      plan,
-      thigh,
-    )
-    rain_father_ball_blend(
-      sink,
-      skin,
-      lower.position,
-      s_v(0.080F, 0.078F, 0.080F),
-      lower.rotation,
-      12,
-      8,
-      RAIN_F_SK_TROUSERS,
-      plan,
-      thigh,
-      shin,
-      0.5F,
-    )
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(lower.position, foot_bone.position, 5),
-      [0.074F, 0.070F, 0.062F, 0.056F, 0.052F],
-      10,
-      RAIN_F_SK_TROUSERS,
-      plan,
-      shin,
-    )
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(
-        vector_add(upper.position, s_v(0.0F, 0.0F, -0.098F)),
-        vector_add(lower.position, s_v(0.0F, 0.0F, -0.074F)),
-        5,
-      ),
-      [0.0035F, 0.0035F, 0.0035F, 0.0035F, 0.0035F],
-      5,
-      RAIN_F_SK_TROUSERS,
-      plan,
-      thigh,
-    )
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(
-        vector_add(lower.position, s_v(0.0F, 0.0F, -0.070F)),
-        vector_add(foot_bone.position, s_v(0.0F, 0.0F, -0.052F)),
-        5,
-      ),
-      [0.0035F, 0.0035F, 0.0035F, 0.0035F, 0.0035F],
-      5,
-      RAIN_F_SK_TROUSERS,
-      plan,
-      shin,
-    )
-    rain_father_hose(
-      sink,
-      skin,
-      rain_father_points(
-        s_lerp(lower.position, foot_bone.position, 0.52F),
-        foot_bone.position,
-        4,
-      ),
-      [0.076F, 0.080F, 0.074F, 0.067F],
-      10,
-      RAIN_F_SK_LEATHER,
-      plan,
-      shin,
-    )
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        foot_bone.position,
-        s_rot_apply(foot_bone.rotation, s_v(0.0F, -0.040F, -0.075F)),
-      ),
-      s_v(0.090F, 0.060F, 0.150F),
-      foot_bone.rotation,
-      14,
-      9,
-      RAIN_F_SK_LEATHER,
-      plan,
-      foot,
-    )
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        foot_bone.position,
-        s_rot_apply(foot_bone.rotation, s_v(0.0F, -0.082F, -0.080F)),
-      ),
-      s_v(0.094F, 0.015F, 0.152F),
-      foot_bone.rotation,
-      14,
-      6,
-      RAIN_F_SK_LEATHER,
-      plan,
-      foot,
-    )
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        foot_bone.position,
-        s_rot_apply(foot_bone.rotation, s_v(0.0F, -0.099F, -0.080F)),
-      ),
-      s_v(0.096F, 0.015F, 0.156F),
-      foot_bone.rotation,
-      14,
-      6,
-      RAIN_F_SK_LINING,
-      plan,
-      foot,
-    )
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        foot_bone.position,
-        s_rot_apply(foot_bone.rotation, s_v(0.0F, -0.079F, 0.042F)),
-      ),
-      s_v(0.078F, 0.026F, 0.048F),
-      foot_bone.rotation,
-      10,
-      6,
-      RAIN_F_SK_LEATHER,
-      plan,
-      foot,
-    )
-    let toe_rows : Array[(Vec3F, Vec3F, Vec3F, Float, Float)] = []
-    for index in 0..<5 {
-      let t = Float::from_int(index) / 4.0F
-      toe_rows.push(
-        (
-          vector_add(
-            foot_bone.position,
-            s_rot_apply(
-              foot_bone.rotation,
-              s_v(
-                0.0F,
-                -0.008F - 0.038F * t - 0.008F * t * t,
-                -0.018F - 0.180F * t,
-              ),
-            ),
-          ),
-          s_rot_apply(foot_bone.rotation, s_v(1.0F, 0.0F, 0.0F)),
-          s_rot_apply(foot_bone.rotation, s_v(0.0F, 1.0F, 0.0F)),
-          0.070F - 0.018F * t,
-          0.007F,
-        ),
-      )
-    }
-    rain_father_panel(sink, skin, toe_rows, RAIN_F_SK_LEATHER, plan, fn(
-      _at : Int32,
-    ) -> Unit {
-      skin.one(foot)
-    })
-    for lace in 0..<4 {
-      let z = -0.025F - 0.027F * Float::from_int(lace)
-      let y = 0.010F - 0.027F * Float::from_int(lace)
-      rain_father_hose(
-        sink,
-        skin,
-        [
-          vector_add(
-            foot_bone.position,
-            s_rot_apply(foot_bone.rotation, s_v(-0.046F, y, z)),
-          ),
-          vector_add(
-            foot_bone.position,
-            s_rot_apply(foot_bone.rotation, s_v(0.0F, y + 0.007F, z - 0.006F)),
-          ),
-          vector_add(
-            foot_bone.position,
-            s_rot_apply(foot_bone.rotation, s_v(0.046F, y, z)),
-          ),
-        ],
-        [0.003F, 0.003F, 0.003F],
-        5,
-        RAIN_F_SK_LEATHER,
-        plan,
-        foot,
-      )
-      for eyelet_side in [-1.0F, 1.0F] {
-        rain_father_ball(
-          sink,
-          skin,
-          vector_add(
-            foot_bone.position,
-            s_rot_apply(foot_bone.rotation, s_v(eyelet_side * 0.048F, y, z)),
-          ),
-          s_v(0.005F, 0.004F, 0.005F),
-          foot_bone.rotation,
-          4,
-          3,
-          RAIN_F_SK_METAL,
-          plan,
-          foot,
-        )
-      }
-    }
-    let collar_points : Array[Vec3F] = []
-    for index in 0..<11 {
-      let theta = 6.2831853F * Float::from_int(index % 10) / 10.0F
-      collar_points.push(
-        vector_add(
-          foot_bone.position,
-          s_rot_apply(
-            foot_bone.rotation,
-            s_v(0.070F * s_cos(theta), 0.014F, 0.062F * s_sin(theta)),
-          ),
-        ),
-      )
-    }
-    rain_father_hose(
-      sink,
-      skin,
-      collar_points,
-      [
-        0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F, 0.006F,
-        0.006F,
-      ],
-      5,
-      RAIN_F_SK_LEATHER,
-      plan,
-      foot,
-    )
-  }
-  rain_father_head(sink, skin, head.position, head.rotation, plan)
-  rain_father_hose(
-    sink,
-    skin,
-    rain_father_points(
-      vector_add(
-        chest.position,
-        s_rot_apply(chest.rotation, s_v(-0.18F, 0.15F, -0.150F)),
-      ),
-      vector_add(
-        pelvis.position,
-        s_rot_apply(pelvis.rotation, s_v(0.14F, -0.16F, -0.160F)),
-      ),
-      6,
-    ),
-    [0.012F, 0.012F, 0.012F, 0.012F, 0.012F, 0.012F],
-    6,
-    RAIN_F_SK_LEATHER,
-    plan,
-    RAIN_F_CHEST,
-  )
-  for index in 0..<3 {
-    rain_father_ball(
-      sink,
-      skin,
-      vector_add(
-        chest.position,
-        s_rot_apply(
-          chest.rotation,
-          s_v(0.02F, 0.12F - 0.10F * Float::from_int(index), -0.165F),
-        ),
-      ),
-      s_v(0.014F, 0.014F, 0.008F),
-      chest.rotation,
-      8,
-      6,
-      RAIN_F_SK_METAL,
-      plan,
-      RAIN_F_CHEST,
-    )
-  }
-  if hood {
-    rain_father_hood(sink, skin, chest, plan)
-  }
-  let _ = spine
 }
 
 ///|
+// the whole of the father on his still skeleton, into a sink with its skin
+fn rain_father_figure(
+  sink : MeshSink,
+  skin : RigSkin,
+  rest : Array[RigBone],
+  scale : Float,
+) -> Unit {
+  let plan = rain_father_plan()
+  brick_body(sink, skin, rest, plan, scale)
+  rain_father_dress(sink, skin, rest, plan, scale)
+}
+
+///|
+// his body mesh under a cache key: the figure written once to count and once to keep, the skin
+// of the keeping write. The still skeleton is his first placement, standing on the road
 fn rain_father_body_mesh(state : AppState) -> (Int32, RigSkin) {
-  rain_body_mesh(state, "rain-father-body")
-}
-
-///|
-// the figure's body mesh under a cache key: the same geometry for the father and the son,
-// each skin bound to the copy his own skeleton poses
-fn rain_body_mesh(
-  state : AppState,
-  key : String,
-  hood~ : Bool = false,
-  scale~ : Float = 1.0F,
-  shift~ : Vec3F = Vec3F::zero(),
-) -> (Int32, RigSkin) {
-  let counting = s_sink_new(16384 * 8, true)
-  let skin = rig_skin_new(RAIN_F_STILL)
-  rain_father_write(counting, skin, hood~)
-  let cached = js_get(to_js(state.mesh_cache), key)
+  let rest = rain_father_skeleton(RAIN_F_STILL, 0.0F)
+  let cached = js_get(to_js(state.mesh_cache), "rain-father-body")
   if !(js_is_undefined(cached) || js_is_null(cached)) {
+    let skin = rig_skin_new(BRICK_STILL)
+    rain_father_figure(s_sink_new(1024 * 8, true), skin, rest, 1.0F)
     return (from_js(cached), skin)
   }
+  let counting = s_sink_new(32768 * 8, true)
+  rain_father_figure(counting, rig_skin_new(BRICK_STILL), rest, 1.0F)
   let data = js_f32_array_new(counting.cursor)
   let sink = MeshSink::{ data, cursor: 0, indices: [], indexed: false, }
-  rain_father_write(sink, rig_skin_new(RAIN_F_STILL), hood~)
-  // a figure built on this skeleton in another frame — the son, nine tenths of his father with
-  // his root 0.55 over the road — takes the geometry carried into that frame: the positions
-  // alone, for the skin's weights were read off the still stance the geometry was written in
-  if scale != 1.0F || shift.x != 0.0F || shift.y != 0.0F || shift.z != 0.0F {
-    let mut at = 0
-    while at < sink.cursor {
-      float_set(sink.data, at, float_get(sink.data, at) * scale + shift.x)
-      float_set(
-        sink.data,
-        at + 1,
-        float_get(sink.data, at + 1) * scale + shift.y,
-      )
-      float_set(
-        sink.data,
-        at + 2,
-        float_get(sink.data, at + 2) * scale + shift.z,
-      )
-      at += 8
-    }
-  }
+  let skin = rig_skin_new(BRICK_STILL)
+  rain_father_figure(sink, skin, rest, 1.0F)
   let id = js_int(
     call_engine(state, "uploadMesh", [
       to_js(data),
@@ -2495,240 +1200,121 @@ fn rain_body_mesh(
     ]),
     "id",
   )
-  js_set(state.mesh_cache, key, to_js(id))
+  js_set(state.mesh_cache, "rain-father-body", to_js(id))
   (id, skin)
 }
 
 ///|
-fn rain_father_bind_sampled(
-  state : AppState,
-  root : Int32,
-  mesh_id : Int32,
-  skin : RigSkin,
-) -> Array[Int32] {
-  rain_body_bind_sampled(
-    state,
-    root,
-    mesh_id,
-    skin,
-    rain_father_world,
-    RAIN_F_TRACK,
-    rain_father_label,
-  )
+// the point the right clip holds a bar at, in the hand's frame: the stud runs down -y, the clip
+// opens toward -z and the bar it holds lies along x, through this point
+fn rain_father_grip() -> Vec3F {
+  s_v(0.0F, -0.102F, 0.0F)
 }
 
 ///|
-// the bind the father's rig uses, for any figure built on his skeleton: the hidden bones are
-// spawned under the root, the skeleton is declared, and every channel of the figure's closed
-// form is sampled into a track of its own from `first_track` on
-fn rain_body_bind_sampled(
-  state : AppState,
-  root : Int32,
-  mesh_id : Int32,
-  skin : RigSkin,
-  world : (Int32) -> Array[RigBone],
-  first_track : Int32,
-  label : (Int32) -> String,
-) -> Array[Int32] {
-  let spec = RigSpec::{
-    root,
-    mesh_id,
-    bones: RAIN_F_BONES,
-    parent: rain_father_parent,
-    label,
-    channels: rain_father_channels(),
-    world,
-    first_track,
-    loop_ticks: RAIN_LOOP,
-    skin,
-  }
-  let rest = world(0)
-  let bones : Array[JsValue] = [to_js(root)]
-  for slot in 1..<RAIN_F_BONES {
-    let in_parent = rig_local(rest, slot, rain_father_parent)
-    let bone = rest[slot]
-    let id = s_spawn(
-      state,
-      "orb",
-      in_parent.position,
-      s_v(bone.sx, bone.sy, bone.sz),
-      rig_euler(in_parent.rotation),
-      0,
-      label=label(slot),
-    )
-    let parent = rain_father_parent(slot)
-    engine_do(state, "parent", [
-      to_js(id),
-      to_js(if parent == 0 { root } else { from_js(bones[parent]) }),
-    ])
-    engine_do(state, "opacityMode", [to_js(id), to_js("hidden")])
-    bones.push(to_js(id))
-  }
-  rig_declare_skeleton(state, spec, bones)
-  let channels = rain_father_channels()
-  let keys : Array[Array[Vec3F]] = []
-  for _index in channels {
-    keys.push([])
-  }
-  let mut tick = 0
-  while tick <= RAIN_LOOP {
-    let posed = world(tick)
-    for index in 0..<channels.length() {
-      let channel = channels[index]
-      keys[index].push(
-        rig_channel_value(
-          rig_local(posed, channel.slot, rain_father_parent),
-          posed[channel.slot],
-          channel.property,
-        ),
-      )
-    }
-    tick += RAIN_F_STEP
-  }
-  for index in 0..<channels.length() {
-    let channel = channels[index]
-    let listed : Array[JsValue] = []
-    for key in 0..<keys[index].length() {
-      let value = keys[index][key]
-      listed.push(
-        s_key4(Float::from_int(key * RAIN_F_STEP), value.x, value.y, value.z),
-      )
-    }
-    s_track_keys(
-      state,
-      first_track + index,
-      from_js(bones[channel.slot]),
-      channel.property,
-      "loop",
-      "linear",
-      RAIN_LOOP,
-      listed,
-    )
-  }
-  let config = js_object_new()
-  js_set(config, "bones", to_js(js_array_from(bones)))
-  js_set(
-    config,
-    "indices",
-    to_js(
-      js_array_from(
-        skin.indices.map(fn(value : Int32) -> JsValue { to_js(value) }),
-      ),
-    ),
-  )
-  js_set(
-    config,
-    "weights",
-    to_js(
-      js_array_from(
-        skin.weights.map(fn(value : Float) -> JsValue { to_js(value) }),
-      ),
-    ),
-  )
-  ignore(call_engine(state, "skin", [to_js(mesh_id), to_js(config)]))
-  bones.map(fn(value : JsValue) -> Int32 { from_js(value) })
-}
-
-///|
-fn rain_father_sword_mesh(state : AppState) -> Int32 {
+// a flat bar of steel, the blade: from its guard out along +x in the hand's frame, the way the
+// clip holds it, a katana's length
+fn rain_father_blade_mesh(state : AppState) -> Int32 {
   s_sink_upload(
     state,
-    "rain-father-longblade",
-    fn(sink : MeshSink) -> Unit {
-      rain_father_hose(
-        sink,
-        rig_skin_new(RAIN_F_STILL),
-        rain_father_points(s_v(0.0F, 0.02F, 0.0F), s_v(0.0F, -0.15F, 0.0F), 4),
-        [0.022F, 0.024F, 0.024F, 0.022F],
-        8,
-        RAIN_F_SK_LEATHER,
-        rain_father_skin_plan(),
-        RAIN_F_STILL,
-      )
-      s_ball(
-        sink,
-        s_v(0.0F, 0.035F, 0.0F),
-        s_v(0.032F, 0.030F, 0.032F),
-        s_rot_identity(),
-        10,
-        7,
-        fn(_i : Int32, _j : Int32) -> (Float, Float) { (0.0F, 0.0F) },
-      )
-      s_ball(
-        sink,
-        s_v(0.0F, -0.155F, 0.0F),
-        s_v(0.125F, 0.018F, 0.038F),
-        s_rot_identity(),
-        12,
-        7,
-        fn(_i : Int32, _j : Int32) -> (Float, Float) { (0.0F, 0.0F) },
-      )
-      let rings : Array[Array[Vec3F]] = []
-      let backs : Array[Vec3F] = []
-      for
-        (index, y, width, depth, z) in [
-          (0, -0.18F, 0.038F, 0.013F, 0.0F),
-          (1, -0.30F, 0.042F, 0.014F, 0.0F),
-          (2, -0.72F, 0.036F, 0.012F, 0.006F),
-          (3, -1.12F, 0.030F, 0.010F, 0.014F),
-          (4, -1.34F, 0.001F, 0.001F, 0.020F),
-        ] {
-        let centre = s_v(0.0F, y, z)
-        rings.push(
-          s_ring(
-            centre,
-            s_v(1.0F, 0.0F, 0.0F),
-            s_v(0.0F, 0.0F, 1.0F),
-            width,
-            depth,
-            4,
-            2,
-          ),
-        )
-        backs.push(centre)
-        let _ = index
+    "rain-father-blade",
+    fn(sink : MeshSink) {
+      let flat = fn(_up : Float, _round : Float) -> (Float, Float) {
+        (0.0F, 0.0F)
       }
-      s_loft(sink, rings, backs, true, fn(
-        i : Int32,
-        j : Int32,
-      ) -> (Float, Float) {
-        (Float::from_int(j) / 4.0F, Float::from_int(i) / 4.0F)
-      })
+      let grip = rain_father_grip()
+      brick_solid(
+        sink,
+        s_v(grip.x + 0.115F, grip.y, grip.z),
+        rig_carry(s_v(0.0F, 1.0F, 0.0F), s_v(1.0F, 0.0F, 0.0F)),
+        0.915F,
+        (0.026F, 0.008F),
+        (0.013F, 0.005F),
+        fillet=0.004F,
+        sides=12,
+        power=3,
+        rows=6,
+        uv=flat,
+      )
     },
-    capacity=1024,
+    capacity=2048,
   )
 }
 
 ///|
+// what the clip holds: the bar through it with a pommel behind and a guard before the blade
+fn rain_father_hilt_mesh(state : AppState) -> Int32 {
+  s_sink_upload(
+    state,
+    "rain-father-hilt",
+    fn(sink : MeshSink) {
+      let flat = fn(_up : Float, _round : Float) -> (Float, Float) {
+        (0.0F, 0.0F)
+      }
+      let grip = rain_father_grip()
+      brick_round(
+        sink,
+        s_v(grip.x - 0.04F, grip.y, grip.z),
+        s_v(grip.x + 0.112F, grip.y, grip.z),
+        0.019F,
+        0.019F,
+        sides=10,
+        uv=flat,
+      )
+      brick_round(
+        sink,
+        s_v(grip.x - 0.062F, grip.y, grip.z),
+        s_v(grip.x - 0.03F, grip.y, grip.z),
+        0.024F,
+        0.024F,
+        sides=10,
+        uv=flat,
+      )
+      brick_solid(
+        sink,
+        s_v(grip.x + 0.1F, grip.y, grip.z),
+        rig_carry(s_v(0.0F, 1.0F, 0.0F), s_v(1.0F, 0.0F, 0.0F)),
+        0.014F,
+        (0.052F, 0.036F),
+        (0.052F, 0.036F),
+        fillet=0.004F,
+        sides=16,
+        uv=flat,
+      )
+    },
+    capacity=2048,
+  )
+}
+
+///|
+// a ribbon the blade's sweep leaves: in the hand's frame, a fan out along the blade and curling
+// toward `side`, widest in the middle of its length
 fn rain_father_ribbon_mesh(
   state : AppState,
   key : String,
   side : Float,
   width : Float,
-  length : Float,
+  reach : Float,
 ) -> Int32 {
   s_sink_upload(
     state,
     key,
-    fn(sink : MeshSink) -> Unit {
+    fn(sink : MeshSink) {
       let stations = 20
       let base = sink.cursor / 8
+      let grip = rain_father_grip()
       for index in 0..<stations {
         let t = Float::from_int(index) / Float::from_int(stations - 1)
-        let angle = -1.10F + 2.20F * t
-        let radius = 0.18F + 0.65F * t
         let centre = s_v(
-          side * (0.05F + radius * s_sin(angle)),
-          -0.12F - length * t,
-          0.04F + 0.22F * s_cos(angle),
+          grip.x + 0.12F + reach * t,
+          grip.y,
+          grip.z + side * 0.62F * t * t,
         )
-        let across = vector_normalize(
-          s_v(s_cos(angle), -0.35F * s_sin(angle), 0.15F * side),
-        )
-        let half = width * (0.05F + 0.95F * s_sin(3.1415927F * t))
+        let across = vector_normalize(s_v(0.0F, 1.0F, side * 0.9F * t))
+        let half = width * (0.08F + 0.92F * o_pow(s_sin(3.1415927F * t), 0.7F))
         let a = vector_sub(centre, vector_scale(across, half))
         let b = vector_add(centre, vector_scale(across, half))
-        let normal = vector_normalize(s_v(0.15F * side, 0.10F, 1.0F))
+        let normal = vector_normalize(s_v(0.0F, 0.2F, 1.0F))
         s_sink_vertex(sink, a, normal, 0.0F, t)
         s_sink_vertex(sink, b, normal, 1.0F, t)
       }
@@ -2767,8 +1353,29 @@ fn rain_father_trail_keys(delay : Int32) -> Array[JsValue] {
 }
 
 ///|
+// the two tracks of his root: where it stands and how it is turned, from the tables his feet read
+fn rain_father_root_tracks(
+  state : AppState,
+  root : Int32,
+  road_y : Float,
+) -> Unit {
+  let places : Array[JsValue] = []
+  for (tick, x, over, z) in rain_father_path {
+    places.push(s_key4(Float::from_int(tick), x, over + road_y, z))
+  }
+  s_track_keys(state, 20, root, "position", "loop", "smooth", RAIN_LOOP, places)
+  let turns : Array[JsValue] = []
+  for (tick, yaw) in rain_father_turns {
+    turns.push(s_key4(Float::from_int(tick), 0.0F, yaw, 0.0F))
+  }
+  s_track_keys(state, 21, root, "rotation", "loop", "smooth", RAIN_LOOP, turns)
+}
+
+///|
 fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
   let root = rain_root(state, pos, "Char_Father")
+  let road_y = pos.y
+  rain_father_root_tracks(state, root, road_y)
   let rim_carrier = rain_root(
     state,
     s_v(2.4F, 2.8F, 1.2F),
@@ -2791,39 +1398,67 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
     0xFFFFFF,
     "Char_Father_Body",
   )
-  skin_bind(state, rain_father_skin_plan(), "rain-father-skin", mesh)
-  s_mat(state, mesh, 0.08F, 0.76F, clearcoat=0.0F)
-  engine_do(state, "specular", [to_js(mesh), to_js(0.62F)])
-  let bones = rain_father_bind_sampled(state, root, mesh_id, skin)
-  let hand = bones[RAIN_F_HAND_R]
+  brick_skin(
+    state,
+    "rain-father-skin",
+    mesh,
+    rain_father_plan(),
+    BrickColours::atlas(rain_father_colours()),
+  )
+  // the plastic of a toy out in the rain: smooth, with a wet coat over it
+  s_mat(state, mesh, 0.0F, 0.4F, clearcoat=0.32F)
+  engine_do(state, "specular", [to_js(mesh), to_js(0.5F)])
+  let bones = brick_bind(
+    state,
+    root,
+    mesh_id,
+    skin,
+    fn(tick : Int32) -> Array[RigBone] { rain_father_skeleton(tick, road_y) },
+    RAIN_F_TRACK,
+    "Char_Father",
+    RAIN_LOOP,
+    step=RAIN_F_STEP,
+  )
+  let hand = bones[BRICK_B_HAND_R]
   let sword = rain_mesh_part(
     state,
     hand,
-    rain_father_sword_mesh(state),
-    s_v(0.0F, -0.02F, 0.0F),
+    rain_father_blade_mesh(state),
+    Vec3F::zero(),
     Vec3F::one(),
-    s_v(0.16F, 0.0F, 0.0F),
-    0xB8C2CC,
+    Vec3F::zero(),
+    0xC9D2DA,
     "Prop_LongBlade",
   )
-  s_mat(state, sword, 0.92F, 0.24F, clearcoat=0.16F)
+  s_mat(state, sword, 0.9F, 0.26F, clearcoat=0.2F)
+  let hilt = rain_mesh_part(
+    state,
+    sword,
+    rain_father_hilt_mesh(state),
+    Vec3F::zero(),
+    Vec3F::one(),
+    Vec3F::zero(),
+    0x201C1A,
+    "Prop_LongBlade_Hilt",
+  )
+  s_mat(state, hilt, 0.1F, 0.45F)
   let trail0 = rain_mesh_part(
     state,
     hand,
-    rain_father_ribbon_mesh(state, "rain-father-slash-a", 1.0F, 0.11F, 1.05F),
+    rain_father_ribbon_mesh(state, "rain-father-slash-a", 1.0F, 0.11F, 0.92F),
     Vec3F::zero(),
     Vec3F::one(),
-    s_v(0.0F, -0.10F, 0.0F),
+    Vec3F::zero(),
     0x82D8FF,
     "Char_Father_SlashTrail_A",
   )
   let trail1 = rain_mesh_part(
     state,
     hand,
-    rain_father_ribbon_mesh(state, "rain-father-slash-b", -1.0F, 0.065F, 0.88F),
+    rain_father_ribbon_mesh(state, "rain-father-slash-b", -1.0F, 0.065F, 0.78F),
     Vec3F::zero(),
     Vec3F::one(),
-    s_v(0.0F, 0.16F, 0.0F),
+    Vec3F::zero(),
     0xC4F0FF,
     "Char_Father_SlashTrail_B",
   )
@@ -2852,16 +1487,29 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
     RAIN_LOOP,
     rain_father_trail_keys(18),
   )
+  // the blade leaves his hand for the last throw: a second one, folded away until then, that
+  // flies from where his hand is to the water wall; the blade in his hand folds away with it
   let thrown_sword = s_spawn_mesh(
     state,
-    rain_father_sword_mesh(state),
+    rain_father_blade_mesh(state),
     s_v(-1.0F, 1.2F, -2.6F),
     s_v(0.001F, 0.001F, 0.001F),
     Vec3F::zero(),
-    0xB8C2CC,
+    0xC9D2DA,
     label="Prop_LongBlade_Thrown",
   )
-  s_mat(state, thrown_sword, 0.92F, 0.24F, clearcoat=0.16F)
+  s_mat(state, thrown_sword, 0.9F, 0.26F, clearcoat=0.2F)
+  let thrown_hilt = rain_mesh_part(
+    state,
+    thrown_sword,
+    rain_father_hilt_mesh(state),
+    Vec3F::zero(),
+    Vec3F::one(),
+    Vec3F::zero(),
+    0x201C1A,
+    "Prop_LongBlade_Thrown_Hilt",
+  )
+  s_mat(state, thrown_hilt, 0.1F, 0.45F)
   s_track_keys(state, 49, sword, "scale", "loop", "smooth", RAIN_LOOP, [
     s_key4(0.0F, 1.0F, 1.0F, 1.0F),
     s_key4(2560.0F, 1.0F, 1.0F, 1.0F),
@@ -2908,10 +1556,12 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
     s_key4(2700.0F, 1.0F, 1.0F, 1.0F),
     s_key4(Float::from_int(RAIN_LOOP), 1.0F, 1.0F, 1.0F),
   ])
+  // breathing, a roll of the shoulders, a turn of the head and a sway of the pelvis, over the
+  // placement
   s_track_keys(
     state,
     350,
-    bones[RAIN_F_CHEST],
+    bones[BRICK_B_CHEST],
     "position",
     "loop",
     "smooth",
@@ -2928,7 +1578,7 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
   s_track_keys(
     state,
     351,
-    bones[RAIN_F_CHEST],
+    bones[BRICK_B_CHEST],
     "rotation",
     "loop",
     "smooth",
@@ -2946,7 +1596,7 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
   s_track_keys(
     state,
     352,
-    bones[RAIN_F_HEAD],
+    bones[BRICK_B_HEAD],
     "rotation",
     "loop",
     "smooth",
@@ -2954,8 +1604,8 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
     [
       s_key4(0.0F, 0.0F, 0.0F, 0.0F),
       s_key4(60.0F, 0.0F, 0.015F, 0.0F),
-      s_key4(120.0F, 0.0F, -0.010F, 0.0F),
-      s_key4(180.0F, 0.0F, 0.020F, 0.0F),
+      s_key4(120.0F, 0.0F, -0.01F, 0.0F),
+      s_key4(180.0F, 0.0F, 0.02F, 0.0F),
       s_key4(240.0F, 0.0F, 0.0F, 0.0F),
     ],
     relative=true,
@@ -2964,7 +1614,7 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
   s_track_keys(
     state,
     353,
-    bones[RAIN_F_PELVIS],
+    bones[BRICK_B_PELVIS],
     "rotation",
     "loop",
     "smooth",
@@ -2981,11 +1631,81 @@ fn rain_father_build(state : AppState, pos : Vec3F) -> RainFatherRig {
   RainFatherRig::{
     root,
     mesh,
-    pelvis: bones[RAIN_F_PELVIS],
-    chest: bones[RAIN_F_CHEST],
-    head: bones[RAIN_F_HEAD],
+    pelvis: bones[BRICK_B_PELVIS],
+    chest: bones[BRICK_B_CHEST],
+    head: bones[BRICK_B_HEAD],
     sword,
     thrown_sword,
     trails: [trail0, trail1],
   }
+}
+
+///|
+// the albedo of one figure of bricks' atlas, for a test to read: 0 the father's, 1 the son's,
+// 2 Odin's, 3 an assassin's
+#export_name("rain_brick_atlas_debug")
+pub fn rain_brick_atlas_debug(figure : Int32) -> JsValue {
+  let (plan, colours) = if figure == 0 {
+    (rain_father_plan(), BrickColours::atlas(rain_father_colours()))
+  } else if figure == 1 {
+    (rain_son_plan(), BrickColours::atlas(rain_son_colours()))
+  } else if figure == 2 {
+    (rain_odin_plan(), BrickColours::atlas(rain_odin_colours()))
+  } else {
+    (rain_shadow_plan(), BrickColours::atlas(rain_shadow_colours()))
+  }
+  to_js(brick_albedo(plan, colours))
+}
+
+///|
+// where the bones of one figure of bricks stand at a tick, in its root's frame at the figure's
+// own size and seventeen to a skeleton, for a test to read: 0 the father's (over ground at
+// height 0), 1 the son's, 2 Odin's, and from 3 the assassins' in order
+#export_name("rain_brick_joints_debug")
+pub fn rain_brick_joints_debug(figure : Int32, tick : Int32) -> JsValue {
+  let bones = if figure == 0 {
+    rain_father_skeleton(tick, 0.0F)
+  } else if figure == 1 {
+    rain_son_skeleton(tick)
+  } else if figure == 2 {
+    rain_odin_skeleton(tick)
+  } else {
+    let mut index = figure - 3
+    if index < 0 {
+      index = 0
+    }
+    if index > 19 {
+      index = 19
+    }
+    rain_shadow_skeleton(index, tick)
+  }
+  let out : Array[JsValue] = []
+  for bone in bones {
+    out.push(to_js(bone.position.x))
+    out.push(to_js(bone.position.y))
+    out.push(to_js(bone.position.z))
+  }
+  to_js(js_array_from(out))
+}
+
+///|
+// where the father's root stands and how it is turned at a tick, over ground at height 0, for
+// a test to read
+#export_name("rain_brick_root_debug")
+pub fn rain_brick_root_debug(tick : Int32) -> JsValue {
+  let at = rain_father_root_at(tick, 0.0F)
+  let out : Array[JsValue] = [
+    to_js(at.x),
+    to_js(at.y),
+    to_js(at.z),
+    to_js(rain_father_root_yaw_at(tick)),
+  ]
+  to_js(js_array_from(out))
+}
+
+///|
+// what an assassin gives off of its own light, the atlas beside its albedo, for a test to read
+#export_name("rain_brick_glow_debug")
+pub fn rain_brick_glow_debug() -> JsValue {
+  to_js(brick_glow(rain_shadow_plan(), rain_shadow_glow))
 }

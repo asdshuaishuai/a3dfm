@@ -6,7 +6,7 @@
 
 - 类型：风格化写实暗黑奇幻、暴雨夜、公路追逐、神话战斗。
 - 时长：48 秒，2880 tick，60 tick/s。
-- 视觉风格：最终幻想 14 式风格化写实；剪影优先、材质分层、动作有重量。
+- 视觉风格：风格化写实；人物自 2026-12-22 晚起是积木玩具式的造型（乐高做法），城市、车与八足马不变；剪影优先、材质分层、动作有重量。
 - 核心主题：父亲用 48 秒为儿子争取逃生机会。
 - 空间：离地 6m 的 8m 双车道城市高架，轻微弯道；厚边梁、箱梁、连续桥底板、三排桥墩与桥下道路建立明确高度差，两侧 40 栋高层形成城市峡谷，车辆在右前景，父亲在中景，奥丁与八足马在左远景。
 - 色彩脚本：冷蓝夜雨 → 银色刀光 → 气幕青边 → 暗金神枪 → 深红血雾 → 暖白车灯逃离。
@@ -94,14 +94,14 @@
 
 ## 英雄资产与材质近检
 
-原 worktree 里的英雄检视图是中性三灯环境下的前 / 侧 / 后三视图，已随它丢失。精雕角色与建筑那一轮之后，这里是裸模检查工具的一盏中性灯下、只画英雄本人、用页面自己的材质拍的三视图条（真实 GPU 上 1920×1080 的帧，每格裁成 640×360），按剪影与比例、部件连续与层叠、湿羊毛/皮革/金属/玻璃/皮肤的材料分离来看：
+原 worktree 里的英雄检视图是中性三灯环境下的前 / 侧 / 后三视图，已随它丢失。乐高做法重做人物之后，这里是裸模检查工具的一盏中性灯下、只画英雄本人、用页面自己的材质拍的三视图条（真实 GPU 上 1920×1080 的帧，每格 640×360）：人物按积木的比例与剪影、扣件的连续、印刷的脸来看，车、八足马与手提箱仍按硬表面转折与材料分离来看：
 
 - [迈巴赫（tick 1500）](assets/chapter-15/lookdev-car.webp) · [近景](assets/chapter-15/lookdev-car-detail.webp)
-- [父亲（tick 2620）](assets/chapter-15/lookdev-father.webp) · [奥丁与八足马（tick 2620）](assets/chapter-15/lookdev-odin.webp)
-- [楚子航（tick 420）](assets/chapter-15/lookdev-son.webp) · [脸与兜帽](assets/chapter-15/lookdev-son-face.webp)
+- [父亲（tick 2680）](assets/chapter-15/lookdev-father.webp) · [奥丁与八足马（tick 2620）](assets/chapter-15/lookdev-odin.webp)
+- [楚子航（tick 420）](assets/chapter-15/lookdev-son.webp) · [脸与尖发](assets/chapter-15/lookdev-son-face.webp)
 - [八足马（tick 2620）](assets/chapter-15/lookdev-sleipnir.webp) · [头](assets/chapter-15/lookdev-sleipnir-head.webp)
 - [奥丁的脸（tick 2620）](assets/chapter-15/lookdev-odin-face.webp) · [父亲的脸](assets/chapter-15/lookdev-father-face.webp)
-- [影刺客（tick 1500，领域战里的 16 号）](assets/chapter-15/lookdev-shadow.webp)
+- [影刺客（tick 1500，封锁线里的 16 号，正面）](assets/chapter-15/lookdev-shadow.webp)
 - [手提箱（tick 540）](assets/chapter-15/lookdev-case.webp)
 
 城市立面按同一原则压暗，避免白色楼面吃掉雨夜层次和英雄轮廓。
@@ -113,3 +113,7 @@
 ## 精雕角色与建筑（2026-12-22）
 
 之后按鹈鹕章的雕刻流水线重做了全部角色、生物与建筑（八足马、奥丁、父亲的头与儿子的脸、刺客、城市的霓虹招牌），镜头、节拍与机位都没有动；上文“英雄资产与材质近检”的 look-dev 条已换成这一版把脸与全身放进画面的近景。逐项的做法、读数与验收见 [`chapter-15-rain-battle.md`](chapter-15-rain-battle.md#精雕角色与建筑2026-12-22)。
+
+## 乐高做法重做人物（2026-12-22）
+
+精雕那一轮的脸被用户叫停，改为乐高做法：四位人物（父亲、儿子、奥丁、影刺客）推倒重做成积木玩具式的造型，工夫放到骨骼绑定与动画上；八足马保留精雕版。镜头、节拍与机位都没有动——九个镜头的关键帧里人物的比例与镜头高度都还成立（父亲 1.92 米含发件，头在 1.43–1.85）。上文“英雄资产与材质近检”的 look-dev 条换成这一版：人物是裸模检查工具那盏中性灯下的全身与脸，脸是印在圆柱头上的。逐项的做法、读数与验收见 [`chapter-15-rain-battle.md`](chapter-15-rain-battle.md#乐高做法重做人物2026-12-22)。

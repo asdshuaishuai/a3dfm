@@ -1,185 +1,307 @@
 ///|
-// The son on his father's skeleton: the same body geometry at nine tenths, a skin of his own
-// (a slate jacket, black hair, a face without stubble) and a closed-form pose of his own —
-// waiting by the open door, two strides into the car, then at the wheel.
+// The son as a figure of bricks (`brick_common`) at nine tenths of his father: black hair in
+// spikes, a young face without a stubble, a teal jacket with a hood rolled at its collar, and his
+// own two hands bare. His root hangs off the car, 0.55 over the road. He waits by the open door
+// facing it, hops in as the root slides to the seat and lands in it, leaned
+// to the wheel; turns to his father through the driver's window while the blade comes out, and
+// forward again to drive.
 const RAIN_SON_TRACK : Int32 = 72
 
 ///|
 const RAIN_SON_SCALE : Float = 0.9F
 
 ///|
-// the son's colours over the father's regions: a lighter slate for the coat, so beside his
-// father he does not read as the same silhouette twice; the rest is the father's weave
-fn rain_son_colour(region : Int32, a : Float, b : Float) -> Int32 {
-  if region == RAIN_F_SK_COAT {
-    let warp = s_sin(226.1947F * a)
-    let weft = s_sin(452.3893F * b)
-    let twill = s_sin(188.4956F * (a + b * 0.5F))
-    let wear = s_value_noise(a, b, 8, 241)
-    let damp = s_value_noise(a, b, 4, 246)
-    skin_shade(
-      0x46535F,
-      0.98F +
-      0.050F * (wear - 0.5F) -
-      0.060F * damp +
-      0.020F * warp +
-      0.012F * weft +
-      0.010F * twill,
+// how far his root is over the road
+const RAIN_SON_ROOT_Y : Float = 0.55F
+
+///|
+// the colours of the son's parts
+fn rain_son_colours() -> BrickColours {
+  BrickColours::{
+    skin: 0xE8C09A,
+    hair: 0x14161A,
+    torso: 0x2F5560,
+    hips: 0x1E2430,
+    legs: 0x252A36,
+    boots: 0x15171B,
+    arms: 0x2F5560,
+    hands: 0xE8C09A,
+    coat: 0x2F5560,
+    trim: 0x3E7A86,
+  }
+}
+
+///|
+// his face: wide black eyes with a glint, thin brows, a small mouth a little open
+fn rain_son_face(a : Float, b : Float) -> Int32 {
+  let skin = rain_son_colours().skin
+  let ink = 0x15110F
+  let across = s_abs(a - 0.5F)
+  let mut colour = skin
+  for side in [-1.0F, 1.0F] {
+    let eye = brick_ellipse(
+      a,
+      b,
+      0.5F + side * 0.15F,
+      0.5F,
+      0.054F,
+      0.076F,
+      0.14F,
     )
-  } else if region == RAIN_F_SK_HAIR {
-    let strand = s_sin(289.0265F * a + 7.0F * s_sin(b * 12.5664F))
-    let sheen = s_value_noise(a, b, 8, 259)
-    s_mix_colour(
-      skin_shade(0x14161A, 0.94F + 0.08F * strand),
-      0x3E3A34,
-      s_clamp01(0.22F + 0.30F * strand + 0.16F * (sheen - 0.5F)),
+    colour = s_mix_colour(colour, ink, eye)
+    let glint = brick_ellipse(
+      a,
+      b,
+      0.5F + side * 0.13F,
+      0.525F,
+      0.014F,
+      0.018F,
+      0.3F,
     )
-  } else if region == RAIN_F_SK_FACE {
-    rain_face_colour(a, b, skin=0xC9A08A, stubble=0.0F, hair=0x14161A)
+    colour = s_mix_colour(colour, 0xF2F2EE, glint * 0.9F)
+  }
+  if across > 0.05F && across < 0.21F {
+    let line = 0.625F + (across - 0.05F) * 0.12F
+    let brow = brick_line(s_abs(b - line), 0.008F, 0.016F) *
+      (1.0F - s_sstep(0.18F, 0.21F, across))
+    colour = s_mix_colour(colour, 0x1C1714, brow * 0.9F)
+  }
+  let mouth = brick_ellipse(a, b, 0.5F, 0.248F, 0.048F, 0.026F, 0.2F)
+  colour = s_mix_colour(colour, 0x3A201C, mouth)
+  colour
+}
+
+///|
+// what is printed on the son: his face; the zip and the pocket of his jacket down the front of
+// the torso (three quarters round it)
+fn rain_son_print(region : Int32, a : Float, b : Float) -> Int32 {
+  if region == BRICK_SK_FACE {
+    rain_son_face(a, b)
+  } else if region == BRICK_SK_TORSO {
+    let front = s_abs(a - 0.75F)
+    if front < 0.006F && b > 0.08F && b < 0.9F {
+      rain_son_colours().trim
+    } else if s_abs(b - 0.34F) < 0.006F && front > 0.05F && front < 0.13F {
+      rain_son_colours().trim
+    } else {
+      -1
+    }
   } else {
-    rain_father_skin_colour(region, a, b)
+    -1
   }
 }
 
 ///|
-fn rain_son_skin_plan() -> SkinPlan {
-  let base = rain_father_skin_plan()
-  SkinPlan::{
-    width: base.width,
-    height: base.height,
-    inset: base.inset,
-    rects: base.rects,
-    metrics: base.metrics,
-    colour: rain_son_colour,
-    relief: base.relief,
-    rough: base.rough,
-  }
+fn rain_son_plan() -> SkinPlan {
+  brick_plan(BrickColours::atlas(rain_son_colours()), rain_son_print)
 }
 
 ///|
-fn rain_son_label(slot : Int32) -> String {
-  let names = [
-    "Char_ChuZihang_Pelvis", "Char_ChuZihang_Spine", "Char_ChuZihang_Chest", "Char_ChuZihang_Head",
-    "Char_ChuZihang_UpperArm_L", "Char_ChuZihang_Forearm_L", "Char_ChuZihang_Hand_L",
-    "Char_ChuZihang_UpperArm_R", "Char_ChuZihang_Forearm_R", "Char_ChuZihang_Hand_R",
-    "Char_ChuZihang_Thigh_L", "Char_ChuZihang_Shin_L", "Char_ChuZihang_Foot_L", "Char_ChuZihang_Thigh_R",
-    "Char_ChuZihang_Shin_R", "Char_ChuZihang_Foot_R",
-  ]
-  names[slot - 1]
+// where his root hangs under the car through the chapter, in the car's frame: waiting by the
+// open door, then slid to the seat
+let rain_son_path : Array[(Int32, Float, Float, Float)] = [
+  (0, -1.6F, 0.0F, 0.1F),
+  (600, -1.6F, 0.0F, 0.1F),
+  (630, -1.2F, 0.0F, 0.1F),
+  (660, -0.3F, 0.0F, 0.1F),
+  (2880, -0.3F, 0.0F, 0.1F),
+]
+
+///|
+// the two boots coming down in the footwell as he lands in the seat, once the root has come
+// to rest under it
+let rain_son_steps : Array[BrickStep] = [
+  BrickStep::{ tick: 660, side: -1, at: s_v(-0.14F, -0.333F, -0.5F), swing: 1, },
+  BrickStep::{ tick: 660, side: 1, at: s_v(0.14F, -0.333F, -0.5F), swing: 1, },
+]
+
+///|
+// through his hop in, from leaving the road to landing in the seat, his feet are the
+// placement's own
+let rain_son_air : Array[(Int32, Int32)] = [(604, 660)]
+
+///|
+fn rain_son_root_at(tick : Int32) -> Vec3F {
+  rain_key_vec(rain_son_path, tick)
 }
 
 ///|
-// the son's pose in his root's frame, in the father's units. His root hangs off the car, 0.55
-// over the road, and slides from the open door to the seat (track 130); so his ankles wait
-// 0.49 below it and his pelvis sits a hand above it. He waits, runs two strides in as the
-// root slides, sits at the wheel, and turns to his father through the driver's window while
-// the blade comes out.
-fn rain_son_pose(tick : Int32) -> RainFatherPose {
+// the son's placement in his root's frame at his own size: the road is 0.55 under the root. He
+// stands by the open door facing it (+x, his left toward -z), his hands at his sides; hops in
+// as the root slides to the seat, his boots coming up under him; and sits at the wheel, leaned
+// to it, both hands on the rim, a boot in the footwell each side, rocked by the car's starts
+// and stops
+fn rain_son_pose(tick : Int32) -> BrickPose {
   let time = Float::from_int(tick)
   let breathe = s_sin(time * 6.2831853F / 150.0F)
-  let wait = rain_father_pose(
-    hip=s_v(0.0F, 0.349F + breathe * 0.004F, 0.0F),
+  let road = -RAIN_SON_ROOT_Y / RAIN_SON_SCALE
+  let facing = -1.5707963F
+  let wait = brick_pose(
+    hip=s_v(0.0F, road + BRICK_PELVIS + breathe * 0.004F, 0.0F),
+    yaw=facing,
     head_yaw=s_sin(time * 6.2831853F / 420.0F) * 0.22F,
-    hand_l=s_v(-0.27F, 0.21F, 0.07F),
-    hand_r=s_v(0.27F, 0.21F, 0.07F),
-    foot_l=s_v(-0.14F, -0.491F, 0.03F),
-    foot_r=s_v(0.14F, -0.491F, 0.03F),
-    pole_l=s_v(-0.6F, 0.6F, 0.2F),
-    pole_r=s_v(0.6F, 0.6F, 0.2F),
+    hand_l=s_v(0.0F, road + 0.84F, -0.37F),
+    hand_r=s_v(0.0F, road + 0.84F, 0.37F),
+    foot_l=s_v(0.0F, road + BRICK_ANKLE, -BRICK_STANCE),
+    foot_r=s_v(0.0F, road + BRICK_ANKLE, BRICK_STANCE),
+    pole_l=s_v(-0.3F, road + 1.05F, -0.8F),
+    pole_r=s_v(0.3F, road + 1.05F, 0.8F),
   )
-  let stride_a = rain_father_pose(
-    hip=s_v(0.0F, 0.37F, 0.0F),
-    lean=0.20F,
-    hand_l=s_v(-0.24F, 0.52F, -0.28F),
-    hand_r=s_v(0.26F, 0.26F, 0.24F),
-    foot_l=s_v(-0.14F, -0.42F, 0.30F),
-    foot_r=s_v(0.14F, -0.30F, -0.34F),
-    pole_l=s_v(-0.6F, 0.8F, 0.4F),
-    pole_r=s_v(0.6F, 0.8F, 0.4F),
-    knee_pole=s_v(0.0F, 0.30F, -1.0F),
+  let hop = brick_pose(
+    hip=s_v(0.0F, road + BRICK_PELVIS + 0.06F, 0.0F),
+    yaw=facing,
+    lean=-0.18F,
+    head_pitch=0.1F,
+    hand_l=s_v(0.1F, road + 0.62F, -0.36F),
+    hand_r=s_v(0.12F, road + 0.6F, 0.36F),
+    foot_l=s_v(0.16F, road + 0.32F, -BRICK_STANCE),
+    foot_r=s_v(0.2F, road + 0.3F, BRICK_STANCE),
+    pole_l=s_v(-0.3F, road + 0.9F, -0.8F),
+    pole_r=s_v(0.3F, road + 0.9F, 0.8F),
   )
-  let stride_b = rain_father_pose(
-    hip=s_v(0.0F, 0.37F, 0.0F),
-    lean=0.20F,
-    hand_l=s_v(-0.26F, 0.26F, 0.24F),
-    hand_r=s_v(0.24F, 0.52F, -0.28F),
-    foot_l=s_v(-0.14F, -0.30F, -0.34F),
-    foot_r=s_v(0.14F, -0.42F, 0.30F),
-    pole_l=s_v(-0.6F, 0.8F, 0.4F),
-    pole_r=s_v(0.6F, 0.8F, 0.4F),
-    knee_pole=s_v(0.0F, 0.30F, -1.0F),
-  )
+  // at the wheel
+  let rock = s_bump(time, 2712.0F, 14.0F) - s_bump(time, 2826.0F, 14.0F)
   let mut twist = 0.0F
   let mut head_yaw = 0.0F
   let mut head_pitch = 0.0F
   if tick >= 700 && tick < 1080 {
     let turn = s_bump(time, 890.0F, 190.0F)
-    twist = 0.55F * turn
+    twist = 0.4F * turn
     head_yaw = 0.85F * turn
     head_pitch = -0.08F * turn
   } else if tick >= 2540 && tick < 2720 {
     let turn = s_bump(time, 2630.0F, 90.0F)
-    twist = -0.40F * turn
-    head_yaw = -0.70F * turn
+    twist = -0.3F * turn
+    head_yaw = -0.7F * turn
   }
-  let sit = rain_father_pose(
-    hip=s_v(0.0F, 0.02F, 0.02F),
-    lean=0.14F + breathe * 0.01F,
+  let sit = brick_pose(
+    hip=s_v(0.0F, -0.167F, 0.02F),
+    lean=-0.3F + breathe * 0.01F + rock * 0.12F,
     twist~,
     head_yaw~,
     head_pitch~,
-    hand_l=s_v(-0.17F, 0.42F, -0.52F),
-    hand_r=s_v(0.17F, 0.42F, -0.52F),
-    foot_l=s_v(-0.15F, -0.42F, -0.40F),
-    foot_r=s_v(0.15F, -0.42F, -0.40F),
-    pole_l=s_v(-0.6F, 0.0F, 0.1F),
-    pole_r=s_v(0.6F, 0.0F, 0.1F),
+    hand_l=s_v(-0.125F, 0.42F, -0.4F),
+    hand_r=s_v(0.125F, 0.42F, -0.4F),
+    foot_l=s_v(-0.14F, -0.333F, -0.5F),
+    foot_r=s_v(0.14F, -0.333F, -0.5F),
+    pole_l=s_v(-0.6F, 0.1F, 0.1F),
+    pole_r=s_v(0.6F, 0.1F, 0.1F),
     knee_pole=s_v(0.0F, -0.3F, -1.0F),
   )
-  if tick < 590 {
+  if tick < 598 {
     wait
-  } else if tick < 625 {
-    rain_father_mix(wait, stride_a, s_smooth((time - 590.0F) / 35.0F))
-  } else if tick < 645 {
-    rain_father_mix(stride_a, stride_b, s_smooth((time - 625.0F) / 20.0F))
-  } else if tick < 668 {
-    rain_father_mix(stride_b, sit, s_smooth((time - 645.0F) / 23.0F))
+  } else if tick < 612 {
+    brick_mix(wait, hop, s_smooth((time - 598.0F) / 14.0F))
+  } else if tick < 640 {
+    hop
   } else {
-    sit
+    brick_mix(hop, sit, s_smooth((time - 640.0F) / 20.0F))
   }
 }
 
 ///|
-fn rain_son_world(tick : Int32) -> Array[RigBone] {
-  rain_body_world(rain_son_pose(tick), RAIN_SON_SCALE)
+fn rain_son_skeleton(tick : Int32) -> Array[RigBone] {
+  let pose = rain_son_pose(tick)
+  brick_settle(pose, tick, rain_son_steps)
+  brick_planted(
+    pose,
+    tick,
+    rain_son_pose,
+    // the root's way in the figure's own size, the units a placement is written in
+    fn(at : Int32) -> Vec3F {
+      vector_scale(rain_son_root_at(at), 1.0F / RAIN_SON_SCALE)
+    },
+    fn(_tick : Int32) -> Float { 0.0F },
+    rain_son_steps,
+    rain_son_air,
+  )
+  brick_world(pose, RAIN_SON_SCALE)
+}
+
+///|
+// what he wears over the figure: spiked hair and the hood of his jacket rolled at its collar
+fn rain_son_dress(
+  sink : MeshSink,
+  skin : RigSkin,
+  rest : Array[RigBone],
+  plan : SkinPlan,
+) -> Unit {
+  let s = RAIN_SON_SCALE
+  brick_wear(
+    sink,
+    skin,
+    rest,
+    plan,
+    s,
+    BrickWear::{
+      front: 0.352F,
+      side: 0.238F,
+      back: 0.075F,
+      top: 0.1F,
+      lean: 0.03F,
+      off: 0.016F,
+      teeth: 4,
+      tooth: 0.055F,
+      grooves: 9,
+      groove: 0.008F,
+    },
+    BRICK_SK_HAIR,
+  )
+  let neck = rest[BRICK_B_HEAD].position
+  let from = sink.cursor / 8
+  brick_band(
+    sink,
+    s_v(neck.x, neck.y - 0.055F * s, neck.z),
+    0.2F * s,
+    0.1F * s,
+    0.12F * s,
+    sides=40,
+    uv=brick_uv(plan, BRICK_SK_COAT),
+  )
+  skin.run(sink.cursor / 8 - from, fn(_at : Int32) { skin.one(BRICK_B_CHEST) })
+}
+
+///|
+// his body mesh under a cache key, written on his own still skeleton at his own size
+fn rain_son_body_mesh(state : AppState) -> (Int32, RigSkin) {
+  let rest = rain_son_skeleton(0)
+  let plan = rain_son_plan()
+  let write = fn(sink : MeshSink, skin : RigSkin) -> Unit {
+    brick_body(sink, skin, rest, plan, RAIN_SON_SCALE)
+    rain_son_dress(sink, skin, rest, plan)
+  }
+  let cached = js_get(to_js(state.mesh_cache), "rain-son-body")
+  if !(js_is_undefined(cached) || js_is_null(cached)) {
+    let skin = rig_skin_new(BRICK_STILL)
+    write(s_sink_new(1024 * 8, true), skin)
+    return (from_js(cached), skin)
+  }
+  let counting = s_sink_new(32768 * 8, true)
+  write(counting, rig_skin_new(BRICK_STILL))
+  let data = js_f32_array_new(counting.cursor)
+  let sink = MeshSink::{ data, cursor: 0, indices: [], indexed: false, }
+  let skin = rig_skin_new(BRICK_STILL)
+  write(sink, skin)
+  let id = js_int(
+    call_engine(state, "uploadMesh", [
+      to_js(data),
+      to_js(js_array_from(counting.indices)),
+    ]),
+    "id",
+  )
+  js_set(state.mesh_cache, "rain-son-body", to_js(id))
+  (id, skin)
 }
 
 ///|
 fn rain_son_build(state : AppState, car : Int32) -> Int32 {
-  let root = rain_root(state, s_v(-0.30F, 0.55F, 0.10F), "Char_ChuZihang")
-  engine_do(state, "parent", [to_js(root), to_js(car)])
-  // the body is written in the father's still stance, tick 0 of his own frame; the son's copy is
-  // carried into his: scaled like his skeleton, and moved until the pelvis of his rest stance
-  // (tick 0 of his frame, a hand above his root) lies where the still pelvis does. Until
-  // 2026-12-22 the copy went up as it was written — full size, its feet at the root, 0.55 over
-  // the road — and the son stood in the air beside the car, hidden by it in every shot
-  let still = rain_father_world(RAIN_F_STILL)
-  let rest = rain_son_world(0)
-  let shift = s_v(
-    rest[RAIN_F_PELVIS].position.x -
-    RAIN_SON_SCALE * still[RAIN_F_PELVIS].position.x,
-    rest[RAIN_F_PELVIS].position.y -
-    RAIN_SON_SCALE * still[RAIN_F_PELVIS].position.y,
-    rest[RAIN_F_PELVIS].position.z -
-    RAIN_SON_SCALE * still[RAIN_F_PELVIS].position.z,
-  )
-  let (mesh_id, skin) = rain_body_mesh(
+  let root = rain_root(
     state,
-    "rain-son-body",
-    hood=true,
-    scale=RAIN_SON_SCALE,
-    shift~,
+    s_v(-0.3F, RAIN_SON_ROOT_Y, 0.1F),
+    "Char_ChuZihang",
   )
+  engine_do(state, "parent", [to_js(root), to_js(car)])
+  let (mesh_id, skin) = rain_son_body_mesh(state)
   let mesh = rain_mesh_part(
     state,
     root,
@@ -190,20 +312,29 @@ fn rain_son_build(state : AppState, car : Int32) -> Int32 {
     0xFFFFFF,
     "Char_ChuZihang_Body",
   )
-  skin_bind(state, rain_son_skin_plan(), "rain-son-skin", mesh)
-  s_mat(state, mesh, 0.04F, 0.74F)
-  engine_do(state, "specular", [to_js(mesh), to_js(0.60F)])
+  brick_skin(
+    state,
+    "rain-son-skin",
+    mesh,
+    rain_son_plan(),
+    BrickColours::atlas(rain_son_colours()),
+  )
+  s_mat(state, mesh, 0.0F, 0.4F, clearcoat=0.32F)
+  engine_do(state, "specular", [to_js(mesh), to_js(0.5F)])
   ignore(
-    rain_body_bind_sampled(
+    brick_bind(
       state,
       root,
       mesh_id,
       skin,
-      rain_son_world,
+      rain_son_skeleton,
       RAIN_SON_TRACK,
-      rain_son_label,
+      "Char_ChuZihang",
+      RAIN_LOOP,
+      step=3,
     ),
   )
+  // the wheel, close enough for a figure's short arms: he leans to it
   let wheel_mesh = s_mesh(
     state,
     "rain-car-steering-wheel",
@@ -229,9 +360,9 @@ fn rain_son_build(state : AppState, car : Int32) -> Int32 {
     state,
     car,
     wheel_mesh,
-    s_v(-0.30F, 0.92F, -0.42F),
+    s_v(-0.3F, 0.8F, -0.3F),
     Vec3F::one(),
-    s_v(1.5707963F, 0.0F, 0.0F),
+    s_v(1.2F, 0.0F, 0.0F),
     0x10151C,
     "Car_SteeringWheel",
   )

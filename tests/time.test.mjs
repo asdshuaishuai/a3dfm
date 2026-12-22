@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, odin_joints_debug, odin_skin_debug, serp_skin_debug, sle_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, serp_skin_debug, sle_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, rain_brick_atlas_debug, rain_brick_glow_debug, rain_brick_joints_debug, rain_brick_root_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1202,8 +1202,12 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
     assert.ok(labels.some((label) => label.startsWith(prefix)), prefix);
   }
   assert.equal(labels.filter((label) => /^FX_ShadowAssassin_\d{2}$/.test(label)).length, 20);
-  assert.equal(labels.filter((label) => label.startsWith("FX_ShadowAssassin_")).length, 180);
-  assert.equal(labels.filter((label) => /^FX_ShadowAssassin_\d{2}_(Arm|Leg)[LR]$/.test(label)).length, 80);
+  assert.equal(labels.filter((label) => label.startsWith("FX_ShadowAssassin_")).length, 260);
+  assert.equal(labels.filter((label) => /^FX_ShadowAssassin_\d{2}_(UpperArm|Forearm|Thigh|Shin)_[LR]$/.test(label)).length, 160);
+  // no two tracks share an id: every figure's channels and every effect keep their own
+  const trackIds = engine.sampleTracks(1500).map((sample) => sample.id);
+  assert.equal(new Set(trackIds).size, trackIds.length, "track ids are distinct");
+  assert.equal(trackIds.length, observation.trackCount, "every track reports a sample");
   assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Leg").length, 8);
   assert.equal(labels.filter((label) => label === "Horse_Sleipnir_Knee").length, 8);
   for (const label of ["Horse_Sleipnir_Body", "Horse_Sleipnir_Neck", "Horse_Sleipnir_Head", "Horse_Sleipnir_Tail", "Horse_Sleipnir_Ear_L", "Horse_Sleipnir_Ear_R", "Horse_Sleipnir_Tack", "Horse_Sleipnir_Armor", "Horse_Sleipnir_Gold"]) {
@@ -1219,25 +1223,26 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.equal(rig.bones, 17, "the father has a full body rig");
   assert.equal(rig.roots, 1);
   const fatherMesh = engine.installManifest().meshes.find((mesh) => mesh.id === fatherBody.meshId);
-  assert.ok(fatherMesh.vertexCount >= 7000, "the father carries detailed geometry");
+  assert.ok(fatherMesh.vertexCount >= 8000 && fatherMesh.indices.length >= 40000, "the father is a figure of bricks with his hair, his coat, its collar and lapels");
   assert.equal(fatherMesh.bones.length, 17, "the father is one skinned mesh");
   assert.equal(fatherMesh.skin.length, fatherMesh.vertexCount * 2, "every father vertex carries skin words");
   const son = observation.entities.find((entity) => entity.label === "Char_ChuZihang");
   const sonBody = observation.entities.find((entity) => entity.label === "Char_ChuZihang_Body");
   assert.equal(engine.skeletonReport({ target: son.id }).bones, 17, "the son stands on his father's skeleton");
   const sonMesh = engine.installManifest().meshes.find((mesh) => mesh.id === sonBody.meshId);
-  assert.ok(sonMesh.vertexCount > fatherMesh.vertexCount && sonMesh.vertexCount - fatherMesh.vertexCount < 200, "the son wears his own copy of the body with a hood down his back");
+  assert.ok(sonMesh.vertexCount >= 7000 && sonMesh.vertexCount < fatherMesh.vertexCount, "the son wears his own figure: the body under a short jacket, spiked hair and a hood rolled at his collar");
   assert.notEqual(sonMesh.id, fatherMesh.id, "bound to the copy his own bones pose");
   assert.equal(sonMesh.skin.length, sonMesh.vertexCount * 2, "every son vertex carries skin words");
-  // the copy is carried into the son's own frame: nine tenths of the father's geometry and 0.55 lower,
-  // so his ankles stand on the road under a root hung 0.55 over it (until 2026-12-22 the copy went up
-  // as it was written, full size with its feet at the root, and the son stood in the air beside the car)
+  // the son's own figure is written at nine tenths in a frame whose road is 0.55 under his root, so his
+  // soles stand on that road (until 2026-12-22 the copy went up as it was written, full size with its feet
+  // at the root, and the son stood in the air beside the car); the father's stands on his road at height 0
   const heightRange = (mesh) => { let lo = Infinity, hi = -Infinity; for (let v = 0; v < mesh.vertexCount; v += 1) { lo = Math.min(lo, mesh.vertices[v * 8 + 1]); hi = Math.max(hi, mesh.vertices[v * 8 + 1]); } return [lo, hi]; };
   const [fatherLo, fatherHi] = heightRange(fatherMesh);
   const [sonLo, sonHi] = heightRange(sonMesh);
-  assert.ok(Math.abs(sonLo - (0.9 * fatherLo - 0.55)) < 0.002, `the son's lowest vertex ${sonLo} is nine tenths of the father's ${fatherLo}, 0.55 lower`);
-  assert.ok(Math.abs(sonHi - (0.9 * fatherHi - 0.55)) < 0.002, `the son's highest vertex ${sonHi} is nine tenths of the father's ${fatherHi}, 0.55 lower`);
-  assert.ok(Math.abs((sonHi - sonLo) - 0.9 * (fatherHi - fatherLo)) < 0.002, "the son's copy is nine tenths of the father's height");
+  assert.ok(Math.abs(fatherLo) < 0.004 && fatherHi > 1.85 && fatherHi < 1.95, `the father stands on his road, ${fatherLo} to ${fatherHi}`);
+  assert.ok(Math.abs(sonLo + 0.55) < 0.004, `the son's lowest vertex ${sonLo} stands on the road 0.55 under his root`);
+  assert.ok(sonHi - sonLo > 0.9 * (fatherHi - fatherLo) && sonHi - sonLo < 0.9 * (fatherHi - fatherLo) + 0.06, `the son is nine tenths of his father's height and a little more for his spikes (${(sonHi - sonLo).toFixed(3)} against ${(0.9 * (fatherHi - fatherLo)).toFixed(3)})`);
+  assert.ok(Math.abs(sonHi - 1.218) < 0.01, `the son's crown stands at ${sonHi.toFixed(3)}: nine tenths of a figure in spikes, 0.55 under his root`);
   const manifest = engine.installManifest();
   const meshByLabel = (label) => {
     const entity = observation.entities.find((item) => item.label === label);
@@ -1245,19 +1250,25 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   };
   assert.ok(meshByLabel("Maybach_Paint").vertexCount >= 6000, "the Maybach keeps its continuous hero body");
   const odinMesh = meshByLabel("God_Odin_Body");
-  assert.ok(meshByLabel("God_Odin_Armor").vertexCount >= 2000, "Odin keeps layered hero armour");
   assert.equal(odinMesh.bones.length, 17, "Odin is one skinned mesh on the father's skeleton");
   assert.equal(odinMesh.skin.length, odinMesh.vertexCount * 2, "every Odin vertex carries skin words");
-  assert.ok(odinMesh.vertexCount >= 8000, "Odin carries a sculpted face, a beard, hair, arms and legs");
+  assert.ok(odinMesh.vertexCount > fatherMesh.vertexCount + 2000, "Odin's figure carries a winged helmet, a beard, two shoulder pieces and a cloak over the body");
   const steedMesh = meshByLabel("Horse_Sleipnir_Body");
   assert.ok(steedMesh.vertexCount >= 15000, "Sleipnir carries one sculpted hide: barrel, neck and head, eight legs, hooves, feather, mane and tail");
   assert.equal(steedMesh.bones.length, 22, "Sleipnir is one skinned mesh on root, neck, head, tail, two ears, eight upper and eight lower legs");
   assert.equal(steedMesh.skin.length, steedMesh.vertexCount * 2, "every steed vertex carries skin words");
   assert.ok(meshByLabel("Horse_Sleipnir_Tack").vertexCount >= 1500 && meshByLabel("Horse_Sleipnir_Gold").vertexCount >= 2500, "the tack and its gold stand on the body");
   const assassinMesh = meshByLabel("FX_ShadowAssassin_00_Body");
-  assert.ok(assassinMesh.vertexCount >= 1600 && assassinMesh.indices.length >= 7000, "the assassins are modelled humanoids, not merged silhouettes");
-  assert.equal(assassinMesh.bones.length, 8, "each assassin keeps its own rig");
-  assert.equal(assassinMesh.colours.length, assassinMesh.vertexCount, "each assassin carries material tinting");
+  assert.ok(assassinMesh.vertexCount >= 3000 && assassinMesh.vertexCount < fatherMesh.vertexCount / 2 && assassinMesh.indices.length >= 15000, "each assassin is a figure of bricks under a pointed hood, its blade through its clip, cut with two fifths of the sides a hero's round parts take");
+  assert.equal(assassinMesh.bones.length, 12, "each assassin keeps its own rig: eleven bones under its root (the hips, the chest, the head, an upper arm, a forearm, a thigh and a shin each side)");
+  assert.equal(assassinMesh.skin.length, assassinMesh.vertexCount * 2, "every assassin vertex carries skin words");
+  const assassinMeshes = labels.filter((label) => /^FX_ShadowAssassin_\d{2}_Body$/.test(label)).map((label) => meshByLabel(label));
+  assert.equal(new Set(assassinMeshes.map((mesh) => mesh.id)).size, 20, "the twenty are twenty meshes, each bound to its own bones");
+  for (const mesh of assassinMeshes) assert.deepEqual(Array.from(mesh.vertices), Array.from(assassinMeshes[0].vertices), "and one geometry");
+  assert.equal(labels.some((label) => /^FX_ShadowAssassin_\d{2}_Blade$/.test(label)), false, "an assassin's blade is part of its figure, on its forearm's bone");
+  const assassinBody = observation.entities.find((entity) => entity.label === "FX_ShadowAssassin_00_Body");
+  assert.ok(assassinBody.emissive > 1 && assassinBody.emissiveTextureId > 0, `an assassin's material lets its eyes' glow through (${assassinBody.emissive}, map ${assassinBody.emissiveTextureId})`);
+  for (const label of ["Char_Father_Body", "Char_ChuZihang_Body", "God_Odin_Body"]) assert.equal(observation.entities.find((entity) => entity.label === label).emissiveTextureId, 0, `${label} has no glow map`);
   const fatherPose = (tick) => {
     const plan = engine.renderAt(tick);
     const draw = plan.draws.find((entry) => entry.label === "Char_Father_Body");
@@ -1266,6 +1277,36 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   };
   const firstPose = fatherPose(0);
   assert.notDeepEqual(fatherPose(720), firstPose, "the sampled rig turns for the last stand");
+  // the legs hang off the pelvis on every figure, so a seat, a crouch or a landing carries them with it
+  for (const [figure, thigh] of [["Char_Father", "Thigh_L"], ["Char_ChuZihang", "Thigh_R"], ["God_Odin", "Thigh_L"], ["FX_ShadowAssassin_00", "Thigh_R"], ["FX_ShadowAssassin_19", "Thigh_L"]]) {
+    const bone = observation.entities.find((entity) => entity.label === `${figure}_${thigh}`);
+    assert.equal(observation.entities.find((entity) => entity.id === bone.parentId).label, `${figure}_Pelvis`, `${figure}_${thigh} hangs off the pelvis`);
+  }
+  // a foot planted stays where it landed while the root walks on under it (the closed form, read back):
+  // the father's left from 345 to 509 and his right from 435 to 509, then his left again through the turn
+  const joints = (figure, tick) => Array.from(rain_brick_joints_debug(figure, tick), Number);
+  const rootAt = (tick) => Array.from(rain_brick_root_debug(tick), Number);
+  const footWorld = (tick, slot) => {
+    const root = rootAt(tick), at = joints(0, tick).slice(slot * 3, slot * 3 + 3), c = Math.cos(root[3]), s = Math.sin(root[3]);
+    return [root[0] + at[0] * c + at[2] * s, root[1] + at[1], root[2] - at[0] * s + at[2] * c];
+  };
+  const drift = (slot, ticks) => { const first = footWorld(ticks[0], slot); return Math.max(...ticks.map((tick) => Math.hypot(...footWorld(tick, slot).map((value, axis) => value - first[axis])))); };
+  assert.ok(Math.abs(footWorld(400, 13)[1] - 0.13) < 0.002, `the father's ankle stands an ankle's height over the road (${footWorld(400, 13)[1].toFixed(4)})`);
+  assert.ok(drift(13, [350, 400, 450, 500]) < 0.002, `the father's left foot stays planted from 345 to 509 (it drifts ${drift(13, [350, 400, 450, 500]).toFixed(4)})`);
+  assert.ok(drift(16, [440, 470, 500]) < 0.002, `his right foot stays planted from 435 to 509 (it drifts ${drift(16, [440, 470, 500]).toFixed(4)})`);
+  assert.ok(drift(13, [700, 720, 740]) < 0.002, `his left foot stays planted through the turn from 690 to 748, turned root and all (it drifts ${drift(13, [700, 720, 740]).toFixed(4)})`);
+  assert.ok(Math.hypot(rootAt(350)[0] - rootAt(500)[0], rootAt(350)[2] - rootAt(500)[2]) > 0.4 && rootAt(720)[3] > 0.3, "while his root walks on and turns under him");
+  // a leg of bricks is straight at rest: the hip comes down as far as a stride needs, and no further
+  const bone = (array, slot) => array.slice(slot * 3, slot * 3 + 3);
+  const hip = (tick) => bone(joints(0, tick), 1)[1];
+  assert.ok(Math.abs(hip(0) - 0.8) < 0.001 && hip(1262) < 0.62 && hip(1262) > 0.5, `the father's hip stands at 0.8 and drops into his lunge (${hip(1262).toFixed(3)})`);
+  assert.ok(hip(1330) > hip(1262) + 0.1, "and comes back up as he recovers");
+  // an assassin crouched over the case: low, a knee forward, its boot an ankle's height over the road;
+  // and the domain holds it still
+  const crouch = joints(3, 760);
+  assert.ok(bone(crouch, 1)[1] < 0.45 && bone(crouch, 12)[2] < bone(crouch, 11)[2] - 0.2 && Math.abs(bone(crouch, 13)[1] - 0.13) < 0.002, `the first assassin crouches low (${bone(crouch, 1)[1].toFixed(3)}) with its left knee forward (${bone(crouch, 12)[2].toFixed(3)} against its hip's ${bone(crouch, 11)[2].toFixed(3)}) on its boot (${bone(crouch, 13)[1].toFixed(3)})`);
+  assert.deepEqual(joints(3, 1300), joints(3, 1799), "the domain holds an assassin still");
+  assert.notDeepEqual(joints(3, 760), joints(3, 1300), "but only from 1260: before that it sways");
   assert.notDeepEqual(fatherPose(2340), firstPose, "the sampled rig leaps into the finishing strike");
   for (const tick of [0, 300, 510, 600, 720, 900, 1080, 1200, 1500, 1800, 1940, 2160, 2340, 2460, 2520, 2600, 2700, 2760, 2840, 2880]) {
     const plan = engine.renderAt(tick);
@@ -1332,11 +1373,12 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(near(trackAt(2792, "FX_GungnirRain_3", "position").z, -6.0, 0.05) && carAt(2792).z > -6.0 && carAt(2804).z < -6.0, "the wall stands at z = -6 and the car goes through it after the spear");
   assert.ok(trackAt(0, "Char_ChuZihang", "position").x < -1.5, "the son starts outside the car");
   assert.ok(trackAt(660, "Char_ChuZihang", "position").x > -0.4, "the son gets into the driver seat");
-  assert.ok(near(trackAt(0, "Char_ChuZihang_Pelvis", "position").y, 0.314, 0.02), "the son stands on the road by the open door");
+  assert.ok(near(trackAt(0, "Char_ChuZihang_Pelvis", "position").y, 0.17, 0.005), "the son stands on the road by the open door, his hips an ankle and a leg up at nine tenths");
   assert.ok(trackAt(700, "Char_ChuZihang_Pelvis", "position").y < 0.05, "the son sits in the driver's seat once in");
   assert.ok(trackAt(900, "Char_ChuZihang_Head", "rotation").y > trackAt(700, "Char_ChuZihang_Head", "rotation").y + 0.3, "the son turns to his father through the window");
   assert.ok(trackAt(630, "Maybach_Driver_Door_Hinge", "rotation").y < -0.5, "the driver door opens outward");
-  assert.ok(trackAt(1980, "Prop_Gungnir", "rotation").x > 0.4, "Odin thrusts Gungnir");
+  const odinHand = (tick) => joints(2, tick).slice(10 * 3, 10 * 3 + 3);
+  assert.ok(odinHand(1980)[2] < odinHand(1800)[2] - 0.12 && odinHand(2360)[2] < odinHand(2100)[2] - 0.12 && odinHand(2100)[2] > odinHand(1980)[2] + 0.1, "Odin drives Gungnir forward with his arm at 1980, draws it back, and drives it again at 2360");
   assert.ok(trackAt(2760, "Prop_LongBlade_Thrown", "position").z < -5.0, "the father throws his blade");
   assert.ok(carAt(2879).z < -12.9, "the escape holds on the final storybeat instead of rewinding");
   assert.ok(cameraAt(2340).target.y > cameraAt(2160).target.y + 1.0, "the camera follows the father's leap");
@@ -1348,7 +1390,8 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
   assert.ok(trackAt(1500, "FX_ShadowAssassin_00_Body", "opacity").x > 0.9, "the assassins freeze inside the domain");
   assert.ok(trackAt(1920, "FX_ShadowAssassin_00_Body", "opacity").x < 0.4, "the frozen assassins break apart");
   assert.ok(distance(trackAt(480, "FX_ShadowAssassin_00", "position"), trackAt(1980, "FX_ShadowAssassin_00", "position")) > 2.0, "each assassin scatters individually");
-  assert.notDeepEqual(trackAt(480, "FX_ShadowAssassin_00_ArmL", "rotation"), trackAt(1920, "FX_ShadowAssassin_00_ArmL", "rotation"), "the assassins have articulated limbs");
+  assert.notDeepEqual(trackAt(480, "FX_ShadowAssassin_00_UpperArm_L", "rotation"), trackAt(1920, "FX_ShadowAssassin_00_UpperArm_L", "rotation"), "the assassins have articulated limbs");
+  assert.ok(trackAt(1500, "FX_ShadowAssassin_00_Body", "opacity").x >= 0.999, "on its plateau an assassin is whole: below 1 it would blend and show the backs of its blocks");
   assert.ok(trackAt(2792, "FX_GungnirRain_3", "scale").x > 0.9, "the second Gungnir strike reaches the water wall");
   assert.ok(trackAt(2792, "FX_WaterWall_Impact", "opacity").x > 0.8, "the water wall impact flashes");
 });
@@ -2304,94 +2347,90 @@ test("the Sleipnir skin is one atlas per map: every albedo texel opaque, the bel
 });
 
 
-test("Odin's atlas is one per map: every albedo texel opaque, the tunic and the seat dark wool and leather, the neck and the cheek skin, the scalp hair, a pale scar through the right socket, the hair pale and the limbs dark, the boot dark leather, the steel dark and the gold golden, the cloth dark and the fur grey, the pupil black in a pale eye with a white that is the glossiest thing on him, the normal map a unit field; and his joints seat him the way a rider sits", () => {
-  const albedo = new Uint8Array(odin_skin_debug(0));
-  const normal = new Uint8Array(odin_skin_debug(1));
-  const roughness = new Uint8Array(odin_skin_debug(2));
-  assert.equal(albedo.length, 1024 * 512 * 4);
-  assert.equal(normal.length, 512 * 256 * 4);
-  assert.equal(roughness.length, 512 * 256 * 4);
-  let leastAlpha = 255;
-  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
-  assert.equal(leastAlpha, 255);
-  const light = ([x, y, w, h]) => {
-    let sum = 0;
-    let count = 0;
-    for (let row = y; row < y + h; row += 1) {
-      for (let column = x; column < x + w; column += 1) {
-        const at = (row * 1024 + column) * 4;
-        sum += (albedo[at] + albedo[at + 1] + albedo[at + 2]) / 3;
-        count += 1;
-      }
-    }
-    return sum / count;
+test("the four figures of bricks of the rain chapter each read one atlas of albedo, every texel opaque: the face print carries what the head shows (the father's two dark eyes over a stubbled jaw, the son's wide eyes and thin brows, Odin's open eye under a white brow with a scar through the closed one, an assassin's two pale eyes in the dark of its hood), every plain part its own flat colour, and the trunks what is printed on them (the father's coat open over his shirt with its buttons and a gold buckle, the son's zip, Odin's gold on black)", () => {
+  const rects = [[0, 352, 224, 128], [256, 0, 64, 64], [320, 0, 64, 64], [288, 352, 224, 128], [384, 0, 64, 64], [448, 0, 64, 64], [256, 64, 64, 64], [320, 64, 64, 64], [384, 64, 64, 64], [0, 128, 256, 192], [448, 64, 64, 64]];
+  const [face, head, hair, torso, hips, legs, boots, arms, hands, coat, trim] = rects.map((_, index) => index);
+  const [father, son, odin, assassin] = [0, 1, 2, 3].map((figure) => new Uint8Array(rain_brick_atlas_debug(figure)));
+  for (const albedo of [father, son, odin, assassin]) {
+    assert.equal(albedo.length, 512 * 512 * 4);
+    let leastAlpha = 255;
+    for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+    assert.equal(leastAlpha, 255, "every albedo texel opaque");
+  }
+  // a print's `a` rounds the part and `b` runs up it, two texels in from its rectangle's edge
+  const patch = (region, a, b, size = 3) => {
+    const [x, y, w, h] = rects[region];
+    const column = Math.round(x + 1.5 + a * (w - 4)), row = Math.round(y + 1.5 + b * (h - 4));
+    return [column - (size >> 1), row - (size >> 1), size, size];
   };
-  const rough = ([x, y, w, h]) => {
-    let sum = 0;
-    let count = 0;
-    for (let row = y; row < y + h; row += 1) {
-      for (let column = x; column < x + w; column += 1) {
-        sum += roughness[((row >> 1) * 512 + (column >> 1)) * 4];
-        count += 1;
-      }
-    }
-    return sum / count / 255;
+  const mean = (albedo, [x, y, w, h]) => {
+    const sum = [0, 0, 0];
+    for (let row = y; row < y + h; row += 1) for (let column = x; column < x + w; column += 1) { const at = (row * 512 + column) * 4; for (let axis = 0; axis < 3; axis += 1) sum[axis] += albedo[at + axis]; }
+    return sum.map((value) => value / (w * h));
   };
-  // the body's rectangle is the atlas's left 320 columns, all of its height: `a` rounds Odin from his back
-  // (both edges) through his left side to his face (the middle), and `b` runs from his seat (the bottom) to
-  // his crown (the top)
-  const seat = light([150, 20, 20, 12]);
-  const tunic = light([150, 150, 20, 50]);
-  const neck = light([150, 230, 20, 20]);
-  const cheek = light([138, 315, 8, 10]);
-  const forehead = light([156, 432, 8, 6]);
-  const scalp = light([156, 460, 8, 6]);
-  assert.ok(seat < 45 && tunic < 45, `the seat reads leather (${seat.toFixed(0)}) and the tunic dark wool (${tunic.toFixed(0)})`);
-  assert.ok(neck > 120 && cheek > 100, `the neck reads skin (${neck.toFixed(0)}) and so does the cheek (${cheek.toFixed(0)})`);
-  assert.ok(forehead > 110 && scalp > 150, `the forehead is skin (${forehead.toFixed(0)}) and the scalp hair (${scalp.toFixed(0)})`);
-  const scar = light([186, 383, 3, 3]);
-  const socket = light([178, 383, 3, 3]);
-  assert.ok(scar > socket * 1.2, `a pale scar runs through the right socket (${scar.toFixed(0)} against ${socket.toFixed(0)})`);
-  assert.ok(light([360, 120, 40, 40]) > 150, `the hair reads pale grey (${light([360, 120, 40, 40]).toFixed(0)})`);
-  assert.ok(light([500, 120, 40, 40]) < 45, `the limbs read the dark wool of his sleeves (${light([500, 120, 40, 40]).toFixed(0)})`);
-  assert.ok(light([620, 50, 40, 30]) < 50 && rough([620, 50, 40, 30]) < 0.6, `the boot reads dark leather (${light([620, 50, 40, 30]).toFixed(0)})`);
-  const steel = light([440, 380, 40, 40]);
-  assert.ok(steel < 60 && rough([440, 380, 40, 40]) < 0.45, `the steel reads dark (${steel.toFixed(0)}) and smooth (${rough([440, 380, 40, 40]).toFixed(2)})`);
-  const goldAt = 4 * ((310 * 1024) + 660);
-  assert.ok(albedo[goldAt] > albedo[goldAt + 1] && albedo[goldAt + 1] > albedo[goldAt + 2] && albedo[goldAt] > 150, `the gold reads golden (${[albedo[goldAt], albedo[goldAt + 1], albedo[goldAt + 2]].join(", ")})`);
-  assert.ok(light([660, 440, 40, 30]) < 40, `the cloth reads dark (${light([660, 440, 40, 30]).toFixed(0)})`);
-  assert.ok(light([880, 380, 40, 40]) > 90, `the fur reads grey (${light([880, 380, 40, 40]).toFixed(0)})`);
-  assert.ok(light([750, 46, 6, 6]) < 20 && light([734, 46, 4, 4]) > 140, `the pupil reads black (${light([750, 46, 6, 6]).toFixed(0)}) in a white (${light([734, 46, 4, 4]).toFixed(0)})`);
-  let leastEye = 255;
-  for (let row = 3; row < 93; row += 1) {
-    for (let column = 707; column < 797; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
+  const light = (rgb) => (rgb[0] + rgb[1] + rgb[2]) / 3;
+  const flat = (albedo, region, colour, what) => {
+    const [x, y, w, h] = rects[region];
+    const rgb = mean(albedo, [x + w / 2 - 4, y + h / 2 - 4, 8, 8]);
+    const want = [(colour >> 16) & 255, (colour >> 8) & 255, colour & 255];
+    assert.ok(rgb.every((value, axis) => Math.abs(value - want[axis]) <= 3), `${what}: ${rgb.map((value) => value.toFixed(0)).join(",")} against ${want.join(",")}`);
+  };
+  const at = (albedo, region, a, b, size) => mean(albedo, patch(region, a, b, size));
+  // the father: skin 0xD9A577, hair 0x241F1D, shirt 0x596070, coat 0x32537F, a gold buckle, boots near black
+  flat(father, hair, 0x241F1D, "the father's hair");
+  flat(father, boots, 0x14161A, "the father's boots");
+  flat(father, hands, 0x14161A, "the father's hands");
+  assert.ok(light(at(father, face, 0.2, 0.3, 6)) > 150, "the father's cheek reads skin");
+  assert.ok(light(at(father, face, 0.33, 0.47)) < 30 && light(at(father, face, 0.67, 0.47)) < 30, "his two eyes read black");
+  assert.ok(light(at(father, face, 0.5, 0.18)) < light(at(father, face, 0.2, 0.3, 6)) - 25, "his jaw reads stubbled");
+  assert.ok(Math.abs(light(at(father, torso, 0.785, 0.5)) - 99) < 4 && Math.abs(light(at(father, torso, 0.25, 0.5, 6)) - 99) < 4, "his shirt shows between the coat's fronts and the torso under it is the shirt");
+  const front = at(father, torso, 0.89, 0.5);
+  assert.ok(front[2] - front[0] > 60, `the coat's front is blue (${front.map((value) => value.toFixed(0)).join(",")})`);
+  assert.ok(light(at(father, torso, 0.75, 0.4)) < 30, "a button down the shirt");
+  const buckle = at(father, hips, 0.772, 0.5, 1);
+  assert.ok(buckle[0] - buckle[2] > 90, `a gold buckle on his belt (${buckle.map((value) => value.toFixed(0)).join(",")})`);
+  // the son: skin 0xE8C09A, hair 0x14161A, jacket 0x2F5560 with a zip in 0x3E7A86
+  flat(son, hair, 0x14161A, "the son's hair");
+  flat(son, torso, 0x2F5560, "the son's jacket");
+  flat(son, hands, 0xE8C09A, "the son's bare hands");
+  assert.ok(light(at(son, face, 0.2, 0.3, 6)) > 180 && light(at(son, face, 0.34, 0.545)) < 30 && light(at(son, face, 0.66, 0.545)) < 30, "the son's face reads skin with two wide black eyes");
+  assert.ok(light(at(son, face, 0.5, 0.262)) < light(at(son, face, 0.2, 0.3, 6)) - 100, "and a small dark mouth");
+  const zip = at(son, torso, 0.75, 0.5);
+  assert.ok(zip[1] - zip[0] > 35, `a lighter zip down the jacket's front (${zip.map((value) => value.toFixed(0)).join(",")})`);
+  // Odin: skin 0xD8B08E, a grey beard 0xB9BEC4, black armour 0x1C2430 with gold 0xC0913E on it, steel boots 0x3A4552
+  flat(odin, hair, 0xB9BEC4, "Odin's beard");
+  flat(odin, torso, 0x1C2430, "Odin's armour");
+  flat(odin, boots, 0x3A4552, "Odin's steel");
+  flat(odin, trim, 0xC0913E, "Odin's gold");
+  assert.ok(light(at(odin, face, 0.2, 0.3, 6)) > 170, "Odin's cheek reads weathered skin");
+  assert.ok(light(at(odin, face, 0.35, 0.5)) < 25, "his open eye reads black");
+  assert.ok(light(at(odin, face, 0.35, 0.684)) > 205, "under a white brow");
+  const shut = at(odin, face, 0.58, 0.552);
+  assert.ok(shut[0] > 70 && shut[0] < 110 && shut[1] < 75, `the other eye is a shut lid, a line of 0x5A3A2E (${shut.map((value) => value.toFixed(0)).join(",")})`);
+  assert.ok(light(at(odin, face, 0.628, 0.5)) > 200, "with a pale scar across it");
+  assert.ok(at(odin, torso, 0.75, 0.16)[0] - at(odin, torso, 0.75, 0.16)[2] > 100 && at(odin, hips, 0.75, 0.5)[0] - at(odin, hips, 0.75, 0.5)[2] > 100, "gold bands down his breast and his belt");
+  // an assassin: near black throughout, its hood 0x0C0F14, its steel 0x5A6678, two pale eyes 0xE4FBFF
+  flat(assassin, hair, 0x0C0F14, "an assassin's hood");
+  flat(assassin, torso, 0x12161D, "an assassin's torso");
+  flat(assassin, trim, 0x5A6678, "an assassin's blade");
+  assert.ok(light(at(assassin, face, 0.5, 0.2)) < 45, "the face under the hood is dark");
+  for (const a of [0.34, 0.66]) {
+    const eye = at(assassin, face, a, 0.26);
+    assert.ok(eye[0] > 215 && eye[2] > 245, `a pale eye at a = ${a} (${eye.map((value) => value.toFixed(0)).join(",")})`);
   }
-  assert.ok(leastEye <= 0.1 * 255 + 1, `the eye is the glossiest thing on Odin (${leastEye})`);
-  let worst = 0;
-  for (let at = 0; at < normal.length; at += 4) {
-    const x = (normal[at] - 127.5) / 127.5;
-    const y = (normal[at + 1] - 127.5) / 127.5;
-    const z = (normal[at + 2] - 127.5) / 127.5;
-    assert.ok(z > 0, `a normal turned into its surface at texel ${at / 4}`);
-    worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
-  }
-  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
-  // the joints: his head over his chest, each elbow under its shoulder, each wrist forward where a hand
-  // closes, each knee forward and apart over the barrel, each ankle down in its stirrup
-  const joints = Array.from(odin_joints_debug(), (value) => Number(value));
-  assert.equal(joints.length, 17 * 3);
-  const joint = (index) => joints.slice(index * 3, index * 3 + 3);
-  for (const [arm, fore, hand] of [[5, 6, 7], [8, 9, 10]]) {
-    const shoulder = joint(arm), elbow = joint(fore), wrist = joint(hand);
-    assert.ok(elbow[1] < shoulder[1] - 0.2, `the elbow hangs under the shoulder (${elbow.map((value) => value.toFixed(2)).join(", ")})`);
-    assert.ok(wrist[2] > 0.25 && wrist[1] > elbow[1] + 0.25, `the wrist is forward and above the elbow (${wrist.map((value) => value.toFixed(2)).join(", ")})`);
-  }
-  for (const [thigh, shin, foot] of [[11, 12, 13], [14, 15, 16]]) {
-    const hip = joint(thigh), knee = joint(shin), ankle = joint(foot);
-    assert.ok(knee[2] > hip[2] + 0.35 && Math.abs(knee[0]) > 0.3, `the knee is forward and apart (${knee.map((value) => value.toFixed(2)).join(", ")})`);
-    assert.ok(ankle[1] < -0.6, `the ankle is down in its stirrup (${ankle.map((value) => value.toFixed(2)).join(", ")})`);
-  }
-  assert.ok(joint(9)[0] > joint(8)[0] + 0.2, "the spear arm's elbow stands out from its shoulder");
+  // the eyes are lit from an emissive map of their own: black everywhere else, so under the hood's
+  // brim (0.19 over the neck against a head 0.43 tall, which is why the eyes sit a quarter of the way up)
+  // they are the one thing on an assassin that reads
+  const glow = new Uint8Array(rain_brick_glow_debug());
+  assert.equal(glow.length, 512 * 512 * 4);
+  const lit = [];
+  for (let at = 0; at < glow.length; at += 4) if (glow[at] + glow[at + 1] + glow[at + 2] > 0) lit.push([at / 4 % 512, Math.floor(at / 4 / 512), glow[at], glow[at + 1], glow[at + 2]]);
+  assert.ok(lit.length > 60 && lit.length < 400, `two lit eyes and nothing else (${lit.length} texels)`);
+  assert.ok(lit.every(([x, y, r, g, b]) => x >= 0 && x < 224 && y >= 352 && y < 480 && r > 215 && g > 240 && b > 240), "each lit texel is the pale core of an eye on the face");
+  assert.deepEqual([Math.min(...lit.map((t) => t[0])), Math.max(...lit.map((t) => t[0]))], [70, 153], "the eyes stand wide apart, each a third of the face's width from its middle");
+  // what lies between the regions is the plain colour of the region nearest it, never a blur
+  const besideFace = mean(father, [240, 440, 8, 8]), besideCoat = mean(father, [100, 324, 8, 4]);
+  assert.ok(light(besideFace) > 150 && besideCoat[2] - besideCoat[0] > 60, `the gaps read the nearest region's plain colour: skin beside the face (${besideFace.map((value) => value.toFixed(0)).join(",")}), coat under the coat (${besideCoat.map((value) => value.toFixed(0)).join(",")})`);
 });
 
 

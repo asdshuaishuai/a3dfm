@@ -94,15 +94,22 @@
 
 ## 英雄资产与材质近检
 
-原 worktree 里的英雄检视图是中性三灯环境下的前 / 侧 / 后三视图，已随它丢失。这一版先用场景机位在真实 GPU 上拍 1920×1080 的静帧，按剪影与比例、部件连续与层叠、湿羊毛/皮革/金属/玻璃/皮肤的材料分离来看：
+原 worktree 里的英雄检视图是中性三灯环境下的前 / 侧 / 后三视图，已随它丢失。精雕角色与建筑那一轮之后，这里是裸模检查工具的一盏中性灯下、只画英雄本人、用页面自己的材质拍的三视图条（真实 GPU 上 1920×1080 的帧，每格裁成 640×360），按剪影与比例、部件连续与层叠、湿羊毛/皮革/金属/玻璃/皮肤的材料分离来看：
 
-- [迈巴赫（tick 760）](assets/chapter-15/lookdev-car.webp)
-- [父亲与奥丁（tick 2620）](assets/chapter-15/lookdev-father.webp) · [奥丁与八足马（tick 1500）](assets/chapter-15/lookdev-odin.webp)
-- [楚子航（tick 420）](assets/chapter-15/lookdev-son.webp)
-- [手提箱冷光（tick 540）](assets/chapter-15/lookdev-case.webp)
+- [迈巴赫（tick 1500）](assets/chapter-15/lookdev-car.webp) · [近景](assets/chapter-15/lookdev-car-detail.webp)
+- [父亲（tick 2620）](assets/chapter-15/lookdev-father.webp) · [奥丁与八足马（tick 2620）](assets/chapter-15/lookdev-odin.webp)
+- [楚子航（tick 420）](assets/chapter-15/lookdev-son.webp) · [脸与兜帽](assets/chapter-15/lookdev-son-face.webp)
+- [八足马（tick 2620）](assets/chapter-15/lookdev-sleipnir.webp) · [头](assets/chapter-15/lookdev-sleipnir-head.webp)
+- [奥丁的脸（tick 2620）](assets/chapter-15/lookdev-odin-face.webp) · [父亲的脸](assets/chapter-15/lookdev-father-face.webp)
+- [影刺客（tick 1500，领域战里的 16 号）](assets/chapter-15/lookdev-shadow.webp)
+- [手提箱（tick 540）](assets/chapter-15/lookdev-case.webp)
 
 城市立面按同一原则压暗，避免白色楼面吃掉雨夜层次和英雄轮廓。
 
 ## 加强建模（2026-12-22）
 
 合入之后在原来的基础上加强建模（城市、高架桥、人物与光、特效），镜头 1 与镜头 9 的机位、水壁的位置与节拍随之改动，上文“镜头路径草案”和 K5 已按现状改写；逐项的做法、读数与验收见 [`chapter-15-rain-battle.md`](chapter-15-rain-battle.md#加强建模2026-12-22)。其它七个镜头的机位与节拍没有动。
+
+## 精雕角色与建筑（2026-12-22）
+
+之后按鹈鹕章的雕刻流水线重做了全部角色、生物与建筑（八足马、奥丁、父亲的头与儿子的脸、刺客、城市的霓虹招牌），镜头、节拍与机位都没有动；上文“英雄资产与材质近检”的 look-dev 条已换成这一版把脸与全身放进画面的近景。逐项的做法、读数与验收见 [`chapter-15-rain-battle.md`](chapter-15-rain-battle.md#精雕角色与建筑2026-12-22)。

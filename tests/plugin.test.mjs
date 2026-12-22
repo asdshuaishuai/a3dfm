@@ -791,7 +791,8 @@ test("a file that was never committed under plugin/ does not travel with it", as
     // refused, naming it when it is the only change; nothing is written
     await assert.rejects(pack({ out, zip: false }), before ? /the tree has changes in it/ : /the tree has changes in it \([^)]*zz-never-committed\.mjs/);
     assert.deepEqual(readdirSync(out), []);
-    // and committed first, it is packaged: what a package holds is the commit's
+    // and with --allow-dirty — a package that is not a release — it travels, as the refusal said
+    // it would: dropped, the package would lack a file a tracked one imports
     const packed = await pack({ out, zip: false, release: "stray", allowDirty: true });
     assert.ok(readdirSync(join(packed.target, "scenes")).includes("zz-never-committed.mjs"));
   } finally {

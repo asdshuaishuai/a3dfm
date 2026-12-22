@@ -12,7 +12,8 @@
 // else `v` and package.json's version. The package is what a commit
 // holds: the tracked files of plugin/, each with its time set to the commit's, so that packing
 // one commit twice gives the same bytes; a tree with changes in it is refused unless
-// --allow-dirty is given, for a package is a release and names one commit.
+// --allow-dirty is given, for a package is a release and names one commit — and given it (a
+// package that is not a release), the files never committed under plugin/ travel too.
 //
 // Exit codes: 0 written, 1 the tree is dirty or something went wrong, 2 usage or environment.
 import { createHash } from "node:crypto";
@@ -30,11 +31,13 @@ const NO_TIME = 946684800000;
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-// what git says about the tree, or null off a repository: the commit, the files of the plugin
-// it tracks, the time of the commit, and whether tracked files differ from HEAD or the plugin
-// holds a file that was never committed (that file would travel and belong to no commit; an
-// untracked path elsewhere is not a change — a node_modules symlink a worktree was given
-// shows as one)
+// what git says about the tree, or null off a repository: the commit, the time of the commit,
+// and the files of the plugin the package holds — the ones it tracks, as the working tree has
+// them. A file under the plugin that was never committed is a change: it would travel and
+// belong to no commit (an untracked path elsewhere is not a change — a node_modules symlink a
+// worktree was given shows as one), so a release refuses it; a package that is not a release
+// (--allow-dirty) holds it too, as the refusal says it would — dropped, the package would lack
+// a file a tracked one imports
 function git(allowDirty) {
   let run;
   try {
@@ -45,15 +48,16 @@ function git(allowDirty) {
   const lines = (text) => text.split("\n").filter(Boolean);
   const tracked = run(["ls-files", "-z", "--", PLUGIN]).split("\0").filter(Boolean);
   if (!tracked.length) return null;
+  const untracked = lines(run(["ls-files", "--others", "--exclude-standard", "--", PLUGIN]));
   const changes = [
     ...lines(run(["status", "--porcelain", "--untracked-files=no"])).map((line) => line.slice(3)),
-    ...lines(run(["ls-files", "--others", "--exclude-standard", "--", PLUGIN])),
+    ...untracked,
   ];
   if (changes.length && !allowDirty) throw new Error(`the tree has changes in it${changes.length <= 3 ? ` (${changes.join(", ")})` : ""}: a package names one commit (commit first, or --allow-dirty for a package that is not a release)`);
   return {
     commit: run(["rev-parse", "HEAD"]).trim(),
     time: Number(run(["show", "-s", "--format=%ct", "HEAD"]).trim()) * 1000,
-    files: tracked,
+    files: allowDirty ? [...tracked, ...untracked] : tracked,
   };
 }
 

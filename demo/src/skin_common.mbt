@@ -448,7 +448,9 @@ fn skin_fur(
 // (1/2) to the belly again, `b` runs along it. A head is the front of this
 // surface and not a part set on a neck, and what makes it a head are strokes
 // on it. The first squirrel had an egg, a tube and a cone set end to end, and
-// the bare model showed every seam of them
+// the bare model showed every seam of them. A spine that runs level, a beast's,
+// carries its section's height along `reference`, up by default; one that runs
+// upright, a rider's, carries it forward, and its width to the side
 priv struct SkinAxon {
   spine : Array[Vec3F]
   up : Array[Vec3F]
@@ -458,7 +460,11 @@ priv struct SkinAxon {
 }
 
 ///|
-fn skin_axon(stations : Array[(Vec3F, Vec3F)], steps : Int32) -> SkinAxon {
+fn skin_axon(
+  stations : Array[(Vec3F, Vec3F)],
+  steps : Int32,
+  reference~ : Vec3F = s_v(0.0F, 1.0F, 0.0F),
+) -> SkinAxon {
   let spine : Array[Vec3F] = []
   let girth : Array[Vec3F] = []
   for (at, size) in stations {
@@ -467,7 +473,7 @@ fn skin_axon(stations : Array[(Vec3F, Vec3F)], steps : Int32) -> SkinAxon {
   }
   let count = (spine.length() - 1) * steps + 1
   let points = s_spline(spine, count)
-  let (up, side) = s_frames(points, s_v(0.0F, 1.0F, 0.0F))
+  let (up, side) = s_frames(points, reference)
   let tall : Array[Float] = []
   let wide : Array[Float] = []
   for size in s_spline(girth, count) {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { build_instance_groups,
   create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { readFileSync } from "node:fs";
-import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, serp_skin_debug, sle_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
+import { city_height_at, eag_skin_debug, hrt_keys_debug, hrt_places_debug, hrt_pose_debug, hrt_skin_debug, serp_keys_debug, serp_paths_debug, serp_places_debug, serp_pose_debug, odin_joints_debug, odin_skin_debug, serp_skin_debug, sle_skin_debug, squ_pose_debug, squ_route_debug, squ_skin_debug, headless_build_scene, headless_open_scene, headless_scene_list, headless_scene_step, nid_head_debug, nid_skin_debug, pel_bird_debug, pel_skin_debug, rig_debug_carry, rig_debug_frame, rig_debug_two_bone, rig_debug_unit } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, near } from "./helpers.mjs";
 
 test("tracks sample deterministically on integer ticks and reach the frame plan", () => {
@@ -1235,7 +1235,11 @@ test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, 
     return manifest.meshes.find((mesh) => mesh.id === entity.meshId);
   };
   assert.ok(meshByLabel("Maybach_Paint").vertexCount >= 6000, "the Maybach keeps its continuous hero body");
+  const odinMesh = meshByLabel("God_Odin_Body");
   assert.ok(meshByLabel("God_Odin_Armor").vertexCount >= 2000, "Odin keeps layered hero armour");
+  assert.equal(odinMesh.bones.length, 17, "Odin is one skinned mesh on the father's skeleton");
+  assert.equal(odinMesh.skin.length, odinMesh.vertexCount * 2, "every Odin vertex carries skin words");
+  assert.ok(odinMesh.vertexCount >= 8000, "Odin carries a sculpted face, a beard, hair, arms and legs");
   const steedMesh = meshByLabel("Horse_Sleipnir_Body");
   assert.ok(steedMesh.vertexCount >= 15000, "Sleipnir carries one sculpted hide: barrel, neck and head, eight legs, hooves, feather, mane and tail");
   assert.equal(steedMesh.bones.length, 22, "Sleipnir is one skinned mesh on root, neck, head, tail, two ears, eight upper and eight lower legs");
@@ -2288,6 +2292,97 @@ test("the Sleipnir skin is one atlas per map: every albedo texel opaque, the bel
     worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
   }
   assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+});
+
+
+test("Odin's atlas is one per map: every albedo texel opaque, the tunic and the seat dark wool and leather, the neck and the cheek skin, the scalp hair, a pale scar through the right socket, the hair pale and the limbs dark, the boot dark leather, the steel dark and the gold golden, the cloth dark and the fur grey, the pupil black in a pale eye with a white that is the glossiest thing on him, the normal map a unit field; and his joints seat him the way a rider sits", () => {
+  const albedo = new Uint8Array(odin_skin_debug(0));
+  const normal = new Uint8Array(odin_skin_debug(1));
+  const roughness = new Uint8Array(odin_skin_debug(2));
+  assert.equal(albedo.length, 1024 * 512 * 4);
+  assert.equal(normal.length, 512 * 256 * 4);
+  assert.equal(roughness.length, 512 * 256 * 4);
+  let leastAlpha = 255;
+  for (let at = 3; at < albedo.length; at += 4) leastAlpha = Math.min(leastAlpha, albedo[at]);
+  assert.equal(leastAlpha, 255);
+  const light = ([x, y, w, h]) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        const at = (row * 1024 + column) * 4;
+        sum += (albedo[at] + albedo[at + 1] + albedo[at + 2]) / 3;
+        count += 1;
+      }
+    }
+    return sum / count;
+  };
+  const rough = ([x, y, w, h]) => {
+    let sum = 0;
+    let count = 0;
+    for (let row = y; row < y + h; row += 1) {
+      for (let column = x; column < x + w; column += 1) {
+        sum += roughness[((row >> 1) * 512 + (column >> 1)) * 4];
+        count += 1;
+      }
+    }
+    return sum / count / 255;
+  };
+  // the body's rectangle is the atlas's left 320 columns, all of its height: `a` rounds Odin from his back
+  // (both edges) through his left side to his face (the middle), and `b` runs from his seat (the bottom) to
+  // his crown (the top)
+  const seat = light([150, 20, 20, 12]);
+  const tunic = light([150, 150, 20, 50]);
+  const neck = light([150, 230, 20, 20]);
+  const cheek = light([138, 315, 8, 10]);
+  const forehead = light([156, 432, 8, 6]);
+  const scalp = light([156, 460, 8, 6]);
+  assert.ok(seat < 45 && tunic < 45, `the seat reads leather (${seat.toFixed(0)}) and the tunic dark wool (${tunic.toFixed(0)})`);
+  assert.ok(neck > 120 && cheek > 100, `the neck reads skin (${neck.toFixed(0)}) and so does the cheek (${cheek.toFixed(0)})`);
+  assert.ok(forehead > 110 && scalp > 150, `the forehead is skin (${forehead.toFixed(0)}) and the scalp hair (${scalp.toFixed(0)})`);
+  const scar = light([186, 383, 3, 3]);
+  const socket = light([178, 383, 3, 3]);
+  assert.ok(scar > socket * 1.2, `a pale scar runs through the right socket (${scar.toFixed(0)} against ${socket.toFixed(0)})`);
+  assert.ok(light([360, 120, 40, 40]) > 150, `the hair reads pale grey (${light([360, 120, 40, 40]).toFixed(0)})`);
+  assert.ok(light([500, 120, 40, 40]) < 45, `the limbs read the dark wool of his sleeves (${light([500, 120, 40, 40]).toFixed(0)})`);
+  assert.ok(light([620, 50, 40, 30]) < 50 && rough([620, 50, 40, 30]) < 0.6, `the boot reads dark leather (${light([620, 50, 40, 30]).toFixed(0)})`);
+  const steel = light([440, 380, 40, 40]);
+  assert.ok(steel < 60 && rough([440, 380, 40, 40]) < 0.45, `the steel reads dark (${steel.toFixed(0)}) and smooth (${rough([440, 380, 40, 40]).toFixed(2)})`);
+  const goldAt = 4 * ((310 * 1024) + 660);
+  assert.ok(albedo[goldAt] > albedo[goldAt + 1] && albedo[goldAt + 1] > albedo[goldAt + 2] && albedo[goldAt] > 150, `the gold reads golden (${[albedo[goldAt], albedo[goldAt + 1], albedo[goldAt + 2]].join(", ")})`);
+  assert.ok(light([660, 440, 40, 30]) < 40, `the cloth reads dark (${light([660, 440, 40, 30]).toFixed(0)})`);
+  assert.ok(light([880, 380, 40, 40]) > 90, `the fur reads grey (${light([880, 380, 40, 40]).toFixed(0)})`);
+  assert.ok(light([750, 46, 6, 6]) < 20 && light([734, 46, 4, 4]) > 140, `the pupil reads black (${light([750, 46, 6, 6]).toFixed(0)}) in a white (${light([734, 46, 4, 4]).toFixed(0)})`);
+  let leastEye = 255;
+  for (let row = 3; row < 93; row += 1) {
+    for (let column = 707; column < 797; column += 1) leastEye = Math.min(leastEye, roughness[((row >> 1) * 512 + (column >> 1)) * 4]);
+  }
+  assert.ok(leastEye <= 0.1 * 255 + 1, `the eye is the glossiest thing on Odin (${leastEye})`);
+  let worst = 0;
+  for (let at = 0; at < normal.length; at += 4) {
+    const x = (normal[at] - 127.5) / 127.5;
+    const y = (normal[at + 1] - 127.5) / 127.5;
+    const z = (normal[at + 2] - 127.5) / 127.5;
+    assert.ok(z > 0, `a normal turned into its surface at texel ${at / 4}`);
+    worst = Math.max(worst, Math.abs(Math.hypot(x, y, z) - 1));
+  }
+  assert.ok(worst < 0.03, `every normal a unit vector (the worst is ${worst.toFixed(3)} off)`);
+  // the joints: his head over his chest, each elbow under its shoulder, each wrist forward where a hand
+  // closes, each knee forward and apart over the barrel, each ankle down in its stirrup
+  const joints = Array.from(odin_joints_debug(), (value) => Number(value));
+  assert.equal(joints.length, 17 * 3);
+  const joint = (index) => joints.slice(index * 3, index * 3 + 3);
+  for (const [arm, fore, hand] of [[5, 6, 7], [8, 9, 10]]) {
+    const shoulder = joint(arm), elbow = joint(fore), wrist = joint(hand);
+    assert.ok(elbow[1] < shoulder[1] - 0.2, `the elbow hangs under the shoulder (${elbow.map((value) => value.toFixed(2)).join(", ")})`);
+    assert.ok(wrist[2] > 0.25 && wrist[1] > elbow[1] + 0.25, `the wrist is forward and above the elbow (${wrist.map((value) => value.toFixed(2)).join(", ")})`);
+  }
+  for (const [thigh, shin, foot] of [[11, 12, 13], [14, 15, 16]]) {
+    const hip = joint(thigh), knee = joint(shin), ankle = joint(foot);
+    assert.ok(knee[2] > hip[2] + 0.35 && Math.abs(knee[0]) > 0.3, `the knee is forward and apart (${knee.map((value) => value.toFixed(2)).join(", ")})`);
+    assert.ok(ankle[1] < -0.6, `the ankle is down in its stirrup (${ankle.map((value) => value.toFixed(2)).join(", ")})`);
+  }
+  assert.ok(joint(9)[0] > joint(8)[0] + 0.2, "the spear arm's elbow stands out from its shoulder");
 });
 
 

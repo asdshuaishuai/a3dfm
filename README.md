@@ -154,6 +154,10 @@ npm run agent -- …          # agent 工具的命令行（schema / lint / obser
 node scripts/dev/pack.mjs  # 把 agent 插件打成 zip（tmp/pack/a3dfm-plugin-<发布>.zip，名字跟着 HEAD 上的标签）
 ```
 
+## 分支与发布
+
+仓库只有四个长期分支：`main`（当前版本，推送即部署展厅）、`dev`（日常开发落在这里）、发布线 `alpha-2`，和每次发布一个的归档分支 `archive/alpha-<年-月-日>`。发布按日期命名、一次两个标签（引擎产物与 agent 插件）；做法见[《分支与发布》](docs/branches-and-releases.md)。
+
 ---
 
 ## License

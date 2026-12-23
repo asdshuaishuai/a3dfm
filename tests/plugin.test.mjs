@@ -1141,6 +1141,31 @@ test("a commit that carries the plugin's tag is a release, and says what its tag
   assert.deepEqual(readdirSync(still), []);
 });
 
+test("a server whose engine cannot be loaded stays up: a tool called long after the start is answered with the reminder, not silence", async () => {
+  const { bin, root, data } = await theUnpacked();
+  const empty = scratch("a3dfm-project-");
+  const client = mcpClient(bin, ["mcp"], { cwd: empty, env: { PATH: process.env.PATH, PLUGIN_ROOT: root, PLUGIN_DATA: join(data, "late") } });
+  // a dead server answers nothing: every ask is raced against a clock
+  const ask = (method, params) => Promise.race([
+    client.send(method, params),
+    new Promise((done) => setTimeout(() => done({ error: { message: `no answer to ${method}: the server is gone (exit ${client.child.exitCode})` } }), 8000)),
+  ]);
+  try {
+    // longer than a load takes: the failure is old news, and nobody is waiting on it
+    await new Promise((done) => setTimeout(done, 1200));
+    const listed = await ask("tools/list", MCP_MODERN);
+    assert.equal(listed.result?.tools?.length, 9, listed.error?.message);
+    const answer = await ask("tools/call", { ...MCP_MODERN, name: "inspect", arguments: { topic: "camera" } });
+    assert.equal(answer.result?.isError, true, answer.error?.message);
+    assert.equal(answer.result.content.map((item) => item.text ?? "").join("\n"), `error inspect: Error: this project holds no engine. ${runsOn()}. a3dfm engine install puts the files of engine ${VERSION} from http://127.0.0.1:1/ into engine/ (or, with --way cdn, gives its page the lines to load them from http://127.0.0.1:1/); offline, ${AT_HAND}`);
+    // and it goes on answering
+    assert.equal((await ask("tools/call", { ...MCP_MODERN, name: "inspect", arguments: {} })).result?.isError, true);
+    assert.equal(client.child.exitCode, null, "the server is still up");
+  } finally {
+    await client.close();
+  }
+});
+
 // a second unpacked copy, whose plugin runs on one older engine version besides the one it
 // follows: what a release of the plugin has once engine versions that were not breaking came
 // before the one it follows

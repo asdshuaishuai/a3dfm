@@ -124,7 +124,12 @@ export { INSTRUCTIONS, TOOL_LIST, TOOLS };
 const COMPARED = ["ok", "code", "failedOp", "tick", "staged", "stateHash", "planHash", "installHash", "canonical"];
 
 export function createSession(record) {
-  return { engine: loadEngine(), legacy: null, tx: null, history: [], seq: 0, record };
+  const engine = loadEngine();
+  // a load that fails is the answer of the tool that asks for it (callTool). Until one does the
+  // rejection is nobody's, and left alone it ended the process: a server started in a project
+  // with no engine died before its first call, and the client saw a server that went away
+  engine.catch(() => {});
+  return { engine, legacy: null, tx: null, history: [], seq: 0, record };
 }
 
 function integer(value, name) {

@@ -4,7 +4,7 @@
 
 ## alpha-2026.12.23（插件 0.1.0，绑定引擎的 `alpha-2026.12.23-engine`）
 
-- **标签改按日期命名，一次发布两个**（2026-12-23 定）：`alpha-2026.12.23-engine` 是引擎产物——三个文件与 `SHA256SUMS`，也在引擎标签的树里的 `dist/` 下；`alpha-2026.12.23-plugin` 是本插件——`a3dfm-plugin-alpha-2026.12.23.zip`。`engine.json` 的发布名是 `alpha-2026.12.23`，三条地址（npm 的 archive、CDN、发布页）都指向引擎标签。三个文件里“对应源代码”一行写的就是引擎标签，所以在标签上重新构建得到的是同样的字节；`a3dfm engine install` 给出的地址随之更新。
+- **标签改按日期命名，一次发布两个**（2026-12-23 定）：`alpha-2026.12.23-engine` 是引擎产物——三个文件与 `SHA256SUMS`（也在引擎标签的树里的 `dist/` 下）、`llms.txt`、许可与快速开始；`alpha-2026.12.23-plugin` 是本插件——`a3dfm-plugin-alpha-2026.12.23.zip`。`engine.json` 的发布名是 `alpha-2026.12.23`，三条地址（npm 的 archive、CDN、发布页）都指向引擎标签。三个文件里“对应源代码”一行写的就是引擎标签，所以在标签上重新构建得到的是同样的字节；`a3dfm engine install` 给出的地址随之更新。
 - 修掉一个 bug：在引擎仓库自己的检出里，任何子工程都会被当成“装了 a3dfm 包”——Node 允许一个包按自己的名字引用自己，而发布的 `dist/` 从这次起提交在仓库里。现在只有包管理器装在工程里的才算，子工程按它自己的三种引入来判断。
 - 按 Agent Plugins 1.1.0 重排成标准插件：根上 `plugin.json`、`mcp.json`，技能在 `skills/`，发布时打成 `a3dfm-plugin-<发布>.zip`。
 - 一条命令行 `bin/a3dfm.mjs`：原来散在各处的脚本收成一个入口，新增 `inspect`、`engine`、`doctor`、`version`。

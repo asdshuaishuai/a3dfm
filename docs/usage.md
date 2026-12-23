@@ -33,9 +33,9 @@
 | `engine-gc.wasm` | 引擎内核，需要 WasmGC（当前的 Chrome / Edge 都有） | 带 |
 | `engine.wasm` | 同一个引擎，普通 WebAssembly，给没有 WasmGC 的设备 | 带 |
 | `runtime.js` | 运行时（ESM）：加载器、命令的桥接、两个渲染器 | 带 |
-| `llms.txt` | API 规格：每条命令的参数、范围与规则。引擎的发布页不单放它：它在插件的包里（`a3dfm/llms.txt`），仓库根上也有一份 | 用 agent 时 |
+| `llms.txt` | API 规格：每条命令的参数、范围与规则（插件里 `node bin/a3dfm.mjs schema` 打印的是同一份，逐字节相同） | 用 agent 时 |
 | `quickstart.zip` | 最小示例（`index.html`——第 2.1 节的原文——加上面三个文件） | 可选 |
-| `a3dfm-plugin-alpha-2026.12.23.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景、`llms.txt`；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
+| `a3dfm-plugin-alpha-2026.12.23.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
 | `LICENSE`、`NOTICE`、`Apache-2.0.txt`、`SHA256SUMS` | AGPL 全文、第三方声明、Apache-2.0 全文（发布页上是平铺的文件名，仓库里它在 `licenses/` 下）、三个引擎文件的校验和 | 再分发时带上 |
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**声明里“对应源代码”一行写的是引擎标签：在它的检出里 `npm run build`，得到的就是这三个文件，逐字节相同。

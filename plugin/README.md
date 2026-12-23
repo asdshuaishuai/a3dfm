@@ -100,6 +100,33 @@ sha256sum -c SHA256SUMS            # 包里的每个文件
 
 `doctor` 退出 0 就是装好了。
 
+## MCP 服务器
+
+`bin/a3dfm.mjs mcp` 是一个零依赖的 stdio 服务器，九个工具；工具清单合计约 1190 token（预算 1200），完整的 API 参考按专题由 `inspect(topic)` 渐进披露，不写进清单。
+
+| 工具 | 做什么 | 改场景 | 需要仓库检出 |
+| --- | --- | --- | --- |
+| `applyScene` | 一次原子地搭或改场景：`ops` 是 `{ method, args }`；`mode: "replace"`（默认）先重置到 tick 0，`"patch"` 改当前场景。第一个被拒的 op 让整批回滚并被点名 | 是 | 否 |
+| `observe` | 自上一次观察以来的增量（变化的实体与字段、相机、光、环境、哈希、tick）；`all: true` 列全部，`mesh: id` 列一个网格的顶点位置 | 否 | 否 |
+| `inspect` | 按专题读 API（键、范围、规则）、写好的场景与修法，`lint` 是取景与物理发现 | 否 | 否 |
+| `tx` | 暂存修订：`begin`，其间的 `applyScene` 都并入打开的修订，`commit` 发布、`rollback` 丢弃 | 是 | 否 |
+| `gym` | 移动时间：`step` 前进 tick（负数后退）并报告什么动了，`reset` 回到 tick 0 的空场景 | 是 | 否 |
+| `rsi` | 一次受控改进：给 `spec`（目标、指标、变异、预算、验收），或 `autoRepair: true` 修取景与物理发现 | 是 | 否 |
+| `sheet` | 接触表：给定 tick 的画面，可选与参考图做像素比较与闸检查 | 否（写图片文件） | 是 |
+| `criteria` | 四条基准线的编号判据：`list` 列、`run` 跑背后的测试与判据、`receipt` 出回执 | 否 | `run` 与 `receipt` 要 |
+| `spec` | 改引擎的规范卡与轮次（技能 `a3dfm-engine-change`）；`project` 指明仓库目录 | 不改场景，改 `specs/` 下的卡 | 否 |
+
+**协议**（MCP 2026-07-28，服务器同时说两个时代）：
+
+- **2026-07-28**：没有握手。每个请求在 `params._meta` 里带 `io.modelcontextprotocol/protocolVersion` 与 `io.modelcontextprotocol/clientCapabilities`（客户端没有能力就传 `{}`）；缺后者是 `-32602`，不支持的版本是 `-32022`（`data.supported` 列出支持的版本）。`server/discover` 回它支持的版本、能力、身份和一段使用说明。
+- **2025-11-25 及更早**：`initialize` 握手，之后 `tools/list`、`tools/call` 不带 `_meta`。
+
+每个工具的输入 schema 都是闭合的（`additionalProperties: false`）：工具不收的参数会按名字拒绝，并列出它收什么，拼错的参数不会被静默忽略。`observe` 与 `inspect` 标了 `readOnlyHint`，会逐次确认的客户端不必为它们问。工具跑起来之后被拒（引擎拒绝、环境不具备）是 `isError: true` 的**结果**，带着模型能据此修正的诊断；未知工具、畸形的请求、id 为 null 的请求是 JSON-RPC 错误。取消（`notifications/cancelled`）：还在排队的请求被取消就跳过，正在等引擎加载或等浏览器的请求被取消就不答——引擎本身是同步的，一次计算一旦开始会跑完。
+
+**场景是进程的状态。** 一个服务器进程就是一个场景会话（`observe` 的“自上一次以来”以进程为准）。协议本身是无状态的，不会替对话传上下文，所以不要让互不相干的几段对话共用一个进程：客户端给每处工作各起一个服务器。
+
+`--log session.jsonl` 把每次调用连同哈希记下来，`--replay session.jsonl` 在新引擎里回放并核对（见《使用说明》7.3 节）。
+
 ## 目录
 
 ```text
@@ -123,7 +150,7 @@ a3dfm/
 
 ## 命令行
 
-`bin/a3dfm.mjs <命令>`：`mcp`（服务器）、`schema`（API 规格，与仓库的 `llms.txt` 同一份）、`inspect [专题]`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria list|run|receipt|doc`、`engine [install [--dir D] [--rewrite] | forget]`、`spec open|status|round|revise|close`、`hooks status|off|on`、`doctor`、`version`（`hook` 是 `hooks.json` 起的那个进程，不直接用）。每条命令和每个参数写在 `lib/cli.mjs` 的头注释里。
+`bin/a3dfm.mjs <命令>`：`mcp`（服务器）、`schema`（API 规格，与仓库的 `llms.txt` 同一份）、`inspect [专题]`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria list|run|receipt|doc`、`tiers`（页面质量档的 JSON）、`engine [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]`、`spec open|status|round|revise|close`、`hooks status|off|on`、`doctor`、`version`（`hook` 是 `hooks.json` 起的那个进程，不直接用）。每条命令和每个参数写在 `lib/cli.mjs` 的头注释里，也只有那里：`node bin/a3dfm.mjs help <命令>`（或 `<命令> --help`）印出这条命令自己的那几行；命令不收的参数会被拒绝，并给出最接近的那个——所以没有哪个参数会被静默忽略。`--version`（`-v`）和 `--help`（`-h`）在任何命令之前就读。退出码：0 正常，1 有错误发现或场景失败，2 环境不可用或用法错误。
 
 ## 这个插件里没有的
 

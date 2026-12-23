@@ -27,7 +27,7 @@ project with none of these gets the files in `engine/` — and prints the lines 
 ```html
 <script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/runtime.js" } }</script>
 <script type="module">
-  import { load_agent_field } from "a3dfm";
+  import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
   const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
 </script>
@@ -60,13 +60,14 @@ const engine = await load_agent_field(withGc, plain);
 `a3dfm engine install` (or `--way offline`) puts the three files in `engine/`:
 
 ```js
-import { load_agent_field } from "./engine/runtime.js";
+import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "./engine/runtime.js";
 const engine = await load_agent_field("./engine/engine-gc.wasm", "./engine/engine.wasm");
 ```
 
 ## Then, the same from every way
 
-The loader picks the build the device can run (`engine-gc.wasm` where WasmGC is, else
+The five names are what a page draws a frame by: a loader, two renderers and the graph of a
+frame. The loader picks the build the device can run (`engine-gc.wasm` where WasmGC is, else
 `engine.wasm`). The renderer is WebGPU first and WebGL2 otherwise; a canvas that has been
 offered to WebGPU and got nothing back has to be replaced by a fresh one before WebGL2 takes
 it. A frame is three steps:

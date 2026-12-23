@@ -49,6 +49,11 @@ test("a modern client discovers the server and lists nine tools inside the token
     for (const tool of tools) {
       assert.match(tool.name, /^[A-Za-z0-9_.-]{1,128}$/);
       assert.equal(tool.inputSchema.type, "object");
+      // closed: the server refuses an argument a tool does not take (2026-07-28 asks a
+      // server to validate every input). The two that change nothing say so for a client
+      // that asks before a call
+      assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+      assert.deepEqual(tool.annotations, ["observe", "inspect"].includes(tool.name) ? { readOnlyHint: true } : undefined, tool.name);
       assert.ok(tool.description.length > 40, tool.name);
     }
     // the budget of the roadmap: 1,200 tokens for every schema, a token being four bytes
@@ -66,8 +71,12 @@ test("a modern client discovers the server and lists nine tools inside the token
 test("a legacy client shakes hands and gets the same tools without _meta", async () => {
   const client = start();
   try {
+    // a request before the handshake is refused in a standard JSON-RPC code: 2026-07-28 asks a
+    // new implementation to leave the legacy -32000 range alone, and a probing client keys
+    // its fallback to no code
     const early = await client.send("tools/list", {});
-    assert.equal(early.error.code, -32002);
+    assert.equal(early.error.code, -32600);
+    assert.match(early.error.message, /^Server not initialized: a 2025-11-25 client sends initialize first/);
     const probe = await client.send("server/discover", {});
     assert.equal(probe.error.code, -32601);
     const initialized = await client.send("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "legacy", version: "1" } });
@@ -94,6 +103,10 @@ test("a legacy client shakes hands and gets the same tools without _meta", async
       const seen = await call(old, "observe", {}, {});
       assert.equal(seen.structuredContent, undefined);
       assert.match(seen.content[0].text, /entities=0/);
+      // a closed schema holds in the legacy era too
+      const carelessOld = await call(old, "gym", { action: "step", tick: 5 }, {});
+      assert.equal(carelessOld.isError, true);
+      assert.match(carelessOld.content[0].text, /^error gym: unknown argument "tick": gym takes action, ticks, seed$/);
       // a version the handshake does not speak for, the modern one included, gets the latest legacy one
       for (const asked of ["1999-01-01", "2026-07-28"]) {
         const stranger = await old.send("initialize", { protocolVersion: asked, capabilities: {}, clientInfo: { name: "x", version: "1" } });
@@ -133,10 +146,28 @@ test("protocol mistakes are JSON-RPC errors and never reach the engine", async (
     const shape = await client.send("tools/call", []);
     assert.equal(shape.error.code, -32602);
     // every answer carried the id of its request, the broken lines null
+    assert.deepEqual(client.lines.map((line) => JSON.parse(line).id), [1, 2, 3, 4, 5, null, null, 6]);
+    assert.equal(JSON.parse(client.lines[5]).error.code, -32700);
+    assert.equal(JSON.parse(client.lines[6]).error.code, -32600);
+    // the other field every modern request has to carry is the client's capabilities: an
+    // object, {} when there are none (2026-07-28). And a request's id is a string or an
+    // integer, never null; jsonrpc, when written, is "2.0"
+    const bare = { _meta: { [VERSION]: modern._meta[VERSION] } };
+    const row = (request) => client.raw(JSON.stringify({ jsonrpc: "2.0", method: "ping", params: modern, ...request }));
+    row({ id: 51, params: bare });
+    row({ id: 51, params: { _meta: { ...bare._meta, "io.modelcontextprotocol/clientCapabilities": [] } } });
+    row({ id: null });
+    row({ id: 1.5 });
+    row({ id: 51, jsonrpc: "1.0" });
+    assert.equal((await client.send("ping", modern)).result.resultType, "complete");
     const answers = client.lines.map((line) => JSON.parse(line));
-    assert.deepEqual(answers.map((answer) => answer.id), [1, 2, 3, 4, 5, null, null, 6]);
-    assert.equal(answers[5].error.code, -32700);
-    assert.equal(answers[6].error.code, -32600);
+    assert.deepEqual(answers.map((answer) => answer.id), [1, 2, 3, 4, 5, null, null, 6, 51, 51, null, null, null, 7]);
+    assert.deepEqual(answers.slice(8, 13).map((answer) => answer.error.code), [-32602, -32602, -32600, -32600, -32600]);
+    assert.match(answers[8].error.message, /_meta\["io\.modelcontextprotocol\/clientCapabilities"\] is required on every request of 2026-07-28, \{\} when the client has none/);
+    assert.match(answers[10].error.message, /id is a string or an integer, never null/);
+    // the version comes first: a probe with no capabilities is answered about its version
+    const probing = await client.send("server/discover", { _meta: { [VERSION]: "1999-01-01" } });
+    assert.equal(probing.error.code, -32022);
     assert.equal(client.stderr, "");
   } finally {
     await client.close();
@@ -206,6 +237,13 @@ test("a refused batch is an error result with its diagnostic and changes nothing
     const warned = await call(client, "applyScene", { mode: "patch", ops: [{ method: "spawn", args: [{ shape: "orb", colour: 0xff0000 }] }] });
     assert.equal(warned.isError, false);
     assert.deepEqual(warned.structuredContent.diagnostics.map((item) => [item.code, item.op, item.param]), [["AF201", 0, "colour"]]);
+    // an argument the tool itself does not take is not a warning: refused by name, with
+    // what it takes, before the engine sees anything
+    const misspelt = await call(client, "applyScene", { ops: [{ method: "spawn", args: [{ shape: "orb" }] }], seedd: 5 });
+    assert.equal(misspelt.isError, true);
+    assert.match(misspelt.content[0].text, /^error applyScene: unknown argument "seedd": applyScene takes ops, mode, seed, canonical$/);
+    assert.match(misspelt.structuredContent.error, /^unknown argument "seedd"/);
+    assert.equal(misspelt.structuredContent.stateHash, warned.structuredContent.stateHash);
   } finally {
     await client.close();
   }
@@ -329,6 +367,50 @@ test("gym steps state time that one call's budget does not reach, and a step bac
   assert.equal(replayed.status, 0, replayed.stderr);
   assert.match(replayed.stdout, /3 calls replayed into a fresh engine, every code and hash identical/);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("a cancellation is read while another request runs: one that has not started is skipped, one that is waiting on the engine's loading is never answered, and the id is free again", async () => {
+  const client = start();
+  try {
+    // a step of state time is one synchronous run of the engine (about 200 ms here): while
+    // it runs the reader goes on reading, which is what a cancellation behind it needs
+    const mist = [
+      { method: "spawn", args: [{ shape: "orb", scale: [0.0625, 0.0625, 0.0625], color: 0xff4000 }] },
+      { method: "emitter", args: [{ target: 1, count: 32, speed: 0, gravity: 0, life: 60, period: 60 }] },
+      { method: "scatter", args: [{ target: 1, resolution: 8, iterations: 2, diffusivity: 0.5, centre: [0, 0, 0], halfExtent: [4, 4, 4], carry: 0.75 }] },
+    ];
+    assert.equal((await call(client, "applyScene", { ops: mist })).isError, false);
+    const raw = (id, method, params) => client.raw(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+    raw(901, "tools/call", { ...modern, name: "gym", arguments: { action: "step", ticks: 6000 } });
+    raw(902, "ping", modern);
+    client.notify("notifications/cancelled", { requestId: 902, reason: "the user changed their mind" });
+    // nothing of that id is pending: ignored, and it will not shadow the next request that takes the id
+    client.notify("notifications/cancelled", { requestId: 905 });
+    // the ping is answered behind the step, which is what makes the lines final
+    assert.equal((await client.send("ping", modern)).id, client.seq);
+    assert.deepEqual(client.lines.map((line) => JSON.parse(line).id), [1, 901, client.seq]);
+    // the work itself ended: the engine is synchronous, and the time moved
+    assert.equal((await call(client, "observe", {})).structuredContent.tick, 6000);
+    raw(902, "ping", modern);
+    raw(905, "ping", modern);
+    assert.equal((await client.send("ping", modern)).id, client.seq);
+    assert.deepEqual(client.lines.map((line) => JSON.parse(line).id), [1, 901, 2, 3, 902, 905, client.seq]);
+    assert.equal(client.stderr, "");
+  } finally {
+    await client.close();
+  }
+  // a call that is waiting on something asynchronous, here the engine loading, is cancelled
+  // while it waits: its work may end, and nothing is said about it
+  const fresh = start();
+  try {
+    fresh.raw(JSON.stringify({ jsonrpc: "2.0", id: 910, method: "tools/call", params: { ...modern, name: "observe", arguments: {} } }));
+    fresh.notify("notifications/cancelled", { requestId: 910 });
+    assert.equal((await fresh.send("ping", modern)).id, fresh.seq);
+    assert.deepEqual(fresh.lines.map((line) => JSON.parse(line).id), [1]);
+    assert.equal(fresh.stderr, "");
+  } finally {
+    await fresh.close();
+  }
 });
 
 test("gym moves time and inspect discloses the reference one topic at a time", async () => {

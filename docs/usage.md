@@ -378,7 +378,7 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 | 件 | 是什么 | 给谁 |
 | --- | --- | --- |
 | `plugin.json`、`mcp.json` | 标准的清单：插件叫什么、服务器怎么起（`./bin/a3dfm.mjs mcp`） | 客户端 |
-| 命令行 `bin/a3dfm.mjs` | `mcp`、`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria`、`engine`、`spec`、`hooks`、`doctor`、`version` | 写脚本的人、CI |
+| 命令行 `bin/a3dfm.mjs` | `mcp`、`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria`、`tiers`、`engine`、`spec`、`hooks`、`doctor`、`version`、`help` | 写脚本的人、CI |
 | MCP 服务器（`bin/a3dfm.mjs mcp`） | 9 个工具，stdio 上的 JSON-RPC 2.0，零依赖 | 模型 |
 | `skills/a3dfm-scene-authoring/SKILL.md` | 搭场景的工作流与常见陷阱（英文，Agent Skills 规范） | 模型 |
 | `skills/a3dfm-engine-change/SKILL.md` | 改引擎：规范先行、方向闸、三层递归、穿模清单 | 模型 |
@@ -433,7 +433,14 @@ node bin/a3dfm.mjs mcp --tools
 
 手工配置时在客户端里加一个服务器（7.2 的第 3 种）；走插件的客户端不用配，它按 `mcp.json` 自己起。
 
-服务器同时说两个时代的协议：带 `params._meta` 里协议版本的请求按 2026-07-28 无状态地服务；不带的按 2025-11-25（`initialize` 之后 `tools/list`、`tools/call`）。被引擎拒绝的工具调用是 `isError: true` 加诊断——模型能照着修；协议错误才是 JSON-RPC 错误。
+服务器同时说两个时代的协议（2026-12-23 对着 MCP 2026-07-28 的原文逐条核对过）：
+
+- **2026-07-28**：没有握手。每个请求在 `params._meta` 里带两个必需的字段——`io.modelcontextprotocol/protocolVersion` 与 `io.modelcontextprotocol/clientCapabilities`（客户端没有能力就传 `{}`）；缺后者是 `-32602`，不支持的版本是 `-32022`（`data.supported` 列出支持的版本）。`server/discover` 回它支持的版本、能力、身份和一段使用说明。
+- **2025-11-25 及更早**：`initialize` 握手，之后 `tools/list`、`tools/call` 不带 `_meta`；握手之前发来的请求是 `-32600`（标准的 JSON-RPC 码：这一版把 `-32000`…`-32019` 划给旧实现，要求新实现不再用），探测 `server/discover` 是 `-32601`——两个都不是“现代错误”，所以同时会两个时代的客户端据此回退到握手。
+
+id 必须是字符串或整数、不得为 `null`（`-32600`）；通知一律不答。被引擎拒绝的工具调用是 `isError: true` 加诊断——模型能照着修；协议错误才是 JSON-RPC 错误。**取消**（`notifications/cancelled`）：还在排队的请求被取消就跳过，正在等引擎加载或等浏览器的请求被取消就不答；引擎本身是同步的，一次计算一旦开始会跑完。
+
+**场景是进程的状态。** 一个服务器进程就是一个场景会话（`observe` 的“自上一次以来”以进程为准）。协议本身是无状态的，不会替对话传上下文，所以不要让互不相干的几段对话共用一个进程。
 
 | 工具 | 参数 | 做什么 |
 | --- | --- | --- |
@@ -451,9 +458,11 @@ node bin/a3dfm.mjs mcp --tools
 
 **会话日志**：`node bin/a3dfm.mjs mcp --log session.jsonl` 把每次调用连同它的三个哈希记下（文件已存在则拒绝）；`mcp --replay session.jsonl` 在新引擎上重放改动了东西的调用，第一个哈希不同就失败。
 
+每个工具的输入 schema 都是闭合的（`additionalProperties: false`）：工具不收的参数会按名字拒绝，并列出它收什么——拼错的参数不会被静默忽略。`observe` 与 `inspect` 标了 `readOnlyHint`，会逐次确认的客户端不必为它们问。
+
 ### 7.4 命令行
 
-每条命令和每个参数写在 `plugin/lib/cli.mjs` 的头注释里；不带参数运行打印用法。
+每条命令和每个参数写在 `plugin/lib/cli.mjs` 的头注释里，也只有那里：`node bin/a3dfm.mjs help <命令>`（或 `<命令> --help`）印出这条命令自己的那几行；不带参数运行打印用法，`--version`（`-v`）印版本。命令不收的参数会被拒绝并给出最接近的那个（`--tickk` → `did you mean --tick?`），所以没有哪个参数会被静默忽略；一条测试钉住“代码读的参数”与“说明写的参数”是同一组。
 
 ```sh
 node bin/a3dfm.mjs mcp [--log session.jsonl] | --replay session.jsonl | --tools   # MCP 服务器
@@ -464,22 +473,27 @@ node bin/a3dfm.mjs observe scene.mjs [--tick N] [--json]
 node bin/a3dfm.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
 node bin/a3dfm.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
 node bin/a3dfm.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
-node bin/a3dfm.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png] [--backend webgl2|webgpu] [--quality final|preview|interactive]
-node bin/a3dfm.mjs diff actual.png reference.png [--out diff.png] [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
-node bin/a3dfm.mjs visual scene.mjs --ref reference.png [--tick N] [--out frame.png] [--diff-out diff.png]
+node bin/a3dfm.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png] [--backend webgl2|webgpu] [--session ep.json]
+                                         [--quality final|preview|interactive] [--grid] [--width 768] [--height 480] [--columns 3]
+node bin/a3dfm.mjs diff actual.png reference.png [--out diff.png] [--max-mean N] [--max-diff N] [--min-within16 N]
+                                         [--min-ssim N] [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
+node bin/a3dfm.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu] [--session ep.json] [--out frame.png] [--diff-out diff.png]
+                                         # 阈值与 diff 相同
 node bin/a3dfm.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
 node bin/a3dfm.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
-node bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [--browser] [--json]
+node bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [--status 现有] [--browser] [--json]
 node bin/a3dfm.mjs criteria receipt [--out file.json] [--browser]
 node bin/a3dfm.mjs criteria doc
-node bin/a3dfm.mjs engine [install [--dir D] [--rewrite] | forget]   # 绑定的发布、项目里有什么、工具从哪里加载；install 把项目带到绑定的发布
+node bin/a3dfm.mjs tiers                    # 页面的质量档，JSON
+node bin/a3dfm.mjs engine [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]   # 绑定的发布、项目里有什么、工具从哪里加载；install 把项目带到绑定的发布
 node bin/a3dfm.mjs spec open|status|round|revise|close …   # 改引擎的规范卡与轮次（第 7.11 节）
 node bin/a3dfm.mjs hooks status|off|on       # 钩子在不在管；off 是给人的开关
 node bin/a3dfm.mjs doctor [--json]             # 这份插件是什么、绑定的发布、项目里的引擎一不一致、能不能加载
 node bin/a3dfm.mjs version [--json]
+node bin/a3dfm.mjs help <命令>              # 这条命令自己的说明；不带命令印用法。--version 与 --help 在任何命令之前就读
 ```
 
-退出码：0 正常；1 有错误的发现或场景失败；2 环境不可用。`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`repair`、`diff` 与判据的 Node 那一半只要 Node 和引擎（引擎从哪里来见 7.1）；`sheet`、`visual` 与像素判据还要展厅服务器（`DEMO_URL`，默认 `http://127.0.0.1:4173/`）和一个带 DevTools 端口的浏览器（`CDP_URL`，默认 `http://127.0.0.1:9333`；`node scripts/check/browser.mjs software` 起一个）。
+退出码：0 正常；1 有错误的发现或场景失败；2 环境不可用或用法错误（没有命令、命令或参数不存在）。`schema`、`inspect`、`lint`、`observe`、`gym`、`rsi`、`repair`、`diff` 与判据的 Node 那一半只要 Node 和引擎（引擎从哪里来见 7.1）；`sheet`、`visual` 与像素判据还要展厅服务器（`DEMO_URL`，默认 `http://127.0.0.1:4173/`）和一个带 DevTools 端口的浏览器（`CDP_URL`，默认 `http://127.0.0.1:9333`；`node scripts/check/browser.mjs software` 起一个）。
 
 ### 7.5 场景文件
 
@@ -652,7 +666,7 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 ## 去处
 
 - **规格**：`engine.apiSchema()`、`engine.diagnosticCodes()`、`llms.txt`（同一份的三种呈现）。
-- **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`agentfield-engine-design.md`](agentfield-engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`v2.1-dev-plan.md`](v2.1-dev-plan.md) 第十一节；进度与计划在 [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md)。
+- **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`agentfield-engine-design.md`](agentfield-engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md)。
 - **规范**：[`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md)。
 - **哈希**：[`deterministic-hash-spec.md`](deterministic-hash-spec.md)。
-- **发布**：按日期命名，一次发布两个标签——引擎 `<发布>-engine`、agent 插件 `<发布>-plugin`——打在发布线 `alpha-2` 的头上。这次是 `alpha-2026.12.23`：[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)、[插件的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin)。
+- **发布**：按日期命名，一次发布两个标签——引擎 `<发布>-engine`、agent 插件 `<发布>-plugin`——打在发布线 `alpha-2` 的头上。这次是 `alpha-2026.12.23`：[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)、[插件的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin)。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。

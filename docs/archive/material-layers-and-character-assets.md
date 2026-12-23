@@ -1,5 +1,7 @@
 # 材质分层与人物程序化素材方案
 
+> **归档（2026-12-23）。** **状态**：方案，没有作为工作包排进计划，也没有实施。折射率与内散射的**取值**由 A4 定了（[`a4-material-schemes.md`](a4-material-schemes.md)），这里定的是**材质模型本身**，模型没有做；人物程序化素材的部分随人物建模停在原型（用户 2026-12-13 定先不做人物建模）。**为什么还值得读**：“离 3A 还差什么”的判量差距（§3，每条带当时的实测数字）与实施顺序——重开人物建模或材质分层时从这里起步。归档的规矩见 [`README.md`](README.md)。
+
 日期：2026-12-14。这份文档是**方案**，不是记录：它把一份外部参考（“WebGPU + SSS + 多层材质叠加”）翻译成这个引擎能落地的机制，把“离 3A 还差什么”写成可判量的差距，并给出实施顺序与判据。写的时候不预设用户已经批准任何一条。
 
 **这份文档是什么**
@@ -10,7 +12,7 @@
 - §4 是方案：材质模型分层、次表面散射、多层叠加的通道设计、人物程序化素材的流水线、光照烘焙。每条写清落点、参数、代价、判据、默认是否变。
 - §5 是实施顺序（六个工作包），§6 是风险与不做的事，§7 是与其它文档的关系。
 
-**与既有文档的关系**：[`a4-material-schemes.md`](a4-material-schemes.md) 定的是折射率与内散射的**取值**（2026-12-12 已按 A/A 定案）；本文定的是**模型本身**该长什么样，两者是上下游。[`research-game-ready-assets.md`](research-game-ready-assets.md) 调研了游戏级资产的“就绪”标准与 UV 参数域的缺口；本文是材质那一半的落地方案。作者约定（[`agentfield-engine-design.md`](agentfield-engine-design.md) §4–§6、§9–§13）、遗留清单（同上 §18.3）与路线图（[`agentfield-v2-roadmap.md`](agentfield-v2-roadmap.md)）在本文被引用，不重复。
+**与既有文档的关系**：[`a4-material-schemes.md`](a4-material-schemes.md) 定的是折射率与内散射的**取值**（2026-12-12 已按 A/A 定案）；本文定的是**模型本身**该长什么样，两者是上下游。[`research-game-ready-assets.md`](research-game-ready-assets.md) 调研了游戏级资产的“就绪”标准与 UV 参数域的缺口；本文是材质那一半的落地方案。作者约定（[`../agentfield-engine-design.md`](../agentfield-engine-design.md) §4–§6、§9–§13）、遗留清单（同上 §18.3）与路线图（[`agentfield-v2-roadmap.md`](agentfield-v2-roadmap.md)）在本文被引用，不重复。
 
 ## 1. 参考原文的三条，逐条翻译
 
@@ -247,8 +249,8 @@
 
 ## 7. 与其它文档的关系
 
-- 权威文档 [`agentfield-engine-design.md`](agentfield-engine-design.md)：§4–§6 的分层与权威、§9 的 Wasm/GPU 边界、§12–§13 的确定性与安全、§20.1 的审计日志（落地时在这里记证据）。
-- 下一版设计文档 [`agentfield-next-version-design.md`](agentfield-next-version-design.md)：§17.37/§17.38 是建模与游戏级差距的既有评估，§18.3 是唯一的遗留清单——**本文列出的缺口应在那份清单里落位**，落地时再在 §20.1 记证据。
+- 权威文档 [`../agentfield-engine-design.md`](../agentfield-engine-design.md)：§4–§6 的分层与权威、§9 的 Wasm/GPU 边界、§12–§13 的确定性与安全、§20.1 的审计日志（落地时在这里记证据）。
+- 下一版设计文档 [`../agentfield-next-version-design.md`](../agentfield-next-version-design.md)：§17.37/§17.38 是建模与游戏级差距的既有评估，§18.3 是唯一的遗留清单——**本文列出的缺口应在那份清单里落位**，落地时再在 §20.1 记证据。
 - 路线图 [`agentfield-v2-roadmap.md`](agentfield-v2-roadmap.md)：§九 是游戏级建模的细化排期，材质这一半是本文的 M2–M5。
 - 材质取值 [`a4-material-schemes.md`](a4-material-schemes.md)：折射率与内散射的取值已定，本文是模型本身。
 - 调研 [`research-game-ready-assets.md`](research-game-ready-assets.md)：游戏级资产的“就绪”标准与 UV 参数域的缺口（§4.4 的预算问题属于那一条）。

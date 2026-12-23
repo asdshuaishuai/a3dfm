@@ -254,7 +254,7 @@ export function runText(outcome) {
 export const criteriaReference = () => [
   "## Criteria: the numbered checks of the four baselines",
   "",
-  "`npm run agent -- criteria list [--prefix TM] [--status 现有]` names them, `criteria run <id|prefix|all>` runs the tests and oracles behind them, `criteria receipt` writes what a run read (commit, tree, environment, every result), and `criteria doc` prints the four tables the baselines document carries. The MCP server has the same as its `criteria` tool. The statements are in `docs/baselines-and-repair-workflow.md` (section 2), in Chinese.",
+  "`npm run agent -- criteria list [TM|PH|MO|CC] [--status 现有]` names them, `criteria run <id|TM|PH|MO|CC|all>` runs the tests and oracles behind them, `criteria receipt` writes what a run read (commit, tree, environment, every result), and `criteria doc` prints the four tables the baselines document carries. The MCP server has the same as its `criteria` tool (which takes `ids` and `prefix` as arguments). The statements are in `docs/baselines-and-repair-workflow.md` (section 2), in Chinese.",
   "",
   ...FAMILIES.map((family) => `- ${family.code}: ${CRITERIA.filter((criterion) => criterion.family === family.code).length} criteria (section ${family.section})`),
   `- a criterion is one of: ${STATES.join(", ")} (exists, partly there, to be added, red on purpose, absent, not scheduled); a red one is a test marked todo, and the full gate stays green`,

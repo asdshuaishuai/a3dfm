@@ -1,9 +1,15 @@
 // The plugin's command line, the `a3dfm` behind bin/a3dfm.mjs: agent-facing tools for
-// AgentField-min in the spirit of a closed authoring loop — the engine describes its own
+// the a3dfm engine in the spirit of a closed authoring loop — the engine describes its own
 // API, explains every rejected command, lints a scene, and lets an agent step through time
 // deterministically. The MCP server (mcp.mjs) is the `mcp` command here; the hooks a plugin
 // client runs are `hook` (hook.mjs); the spec cards and the rounds of a change to the engine are
 // `spec` (spec.mjs).
+//
+// The lines below are the command line's one description: `a3dfm <command> --help` (or
+// `a3dfm help <command>`) prints a command's lines from here, and a flag that is not
+// named in them is refused, so the header cannot drift from the code that reads it (a
+// test holds every flag the code reads to a line here). Two flags are read before any
+// command: --version (or -v) and --help (or -h).
 //
 //   plugin/bin/a3dfm.mjs mcp [--log session.jsonl] | --replay session.jsonl | --tools
 //                                        the MCP server on stdio (what mcp.json launches)
@@ -17,14 +23,19 @@
 //                                        run one controlled improvement; the spec is a JSON file or inline JSON
 //   plugin/bin/a3dfm.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
 //                                        [--backend webgl2|webgpu] [--session ep.json]
-//                                        [--quality final|preview|interactive]
+//                                        [--quality final|preview|interactive] [--grid]
 //                                        [--width 768] [--height 480] [--columns 3]; the sheet goes to tmp/sheet.png
 //                                        (drawn with the statement of a page tier, final by default)
 //   plugin/bin/a3dfm.mjs diff actual.png reference.png [--out diff.png]
-//                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
+//                                        [--max-mean N] [--max-diff N] [--min-within16 N] [--min-ssim N]
+//                                        [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
+//                                        a gate is a threshold that is given; exit 1 when one fails
 //   plugin/bin/a3dfm.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
+//                                        [--session ep.json] [--width 768] [--height 480]
 //                                        [--out frame.png] [--diff-out diff.png]
-//                                        [--max-mean N] [--min-ssim N] [--min-iou N] [--min-edge-iou N] [--json]
+//                                        [--max-mean N] [--max-diff N] [--min-within16 N] [--min-ssim N]
+//                                        [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
+//                                        the thresholds gate as diff's do
 //   plugin/bin/a3dfm.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
 //   plugin/bin/a3dfm.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
 //                                        the criteria of the four baselines (docs/baselines-and-repair-workflow.md)
@@ -39,15 +50,21 @@
 //   plugin/bin/a3dfm.mjs engine                the release the plugin is bound to, what this project holds, and whether they agree;
 //                                        engine install [--way npm|cdn|offline] [--dir D] [--rewrite] brings the project to the
 //                                        bound release the way it brings the engine in; engine forget drops what a tool kept
-//   plugin/bin/a3dfm.mjs spec open <slug> | status | round start|end | revise | close ...
+//   plugin/bin/a3dfm.mjs spec open <slug> | status | round start | round end | revise | close
 //                                        the spec card and the rounds of a change to the engine (spec.mjs):
-//                                        the flow of docs/baselines-and-repair-workflow.md §4
+//                                        the flow of docs/baselines-and-repair-workflow.md §4. By action:
+//                                        open <slug> · status [--slug S]
+//                                        round start [--slug S] [--layer R1|R2|R3] [--direction "<three answers>"]
+//                                        round end [--slug S] --gate pass|fail [--receipt receipt.json] [--worst <id>]
+//                                          [--changed "<what>"] [--before "<value>"] [--after "<value>"] [--summary "<why>"]
+//                                        revise [--slug S] --reason "<why>" [--criteria <id,id> --confirmed-by-user]
+//                                        close [--slug S] [--summary "<what was reached>"]
 //   plugin/bin/a3dfm.mjs hook [--format agent-plugins|claude]
 //                                        one hook event on stdin, its decision on stdout (what hooks.json runs)
 //   plugin/bin/a3dfm.mjs hooks status|off|on
 //                                        whether the hooks decide here, and the switch — a person's to throw
 //   plugin/bin/a3dfm.mjs doctor [--json]      what this copy of the plugin is, has, and can reach
-//   plugin/bin/a3dfm.mjs version [--json]
+//   plugin/bin/a3dfm.mjs version [--json]     the plugin's version, and the release it is bound to
 //
 // In a checkout the same commands are `npm run agent -- <command>` (and `npm run mcp`). The
 // entry is .mjs on purpose: it is a module by its extension, so it runs the same under every
@@ -74,10 +91,13 @@
 // engine.rsi runs the objective spec (target entity id, metrics, hard constraints, mutations,
 // budget, acceptance; see `a3dfm schema`) and the answer is printed: what stopped the run,
 // the baseline and the best score, one line per candidate. --target overrides spec.target;
-// it needs no browser.
+// it needs no browser. `--json` is on the commands whose answer is data an agent parses
+// (schema, lint, observe, rsi, diff, visual, repair, criteria list|run, doctor, version);
+// the others answer in prose, and gym's answer is JSON unless --compact.
 //
-// Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable.
-import { existsSync } from "node:fs";
+// Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable or a usage
+// mistake (no command, a command or a flag that is not there).
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -378,30 +398,116 @@ const USAGE = `usage: a3dfm <command> ...
   visual     a scene against a reference PNG: scene.mjs --ref reference.png [--tick N] ...
   repair     fix framing and physics findings: scene.mjs [--tick N] [--max-rounds N] [--json]
   criteria   the criteria of the four baselines: list | run <id|prefix|all> | receipt | doc
+  tiers      the page's quality tiers as JSON
   engine     the release the plugin is bound to and what this project holds: [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]
   spec       the spec card and the rounds of a change to the engine: open <slug> | status | round start | round end | revise | close
-  hook       one hook event on stdin, its decision on stdout: [--format claude]
+  hook       one hook event on stdin, its decision on stdout: [--format agent-plugins|claude]
   hooks      whether the hooks decide here: status | off | on
   doctor     what this copy of the plugin is, has, and can reach [--json]
   version    the plugin's version [--json]
+  help       this list, or one command's own lines: help sheet (the same as: sheet --help)
 
-every command and flag is written out in the header of plugin/lib/cli.mjs`;
+--version (-v) and --help (-h) are read before any command. A flag a command does not
+take is refused with the one nearest to it, so nothing given on the command line is
+silently ignored. Every command and flag is written out in the header of plugin/lib/cli.mjs,
+and \`a3dfm help <command>\` prints its lines. Exit codes: 0 ok, 1 error findings or a failed
+scene, 2 environment unusable or a usage mistake`;
+
+// the header of this file by command: the line that names a command and the lines under
+// it. It is what help prints and what a flag is held to, so the header cannot drift
+// from the code below it (tests/plugin.test.mjs holds every flag the code reads to it)
+let blocks = null;
+function headerBlocks() {
+  if (blocks) return blocks;
+  blocks = new Map();
+  let last = null;
+  for (const line of readFileSync(new URL(import.meta.url), "utf8").split("\n")) {
+    const start = /^\/\/ {3}plugin\/bin\/a3dfm\.mjs (\S+)/.exec(line);
+    if (start) {
+      // a command with several forms (gym reset and step, criteria's four) has a line each
+      last = blocks.get(start[1]) ?? [];
+      last.push(line);
+      blocks.set(start[1], last);
+      continue;
+    }
+    if (/^\/\/ {20,}\S/.test(line) && last) last.push(line);
+  }
+  return blocks;
+}
+
+// the flags a command's lines name
+function flagsOf(command) {
+  const lines = headerBlocks().get(command)?.join("\n") ?? "";
+  return new Set([...lines.matchAll(/--([a-z][a-z0-9-]*)/g)].map((match) => match[1]));
+}
+
+function helpLines(command) {
+  return headerBlocks().get(command)?.map((line) => line.replace(/^\/\/ {3}/, "")).join("\n") ?? null;
+}
+
+// one command's own lines, or the list; an unknown command is refused like the entry refuses it
+function help(command) {
+  const lines = command === undefined ? USAGE : helpLines(command);
+  if (lines === null) {
+    console.error(`a3dfm: no command "${command}"\n\n${USAGE}`);
+    return 2;
+  }
+  console.log(lines);
+  return 0;
+}
+
+// the edit distance between two names, a swapped pair of letters being one edit: the two
+// typos a hand makes on a flag are a wrong letter and two neighbours the wrong way round
+function edits(left, right) {
+  let older = null;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 0; i < left.length; i += 1) {
+    const current = [i + 1];
+    for (let j = 0; j < right.length; j += 1) {
+      const swapped = i > 0 && j > 0 && left[i] === right[j - 1] && left[i - 1] === right[j];
+      current[j + 1] = Math.min(previous[j + 1] + 1, current[j] + 1, previous[j] + (left[i] === right[j] ? 0 : 1), swapped ? older[j - 1] + 1 : Infinity);
+    }
+    older = previous;
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+// the flag that was meant, when one is close: the nearest within a third of its
+// length, and never more than two edits away
+function nearest(flag, named) {
+  let best = null;
+  for (const candidate of named) {
+    const distance = edits(flag, candidate);
+    if (distance <= Math.min(2, Math.floor(candidate.length / 3)) && (!best || distance < best.distance)) best = { candidate, distance };
+  }
+  return best ? ` (did you mean --${best.candidate}?)` : "";
+}
 
 // the entry's one call: the exit code of the command, with what a command throws reported
 // as one line (the command line is what an agent reads, so the reason comes first)
 export async function run(argv) {
+  // the two flags every command line is asked for first
+  if (argv[0] === "--version" || argv[0] === "-v") return commandVersion({ json: argv.includes("--json") });
+  if (argv[0] === "--help" || argv[0] === "-h") return help(commands[argv[1]] ? argv[1] : undefined);
   const { command, options } = parse(argv);
-  if (!command || command === "help" || options.help === true) {
-    (command ? console.log : console.error)(USAGE);
-    return command ? 0 : 2;
+  if (command === "help") return help(options.positionals[0]);
+  if (!command) {
+    console.error(USAGE);
+    return 2;
   }
-  const handler = commands[command];
-  if (!handler) {
-    console.error(`a3dfm: no command "${command}"\n\n${USAGE}`);
+  if (options.help === true) return help(command);
+  if (!commands[command]) return help(command);
+  // a flag the command's lines do not name is a mistake to make on a command line,
+  // where a misspelt flag would otherwise run the command as if it were not there
+  const named = flagsOf(command);
+  const unknown = argv.slice(1).filter((token) => token.startsWith("--")).map((token) => token.slice(2)).filter((flag) => !named.has(flag));
+  if (unknown.length) {
+    console.error(`a3dfm ${command}: no flag ${unknown.map((flag) => `--${flag}${nearest(flag, named)}`).join(", ")}\n\n${helpLines(command)}`);
     return 2;
   }
   try {
-    return await handler(options);
+    return await commands[command](options);
   } catch (error) {
     console.error(`error: ${error.message}`);
     return 1;

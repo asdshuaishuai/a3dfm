@@ -27,13 +27,13 @@
 1. `alpha-2` 从 `dev` 快进。
 2. 构建引擎的三个文件，声明里写引擎标签：`A3DFM_SOURCE_REF=<发布>-engine npm run build`（标签已经打上之后，普通的 `npm run build` 自己会认出来）。
 3. 改绑 `plugin/engine.json`：发布名、三条指向引擎标签的地址（npm 的 archive、CDN、发布页）、三个文件的 SHA-256；`demo/web/index.html` 的 `<meta name="a3dfm-engine">` 改成新地址；`npm run dist` 写出 `dist/` 并核对（字节，以及每个文件写的源代码就是引擎标签）。
-4. 更新写着发布名的文档：`README.md`、`docs/README.md`、`docs/usage.md`、`docs/agentfield-status-and-plan.md`、`docs/v2.1-dev-plan.md`、插件自己的 `README.md`、`CHANGELOG.md` 与 `skills/a3dfm-scene-authoring/references/wiring-a-page.md`，以及 `AGENTS.md`。
+4. 更新写着发布名的文档：`README.md`、`docs/README.md`、`docs/usage.md`、`docs/agentfield-status-and-plan.md`、插件自己的 `README.md`、`CHANGELOG.md`（上一版的“未发布”一节改成这一版）与 `skills/a3dfm-scene-authoring/references/wiring-a-page.md`，以及 `AGENTS.md`。归档里的文档不跟着发版改。
 5. 过门禁，做发布提交，推送 `dev` 与 `alpha-2`；两个标签**先只打在本地**。
 6. 在标签的干净检出里（`git worktree add --detach tmp/release/src <提交>`，是 git 自己的检出）跑 `npm run check`、`npm test`，再 `npm run build`：三个文件必须与标签里的 `dist/` 逐字节相同。镜像（`tmp/shadow`）不是 git 自己的检出，`tests/plugin.test.mjs` 里 `own()` 之下的测试在镜像里被跳过，所以这一步不能省。
 7. 全过之后推两个标签；在真机上过 `wgsl`、`physics`、`compare` 与快速开始（两个后端 × 两个引擎构建）。
 8. 两个 GitHub 预发布，先存草稿。引擎的挂 `dist/` 的四个文件、`llms.txt`、三份许可文本（构建写出的 `NOTICE`）与 `quickstart.zip`；插件的挂 `a3dfm-plugin-<发布>.zip` 与它的校验和（`node scripts/dev/pack.mjs`，在标签的提交上打）。附件下载回空的目录逐字节核对，再发布为预发布。
 9. 联网核对：jsDelivr 上三个文件的状态、跨域头与摘要；`a3dfm engine install` 的 CDN 与 npm 两条路；一个只放在本机静态服务器上的页面从 CDN 把引擎取来，在浏览器里读数。
 10. 建归档分支：`git branch archive/alpha-<年-月-日> <发布提交>`，推送。
-11. 读数写回文档（V2.1 开发计划里这次发布的那一节、`AGENTS.md` 的快照行），提交推送 `dev`。推完看 CI 两个工作流的结果，不只是 GPU 门禁那一个——2026-12-21 到 23 之间构建工作流在 `dev` 上一直红着，没有人读它。
+11. 读数写回文档（《发布记录》`docs/releases.md` 里这次发布的那一节——只追加，每次发布一节；`AGENTS.md` 的快照行；一页纸里的摘要），提交推送 `dev`。推完看 CI 两个工作流的结果，不只是 GPU 门禁那一个——2026-12-21 到 23 之间构建工作流在 `dev` 上一直红着，没有人读它。
 
 `alpha-0.1`（2026-12-21）早于这套做法：它的树里没有 `dist/`，带着文件的是补的第二个标签 `alpha-0.1-dist`；它也没有归档分支，标签就是记录。

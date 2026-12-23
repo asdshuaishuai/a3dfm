@@ -1,5 +1,5 @@
 // Deterministic image comparison, pixel-level frame gating, and automatic scene repair
-// for the AgentField-min visual closed loop (V2 work package 5.4 / D3).
+// for the a3dfm visual closed loop (V2 work package 5.4 / D3).
 //
 // Zero external dependencies: uses Node's built-in node:zlib for 8-bit RGB/RGBA PNG
 // decoding/encoding so offline tests, CLI commands, and the MCP server share the exact

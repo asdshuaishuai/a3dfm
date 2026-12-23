@@ -799,3 +799,80 @@ test("a file that was never committed under plugin/ does not travel with it", as
     rmSync(stray, { force: true });
   }
 });
+
+test("the command line's header is its one description: help prints a command's lines, and a flag they do not name is refused", () => {
+  const cli = read("lib/cli.mjs");
+  // the header by command, read the way the command line reads it at run time
+  const header = new Map();
+  let last = null;
+  for (const line of cli.split("\n")) {
+    const start = /^\/\/ {3}plugin\/bin\/a3dfm\.mjs (\S+)/.exec(line);
+    if (start) {
+      last = header.get(start[1]) ?? [];
+      last.push(line);
+      header.set(start[1], last);
+      continue;
+    }
+    if (/^\/\/ {20,}\S/.test(line) && last) last.push(line);
+  }
+  const table = /const commands = \{([^}]+)\};/.exec(cli)[1];
+  const entries = [...table.matchAll(/(\w+): (?:(\([^)]*\) => )?(\w+))/g)].map((match) => ({ name: match[1], fn: match[3] }));
+  const named = (name) => new Set([...(header.get(name) ?? []).join("\n").matchAll(/--([a-z][a-z0-9-]*)/g)].map((match) => match[1]));
+  // every command has its lines, a command with several forms has a line for each, and the
+  // flags its code reads and the flags its lines name are the same flags: a flag either side
+  // did not know about was how --grid, --max-diff, --min-within16, --min-psnr and visual's
+  // --session, --width and --height went undocumented (2026-12-23)
+  for (const { name, fn } of entries) {
+    assert.ok(header.has(name), `${name} has no line in the header of plugin/lib/cli.mjs`);
+    if (fn === "serveMain") continue;
+    const at = cli.search(new RegExp(`^async function ${fn}\\(`, "m"));
+    assert.ok(at >= 0, `${name}: no function ${fn}`);
+    const body = cli.slice(at, cli.indexOf("\n}\n", at));
+    const readFlags = new Set([...body.matchAll(/options(?:\.(\w+)|\["([\w-]+)"\])/g)].map((match) => match[1] ?? match[2]));
+    // diff and visual read their thresholds through visualThresholds
+    const shared = ["commandDiff", "commandVisual"].includes(fn) ? ["max-mean", "max-diff", "min-within16", "min-ssim", "min-iou", "min-edge-iou", "min-psnr"] : [];
+    const set = named(name);
+    assert.deepEqual([...readFlags].filter((flag) => flag !== "positionals" && !set.has(flag) && !shared.includes(flag)), [], `${name} reads a flag its lines do not name`);
+    assert.deepEqual([...set].filter((flag) => !readFlags.has(flag) && !shared.includes(flag)), [], `${name}: its lines name a flag nothing reads`);
+  }
+  assert.deepEqual([...header.keys()], ["mcp", "schema", "inspect", "lint", "observe", "gym", "rsi", "sheet", "diff", "visual", "repair", "criteria", "tiers", "engine", "spec", "hook", "hooks", "doctor", "version"]);
+  const run = (...args) => spawnSync(process.execPath, [join(PLUGIN, "bin", "a3dfm.mjs"), ...args], { encoding: "utf8" });
+  // help prints a command's own lines from the header, under either spelling
+  const sheet = run("help", "sheet");
+  assert.equal(sheet.status, 0);
+  assert.match(sheet.stdout, /^plugin\/bin\/a3dfm\.mjs sheet scene\.mjs --ticks 0,30,60 \[--out file\.png\]\n {37}\[--backend webgl2\|webgpu\] \[--session ep\.json\]\n/);
+  assert.equal(run("sheet", "--help").status, 0);
+  assert.equal(run("sheet", "--help").stdout, sheet.stdout);
+  assert.match(run("help", "criteria").stdout, /^plugin\/bin\/a3dfm\.mjs criteria list[^\n]*\n {37}[^\n]*\nplugin\/bin\/a3dfm\.mjs criteria run[^\n]*\n/);
+  assert.match(run("help", "spec").stdout, /round end \[--slug S\] --gate pass\|fail \[--receipt receipt\.json\]/);
+  assert.match(run("help", "gym").stdout, /gym reset scene\.mjs[^\n]*\nplugin\/bin\/a3dfm\.mjs gym step/);
+  // the list, on either spelling, and the two flags read before any command
+  const list = run("help");
+  assert.equal(list.status, 0);
+  assert.equal(run("--help").stdout, list.stdout);
+  assert.equal(run("-h").stdout, list.stdout);
+  assert.equal(run().status, 2);
+  assert.equal(run("help", "bogus").status, 2);
+  assert.match(run("help", "bogus").stderr, /^a3dfm: no command "bogus"\n\nusage: a3dfm <command> \.\.\.\n/);
+  assert.match(list.stdout, /(^|\n)  tiers {6}the page's quality tiers as JSON\n/);
+  assert.match(list.stdout, /\n  help {7}this list, or one command's own lines: help sheet/);
+  const version = JSON.parse(run("--version", "--json").stdout);
+  assert.equal(version.a3dfm, JSON.parse(readFileSync("package.json", "utf8")).version);
+  assert.match(run("-v").stdout, new RegExp(`^a3dfm ${version.a3dfm.replace(/\./g, "\\.")}`));
+  // a flag a command does not take ends it before anything runs, with the one meant and its own lines
+  const scene = join(PLUGIN, "scenes", "orbital.mjs");
+  const misspelt = run("lint", scene, "--tickk", "5");
+  assert.equal(misspelt.status, 2);
+  assert.equal(misspelt.stdout, "");
+  assert.match(misspelt.stderr, /^a3dfm lint: no flag --tickk \(did you mean --tick\?\)\n\nplugin\/bin\/a3dfm\.mjs lint scene\.mjs \[--tick N\]/);
+  assert.match(run("inspect", "--json").stderr, /^a3dfm inspect: no flag --json\n\n/);
+  // a name that is no name's neighbour gets no guess
+  assert.match(run("criteria", "receipt", "--out", "x.json", "--bogus").stderr, /^a3dfm criteria: no flag --bogus\n\n/);
+  assert.match(run("criteria", "receipt", "--out", "x.json", "--browsr").stderr, /^a3dfm criteria: no flag --browsr \(did you mean --browser\?\)\n\n/);
+  assert.match(run("sheet", scene, "--widht", "600").stderr, /^a3dfm sheet: no flag --widht \(did you mean --width\?\)/);
+  assert.match(run("hooks", "status", "--format", "claude").stderr, /^a3dfm hooks: no flag --format\n\nplugin\/bin\/a3dfm\.mjs hooks/);
+  // and a flag a command does take still runs: lint at tick 60 reads the scene
+  const linted = run("lint", scene, "--tick", "60", "--json");
+  assert.equal(linted.status, 0, linted.stderr);
+  assert.equal(JSON.parse(linted.stdout).tick, 60);
+});

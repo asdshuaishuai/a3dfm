@@ -1,6 +1,6 @@
-# AgentField-min engine API
+# a3dfm engine API
 
-Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; coordinates stay within -16..16. A command takes one config object with the keys listed (`Keys:`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops `{ method, args }`: the config is the one argument, positional arguments follow in order.
+Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; positions reach ±2^30 units, and what moves or interacts (tracks, emitters, colliders, lamps, fields) stays within -16..16 of the anchor. A command takes one config object with the keys listed (`Keys:`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops `{ method, args }`: the config is the one argument, positional arguments follow in order.
 
 ## scene: entities: shapes, transforms, parents, labels, colliders
 
@@ -662,7 +662,7 @@ A rejected command changes nothing, so fix it and send the batch again. The diag
 
 ## Criteria: the numbered checks of the four baselines
 
-`npm run agent -- criteria list [--prefix TM] [--status 现有]` names them, `criteria run <id|prefix|all>` runs the tests and oracles behind them, `criteria receipt` writes what a run read (commit, tree, environment, every result), and `criteria doc` prints the four tables the baselines document carries. The MCP server has the same as its `criteria` tool. The statements are in `docs/baselines-and-repair-workflow.md` (section 2), in Chinese.
+`npm run agent -- criteria list [TM|PH|MO|CC] [--status 现有]` names them, `criteria run <id|TM|PH|MO|CC|all>` runs the tests and oracles behind them, `criteria receipt` writes what a run read (commit, tree, environment, every result), and `criteria doc` prints the four tables the baselines document carries. The MCP server has the same as its `criteria` tool (which takes `ids` and `prefix` as arguments). The statements are in `docs/baselines-and-repair-workflow.md` (section 2), in Chinese.
 
 - TM: 13 criteria (section 2.1)
 - PH: 14 criteria (section 2.2)

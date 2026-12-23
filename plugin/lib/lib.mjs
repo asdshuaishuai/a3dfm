@@ -276,7 +276,7 @@ export function failures(report) {
   return [...lint, ...diagnostics];
 }
 
-const INTRO_BASE = "Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; coordinates stay within -16..16.";
+const INTRO_BASE = "Every command returns an observation with `lastError` (0 on success) and `diagnostics`: `{ code, severity, command, param, message }`. Positions and scales are `[x, y, z]`; angles are radians; colours are 0xRRGGBB; ticks run at 60 per second; positions reach ±2^30 units, and what moves or interacts (tracks, emitters, colliders, lamps, fields) stays within -16..16 of the anchor.";
 const INTRO = `${INTRO_BASE} A command takes one config object with the keys listed (\`Keys:\`), or the positional arguments its summary names. Through applyScene, patchScene and the MCP applyScene tool the same commands are ops \`{ method, args }\`: the config is the one argument, positional arguments follow in order.`;
 
 // a bound the engine keeps in single precision, as the shortest decimal that is still that
@@ -475,7 +475,7 @@ export function fieldOpcodesText(opcodes) {
 }
 
 export function schemaText(schema, codes, opcodes, levers, tiers) {
-  const lines = ["# AgentField-min engine API", "", INTRO, ""];
+  const lines = ["# a3dfm engine API", "", INTRO, ""];
   for (const topic of TOPICS) {
     lines.push(`## ${topic.name}: ${topic.about}`, "");
     for (const entry of schema.filter((item) => item.topic === topic.name)) lines.push(...entryLines(entry));
@@ -513,7 +513,7 @@ export function qualityText(levers, tiers) {
 // the reference as one flat list, the shape it had before the topics and the
 // worked examples: the benchmark's control surface puts all of it in the context
 export function flatReference(schema, codes, skip = []) {
-  const lines = ["# AgentField-min engine API", "", INTRO_BASE, "", "## Commands", ""];
+  const lines = ["# a3dfm engine API", "", INTRO_BASE, "", "## Commands", ""];
   for (const entry of schema.filter((item) => !skip.includes(item.name))) lines.push(...entryLines(entry));
   lines.push(...diagnosticLines(codes));
   return lines.join("\n").trimEnd();

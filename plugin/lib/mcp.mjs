@@ -28,14 +28,30 @@
 //
 // Protocol revisions. The server is dual-era (MCP 2026-07-28): a request that
 // carries params._meta["io.modelcontextprotocol/protocolVersion"] is served
-// statelessly by that revision; server/discover answers before anything else
-// and an unknown version answers -32022. A request without it is a 2025-11-25
-// (or earlier) client: initialize opens the legacy era for this process, then
-// tools/list and tools/call work without _meta. A modern request for another
-// revision, a request with neither _meta nor initialize, a method the revision
-// does not have, and a tool that is not there are JSON-RPC errors; a tool that
-// runs and is refused (by the engine, or by its environment) answers
-// isError: true with the diagnostic, which is what a model can repair from.
+// statelessly by that revision; server/discover answers before anything else,
+// an unknown version answers -32022, and a modern request also has to carry
+// its client's capabilities (params._meta["io.modelcontextprotocol/clientCapabilities"],
+// {} when there are none): one without them is -32602, as the revision asks. A
+// request without a version is a 2025-11-25 (or earlier) client: initialize
+// opens the legacy era for this process, then tools/list and tools/call work
+// without _meta. A modern request for another revision, a request with neither
+// _meta nor initialize, a method the revision does not have, a tool that is not
+// there, and a request whose id is null or not a string or an integer are
+// JSON-RPC errors in the standard codes and the revision's own (-32022): the
+// legacy -32000 range is left alone. A tool that runs and is refused (by the
+// engine, or by its environment) answers isError: true with the diagnostic,
+// which is what a model can repair from.
+//
+// Every tool's input schema is closed (additionalProperties: false) and the
+// server holds a call to it: an argument the tool does not take is refused by
+// name, with the ones it takes, never ignored. observe and inspect are annotated
+// readOnlyHint, so a client that asks before a call need not ask for them.
+// notifications/cancelled is read while other requests run, because the reader
+// goes on reading: a request still waiting for its turn is skipped. A tool of
+// the engine is one synchronous run, which nothing interrupts; a call that is
+// waiting on something asynchronous (the engine's first loading, a sheet's
+// browser, a criterion's tests) is cancelled while it waits. Either way the
+// answer to a cancelled request is never written, and its id is free again.
 //
 // --log writes one JSON object per tool call (arguments, code, tick, staged,
 // the three hashes) to a new file: an existing one is refused. --replay feeds
@@ -48,7 +64,6 @@ import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CDP_URL, DEMO_URL, EXTRA_TOPICS, HAS_PAGE, NO_PAGE, TOPICS, answering, identity, indexText, loadEngine, loadLevers, loadTiers, renderSheet, rsiLines, topicText } from "./lib.mjs";
@@ -61,13 +76,14 @@ const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SUPPORTED = [MODERN, ...LEGACY];
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
+const CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
 const ROOT = new URL("../../", import.meta.url);
 // what the server calls itself: the checkout's version, or on its own the release it was
 // published with: the release of the engine it is bound to (engine.json)
 const self = await identity();
 const SERVER = { name: "a3dfm", version: self.release ?? self.version };
 const MAX_TICK = 5_184_000;
-const INSTRUCTIONS = "You author deterministic 3D scenes in AgentField-min. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit. When a goal can be stated as metrics (frame a subject, bring a material to given values), rsi searches for you: write the spec instead of looping by hand.";
+const INSTRUCTIONS = "You author deterministic 3D scenes in a3dfm. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit. When a goal can be stated as metrics (frame a subject, bring a material to given values), rsi searches for you: write the spec instead of looping by hand. criteria runs the numbered checks of the four baselines: run the ones a change touches before you call it done. spec is for a change to the engine itself, not to a scene.";
 
 class RpcError extends Error {
   constructor(code, message, data) {
@@ -84,21 +100,24 @@ class ToolError extends Error {}
 const op = { type: "object", properties: { method: { type: "string" }, args: { type: "array" } }, required: ["method"] };
 
 // the whole list stays within 1,200 tokens (bytes / 4): the reference itself is
-// reached through inspect(topic), never spelled out here
+// reached through inspect(topic), never spelled out here. Every schema is closed,
+// and observe and inspect are the two that change nothing (a client reads the
+// annotation to know what it need not ask about)
 const TOOL_LIST = [
-  { name: "applyScene", description: "Build or edit the scene atomically. Each op is { method, args }: an engine command and its arguments as inspect(topic) documents them. mode replace (default) resets first and starts at tick 0; patch edits the current scene. The first rejected op rolls everything back and is named. The answer is the observation delta plus what each op created; canonical: true adds the SHA-256 digests of a receipt.", inputSchema: { type: "object", properties: { ops: { type: "array", items: op }, mode: { type: "string", enum: ["replace", "patch"] }, seed: { type: "integer" }, canonical: { type: "boolean" } }, required: ["ops"] } },
-  { name: "observe", description: "The scene as a delta since the previous observe: changed entities and fields at four decimals, camera, light, environment, hashes, tick. all: true lists everything. mesh: a mesh id lists its vertex positions, for skin weights. Changes nothing.", inputSchema: { type: "object", properties: { all: { type: "boolean" }, mesh: { type: "integer" } }, additionalProperties: false } },
-  { name: "inspect", description: "Progressive disclosure. No topic: what there is to ask. One topic: that part of the API (keys, ranges, rules); read it before guessing a parameter. examples: worked scenes and repairs. lint: framing and physics findings of the scene.", inputSchema: { type: "object", properties: { topic: { type: "string" } }, additionalProperties: false } },
-  { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision; observe shows the staged scene), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"] } },
-  { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0. Motion comes from tracks, never from moving entities per tick.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"] } },
-  { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings automatically on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
-  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. Optional ref PNG runs pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks, and a side-by-side render|reference image. Drawn with a page tier's statement (quality; final by default), which the answer names.", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, quality: { type: "string", enum: ["final", "preview", "interactive"] }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
+  { name: "applyScene", description: "Build or edit the scene atomically. Each op is { method, args }: an engine command and its arguments as inspect(topic) documents them. mode replace (default) resets first, at tick 0; patch edits the current scene. The first rejected op rolls everything back and is named. The answer is the observation delta plus what each op created; canonical: true adds the SHA-256 digests of a receipt.", inputSchema: { type: "object", properties: { ops: { type: "array", items: op }, mode: { type: "string", enum: ["replace", "patch"] }, seed: { type: "integer" }, canonical: { type: "boolean" } }, required: ["ops"], additionalProperties: false } },
+  { name: "observe", description: "The scene as a delta since the previous observe: changed entities and fields at four decimals, camera, light, environment, hashes, tick. all: true lists everything. mesh: a mesh id lists its vertex positions, for skin weights. Changes nothing.", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { all: { type: "boolean" }, mesh: { type: "integer" } }, additionalProperties: false } },
+  { name: "inspect", description: "Progressive disclosure. No topic: what there is to ask. One topic: that part of the API (keys, ranges, rules); read it before guessing a parameter. examples: worked scenes and repairs. lint: framing and physics findings of the scene.", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { topic: { type: "string" } }, additionalProperties: false } },
+  { name: "tx", description: "Stage before publishing: begin, then applyScene calls (they join the open revision), then commit or rollback. A rejected batch rolls the whole open revision back.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["begin", "commit", "rollback"] } }, required: ["action"], additionalProperties: false } },
+  { name: "gym", description: "Move time: step advances ticks (negative seeks back) and reports what moved; reset empties the scene at tick 0.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["step", "reset"] }, ticks: { type: "integer" }, seed: { type: "integer" } }, required: ["action"], additionalProperties: false } },
+  { name: "rsi", description: "One controlled improvement run. Pass spec (target, metrics, mutations, budget, acceptance; see inspect({ topic: \"authoring\" })) or autoRepair: true to fix framing and physics findings on staged revisions.", inputSchema: { type: "object", properties: { spec: { type: "object" }, autoRepair: { type: "boolean" }, maxRounds: { type: "integer" } }, additionalProperties: false } },
+  { name: "sheet", description: "Contact sheet at the given ticks (default: now) on the verification browser. Slow: seconds a frame. ref PNG: pixel comparison (PSNR, SSIM, silhouette/edge IoU, edge density, tone distribution), gate checks and a side-by-side render|reference image. Drawn with a page tier's statement (quality; final by default).", inputSchema: { type: "object", properties: { ticks: { type: "array", items: { type: "integer" } }, out: { type: "string" }, image: { type: "boolean" }, backend: { type: "string", enum: ["webgl2", "webgpu"] }, quality: { type: "string", enum: ["final", "preview", "interactive"] }, ref: { type: "string" }, sideBySide: { type: "string" }, diffOut: { type: "string" }, gate: { type: "object" } }, additionalProperties: false } },
   { name: "spec", description: "The spec card and rounds of a change to the engine (baselines doc section 4): open, status, round start and end (a pass carries a criteria receipt), revise, close. project is the repository; the hooks read the same card.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["open", "status", "start", "end", "revise", "close"] }, project: { type: "string" }, slug: { type: "string" }, options: { type: "object", description: "layer, direction, gate, receipt, worst, changed, before, after, reason, criteria, confirmedByUser, summary" } }, required: ["project"], additionalProperties: false } },
   { name: "criteria", description: "The numbered criteria of the four baselines: TM time structure, PH physics, MO motion, CC contact and collision. list: ids and states, by ids, prefix or status. run: the tests and oracles behind them, each pass, fail, todo (red on purpose) or absent; a pixel criterion needs the verification browser. receipt: all of them with the commit, the tree and the environment.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["list", "run", "receipt"] }, ids: { type: "array", items: { type: "string" } }, prefix: { type: "string" }, status: { type: "string" } }, additionalProperties: false } },
 ];
 
 const MUTATING = new Set(["applyScene", "tx", "gym", "rsi"]);
 const MESH_LISTED = 512;
+const TOOL_SCHEMAS = new Map(TOOL_LIST.map((tool) => [tool.name, tool]));
 
 export { INSTRUCTIONS, TOOL_LIST, TOOLS };
 const COMPARED = ["ok", "code", "failedOp", "tick", "staged", "stateHash", "planHash", "installHash", "canonical"];
@@ -467,6 +486,16 @@ function toolResult(call, era) {
   return { content: call.content, isError: call.isError, ...structured };
 }
 
+// a closed schema means what it says: an argument the tool does not take is a
+// mistake to name (a misspelt key above all), never a silent extra. The engine
+// answers an unknown key inside a command with a warning; a tool's own surface
+// is nine small objects, so there it is an error, by name and with what it takes
+function unknownArguments(name, args) {
+  const { properties } = TOOL_SCHEMAS.get(name).inputSchema;
+  const unknown = Object.keys(args).filter((key) => !(key in properties));
+  if (unknown.length) throw new ToolError(`unknown argument ${unknown.map((key) => JSON.stringify(key)).join(", ")}: ${name} takes ${Object.keys(properties).join(", ")}`);
+}
+
 // runs one tool. Everything a tool throws is reported inside the result, since
 // a model can act on it; only an unknown tool or unusable arguments are a
 // JSON-RPC error, raised before this is called.
@@ -478,6 +507,7 @@ export async function callTool(session, params, era) {
   const started = performance.now();
   let outcome;
   try {
+    unknownArguments(name, args ?? {});
     const value = await TOOLS[name](session, args ?? {});
     outcome = { ...value, ok: !value.failed };
   } catch (error) {
@@ -513,6 +543,13 @@ async function handle(session, message) {
   }
   const meta = { _meta: { "io.modelcontextprotocol/serverInfo": SERVER } };
   if (typeof version === "string") {
+    // the other field every request of the revision has to carry: the client's
+    // capabilities, {} when there are none. It comes after the version, so a
+    // client probing for the era is answered about the version first
+    const capabilities = params._meta?.[CAPABILITIES_KEY];
+    if (capabilities === null || typeof capabilities !== "object" || Array.isArray(capabilities)) {
+      throw new RpcError(-32602, `Invalid params: _meta["${CAPABILITIES_KEY}"] is required on every request of ${MODERN}, {} when the client has none`);
+    }
     if (method === "ping") return { resultType: "complete", ...meta };
     if (method === "server/discover") return { resultType: "complete", supportedVersions: SUPPORTED, capabilities: { tools: {} }, ...meta, instructions: INSTRUCTIONS };
     if (method === "tools/list") return { resultType: "complete", tools: TOOL_LIST, ...meta };
@@ -533,9 +570,11 @@ async function handle(session, message) {
   if (method.startsWith("notifications/")) return null;
   if (!session.legacy) {
     // not a modern error: a dual-era client probing for one falls back to initialize
+    // (a standard JSON-RPC code: 2026-07-28 asks a new implementation to leave the
+    // legacy -32000 range alone, and the fallback is keyed to no code)
     if (method === "server/discover") throw new RpcError(-32601, "Method not found: server/discover");
     if (method === "tools/list" || method === "tools/call") {
-      throw new RpcError(-32002, `Server not initialized: a ${LEGACY[0]} client sends initialize first; a ${MODERN} client sends params._meta["${VERSION_KEY}"] on every request`);
+      throw new RpcError(-32600, `Server not initialized: a ${LEGACY[0]} client sends initialize first; a ${MODERN} client sends params._meta["${VERSION_KEY}"] on every request`);
     }
     throw new RpcError(-32601, `Method not found: ${method}`);
   }
@@ -559,7 +598,12 @@ async function openLog(path) {
 }
 
 // the stdio server: stdout carries nothing but responses, in the order the
-// requests came, one at a time so the engine sees them in that order
+// requests came, one request at a time so the engine sees them in that order. The
+// reader does not wait for a request to end: it reads on while one runs, which is
+// what lets a cancellation (notifications/cancelled) arrive in time for a request
+// still waiting its turn, or for one that is awaiting something asynchronous. A
+// cancelled request is skipped or not answered; its work may still have run, for
+// the engine is synchronous
 async function serve(log) {
   const session = createSession(log ? (entry) => log.write(JSON.stringify(entry) + "\n") : undefined);
   const write = (message) => new Promise((resolve, reject) => {
@@ -568,40 +612,108 @@ async function serve(log) {
   process.on("SIGINT", () => { shutdown(); process.exit(0); });
   process.on("SIGTERM", () => { shutdown(); process.exit(0); });
   process.stdout.on("error", (error) => { if (error.code === "EPIPE") process.exit(0); });
-  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const waiting = [];
+  const pending = new Set();
+  const cancelled = new Set();
+  let arrived = Promise.withResolvers();
+  const enqueue = (item) => {
+    waiting.push(item);
+    arrived.resolve();
+  };
+  const refused = (code, message) => ({ reply: { jsonrpc: "2.0", id: null, error: { code, message } } });
+  // one line as it is read. A line that is not a request is answered with id null, a
+  // notification never, and a request joins the queue under its id
+  const read = (line) => {
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      enqueue(refused(-32700, "Parse error: each line is one JSON-RPC message"));
+      return;
+    }
+    const object = request !== null && typeof request === "object" && !Array.isArray(request);
+    if (!object) {
+      // null, a number, a string or a batch: there is no id to answer
+      enqueue(refused(-32600, "Invalid Request: one JSON-RPC object per line, batches included"));
+      return;
+    }
+    if (request.jsonrpc !== undefined && request.jsonrpc !== "2.0") {
+      enqueue(refused(-32600, 'Invalid Request: jsonrpc is "2.0"'));
+      return;
+    }
+    const id = request.id;
+    if (id === undefined) {
+      // a notification, or a response to a request this server never sends: never
+      // answered. A cancellation is the one a request that is waiting or running feels
+      const target = request.params?.requestId;
+      if (request.method === "notifications/cancelled" && pending.has(target)) cancelled.add(target);
+      return;
+    }
+    if (id === null || !(typeof id === "string" || Number.isInteger(id))) {
+      enqueue(refused(-32600, "Invalid Request: id is a string or an integer, never null"));
+      return;
+    }
+    pending.add(id);
+    enqueue({ id, request });
+  };
+  // stdin is split into lines here rather than by readline's iterator, and every
+  // line of a read is handled in that same turn: the worker takes its next request
+  // from a later turn, so a cancellation written behind a request is on record before
+  // that request can start (readline's iterator hands the lines of one read over
+  // several turns, and the worker slipped in between them)
+  let rest = "";
+  let closed;
+  const reading = new Promise((resolve) => { closed = resolve; });
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    rest += chunk;
+    let cut;
+    while ((cut = rest.indexOf("\n")) >= 0) {
+      const line = rest.slice(0, cut);
+      rest = rest.slice(cut + 1);
+      if (line.trim()) read(line.replace(/\r$/, ""));
+    }
+  });
+  // the last line may end without a newline
+  process.stdin.on("end", () => {
+    if (rest.trim()) read(rest.replace(/\r$/, ""));
+    rest = "";
+    closed();
+  });
+  process.stdin.on("error", closed);
+  // one turn of the event loop, past its next read of stdin
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
   try {
-    for await (const line of lines) {
-      if (!line.trim()) continue;
-      let request;
-      try {
-        request = JSON.parse(line);
-      } catch {
-        await write({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error: each line is one JSON-RPC message" } });
+    for (;;) {
+      while (!waiting.length) {
+        const state = await Promise.race([reading.then(() => "closed"), arrived.promise]);
+        arrived = Promise.withResolvers();
+        if (state === "closed" && !waiting.length) return;
+      }
+      const item = waiting.shift();
+      if (item.reply) {
+        await write(item.reply);
         continue;
       }
-      const object = request !== null && typeof request === "object" && !Array.isArray(request);
-      if (!object) {
-        // null, a number, a string or a batch: there is no id to answer
-        await write({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: one JSON-RPC object per line, batches included" } });
-        continue;
-      }
-      const id = request.id;
-      if (id === undefined) {
-        // a notification, or a response to a request this server never sends
+      const { id, request } = item;
+      let response = null;
+      if (!cancelled.has(id)) {
         try {
-          await handle(session, request);
-        } catch {
-          // a broken notification is dropped: there is no id to answer
+          const result = await handle(session, request);
+          if (result !== null) response = { jsonrpc: "2.0", id, result };
+        } catch (error) {
+          if (!(error instanceof RpcError)) console.error(`internal: ${error.stack ?? error.message}`);
+          response = { jsonrpc: "2.0", id, error: errorObject(error) };
         }
-        continue;
       }
-      try {
-        const result = await handle(session, request);
-        if (result !== null) await write({ jsonrpc: "2.0", id: id === null || typeof id === "string" || typeof id === "number" ? id : null, result });
-      } catch (error) {
-        if (!(error instanceof RpcError)) console.error(`internal: ${error.stack ?? error.message}`);
-        await write({ jsonrpc: "2.0", id: id === null || typeof id === "string" || typeof id === "number" ? id : null, error: errorObject(error) });
-      }
+      // one turn of the event loop before anything is said about it: what stdin held while
+      // the request ran is read in that turn, a cancellation among it. Cancelled while it
+      // waited or ran, the work may be done and nothing is said about it; the id is free
+      // again either way, so a late cancellation shadows nothing
+      await settle();
+      pending.delete(id);
+      const dropped = cancelled.delete(id);
+      if (response && !dropped) await write(response);
     }
   } finally {
     if (log) await new Promise((resolve) => log.end(resolve));

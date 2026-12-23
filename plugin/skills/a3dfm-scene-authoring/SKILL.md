@@ -1,6 +1,6 @@
 ---
 name: a3dfm-scene-authoring
-description: Author deterministic 3D scenes in AgentField-min (a3dfm) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi, sheet and criteria.
+description: Author deterministic 3D scenes in a3dfm (Agent Operate 3D with Moon) through its MCP server with few tokens and few rounds - one atomic applyScene call per scene, delta observations, the API read by topic on demand, motion as time structure. Use when building, editing, animating, improving or checking a scene with the a3dfm tools applyScene, observe, inspect, tx, gym, rsi, sheet and criteria.
 license: AGPL-3.0-only
 compatibility: Requires Node.js 22+ and the a3dfm engine of the release the plugin is bound to (engine.json), taken from the project the way the project brings it in - the npm package under node_modules, the address its page loads, or the project's own files. sheet, visual and a criterion's checks need a checkout of the repository with the showcase page.
 metadata:
@@ -8,7 +8,7 @@ metadata:
   plugin: a3dfm
 ---
 
-# AgentField-min scene authoring
+# a3dfm scene authoring
 
 The engine is a space-time structure evaluator: a scene is state, motion is a track sampled at a tick, and
 the same commands always give the same hashes. Work with it in rounds, not in edits.
@@ -35,18 +35,45 @@ dependencies, never from a copy of the plugin's own:
 
 The bound release is used where it lies. Another release is refused, and is brought to the bound
 one — up or down — by the way it came: `a3dfm engine install` runs the project's own package
-manager with `a3dfm@<version>` at an exact version, replaces the project's files with the bound
-release's from its release page, or with `--rewrite` changes the address the page loads to the
-bound one. `--way npm|cdn|offline` says which when the project holds none; unsaid, a project
-with a package.json takes it from npm and any other gets the files in `engine/`, with the lines
-a page loads them by; `--way cdn` only prints those lines, once the address has been found to
-serve the bound release (the release's files travel in its tag, so a CDN mirroring GitHub serves
-them with no npm).
+manager with the address of the engine tag's archive on GitHub (a release is named by its date
+and has two tags; the engine's is `<release>-engine`, and its archive is plain HTTPS, so no
+registry is needed), replaces the project's files with the bound release's from its release
+page, or with `--rewrite` changes the address the page loads to the bound one. `--way
+npm|cdn|offline` says which when the project holds none; unsaid, a project with a package.json
+takes it from npm and any other gets the files in `engine/`, with the lines a page loads them
+by; `--way cdn` only prints those lines, once the address has been found to serve the bound
+release (the release's files travel in its tag, so a CDN mirroring GitHub serves them with no
+npm).
 
 Start in a project with `../../bin/a3dfm.mjs doctor` (two directories up from this skill): it
 says what the project holds, whether that is the bound release, and whether the engine loads.
 When it says the project holds none, `a3dfm engine install` brings the bound release in — by the
 way the project manages its dependencies — before anything else.
+
+## Reaching the tools
+
+The same nine tools come four ways:
+
+- **A client that loads Agent Plugins** reads the plugin's `plugin.json` and starts the server
+  itself (`mcp.json`: `./bin/a3dfm.mjs mcp`), and the hooks the same way (`hooks.json`).
+- **ZCode, Claude Code and the like** read `.claude-plugin/plugin.json` and `.mcp.json` in the same
+  directory.
+- **Any MCP client** can be told by hand, `<plugin>` being the plugin's directory:
+  `{ "mcpServers": { "a3dfm": { "command": "node", "args": ["<plugin>/bin/a3dfm.mjs", "mcp"] } } }`.
+  The server speaks MCP 2026-07-28 (every request carries its version and the client's
+  capabilities in `params._meta`) and the revisions before it (an `initialize` handshake).
+- **The command line** without a client: `node <plugin>/bin/a3dfm.mjs lint scene.mjs`; in a
+  checkout `npm run agent -- lint plugin/scenes/orbital.mjs`. `a3dfm help <command>` (or
+  `<command> --help`) prints what a command takes; a flag it does not take is refused.
+
+This skill's tools are `applyScene`, `observe`, `inspect`, `tx`, `gym`, `rsi` and `sheet`.
+`criteria` runs the numbered checks of the four baselines (below). `spec` is for a change to the
+engine itself: the other skill, `a3dfm-engine-change`. `sheet` draws inside the showcase page,
+and the checks behind the criteria are the repository's tests and oracles: both need the
+checkout, and elsewhere they answer that they do (`criteria list` works everywhere). Everything
+else — `inspect`, `applyScene`, `observe`, `tx`, `gym`, `rsi`, and `repair` on the command line —
+runs headless anywhere. The complete guide (in Chinese) is `docs/usage.md` in the checkout, and
+`a3dfm schema` prints the whole API reference.
 
 ## Wiring a page to the engine
 
@@ -55,22 +82,6 @@ in this directory has the three ways — an import map naming a CDN, an install 
 archive on GitHub, the files in the project — the lines each needs, and the three steps of a
 frame. `a3dfm engine install` does the bringing-in in the project; `a3dfm doctor` says whether
 what the project holds is the bound release.
-
-- **A client that loads Agent Plugins** reads the plugin's `plugin.json` and starts the server
-  itself (`mcp.json`: `./bin/a3dfm.mjs mcp`), and the hooks the same way (`hooks.json`).
-- **ZCode, Claude Code and the like** read `.claude-plugin/plugin.json` and `.mcp.json` in the same
-  directory.
-- **Any MCP client** can be told by hand, `<plugin>` being the plugin's directory:
-  `{ "mcpServers": { "a3dfm": { "command": "node", "args": ["<plugin>/bin/a3dfm.mjs", "mcp"] } } }`.
-- **The command line** without a client: `node <plugin>/bin/a3dfm.mjs lint scene.mjs`; in a
-  checkout `npm run agent -- lint plugin/scenes/orbital.mjs`.
-
-All of them serve the same tools. `sheet` draws inside the showcase page, and the checks behind
-the criteria are the repository's tests and oracles: both need the checkout, and elsewhere they
-answer that they do (`criteria list` works everywhere). Everything else — `inspect`, `applyScene`,
-`observe`, `tx`, `gym`, `rsi`, and `repair` on the command line — runs headless anywhere. The
-complete guide (in Chinese) is `docs/usage.md` in the checkout, and `a3dfm schema` prints the
-whole API reference.
 
 ## The loop
 
@@ -199,14 +210,14 @@ A chapter that is expensive to model can be written out once and loaded afterwar
   upload takes the lowest free id, so an id means whatever was put into it last.
 - **`environment` replaces the whole set.** Keys left out return to their defaults, so send every key the
   scene relies on in the same call.
-- **Tracks.** `id` is 1..128 with at most 1024 keys each, every track needs `length`, and `mode: "loop"` keeps it going after that. An
+- **Tracks.** `id` is 1..128 under the default budget and 1..500 under the hero budget (`engine.worldBudget`), with at most 1024 keys each, every track needs `length`, and `mode: "loop"` keeps it going after that. An
   orbit's `phase` counts ticks (a quarter of the period is a quarter turn), not radians.
 - **Integer parameters take integers.** A fraction is refused (`-5`) and the diagnostic names the parameter:
   `AF202 track: phase must be an integer; got 1.5707964`. Nothing is cut to a whole number.
 - **A busy entity cannot be deleted** (`-7`, AF302): clear its track, lamp, emitter, collider, scatter
   field or skin first.
 - **Limits.** 3 lamps with intensity 0..8, 2 scatter fields (each needs an emitter on its target), one
-  space-time structure, 128 tracks, 512 ops per batch.
+  space-time structure, 128 tracks (500 under the hero budget), 512 ops per batch.
 - **`plane` lies in XZ.** A flat quad facing the camera needs a rotation or a mesh.
 - **Nothing animates by moving entities per tick.** A moving entity is a track; `gym` moves time.
 - **A field that carries is state time.** `scatter({ carry })` (from 0 and below 1) keeps a share of the

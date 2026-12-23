@@ -1,7 +1,7 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { template } from "../plugin/lib/spec.mjs";
 
@@ -17,6 +17,8 @@ const scratch = (name) => {
   made.push(dir);
   return dir;
 };
+// every scratch directory goes when the file's tests are over: a test run leaves nothing under tmp/
+after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 // a directory shaped like the engine's repository, or like any other project
 function project(engine = true) {
   const dir = scratch("a3dfm-hooks-");

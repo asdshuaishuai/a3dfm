@@ -441,8 +441,14 @@ test("the plugin unpacked anywhere is a working plugin: its command line, and th
   assert.equal((await run(["inspect", "camera"], { A3DFM_ENGINE_HOME: past })).stderr, reminder(`A3DFM_ENGINE_HOME (${past})`, `the engine ${BEFORE}`, OLDER_WHY, `upgrade the engine: ${POINT}`));
   const ahead = asVersion(home, NEWER);
   assert.equal((await run(["inspect", "camera"], { A3DFM_ENGINE_HOME: ahead })).stderr, reminder(`A3DFM_ENGINE_HOME (${ahead})`, `the engine ${NEWER}`, NEWER_WHY, "update the plugin: its release for that engine version runs on it, and the engine here is not downgraded"));
-  // a directory that is no engine at all says what is missing of it
-  assert.equal((await run(["inspect", "camera"], { A3DFM_ENGINE_HOME: home.replace(/.$/, "x") })).status, 1);
+  // a directory that is not there says what is missing of it. (A suffix, never a letter swapped:
+  // the scratch name's last letter is random, and is x one time in 62 — CI met it, and the path
+  // was the release's own)
+  const nowhere = `${home}-nowhere`;
+  assert.equal(existsSync(nowhere), false);
+  const missing = await run(["inspect", "camera"], { A3DFM_ENGINE_HOME: nowhere });
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stderr, `error: no engine in ${nowhere}: ${join(nowhere, "runtime.js")} is missing\n`);
   const schema = await run(["schema"], { A3DFM_ENGINE_HOME: home });
   assert.equal(schema.status, 0, schema.stderr);
   // the same reference the checkout writes to llms.txt, to the byte

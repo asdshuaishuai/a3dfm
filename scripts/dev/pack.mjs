@@ -34,7 +34,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const PLUGIN = "plugin";
 // the zip's one top-level directory: the plugin's name
 const NAME = "a3dfm";
-// the time a file gets when no commit says one (a copy outside any repository): 2000-01-01
+// the time a file gets when no commit says one (a copy outside any repository): 2000-01-01,
+// in milliseconds as git's commit time is read
 const NO_TIME = 946684800000;
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -160,7 +161,9 @@ export async function pack({ out = resolve(ROOT, "tmp/pack"), zip = true, allowD
     if (wrong.length) throw new Error(`${tagged} does not say of this commit what a release of the plugin is:\n  ${wrong.join("\n  ")}`);
   }
   const files = source ? source.files.slice() : await walked(root);
-  const stamp = source?.time ?? NO_TIME;
+  // utimes takes a number as seconds: given the commit's milliseconds it set the year 2062, and
+  // every zip the plugin shipped carried it (found while cutting the release of 2026-12-23)
+  const stamp = Math.floor((source?.time ?? NO_TIME) / 1000);
   const tag = release ?? tagged ?? `v${version}`;
   const target = join(out, NAME);
   await rm(target, { recursive: true, force: true });

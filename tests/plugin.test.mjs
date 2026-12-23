@@ -1051,6 +1051,12 @@ test("a package gives each file the mode the commit records, whatever the checko
   assert.equal(spawnSync("unzip", ["-q", first.archive, "-d", unpacked]).status, 0);
   assert.equal(statSync(join(unpacked, "a3dfm", "bin", "a3dfm.mjs")).mode & 0o777, 0o755);
   assert.equal(statSync(join(unpacked, "a3dfm", "README.md")).mode & 0o777, 0o644);
+  // and each file carries the commit's time, not this machine's and not the year 2062: utimes
+  // takes a number as seconds, and the pack had given it milliseconds
+  const committed = Number(repo.run(["show", "-s", "--format=%ct", "HEAD"])) * 1000;
+  const unpackedAt = statSync(join(unpacked, "a3dfm", "README.md")).mtimeMs;
+  assert.ok(Math.abs(unpackedAt - committed) < 2000, `README.md unpacked at ${new Date(unpackedAt).toISOString()}, the commit is at ${new Date(committed).toISOString()}`);
+  assert.equal(new Date(unpackedAt).getUTCFullYear(), new Date().getUTCFullYear(), "the zip says a date of this year");
 });
 
 test("a commit that carries the plugin's tag is a release, and says what its tag says — or no package is made of it", async () => {

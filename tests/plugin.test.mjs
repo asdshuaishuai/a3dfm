@@ -1155,9 +1155,9 @@ test("a commit that carries the plugin's tag is a release, and says what its tag
     assert.equal(elsewhere.status, 0, `${zone}: ${elsewhere.stderr}`);
     assert.equal(sha256(elsewhere.stdout.trim()), sha256(release.archive), `packed with the clock of ${zone}`);
   }
-  // the archive names the version's date at 00:00 by the world's clock, and carries no zone of its
-  // own: read by the world's clock it is that instant, read by a machine's it is that day's
-  // midnight where the machine is
+  // the archive names the version's date at 00:00, and carries no zone of its own: read by the
+  // world's clock it is that instant, read by a machine's it is that day's midnight where the
+  // machine is
   const { year, month, day } = engineVersion(VERSION);
   assert.equal(midnight(VERSION) * 1000, Date.UTC(2000 + year, month - 1, day));
   const stamped = (env) => {
@@ -1166,8 +1166,12 @@ test("a commit that carries the plugin's tag is a release, and says what its tag
     return statSync(join(dir, "a3dfm", "README.md")).mtimeMs;
   };
   assert.equal(stamped(ZIPPED_IN), midnight(VERSION) * 1000);
-  const local = new Date(stamped({ ...process.env, TZ: "Asia/Shanghai" }));
-  assert.deepEqual([local.getFullYear(), local.getMonth() + 1, local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds()], [2000 + year, month, day, 0, 0, 0]);
+  // That midnight is asked of a process whose clock is the zone's, never of this one's: a test
+  // that read the date with this process's own clock was green on a machine of that zone and red
+  // on CI, whose clock is UTC's
+  const midnightIn = (zone) => Number(spawnSync(process.execPath, ["-e", `console.log(new Date(2000 + ${year}, ${month - 1}, ${day}).getTime())`], { encoding: "utf8", env: { ...process.env, TZ: zone } }).stdout);
+  assert.equal(midnightIn("UTC"), midnight(VERSION) * 1000);
+  for (const zone of ["Asia/Shanghai", "America/New_York"]) assert.equal(stamped({ ...process.env, TZ: zone }), midnightIn(zone), `read by a machine whose clock is ${zone}`);
   assert.equal(readFileSync(`${release.archive}.sha256`, "utf8"), `${sha256(release.archive)}  a3dfm-plugin-${tag}.zip\n`);
   // two plugin tags on one commit name the newer one: the package is named one way
   repo.tag(`${VERSION}.ver2`);

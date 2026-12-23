@@ -628,9 +628,10 @@ npm run llms         # 从规格表重新生成 llms.txt（测试守着它与规
 npm run agent -- …   # 第 7.4 节的命令行
 npm run mcp          # MCP 服务器
 node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]   # 把 agent 插件打成 zip
+node scripts/dev/quickstart.mjs [--out tmp/release]   # 引擎发布页上的快速开始 quickstart.zip
 ```
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 494 项（51 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 532 项（55 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）

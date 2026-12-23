@@ -13,7 +13,9 @@
 // (plugin/lib/versions.mjs) — else `v` and the plugin's own version (plugin/plugin.json): a
 // package that is not a release. The package is what a commit holds: the tracked files of
 // plugin/, each with its time and its mode as the commit records them, so that packing one
-// commit gives the same bytes on every machine; a tree with changes in it is refused unless
+// commit gives the same bytes on every machine and in every time zone (a release's with its
+// version's date on every file, and the archiver told the world's clock); a tree with changes in
+// it is refused unless
 // --allow-dirty is given, for a package is a release and names one commit — and given it (a
 // package that is not a release), the files never committed under plugin/ travel too. A commit
 // that carries the plugin's tag is a release, and is held to what its tag says of it
@@ -28,7 +30,7 @@ import { chmod, copyFile, mkdir, readFile, readdir, rm, stat, utimes, writeFile 
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { releaseFaults as engineReleaseFaults } from "../../plugin/lib/engine.mjs";
-import { compareEngine, pluginVersion, tagKind } from "../../plugin/lib/versions.mjs";
+import { compareEngine, midnight, pluginVersion, tagKind } from "../../plugin/lib/versions.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const PLUGIN = "plugin";
@@ -37,6 +39,14 @@ const NAME = "a3dfm";
 // the time a file gets when no commit says one (a copy outside any repository): 2000-01-01,
 // in milliseconds as git's commit time is read
 const NO_TIME = 946684800000;
+// a release's package carries the version's own date (that day at midnight, UTC), a package that
+// is not a release the commit's time; both in seconds, which is what utimes takes of a number
+const stampOf = (source, followed) => (followed ? midnight(followed) : Math.floor((source?.time ?? NO_TIME) / 1000));
+// The environment the archiver runs in. A zip entry names its file's time as the machine's clock
+// shows it — the time a zip carries is a local one — so the same commit packed in three time
+// zones was three archives (2026-12-24, one commit in UTC, Asia/Shanghai and America/New_York).
+// The archiver is given the world's clock, and an instant is the same bytes everywhere
+export const ZIPPED_IN = { ...process.env, TZ: "UTC" };
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -161,10 +171,14 @@ export async function pack({ out = resolve(ROOT, "tmp/pack"), zip = true, allowD
     if (wrong.length) throw new Error(`${tagged} does not say of this commit what a release of the plugin is:\n  ${wrong.join("\n  ")}`);
   }
   const files = source ? source.files.slice() : await walked(root);
-  // utimes takes a number as seconds: given the commit's milliseconds it set the year 2062, and
-  // every zip the plugin shipped carried it (found while cutting the release of 2026-12-23)
-  const stamp = Math.floor((source?.time ?? NO_TIME) / 1000);
   const tag = release ?? tagged ?? `v${version}`;
+  // A release's package (the plugin's tag on the commit) carries the version's own date, so that
+  // the zip's bytes depend on what the plugin is and not on when its commit was made: the record
+  // inside the release commit can hold the zip's digest, and the package on the release page is
+  // what the tag packs. utimes takes a number as seconds: given the commit's milliseconds it set
+  // the year 2062, and every zip the plugin shipped carried it (found while cutting the release of
+  // 2026-12-23)
+  const stamp = stampOf(source, tagKind(tag) === "plugin" ? pluginVersion(tag).engine : null);
   const target = join(out, NAME);
   await rm(target, { recursive: true, force: true });
   // every file of the plugin, by its name inside the package, with its digest
@@ -186,10 +200,11 @@ export async function pack({ out = resolve(ROOT, "tmp/pack"), zip = true, allowD
   let archive = null;
   if (zip) {
     archive = join(out, `${NAME}-plugin-${tag}.zip`);
-    // the entries are named in sorted order and carry no directory entries, so the archive
-    // of one commit is the same bytes every time
+    // the entries are named in sorted order and carry no directory entries, and the archiver
+    // runs by the world's clock (ZIPPED_IN), so the archive of one commit is the same bytes every
+    // time, on every machine and in every time zone
     const entries = [...packed.map(([file]) => file), "SHA256SUMS"].sort().map((file) => `${NAME}/${file}`);
-    execFileSync("zip", ["-q", "-X", "-D", archive, "-@"], { cwd: out, input: `${entries.join("\n")}\n` });
+    execFileSync("zip", ["-q", "-X", "-D", archive, "-@"], { cwd: out, input: `${entries.join("\n")}\n`, env: ZIPPED_IN });
     await writeFile(`${archive}.sha256`, `${sha256(await readFile(archive))}  ${NAME}-plugin-${tag}.zip\n`);
   }
   return { name: NAME, release: tag, target, archive, files: packed.length + 1 };

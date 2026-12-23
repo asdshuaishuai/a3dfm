@@ -99,6 +99,14 @@ export function addresses(version, repository) {
   };
 }
 
+// an engine version's own date, that day at midnight by the world's clock (UTC), in seconds since
+// the epoch: the time a file of that version's package carries — one instant wherever it is packed
+export const midnight = (version) => {
+  const found = engineVersion(version);
+  if (!found) throw new Error(`midnight takes an engine version, not ${version}`);
+  return Date.UTC(2000 + found.year, found.month - 1, found.day) / 1000;
+};
+
 // the plugin's next release: the iteration after this one, on the same engine version
 export const nextIteration = (version) => {
   const parsed = pluginVersion(version);

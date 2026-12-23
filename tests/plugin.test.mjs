@@ -3,15 +3,17 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync, cpSync } from "node:fs";
 import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { publish } from "../scripts/dev/copy-wasm.mjs";
-import { pack, releaseFaults, releaseName } from "../scripts/dev/pack.mjs";
+import { pack, releaseFaults, releaseName, ZIPPED_IN } from "../scripts/dev/pack.mjs";
 import { DIST_FILES, checkDist, stageDist } from "../scripts/dev/dist.mjs";
+import { quickstart, quickstartPage } from "../scripts/dev/quickstart.mjs";
 import { TOOL_LIST } from "../plugin/lib/mcp.mjs";
 import { checkAbi, compatibilityFaults } from "../plugin/lib/engine.mjs";
-import { addresses, engineVersion, fromNpm, npmVersion, pluginVersion } from "../plugin/lib/versions.mjs";
+import { addresses, engineVersion, fromNpm, midnight, npmVersion, pluginVersion } from "../plugin/lib/versions.mjs";
 import { MCP_MODERN, bytes, mcpClient } from "./helpers.mjs";
 
 // The agent plugin (plugin/): that it is one an Agent Plugins client can load, that the package
@@ -868,6 +870,52 @@ test("the tree carries the engine version's dist/ with the plugin following it: 
   assert.match(readFileSync(join("dist", "runtime.js"), "utf8").slice(0, 4096), new RegExp(`Corresponding source: https://github\\.com/asdshuaishuai/a3dfm/tree/${quoted(VERSION)}\\b`));
 });
 
+test("the quickstart of an engine release is the guide's page beside the version's three files, flat: one zip on every machine and in every time zone", async () => {
+  const out = scratch("a3dfm-quickstart-");
+  // dist/ is judged first, as dist.mjs judges it: a tree without the version's files makes none
+  const elsewhere = scratch("a3dfm-quickstart-nothing-");
+  await assert.rejects(quickstart({ out, root: elsewhere }), /\/engine-gc\.wasm is missing/);
+  // the page is the guide's own example, read from its section: a guide without it makes none
+  const noExample = scratch("a3dfm-quickstart-no-example-");
+  cpSync("dist", join(noExample, "dist"), { recursive: true });
+  mkdirSync(join(noExample, "docs"));
+  writeFileSync(join(noExample, "docs", "usage.md"), "# a guide without the section\n");
+  await assert.rejects(quickstart({ out, root: noExample }), /docs\/usage\.md has no section ### 2\.1 for the quickstart to read its page from/);
+  writeFileSync(join(noExample, "docs", "usage.md"), "### 2.1\n```html\n<p>not a page</p>\n```\n");
+  await assert.rejects(quickstart({ out, root: noExample }), /the minimal page is not where the quickstart reads it from: the html block of docs\/usage\.md's section ### 2\.1/);
+  assert.deepEqual(readdirSync(out), []);
+  // the page, the three files of dist/ — the version the plugin follows — and nothing else
+  const made = await quickstart({ out });
+  assert.equal(made.version, VERSION);
+  assert.equal(basename(made.archive), "quickstart.zip");
+  assert.deepEqual(made.entries, ["engine-gc.wasm", "engine.wasm", "index.html", "runtime.js"]);
+  assert.equal(made.digest, sha256(made.archive));
+  const page = readFileSync(join(out, "quickstart", "index.html"), "utf8");
+  assert.equal(page, await quickstartPage());
+  assert.match(page, /from "\.\/runtime\.js"/);
+  assert.match(page, /load_agent_field\("\.\/engine-gc\.wasm", "\.\/engine\.wasm"\)/);
+  for (const file of ENGINE) assert.equal(sha256(join(out, "quickstart", file)), LOCK.sha256[file], file);
+  // unpacked: four files, flat, each named with the version's date at 00:00 by the world's clock
+  // (a zip's time carries no zone of its own)
+  const unpacked = join(out, "unpacked");
+  assert.equal(spawnSync("unzip", ["-q", made.archive, "-d", unpacked], { env: ZIPPED_IN }).status, 0);
+  assert.deepEqual(readdirSync(unpacked), made.entries);
+  for (const file of made.entries) assert.equal(statSync(join(unpacked, file)).mtimeMs, midnight(VERSION) * 1000, file);
+  // the same zip again, and by other processes whose clocks are other time zones'
+  assert.equal((await quickstart({ out: join(out, "again") })).digest, made.digest);
+  for (const [zone, name] of [["UTC", "utc"], ["Asia/Shanghai", "shanghai"], ["America/New_York", "new-york"]]) {
+    const dir = join(out, `zone-${name}`);
+    const packed = spawnSync(process.execPath, ["scripts/dev/quickstart.mjs", "--out", dir], { encoding: "utf8", env: { ...process.env, TZ: zone } });
+    assert.equal(packed.status, 0, `${zone}: ${packed.stderr}`);
+    assert.equal(packed.stdout.trim().split(/\s+/).at(-1), made.digest, `packed with the clock of ${zone}`);
+    assert.equal(sha256(join(dir, "quickstart.zip")), made.digest);
+  }
+  // the command: a word that is not a flag is the usage
+  const usage = spawnSync(process.execPath, ["scripts/dev/quickstart.mjs", "--elsewhere"], { encoding: "utf8" });
+  assert.equal(usage.status, 2);
+  assert.match(usage.stderr, /^usage: node scripts\/dev\/quickstart\.mjs/);
+});
+
 test("the command line packs where it is told to, and refuses what it does not understand", async () => {
   const { out } = await thePackage();
   const run = (...args) => spawnSync(process.execPath, [join("scripts/dev/pack.mjs"), ...args], { encoding: "utf8" });
@@ -1052,15 +1100,29 @@ test("a package gives each file the mode the commit records, whatever the checko
     assert.equal(sha256(again.archive), digest, `the checkout's ${mode.toString(8)} reached the zip`);
     assert.equal(statSync(join(again.target, "bin/a3dfm.mjs")).mode & 0o777, 0o755);
   }
+  // the same commit packed by other processes whose clocks are other time zones': the same zip.
+  // A zip entry names its file's time as the machine's clock shows it, and one commit was three
+  // archives in three zones (2026-12-24) until the archiver was given the world's clock
+  for (const [zone, name] of [["UTC", "utc"], ["Asia/Shanghai", "shanghai"], ["America/New_York", "new-york"]]) {
+    const dir = repo.place(`zone-${name}`);
+    const elsewhere = spawnSync(process.execPath, ["--input-type=module", "-e", "const { pack } = await import(process.argv[1]); console.log((await pack({ root: process.argv[2], out: process.argv[3] })).archive);", "--", pathToFileURL(resolve("scripts/dev/pack.mjs")).href, repo.root, dir], { encoding: "utf8", env: { ...process.env, TZ: zone } });
+    assert.equal(elsewhere.status, 0, `${zone}: ${elsewhere.stderr}`);
+    assert.equal(sha256(elsewhere.stdout.trim()), digest, `packed with the clock of ${zone}`);
+  }
   // and unpacked, the entry is 755 and the rest 644: the bit survives the zip and nothing more travels
   const unpacked = repo.place("unpacked");
   assert.equal(spawnSync("unzip", ["-q", first.archive, "-d", unpacked]).status, 0);
   assert.equal(statSync(join(unpacked, "a3dfm", "bin", "a3dfm.mjs")).mode & 0o777, 0o755);
   assert.equal(statSync(join(unpacked, "a3dfm", "README.md")).mode & 0o777, 0o644);
-  // and each file carries the commit's time, not this machine's and not the year 2062: utimes
-  // takes a number as seconds, and the pack had given it milliseconds
+  // and each file carries the commit's time, not this machine's and not the year 2062 (this
+  // commit carries no tag, so the package is no release): utimes takes a number as seconds, and
+  // the pack had given it milliseconds. The archive names the time by the world's clock and
+  // carries no zone of its own, so it is read by that clock (a zip's time is good to two
+  // seconds: an odd one comes back the even one after it)
+  const clocked = repo.place("clocked");
+  assert.equal(spawnSync("unzip", ["-q", first.archive, "-d", clocked], { env: ZIPPED_IN }).status, 0);
   const committed = Number(repo.run(["show", "-s", "--format=%ct", "HEAD"])) * 1000;
-  const unpackedAt = statSync(join(unpacked, "a3dfm", "README.md")).mtimeMs;
+  const unpackedAt = statSync(join(clocked, "a3dfm", "README.md")).mtimeMs;
   assert.ok(Math.abs(unpackedAt - committed) < 2000, `README.md unpacked at ${new Date(unpackedAt).toISOString()}, the commit is at ${new Date(committed).toISOString()}`);
   assert.equal(new Date(unpackedAt).getUTCFullYear(), new Date().getUTCFullYear(), "the zip says a date of this year");
 });
@@ -1084,6 +1146,28 @@ test("a commit that carries the plugin's tag is a release, and says what its tag
   const release = await pack({ root: repo.root, out: repo.place("release"), zip: true });
   assert.equal(release.release, tag);
   assert.equal(basename(release.archive), `a3dfm-plugin-${tag}.zip`);
+  // a release's files carry the version's date, not the commit's time: the zip is the same bytes
+  // whichever commit of the plugin's content it is packed from, and wherever it is packed — the
+  // same commit packed again after its own time was made another
+  for (const [zone, name] of [["Asia/Shanghai", "shanghai"], ["America/New_York", "new-york"]]) {
+    const dir = repo.place(`zone-${name}`);
+    const elsewhere = spawnSync(process.execPath, ["--input-type=module", "-e", "const { pack } = await import(process.argv[1]); console.log((await pack({ root: process.argv[2], out: process.argv[3] })).archive);", "--", pathToFileURL(resolve("scripts/dev/pack.mjs")).href, repo.root, dir], { encoding: "utf8", env: { ...process.env, TZ: zone } });
+    assert.equal(elsewhere.status, 0, `${zone}: ${elsewhere.stderr}`);
+    assert.equal(sha256(elsewhere.stdout.trim()), sha256(release.archive), `packed with the clock of ${zone}`);
+  }
+  // the archive names the version's date at 00:00 by the world's clock, and carries no zone of its
+  // own: read by the world's clock it is that instant, read by a machine's it is that day's
+  // midnight where the machine is
+  const { year, month, day } = engineVersion(VERSION);
+  assert.equal(midnight(VERSION) * 1000, Date.UTC(2000 + year, month - 1, day));
+  const stamped = (env) => {
+    const dir = repo.place(`dated-${env.TZ}`);
+    assert.equal(spawnSync("unzip", ["-q", release.archive, "-d", dir], { env }).status, 0);
+    return statSync(join(dir, "a3dfm", "README.md")).mtimeMs;
+  };
+  assert.equal(stamped(ZIPPED_IN), midnight(VERSION) * 1000);
+  const local = new Date(stamped({ ...process.env, TZ: "Asia/Shanghai" }));
+  assert.deepEqual([local.getFullYear(), local.getMonth() + 1, local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds()], [2000 + year, month, day, 0, 0, 0]);
   assert.equal(readFileSync(`${release.archive}.sha256`, "utf8"), `${sha256(release.archive)}  a3dfm-plugin-${tag}.zip\n`);
   // two plugin tags on one commit name the newer one: the package is named one way
   repo.tag(`${VERSION}.ver2`);

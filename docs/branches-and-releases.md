@@ -1,15 +1,17 @@
 # 分支与发布
 
 > **2026-12-23 定（用户）**：远端只留四个长期分支——`main`、`dev`、发布线 `alpha-2`，和每个引擎版本一个的归档分支 `archive/<引擎版本>`。本文是这条规范的正本；`AGENTS.md` 里的英文条目（“Four branches, four jobs”与两条讲发布的条目）说的是同一件事。
+>
+> **2026-12-24 定（用户）**：发布之后，`main`、`dev`、`alpha-2`、归档分支和标签都停在同一个提交上；远端只留最新的归档分支与最新的标签，旧的删掉。
 
 ## 1. 四个长期分支
 
 | 分支 | 放什么 | 规则 |
 | --- | --- | --- |
-| `main` | 当前版本与文档 | 推送即部署展厅、跑 CI。什么时候带上一次发布由用户定，没说就停在原地（2026-12-23：用户定当天的发布是一个里程碑，`main` 从 `dev` 快进，展厅重新部署；同日下午定 `main`、`dev`、`alpha-2` 三个分支保持一致） |
+| `main` | 当前版本与文档 | 推送即部署展厅、跑 CI。每次发布都到发布提交上（用户 2026-12-24 定：`main` 和 `dev` 都是最新的） |
 | `dev` | 工作落的地方：集成分支 | 只快进推送，不强推；每次推送都应当过得了门禁 |
-| `alpha-2` | alpha 的发布线 | 不在上面开发；每次发布从 `dev` 快进到它，引擎版本的两个标签（引擎的与插件的 `.ver1`）或插件自己的一次发布的那一个标签，打在它的头上 |
-| `archive/<引擎版本>` | 某一个引擎版本的归档：打在那个版本的提交上（也是插件 `.ver1` 的提交），一个引擎版本一个 | 只建一次，不移动，不合入。第一个是 `archive/alpha.26.12.23`；插件在两次引擎版本之间的发布不另建归档，找它们看各自的标签 |
+| `alpha-2` | alpha 的发布线 | 不在上面开发；每次发布从 `dev` 快进到它，和发布提交在同一个提交上 |
+| `archive/<引擎版本>` | 当前版本的归档 | 和发布提交在同一个提交上；远端只留最新的那一个——新的发布之后旧的删掉，不合入。现在是 `archive/alpha.26.12.23` |
 
 ## 2. 工作怎么落到分支上
 
@@ -48,26 +50,31 @@
 
 ### 3.3 发一个新的引擎版本
 
+一次发布只有**一个提交**：发布之前能知道的一切都在它里面，发布之后所有分支与标签都停在它上面。
+
 1. 在 `dev` 上做完，过门禁。
 2. 定名字：引擎是 `<阶段>.<YY>.<M>.<D>`（同一天再发加 `.N`），插件从 `.ver1` 起。`package.json` 的 `version` 写 `0.0.0-<版本号>`；两份插件清单的 `version` 写 `<版本号>.ver1`。
 3. 构建引擎的三个文件，声明里写引擎的标签（就是版本号）：`A3DFM_SOURCE_REF=<版本号> npm run build`（标签打上之后，普通的 `npm run build` 自己会认出来）。
 4. 改 `plugin/engine.json`：上一版的记录挪进 `compatible` 的第一位（破坏性改动就不挪，并把破坏之前的都去掉；总数不超过 5），顶层写成新版本——三条指向新标签的地址、三个文件的 SHA-256、这一版的 Protocol / Plan；`abi` 写成同一对。`demo/web/index.html` 的 `<meta name="a3dfm-engine">` 改成新地址；`npm run dist` 写出 `dist/` 并核对（字节，以及每个文件写的源代码就是引擎的标签）。
-5. 更新写着版本号的文档：`README.md`、`docs/README.md`、`docs/usage.md`、`docs/agentfield-status-and-plan.md`、插件自己的 `README.md`、`CHANGELOG.md`（开一节新的）与 `skills/a3dfm-scene-authoring/references/wiring-a-page.md`，以及 `AGENTS.md`。归档里的文档不跟着发版改。
-6. 做发布提交（`dist/` 一起提交），在它上面**先只在本地**打两个标签：`<版本号>`（引擎）与 `<版本号>.ver1`（插件），同一个提交。
-7. 在标签的干净检出里（`git worktree add --detach tmp/release/src <提交>`，是 git 自己的检出）跑 `npm run check`、`npm test`，再 `npm run build`：三个文件必须与标签里的 `dist/` 逐字节相同。然后在同一个检出里 `node scripts/dev/pack.mjs` 打包：它核对**提交说的和标签说的一致**——两份清单的版本就是标签、`engine.json` 跟随的版本就是标签里的引擎版本、`abi` 是那个版本的一对、引擎自己的标签在、树里的 `dist/` 就是那个版本的文件——不一致就拒绝打包，所以漏改在这一步就会红，标签还没推。镜像（`tmp/shadow`）不是 git 自己的检出，`tests/plugin.test.mjs` 里 `own()` 之下的测试在镜像里被跳过，所以这一步不能省。
-8. 全过之后推两个标签；在真机上过 `wgsl`、`physics`、`compare` 与快速开始（两个后端 × 两个引擎构建）。
-9. 两个 GitHub 预发布，先存草稿：引擎的（名字是版本号）挂 `dist/` 的四个文件、`llms.txt`、三份许可文本（构建写出的 `NOTICE`）与 `quickstart.zip`；插件的（名字是 `<版本号>.ver1`）挂 `a3dfm-plugin-<版本号>.ver1.zip` 与它的校验和，另挂这个提交的 `llms.txt`。附件下载回空的目录逐字节核对，解压后 `bin/a3dfm doctor`、`version`、`lint`、`schema`、`mcp --tools` 各跑一遍，再发布为预发布。
-10. 推 `main`（页面指向新地址）→ 展厅部署 → 线上读回：jsDelivr 上三个文件的状态、跨域头与摘要；`a3dfm engine install` 的 CDN 与 npm 两条路；一个只放在本机静态服务器上的页面从 CDN 把引擎取来，在浏览器里读数。**先新后旧**：页面已经指向新地址、线上读回无误之后，才轮到删上一次的发布与标签（如果这次发布同时是重来的一次）。
-11. 建归档分支 `git branch archive/<版本号> <发布提交>`，推送。
-12. 读数写回文档（《发布记录》`docs/releases.md` 里这次发布的那一节——只追加，每次发布一节；`AGENTS.md` 的快照行；一页纸里的摘要），提交推送 `dev`。推完看 CI 两个工作流的结果，不只是 GPU 门禁那一个——2026-12-21 到 23 之间构建工作流在 `dev` 上一直红着，没有人读它。
+5. 更新写着版本号的文档：`README.md`、`docs/README.md`、`docs/usage.md`、`docs/agentfield-status-and-plan.md`、插件自己的 `README.md`、`CHANGELOG.md`（开一节新的）与 `skills/a3dfm-scene-authoring/references/wiring-a-page.md`，以及 `AGENTS.md`。归档里的文档不跟着发版改。**连同《发布记录》里这次发布的那一节**：发布之前就知道的读数都写进去——定下的事、门禁、真机、每个文件的摘要（包的摘要在第 7 步打过包之后填；发布包里的文件带的是版本自己的日期，所以 zip 的字节只取决于插件的内容，从一个临时的本地提交打出来的就是发布提交打出来的那一个）。
+6. **发布提交**（`dist/` 一起提交）：过门禁；在它上面打两个标签——`<版本号>`（引擎）与 `<版本号>.ver1`（插件）——**先只在本地**；推 `dev`，`alpha-2` 从 `dev` 快进到它。
+7. 在发布提交的干净检出里（`git worktree add --detach tmp/release/src <提交>`，是 git 自己的检出）`npm run build`：三个文件必须与 `dist/` 逐字节相同；`node scripts/dev/pack.mjs` 打包——它核对提交说的和标签说的一致（两份清单的版本就是标签、`engine.json` 跟随的版本就是标签里的引擎版本、`abi` 是那个版本的一对、引擎自己的标签在、树里的 `dist/` 就是那个版本的文件），不一致就拒绝；`node scripts/dev/quickstart.mjs --out ../release` 做 `quickstart.zip`（《使用说明》2.1 的最小页面加上 `dist/` 的三个文件，先核对 `dist/` 就是这个版本的；文件时间与插件包相同——版本的日期、世界的时钟，所以在哪台机器、哪个时区打出来都是同一份字节）。镜像（`tmp/shadow`）不是 git 自己的检出，`tests/plugin.test.mjs` 里 `own()` 之下的测试在镜像里被跳过，所以这一步不能省。
+8. 真机上过 `wgsl`、`physics`、`compare` 与快速开始（两个后端 × 两个引擎构建）。
+9. 两个 GitHub 预发布，先存草稿：引擎的（名字是版本号）挂 `dist/` 的四个文件、`llms.txt`、三份许可文本（构建写出的 `NOTICE`）与 `quickstart.zip`；插件的（名字是 `<版本号>.ver1`）挂 `a3dfm-plugin-<版本号>.ver1.zip` 与它的校验和，另挂这个提交的 `llms.txt`。附件下载回空的目录逐字节核对（**先核大小**——网络会把大文件截断），解压后 `bin/a3dfm doctor`、`version`、`lint`、`schema`、`mcp --tools` 各跑一遍。
+10. 推两个标签；发布为预发布；联网读回：jsDelivr 上三个文件的状态、跨域头与摘要；`a3dfm engine install` 的 CDN 与 npm 两条路；一个只放在本机静态服务器上的页面从 CDN 把引擎取来，在浏览器里读数。读回的结果写在发布页上；《发布记录》里对应的那一段在下一次更新文档时补上——这样发布之后所有引用还停在同一个提交上。
+11. `main` 与 `archive/<版本号>` 都到发布提交上，推送（`main` 推送即部署）→ 线上读回：展厅从新标签取引擎，默认页与几个直达章节在真机浏览器里各开一次。
+12. **只留最新的**：上一个版本的归档分支、标签与发布页删除——在线上页面读回无误之后；删之前把发布页的附件下载回来核过大小备查。
+
+做完之后：`main` = `dev` = `alpha-2` = `archive/<版本号>` = 两个标签 = 发布提交。
 
 ### 3.4 只发插件（引擎没变）
 
 引擎的三个文件与上一次发布逐字节相同（`packages/`、两套着色器与构建它们的工具链都没动——换了编译器，字节就不同，那是一次完整的引擎发布，不是这一次），而插件或文档变了：
 
-1. 在 `dev` 上做完，过门禁；`alpha-2` 从 `dev` 快进（`main` 带不带上这一次，由用户定），推送。
-2. `plugin/engine.json` 不动：跟随的还是上一次的引擎版本，`compatible`、`abi`、三条地址与三个摘要都不变；`dist/` 不重写，页面的 `<meta name="a3dfm-engine">` 不改。**序号要升**：两份插件清单的 `version` 写 `<引擎版本>.ver<下一个序号>`，更新记录开一节。序号是 `plugin/lib/versions.mjs` 的 `nextIteration` 算的那个。
-3. 在发布提交上只打一个标签 `<引擎版本>.ver<N>`，**先只在本地**。在标签的干净检出里（同 3.3 的第 7 步）跑 `npm run check`、`npm test`，再 `node scripts/dev/pack.mjs` 打包：zip 是 `a3dfm-plugin-<引擎版本>.ver<N>.zip`。
-4. 推标签；建一个 GitHub 预发布，先存草稿：挂 zip 与它的校验和，另挂这个提交的 `llms.txt`——插件的 `schema` 打印的就是它，而引擎发布页上的那一份是引擎那次发布的。附件下载回空的目录逐字节核对，解压后 `bin/a3dfm doctor`、`version`、`lint`、`schema`、`mcp --tools` 各跑一遍，再发布为预发布。
-5. 引擎与着色器没动，`wgsl` / `physics` / `compare` 不重跑；绑定没动，jsDelivr 上三个文件的状态与摘要再读一遍即可。**例外是工具链动了。** 站点的页面层由 CI 当天装的工具链构建，编译器换了版本就不算“没动”：GPU 门禁按路径过滤，不会为这样的推送醒来，要手动触发一次带上 `compare` 的（`gh workflow run gpu-gate.yml --ref dev -f run_compare=true`），绿了再推 `main`，真机上也重跑一遍。
-6. 不另建归档分支。读数写回《发布记录》，提交推送 `dev`。
+1. 在 `dev` 上做完，过门禁。
+2. `plugin/engine.json` 不动：跟随的还是上一次的引擎版本，`compatible`、`abi`、三条地址与三个摘要都不变；`dist/` 不重写，页面的 `<meta name="a3dfm-engine">` 不改。**序号要升**：两份插件清单的 `version` 写 `<引擎版本>.ver<下一个序号>`，更新记录开一节。序号是 `plugin/lib/versions.mjs` 的 `nextIteration` 算的那个。《发布记录》加这次的一节（发布之前就知道的读数）。
+3. **发布提交**：过门禁；在它上面只打一个标签 `<引擎版本>.ver<N>`，**先只在本地**；推 `dev`，`alpha-2` 从 `dev` 快进到它。
+4. 在发布提交的干净检出里打包（同 3.3 的第 7 步）：zip 是 `a3dfm-plugin-<引擎版本>.ver<N>.zip`。
+5. 推标签；建一个 GitHub 预发布，先存草稿：挂 zip 与它的校验和，另挂这个提交的 `llms.txt`——插件的 `schema` 打印的就是它，而引擎发布页上的那一份是引擎那次发布的。附件下载回空的目录逐字节核对，解压后 `bin/a3dfm doctor`、`version`、`lint`、`schema`、`mcp --tools` 各跑一遍，再发布为预发布。读回写在发布页上。
+6. `main` 与 `archive/<引擎版本>` 都到发布提交上，推送。引擎与着色器没动，`wgsl` / `physics` / `compare` 不重跑。**例外是工具链动了。** 站点的页面层由 CI 当天装的工具链构建，编译器换了版本就不算“没动”：GPU 门禁按路径过滤，不会为这样的推送醒来，要手动触发一次带上 `compare` 的（`gh workflow run gpu-gate.yml --ref dev -f run_compare=true`），绿了再推 `main`，真机上也重跑一遍。
+7. 上一个标签删掉。

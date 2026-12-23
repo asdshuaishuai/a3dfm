@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STAGES, WINDOW, addresses, compareEngine, engineVersion, fromNpm, nextIteration, npmVersion, pluginVersion, tagKind } from "../plugin/lib/versions.mjs";
+import { STAGES, WINDOW, addresses, compareEngine, engineVersion, fromNpm, midnight, nextIteration, npmVersion, pluginVersion, tagKind } from "../plugin/lib/versions.mjs";
 
 // The names a release goes by (plugin/lib/versions.mjs), as the user set them on 2026-12-23: an
 // engine is released by its date, and its version is its name, `<stage>.<YY>.<M>.<D>` — the tag,
@@ -88,6 +88,12 @@ test("the addresses an engine version is had by are its tag's, and the plugin's 
   assert.equal(nextIteration("alpha.26.12.23.2.ver3"), "alpha.26.12.23.2.ver4");
   assert.throws(() => nextIteration("alpha.26.12.23"), /nextIteration takes a plugin's version, not alpha\.26\.12\.23/);
   assert.throws(() => nextIteration("alpha.26.12.23.ver0"), /nextIteration takes a plugin's version/);
+  // a version's date at midnight, by the world's clock, in seconds: what a file of its package
+  // carries, one instant wherever the package is packed
+  assert.equal(midnight("alpha.26.12.23"), Date.UTC(2026, 11, 23) / 1000);
+  assert.equal(midnight("alpha.26.12.23.2"), midnight("alpha.26.12.23"), "a day's second release is that day");
+  assert.equal(midnight("rc.27.2.3"), Date.UTC(2027, 1, 3) / 1000);
+  assert.throws(() => midnight("alpha.26.02.05"), /midnight takes an engine version, not alpha\.26\.02\.05/);
   // the stages a version names, and the most engine versions a plugin runs on: the one it follows
   // and the four before it
   assert.deepEqual(STAGES, ["alpha", "beta", "rc"]);

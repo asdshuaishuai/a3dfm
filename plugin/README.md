@@ -14,6 +14,13 @@
 
 > 三种引入都不经过 npm 仓库。**发布按日期命名，一次发布两个标签**：`<阶段>-<年.月.日>-engine` 是引擎产物，`<阶段>-<年.月.日>-plugin` 是本插件——引擎是 `alpha-2026.12.23`（预发布）；本插件同一天重发为 `alpha-2026.12.23.2`（同日再发在日期后加点号加序号；引擎没变，所以只重发了插件）。引擎的三个文件随引擎标签提交在 `dist/` 里，文件里“对应源代码”一行写的也是这个标签，所以在标签上重新构建，得到的就是 `dist/` 里的字节：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`，纯 HTTPS）。早先的 `alpha-0.1` 早于这个约定，带着文件的是补的第二个标签 `alpha-0.1-dist`。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
 
+**版本。** 插件有自己的版本号（`plugin.json`，现在是 `0.1.1`，还没发布），不和引擎的同步：插件随时可以更新，每次发布是一个新的插件版本；引擎发布时插件跟着升版本、换绑定；两次引擎发布之间，插件的每个版本都绑定当前最新的引擎发布。`a3dfm version` 把两样分开报：
+
+```sh
+$ node bin/a3dfm.mjs version
+a3dfm 0.1.1  plugin a3dfm 0.1.1  bound to the engine release alpha-2026.12.23 (a3dfm 0.1.0)
+```
+
 ## 把引擎接进页面
 
 引擎是个普通的 web 依赖包，三种引入任选一种，接好以后写法完全一样。
@@ -92,7 +99,7 @@ Windows 上命令行用 `node bin\a3dfm.mjs …`（入口是 `.mjs`，按扩展�
 ```sh
 node bin/a3dfm.mjs doctor          # 这份插件是什么、绑定的发布、项目里的引擎一不一致、能不能加载
 node bin/a3dfm.mjs engine           # 绑定的发布、项目怎么引入引擎、对不对得上；engine install [--way npm|cdn|offline] 按工程的方式把它集成进去
-node bin/a3dfm.mjs version
+node bin/a3dfm.mjs version         # 插件自己的版本，和它绑定的引擎发布——两样
 node bin/a3dfm.mjs lint scenes/orbital.mjs --tick 60
 node bin/a3dfm.mjs mcp --tools     # MCP 的工具与它们的 token 估计
 sha256sum -c SHA256SUMS            # 包里的每个文件

@@ -8,63 +8,65 @@
 // The lines below are the command line's one description: `a3dfm <command> --help` (or
 // `a3dfm help <command>`) prints a command's lines from here, and a flag that is not
 // named in them is refused, so the header cannot drift from the code that reads it (a
-// test holds every flag the code reads to a line here). Two flags are read before any
-// command: --version (or -v) and --help (or -h).
+// test holds every flag the code reads to a line here). A command is written as it is
+// typed, `a3dfm <command>`: in the repository `a3dfm` is plugin/bin/a3dfm.mjs (also
+// `npm run agent -- <command>`), in a package bin/a3dfm.mjs. Two flags are read before
+// any command: --version (or -v) and --help (or -h).
 //
-//   plugin/bin/a3dfm.mjs mcp [--log session.jsonl] | --replay session.jsonl | --tools
-//                                        the MCP server on stdio (what mcp.json launches)
-//   plugin/bin/a3dfm.mjs schema [--json]        API reference (llms.txt style) or JSON
-//   plugin/bin/a3dfm.mjs inspect [topic]        the API by topic, as the MCP tool inspect does
-//   plugin/bin/a3dfm.mjs lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
-//   plugin/bin/a3dfm.mjs observe scene.mjs [--tick N] [--json]
-//   plugin/bin/a3dfm.mjs gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
-//   plugin/bin/a3dfm.mjs gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
-//   plugin/bin/a3dfm.mjs rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
-//                                        run one controlled improvement; the spec is a JSON file or inline JSON
-//   plugin/bin/a3dfm.mjs sheet scene.mjs --ticks 0,30,60 [--out file.png]
-//                                        [--backend webgl2|webgpu] [--session ep.json]
-//                                        [--quality final|preview|interactive] [--grid]
-//                                        [--width 768] [--height 480] [--columns 3]; the sheet goes to tmp/sheet.png
-//                                        (drawn with the statement of a page tier, final by default)
-//   plugin/bin/a3dfm.mjs diff actual.png reference.png [--out diff.png]
-//                                        [--max-mean N] [--max-diff N] [--min-within16 N] [--min-ssim N]
-//                                        [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
-//                                        a gate is a threshold that is given; exit 1 when one fails
-//   plugin/bin/a3dfm.mjs visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
-//                                        [--session ep.json] [--width 768] [--height 480]
-//                                        [--out frame.png] [--diff-out diff.png]
-//                                        [--max-mean N] [--max-diff N] [--min-within16 N] [--min-ssim N]
-//                                        [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
-//                                        the thresholds gate as diff's do
-//   plugin/bin/a3dfm.mjs repair scene.mjs [--tick N] [--max-rounds N] [--json]
-//   plugin/bin/a3dfm.mjs criteria list [TM|PH|MO|CC] [--status 现有] [--json]
-//                                        the criteria of the four baselines (docs/baselines-and-repair-workflow.md)
-//   plugin/bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [...] [--status 现有] [--browser] [--json]
-//                                        the tests and oracles behind them; a pixel criterion needs --browser
-//                                        and the verification browser (CDP_URL, DEMO_URL); exit 1 on a failure
-//   plugin/bin/a3dfm.mjs criteria receipt [--out file.json] [--browser]
-//                                        what a run of all of them read: commit, tree, environment, every result
-//   plugin/bin/a3dfm.mjs criteria doc
-//                                        the four tables the baselines document carries, printed from the register
-//   plugin/bin/a3dfm.mjs tiers                 the page's quality tiers as JSON (`npm run tiers` keeps a copy for the plugin)
-//   plugin/bin/a3dfm.mjs engine                the release the plugin is bound to, what this project holds, and whether they agree;
-//                                        engine install [--way npm|cdn|offline] [--dir D] [--rewrite] brings the project to the
-//                                        bound release the way it brings the engine in; engine forget drops what a tool kept
-//   plugin/bin/a3dfm.mjs spec open <slug> | status | round start | round end | revise | close
-//                                        the spec card and the rounds of a change to the engine (spec.mjs):
-//                                        the flow of docs/baselines-and-repair-workflow.md §4. By action:
-//                                        open <slug> · status [--slug S]
-//                                        round start [--slug S] [--layer R1|R2|R3] [--direction "<three answers>"]
-//                                        round end [--slug S] --gate pass|fail [--receipt receipt.json] [--worst <id>]
-//                                          [--changed "<what>"] [--before "<value>"] [--after "<value>"] [--summary "<why>"]
-//                                        revise [--slug S] --reason "<why>" [--criteria <id,id> --confirmed-by-user]
-//                                        close [--slug S] [--summary "<what was reached>"]
-//   plugin/bin/a3dfm.mjs hook [--format agent-plugins|claude]
-//                                        one hook event on stdin, its decision on stdout (what hooks.json runs)
-//   plugin/bin/a3dfm.mjs hooks status|off|on
-//                                        whether the hooks decide here, and the switch — a person's to throw
-//   plugin/bin/a3dfm.mjs doctor [--json]      what this copy of the plugin is, has, and can reach
-//   plugin/bin/a3dfm.mjs version [--json]     the plugin's version, and the release it is bound to
+//   a3dfm mcp [--log session.jsonl] | --replay session.jsonl | --tools
+//                         the MCP server on stdio (what mcp.json launches)
+//   a3dfm schema [--json]        API reference (llms.txt style) or JSON
+//   a3dfm inspect [topic]        the API by topic, as the MCP tool inspect does
+//   a3dfm lint scene.mjs [--tick N] [--readiness] [--stretch-budget N] [--json]
+//   a3dfm observe scene.mjs [--tick N] [--json]
+//   a3dfm gym reset scene.mjs --session ep.json [--ticks N] [--watch id,id] [--compact]
+//   a3dfm gym step --session ep.json --ticks N [--actions '<json>'] [--watch id,id] [--compact]
+//   a3dfm rsi scene.mjs --spec spec.json [--target N] [--tick N] [--tier interactive|preview|final] [--json]
+//                         run one controlled improvement; the spec is a JSON file or inline JSON
+//   a3dfm sheet scene.mjs --ticks 0,30,60 [--out file.png]
+//                         [--backend webgl2|webgpu] [--session ep.json]
+//                         [--quality final|preview|interactive] [--grid]
+//                         [--width 768] [--height 480] [--columns 3]; the sheet goes to tmp/sheet.png
+//                         (drawn with the statement of a page tier, final by default)
+//   a3dfm diff actual.png reference.png [--out diff.png]
+//                         [--max-mean N] [--max-diff N] [--min-within16 N] [--min-ssim N]
+//                         [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
+//                         a gate is a threshold that is given; exit 1 when one fails
+//   a3dfm visual scene.mjs --ref reference.png [--tick N] [--backend webgl2|webgpu]
+//                         [--session ep.json] [--width 768] [--height 480]
+//                         [--out frame.png] [--diff-out diff.png]
+//                         [--max-mean N] [--max-diff N] [--min-within16 N] [--min-ssim N]
+//                         [--min-psnr N] [--min-iou N] [--min-edge-iou N] [--json]
+//                         the thresholds gate as diff's do
+//   a3dfm repair scene.mjs [--tick N] [--max-rounds N] [--json]
+//   a3dfm criteria list [TM|PH|MO|CC] [--status 现有] [--json]
+//                         the criteria of the four baselines (docs/baselines-and-repair-workflow.md)
+//   a3dfm criteria run <id|TM|PH|MO|CC|all> [...] [--status 现有] [--browser] [--json]
+//                         the tests and oracles behind them; a pixel criterion needs --browser
+//                         and the verification browser (CDP_URL, DEMO_URL); exit 1 on a failure
+//   a3dfm criteria receipt [--out file.json] [--browser]
+//                         what a run of all of them read: commit, tree, environment, every result
+//   a3dfm criteria doc
+//                         the four tables the baselines document carries, printed from the register
+//   a3dfm tiers                 the page's quality tiers as JSON (`npm run tiers` keeps a copy for the plugin)
+//   a3dfm engine                the release the plugin is bound to, what this project holds, and whether they agree;
+//                         engine install [--way npm|cdn|offline] [--dir D] [--rewrite] brings the project to the
+//                         bound release the way it brings the engine in; engine forget drops what a tool kept
+//   a3dfm spec open <slug> | status | round start | round end | revise | close
+//                         the spec card and the rounds of a change to the engine (spec.mjs):
+//                         the flow of docs/baselines-and-repair-workflow.md §4. By action:
+//                         open <slug> · status [--slug S]
+//                         round start [--slug S] [--layer R1|R2|R3] [--direction "<three answers>"]
+//                         round end [--slug S] --gate pass|fail [--receipt receipt.json] [--worst <id>]
+//                           [--changed "<what>"] [--before "<value>"] [--after "<value>"] [--summary "<why>"]
+//                         revise [--slug S] --reason "<why>" [--criteria <id,id> --confirmed-by-user]
+//                         close [--slug S] [--summary "<what was reached>"]
+//   a3dfm hook [--format agent-plugins|claude]
+//                         one hook event on stdin, its decision on stdout (what hooks.json runs)
+//   a3dfm hooks status|off|on
+//                         whether the hooks decide here, and the switch — a person's to throw
+//   a3dfm doctor [--json]      what this copy of the plugin is, has, and can reach
+//   a3dfm version [--json]     the plugin's own version, and the engine release it is bound to
 //
 // In a checkout the same commands are `npm run agent -- <command>` (and `npm run mcp`). The
 // entry is .mjs on purpose: it is a module by its extension, so it runs the same under every
@@ -404,14 +406,15 @@ const USAGE = `usage: a3dfm <command> ...
   hook       one hook event on stdin, its decision on stdout: [--format agent-plugins|claude]
   hooks      whether the hooks decide here: status | off | on
   doctor     what this copy of the plugin is, has, and can reach [--json]
-  version    the plugin's version [--json]
+  version    the plugin's own version, and the engine release it is bound to [--json]
   help       this list, or one command's own lines: help sheet (the same as: sheet --help)
 
 --version (-v) and --help (-h) are read before any command. A flag a command does not
 take is refused with the one nearest to it, so nothing given on the command line is
-silently ignored. Every command and flag is written out in the header of plugin/lib/cli.mjs,
-and \`a3dfm help <command>\` prints its lines. Exit codes: 0 ok, 1 error findings or a failed
-scene, 2 environment unusable or a usage mistake`;
+silently ignored. Every command and flag is written out in the header of plugin/lib/cli.mjs
+as \`a3dfm <command>\` (here it is plugin/bin/a3dfm.mjs), and \`a3dfm help <command>\` prints
+its lines. Exit codes: 0 ok, 1 error findings or a failed scene, 2 environment unusable or a
+usage mistake`;
 
 // the header of this file by command: the line that names a command and the lines under
 // it. It is what help prints and what a flag is held to, so the header cannot drift
@@ -422,7 +425,7 @@ function headerBlocks() {
   blocks = new Map();
   let last = null;
   for (const line of readFileSync(new URL(import.meta.url), "utf8").split("\n")) {
-    const start = /^\/\/ {3}plugin\/bin\/a3dfm\.mjs (\S+)/.exec(line);
+    const start = /^\/\/ {3}a3dfm (\S+)/.exec(line);
     if (start) {
       // a command with several forms (gym reset and step, criteria's four) has a line each
       last = blocks.get(start[1]) ?? [];
@@ -565,6 +568,8 @@ async function commandEngine(options) {
 // variables a plugin client gives its subprocesses. Exit 0 when the engine loads: that is
 // what every other command needs first
 async function commandDoctor(options) {
+  // the version is the plugin's own and the release the engine's it is bound to: two lines
+  // that are not one number, as identity() says
   const self = await identity();
   const lock = await bound();
   const report = {
@@ -575,7 +580,7 @@ async function commandDoctor(options) {
     node: process.version,
     bound: { release: lock.release, version: lock.version, protocol: lock.protocol, plan: lock.plan },
   };
-  const lines = [`a3dfm ${self.version}${self.release ? ` (the release ${self.release})` : ""}: ${self.where}`];
+  const lines = [`a3dfm ${self.version}: ${self.where}`];
   lines.push(report.plugin ? `plugin: ${report.plugin.name} ${report.plugin.version} (plugin.json)` : "plugin: no plugin.json beside lib/ — not a plugin root");
   lines.push(`node ${process.version}${Number(process.versions.node.split(".")[0]) < 22 ? "  (Node 22 or newer is needed)" : ""}`);
   lines.push(`engine bound to: ${lock.release} (a3dfm ${lock.version}, Protocol ${lock.protocol} / Plan ${lock.plan})`);
@@ -651,9 +656,13 @@ async function commandHooks(options) {
 }
 
 async function commandVersion(options) {
+  // `a3dfm <the plugin's version>  bound to the engine release <its name> (a3dfm <the engine's
+  // version>)`: the plugin's version is its own line, and a release of it binds the engine's
+  // latest, so the two are said apart (2026-12-23, the user's rule)
   const self = await identity();
   const plugin = await manifest();
-  if (options.json) console.log(JSON.stringify({ a3dfm: self.version, release: self.release, plugin }, null, 2));
-  else console.log(`a3dfm ${self.version}${self.release ? ` (the release ${self.release})` : ""}${plugin ? `  plugin ${plugin.name} ${plugin.version}` : ""}`);
+  const bound_ = `bound to the engine release ${self.release} (a3dfm ${self.engine})`;
+  if (options.json) console.log(JSON.stringify({ a3dfm: self.version, plugin, bound: { release: self.release, version: self.engine } }, null, 2));
+  else console.log(`a3dfm ${self.version}${plugin ? `  plugin ${plugin.name} ${plugin.version}` : ""}  ${bound_}`);
   return 0;
 }

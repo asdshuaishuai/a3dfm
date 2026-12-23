@@ -17,10 +17,15 @@
 //
 // The browser is headless Chrome for Testing: the CHROME environment variable,
 // else /tmp/zc-cft/chrome-linux64/chrome, else chromium, chromium-browser or
-// google-chrome on PATH. A mode owns one throwaway profile directory under
-// /tmp (recorded in /tmp/agentfield-browser-<mode>.dir); starting a mode that
-// is already up replaces it, and --stop ends only the processes started with
-// that directory and removes it. Each mode writes its stderr to
+// google-chrome on PATH, else a browser an installer put under ~/.cache —
+// puppeteer's Chrome for Testing or headless shell, Playwright's Chromium —
+// the newest by the version it reports (2026-12-23: the zc-cft copy was gone
+// and nothing was on PATH, so the launcher found no browser while two stood
+// in the caches; the ready line names the one it took). A mode owns one
+// throwaway profile directory under /tmp (recorded in
+// /tmp/agentfield-browser-<mode>.dir); starting a mode that is already up
+// replaces it, and --stop ends only the processes started with that directory
+// and removes it. Each mode writes its stderr to
 // /tmp/agentfield-browser-<mode>.log.
 //
 // The software mode forces ANGLE onto SwiftShader for both backends, so pixels
@@ -37,8 +42,11 @@
 // Exit codes: 0 ready (or stopped), 1 bad usage, 2 the browser did not come up.
 
 import { spawn, execFileSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
 const MODES = {
   software: {
@@ -60,8 +68,62 @@ const MODES = {
   },
 };
 
-function findChrome() {
-  const candidates = [process.env.CHROME, "/tmp/zc-cft/chrome-linux64/chrome", "chromium", "chromium-browser", "google-chrome"].filter(Boolean);
+// the numbers in a text, as a version to compare: 158.0.8127.88, or 1148 in a Playwright
+// directory's name, which is a build revision and not a browser's version
+const versionOf = (text) => /\d+(?:\.\d+)*/.exec(text)?.[0].split(".").map(Number) ?? [];
+const newestFirst = (left, right) => {
+  const a = versionOf(left);
+  const b = versionOf(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const by = (b[index] ?? 0) - (a[index] ?? 0);
+    if (by) return by;
+  }
+  return 0;
+};
+
+// the browsers installers put under ~/.cache: puppeteer's Chrome for Testing, Playwright's
+// Chromium and puppeteer's headless shell — the newest of each cache, then all of them by the
+// version each one reports (`--version`), the newest first, for a gate is judged against
+// records made with a browser and CI takes the newest stable; on a tie a browser with a window
+// comes before the headless shell. A Playwright directory is named by its build revision
+// (chromium-1148 is Chromium 131), so the names alone do not say which is newest. All three
+// kinds start under the launcher's flags, --headless=new among them (2026-12-23)
+export function cached() {
+  const home = homedir();
+  const found = [];
+  for (const [cache, file, shell] of [
+    [join(home, ".cache", "puppeteer", "chrome"), join("chrome-linux64", "chrome"), false],
+    [join(home, ".cache", "ms-playwright"), join("chrome-linux", "chrome"), false],
+    [join(home, ".cache", "puppeteer", "chrome-headless-shell"), join("chrome-headless-shell-linux64", "chrome-headless-shell"), true],
+  ]) {
+    let installed = [];
+    try {
+      installed = readdirSync(cache);
+    } catch {
+      continue;
+    }
+    const newest = installed.filter((name) => /^(?:linux|chromium)-\d/.test(name)).sort(newestFirst);
+    const path = newest.map((name) => join(cache, name, file)).find((candidate) => existsSync(candidate));
+    if (path) found.push({ path, shell });
+  }
+  return found
+    .map((browser) => {
+      let version = "";
+      try {
+        version = execFileSync(browser.path, ["--version"], { encoding: "utf8", timeout: 10_000 });
+      } catch {
+        // it says nothing: it sorts last
+      }
+      return { ...browser, version };
+    })
+    .sort((a, b) => newestFirst(a.version, b.version) || Number(a.shell) - Number(b.shell))
+    .map((browser) => browser.path);
+}
+
+// the browser a mode starts: CHROME when it is set, the copy an editor bundled, a name on PATH,
+// then the caches. A path is taken as it is or not at all
+export function findChrome() {
+  const candidates = [process.env.CHROME, "/tmp/zc-cft/chrome-linux64/chrome", "chromium", "chromium-browser", "google-chrome", ...cached()].filter(Boolean);
   for (const candidate of candidates) {
     if (candidate.includes("/")) {
       if (existsSync(candidate)) return candidate;
@@ -126,21 +188,24 @@ async function start(mode) {
       const response = await fetch(`${url}/json/version`, { signal: AbortSignal.timeout(2000) });
       if (response.ok) {
         const info = await response.json();
-        console.log(`${mode}: ready  ${info.Browser ?? ""}  profile ${dir}`);
+        console.log(`${mode}: ready  ${info.Browser ?? ""}  ${chrome}  profile ${dir}`);
         console.log(`CDP_URL=${url}`);
         return;
       }
     } catch { /* not up yet */ }
     await sleep(1000);
   }
-  console.error(`${mode}: the browser did not come up on ${url}; see /tmp/agentfield-browser-${mode}.log`);
+  console.error(`${mode}: the browser did not come up on ${url} (started ${chrome}); see /tmp/agentfield-browser-${mode}.log`);
   process.exit(2);
 }
 
-const [mode, flag] = process.argv.slice(2);
-if (!mode || !MODES[mode] || (flag && flag !== "--stop")) {
-  console.error("usage: node scripts/check/browser.mjs <software|hardware|vulkan> [--stop]");
-  process.exit(1);
+// run as the launcher it is; imported (by its test) it only lends the lookup
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const [mode, flag] = process.argv.slice(2);
+  if (!mode || !MODES[mode] || (flag && flag !== "--stop")) {
+    console.error("usage: node scripts/check/browser.mjs <software|hardware|vulkan> [--stop]");
+    process.exit(1);
+  }
+  if (flag === "--stop") stop(mode);
+  else await start(mode);
 }
-if (flag === "--stop") stop(mode);
-else await start(mode);

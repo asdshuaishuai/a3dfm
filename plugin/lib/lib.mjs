@@ -18,17 +18,15 @@ import { criteriaReference } from "./criteria/run.mjs";
 export const ROOT = new URL("../../", import.meta.url);
 export const PLUGIN = new URL("../", import.meta.url);
 
-// what this copy says about itself: a checkout (package.json at the repository's root), or
-// the plugin on its own (plugin.json names the version, engine.json the release it loads)
+// what this copy says about itself. The version is the plugin's own (plugin.json): its line is
+// apart from the engine's, and moves with every release of the plugin. The release is the
+// engine's that it is bound to (engine.json), in a checkout as in a package; `where` tells the
+// two apart, for in a checkout a tool runs on the build beside it and not on the bound release
 export async function identity() {
-  try {
-    const pkg = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
-    return { version: pkg.version, release: null, where: "a checkout of the repository" };
-  } catch {
-    const { version } = JSON.parse(await readFile(new URL("plugin.json", PLUGIN), "utf8"));
-    const { release } = JSON.parse(await readFile(new URL("engine.json", PLUGIN), "utf8"));
-    return { version, release, where: "the plugin on its own" };
-  }
+  const { version } = JSON.parse(await readFile(new URL("plugin.json", PLUGIN), "utf8"));
+  const { release, version: engine } = JSON.parse(await readFile(new URL("engine.json", PLUGIN), "utf8"));
+  const checkout = existsSync(new URL("package.json", ROOT)) && existsSync(new URL("packages/core", ROOT));
+  return { version, release, engine, where: checkout ? "a checkout of the repository" : "the plugin on its own" };
 }
 
 // Where the runtime is loaded from: the release build of a checkout that was built, or the

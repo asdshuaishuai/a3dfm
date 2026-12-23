@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { publish } from "../scripts/dev/copy-wasm.mjs";
-import { pack, releaseName } from "../scripts/dev/pack.mjs";
+import { pack, releaseName, releasedBefore } from "../scripts/dev/pack.mjs";
 import { DIST_FILES, checkDist, stageDist } from "../scripts/dev/dist.mjs";
 import { TOOL_LIST } from "../plugin/lib/mcp.mjs";
 import { MCP_MODERN, bytes, mcpClient } from "./helpers.mjs";
@@ -33,6 +33,9 @@ const read = (file) => readFileSync(join(PLUGIN, file), "utf8");
 const LOCK = JSON.parse(read("engine.json"));
 const RELEASE = LOCK.release;
 const VERSION = LOCK.version;
+// the plugin's own version (plugin.json): its line is apart from the engine's that engine.json
+// names, and moves with every release of the plugin (the user, 2026-12-23)
+const PLUGIN_VERSION = JSON.parse(read("plugin.json")).version;
 const TAG = /@([^/]+)\/dist\/$/.exec(LOCK.cdn)?.[1];
 const ARCHIVE = LOCK.npm;
 const made = [];
@@ -88,7 +91,11 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
   assert.ok(manifest.name.length >= 1 && manifest.name.length <= 64);
   assert.match(manifest.name, /^[a-z0-9]/);
   assert.doesNotMatch(manifest.name, /[^a-z0-9.-]|--|\.\.|[.-]$/);
-  assert.equal(manifest.version, pkg.version);
+  // the version is the plugin's own line, apart from the engine's in package.json: it moves with
+  // every release of the plugin and is not the engine's number (the user, 2026-12-23; until then
+  // the two were pinned equal, and alpha-2026.12.23.2 shipped as 0.1.0 again)
+  assert.equal(manifest.version, PLUGIN_VERSION);
+  assert.match(manifest.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   assert.equal(manifest.license, pkg.license);
   for (const key of Object.keys(manifest.author)) assert.ok(["name", "email", "url"].includes(key));
   assert.equal(typeof manifest.description, "string");
@@ -178,7 +185,9 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
   // page — and what the release's three files weigh, so that whatever is found is held to it
   const lock = JSON.parse(read("engine.json"));
   assert.match(lock.release, /^[a-z0-9][a-z0-9.-]*$/);
-  assert.equal(lock.version, manifest.version);
+  // the version engine.json names is the engine's (package.json), for it is the release's; the
+  // plugin's own version is another number
+  assert.equal(lock.version, JSON.parse(readFileSync("package.json", "utf8")).version);
   assert.ok(Number.isInteger(lock.protocol) && Number.isInteger(lock.plan));
   assert.deepEqual(Object.keys(lock).sort(), ["cdn", "github", "npm", "plan", "protocol", "release", "sha256", "version"]);
   // a release is named by its date, its stage before it (alpha-2026.12.23; a second release
@@ -345,10 +354,10 @@ test("the package is what the commit holds, under one directory, with sums that 
   const second = await pack({ out: scratch("a3dfm-plugin-again-"), zip: true, allowDirty: true, release: "test-plugin" });
   assert.equal(sha256(second.archive), sha256(packed.archive));
   // named after the release when no name is given: the plugin's tag on HEAD without its
-  // `-plugin`, else `v` and the version package.json carries
+  // `-plugin`, else `v` and the plugin's own version plugin.json carries
   const named = releaseName();
   const plain = await pack({ out: scratch("a3dfm-plugin-plain-"), zip: false, allowDirty: true });
-  assert.equal(plain.release, named ?? `v${JSON.parse(readFileSync("package.json", "utf8")).version}`);
+  assert.equal(plain.release, named ?? `v${PLUGIN_VERSION}`);
   assert.equal(plain.archive, null);
   assert.equal(relative(dirname(plain.target), plain.target), "a3dfm");
 });
@@ -356,11 +365,15 @@ test("the package is what the commit holds, under one directory, with sums that 
 test("the plugin unpacked anywhere is a working plugin: its command line, and the engine from a directory", async () => {
   const home = await release();
   const { bin } = await theUnpacked();
-  assert.ok(statSync(bin).mode & 0o111, "the executable bit survives the zip");
+  assert.equal(statSync(bin).mode & 0o777, 0o755, "bin/a3dfm.mjs keeps the mode the commit records through the zip: executable, and nothing more");
   // run through its shebang too, the way mcp.json launches it
-  assert.equal(spawnSync(bin, ["version"], { encoding: "utf8", env: { PATH: process.env.PATH } }).stdout, `a3dfm ${VERSION} (the release ${RELEASE})  plugin a3dfm ${VERSION}\n`);
+  // the plugin's own version first, then the engine release it is bound to, with the engine's
+  // version: two lines that are not one number
+  assert.equal(spawnSync(bin, ["version"], { encoding: "utf8", env: { PATH: process.env.PATH } }).stdout, `a3dfm ${PLUGIN_VERSION}  plugin a3dfm ${PLUGIN_VERSION}  bound to the engine release ${RELEASE} (a3dfm ${VERSION})\n`);
+  assert.deepEqual(JSON.parse((await run(["version", "--json"])).stdout), { a3dfm: PLUGIN_VERSION, plugin: { name: "a3dfm", version: PLUGIN_VERSION }, bound: { release: RELEASE, version: VERSION } });
   const doctor = await run(["doctor"], { A3DFM_ENGINE_HOME: home });
   assert.equal(doctor.status, 0, doctor.stderr);
+  assert.match(doctor.stdout, new RegExp(`^a3dfm ${quoted(PLUGIN_VERSION)}: the plugin on its own\n`));
   assert.match(doctor.stdout, new RegExp(`engine bound to: ${quoted(RELEASE)} \\(a3dfm ${quoted(VERSION)}, Protocol \\d+ \\/ Plan \\d+\\)`));
   assert.match(doctor.stdout, /engine: A3DFM_ENGINE_HOME\nengine: Protocol \d+ \/ Plan \d+, loaded\nok/);
   assert.match(doctor.stdout, /page: not here/);
@@ -407,8 +420,9 @@ test("the plugin's MCP server, launched the way a client launches it, serves the
   try {
     const discovered = await client.send("server/discover", MCP_MODERN);
     assert.equal(discovered.result._meta["io.modelcontextprotocol/serverInfo"].name, "a3dfm");
-    // on its own the server names the release it is bound to
-    assert.equal(discovered.result._meta["io.modelcontextprotocol/serverInfo"].version, RELEASE);
+    // the server is the plugin's and names the plugin's own version; the engine release it is bound
+    // to is another matter, which version and doctor say
+    assert.equal(discovered.result._meta["io.modelcontextprotocol/serverInfo"].version, PLUGIN_VERSION);
     const listed = await client.send("tools/list", MCP_MODERN);
     assert.deepEqual(listed.result.tools.map((tool) => tool.name), TOOL_LIST.map((tool) => tool.name));
     const built = await call("applyScene", { ops: stage });
@@ -808,7 +822,7 @@ test("the command line's header is its one description: help prints a command's 
   const header = new Map();
   let last = null;
   for (const line of cli.split("\n")) {
-    const start = /^\/\/ {3}plugin\/bin\/a3dfm\.mjs (\S+)/.exec(line);
+    const start = /^\/\/ {3}a3dfm (\S+)/.exec(line);
     if (start) {
       last = header.get(start[1]) ?? [];
       last.push(line);
@@ -839,15 +853,19 @@ test("the command line's header is its one description: help prints a command's 
   }
   assert.deepEqual([...header.keys()], ["mcp", "schema", "inspect", "lint", "observe", "gym", "rsi", "sheet", "diff", "visual", "repair", "criteria", "tiers", "engine", "spec", "hook", "hooks", "doctor", "version"]);
   const run = (...args) => spawnSync(process.execPath, [join(PLUGIN, "bin", "a3dfm.mjs"), ...args], { encoding: "utf8" });
-  // help prints a command's own lines from the header, under either spelling
+  // help prints a command's own lines from the header, under either spelling — a command as it
+  // is typed, `a3dfm <command>`, never as the repository's path to it
   const sheet = run("help", "sheet");
   assert.equal(sheet.status, 0);
-  assert.match(sheet.stdout, /^plugin\/bin\/a3dfm\.mjs sheet scene\.mjs --ticks 0,30,60 \[--out file\.png\]\n {37}\[--backend webgl2\|webgpu\] \[--session ep\.json\]\n/);
+  assert.match(sheet.stdout, /^a3dfm sheet scene\.mjs --ticks 0,30,60 \[--out file\.png\]\n {22}\[--backend webgl2\|webgpu\] \[--session ep\.json\]\n/);
   assert.equal(run("sheet", "--help").status, 0);
   assert.equal(run("sheet", "--help").stdout, sheet.stdout);
-  assert.match(run("help", "criteria").stdout, /^plugin\/bin\/a3dfm\.mjs criteria list[^\n]*\n {37}[^\n]*\nplugin\/bin\/a3dfm\.mjs criteria run[^\n]*\n/);
+  assert.match(run("help", "criteria").stdout, /^a3dfm criteria list[^\n]*\n {22}[^\n]*\na3dfm criteria run[^\n]*\n/);
   assert.match(run("help", "spec").stdout, /round end \[--slug S\] --gate pass\|fail \[--receipt receipt\.json\]/);
-  assert.match(run("help", "gym").stdout, /gym reset scene\.mjs[^\n]*\nplugin\/bin\/a3dfm\.mjs gym step/);
+  assert.match(run("help", "gym").stdout, /^a3dfm gym reset scene\.mjs[^\n]*\na3dfm gym step/);
+  // no command's lines name the repository's path to the entry (a scene's own .mjs is an
+  // argument, and stays): the entry is said once, in the prose above the list
+  for (const name of header.keys()) assert.doesNotMatch(run("help", name).stdout, /plugin\/bin/, `${name}'s lines name a path`);
   // the list, on either spelling, and the two flags read before any command
   const list = run("help");
   assert.equal(list.status, 0);
@@ -859,22 +877,105 @@ test("the command line's header is its one description: help prints a command's 
   assert.match(list.stdout, /(^|\n)  tiers {6}the page's quality tiers as JSON\n/);
   assert.match(list.stdout, /\n  help {7}this list, or one command's own lines: help sheet/);
   const version = JSON.parse(run("--version", "--json").stdout);
-  assert.equal(version.a3dfm, JSON.parse(readFileSync("package.json", "utf8")).version);
+  // the plugin's own version, and apart from it the engine release it is bound to
+  assert.equal(version.a3dfm, PLUGIN_VERSION);
+  assert.deepEqual(version.bound, { release: RELEASE, version: VERSION });
   assert.match(run("-v").stdout, new RegExp(`^a3dfm ${version.a3dfm.replace(/\./g, "\\.")}`));
   // a flag a command does not take ends it before anything runs, with the one meant and its own lines
   const scene = join(PLUGIN, "scenes", "orbital.mjs");
   const misspelt = run("lint", scene, "--tickk", "5");
   assert.equal(misspelt.status, 2);
   assert.equal(misspelt.stdout, "");
-  assert.match(misspelt.stderr, /^a3dfm lint: no flag --tickk \(did you mean --tick\?\)\n\nplugin\/bin\/a3dfm\.mjs lint scene\.mjs \[--tick N\]/);
+  assert.match(misspelt.stderr, /^a3dfm lint: no flag --tickk \(did you mean --tick\?\)\n\na3dfm lint scene\.mjs \[--tick N\]/);
   assert.match(run("inspect", "--json").stderr, /^a3dfm inspect: no flag --json\n\n/);
   // a name that is no name's neighbour gets no guess
   assert.match(run("criteria", "receipt", "--out", "x.json", "--bogus").stderr, /^a3dfm criteria: no flag --bogus\n\n/);
   assert.match(run("criteria", "receipt", "--out", "x.json", "--browsr").stderr, /^a3dfm criteria: no flag --browsr \(did you mean --browser\?\)\n\n/);
   assert.match(run("sheet", scene, "--widht", "600").stderr, /^a3dfm sheet: no flag --widht \(did you mean --width\?\)/);
-  assert.match(run("hooks", "status", "--format", "claude").stderr, /^a3dfm hooks: no flag --format\n\nplugin\/bin\/a3dfm\.mjs hooks/);
+  assert.match(run("hooks", "status", "--format", "claude").stderr, /^a3dfm hooks: no flag --format\n\na3dfm hooks/);
   // and a flag a command does take still runs: lint at tick 60 reads the scene
   const linted = run("lint", scene, "--tick", "60", "--json");
   assert.equal(linted.status, 0, linted.stderr);
   assert.equal(JSON.parse(linted.stdout).tick, 60);
+});
+
+// a repository of one's own holding a plugin — three files and a manifest — for what a release
+// asks of the commit: the modes it records, and whether its version was released before. Its
+// directories are this repository's scratch, beside the others; git runs there with no
+// configuration of the machine's, so a hook or a signature of the user's does not answer
+function pluginRepository(name, version) {
+  const root = scratch(name);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "a3dfm tests", GIT_AUTHOR_EMAIL: "tests@example.invalid", GIT_COMMITTER_NAME: "a3dfm tests", GIT_COMMITTER_EMAIL: "tests@example.invalid" };
+  const run = (args) => {
+    const done = spawnSync("git", args, { cwd: root, encoding: "utf8", env });
+    assert.equal(done.status, 0, `${args.join(" ")}: ${done.stderr}`);
+    return done.stdout.trim();
+  };
+  const write = (file, content) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), content);
+  };
+  write("plugin/plugin.json", `${JSON.stringify({ name: "a3dfm", version }, null, 2)}\n`);
+  write("plugin/bin/a3dfm.mjs", "#!/usr/bin/env node\n");
+  chmodSync(join(root, "plugin/bin/a3dfm.mjs"), 0o755);
+  write("plugin/README.md", "a plugin of three files\n");
+  run(["init", "-q"]);
+  run(["add", "--", "plugin"]);
+  run(["commit", "-q", "-m", "a plugin"]);
+  const place = (label) => {
+    const dir = join(root, label);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  return { root, run, place, write: (file, content) => write(file, content), commit: (message) => run(["commit", "-q", "-a", "-m", message]), tag: (name) => run(["tag", "-a", name, "-m", name]) };
+}
+
+test("a package gives each file the mode the commit records, whatever the checkout gave it: one commit, one zip on every machine", async () => {
+  const repo = pluginRepository("a3dfm-plugin-modes-", "0.1.0");
+  const first = await pack({ root: repo.root, out: repo.place("first"), zip: true });
+  const digest = sha256(first.archive);
+  // the commit records 100755 for the entry and 100644 for the rest: the package says 755 and 644
+  assert.equal(statSync(join(first.target, "bin/a3dfm.mjs")).mode & 0o777, 0o755);
+  assert.equal(statSync(join(first.target, "README.md")).mode & 0o777, 0o644);
+  // the checkout says 700, then 777 — a umask of 002 gives 775 on this machine where CI gives
+  // 755, which is how one commit came to two digests (2026-12-23). The index still says 100755,
+  // so the zip is the same bytes
+  for (const mode of [0o700, 0o777]) {
+    chmodSync(join(repo.root, "plugin", "bin", "a3dfm.mjs"), mode);
+    assert.equal(repo.run(["status", "--porcelain", "--untracked-files=no"]), "");
+    const again = await pack({ root: repo.root, out: repo.place(`again-${mode.toString(8)}`), zip: true });
+    assert.equal(sha256(again.archive), digest, `the checkout's ${mode.toString(8)} reached the zip`);
+    assert.equal(statSync(join(again.target, "bin", "a3dfm.mjs")).mode & 0o777, 0o755);
+  }
+  // and unpacked, the entry is 755 and the rest 644: the bit survives the zip and nothing more travels
+  const unpacked = repo.place("unpacked");
+  assert.equal(spawnSync("unzip", ["-q", first.archive, "-d", unpacked]).status, 0);
+  assert.equal(statSync(join(unpacked, "a3dfm", "bin", "a3dfm.mjs")).mode & 0o777, 0o755);
+  assert.equal(statSync(join(unpacked, "a3dfm", "README.md")).mode & 0o777, 0o644);
+});
+
+test("a release is a new version of the plugin: on a commit that carries the plugin's tag, a version an earlier tag released is refused", async () => {
+  const repo = pluginRepository("a3dfm-plugin-versions-", "0.1.0");
+  // the first release: nothing came before it, and its version is its own
+  repo.tag("day-1-plugin");
+  assert.deepEqual(releasedBefore(repo.run), []);
+  assert.equal((await pack({ root: repo.root, out: repo.place("first"), zip: false })).release, "day-1");
+  // the plugin changes and its version does not: a package that is not a release names no commit
+  // and is written, as `v` and the version
+  repo.write("plugin/README.md", "changed\n");
+  repo.commit("a change to the plugin, the version kept");
+  assert.equal((await pack({ root: repo.root, out: repo.place("unreleased"), zip: false })).release, "v0.1.0");
+  // tagged as the second release, it is refused: 0.1.0 is the first release's, and the plugin's
+  // version is its own line that moves with every release of it
+  repo.tag("day-2-plugin");
+  assert.deepEqual(releasedBefore(repo.run), [{ tag: "day-1-plugin", version: "0.1.0" }]);
+  const refused = repo.place("refused");
+  await assert.rejects(pack({ root: repo.root, out: refused }), /the plugin's version 0\.1\.0 is the one day-1-plugin already released: a release is a new version of the plugin/);
+  assert.deepEqual(readdirSync(refused), []);
+  // the version moves with the release, and the third is one
+  repo.write("plugin/plugin.json", `${JSON.stringify({ name: "a3dfm", version: "0.1.1" }, null, 2)}\n`);
+  repo.commit("the version moves with the release");
+  repo.tag("day-3-plugin");
+  assert.deepEqual(releasedBefore(repo.run), [{ tag: "day-1-plugin", version: "0.1.0" }, { tag: "day-2-plugin", version: "0.1.0" }]);
+  assert.equal((await pack({ root: repo.root, out: repo.place("third"), zip: false })).release, "day-3");
 });

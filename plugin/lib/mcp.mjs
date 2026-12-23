@@ -78,10 +78,11 @@ const SUPPORTED = [MODERN, ...LEGACY];
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
 const ROOT = new URL("../../", import.meta.url);
-// what the server calls itself: the checkout's version, or on its own the release it was
-// published with: the release of the engine it is bound to (engine.json)
+// what the server calls itself: the plugin's own version (plugin.json), in a checkout as in a
+// package. The engine release it is bound to is said by `inspect` and by the engine tools, for
+// it is not the server's version: the two lines are apart (2026-12-23, the user's rule)
 const self = await identity();
-const SERVER = { name: "a3dfm", version: self.release ?? self.version };
+const SERVER = { name: "a3dfm", version: self.version };
 const MAX_TICK = 5_184_000;
 const INSTRUCTIONS = "You author deterministic 3D scenes in a3dfm. Loop: inspect() to see the topics, inspect({ topic }) for the ones you need, then send the whole scene in one applyScene call (ops are { method, args }), read its answer (the delta and what each op created), then inspect({ topic: \"lint\" }). Motion is time structure: a track bound to an entity and sampled at a tick, stepped with gym; never an edit per tick. A rejected op changes nothing and its diagnostic names the parameter and the range. sheet is slow: use it to check framing and light, not after every edit. When a goal can be stated as metrics (frame a subject, bring a material to given values), rsi searches for you: write the spec instead of looping by hand. criteria runs the numbered checks of the four baselines: run the ones a change touches before you call it done. spec is for a change to the engine itself, not to a scene.";
 

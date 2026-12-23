@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "a3dfm",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "a3dfm",
   "description": "Guidance and tools for agents using a3dfm, a deterministic 3D engine for the browser (MoonBit, WebGPU with a WebGL2 fallback): skills that say how to build, check and improve scenes, and the MCP server and command line that carry it out. Bound to one release of the engine and carrying none of it: the engine is a package a project brings in from a CDN, npm, GitHub or a download.",
   "author": {

@@ -5,7 +5,7 @@
 **a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写、面向 AI Agent 操控的确定性 3D 空间引擎——更底层的建模、渲染与物理规则保障引擎，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
-  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成引擎标签的（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`；线上展厅由 `main` 部署，`main` 带上这次发布之前仍是 `alpha-0.1-dist`），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
+  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成引擎标签的（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`；线上展厅 2026-12-23 随 `main` 合入这次发布，加载的也是它），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
 - **直达第 10 章 · 机械臂自动化封装产线**：<https://asdshuaishuai.github.io/a3dfm/?scene=assembly>
 - **直达第 11 章 · 西海岸鹈鹕骑车**：<https://asdshuaishuai.github.io/a3dfm/?scene=pelican>
@@ -15,7 +15,7 @@
 - **直达第 15 章 · 雨夜奥丁阻击战 · 父亲断后**：<https://asdshuaishuai.github.io/a3dfm/?scene=rain>
 - **当前发布 `alpha-2026.12.23`**（预发布；发布按日期命名，一次发布两个标签，都打在发布线 `alpha-2` 上）：引擎产物在 [`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在引擎标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin)（`a3dfm-plugin-alpha-2026.12.23.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎）；完整的[《使用说明》](docs/usage.md)。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）
 
-**当前版本**（Protocol 74 / Plan 75，2026-12-23；`dev` 在 `main` 之前——2026-12-21 之后是第 15 章的九镜头版、它的加强与这次发布，`main` 合入与否由你定）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；alpha 的发布线是分支 `alpha-2`：第一个发布是标签 `alpha-0.1`（2026-12-21），从 `alpha-2026.12.23`（2026-12-23）起发布按日期命名、一次两个标签——引擎产物与 agent 插件各一个。怎么用见[《使用说明》](docs/usage.md)。
+**当前版本**（Protocol 74 / Plan 75，2026-12-23；`main` 与 `dev` 是同一个提交：2026-12-23 这次发布算一个里程碑，`main` 合入了它之后的第 15 章九镜头版、它的加强与这次发布，展厅随之重新部署）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；alpha 的发布线是分支 `alpha-2`：第一个发布是标签 `alpha-0.1`（2026-12-21），从 `alpha-2026.12.23`（2026-12-23）起发布按日期命名、一次两个标签——引擎产物与 agent 插件各一个。怎么用见[《使用说明》](docs/usage.md)。
 
 ---
 

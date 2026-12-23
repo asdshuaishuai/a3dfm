@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { BUILT_RUNTIME, engineBytes, locateEngine } from "./engine.mjs";
+import { BUILT_RUNTIME, bound, checkAbi, engineBytes, locateEngine } from "./engine.mjs";
 
 import { criteriaReference } from "./criteria/run.mjs";
 
@@ -18,15 +18,16 @@ import { criteriaReference } from "./criteria/run.mjs";
 export const ROOT = new URL("../../", import.meta.url);
 export const PLUGIN = new URL("../", import.meta.url);
 
-// what this copy says about itself. The version is the plugin's own (plugin.json): its line is
-// apart from the engine's, and moves with every release of the plugin. The release is the
-// engine's that it is bound to (engine.json), in a checkout as in a package; `where` tells the
-// two apart, for in a checkout a tool runs on the build beside it and not on the bound release
+// what this copy says about itself. The version is the plugin's own (plugin.json): the engine
+// version it follows with its iteration after it, and it moves with every release of the plugin.
+// `engine` is the engine version it follows (engine.json) — the newest of the versions it runs
+// on, `older` the rest, newest first — in a checkout as in a package; `where` tells the two
+// apart, for in a checkout a tool runs on the build beside it and not on a released version
 export async function identity() {
   const { version } = JSON.parse(await readFile(new URL("plugin.json", PLUGIN), "utf8"));
-  const { release, version: engine } = JSON.parse(await readFile(new URL("engine.json", PLUGIN), "utf8"));
+  const lock = await bound();
   const checkout = existsSync(new URL("package.json", ROOT)) && existsSync(new URL("packages/core", ROOT));
-  return { version, release, engine, where: checkout ? "a checkout of the repository" : "the plugin on its own" };
+  return { version, engine: lock.version, older: (lock.compatible ?? []).map((entry) => entry.version), where: checkout ? "a checkout of the repository" : "the plugin on its own" };
 }
 
 // Where the runtime is loaded from: the release build of a checkout that was built, or the
@@ -93,9 +94,22 @@ export function parse(argv) {
   return { command, options };
 }
 
+// the engine a tool runs on, and where it was found. Where it was found already says whether
+// this plugin runs on it (locateEngine refuses the engine versions it does not, and says what to
+// upgrade); the build of a checkout is no released version, so it is asked, once it is loaded,
+// whether it still speaks the Protocol and Plan the plugin is written against (checkAbi) — the
+// reminder a breaking change of the engine owes the agent who develops it with the plugin
+export async function loadEngineFrom() {
+  const source = await locateEngine();
+  const runtime = await import(source.runtime.href);
+  const engine = runtime.create_agent_field(await engineBytes());
+  const fault = await checkAbi(engine, source);
+  if (fault) throw new Error(fault);
+  return { engine, source };
+}
+
 export async function loadEngine() {
-  const runtime = await import((await runtimeUrl()).href);
-  return runtime.create_agent_field(await engineBytes());
+  return (await loadEngineFrom()).engine;
 }
 
 // every lever a quality statement names, from the table the reference is written from

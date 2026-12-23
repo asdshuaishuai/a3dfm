@@ -1170,8 +1170,9 @@ test("the page lists fifteen chapters, the rain last", () => {
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(cards, scenes.map((item) => item.id));
-  // the page takes the engine from where the plugin is bound to find it on a CDN: the release's
-  // tag, changed together with the lock by a release (the dev server swaps in the checkout's build)
+  // the page takes the engine from where the plugin follows it on a CDN: the engine version's tag
+  // — the tag is the version — changed together with plugin/engine.json by an engine version (the
+  // dev server swaps in the checkout's build)
   const engine = /<meta name="a3dfm-engine" content="([^"]*)">/.exec(page)?.[1];
   assert.equal(engine, JSON.parse(readFileSync(new URL("../plugin/engine.json", import.meta.url), "utf8")).cdn);
   assert.doesNotMatch(page, /id="orbit-view"/, "the chapter uses cinematic camera movement, not an inspection button");

@@ -1,29 +1,27 @@
-// A release's files as its tag carries them: dist/ in the tree of the release's commit — the
-// engine's three files and their SHA256SUMS — so that a CDN mirroring GitHub serves the release
-// (https://cdn.jsdelivr.net/gh/<repository>@<tag>/dist/) and any page imports it, with npm or
-// without it. Written from the build into the working tree's dist/, and held to what the plugin
-// is bound to, for the tag and the plugin travel together: every file must weigh what
-// plugin/engine.json says and name as its source the engine's tag the plugin's CDN address
-// mirrors (`<release>-engine`), so that building the tag gives these files back byte for byte
-// (copy-wasm.mjs names the tag on HEAD, or A3DFM_SOURCE_REF before the tag exists). A release's
-// commit is made after this ran (`git add dist/`): the tag then carries the files, and a CDN
-// serves them from `@<tag>/dist/`.
+// An engine version's files as its tag carries them: dist/ in the tree of the version's commit —
+// the engine's three files and their SHA256SUMS — so that a CDN mirroring GitHub serves the
+// version (https://cdn.jsdelivr.net/gh/<repository>@<version>/dist/) and any page imports it,
+// with npm or without it. Written from the build into the working tree's dist/, and held to what
+// the plugin follows, for the engine's tag and the plugin's travel together: every file must
+// weigh what plugin/engine.json says for the engine version it names, and name as its source
+// that version's tag — the tag is the version — so that building the tag gives these files back
+// byte for byte (copy-wasm.mjs names the engine's tag on HEAD, or A3DFM_SOURCE_REF before the
+// tag exists). The version's commit is made after this ran (`git add dist/`): the tag then
+// carries the files, and a CDN serves them from `@<version>/dist/`.
 //
 //   node scripts/dev/dist.mjs                  write dist/ from the build (demo/web after `npm run build`)
 //   node scripts/dev/dist.mjs --from <dir>     the three files from another directory
 //   node scripts/dev/dist.mjs --check          judge dist/ as it stands: the lock's bytes, and its own sums
 //   node scripts/dev/dist.mjs --out <dir>      dist/ somewhere else than the repository's root
 //
-// alpha-0.1 predates this: its tag's tree has no dist/, so a second tag, alpha-0.1-dist, was
-// made on 2026-12-21 on alpha-0.1's tree with dist/ added, and the plugin's CDN address names it.
-//
-// Exit codes: 0 written or holding, 1 a file is not what the lock binds, names another source
-// than the engine's tag, or the sums do not hold, 2 usage.
+// Exit codes: 0 written or holding, 1 a file is not what the lock says of the engine version it
+// follows, names another source than that version's tag, or the sums do not hold, 2 usage.
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { STAGES, addresses, engineVersion } from "../../plugin/lib/versions.mjs";
 import { bannerOf, licenseOf } from "./copy-wasm.mjs";
 import { repository } from "./licenses.mjs";
 
@@ -35,6 +33,12 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // a directory as a message names it: its path from the repository's root, or its own path
 const named = (dir) => { const from = relative(ROOT, dir); return from && !from.startsWith("..") ? from : dir; };
 const readLock = async () => JSON.parse(await readFile(join(ROOT, "plugin", "engine.json"), "utf8"));
+// the engine version a lock names — the one the plugin follows — or an error saying it names none
+const versionOf = (lock) => {
+  const version = engineVersion(lock?.version);
+  if (!version) throw new Error(`plugin/engine.json names ${JSON.stringify(lock?.version)} as the engine version the plugin follows, which is not one (${STAGES.join("|")}.<YY>.<M>.<D>)`);
+  return version.version;
+};
 
 // what a file's notice names as its source — the comment above a script, the custom section
 // at a module's end — or null
@@ -44,32 +48,37 @@ async function namesSource(file) {
   return /Corresponding source: (\S+)/.exec(text ?? "")?.[1] ?? null;
 }
 
-// the three files against the engine's tag the plugin's CDN address mirrors — the source each
-// names — so that building the tag gives them back: what is wrong, or nothing. A lock that
-// names no address is not asked
+// the three files against the tag of the engine version the lock names — the source each names
+// — so that building the tag gives them back: what is wrong, or nothing. The tag is the version,
+// so the lock's CDN address mirrors that one and nothing else; a lock that names no address is
+// not asked
 async function wrongSource(dir, lock) {
+  if (!lock.cdn) return [];
+  const version = versionOf(lock);
+  const tag = /@([^/]+)\/dist\/$/.exec(lock.cdn)?.[1];
+  if (tag !== version) return [`plugin/engine.json's cdn address mirrors the tag ${tag ?? "none"}, and the tag of the engine ${version} is the version itself: ${addresses(version, repository).cdn}`];
   // a build of the tag is these bytes again, which a build naming a commit's hash cannot be (no
   // commit holds its own)
-  const tag = /@([^/]+)\/dist\/$/.exec(lock.cdn ?? "")?.[1];
-  if (!tag) return [];
   const wanted = `${repository}/tree/${tag}`;
   const wrong = [];
   for (const file of DIST_FILES) {
     if (!existsSync(join(dir, file))) continue;
     const source = await namesSource(join(dir, file));
-    if (source !== wanted) wrong.push(`${named(dir)}/${file} names ${source ?? "no source"}: a release's files name their tag, ${wanted}, so that building the tag gives them back (before the tag exists: A3DFM_SOURCE_REF=${tag} npm run build)`);
+    if (source !== wanted) wrong.push(`${named(dir)}/${file} names ${source ?? "no source"}: a version's files name its tag, ${wanted}, so that building the tag gives them back (before the tag exists: A3DFM_SOURCE_REF=${tag} npm run build)`);
   }
   return wrong;
 }
 
-// a directory's three files against what the lock binds, the sums against the files and the
-// source each names against the engine's tag: what is wrong, or nothing
+// a directory's three files against what the lock says of the engine version it names, the sums
+// against the files and the source each names against that version's tag: what is wrong, or
+// nothing
 async function faults(dir, lock) {
+  const version = versionOf(lock);
   const wrong = [];
   for (const file of DIST_FILES) {
     if (!existsSync(join(dir, file))) { wrong.push(`${named(dir)}/${file} is missing`); continue; }
     const digest = sha256(await readFile(join(dir, file)));
-    if (digest !== lock.sha256[file]) wrong.push(`${named(dir)}/${file} is not what the plugin is bound to: SHA-256 ${digest}, plugin/engine.json says ${lock.sha256[file]} for ${lock.release}`);
+    if (digest !== lock.sha256[file]) wrong.push(`${named(dir)}/${file} is not the engine ${version} the plugin follows: SHA-256 ${digest}, plugin/engine.json says ${lock.sha256[file]} for engine ${version}`);
   }
   wrong.push(...await wrongSource(dir, lock));
   const names = existsSync(dir) ? (await readdir(dir)).sort() : [];
@@ -87,29 +96,30 @@ async function faults(dir, lock) {
   return wrong;
 }
 
-// dist/ as it stands: the bytes the plugin is bound to, and sums that hold
+// dist/ as it stands: the bytes the lock says of the engine version it names, and sums that hold
 export async function checkDist({ dir = resolve(ROOT, "dist"), lock = null } = {}) {
   const bound = lock ?? await readLock();
   const wrong = await faults(dir, bound);
   if (wrong.length) throw new Error(wrong.join("; "));
-  return { release: bound.release, dir, files: [...DIST_FILES, SUMS].sort() };
+  return { version: versionOf(bound), dir, files: [...DIST_FILES, SUMS].sort() };
 }
 
-// dist/ written from the build, after every file was found to be what the plugin binds: a
-// build of another commit writes nothing
+// dist/ written from the build, after every file was found to be the engine version the lock
+// names: a build of another commit writes nothing
 export async function stageDist({ from = resolve(ROOT, "demo/web"), out = resolve(ROOT, "dist"), lock = null } = {}) {
   const bound = lock ?? await readLock();
+  const version = versionOf(bound);
   for (const file of DIST_FILES) {
     if (!existsSync(join(from, file))) throw new Error(`${named(from)}/${file} is missing: build first (npm run build), or name the directory with --from`);
     const digest = sha256(await readFile(join(from, file)));
-    if (digest !== bound.sha256[file]) throw new Error(`${named(from)}/${file} is not what the plugin is bound to: SHA-256 ${digest}, plugin/engine.json says ${bound.sha256[file]} for ${bound.release}. Bind the plugin to this release's files first, then run this again`);
+    if (digest !== bound.sha256[file]) throw new Error(`${named(from)}/${file} is not the engine ${version} the plugin follows: SHA-256 ${digest}, plugin/engine.json says ${bound.sha256[file]} for engine ${version}. Bind the plugin to this engine version's files first, then run this again`);
   }
   const wrong = await wrongSource(from, bound);
   if (wrong.length) throw new Error(wrong.join("; "));
   await mkdir(out, { recursive: true });
   for (const file of DIST_FILES) await copyFile(join(from, file), join(out, file));
   await writeFile(join(out, SUMS), DIST_FILES.map((file) => `${bound.sha256[file]}  ${file}\n`).join(""));
-  return { release: bound.release, dir: out, files: DIST_FILES.length + 1 };
+  return { version, dir: out, files: DIST_FILES.length + 1 };
 }
 
 const USAGE = "usage: node scripts/dev/dist.mjs [--from <dir>] [--check] [--out <dir>]";
@@ -124,11 +134,11 @@ async function main(argv) {
   }
   if (options.check) {
     const held = await checkDist({ dir: options.out });
-    console.log(`dist/ holds ${held.release}'s three files, as the plugin is bound to them`);
+    console.log(`dist/ holds the three files of engine ${held.version}, the version the plugin follows`);
     return 0;
   }
   const staged = await stageDist(options);
-  console.log(`dist/ holds ${staged.release}'s three files: add it to the release's commit, and the tag carries them for a CDN`);
+  console.log(`dist/ holds the three files of engine ${staged.version}: add it to the version's commit, and the tag carries them for a CDN`);
   return 0;
 }
 

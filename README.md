@@ -5,7 +5,7 @@
 **a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写、面向 AI Agent 操控的确定性 3D 空间引擎——更底层的建模、渲染与物理规则保障引擎，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
-  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成引擎标签的（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`；线上展厅 2026-12-23 随 `main` 合入这次发布，加载的也是它），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
+  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成新引擎版本的标签——标签就是版本号（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/`，线上展厅加载的也是它），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
 - **直达第 10 章 · 机械臂自动化封装产线**：<https://asdshuaishuai.github.io/a3dfm/?scene=assembly>
 - **直达第 11 章 · 西海岸鹈鹕骑车**：<https://asdshuaishuai.github.io/a3dfm/?scene=pelican>
@@ -13,9 +13,9 @@
 - **直达第 13 章 · 暮光港湾 · 浮光之城**：<https://asdshuaishuai.github.io/a3dfm/?scene=city>
 - **直达第 14 章 · 黑龙尼德霍格与世界之树**：<https://asdshuaishuai.github.io/a3dfm/?scene=yggdrasil>
 - **直达第 15 章 · 雨夜奥丁阻击战 · 父亲断后**：<https://asdshuaishuai.github.io/a3dfm/?scene=rain>
-- **当前发布 `alpha-2026.12.23`**（预发布；发布按日期命名，一次发布两个标签，都打在发布线 `alpha-2` 上）：引擎产物在 [`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在引擎标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)（`a3dfm-plugin-alpha-2026.12.23.2.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎；同一天重发的插件——引擎没变，所以引擎的标签不动）；完整的[《使用说明》](docs/usage.md)。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）
+- **当前引擎版本 `alpha.26.12.23`**（预发布；引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号）：引擎产物在 [`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在这个标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（`a3dfm-plugin-alpha.26.12.23.ver1.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎）；完整的[《使用说明》](docs/usage.md)。版本号、兼容窗口与发布做法在[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么在[《发布记录》](docs/releases.md)。
 
-**当前版本**（Protocol 74 / Plan 75，2026-12-23；`main`、`dev` 与 `alpha-2` 是同一个提交——2026-12-23 傍晚，用户定三个分支保持一致；此前这次发布算一个里程碑，`main` 合入了它之后的第 15 章九镜头版、它的加强与这次发布，展厅随之重新部署）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/archive/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；alpha 的发布线是分支 `alpha-2`：第一个发布是标签 `alpha-0.1`（2026-12-21），从 `alpha-2026.12.23`（2026-12-23）起发布按日期命名、一次两个标签——引擎产物与 agent 插件各一个。怎么用见[《使用说明》](docs/usage.md)。
+**当前版本**（Protocol 74 / Plan 75，2026-12-23；`main`、`dev` 与 `alpha-2` 是同一个提交——2026-12-23 傍晚，用户定三个分支保持一致；此前这次发布算一个里程碑，`main` 合入了它之后的第 15 章九镜头版、它的加强与这次发布，展厅随之重新部署）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/archive/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；alpha 的发布线是分支 `alpha-2`：从 `alpha.26.12.23`（2026-12-23）起引擎按年月日发布、版本号就是标签，agent 插件追随它（`alpha.26.12.23.ver1`）；此前的几次发布按用户的决定删除、从头再来。怎么用见[《使用说明》](docs/usage.md)。
 
 ---
 
@@ -23,8 +23,8 @@
 
 完整的说明在[《使用说明》](docs/usage.md)（随发布物一起发）。三条路：
 
-- **接进网页**：引擎是个普通的 web 依赖包，三种引入任选，接好以后写法一样。**CDN**——页面里一行 import map，指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`；**npm**——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`（从 GitHub 的引擎标签装，纯 HTTPS，不需要发包），引擎在 `node_modules/a3dfm/dist/`；**离线**——从[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放进工程。`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。写法见《使用说明》第 2.1 节与[插件的 README](plugin/README.md)；让 agent 替你接：`node plugin/bin/a3dfm.mjs engine install`。
-- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<发布>.zip`，挂在插件标签的发布页上（[`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件绑定引擎的一个发布（`plugin/engine.json`）而不内置它：项目里的引擎是它就原地用，是别的发布就由 `a3dfm engine install` 升级或降级，工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
+- **接进网页**：引擎是个普通的 web 依赖包，三种引入任选，接好以后写法一样。**CDN**——页面里一行 import map，指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/`；**npm**——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.23.tar.gz`（从 GitHub 的引擎标签装，纯 HTTPS，不需要发包），引擎在 `node_modules/a3dfm/dist/`；**离线**——从[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放进工程。`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。写法见《使用说明》第 2.1 节与[插件的 README](plugin/README.md)；让 agent 替你接：`node plugin/bin/a3dfm.mjs engine install`。
+- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<插件版本>.zip`，挂在插件标签的发布页上（[`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件追随引擎的一个版本、兼容窗口里更旧的几个（至多共 5 个；`plugin/engine.json`）而不内置它：项目里的引擎在窗口里就原地用（比跟随的版本旧的，`a3dfm engine install` 按需升上去），在窗口外就拒绝并提醒 agent 该升级哪一边，在引擎仓库自己的检出里则核对构建的 ABI；工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
 - **从源码构建**：见下文“本地构建与运行”。
 
 ---
@@ -151,12 +151,12 @@ npm run build   # 编译 engine-gc.wasm / engine.wasm / runtime.js / demo.js 并
 npm run dev     # 启动本地展厅服务：http://127.0.0.1:4173/
 npm test        # 完整门禁：格式检查 → MoonBit 测试（两个 wasm 目标）→ Release 构建 → Node 测试（两个引擎构建各一遍）
 npm run agent -- …          # agent 工具的命令行（schema / lint / observe / gym / rsi / criteria …）；`npm run agent -- help <命令>` 印出一条命令自己的说明；npm run mcp 是 MCP 服务器
-node scripts/dev/pack.mjs  # 把 agent 插件打成 zip（tmp/pack/a3dfm-plugin-<发布>.zip，名字跟着 HEAD 上的标签）
+node scripts/dev/pack.mjs  # 把 agent 插件打成 zip（tmp/pack/a3dfm-plugin-<插件版本>.zip，名字就是 HEAD 上插件的标签）
 ```
 
 ## 分支与发布
 
-仓库只有四个长期分支：`main`（当前版本，推送即部署展厅）、`dev`（日常开发落在这里）、发布线 `alpha-2`，和每次发布一个的归档分支 `archive/alpha-<年-月-日>`。发布按日期命名、一次两个标签（引擎产物与 agent 插件），同一天再发是 `.2`，引擎没变时只重发插件；做法见[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么、量到了什么见[《发布记录》](docs/releases.md)。
+仓库只有四个长期分支：`main`（当前版本，推送即部署展厅）、`dev`（日常开发落在这里）、发布线 `alpha-2`，和每个引擎版本一个的归档分支 `archive/<引擎版本>`。**引擎按年月日发布，版本号就是标签**：`<阶段>.<YY>.<M>.<D>`，如 `alpha.26.12.23`，同一天再发是 `.2`。**agent 插件追随引擎**：版本号是引擎版本加序号，`alpha.26.12.23.ver1`、`.ver2`，两次引擎发布之间每个插件的发布都绑定当前最新的引擎版本。**插件兼容 5 个版本的引擎迭代**：窗口里更旧的版本照常运行，破坏性改动之前的拒绝并提醒升级。做法见[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么、量到了什么见[《发布记录》](docs/releases.md)。
 
 ## 文档
 

@@ -1,8 +1,8 @@
-# 使用说明（alpha-2026.12.23）
+# 使用说明（引擎 `alpha.26.12.23`）
 
 > **给谁**：想把引擎接进网页的开发者，和用引擎搭场景的 agent（以及写 agent 的人）。这一份只讲**怎么用**：拿到什么、怎么接、接口是什么、规则是什么、工具怎么使、哪里会出问题。为什么这样设计、量出来的数与证据在别处（见文末“去处”）。
 >
-> **对应的版本**：`alpha-2026.12.23`，Protocol 74 / Plan 75，2026-12-23。**发布按日期命名，一次发布两个标签**：[`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine) 是引擎的发布物，[`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin) 是 agent 插件第一次的包；插件随后在同一天重发为 [`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)（引擎没有变，只重发了插件）。标签都打在发布线 `alpha-2` 上。这是**预发布**的 alpha：API 会变，性能与兼容性没有保证。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）。
+> **对应的版本**：引擎 `alpha.26.12.23`，Protocol 74 / Plan 75，2026-12-23（**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（同一天再发一次引擎是 `alpha.26.12.23.2`，插件再发一次是 `.ver2`）。标签都打在发布线 `alpha-2` 上。规则（版本号、兼容窗口、做法）在[《分支与发布》](branches-and-releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布记录》](releases.md)。
 
 ## 0. 三十秒版
 
@@ -35,12 +35,12 @@
 | `runtime.js` | 运行时（ESM）：加载器、命令的桥接、两个渲染器 | 带 |
 | `llms.txt` | API 规格：每条命令的参数、范围与规则（插件里 `node bin/a3dfm.mjs schema` 打印的是同一份，逐字节相同） | 用 agent 时 |
 | `quickstart.zip` | 最小示例（`index.html`——第 2.1 节的原文——加上面三个文件） | 可选 |
-| `a3dfm-plugin-alpha-2026.12.23.2.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin) 的发布物（同一天重发的那一次；引擎没变，所以引擎的标签不动），也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
+| `a3dfm-plugin-alpha.26.12.23.ver1.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
 | `LICENSE`、`NOTICE`、`Apache-2.0.txt`、`SHA256SUMS` | AGPL 全文、第三方声明、Apache-2.0 全文（发布页上是平铺的文件名，仓库里它在 `licenses/` 下）、三个引擎文件的校验和 | 再分发时带上 |
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**声明里“对应源代码”一行写的是引擎标签：在它的检出里 `npm run build`，得到的就是这三个文件，逐字节相同。
 
-**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程直接装这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`（纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
+**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程直接装这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.23.tar.gz`（纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
 
 ### 1.2 从源码构建
 
@@ -48,14 +48,14 @@
 
 ```sh
 git clone https://github.com/asdshuaishuai/a3dfm.git
-cd a3dfm && git checkout alpha-2026.12.23-engine
+cd a3dfm && git checkout alpha.26.12.23
 npm run check      # 全目标类型检查，0 警告
 npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布物写进 demo/web/
 ```
 
 工具链没有钉版本：`moon` 总是装最新的，不同版本编出的字节与 `NOTICE` 可能不同，哈希与像素不应变。发布物以标签那次构建为准。
 
-仓库的开发服务器（`npm run dev`）跑的是你这次检出的构建：它把页面里的引擎地址换成了本地的。提交的页面本身从发布标签在 CDN 上的 `dist/` 取两个 wasm 构建——地址写在页面的 `<meta name="a3dfm-engine">` 里，和插件 `engine.json` 的 `cdn` 是同一个，发版时一起改。
+仓库的开发服务器（`npm run dev`）跑的是你这次检出的构建：它把页面里的引擎地址换成了本地的。提交的页面本身从引擎版本的标签在 CDN 上的 `dist/` 取两个 wasm 构建——地址写在页面的 `<meta name="a3dfm-engine">` 里，和插件 `engine.json` 的 `cdn` 是同一个，发新的引擎版本时一起改。
 
 ### 1.3 两个构建怎么选
 
@@ -116,21 +116,21 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 **直接从 CDN 引入。** 不想把三个文件放进工程，就让页面从一个 CDN 加载它们。发布的三个文件随发布的标签提交在 `dist/` 里，镜像 GitHub 的 jsDelivr 直接取得到，并带着跨域头；最小示例只改三处地址：
 
 ```html
-<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/runtime.js" } }</script>
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/runtime.js" } }</script>
 <script type="module">
   import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
-  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
   // 其余与上面相同
 </script>
 ```
 
-地址里是引擎标签 `alpha-2026.12.23-engine`：三个文件随它提交在 `dist/` 里，字节与发布页相同（早先的 `alpha-0.1` 早于这个约定，带着文件的是补的第二个标签 `alpha-0.1-dist`）。这样接出来的页面在软件渲染的无头 Chromium（WebGL2）上跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`，画面中央一个橙色的球。
+地址里是引擎的标签 `alpha.26.12.23`——标签就是版本号：三个文件随它提交在 `dist/` 里，字节与发布页相同，文件里“对应源代码”一行写的也是它。这样接出来的页面在软件渲染的无头 Chromium（WebGL2）上跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`，画面中央一个橙色的球。
 
 **通过 npm 和构建工具。** 有构建的工具链（Vite、webpack……）就从 GitHub 的标签装，不需要发包：
 
 ```sh
-npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz
+npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.23.tar.gz
 ```
 
 纯 HTTPS：不用 git、不用 ssh、不用 npm 仓库（`github:…` 简写和 `git+https://…` 会让 npm 先用 ssh 去探 GitHub，在有 ssh agent 却没有 GitHub 公钥的机器上直接失败）。装好以后引擎在 `node_modules/a3dfm/dist/`；以 Vite 为例，两个 wasm 用 `?url` 取地址：
@@ -373,7 +373,7 @@ const result = engine.applyScene({
 
 ### 7.1 它是什么
 
-agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管线规范（两份技能）、几个钩子，外加让它们可执行的一条命令行和一个 MCP 服务器，按 [Agent Plugins 1.1.0](https://agent-plugins.org/specification) 打包。源码项目里它就是 `plugin/` 目录（不压缩的版本），发布时打成 `a3dfm-plugin-<发布>.zip`。
+agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管线规范（两份技能）、几个钩子，外加让它们可执行的一条命令行和一个 MCP 服务器，按 [Agent Plugins 1.1.0](https://agent-plugins.org/specification) 打包。源码项目里它就是 `plugin/` 目录（不压缩的版本），发布时打成 `a3dfm-plugin-<插件版本>.zip`。
 
 | 件 | 是什么 | 给谁 |
 | --- | --- | --- |
@@ -388,19 +388,21 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 | [四条基准线](baselines-and-repair-workflow.md) | 基准线与属于套件的强制流程（规范） | 人 |
 | 本说明 | 怎么用 | 人 |
 
-**插件与引擎。** 插件是一组使用说明、指导和管线规范（技能），外加让它们可执行的命令行与 MCP 服务器。引擎不需要插件，插件需要引擎——它的说明和能力都是引擎赋予的，所以**插件绑定一个引擎的发布**（`plugin/engine.json`：发布名、npm 版本、三种引入方式各一条地址、三个文件的 SHA-256），它的工具只在这个发布上运行：同一条命令，对检查场景的工具和对画面的页面必须是同一个意思。引擎本身是个普通的 web 依赖包，这就是普通的依赖管理——**项目怎么引入引擎，工具就怎么拿引擎**，没有第二份拷贝：
+**插件与引擎。** 插件是一组使用说明、指导和管线规范（技能），外加让它们可执行的命令行与 MCP 服务器。引擎不需要插件，插件需要引擎——它的说明和能力都是引擎赋予的，所以**插件追随一个引擎版本**（`plugin/engine.json` 的顶层：版本、三种引入方式各一条地址、三个文件的 SHA-256、它发布时说的 Protocol / Plan），并**兼容窗口里更旧的几个**（`compatible`，连同跟随的一起至多 5 个引擎版本），它的工具只在这些版本上运行：同一条命令，对检查场景的工具和对画面的页面必须是同一个意思。引擎本身是个普通的 web 依赖包，这就是普通的依赖管理——**项目怎么引入引擎，工具就怎么拿引擎**，没有第二份拷贝：
 
-| 项目怎么引入引擎 | 工具从哪里拿 | 版本不对，或还没有时 |
+| 项目怎么引入引擎 | 工具从哪里拿 | 版本不在窗口里，或还没有时 |
 | --- | --- | --- |
-| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`，从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认），把依赖改到绑定的版本——升级、降级都由它 |
-| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<发布>-engine/dist/runtime.js"` 这样的地址 | 页面里那个地址，不换成别的，网络断了同一个地址再试一次；取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下（没有 `PLUGIN_DATA` 就在系统临时目录）；地址里没写版本的，每次工具启动都重新取 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成绑定的 |
-| **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用绑定发布的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
+| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`，从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认），把引擎带到跟随的版本；工程里的引擎比插件知道的还新时它不动——那时该更新的是插件 |
+| **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<引擎版本>/dist/runtime.js"` 这样的地址 | 页面里那个地址，不换成别的，网络断了同一个地址再试一次；取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下（没有 `PLUGIN_DATA` 就在系统临时目录）；地址里没写版本的，每次工具启动都重新取 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成跟随的版本（更新的不回退） |
+| **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用跟随版本的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
-页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具**不私自下载一份自己用，而是拒绝并说清下一步**：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器；没有的从发布页取三个文件放进 `engine/`，并给出页面加载它的几行；`--way cdn` 只给页面要加的几行（import map 与 wasm 的地址）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录（里面放着 `runtime.js`、`engine-gc.wasm`、`engine.wasm`），和仓库检出里的 `_build`（`npm run build` 之后，插件和引擎一起开发的地方），两者同样按绑定的发布核对。
+页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具**不私自下载一份自己用，而是拒绝并说清下一步**：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器；没有的从发布页取三个文件放进 `engine/`，并给出页面加载它的几行；`--way cdn` 只给页面要加的几行（import map 与 wasm 的地址）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录（里面放着 `runtime.js`、`engine-gc.wasm`、`engine.wasm`，同样按窗口核对），和仓库检出里的 `_build`（`npm run build` 之后，插件和引擎一起开发的地方）。
 
-> 三种引入都不经过 npm 仓库。发布的三个文件随发布的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`，纯 HTTPS）。地址里是引擎标签 `alpha-2026.12.23-engine`：三个文件随它提交在 `dist/` 里，字节与发布页相同；在标签上重新构建得到的是同样的字节（早先的 `alpha-0.1` 早于这个约定，带着文件的是补的第二个标签 `alpha-0.1-dist`）。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
+**版本不兼容时**（用户 2026-12-23 定：插件兼容 5 个版本的引擎迭代，破坏性升级之后要提醒 agent 去升级）。窗口外的引擎，工具拒绝并提醒该升级哪一边：比窗口旧或跨过了一次引擎的破坏性改动——**升级引擎**，`a3dfm engine install` 按工程自己的方式升；比插件知道的还新——**更新插件**，引擎不降级；名字在窗口里但文件不是——改过了，或从别的源码构建的。检出里的 `_build` 不是任何已发布的版本，所以核对的是它的 ABI：构建说的 Protocol / Plan 必须等于 `engine.json` 的 `abi`（这份插件的文字与工具所依据的那一对）；不等——引擎做了破坏性改动而插件没跟上——每个工具都拒绝，提醒把插件先跟上去（把构建现在说的那一对写进 `abi`，再 `npm run llms`），或者检出插件跟随的那个引擎版本。命令行里是退出码 1 的一行 `error: …`；MCP 里是工具的结果（`isError: true`），模型读得到、转述得出。
 
-`node bin/a3dfm.mjs doctor` 说这份插件绑定哪个发布、项目里的引擎是不是它、引擎能不能加载，退出 0 就是好了。
+> 三种引入都不经过 npm 仓库。引擎的三个文件随引擎的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.23.tar.gz`，纯 HTTPS）。在标签上重新构建得到的是同样的字节。`a3dfm` 至今没有发到 npm 仓库——发的话版本是 `0.0.0-alpha.26.12.23`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
+
+`node bin/a3dfm.mjs doctor` 说这份插件追随哪个引擎版本、窗口里还有哪些、项目里的引擎在不在窗口里、引擎能不能加载，退出 0 就是好了。
 
 **还在路上的**：60 条判据里 18 条有检查，其余是先红、需补或现无（`criteria list` 看每一条的状态）。强制流程那一层（规范卡、方向闸、三层递归、钩子）在插件里，第 7.11 节。
 
@@ -418,7 +420,7 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 
 要 Node.js 22 或更新，零依赖。Windows 上命令行写 `node bin\a3dfm.mjs …`。
 
-**用仓库**：克隆并 `npm run build`，然后 `npm run agent -- <子命令>`、`npm run mcp`。仓库里多两样：展厅页（`sheet` 与 `visual` 要在它里面画）与判据背后的检查（`criteria run`）。`node scripts/dev/pack.mjs` 把 `plugin/` 里已提交的文件打成 `a3dfm-plugin-<发布>.zip`（名字跟着 HEAD 上的插件标签 `<发布>-plugin`），挂在插件标签的发布页上。
+**用仓库**：克隆并 `npm run build`，然后 `npm run agent -- <子命令>`、`npm run mcp`。仓库里多两样：展厅页（`sheet` 与 `visual` 要在它里面画）与判据背后的检查（`criteria run`）。`node scripts/dev/pack.mjs` 把 `plugin/` 里已提交的文件打成 `a3dfm-plugin-<插件版本>.zip`（名字就是 HEAD 上插件的标签），挂在插件标签的发布页上。
 
 三步验证（插件或仓库都一样；示例场景在插件里是 `scenes/orbital.mjs`，在仓库里是 `plugin/scenes/orbital.mjs`）：
 
@@ -485,10 +487,10 @@ node bin/a3dfm.mjs criteria run <id|TM|PH|MO|CC|all> [--status 现有] [--browse
 node bin/a3dfm.mjs criteria receipt [--out file.json] [--browser]
 node bin/a3dfm.mjs criteria doc
 node bin/a3dfm.mjs tiers                    # 页面的质量档，JSON
-node bin/a3dfm.mjs engine [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]   # 绑定的发布、项目里有什么、工具从哪里加载；install 把项目带到绑定的发布
+node bin/a3dfm.mjs engine [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]   # 跟随的引擎版本与窗口、项目里有什么、工具从哪里加载；install 把项目带到跟随的版本
 node bin/a3dfm.mjs spec open|status|round|revise|close …   # 改引擎的规范卡与轮次（第 7.11 节）
 node bin/a3dfm.mjs hooks status|off|on       # 钩子在不在管；off 是给人的开关
-node bin/a3dfm.mjs doctor [--json]             # 这份插件是什么、绑定的发布、项目里的引擎一不一致、能不能加载
+node bin/a3dfm.mjs doctor [--json]             # 这份插件是什么、追随的引擎版本、项目里的引擎在不在窗口里、能不能加载
 node bin/a3dfm.mjs version [--json]
 node bin/a3dfm.mjs help <命令>              # 这条命令自己的说明；不带命令印用法。--version 与 --help 在任何命令之前就读
 ```
@@ -669,4 +671,4 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 - **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`agentfield-engine-design.md`](agentfield-engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md)。
 - **规范**：[`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md)。
 - **哈希**：[`deterministic-hash-spec.md`](deterministic-hash-spec.md)。
-- **发布**：按日期命名，一次发布两个标签——引擎 `<发布>-engine`、agent 插件 `<发布>-plugin`——打在发布线 `alpha-2` 的头上。这次是 `alpha-2026.12.23`：[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)、[插件的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)（同一天重发的 `alpha-2026.12.23.2-plugin`：引擎没变，只重发插件；同日再发用 `.2`）。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。
+- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.23.ver1`）；标签打在发布线 `alpha-2` 的头上。这次是 [`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23)（引擎）与 [`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（插件）。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。

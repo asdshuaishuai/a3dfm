@@ -90,6 +90,19 @@ is the same: a green tree, committed, and every clipping pair in the card scanne
 
 The card's budget (12 rounds) is the ceiling: `a3dfm spec round start` refuses past it.
 
+## When the change moves the ABI
+
+A change that adds or moves an entity field, a command, an environment parameter or a header
+bumps `PROTOCOL_VERSION` and `PLAN_VERSION` together (the ABI list in `AGENTS.md`). From that
+moment every tool of this plugin refuses the build in the checkout — `the engine's ABI moved…` —
+because the plugin's reference and tools are written against the pair in `plugin/engine.json`
+(`abi`). That refusal is the point, not an obstacle: do not work around it. Bring the plugin up,
+in this order: write the Protocol and Plan the engine speaks now into `abi` (the record of the
+engine version the plugin follows is a released fact, and stays as it is until the next engine
+version is cut), run `npm run llms`, read in the reference what the change moved, and update
+what the skills and the tools say of it; then the tools run again. A released engine version
+outside the plugin's window is another matter — that refusal names the version to upgrade to.
+
 ## Before anything moves, collides or comes near
 
 1. **Declare, then judge.** What must not interpenetrate declares a collider (`engine.collider`);

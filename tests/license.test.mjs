@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { engines, scripts, bannerOf, licenseOf, publish, sections, sourceOf, sourcePage, textPage, withBanner, withLicenseSection } from "../scripts/dev/copy-wasm.mjs";
 import { engineBytes } from "../plugin/lib/engine.mjs";
+import { tagKind } from "../plugin/lib/versions.mjs";
 import { adapted, compiler, coreLibrary, problems, readCore, referenceNotice, repository, thirdPartySection } from "../scripts/dev/licenses.mjs";
 
 // What `npm run build` publishes carries the licenses of everything in it. The third-party
@@ -16,6 +17,7 @@ import { adapted, compiler, coreLibrary, problems, readCore, referenceNotice, re
 // engine is published twice, once per wasm target, and each keeps its own build's bytes.
 
 const root = new URL("..", import.meta.url);
+const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const apache = /^\s*Apache License\s+Version 2\.0, January 2004/;
 const header = [
@@ -262,22 +264,28 @@ test("the source a build names is the commit GitHub Actions checked out, or the 
   assert.deepEqual(sourceOf({ GITHUB_SHA: sha }), { commit: sha, url: `${repository}/tree/${sha}`, note: "" });
   const head = sourceOf({});
   assert.match(head.commit, /^[0-9a-f]{40}$/);
-  // a release's commit is named by the engine's tag (`<release>-engine`, the tag whose tree
-  // carries the release's files in dist/): building the tag gives them back byte for byte,
-  // which a build naming the commit's own hash never can
+  // an engine version's commit is named by its tag — the tag is the version (alpha.26.12.23),
+  // and its tree carries the version's files in dist/: building the tag gives them back byte for
+  // byte, which a build naming the commit's own hash never can. The plugin's tag on the same
+  // commit (alpha.26.12.23.ver1) is not it
   const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
-  const engine = tags.find((tag) => /^[a-z0-9][a-z0-9.-]*-engine$/.test(tag));
+  const engine = tags.find((tag) => tagKind(tag) === "engine");
   assert.equal(head.url, `${repository}/tree/${engine ?? head.commit}`);
-  // before the tag exists, a build made for it names it; any other name is refused
-  const ahead = sourceOf({ A3DFM_SOURCE_REF: "alpha-2026.12.23-engine" });
-  assert.equal(ahead.url, `${repository}/tree/alpha-2026.12.23-engine`);
+  // before the tag exists, a build made for it names it; any other name is refused — a branch,
+  // the plugin's tag, a version spelled another way, or the names releases went by until 2026-12-23
+  const ahead = sourceOf({ A3DFM_SOURCE_REF: "alpha.26.12.23" });
+  assert.equal(ahead.url, `${repository}/tree/alpha.26.12.23`);
   assert.deepEqual([ahead.commit, ahead.note], [head.commit, head.note]);
-  assert.throws(() => sourceOf({ A3DFM_SOURCE_REF: "alpha-2026.12.23-plugin" }), /A3DFM_SOURCE_REF names the engine's tag \(<release>-engine: lowercase letters, digits, dots and hyphens\), not alpha-2026\.12\.23-plugin/);
-  assert.throws(() => sourceOf({ A3DFM_SOURCE_REF: "main" }), /A3DFM_SOURCE_REF names the engine's tag/);
+  assert.equal(sourceOf({ A3DFM_SOURCE_REF: "beta.27.1.5" }).url, `${repository}/tree/beta.27.1.5`);
+  assert.equal(sourceOf({ A3DFM_SOURCE_REF: "alpha.26.12.23.2" }).url, `${repository}/tree/alpha.26.12.23.2`);
+  for (const other of ["alpha.26.12.23.ver1", "alpha.26.12.23.ver2", "main", "dev", "alpha-2", "alpha-2026.12.23-engine", "alpha-0.1", "alpha.26.12.023", "v0.1.0"]) {
+    // (a regular expression is matched against the error's name and message together)
+    assert.throws(() => sourceOf({ A3DFM_SOURCE_REF: other }), new RegExp(`A3DFM_SOURCE_REF names the engine's tag, which is its version \\(alpha\\.26\\.12\\.23; a day's second release adds \\.2\\), not ${quoted(other)}$`), other);
+  }
   // in GitHub Actions the commit checked out is named, whatever is tagged or asked for
-  assert.deepEqual(sourceOf({ GITHUB_SHA: sha, A3DFM_SOURCE_REF: "alpha-2026.12.23-engine" }), { commit: sha, url: `${repository}/tree/${sha}`, note: "" });
+  assert.deepEqual(sourceOf({ GITHUB_SHA: sha, A3DFM_SOURCE_REF: "alpha.26.12.23" }), { commit: sha, url: `${repository}/tree/${sha}`, note: "" });
   assert.match(sourcePage(sourceOf({ GITHUB_SHA: sha })), /asdshuaishuai\/a3dfm@0123456789ab</);
-  assert.match(sourcePage(ahead), /asdshuaishuai\/a3dfm@alpha-2026\.12\.23-engine</);
+  assert.match(sourcePage(ahead), /asdshuaishuai\/a3dfm@alpha\.26\.12\.23</);
   assert.ok(sourcePage({ commit: null, url: repository, note: "" }).includes(`url=${repository}"`));
 });
 

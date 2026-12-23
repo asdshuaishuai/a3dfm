@@ -6,29 +6,30 @@ differs afterwards: the same `runtime.js`, the same two wasm builds, the same ca
 | Way | What a project does | Suits |
 | --- | --- | --- |
 | CDN | An import map in the page naming the engine tag's `dist/` on a CDN that mirrors GitHub | Plain HTML, nothing to install |
-| npm | `npm install <the release's archive on GitHub>` (pnpm, yarn and bun the same) | A bundler (Vite, webpack, …) |
+| npm | `npm install <the engine tag's archive on GitHub>` (pnpm, yarn and bun the same) | A bundler (Vite, webpack, …) |
 | Offline | The three files in the project: `runtime.js`, `engine-gc.wasm`, `engine.wasm` | A WebView, an intranet, a page that must not reach out |
 
-Which release, and the SHA-256 of its three files, is `plugin/engine.json`: the engine's tag
-— a release is named by its date and has two tags, `<release>-engine` for the engine and
-`<release>-plugin` for the plugin, and the engine's carries `dist/` in its tree — with its
-address on a CDN, its archive for npm and its release page for downloads. The files name the
-tag as their source, so building the engine's tag gives back what its `dist/` holds, byte for
-byte.
+Which engine version, and the SHA-256 of its three files, is `plugin/engine.json`: the engine's
+tag — the tag is the engine's version, `alpha.26.12.23` (the plugin's is that with `.ver1`
+after it) — and its tree carries `dist/`, with its address on a CDN, its archive for npm and
+its release page for downloads. The files name the tag as their source, so building the
+engine's tag gives back what its `dist/` holds, byte for byte.
 
 Let the command line do it, in the project: `node <plugin>/bin/a3dfm.mjs engine install
-[--way cdn|npm|offline]` brings the bound release in the way the project manages its
+[--way cdn|npm|offline]` brings the engine version the plugin follows in the way the project manages its
 dependencies — an npm project's own package manager is run, a page is given its import map, a
 project with none of these gets the files in `engine/` — and prints the lines a page needs.
-`a3dfm doctor` then says whether what the project holds is the bound release.
+`a3dfm doctor` then says whether what the project holds is an engine version the plugin runs
+on; an older one inside the window runs as it is, one outside it is refused with what to
+upgrade.
 
 ## CDN
 
 ```html
-<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/runtime.js" } }</script>
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/runtime.js" } }</script>
 <script type="module">
   import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
-  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
 </script>
 ```
@@ -39,7 +40,7 @@ release page do not: they are for downloads and tools.
 ## npm
 
 ```sh
-npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz
+npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.23.tar.gz
 ```
 
 The archive is plain HTTPS: no git, no ssh, no registry. (The `github:` and `git+https:` forms

@@ -1,30 +1,34 @@
 // The agent plugin as the package a release attaches: the committed files of plugin/ under one
 // directory named for the plugin, the SHA-256 of each, and the zip of it. The plugin is only
 // the agent suite — its command line, the MCP server, the skills, the hooks, the criteria and
-// the example scenes — and carries no engine: a tool loads the engine where a page loads it
-// from (plugin/lib/engine.mjs), the way three.js is loaded.
+// the example scenes — and carries no engine: it follows one engine version and runs on the four
+// before it (plugin/engine.json), and a tool loads the engine where a page loads it from
+// (plugin/lib/engine.mjs), the way three.js is loaded.
 //
 //   node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]
 //
-// Writes <out>/a3dfm/ and, unless --no-zip, <out>/a3dfm-plugin-<release>.zip with its SHA-256
-// in a .sha256 file beside it, and prints the digest. The release is named by the plugin's tag
-// on HEAD — a release has two tags named by date, `<release>-engine` and `<release>-plugin`, or
-// the plugin's alone when only it is released again — else `v` and the plugin's own version
-// (plugin/plugin.json, apart from the engine's in package.json). The package is what a commit
-// holds: the tracked files of plugin/, each with its time and its mode as the commit records
-// them, so that packing one commit gives the same bytes on every machine; a tree with changes
-// in it is refused unless --allow-dirty is given, for a package is a release and names one
-// commit — and given it (a package that is not a release), the files never committed under
-// plugin/ travel too. A release is also a new version of the plugin: on a commit that carries
-// the plugin's tag, a version an earlier plugin tag already released is refused.
+// Writes <out>/a3dfm/ and, unless --no-zip, <out>/a3dfm-plugin-<version>.zip with its SHA-256 in
+// a .sha256 file beside it, and prints the digest. The version is the plugin's tag on HEAD — the
+// engine version it follows with its own iteration after it, alpha.26.12.23.ver1
+// (plugin/lib/versions.mjs) — else `v` and the plugin's own version (plugin/plugin.json): a
+// package that is not a release. The package is what a commit holds: the tracked files of
+// plugin/, each with its time and its mode as the commit records them, so that packing one
+// commit gives the same bytes on every machine; a tree with changes in it is refused unless
+// --allow-dirty is given, for a package is a release and names one commit — and given it (a
+// package that is not a release), the files never committed under plugin/ travel too. A commit
+// that carries the plugin's tag is a release, and is held to what its tag says of it
+// (releaseFaults): the tag is its version, in one spelling.
 //
-// Exit codes: 0 written, 1 the tree is dirty, the version was released before, or something
-// went wrong, 2 usage or environment.
+// Exit codes: 0 written, 1 the tree is dirty, the commit does not say what its tag says, or
+// something went wrong, 2 usage or environment.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { releaseFaults as engineReleaseFaults } from "../../plugin/lib/engine.mjs";
+import { compareEngine, pluginVersion, tagKind } from "../../plugin/lib/versions.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const PLUGIN = "plugin";
@@ -76,26 +80,42 @@ function git(allowDirty, root) {
   };
 }
 
-// a release is a new version of the plugin. When the commit carries the plugin's tag (the
-// package is a release) and an earlier plugin tag exists, the version plugin.json names must
-// not be one an earlier tag released: the plugin's version is its own line, apart from the
-// engine's, and moves with every release of it (the user, 2026-12-23); alpha-2026.12.23.2 had
-// shipped as 0.1.0 again before the rule was set. Nothing holds a commit without the tag, nor
-// the first release; a tag that holds no plugin.json is not one of the plugin's
-export function releasedBefore(run) {
-  const head = run(["rev-parse", "HEAD"]).trim();
-  const tags = run(["tag", "--list", "*-plugin", "--format=%(refname:short) %(objectname) %(*objectname)"]).split("\n").filter(Boolean).map((line) => {
-    const [name, object, peeled] = line.split(" ");
-    return { name, commit: peeled || object };
-  });
-  if (!tags.some((tag) => tag.commit === head)) return [];
-  return tags.filter((tag) => tag.commit !== head).flatMap((tag) => {
+// a commit that carries the plugin's tag is a release of the plugin, and is held to what its tag
+// says of it — the tag is the version, in one spelling. Both manifests (plugin.json, and the one
+// under .claude-plugin) name it as their version; the engine version it names is the one
+// engine.json says the plugin follows, and the plugin is written against that version's ABI
+// (engine.mjs); that engine version is released, which is to say its tag exists, for the
+// plugin's addresses lead to it; and the commit's tree carries its three files under dist/. What
+// is wrong, or nothing. `run` runs git in the repository and `root` is it
+export function releaseFaults(run, root, tag) {
+  const wrong = [];
+  const read = (file) => {
     try {
-      return [{ tag: tag.name, version: JSON.parse(run(["show", `${tag.name}:${PLUGIN}/plugin.json`])).version }];
+      return JSON.parse(readFileSync(join(root, file), "utf8"));
     } catch {
-      return [];
+      return null;
     }
-  });
+  };
+  for (const file of ["plugin.json", ".claude-plugin/plugin.json"]) {
+    const version = read(`${PLUGIN}/${file}`)?.version;
+    if (version !== tag) wrong.push(`${PLUGIN}/${file} says ${JSON.stringify(version)} and the tag says ${tag}: the tag is the version, in one spelling`);
+  }
+  const lock = read(`${PLUGIN}/engine.json`);
+  if (!lock) wrong.push(`${PLUGIN}/engine.json is not there to read`);
+  else wrong.push(...engineReleaseFaults(lock, tag));
+  const engine = pluginVersion(tag)?.engine;
+  if (engine) {
+    if (run(["tag", "--list", engine]).trim() !== engine) wrong.push(`engine ${engine}, which this release's name says the plugin follows, has no tag: an engine version is released by its tag, and the plugin's addresses lead to it`);
+    try {
+      const sums = new Map(run(["show", "HEAD:dist/SHA256SUMS"]).split("\n").filter(Boolean).map((line) => line.split("  ").reverse()));
+      for (const [file, digest] of Object.entries(lock?.sha256 ?? {})) {
+        if (sums.get(file) !== digest) wrong.push(`dist/${file} in the commit's tree is not the engine ${engine} the plugin follows: the tree says ${sums.get(file) ?? "nothing"}, plugin/engine.json says ${digest} (node scripts/dev/dist.mjs writes dist/ from the version's build)`);
+      }
+    } catch {
+      wrong.push("the commit's tree carries no dist/SHA256SUMS: the engine version the plugin follows is had from the tag's tree (node scripts/dev/dist.mjs writes dist/)");
+    }
+  }
+  return wrong;
 }
 
 // off a repository: every file under the plugin, as it stands
@@ -108,18 +128,18 @@ async function walked(root, prefix = `${PLUGIN}/`) {
   return found.sort();
 }
 
-// the release the package belongs to: the plugin's tag on the commit it is made from, without
-// its `-plugin` (a release has two tags named by date, the engine's and the plugin's, and the
-// release line is tagged before the package is made; a day's second release adds its number
-// after a dot, alpha-2026.12.23.2, and when only the plugin is released again the plugin's tag
-// is the only one); a commit tagged the first way round gives that tag; else null and
-// package.json's version stands in
+// the plugin's tag on the commit the package is made from, or null: the release line is tagged
+// before the package is made, and the tag is the plugin's version (the engine's tag on the same
+// commit is not it). Were a commit to carry two of the plugin's tags, the newer names the package
 export function releaseName(root = ROOT) {
   try {
-    const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { cwd: root, encoding: "utf8" }).trim().split("\n").filter(Boolean);
-    const plugin = tags.find((tag) => tag.endsWith("-plugin"));
-    if (plugin) return plugin.slice(0, -"-plugin".length);
-    return tags.find((tag) => /^alpha-/.test(tag)) ?? tags[0] ?? null;
+    const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { cwd: root, encoding: "utf8" }).trim().split("\n").filter(Boolean).filter((tag) => tagKind(tag) === "plugin");
+    const byAge = (left, right) => {
+      const a = pluginVersion(left);
+      const b = pluginVersion(right);
+      return compareEngine(b.engine, a.engine) || b.iteration - a.iteration;
+    };
+    return tags.sort(byAge)[0] ?? null;
   } catch {
     return null;
   }
@@ -131,16 +151,17 @@ export function releaseName(root = ROOT) {
 export async function pack({ out = resolve(ROOT, "tmp/pack"), zip = true, allowDirty = false, release = null, root = ROOT } = {}) {
   out = resolve(out);
   const source = git(allowDirty, root);
-  // the plugin's version is its own (plugin.json), apart from the engine's in package.json: it
-  // names a package that is not a release, and a release may not repeat one already released
+  // the plugin's version (plugin.json) names a package that is not a release; a release is named
+  // by its tag, and a commit that carries one says of itself what the tag says
   const { version } = JSON.parse(await readFile(join(root, PLUGIN, "plugin.json"), "utf8"));
-  if (source) {
-    const again = releasedBefore(source.run).find((released) => released.version === version);
-    if (again) throw new Error(`the plugin's version ${version} is the one ${again.tag} already released: a release is a new version of the plugin, whose line is apart from the engine's — bump "version" in plugin/plugin.json and plugin/.claude-plugin/plugin.json`);
+  const tagged = release === null ? releaseName(root) : null;
+  if (source && tagged) {
+    const wrong = releaseFaults(source.run, root, tagged);
+    if (wrong.length) throw new Error(`${tagged} does not say of this commit what a release of the plugin is:\n  ${wrong.join("\n  ")}`);
   }
   const files = source ? source.files.slice() : await walked(root);
   const stamp = source?.time ?? NO_TIME;
-  const tag = release ?? releaseName(root) ?? `v${version}`;
+  const tag = release ?? tagged ?? `v${version}`;
   const target = join(out, NAME);
   await rm(target, { recursive: true, force: true });
   // every file of the plugin, by its name inside the package, with its digest

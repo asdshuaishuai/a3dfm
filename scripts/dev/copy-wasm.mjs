@@ -18,6 +18,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compiler, coreLibrary, publishedNotice, readCore, repository, toolchain } from "./licenses.mjs";
+import { tagKind } from "../../plugin/lib/versions.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const licenseSection = "license";
@@ -113,10 +114,9 @@ export function bannerOf(script) {
   return script.startsWith("/*! ") && end > 0 ? script.slice(0, end + 4) : null;
 }
 
-// The engine's tag: a release's name and `-engine` (the plugin's is `-plugin`); its tree is
-// what the release's files name as their source and carries them in dist/
-const ENGINE_TAG = /^[a-z0-9][a-z0-9.-]*-engine$/;
-
+// The engine's tag is its version (plugin/lib/versions.mjs reads the spelling: alpha.26.12.23,
+// a day's second release .2); a plugin's tag adds `.ver<N>` to it and is not one. The tag's
+// tree is what the release's files name as their source and carries them in dist/
 // The source the published files name: the one GitHub Actions checked out, or the head of the
 // repository this runs in, with a note when it has changes of its own. A release's commit is
 // named by the engine's tag when it carries one, or by the tag a build is made for before the
@@ -130,8 +130,8 @@ export function sourceOf(environment = process.env) {
   const note = dirty ? "(built from a working tree that has changes of its own to that source)" : "";
   if (environment.GITHUB_SHA) return { commit, url: `${repository}/tree/${commit}`, note };
   const given = environment.A3DFM_SOURCE_REF;
-  if (given && !ENGINE_TAG.test(given)) throw new Error(`A3DFM_SOURCE_REF names the engine's tag (<release>-engine: lowercase letters, digits, dots and hyphens), not ${given}`);
-  const tag = given || git(["tag", "--points-at", "HEAD"]).split("\n").find((name) => ENGINE_TAG.test(name));
+  if (given && tagKind(given) !== "engine") throw new Error(`A3DFM_SOURCE_REF names the engine's tag, which is its version (alpha.26.12.23; a day's second release adds .2), not ${given}`);
+  const tag = given || git(["tag", "--points-at", "HEAD"]).split("\n").find((name) => tagKind(name) === "engine");
   return { commit, url: `${repository}/tree/${tag || commit}`, note };
 }
 

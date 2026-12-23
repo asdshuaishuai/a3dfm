@@ -49,9 +49,10 @@
 //   a3dfm criteria doc
 //                         the four tables the baselines document carries, printed from the register
 //   a3dfm tiers                 the page's quality tiers as JSON (`npm run tiers` keeps a copy for the plugin)
-//   a3dfm engine                the release the plugin is bound to, what this project holds, and whether they agree;
-//                         engine install [--way npm|cdn|offline] [--dir D] [--rewrite] brings the project to the
-//                         bound release the way it brings the engine in; engine forget drops what a tool kept
+//   a3dfm engine                the engine version the plugin follows and the older ones it runs on, what
+//                         this project holds, and whether they agree; engine install [--way npm|cdn|offline]
+//                         [--dir D] [--rewrite] brings the project to the version the plugin follows the
+//                         way it brings the engine in; engine forget drops what a tool kept
 //   a3dfm spec open <slug> | status | round start | round end | revise | close
 //                         the spec card and the rounds of a change to the engine (spec.mjs):
 //                         the flow of docs/baselines-and-repair-workflow.md §4. By action:
@@ -66,7 +67,7 @@
 //   a3dfm hooks status|off|on
 //                         whether the hooks decide here, and the switch — a person's to throw
 //   a3dfm doctor [--json]      what this copy of the plugin is, has, and can reach
-//   a3dfm version [--json]     the plugin's own version, and the engine release it is bound to
+//   a3dfm version [--json]     the plugin's own version, and the engine version it follows
 //
 // In a checkout the same commands are `npm run agent -- <command>` (and `npm run mcp`). The
 // entry is .mjs on purpose: it is a module by its extension, so it runs the same under every
@@ -104,8 +105,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WAYS, bound, forgetEngine, installEngine, locateEngine, projectLines } from "./engine.mjs";
-import { HAS_PAGE, NO_PAGE, PLUGIN, ROOT, failures, identity, indexText, loadEngine, loadLevers, loadTiers, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText, topicText, TIERS } from "./lib.mjs";
+import { HAS_PAGE, NO_PAGE, PLUGIN, ROOT, failures, identity, indexText, loadEngine, loadEngineFrom, loadLevers, loadTiers, parse, plain, replay, renderSheet, rsiLines, sceneSource, schemaText, topicText, TIERS } from "./lib.mjs";
 import { serveMain } from "./mcp.mjs";
+import { WINDOW } from "./versions.mjs";
 import { CRITERIA, FAMILIES, select, tables } from "./criteria/registry.mjs";
 import { listText, makeReceipt, runCriteria, runText } from "./criteria/run.mjs";
 import { autoRepairScene, compareImages, decodePng, encodePng, formatVisualSummary, gateVisual, renderDiffImage } from "./visual.mjs";
@@ -401,12 +403,12 @@ const USAGE = `usage: a3dfm <command> ...
   repair     fix framing and physics findings: scene.mjs [--tick N] [--max-rounds N] [--json]
   criteria   the criteria of the four baselines: list | run <id|prefix|all> | receipt | doc
   tiers      the page's quality tiers as JSON
-  engine     the release the plugin is bound to and what this project holds: [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]
+  engine     the engine version the plugin follows and what this project holds: [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]
   spec       the spec card and the rounds of a change to the engine: open <slug> | status | round start | round end | revise | close
   hook       one hook event on stdin, its decision on stdout: [--format agent-plugins|claude]
   hooks      whether the hooks decide here: status | off | on
   doctor     what this copy of the plugin is, has, and can reach [--json]
-  version    the plugin's own version, and the engine release it is bound to [--json]
+  version    the plugin's own version, and the engine version it follows [--json]
   help       this list, or one command's own lines: help sheet (the same as: sheet --help)
 
 --version (-v) and --help (-h) are read before any command. A flag a command does not
@@ -534,15 +536,25 @@ async function commandInspect(options) {
   return 0;
 }
 
-// the release the plugin is bound to, what this project holds, and where a tool here loads
-// the engine from; `install` brings the project to the bound release the way the project brings
-// the engine in, `forget` drops what a tool kept of it
+// the engine version the plugin follows and the older ones it runs on, what this project holds,
+// and where a tool here loads the engine from; `install` brings the project to the version the
+// plugin follows the way the project brings the engine in, `forget` drops what a tool kept of it
 async function commandEngine(options) {
   const [action] = options.positionals;
   const lock = await bound();
+  if (action === undefined) {
+    for (const line of followsLines(lock, (await manifest())?.version ?? "this plugin")) console.log(line);
+    for (const line of projectLines(lock)) console.log(line);
+    try {
+      console.log(`a tool here loads: ${(await locateEngine()).from}`);
+    } catch (error) {
+      console.log(`a tool here refuses: ${error.message}`);
+    }
+    return 0;
+  }
   if (action === "forget") {
     await forgetEngine();
-    console.log(`what a tool kept of ${lock.release} is dropped`);
+    console.log(`what a tool kept of engine ${lock.version} and of the older versions this plugin runs on is dropped`);
     return 0;
   }
   if (action === "install") {
@@ -551,15 +563,17 @@ async function commandEngine(options) {
     console.log(result.lines.join("\n"));
     return result.code;
   }
-  if (action !== undefined) throw new Error(`engine takes install [--way npm|cdn|offline] [--dir D] [--rewrite] or forget, and alone it says where the engine is; not ${action}`);
-  console.log(`this plugin is bound to ${lock.release} (a3dfm ${lock.version}, Protocol ${lock.protocol} / Plan ${lock.plan})`);
-  for (const line of projectLines(lock)) console.log(line);
-  try {
-    console.log(`a tool here loads: ${(await locateEngine()).from}`);
-  } catch (error) {
-    console.log(`a tool here refuses: ${error.message}`);
-  }
-  return 0;
+  throw new Error(`engine takes install [--way npm|cdn|offline] [--dir D] [--rewrite] or forget, and alone it says where the engine is; not ${action}`);
+}
+
+// the engine versions a plugin runs on, the one it follows with the Protocol and Plan it spoke
+// when it was released and the older ones after it: two lines, said the same by `engine` and
+// `doctor`
+function followsLines(lock, plugin) {
+  const older = lock.compatible ?? [];
+  const lines = [`this plugin (${plugin}) follows engine ${lock.version} (Protocol ${lock.protocol} / Plan ${lock.plan})`];
+  lines.push(older.length ? `and runs on it and on the older ${older.map((entry) => `${entry.version} (Protocol ${entry.protocol} / Plan ${entry.plan})`).join(", ")} — ${older.length + 1} of at most ${WINDOW} engine versions` : `and runs on it and on no older version — 1 of at most ${WINDOW} engine versions`);
+  return lines;
 }
 
 // what this copy is and can reach, for the first minutes after an install: the version, the
@@ -568,22 +582,22 @@ async function commandEngine(options) {
 // variables a plugin client gives its subprocesses. Exit 0 when the engine loads: that is
 // what every other command needs first
 async function commandDoctor(options) {
-  // the version is the plugin's own and the release the engine's it is bound to: two lines
-  // that are not one number, as identity() says
+  // the version is the plugin's own — the engine version it follows with its iteration — and
+  // the engine's is the next lines': not one number, as identity() says
   const self = await identity();
   const lock = await bound();
+  const older = lock.compatible ?? [];
   const report = {
     a3dfm: self.version,
-    release: self.release,
     copy: self.where,
     plugin: await manifest(),
     node: process.version,
-    bound: { release: lock.release, version: lock.version, protocol: lock.protocol, plan: lock.plan },
+    follows: { engine: lock.version, runsOn: [lock.version, ...older.map((entry) => entry.version)], protocol: lock.protocol, plan: lock.plan },
   };
   const lines = [`a3dfm ${self.version}: ${self.where}`];
   lines.push(report.plugin ? `plugin: ${report.plugin.name} ${report.plugin.version} (plugin.json)` : "plugin: no plugin.json beside lib/ — not a plugin root");
   lines.push(`node ${process.version}${Number(process.versions.node.split(".")[0]) < 22 ? "  (Node 22 or newer is needed)" : ""}`);
-  lines.push(`engine bound to: ${lock.release} (a3dfm ${lock.version}, Protocol ${lock.protocol} / Plan ${lock.plan})`);
+  lines.push(...followsLines(lock, self.version));
   for (const line of projectLines(lock)) lines.push(line);
   report.page = HAS_PAGE;
   report.tests = existsSync(new URL("tests/", ROOT));
@@ -593,13 +607,13 @@ async function commandDoctor(options) {
   report.pluginData = process.env.PLUGIN_DATA ?? null;
   lines.push(process.env.PLUGIN_DATA ? `PLUGIN_DATA ${process.env.PLUGIN_DATA} (where what a page loads from an address is kept for the tools, and the hooks keep their memory)` : "PLUGIN_DATA not set: no plugin client started this, so a page's engine and the hooks' memory go to the system's temporary directory");
   try {
-    const source = await locateEngine();
-    report.engine = { from: source.from, release: source.release, wasm: fileURLToPath(source.wasm("wasm-gc")), runtime: fileURLToPath(source.runtime) };
+    const { engine, source } = await loadEngineFrom();
+    report.engine = { from: source.from, version: source.release, wasm: fileURLToPath(source.wasm("wasm-gc")), runtime: fileURLToPath(source.runtime) };
     lines.push(`engine: ${source.from}`);
-    const engine = await loadEngine();
     report.engine.protocol = engine.exports.protocol_version();
     report.engine.plan = engine.exports.plan_version();
-    lines.push(`engine: Protocol ${report.engine.protocol} / Plan ${report.engine.plan}, loaded`);
+    // a released version is known by its files; the build of a checkout was let through by its ABI
+    lines.push(`engine: Protocol ${report.engine.protocol} / Plan ${report.engine.plan}, loaded${source.release ? "" : ` — the ABI this plugin is written against (${lock.abi.protocol} / ${lock.abi.plan})`}`);
     lines.push("ok");
   } catch (error) {
     report.error = error.message;
@@ -656,13 +670,14 @@ async function commandHooks(options) {
 }
 
 async function commandVersion(options) {
-  // `a3dfm <the plugin's version>  bound to the engine release <its name> (a3dfm <the engine's
-  // version>)`: the plugin's version is its own line, and a release of it binds the engine's
-  // latest, so the two are said apart (2026-12-23, the user's rule)
+  // `a3dfm <the plugin's version>  follows engine <the engine version it binds>`: the plugin's
+  // version is the engine version it follows with its own iteration after it, so the engine's is
+  // read off it — and said apart, for a plugin release moves with the engine's latest (2026-12-23,
+  // the user's rule)
   const self = await identity();
   const plugin = await manifest();
-  const bound_ = `bound to the engine release ${self.release} (a3dfm ${self.engine})`;
-  if (options.json) console.log(JSON.stringify({ a3dfm: self.version, plugin, bound: { release: self.release, version: self.engine } }, null, 2));
-  else console.log(`a3dfm ${self.version}${plugin ? `  plugin ${plugin.name} ${plugin.version}` : ""}  ${bound_}`);
+  const follows = `follows engine ${self.engine}`;
+  if (options.json) console.log(JSON.stringify({ a3dfm: self.version, plugin, follows: { engine: self.engine, runsOn: [self.engine, ...self.older] } }, null, 2));
+  else console.log(`a3dfm ${self.version}${plugin ? `  plugin ${plugin.name} ${plugin.version}` : ""}  ${follows}`);
   return 0;
 }

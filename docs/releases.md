@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `alpha-0.1` | 2026-12-21 | `alpha-0.1`，补的 `alpha-0.1-dist` | `ce5a342`（`alpha-0.1`）、`4c92dd6`（`alpha-0.1-dist`） | 没有（早于这套做法，标签就是记录） | 第一个预发布；agent 套件当时是自带引擎的包 |
 | `alpha-2026.12.23` | 2026-12-23 | `alpha-2026.12.23-engine`、`alpha-2026.12.23-plugin` | `fd4138f` | `archive/alpha-2026-12-23` | 从这次起按日期命名、一次两个标签；里程碑，`main` 随之合入并部署展厅 |
+| `alpha-2026.12.23.2` | 2026-12-23 | `alpha-2026.12.23.2-plugin`（引擎的标签不动） | `91dea52` | `archive/alpha-2026-12-23.2` | 同日再发，只重发插件；`.N` 的写法从此定下；途中 MoonBit 发了新版工具链，参考 `NOTICE` 重写，本机与 CI 一起升到它 |
 
 ## 1. 引擎测试版本的准备与 `alpha-0.1`（2026-12-21）
 
@@ -104,3 +105,69 @@ alpha-0.1 的标签早于这个约定（2026-12-21 晚上才定），树里没�
 **`main` 合入（2026-12-23）。** 用户：“本次已经达到一次里程碑阶段，所以可以合并main了，且推动部署”。`main` 从 `a0cf1ea` 快进到 `dev`（`8d238f9`）并推送。Pages 的工作流（Build, Test & Deploy Demo to GitHub Pages，运行 51230296916）在 `main` 上通过：`moon fmt --check`、`npm run check`、`npm test`、十五章烘成包，然后部署；从推送到部署完成十三分钟。线上读回：页面 200，`<meta name="a3dfm-engine">` 指向 `alpha-2026.12.23-engine`，十五张章节卡，`demo.js` 7 115 327 字节，`bundles/index.txt` 取得到。在这台机器的真机浏览器里（HeadlessChrome 158，Intel UHD 730）打开四处：默认页是参考场景，WebGPU，tick 0，17 个实体，状态哈希 `978b6e9a84d793d4`（与一直记录的相同）；`?scene=rain`，WebGPU，499 个实体、477 条轨道，引擎取自 `cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/engine-gc.wasm`，章节取自 `bundles/rain.bundle.gz`；`?scene=solar`，WebGPU，52 个实体、39 条轨道；`?scene=city`，WebGL2 回落，232 个实体、151 条轨道。四处都没有控制台报错、异常、失败的请求或 HTTP 错误。第十五章在 tick 1500 于两个后端上各截了一帧，与本地构建画的是同一幅（城市与高架、断后的父亲与八足马、围上来的刺客与车）。
 
 **`tmp/` 清空（2026-12-23）。** 用户：“tmp下面所有的和被项目有关的东西通通删掉”。仓库下被忽略的 `tmp/` 里是历次会话的东西：工具脚本、镜像 `tmp/shadow`、各轮的截图与对比图、发布的草稿与读数、测试留下的临时目录，共约 5.3 GB；选用的图早已在 `docs/assets/` 里，读数在文档与发布页上，工具的输出（`tmp/reference`、`tmp/forms`、`tmp/sculpt`、`tmp/pack`）都由脚本重新生成。全部删除；`tmp/` 目录留着空的，脚本与测试用到时自己建。`AGENTS.md` 里较早的快照行提到的 `tmp/…` 路径从此只是当时的记录。
+
+## 3. `alpha-2026.12.23.2`（2026-12-23）：同一天再发，只重发插件
+
+**用户定**：“1.main 重新提交，现在三个分支保持一致哦”“2.插件重新重发，如果是同一日期的，则按照.version这种方式发”“3.agents md 太大了，凝练一下”。
+
+**命名。** 同一天再发，发布名在日期后面加点号加序号：`alpha-2026.12.23.2`；标签是 `alpha-2026.12.23.2-plugin`；归档分支是 `archive/alpha-2026-12-23.2`。第 2 节里早先写的 `-2` 作废，《分支与发布》按这个改了。
+
+**只重发插件。** 引擎没有变，三条证据：两个插件标签之间 `packages/`、`demo/`、`package.json`、锁文件、`dist/` 与 CI 工作流一行没动（`git diff` 为空，引擎一侧只有打包脚本的一段注释）；`dist/` 的三个文件在两个标签的树里逐字节相同，SHA-256 与引擎发布页的 `SHA256SUMS` 相同（`engine.wasm` `32dfd3de…`、`engine-gc.wasm` `2b4931c6…`、`runtime.js` `1da20e24…`）；`plugin/engine.json` 与上一次逐字节相同。所以不打引擎标签，`dist/` 不重写，页面里的地址不改，绑定不动，只打插件标签。包是 `plugin/` 下已跟踪的 37 个文件加 `SHA256SUMS`，里面没有 `NOTICE`、许可文本，也没有任何编出来的东西——下面说的工具链变动不改变包的一个字节。做法写成《分支与发布》的“只重发插件”七步，这次是第一次照着它发。
+
+**变了什么。** 两个插件标签之间变的是 `plugin/` 下的九个文件与 `llms.txt`，都是对着标准原文的审查（MCP 2026-07-28 与 Agent Plugins 1.1.0）：服务器要求每个请求带 `clientCapabilities`、握手前答 `-32600`、id 不得为 `null`，九个工具的输入 schema 闭合，`observe` 与 `inspect` 标只读，读得到取消；命令行的头注释可执行（`help <命令>`、`--version`、`--help`，不认识的参数被拒并给出最接近的那个）；搭场景的技能改正三处；`llms.txt` 换了标题并改正开头一句。逐项的读数在 `AGENTS.md` 当天下午那条快照行里。插件的版本仍是 `0.1.0`。
+
+**`AGENTS.md` 凝练**（用户的第三条）：674 KB → 229 KB，38 节的标题与次序不变，只留规则、上限、名字与陷阱，顶部加一段导读；被压掉的原文原样存为 `docs/agents-long-form.md`（663 KB，只进不改）。两遍凝练之后，拿长版里的代码名、数字与路径做了一次机械核对，补回 29 个现行文件名与四条规则。
+
+**工具链在途中动了。** 推上去 `49660ab`（凝练与命名那一提交）之后 CI 红了：Pages 的工作流在 `dev` 与 `main` 上（运行 51270423374、51270993295）各败在 Node 517 项里的两项——`tests/license.test.mjs` 报仓库的 `NOTICE` 没带核心库的声明。同一个提交在本机的干净检出里是全过的。原因不在提交：最后一次通过的运行（05:05 UTC）装的是 `moon 0.1.20261207` / `moonc v1.0.0-rc2`，失败的两次（06:54、06:57 UTC）装的是 `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`（2026-12-22 构建）——MoonBit 在两者之间发了新版，CI 每次装最新的，`49660ab` 是新版发布后第一个推上去的提交。rc3 的核心库有 1726 个源文件（rc2 是 1561），`NOTICE` 从 182 行到 235 行：多了改自 Go 的一批文件（`random/pcg.mbt`、`hash/crc64`、`hash/fnv`、`hash/maphash`、`encoding/csv` 的测试向量、`encoding/html`、`mime`、`encoding/pem`、`math/complex`、`net/url` 的测试向量）与 `builtin/double_fma_soft.mbt`（fdlibm），并把 rc2 的三行改写了（`random/random.mbt` 那一行成了四行，musl 的两行重新折行）。上午发布的引擎是用 rc2 构建的，rc2 的核心库里没有这些文件，所以已发布引擎带的声明对它自己的内容是完整的，引擎不用重发。
+
+处理按 2026-12-11 定的做法（`docs/agents-long-form.md` 里工具链那一条）：
+
+1. **从最新核心库重写参考副本**：`core-latest.tar.gz` 下到独立的空目录，`node scripts/dev/licenses.mjs --write --core <that>/core`。只动了 `NOTICE`（+58 / −5 行），`licenses/Apache-2.0.txt` 字节不变（提交 `91dea52`）。rc3 改写了 rc2 的三行，所以只做这一步时，本机（那时还是 rc2）下那两项测试反而红。
+2. **本机升到 CI 的版本**：官方安装脚本先把新版装进 `tmp/` 下的私有目录（`MOON_TOOLCHAIN_ROOT`），在标签的干净检出里用它过一遍门禁，全过之后 `~/.moon` 换成它（`moon 0.1.20261218`、`moonc v1.0.0-rc3`、核心库 `1.0.0-rc3+59b6157b9`）；旧的那一份（686 MB）备份在 `tmp/` 里，随 `tmp/` 清掉，不为旧版保留。换过之后 `node scripts/dev/licenses.mjs` 在本机通过；本机构建、拷贝步骤写出的四个文件与 CI 日志记的 md5 逐个相同（`engine-gc.wasm` 349 142 字节 `711fa5c2`、`engine.wasm` 445 469 字节 `e3ea2bbc`、`runtime.js` 4 190 159 字节 `fdf66ee7`、`demo.js` 7 114 770 字节 `d6d24fc7`）——第 2 节记的“本机写的与 CI 日志记的逐字节相同”在 rc3 上重新成立。
+3. **重新生成的接口文件**：`npm run check` 在 rc3 下重写五个 `pkg.generated.mbti`（头注释的措辞；`CLUSTER_NO_BLOCKS` 写成 `-1.0e+30`），随读数提交入库。`moon fmt` 不再重写它们。
+
+**标签在 `91dea52`。** 它先打在 `49660ab` 上（只在本机，没推过）：那个提交在本机 rc2 下的干净检出里门禁全过（Node 517/517，两个引擎构建各一遍）。CI 红的原因查清之后标签挪到 `91dea52`——发布指向的那个提交，应当在 CI 现在的工具链下也是绿的。两个提交的 `plugin/` 树相同，包的字节一样。
+
+**读回。** 标签的干净检出（git 自己的检出），用的是 rc3，也就是 CI 装的那一版：`npm run check` 0 警告，`npm test` 全过——MoonBit 282/282（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33/33，`packages/runtime` 8/8），Node 517/517（53 个文件，两个引擎构建各一遍）。`node scripts/dev/pack.mjs` 打两遍，zip 逐字节相同。
+
+| 文件 | 大小 | SHA-256 |
+| --- | --- | --- |
+| `a3dfm-plugin-alpha-2026.12.23.2.zip` | 139 KiB | `9556f55596702e998cd8574be5228548fba53001faf66861f040eca389c8602f` |
+| `a3dfm-plugin-alpha-2026.12.23.2.zip.sha256` | 102 字节 | `9bdb70c8dff84e3e0d939c0b085c75599a35afcfb1c8bf389e06ab690c0205c1` |
+| `llms.txt` | 79 KiB | `a4416eb1fed86953ac3d3edf84fbe7e9719e8a60acd4812eb71d9dbdbd695639` |
+
+发布页先存草稿，附件经 API 下载回空的目录；下载回来的包在仓库之外核了 41 项，全部成立。字节：zip 的摘要等于 `.sha256` 附件、等于本地构建；`llms.txt`（80 524 字节）与标签里的逐字节相同。包内：它自己的校验和 37 个文件全对，每个文件都与标签里的相同，`bin/a3dfm.mjs` 的可执行位还在。命令行（只给它 `PLUGIN_ROOT` 与 `PLUGIN_DATA`）：`version` 报 `a3dfm 0.1.0 (the release alpha-2026.12.23)`；`doctor` 认出绑定的 `alpha-2026.12.23`（Protocol 74 / Plan 75）并把引擎加载起来；`help lint` 与 `lint --help` 印出同一份说明，没有的命令退出 2；`lint --tickk` 被拒并提示 `did you mean --tick?`；`lint` 示例场景 `orbital.mjs` 无错误（248 332 个三角形）；`schema` 打印的与 `llms.txt` 逐字节相同；`mcp --tools` 九个工具（4 760 字节）。钩子七项：不是引擎的工程无意见，像引擎的工程没有规范卡就改 `packages/` 被拒，`--format claude` 下理由在 stderr、退出 2，解析不了的事件、读不出的调用、没有卡的提交都无意见。MCP 九项：握手前 `-32600`，`server/discover` 说 2026-07-28，缺 `clientCapabilities` 答 `-32602`，`tools/list` 九个工具、schema 全部闭合、`observe` 与 `inspect` 只读，`gym` 收到不认识的参数 `tick` 被按名字拒绝，id 为 `null` 答 `-32600`，旧客户端握手后同样九个工具，每条回答都是 JSON-RPC 2.0、stderr 为空。联网六项：`engine install --way cdn` 先核实绑定的 CDN 地址在服务这个发布才给出页面要加的几行；页面写着这个地址的空工程里 `doctor` 从它加载，取来的三个文件摘要等于绑定；空的 npm 工程里 `engine install` 跑的是 `npm install <引擎标签的 archive 地址>`，装进 `node_modules/a3dfm/dist/` 的三个文件摘要等于绑定，`doctor` 在那个工程里把它加载起来。
+
+然后发布为预发布（2026-12-23 18:26 CST）。`releases/download/alpha-2026.12.23.2-plugin/` 上三个文件都是 200，与构建逐字节相同。归档分支 `archive/alpha-2026-12-23.2` 打在 `91dea52` 上。
+
+**新工具链上的门禁。** CI 的构建工作流在 `91dea52` 上转绿（`dev`：运行 51275954172）。GPU 门禁按路径过滤，不会被这次的推送触发，而站点即将第一次由新编译器构建部署，所以手动触发了一次带十五章 `compare` 的（运行 51275963567，SwiftShader）：`wgsl` 14 个着色器模块有效；`physics` 254 条判定 × 两个后端全过，GL error 0、WebGPU 报错 0；`compare` 十五章两个后端逐章一致，重复与次序 60/60。254 条判定的读数与上一次通过的运行（51230296995，`8d238f9`，rc2 构建的页面层）逐行相同。本机真机（Intel UHD 730，HeadlessChrome 158；私有的浏览器与开发服，没碰另一个会话的端口）上同一构建：`wgsl` 14，`physics` 254 × 2 全过，`compare` 十五章一致 60/60；雨夜一章的摘要是 `383a63e49c9cc9da / fa1ccafa5df7ff90`，blackhole 是 `0839fda6c51ed91a / 3bc9a012e5cda2c4`，与文档里记下的相同，其余十三章没有成对的记录可对。GPU 门禁此前只有推送触发的运行，不带 `compare`；这次两个环境的摘要记在这里，供下次比对：
+
+```text
+            SwiftShader (CI 51275963567)       hardware (Intel UHD 730)
+studio      c7a06771272d0afb / 36f545870b5c5b15   20af40d6ace6bb5c / ca4369e218031cc4
+lens        690d18c7a86aabb3 / cf0e65f3b47eb46f   1da15cc13b84e77d / 37280bc52c0d2b73
+forge       560dad40b22c1f72 / 1cc24860ef26dc46   29643eff55bea709 / 1c15284bb0e15b65
+gallery     a890df5071b91e20 / 38e32bc78084ee09   b03b81ed45e58c0f / 7daecdb225cdd8a4
+orrery      0bce2380bd1049dc / 724f59f69a8b0e9a   9d2a43ad20f505a5 / 02eb8d8ba7c8a3a1
+physics     56dd18c9b9a4c46f / f9ee13c59b9e4aa5   a434f9d819ce0a6c / 28701e4018496b74
+atmosphere  da20a5793003a331 / 1c01b233c1fafa6f   7eea29950c860b87 / 0f6ef0b522e7f173
+atrium      0a1f723627fa6cc2 / 743001e747accad7   d0e4f6d1f588ac9b / 58fa022ae189d21a
+solar       0ba8ee684e86db28 / fb75145e49066f00   e18b339a35608f98 / d87d9fde410036da
+assembly    485f4385d263e0e5 / 0bc2effa708463e2   60b13dbe80c1e5f4 / 1ece082f78ee6fb9
+pelican     91d01e6d0517043d / b3985461ca707b2d   aaafd5f9621f135b / 87acc2b3a784acc5
+blackhole   9644098a1c1769e6 / 690ece503201f3b8   0839fda6c51ed91a / 3bc9a012e5cda2c4
+city        f92f520c3f4351ae / da476d5658465db0   aa570a94f57592bc / 42e4b504ff94673e
+yggdrasil   9081ed4c82ce5162 / c28ec7e798c066b5   f0a1be049e22fd02 / dc9807ce84ba8c4c
+rain        3f274bd8d035d52e / b583692cb7f52766   383a63e49c9cc9da / fa1ccafa5df7ff90
+```
+
+（每对是 WebGL2 / WebGPU；两个后端的绘制数与三角形数逐章相同。）
+
+**`main` 与三个分支。** 用户：“main 重新提交，现在三个分支保持一致哦”。`main` 从 `49660ab` 快进到 `91dea52` 并推送（GPU 门禁绿了之后才推）。Pages 的工作流（运行 51309164713）通过——`moon fmt --check`、`npm run check`、`npm test`、十五章烘成包——构建 12 分 17 秒、部署 16 秒；这是站点第一次由 `moonc` rc3 构建。线上读回：页面 200（15 451 字节），`<meta name="a3dfm-engine">` 仍指向 `alpha-2026.12.23-engine` 的 CDN `dist/`，引擎还是上午发布的字节（jsDelivr 上三个文件都是 200、带 `Access-Control-Allow-Origin: *`、两个 wasm 的类型是 `application/wasm`、摘要等于绑定），十五张章节卡，`demo.js` 7 114 770 字节（md5 `d6d24fc7`，与 CI 日志、与本机构建相同），`NOTICE` 17 388 字节（写的是 `1.0.0-rc3+59b6157b9; 1726 source files`），`bundles/index.txt` 十五行。在这台机器的真机浏览器里（HeadlessChrome 158，Intel UHD 730）打开四处，都没有控制台报错、异常、失败的请求或 HTTP 错误：默认页是参考场景，WebGPU，tick 0，17 个实体，状态哈希 `978b6e9a84d793d4`，与一直记录的相同；`?scene=rain` 499 个实体，`0b717e54b082cdce`；`?scene=solar` 52 个，`1861a6c70d7500a6`；`?scene=city` 232 个，`c471d4f965089fae`——这次在 WebGPU 上，第 2 节记的那一次是 WebGL2 回落（回落只在 WebGPU 设备丢失或建不出来时发生）。四处与本机同一构建上读到的相同。读数提交之后 `main`、`dev`、`alpha-2` 停在同一个提交上。
+
+**没做的，留着的。**
+
+- 包里的 `version` 与 `doctor` 报的是插件的版本 `0.1.0` 和它**绑定**的引擎发布 `alpha-2026.12.23`，所以 `.2` 的包与第一次的包自报相同；区分它们看 zip 的名字与校验和。要不要让版本号跟着发布动，由用户定。
+- `help` 印出的命令行是头注释里的原样，写作仓库里的路径 `plugin/bin/a3dfm.mjs`。
+- `bin/a3dfm.mjs` 在包里的权限位取自检出（这台机器 umask 002 下是 775，CI 上是 755），所以同一个提交在不同机器上打出的 zip 字节会不同；`pack.mjs` 应当把它固定成提交里的那一个，留到下次动打包脚本时一起做。
+- 外层工作区的 `agentfield-min` 与这台机器共用 `~/.moon`，没有在 rc3 下重新验证。

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "asdshuaishuai/a3dfm/packages/core"
 
 import {
@@ -78,7 +78,7 @@ pub const CLUSTER_MAGIC : Int32 = 0x434C5354
 
 pub const CLUSTER_MAX_RUNS : Int32 = 64
 
-pub const CLUSTER_NO_BLOCKS : Float = -1e+30
+pub const CLUSTER_NO_BLOCKS : Float = -1.0e+30
 
 pub const CLUSTER_PLANE_FLOATS : Int32 = 6
 

@@ -44,7 +44,7 @@
 2. `plugin/engine.json` 不动：绑定还是上一次的引擎发布，三条地址与三个摘要都不变；`dist/` 不重写，`demo/web/index.html` 的 `<meta name="a3dfm-engine">` 不改。
 3. 在发布提交上只打一个标签 `<发布>.<序号>-plugin`，**先只在本地**。在标签的干净检出里（同上面第 6 步）跑 `npm run check`、`npm test`，再 `node scripts/dev/pack.mjs` 打包：它从 HEAD 上的插件标签取发布名，zip 是 `a3dfm-plugin-<发布>.<序号>.zip`。
 4. 推标签；建一个 GitHub 预发布，先存草稿：挂 `a3dfm-plugin-<发布>.<序号>.zip` 与它的校验和，另挂这个提交的 `llms.txt`——插件的 `schema` 打印的就是它，而引擎发布页上的那一份是引擎那次发布的。附件下载回空的目录逐字节核对，解压后 `bin/a3dfm doctor`、`version`、`lint`、`schema`、`mcp --tools` 各跑一遍，再发布为预发布。
-5. 引擎与着色器没动，`wgsl` / `physics` / `compare` 不重跑；绑定没动，jsDelivr 上三个文件的状态与摘要再读一遍即可。
+5. 引擎与着色器没动，`wgsl` / `physics` / `compare` 不重跑；绑定没动，jsDelivr 上三个文件的状态与摘要再读一遍即可。**例外是工具链动了。** 站点的页面层由 CI 当天装的工具链构建，编译器换了版本就不算“没动”：GPU 门禁按路径过滤，不会为这样的推送醒来，要手动触发一次带上 `compare` 的（`gh workflow run gpu-gate.yml --ref dev -f run_compare=true`），绿了再推 `main`，真机上也重跑一遍（2026-12-23 发 `.2` 时就是这样）。
 6. 建归档分支 `archive/alpha-<年-月-日>.<序号>`，推送。
 7. 读数写回《发布记录》，提交推送 `dev`，`main` 与 `alpha-2` 跟上。
 

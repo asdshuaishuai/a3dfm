@@ -13,7 +13,7 @@
 - **直达第 13 章 · 暮光港湾 · 浮光之城**：<https://asdshuaishuai.github.io/a3dfm/?scene=city>
 - **直达第 14 章 · 黑龙尼德霍格与世界之树**：<https://asdshuaishuai.github.io/a3dfm/?scene=yggdrasil>
 - **直达第 15 章 · 雨夜奥丁阻击战 · 父亲断后**：<https://asdshuaishuai.github.io/a3dfm/?scene=rain>
-- **当前发布 `alpha-2026.12.23`**（预发布；发布按日期命名，一次发布两个标签，都打在发布线 `alpha-2` 上）：引擎产物在 [`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在引擎标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin)（`a3dfm-plugin-alpha-2026.12.23.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎）；完整的[《使用说明》](docs/usage.md)。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）
+- **当前发布 `alpha-2026.12.23`**（预发布；发布按日期命名，一次发布两个标签，都打在发布线 `alpha-2` 上）：引擎产物在 [`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在引擎标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)（`a3dfm-plugin-alpha-2026.12.23.2.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎；同一天重发的插件——引擎没变，所以引擎的标签不动）；完整的[《使用说明》](docs/usage.md)。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）
 
 **当前版本**（Protocol 74 / Plan 75，2026-12-23；`main` 与 `dev` 是同一个提交：2026-12-23 这次发布算一个里程碑，`main` 合入了它之后的第 15 章九镜头版、它的加强与这次发布，展厅随之重新部署）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/archive/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；alpha 的发布线是分支 `alpha-2`：第一个发布是标签 `alpha-0.1`（2026-12-21），从 `alpha-2026.12.23`（2026-12-23）起发布按日期命名、一次两个标签——引擎产物与 agent 插件各一个。怎么用见[《使用说明》](docs/usage.md)。
 
@@ -24,7 +24,7 @@
 完整的说明在[《使用说明》](docs/usage.md)（随发布物一起发）。三条路：
 
 - **接进网页**：引擎是个普通的 web 依赖包，三种引入任选，接好以后写法一样。**CDN**——页面里一行 import map，指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`；**npm**——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`（从 GitHub 的引擎标签装，纯 HTTPS，不需要发包），引擎在 `node_modules/a3dfm/dist/`；**离线**——从[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放进工程。`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。写法见《使用说明》第 2.1 节与[插件的 README](plugin/README.md)；让 agent 替你接：`node plugin/bin/a3dfm.mjs engine install`。
-- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<发布>.zip`，挂在插件标签的发布页上（[`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin)）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件绑定引擎的一个发布（`plugin/engine.json`）而不内置它：项目里的引擎是它就原地用，是别的发布就由 `a3dfm engine install` 升级或降级，工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
+- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<发布>.zip`，挂在插件标签的发布页上（[`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件绑定引擎的一个发布（`plugin/engine.json`）而不内置它：项目里的引擎是它就原地用，是别的发布就由 `a3dfm engine install` 升级或降级，工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
 - **从源码构建**：见下文“本地构建与运行”。
 
 ---
@@ -156,7 +156,7 @@ node scripts/dev/pack.mjs  # 把 agent 插件打成 zip（tmp/pack/a3dfm-plugin-
 
 ## 分支与发布
 
-仓库只有四个长期分支：`main`（当前版本，推送即部署展厅）、`dev`（日常开发落在这里）、发布线 `alpha-2`，和每次发布一个的归档分支 `archive/alpha-<年-月-日>`。发布按日期命名、一次两个标签（引擎产物与 agent 插件）；做法见[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么、量到了什么见[《发布记录》](docs/releases.md)。
+仓库只有四个长期分支：`main`（当前版本，推送即部署展厅）、`dev`（日常开发落在这里）、发布线 `alpha-2`，和每次发布一个的归档分支 `archive/alpha-<年-月-日>`。发布按日期命名、一次两个标签（引擎产物与 agent 插件），同一天再发是 `.2`，引擎没变时只重发插件；做法见[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么、量到了什么见[《发布记录》](docs/releases.md)。
 
 ## 文档
 

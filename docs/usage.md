@@ -2,7 +2,7 @@
 
 > **给谁**：想把引擎接进网页的开发者，和用引擎搭场景的 agent（以及写 agent 的人）。这一份只讲**怎么用**：拿到什么、怎么接、接口是什么、规则是什么、工具怎么使、哪里会出问题。为什么这样设计、量出来的数与证据在别处（见文末“去处”）。
 >
-> **对应的版本**：`alpha-2026.12.23`，Protocol 74 / Plan 75，2026-12-23。**发布按日期命名，一次发布两个标签**：[`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine) 是引擎的发布物，[`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin) 是 agent 插件的包；两个标签打在同一个提交上，发布线是分支 `alpha-2`。这是**预发布**的 alpha：API 会变，性能与兼容性没有保证。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）。
+> **对应的版本**：`alpha-2026.12.23`，Protocol 74 / Plan 75，2026-12-23。**发布按日期命名，一次发布两个标签**：[`alpha-2026.12.23-engine`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine) 是引擎的发布物，[`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin) 是 agent 插件第一次的包；插件随后在同一天重发为 [`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)（引擎没有变，只重发了插件）。标签都打在发布线 `alpha-2` 上。这是**预发布**的 alpha：API 会变，性能与兼容性没有保证。上一个发布是 [`alpha-0.1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-0.1)（2026-12-21）。
 
 ## 0. 三十秒版
 
@@ -35,7 +35,7 @@
 | `runtime.js` | 运行时（ESM）：加载器、命令的桥接、两个渲染器 | 带 |
 | `llms.txt` | API 规格：每条命令的参数、范围与规则（插件里 `node bin/a3dfm.mjs schema` 打印的是同一份，逐字节相同） | 用 agent 时 |
 | `quickstart.zip` | 最小示例（`index.html`——第 2.1 节的原文——加上面三个文件） | 可选 |
-| `a3dfm-plugin-alpha-2026.12.23.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha-2026.12.23-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
+| `a3dfm-plugin-alpha-2026.12.23.2.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha-2026.12.23.2-plugin`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin) 的发布物（同一天重发的那一次；引擎没变，所以引擎的标签不动），也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
 | `LICENSE`、`NOTICE`、`Apache-2.0.txt`、`SHA256SUMS` | AGPL 全文、第三方声明、Apache-2.0 全文（发布页上是平铺的文件名，仓库里它在 `licenses/` 下）、三个引擎文件的校验和 | 再分发时带上 |
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**声明里“对应源代码”一行写的是引擎标签：在它的检出里 `npm run build`，得到的就是这三个文件，逐字节相同。
@@ -669,4 +669,4 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 - **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`agentfield-engine-design.md`](agentfield-engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md)。
 - **规范**：[`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md)。
 - **哈希**：[`deterministic-hash-spec.md`](deterministic-hash-spec.md)。
-- **发布**：按日期命名，一次发布两个标签——引擎 `<发布>-engine`、agent 插件 `<发布>-plugin`——打在发布线 `alpha-2` 的头上。这次是 `alpha-2026.12.23`：[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)、[插件的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-plugin)。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。
+- **发布**：按日期命名，一次发布两个标签——引擎 `<发布>-engine`、agent 插件 `<发布>-plugin`——打在发布线 `alpha-2` 的头上。这次是 `alpha-2026.12.23`：[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23-engine)、[插件的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha-2026.12.23.2-plugin)（同一天重发的 `alpha-2026.12.23.2-plugin`：引擎没变，只重发插件；同日再发用 `.2`）。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。

@@ -73,8 +73,10 @@ async function walked(prefix = `${PLUGIN}/`) {
 
 // the release the package belongs to: the plugin's tag on the commit it is made from, without
 // its `-plugin` (a release has two tags named by date, the engine's and the plugin's, and the
-// release line is tagged before the package is made); a commit tagged the first way round gives
-// that tag; else null and package.json's version stands in
+// release line is tagged before the package is made; a day's second release adds its number
+// after a dot, alpha-2026.12.23.2, and when only the plugin is released again the plugin's tag
+// is the only one); a commit tagged the first way round gives that tag; else null and
+// package.json's version stands in
 export function releaseName() {
   try {
     const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n").filter(Boolean);

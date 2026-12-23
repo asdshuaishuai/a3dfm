@@ -12,7 +12,7 @@
 
 页面写了它加载什么，就以页面为准。工程里还没有引擎时，工具不偷偷下载一份自己用，而是拒绝并说清下一步：`a3dfm engine install` 按工程的方式把它集成进去——有 `package.json` 的走包管理器，没有的把发布页的三个文件放进 `engine/`（`--way cdn` 只给页面要加的几行）。这之前有两个例外，给开发和离线用：环境变量 `A3DFM_ENGINE_HOME` 指的目录，和仓库检出里的 `_build`（插件和引擎一起开发的地方），同样按绑定的发布核对。
 
-> 三种引入都不经过 npm 仓库。**发布按日期命名，一次发布两个标签**：`<阶段>-<年.月.日>-engine` 是引擎产物，`<阶段>-<年.月.日>-plugin` 是本插件——这次是 `alpha-2026.12.23`（预发布）。引擎的三个文件随引擎标签提交在 `dist/` 里，文件里“对应源代码”一行写的也是这个标签，所以在标签上重新构建，得到的就是 `dist/` 里的字节：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`，纯 HTTPS）。早先的 `alpha-0.1` 早于这个约定，带着文件的是补的第二个标签 `alpha-0.1-dist`。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
+> 三种引入都不经过 npm 仓库。**发布按日期命名，一次发布两个标签**：`<阶段>-<年.月.日>-engine` 是引擎产物，`<阶段>-<年.月.日>-plugin` 是本插件——引擎是 `alpha-2026.12.23`（预发布）；本插件同一天重发为 `alpha-2026.12.23.2`（同日再发在日期后加点号加序号；引擎没变，所以只重发了插件）。引擎的三个文件随引擎标签提交在 `dist/` 里，文件里“对应源代码”一行写的也是这个标签，所以在标签上重新构建，得到的就是 `dist/` 里的字节：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha-2026.12.23-engine/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`，纯 HTTPS）。早先的 `alpha-0.1` 早于这个约定，带着文件的是补的第二个标签 `alpha-0.1-dist`。`a3dfm` 至今没有发到 npm（`package.json` 是 `private`），发不发由你定——不发也三种都能走。
 
 ## 把引擎接进页面
 
@@ -24,7 +24,7 @@
 | **npm** | `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha-2026.12.23-engine.tar.gz`（pnpm / yarn / bun 同理） | 有构建的工具链（Vite、webpack……） |
 | **离线** | 三个文件（`runtime.js`、`engine-gc.wasm`、`engine.wasm`）放进工程 | WebView、内网、不能联网的页面 |
 
-当前绑定 `alpha-2026.12.23`；引擎标签是 `alpha-2026.12.23-engine`，插件标签是 `alpha-2026.12.23-plugin`（本插件的包挂在它的发布页上：`a3dfm-plugin-alpha-2026.12.23.zip`）。地址和三个文件的 SHA-256 都在 `engine.json` 里。**让 agent 替你接**：在工程里跑 `node bin/a3dfm.mjs engine install [--way cdn|npm|offline]`，它按工程自己的方式引入绑定版本（npm 工程跑包管理器、CDN 给出 import map、离线把文件放进 `engine/`），并给出页面要加的几行。
+当前绑定 `alpha-2026.12.23`；引擎标签是 `alpha-2026.12.23-engine`，插件标签是 `alpha-2026.12.23.2-plugin`（本插件的包挂在它的发布页上：`a3dfm-plugin-alpha-2026.12.23.2.zip`，另挂这个提交的 `llms.txt`）。地址和三个文件的 SHA-256 都在 `engine.json` 里。**让 agent 替你接**：在工程里跑 `node bin/a3dfm.mjs engine install [--way cdn|npm|offline]`，它按工程自己的方式引入绑定版本（npm 工程跑包管理器、CDN 给出 import map、离线把文件放进 `engine/`），并给出页面要加的几行。
 
 **CDN**
 

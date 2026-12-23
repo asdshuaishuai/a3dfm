@@ -182,11 +182,13 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
   assert.ok(Number.isInteger(lock.protocol) && Number.isInteger(lock.plan));
   assert.deepEqual(Object.keys(lock).sort(), ["cdn", "github", "npm", "plan", "protocol", "release", "sha256", "version"]);
   // a release is named by its date, its stage before it (alpha-2026.12.23; a second release
-  // on a day adds its number: alpha-2026.12.23-2), and has two tags: the engine's and the
-  // plugin's, its name and the product. The package the plugin is named after, the repository
+  // on a day adds its number after a dot: alpha-2026.12.23.2 — `-2` until the user set the dot
+  // on 2026-12-23), and has two tags: the engine's and the plugin's, its name and the product —
+  // or the plugin's alone, when only the plugin is released again and the engine it binds did
+  // not move (alpha-2026.12.23.2-plugin). The package the plugin is named after, the repository
   // the manifest names: the engine's release page, and a CDN mirroring the engine's tag, the
   // one that carries the release's files in dist/
-  assert.match(lock.release, /^(?:[a-z]+-)?\d{4}\.\d{2}\.\d{2}(?:-\d+)?$/);
+  assert.match(lock.release, /^(?:[a-z]+-)?\d{4}\.\d{2}\.\d{2}(?:[.-]\d+)?$/);
   assert.equal(lock.github, `${manifest.repository}/releases/download/${lock.release}-engine/`);
   const repository = manifest.repository.replace(/^https:\/\/github\.com\//, "");
   assert.match(lock.cdn, new RegExp(`^https://cdn\\.jsdelivr\\.net/gh/${quoted(repository)}@${quoted(lock.release)}-engine/dist/$`));

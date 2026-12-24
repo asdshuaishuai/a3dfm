@@ -73,9 +73,14 @@ import { faults as toolchainFaults, installed as toolchainHere, pinned as toolch
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const CDP_URL = process.env.CDP_URL ?? "http://127.0.0.1:9333";
 const NAME = "a3dfm";
-// the page the guide shows a visitor first
+// the page the guide shows a visitor first, and the places read by default: the bare page and three chapters
 const PLACES = ["studio", "rain", "solar", "city"];
 const TICK = 120;
+
+// the places `live` reads for the chapters asked for: the bare page, which opens the chapter the
+// page opens by itself — the first of the guide's, whatever chapters were asked for — and each
+// chapter by its address
+export const placesOf = (scenes) => [{ query: "", wanted: PLACES[0] }, ...scenes.map((scene) => ({ query: `?scene=${scene}`, wanted: scene }))];
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const pluginZip = (plugin) => `${NAME}-plugin-${plugin}.zip`;
@@ -767,8 +772,7 @@ export async function live({ site, scenes = PLACES, tick = TICK, against = null,
     await tab.start();
     // the chapters the page lists, read once it is up: each is baked, and served
     const bakedAll = (listed) => found.add("every chapter the page lists is baked, and served", listed.length > 0 && index.status === 200 && listed.every((scene) => baked.has(scene)), index.status !== 200 ? `bundles/index.txt answers HTTP ${index.status}: the site was not baked (npm run bake, after npm run build)` : list(listed.filter((scene) => !baked.has(scene))) || `the page lists ${list(listed)}`);
-    for (const query of ["", ...scenes.map((scene) => `?scene=${scene}`)]) {
-      const wanted = query ? query.slice("?scene=".length) : scenes[0];
+    for (const { query, wanted } of placesOf(scenes)) {
       const name = query || "the bare page";
       tab.hear();
       await tab.navigate(`${origin}${query}`);

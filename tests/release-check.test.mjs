@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { PAGE_READ, PAGE_SEEK, PAGE_SCENES, build, contentOf, judgeEngine, judgePlugin, publicAddresses, readZip, runs } from "../scripts/check/release.mjs";
+import { PAGE_READ, PAGE_SEEK, PAGE_SCENES, build, contentOf, judgeEngine, judgePlugin, placesOf, publicAddresses, readZip, runs } from "../scripts/check/release.mjs";
 import { DIST_FILES } from "../scripts/dev/dist.mjs";
 import { ZIPPED_IN } from "../scripts/dev/pack.mjs";
 import { quickstart } from "../scripts/dev/quickstart.mjs";
@@ -230,6 +230,13 @@ test("build judges a tree without building it, and as a command says what is apa
     assert.equal(refused.status, 2, argv.join(" "));
     assert.match(refused.stderr, /^release: usage: node scripts\/check\/release\.mjs build/);
   }
+});
+
+// the bare page opens the chapter the page opens by itself, whatever chapters were asked for:
+// asked for flange alone, it is still studio's hash that is read there (2026-12-24)
+test("the places live reads: the bare page opens the page's own first chapter, then each chapter asked for", () => {
+  assert.deepEqual(placesOf(["flange"]), [{ query: "", wanted: "studio" }, { query: "?scene=flange", wanted: "flange" }]);
+  assert.deepEqual(placesOf(["rain", "solar"]).map((place) => place.query), ["", "?scene=rain", "?scene=solar"]);
 });
 
 // 2026-12-24: a brace left out of the source evaluated in the page made every read of it throw,

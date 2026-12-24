@@ -1,6 +1,6 @@
 /*! a3dfm (Agent Operate 3D with Moon) https://github.com/asdshuaishuai/a3dfm
  * License: GNU Affero General Public License, version 3 only (AGPL-3.0-only); see LICENSE
- * Corresponding source: https://github.com/asdshuaishuai/a3dfm/tree/alpha.26.12.23
+ * Corresponding source: https://github.com/asdshuaishuai/a3dfm/tree/alpha.26.12.24
  * Contains code compiled from the MoonBit core library (moonbitlang/core 1.0.0-rc3+59b6157b9), Copyright 2026 International Digital Economy Academy, under the Apache License, Version 2.0; see NOTICE and licenses/Apache-2.0.txt
  * Contains parts of the MoonBit compiler's runtime, Copyright (C) 2024 International Digital Economy Academy, conveyed under the MIT License by the compiler's license exception; see NOTICE
  */

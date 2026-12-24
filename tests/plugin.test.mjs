@@ -13,7 +13,7 @@ import { DIST_FILES, checkDist, stageDist } from "../scripts/dev/dist.mjs";
 import { quickstart, quickstartPage } from "../scripts/dev/quickstart.mjs";
 import { TOOL_LIST } from "../plugin/lib/mcp.mjs";
 import { checkAbi, compatibilityFaults } from "../plugin/lib/engine.mjs";
-import { addresses, engineVersion, fromNpm, midnight, npmVersion, pluginVersion } from "../plugin/lib/versions.mjs";
+import { addresses, compareEngine, engineVersion, fromNpm, midnight, npmVersion, pluginVersion } from "../plugin/lib/versions.mjs";
 import { MCP_MODERN, bytes, mcpClient } from "./helpers.mjs";
 
 // The agent plugin (plugin/): that it is one an Agent Plugins client can load, that the package
@@ -206,7 +206,8 @@ test("plugin/ is an Agent Plugins 1.1.0 plugin a client can load from the direct
   assert.equal(pluginVersion(PLUGIN_VERSION)?.engine, lock.version, "the plugin's version names the engine version it follows");
   assert.ok(Number.isInteger(lock.protocol) && Number.isInteger(lock.plan));
   assert.deepEqual(lock.abi, { protocol: lock.protocol, plan: lock.plan }, "a release is written against the engine version it follows");
-  assert.deepEqual(lock.compatible, [], "the first release under this rule runs on its engine version alone: nothing came before it that was not renamed away");
+  // the window is the lock's own: every older version is older than the one before it, newest first (the first release under this rule, alpha.26.12.23, ran on its engine version alone; from alpha.26.12.24 on the release before is in the window)
+  for (const [index, entry] of lock.compatible.entries()) assert.ok(compareEngine(entry.version, index ? lock.compatible[index - 1].version : lock.version) < 0, `${entry.version} is older than the one before it in the window`);
   assert.deepEqual(compatibilityFaults(lock), []);
   // the addresses are the version's: its release page, a CDN mirroring its tag (the one that
   // carries its files in dist/), and the archive of that tag's tree for a package manager
@@ -403,6 +404,9 @@ test("the package is what the commit holds, under one directory, with sums that 
 // — where it is, what it calls itself, why not, the versions the plugin runs on, and the way to
 // upgrade — as the command line prints it (`error: ` before it) or as `engine install` says it
 const runsOn = (older = []) => `This plugin follows engine ${VERSION} and runs on it${older.length ? ` and on the older ${older.join(", ")}` : ""} — ${1 + older.length} of at most 5 engine versions`;
+// what `doctor` and `engine` say of the window, as a regular expression's source: the older versions
+// each with the Protocol / Plan it spoke when it was released
+const theWindow = `and runs on it${LOCK.compatible.length ? ` and on the older ${LOCK.compatible.map((entry) => `${quoted(entry.version)} \\(Protocol \\d+ / Plan \\d+\\)`).join(", ")}` : ""} — ${1 + LOCK.compatible.length} of at most 5 engine versions`;
 const reminder = (where, named, why, upgrade, printed = true) => `${printed ? "error: " : ""}${where} holds ${named}, which is not compatible with this plugin (${PLUGIN_VERSION}): ${why}. ${runsOn()}. ${upgrade}; or use the plugin release that belongs to the engine this project has.\n`;
 const FILES = "(runtime.js, engine-gc.wasm, engine.wasm)";
 // the way to an engine at hand, as a project without one is told it, and as one that points at the
@@ -796,7 +800,7 @@ test("a project with no engine is refused, with the way to bring it in; engine i
     writeFileSync(join(root, "engine.json"), `${JSON.stringify(lock, null, 2)}\n`);
     const noCdn = await run(["engine", "install", "--way", "cdn"], { ...env, PLUGIN_DATA: join(data, "no-cdn") }, page);
     assert.equal(noCdn.status, 1);
-    assert.equal(noCdn.stdout, "the address named for engine alpha.26.12.23, http://127.0.0.1:1/, serves nothing a tool can reach: a page cannot load the engine from it yet. a3dfm engine install --way offline brings it in as the project's own files instead (from http://127.0.0.1:1/)\n".replace("alpha.26.12.23", VERSION));
+    assert.equal(noCdn.stdout, "the address named for engine alpha.26.12.24, http://127.0.0.1:1/, serves nothing a tool can reach: a page cannot load the engine from it yet. a3dfm engine install --way offline brings it in as the project's own files instead (from http://127.0.0.1:1/)\n".replace("alpha.26.12.24", VERSION));
     assert.equal(existsSync(join(data, "no-cdn", "engine")), false, "an address that serves nothing leaves nothing behind");
     assert.deepEqual(readdirSync(page), []);
     // forget drops what a tool kept
@@ -1024,8 +1028,8 @@ test("the command line's header is its one description: help prints a command's 
   const version = JSON.parse(run("--version", "--json").stdout);
   // the plugin's own version, and apart from it the engine version it follows
   assert.equal(version.a3dfm, PLUGIN_VERSION);
-  assert.deepEqual(version.follows, { engine: VERSION, runsOn: [VERSION] });
-  assert.match(run("engine").stdout, new RegExp(`^this plugin \\(${quoted(PLUGIN_VERSION)}\\) follows engine ${quoted(VERSION)} \\(Protocol \\d+ / Plan \\d+\\)\nand runs on it and on no older version — 1 of at most 5 engine versions\n`));
+  assert.deepEqual(version.follows, { engine: VERSION, runsOn: [VERSION, ...LOCK.compatible.map((entry) => entry.version)] });
+  assert.match(run("engine").stdout, new RegExp(`^this plugin \\(${quoted(PLUGIN_VERSION)}\\) follows engine ${quoted(VERSION)} \\(Protocol \\d+ / Plan \\d+\\)\n${theWindow}\n`));
   assert.match(run("-v").stdout, new RegExp(`^a3dfm ${version.a3dfm.replace(/\./g, "\\.")}`));
   // a flag a command does not take ends it before anything runs, with the one meant and its own lines
   const scene = join(PLUGIN, "scenes", "orbital.mjs");

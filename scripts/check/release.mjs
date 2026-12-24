@@ -40,12 +40,21 @@
 //            holds them to a reading kept before (the same command on the release commit's own
 //            demo server), which is how "what is live is what was released" is said — the backend
 //            is the browser's to choose, and is kept but not compared
+//   quickstart the quickstart an engine page carries, as a visitor opens it: unzipped and served,
+//            the guide's own page runs the guide's scene on the zip's own three files — on both
+//            backends and both builds (WebGL2 by hiding navigator.gpu before the page runs, the
+//            plain build by not serving engine-gc.wasm, which the loader falls back from). Read:
+//            one orb, and the state hash the same files give in Node on the page's own command
+//            lines. The page is not rewritten for it: after its last line it hands what it made
+//            to the window. The picture is not read — nothing in a renderer's surface gives a
+//            pixel back
 //
 //   node scripts/check/release.mjs build [--tree <dir>] [--no-build]
 //   node scripts/check/release.mjs pack [--tree <dir>] [--out tmp/release]
 //   node scripts/check/release.mjs assets <tree> <out> <engine assets> <plugin assets> [--work tmp/release/work]
 //   node scripts/check/release.mjs public <plugin assets> [--work tmp/release/public] [--gone <version>,<version>]
 //   node scripts/check/release.mjs live <site> [--scenes studio,rain,solar,city] [--tick 120] [--against <json>] [--reading tmp/release/live.json]
+//   node scripts/check/release.mjs quickstart <quickstart.zip> [--work tmp/release/quickstart]
 //
 // `<tree>` is a checkout of the release commit that is git's own (`git worktree add --detach
 // tmp/release/src <commit>`), built (`build`) and packed (`pack`) — and, for the reading `live`
@@ -59,7 +68,8 @@ import { createHash } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { createServer } from "node:http";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32, inflateRawSync } from "node:zlib";
 import { engineVersion, midnight, npmVersion } from "../../plugin/lib/versions.mjs";
@@ -568,6 +578,8 @@ export const PAGE_SCENES = `() => JSON.stringify((window.agentfield?.scenes ?? [
 
 // what a browser reported while a page was open: its errors, and every wasm it was asked for
 const empty = () => ({ errors: [], wasm: [], asked: new Map() });
+// no WebGPU for a page: the engine's loader and the page both fall back to WebGL2
+const NO_GPU = "Object.defineProperty(Navigator.prototype, \"gpu\", { get() { return undefined; } });";
 // a wasm's URL says whether it is the engine's
 const isWasm = (url) => /\.wasm$/.test(url);
 
@@ -625,6 +637,8 @@ async function openCdp(url) {
       await send("Network.setCacheDisabled", { cacheDisabled: true });
     },
     navigate: (target) => send("Page.navigate", { url: target }),
+    // from here on a page starts without WebGPU, and falls back to WebGL2, as gpu.mjs makes it
+    hideGpu: () => send("Page.addScriptToEvaluateOnNewDocument", { source: NO_GPU }),
     // what the page shows a visitor; the page stopped and shown at a tick, as its plan says; the
     // chapters it lists; anything else, as a function that answers a JSON string
     read: () => evaluate(PAGE_READ),
@@ -716,6 +730,7 @@ async function openBidi(url) {
   return {
     start: async () => {},
     navigate: (target) => send("browsingContext.navigate", { context, url: target, wait: "complete" }),
+    hideGpu: () => send("script.addPreloadScript", { functionDeclaration: `(() => { ${NO_GPU} })()` }),
     read: () => evaluate(PAGE_READ),
     seek: (tick) => evaluate(PAGE_SEEK(tick)),
     scenes: () => evaluate(PAGE_SCENES),
@@ -789,9 +804,14 @@ export async function live({ site, scenes = PLACES, tick = TICK, against = null,
       if (!readings.length) bakedAll(await tab.scenes().catch(() => []));
       // a chapter that plays does: the tick goes on
       if (Number(shown?.tick) > 0) {
+        // up to three seconds: a chapter's first frames compile shaders before they advance anything
         const before = Number(shown.tick);
-        await sleep(700);
-        found.add(`${name} plays`, Number((await tab.read()).tick) > before, `tick ${before}, then ${(await tab.read()).tick}`);
+        let after = before;
+        for (let waited = 0; waited < 3_000 && after <= before; waited += 250) {
+          await sleep(250);
+          after = Number((await tab.read().catch(() => null))?.tick);
+        }
+        found.add(`${name} plays`, after > before, `tick ${before}, then ${after}`);
       }
       // the page stopped and shown at the tick: the panel's state hash, and the plan's own hash
       const plan = shown?.ready ? await tab.seek(tick).catch((error) => ({ told: error.message })) : null;
@@ -819,11 +839,90 @@ export async function live({ site, scenes = PLACES, tick = TICK, against = null,
   return { ...found, reading: { site: origin, tick, meta, places: readings } };
 }
 
+// **quickstart.** The zip unzipped, served, and opened in a browser: the guide's page on the
+// zip's own files, on both backends and both builds
+export async function quickstartInBrowser({ zip, work = resolve(ROOT, "tmp/release/quickstart"), url = CDP_URL }) {
+  const found = findings();
+  const entries = readZip(await readFile(zip));
+  await rm(work, { recursive: true, force: true });
+  const dir = join(work, "site");
+  for (const entry of entries) {
+    const to = join(dir, entry.name);
+    await mkdir(dirname(to), { recursive: true });
+    await writeFile(to, contentOf(entry));
+  }
+  // after the guide's own last line the page hands what it made to the window; nothing else in it moves
+  const guide = await readFile(join(dir, "index.html"), "utf8");
+  const last = "console.log(engine.observe());";
+  const at = guide.indexOf(last);
+  found.add("the page is the guide's own, and ends with what it observed", at >= 0 && guide.indexOf("</script>", at) > at, at < 0 ? "the guide's page does not end with console.log(engine.observe())" : "");
+  if (at < 0) return found;
+  // fields picked one by one: the observation carries BigInts, which JSON does not take
+  await writeFile(join(dir, "index.html"), `${guide.slice(0, at + last.length)}\n      window.__quickstart = { hash: engine.observe().stateHashHex, entities: engine.observe().entityCount, target: String(engine.wasmTarget), backend: String(renderer.backend) };${guide.slice(at + last.length)}`);
+  // what the same files give in Node: the page's own command lines on the page's own runtime
+  const { create_agent_field } = await import(pathToFileURL(join(dir, "runtime.js")).href);
+  const commands = guide.split("\n").filter((line) => /^\s*engine\.(reset|spawn|camera)\(/.test(line)).join("\n");
+  const inNode = create_agent_field(new Uint8Array(await readFile(join(dir, "engine-gc.wasm"))));
+  new Function("engine", commands)(inNode);
+  const expected = inNode.observe().stateHashHex;
+  found.add("the page's command lines on these files give a state hash in Node", /^[0-9a-f]{16}$/.test(expected), String(expected));
+  // the zip's directory served as a static site; one file may be left out on purpose
+  const serve = async (leftOut) => {
+    const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm" };
+    const server = createServer(async (request, response) => {
+      const name = decodeURIComponent(new URL(request.url, "http://localhost").pathname).replace(/^\//, "") || "index.html";
+      if (name === leftOut) { response.writeHead(404).end(); return; }
+      try {
+        const body = await readFile(join(dir, name));
+        response.writeHead(200, { "content-type": types[extname(name)] ?? "application/octet-stream" }).end(body);
+      } catch { response.writeHead(404).end(); }
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    return { origin: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((done) => server.close(done)) };
+  };
+  for (const build of ["wasm-gc", "wasm"]) {
+    const site = await serve(build === "wasm" ? "engine-gc.wasm" : null);
+    try {
+      for (const backend of ["webgpu", "webgl2"]) {
+        const named = `${backend}, ${build}`;
+        const tab = await open(url);
+        try {
+          await tab.start();
+          if (backend === "webgl2") await tab.hideGpu();
+          tab.hear();
+          await tab.navigate(site.origin);
+          let shown = null;
+          for (let waited = 0; waited < 60_000 && !shown; waited += 250) {
+            await sleep(250);
+            // an answer is the reading as JSON; the empty string while the page is still working
+          shown = await tab.ask('() => window.__quickstart ? JSON.stringify(window.__quickstart) : ""').catch(() => "");
+          if (typeof shown === "object") shown = JSON.stringify(shown);
+          }
+          const made = shown ? JSON.parse(shown) : null;
+          found.add(`${named}: the guide's page runs on the zip's files and shows one orb`, made?.entities === 1, made ? `${made.entities} entities` : "the page did not finish");
+          found.add(`${named}: its state hash is the one the same files give in Node`, made?.hash === expected, `${made?.hash ?? "none"} against ${expected}`);
+          found.add(`${named}: on the backend and the build asked for`, made?.backend === backend && made?.target === build, `${made?.backend ?? "no backend"}, ${made?.target ?? "no build"}`);
+          // the file left out on purpose answers 404, and the loader says so with a warning: neither is the page's
+          const leftOut = build === "wasm" ? "engine-gc.wasm" : "__nothing__";
+          const errors = tab.heard().errors.filter((line) => !line.includes(leftOut));
+          found.add(`${named}: no error in the console, no exception, no failed request`, !errors.length, errors.slice(0, 3).join(" | "));
+        } finally {
+          await tab.close();
+        }
+      }
+    } finally {
+      await site.close();
+    }
+  }
+  return found;
+}
+
 const USAGE = `usage: node scripts/check/release.mjs build [--tree <dir>] [--no-build]
        node scripts/check/release.mjs pack [--tree <dir>] [--out tmp/release]
        node scripts/check/release.mjs assets <tree> <out> <engine assets> <plugin assets> [--work <dir>]
        node scripts/check/release.mjs public <plugin assets> [--work <dir>] [--gone <version>,<version>]
-       node scripts/check/release.mjs live <site> [--scenes studio,rain] [--tick 120] [--against <json>] [--reading <json>]`;
+       node scripts/check/release.mjs live <site> [--scenes studio,rain] [--tick 120] [--against <json>] [--reading <json>]
+       node scripts/check/release.mjs quickstart <quickstart.zip> [--work <dir>]`;
 
 async function main(argv) {
   const [stage, ...rest] = argv;
@@ -860,6 +959,8 @@ async function main(argv) {
     found = await assets({ tree: positional[0], out: positional[1], engineDir: positional[2], pluginDir: positional[3], work: options.work ?? join(positional[1], "work") });
   } else if (stage === "public" && took(1)) {
     found = await publicAddresses({ pluginDir: positional[0], work: options.work ?? resolve(ROOT, "tmp/release/public"), gone: options.gone });
+  } else if (stage === "quickstart" && took(1)) {
+    found = await quickstartInBrowser({ zip: positional[0], work: options.work ?? resolve(ROOT, "tmp/release/quickstart") });
   } else if (stage === "live" && took(1)) {
     found = await live({ site: positional[0], scenes: options.scenes, tick: options.tick, against: options.against });
     if (options.reading) await writeFile(options.reading, `${JSON.stringify(found.reading, null, 2)}\n`);

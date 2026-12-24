@@ -295,3 +295,33 @@ rain        3f274bd8d035d52e / b583692cb7f52766   383a63e49c9cc9da / fa1ccafa5df
 - **没有环境的，写成边界**：Safari、手机 WebView、Metal、D3D 要这台机器上没有的硬件与系统，没有实测，也没有可装的替代；`gpu.mjs` 的 `wgsl` / `physics` / `compare` 只会说 DevTools 协议，Firefox 上跑不了（`live` 会）。
 
 **Firefox 上查出的两件（开着的，不用用户定）。** ① `solar` 这一章在 Firefox 上搭出来的状态不同：tick 0 与 tick 120 都是 `a5909506e8f3eb8d`，Chromium 上是 `1861a6c70d7500a6`；`studio`、`rain`、`city` 三章两边相同。Chromium 走 WebGL2 时 `solar` 仍是 `1861…`，所以与后端无关——这一章的搭建（或导入）依赖了浏览器的 JavaScript 引擎，要查到是哪一个值。② 页面打开一章之后 `agentfield.lastBundle()` 报的 `id` 是空串（线上与本地的 Chromium、Firefox 上都一样），也就是页面没有把这一章报成“从 bundle 打开”；bundle 在访客的加载里到底有没有被导入，这次没有查清——手工把 bundle 交给 `importBundle` 得到 −1，但那次交接未必符合它要的形式。
+
+## 5. `alpha.26.12.24` 与 `alpha.26.12.24.ver1`（2026-12-24）：新的一天，新的引擎版本
+
+**用户定（2026-12-24，晚）。** “本次发布新的版本哦 24版本”。上一次发布留下的尾巴当天傍晚收掉之后（第 4 节末尾），这是按那套做法走的第一次发布：发布的每一步核对都是 `scripts/check/release.mjs` 的一个阶段。
+
+**引擎的代码一行没动。** 自 `alpha.26.12.23` 的提交（`bfa9832`）以来，三个包没有任何改动，Protocol 74 / Plan 75 不变；三个文件与上一次发布的只差“对应源代码”那一行（标签换成 `alpha.26.12.24`），把那一行去掉之后逐字节相同（发布之前量过）。所以这次变的是名字与地址，以及引擎之外的东西：
+
+- **展厅**：第 16 章「工业级法兰圈」（`74e6caf`、`c2a5d7b`、`d24147b`，全部几何与贴图运行时程序化生成）；页面声明了自己没有图标（Firefox 与 Safari 不再每次访问都请求 `/favicon.ico`）；展厅自 `94ad327` 起只从 `dev` 发布——线上的页面层跟的是 `dev` 的头，引擎取自 `plugin/engine.json` 指的标签。
+- **插件**：绑定挪到 `alpha.26.12.24`，`alpha.26.12.23` 的记录进 `compatible` 的第一位（同一对 Protocol / Plan，不是破坏性改动；窗口里两个版本）；成本预算记上第 16 章。
+- **发布这一侧**：核对入库（`build` / `pack` / `assets` / `public` / `live`，这次又加了 `quickstart`——此前它是一次性的探针页面），工具链钉在 `.toolchain-version`，文档对齐“只从 `dev` 发布”与“当场收尾”。
+
+**发布物（发布之前就知道的读数）。**
+
+| 文件 | 大小（字节） | SHA-256 |
+| --- | --- | --- |
+| `engine-gc.wasm` | 349 116 | `742a833c703ca042d4fae9922306e32d5b5f965ca762329a06a118e89f3fc499` |
+| `engine.wasm` | 445 443 | `3c3bda98333edc4c61b1b679f715bfb1fd6ca5c5aab221c05a3de55d95e8347c` |
+| `runtime.js` | 4 190 133 | `3e3b108b79a87e89e8214c8fd86f95fd69191cd956a3ce8ca32295814f62ff4c` |
+| `SHA256SUMS` | 236 | `bdddaca137b49d8ade96f5ab598773df129ecad959ed8271e461df180909c581` |
+| `llms.txt` | 80 524 | `a4416eb1fed86953ac3d3edf84fbe7e9719e8a60acd4812eb71d9dbdbd695639`（与上一次发布相同） |
+| `NOTICE`（构建写出的那一份） | 17 362 | `77dd25e79c04de17b65bca76906d6f0620365f304546fb2a2b8bdd6c6c7906ad` |
+| `quickstart.zip` | 857 628 | `53e69b12c72fb786b4adeb357b00aa7b775e870b7047b557a50de53bb3d854a2` |
+| `a3dfm-plugin-alpha.26.12.24.ver1.zip` | 155 286 | `57b50bf61255ffa44d0cf00ad885d62b666bceb69dcd6092e7c5edde99f9d06d` |
+| `a3dfm-plugin-alpha.26.12.24.ver1.zip.sha256` | 103 | `d105b76dccc0988da1b6d685ee35535aee49270f1c2e231d195e1ba9bbae9e9f` |
+
+**门禁与打包。** 这个提交的干净检出里：`npm run check` 0 警告，`npm test` 全过——MoonBit 282/282（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33/33，`packages/runtime` 8/8），Node 547/547（57 个文件，两个引擎构建各一遍）；工具链是 `.toolchain-version` 说的那一个（`moon 0.1.20261218`、`moonc v1.0.0-rc3+59b6157b9`）。`release.mjs build` 6 项成立（在这个提交上普通的 `npm run build` 认出标签，三个文件与 `dist/` 逐字节相同）；`release.mjs pack` 3 项成立（zip 打两遍是同一份）。这两组读数与 `quickstart` 阶段是最后写进提交的，所以在最终的提交上又过了一遍门禁，读数在发布之后的补记里。
+
+**真机（Intel UHD 730，从这个提交的构建）。** `wgsl` 14 个着色器模块有效；`physics` 190 条判定在两个后端上全过（0 条失败，GL error 0，WebGPU 报错 0）；`compare` 十六章两个后端逐章一致，重复与次序 64/64，前十五章的像素摘要与第 3 节记录的真机读数逐个相同，第 16 章「法兰圈」两后端是 `81afc3028365b6b0 / 9300d258cbdb24fc`（WebGL2 / WebGPU）；`release.mjs quickstart` 18 项成立——《使用说明》2.1 自己的那一页（只在末尾多一行，把它做出的东西交给窗口），在两个后端 × 两个引擎构建上都是 1 个实体、状态哈希 `5288a5ed703e8e6c`（与同一批文件在 Node 上跑页面自己的命令行所得相同），没有控制台错误。画面没有单独读像素：三个文件去掉那一行之后与上一次发布的逐字节相同，而上一次发布的快速开始读过画面中央是橙色的球。
+
+**本地的展厅读数（推送之前，同一个检出的开发服）。** `release.mjs live` 35 项成立：默认页与 `?scene=studio`、`rain`、`solar`、`city`、`flange` 六处，都是 WebGPU，停在 tick 120 读状态哈希——默认页与 `studio` 17 个实体、`978b6e9a84d793d4`；`rain` 499 个、`0b717e54b082cdce`；`solar` 52 个、`1861a6c70d7500a6`；`city` 232 个、`c471d4f965089fae`；`flange` 26 个、`94c9f7e2027f937a`——前四处与第 4 节记录的相同；没有控制台报错、异常或失败的请求。

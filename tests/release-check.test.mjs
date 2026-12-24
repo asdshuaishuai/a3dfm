@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { PAGE_READ, PAGE_SEEK, PAGE_SCENES, build, contentOf, judgeEngine, judgePlugin, placesOf, publicAddresses, readZip, runs } from "../scripts/check/release.mjs";
+import { PAGE_READ, PAGE_SEEK, PAGE_SCENES, build, contentOf, judgeEngine, judgePlugin, placesOf, publicAddresses, quickstartInBrowser, readZip, runs } from "../scripts/check/release.mjs";
 import { DIST_FILES } from "../scripts/dev/dist.mjs";
 import { ZIPPED_IN } from "../scripts/dev/pack.mjs";
 import { quickstart } from "../scripts/dev/quickstart.mjs";
@@ -15,8 +15,8 @@ import { midnight } from "../plugin/lib/versions.mjs";
 // the version. A release is made here as it should be — the repository's own dist/, licence
 // texts, reference and plugin, the quickstart the guide's page makes, a plugin zip under the
 // version's date — and then one thing is spoilt at a time: the checks that name it fail, and
-// only those the same spoil moves. Nothing here asks the network or a browser: `public` is
-// judged on refusing what it cannot use, and `live` needs a browser.
+// only those the same spoil moves. Nothing here asks the network or a browser: `public` and
+// `quickstart` are judged on refusing what they cannot use, and `live` needs a browser.
 const SCRIPT = resolve("scripts/check/release.mjs");
 const VERSION = JSON.parse(readFileSync("plugin/engine.json", "utf8")).version;
 const PLUGIN = JSON.parse(readFileSync("plugin/plugin.json", "utf8")).version;
@@ -225,7 +225,7 @@ test("build judges a tree without building it, and as a command says what is apa
   assert.match(bad.stdout, /^5 checks, 1 failed\n$/m);
   writeFileSync(runtime, asBuilt);
   // usage: a stage wants what it wants
-  for (const argv of [[], ["bogus"], ["build", "--tree"], ["assets", made.tree], ["public"], ["live"], ["live", "http://127.0.0.1:1/", "--bogus"]]) {
+  for (const argv of [[], ["bogus"], ["build", "--tree"], ["assets", made.tree], ["public"], ["live"], ["live", "http://127.0.0.1:1/", "--bogus"], ["quickstart"], ["quickstart", "no-such.zip", "--bogus"]]) {
     const refused = spawnSync(process.execPath, [SCRIPT, ...argv], { encoding: "utf8" });
     assert.equal(refused.status, 2, argv.join(" "));
     assert.match(refused.stderr, /^release: usage: node scripts\/check\/release\.mjs build/);
@@ -245,6 +245,18 @@ test("what is evaluated in the page is JavaScript a browser can parse", () => {
   for (const source of [PAGE_READ, PAGE_SEEK(120), PAGE_SCENES]) {
     assert.doesNotThrow(() => new Function(`return (${source})`), source.slice(0, 60));
   }
+});
+
+test("quickstart refuses a zip whose page is not the guide's, before asking a browser", async () => {
+  const work = scratch("release-check-quickstart-");
+  const page = join(work, "index.html");
+  writeFileSync(page, "<!doctype html><p>a page that is not the guide's</p>\n");
+  const zip = join(work, "quickstart.zip");
+  zipped(zip, [["index.html", page]]);
+  const found = await quickstartInBrowser({ zip, work: join(work, "out"), url: "http://127.0.0.1:1" });
+  assert.deepEqual(names(failed(found)), ["the page is the guide's own, and ends with what it observed"]);
+  // the zip is still unzipped where the stage works, page and all
+  assert.equal(readFileSync(join(work, "out", "site", "index.html"), "utf8"), "<!doctype html><p>a page that is not the guide's</p>\n");
 });
 
 test("public refuses a directory that holds no plugin zip, before asking anyone anything", async () => {

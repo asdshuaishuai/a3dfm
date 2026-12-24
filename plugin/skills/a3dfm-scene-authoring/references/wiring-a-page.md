@@ -10,7 +10,7 @@ differs afterwards: the same `runtime.js`, the same two wasm builds, the same ca
 | Offline | The three files in the project: `runtime.js`, `engine-gc.wasm`, `engine.wasm` | A WebView, an intranet, a page that must not reach out |
 
 Which engine version, and the SHA-256 of its three files, is `plugin/engine.json`: the engine's
-tag — the tag is the engine's version, `alpha.26.12.23` (the plugin's is that with `.ver1`
+tag — the tag is the engine's version, `alpha.26.12.24` (the plugin's is that with `.ver1`
 after it) — and its tree carries `dist/`, with its address on a CDN, its archive for npm and
 its release page for downloads. The files name the tag as their source, so building the
 engine's tag gives back what its `dist/` holds, byte for byte.
@@ -26,10 +26,10 @@ upgrade.
 ## CDN
 
 ```html
-<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/runtime.js" } }</script>
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/runtime.js" } }</script>
 <script type="module">
   import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
-  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.23/dist/";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
 </script>
 ```
@@ -40,7 +40,7 @@ release page do not: they are for downloads and tools.
 ## npm
 
 ```sh
-npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.23.tar.gz
+npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.24.tar.gz
 ```
 
 The archive is plain HTTPS: no git, no ssh, no registry. (The `github:` and `git+https:` forms

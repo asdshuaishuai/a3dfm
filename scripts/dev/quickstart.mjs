@@ -49,7 +49,10 @@ export async function quickstartPage(root = ROOT) {
 // `root` is the repository the quickstart is made from, this one unless a test says another
 export async function quickstart({ out = resolve(ROOT, "tmp/release"), root = ROOT } = {}) {
   out = resolve(out);
-  const { version, dir } = await checkDist({ dir: join(root, "dist") });
+  // dist/ is judged by the lock of the tree it is read from, which need not be this script's
+  // repository; a tree that carries none is judged as dist.mjs judges one, by this repository's
+  const lock = await readFile(join(root, "plugin", "engine.json"), "utf8").then((text) => JSON.parse(text), () => null);
+  const { version, dir } = await checkDist({ dir: join(root, "dist"), ...(lock ? { lock } : {}) });
   const page = await quickstartPage(root);
   const target = join(out, NAME);
   await rm(target, { recursive: true, force: true });

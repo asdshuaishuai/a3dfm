@@ -65,7 +65,7 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 
 ### 2.1 最小示例
 
-要什么：一个带 WebGPU 或 WebGL2 的浏览器（只验证过 Chromium 内核：Chrome / Edge），一个静态服务器（模块脚本、`fetch` 与 wasm 不能从 `file://` 加载）。把 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放在同一个目录：
+要什么：一个带 WebGPU 或 WebGL2 的浏览器（验证过 Chromium 内核：Chrome / Edge；Firefox 162 在 WebGL2 上读过展厅，`solar` 一章的状态哈希与 Chromium 上的不同，见第 9 节），一个静态服务器（模块脚本、`fetch` 与 wasm 不能从 `file://` 加载）。把 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放在同一个目录：
 
 ```html
 <!doctype html>
@@ -629,9 +629,30 @@ npm run agent -- …   # 第 7.4 节的命令行
 npm run mcp          # MCP 服务器
 node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]   # 把 agent 插件打成 zip
 node scripts/dev/quickstart.mjs [--out tmp/release]   # 引擎发布页上的快速开始 quickstart.zip
+node scripts/check/toolchain.mjs                      # 本机的 moonc 是不是 .toolchain-version 说的那一个
 ```
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 532 项（55 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+**工具链钉在 `.toolchain-version`。** 仓库用哪一个 MoonBit 工具链构建，只有这一处正本，写的是官方安装脚本认的版本号（`moonc` 的标签，不带 `v`）。CI 的两个工作流按它装；`npm test` 里的 `tests/toolchain.test.mjs` 核对本机的 `moonc`，不是那一个就红，并给出两条路——装回仓库说的那一个：
+
+```sh
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$(cat .toolchain-version)"
+```
+
+或者改这个文件，把仓库挪到新的编译器上：挪过去，引擎三个文件的字节就跟着变。为什么要钉：三个文件是“某个版本的文件”，只对编出它的那个编译器成立；以前 CI 每次装当天最新的，哪天跑的 CI 就决定页面由哪个编译器构建，换编译器也只是一次没人看见的日期变化。现在换编译器是一次提交，GPU 门禁会为它醒来。
+
+发布时的核对由 `scripts/check/release.mjs` 执行（《分支与发布》3.3 的第 7、10、11、12 步）。退出码：0 全部成立，1 有不成立的（逐条打印读到的是什么），2 用法或环境不可用。
+
+```sh
+node scripts/check/release.mjs build [--tree <发布提交的检出>] [--no-build]   # 这个提交构建出来就是那个版本：工具链对、三个文件逐字节等于 dist/、dist/ 符合 engine.json
+node scripts/check/release.mjs pack [--tree <检出>] [--out tmp/release]       # 插件 zip 打两遍是同一份、quickstart.zip 做两遍是同一份；列出两个发布页各挂什么
+node scripts/check/release.mjs assets <检出> <out> <引擎附件目录> <插件附件目录>   # 附件下载回来逐项核对；解压后的插件对着下载回来的引擎跑一遍
+node scripts/check/release.mjs public <插件附件目录>                             # 公开地址：CDN 上的三个文件，engine install 的 CDN 与 npm 两条路
+node scripts/check/release.mjs live <站点> [--against <读数.json>] [--reading <读数.json>]   # 展厅读回，CDP_URL 指向浏览器
+```
+
+`live` 读的是访客看到的页面：每处停下、走到同一个 tick、读状态哈希，外加控制台、网络和引擎的来源。推送之前，先在发布提交自己的检出上（`npm run build`、`npm run bake` 之后起 `npm run dev`）取一份读数（`--reading`）；部署之后对着它读线上（`--against`）——线上等于发布的那一份，是这样说的。
+
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 546 项（57 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）
@@ -647,7 +668,7 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 ## 9. 兼容性与已知问题
 
 1. **帧率**：核显上离 60 fps 远（第 6 节）；页面有自动质量档。
-2. **浏览器与硬件**：只在 Chromium 内核的浏览器上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建只在 Chrome 158 与 Node 22 上跑过（Safari 18.2+、Firefox 129+ 的实现没有试过）。
+2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 162.0.2 上读过一次线上展厅（无头、软件 WebGL、WebGL2 后端）：展厅能开、能播，`studio`、`rain`、`city` 的状态哈希与 Chromium 上的相同，**`solar` 的不同**（`a5909506e8f3eb8d` 对 `1861a6c70d7500a6`，tick 0 就不同）——这一章的搭建依赖了浏览器的 JavaScript 引擎，在查。Firefox 上的 WebGPU、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建在 Chrome 158、Firefox 162 与 Node 22 上跑过（Safari 18.2+ 的实现没有试过）。
 3. **两个后端之间有差异**：真机上像素相差超过 48 级的份额，`pelican` 1.6%、`gallery` 0.5%、`atrium` 0.3%，其余在 0.1% 以下；真机上 `solar` 的 WebGL2 有一个像素在跳。
 4. **没有资产导入**：网格与贴图只能在引擎里程序化生成，或逐顶点、逐像素上传。
 5. **角色建模到不了参考图的精度**：能出人形，做不了游戏级的主角；人物建模暂停。
@@ -655,8 +676,7 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 7. **渲染历史的界限**：没有逐像素的速度；运动的东西上历史被它周围 3×3 个着色纹素夹住再混合，拖影最多一个着色纹素，运动的边上也就没有历史可平均。
 8. **没有 LOD**：按距离换网格与自动简化都没有；不改画面的块级剔除有。
 9. **判据大半没有检查**：60 条里 18 条有；接触与碰撞那一族几乎都是需补或现无（第 7.10 节）。
-10. **工具链不钉版本**：从源码构建时 `moon` 的版本影响产物的字节与 `NOTICE`；哈希与像素不应变。
-11. **API 会变**（第 3.7 节）。
+10. **API 会变**（第 3.7 节）。
 
 ## 10. 反馈
 

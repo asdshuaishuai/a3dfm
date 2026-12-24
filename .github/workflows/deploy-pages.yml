@@ -30,13 +30,16 @@ jobs:
           node-version: "22"
 
       - name: Install MoonBit CLI
+        # The version the repository builds with (.toolchain-version), not the latest of the
+        # day: the engine's three files are a version's bytes only for the compiler that made them
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$(cat .toolchain-version)"
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
       - name: Verify toolchain
         run: |
-          moon --version
+          moon version --all
+          node scripts/check/toolchain.mjs
           node -v
 
       - name: Check formatting, types, tests, and build

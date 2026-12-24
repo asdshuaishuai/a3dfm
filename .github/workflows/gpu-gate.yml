@@ -4,6 +4,7 @@ on:
   push:
     branches: ["main", "dev"]
     paths:
+      - ".toolchain-version"
       - "packages/core/**"
       - "packages/wasm/**"
       - "packages/runtime/**"
@@ -15,6 +16,7 @@ on:
   pull_request:
     branches: ["main"]
     paths:
+      - ".toolchain-version"
       - "packages/core/**"
       - "packages/wasm/**"
       - "packages/runtime/**"
@@ -48,9 +50,15 @@ jobs:
           node-version: "22"
 
       - name: Install MoonBit CLI
+        # The version the repository builds with (.toolchain-version), not the latest of the day
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$(cat .toolchain-version)"
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Verify toolchain
+        run: |
+          moon version --all
+          node scripts/check/toolchain.mjs
 
       - name: Install Chrome for Testing (headless SwiftShader)
         run: |

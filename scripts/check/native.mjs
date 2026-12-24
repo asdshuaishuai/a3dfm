@@ -1,9 +1,20 @@
 // What a MoonBit project gets from the package registry, checked without the registry: the module
-// as `moon package` makes it, unpacked beside a project of its own in one workspace (the way `moon
-// add` lays a dependency under .mooncakes), with the engine's wasm package built from there for both
-// wasm backends and held against the repository's own build of the same package. Run it before every
-// `moon publish` (tests/mooncakes.test.mjs runs it in the gate): a package that does not build the
-// engine the repository builds is not the engine.
+// as `moon package` makes it, laid under a project's `.mooncakes` the way `moon add` puts it there,
+// with the project built the way a consumer builds it, and the engine's wasm package that comes out
+// held against the repository's own build of the same package. Run it before every `moon publish`
+// (tests/mooncakes.test.mjs runs it in the gate): a package that does not build the engine the
+// repository builds is not the engine.
+//
+// The consumer's way, and the only one that works with this toolchain (moon 0.1.20261218, moonc
+// 1.0.0-rc3): the project declares the module in `moon.mod`'s `import`, names the registry's copy a
+// workspace member in a `moon.work` of its own — `members = [ ".", ".mooncakes/<name>" ]` — and runs
+// `moon build --target wasm-gc --release` (or `--target wasm`); the engine is then the artifact
+// `_build/<target>/release/build/<name>/packages/wasm/wasm.wasm`, a foreign library built as its own
+// module with its link options (the memory layout, the exported memory). Without the `moon.work`
+// the dependency is not built as an artifact at all, and linking the engine into a module of the
+// project's own does not give the engine either: on wasm-gc its exports are dropped, on wasm the
+// dependency's link options do not reach the final module (measured 2026-12-24: one page of memory
+// where the engine's own build starts at 2562).
 //
 // What travels is said too. `.moonignore` at the root keeps the package to the engine's wasm
 // packages (`packages/core` with `fixed`, `assets`, `ml`, and `packages/wasm`, which declares
@@ -68,16 +79,18 @@ if (packed) {
   const has = (file) => entries.some((entry) => entry.name === file);
   found.add("the package holds the engine's wasm packages and the texts beside them, and nothing else", held.length === 0 && ["moon.mod", "packages/wasm/moon.pkg", "packages/wasm/engine.mbt", "packages/core/moon.pkg"].every(has), `${entries.length} files${held.length ? `; not the engine's: ${held.slice(0, 6).map((entry) => entry.name).join(", ")}` : ""}`);
   for (const entry of entries) {
-    const file = join(work, "engine", entry.name);
+    // where `moon add` would have put it: under the project's .mooncakes, by the module's name
+    const file = join(work, "app", ".mooncakes", name, entry.name);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, contentOf(entry));
   }
 }
 
-// a project of the consumer's own beside it, the engine as its dependency
+// a project of the consumer's own: the engine declared as its dependency, the registry's copy
+// named a workspace member, and a main that calls into the engine as any consumer might
 if (entries.length) {
   mkdirSync(join(work, "app"), { recursive: true });
-  writeFileSync(join(work, "moon.work"), 'members = [ "engine", "app" ]\n');
+  writeFileSync(join(work, "app/moon.work"), `members = [ ".", ".mooncakes/${name}" ]\n`);
   writeFileSync(join(work, "app/moon.mod"), `name = "smoke/app"\n\nversion = "0.1.0"\n\npreferred_target = "wasm"\n\nimport {\n  "${name}@${version}",\n}\n`);
   writeFileSync(join(work, "app/moon.pkg"), `pkgtype(kind: "executable")\n\nsupported_targets = "wasm+wasm-gc"\n\nimport {\n  "${name}/packages/wasm",\n}\n`);
   writeFileSync(join(work, "app/smoke.mbt"), '///|\nfn main() -> Unit {\n  println(@wasm.protocol_version())\n}\n');
@@ -86,8 +99,8 @@ if (entries.length) {
 // the engine built by the consumer, for each wasm backend, against the repository's own
 for (const target of TARGETS) {
   const built = entries.length ? moon(join(work, "app"), ["build", "--target", target, "--release"]) : { status: 1, said: "no package to build from" };
-  found.add(`a MoonBit project that depends on the package builds for ${target}`, built.status === 0, built.said.trim().split("\n").filter((line) => /^Error|^warning|error:/i.test(line)).slice(0, 2).join(" | ").slice(0, 200));
-  const theirs = join(work, "_build", target, "release", "build", name, "packages/wasm/wasm.wasm");
+  found.add(`a MoonBit project that depends on the package builds for ${target}, the registry's copy named a workspace member`, built.status === 0, built.said.trim().split("\n").filter((line) => /^Error|^warning|error:/i.test(line)).slice(0, 2).join(" | ").slice(0, 200));
+  const theirs = join(work, "app", "_build", target, "release", "build", name, "packages/wasm/wasm.wasm");
   const ours = join(ROOT, "_build", target, "release", "build/packages/wasm/wasm.wasm");
   let same = "it was not built";
   try { same = digest(theirs) === digest(ours) ? "" : "another engine"; } catch { /* said below */ }

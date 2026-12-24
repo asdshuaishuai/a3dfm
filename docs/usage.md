@@ -2,7 +2,7 @@
 
 > **给谁**：想把引擎接进网页的开发者，和用引擎搭场景的 agent（以及写 agent 的人）。这一份只讲**怎么用**：拿到什么、怎么接、接口是什么、规则是什么、工具怎么使、哪里会出问题。为什么这样设计、量出来的数与证据在别处（见文末“去处”）。
 >
-> **对应的版本**：引擎 `alpha.26.12.25`，Protocol 74 / Plan 75，2026-12-25（**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（同一天再发一次引擎是 `alpha.26.12.25.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《分支与发布》](branches-and-releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布记录》](releases.md)。
+> **对应的版本**：引擎 `alpha.26.12.25`，Protocol 74 / Plan 75，2026-12-24 夜里发布（版本号是用户说的 25；**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（同一天再发一次引擎是 `alpha.26.12.25.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《分支与发布》](branches-and-releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布记录》](releases.md)。
 
 ## 0. 三十秒版
 
@@ -63,21 +63,26 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 
 ### 1.4 给 MoonBit 工程用（wasm）
 
-引擎本身是 MoonBit 写的，它的 wasm 包可以作为一个普通的 MoonBit 依赖取到：包管理（[mooncakes.io](https://mooncakes.io)）上的 `asdshuaishuai/a3dfm`，版本号与引擎是同一个写法——`0.0.0-alpha.26.12.25`，预发布（发布之后推上去；推没推、推的是哪个版本，以《发布记录》为准）。在你的模块的 `moon.mod` 里写上依赖，构建一次，引擎的 wasm 就在你的 `_build` 里：
+引擎本身是 MoonBit 写的，它的 wasm 包在 MoonBit 的包管理（[mooncakes.io](https://mooncakes.io)）上：`asdshuaishuai/a3dfm`，版本号与引擎是同一个写法——`0.0.0-alpha.26.12.25`，预发布（2026-12-24 推上去，读数在《发布记录》第 6 节）。在你的工程里三步：
 
 ```
-# moon.mod 的 import 段：
+# 1. moon.mod 的 import 段里写上依赖（moon add asdshuaishuai/a3dfm 写的就是这一行）：
 #   import {
 #     "asdshuaishuai/a3dfm@0.0.0-alpha.26.12.25",
 #   }
+# 2. 工程根上加一个 moon.work，把登记表下来的那份变成工作区成员：
+#   members = [ ".", ".mooncakes/asdshuaishuai/a3dfm" ]
+# 3. 构建一次：
 moon build --target wasm-gc --release
 # 引擎：_build/wasm-gc/release/build/asdshuaishuai/a3dfm/packages/wasm/wasm.wasm
 #（--target wasm 是另一个构建；接法与第 2 节一样）
 ```
 
-- **只支持 wasm**（`wasm` 与 `wasm-gc`）：包里是 `packages/core`（`fixed`、`assets`、`ml`）与 `packages/wasm`，wasm 包声明的是 `wasm+wasm-gc`，依赖它的包会被工具提醒也声明自己支持的目标。JavaScript 后端与原生后端都不在支持里——接网页用的 `runtime.js` 是给 JavaScript 后端的桥，不在包里，仍从发布页、CDN 或 npm 的 archive 取。
-- **同一份引擎**：用仓库钉住的同一套工具链（`.toolchain-version`）构建，得到的 wasm 与仓库自己构建的同一个包逐字节相同；`node scripts/check/native.mjs` 核的就是这件事，门禁每次都跑。发布页上的那两个文件比它多一个写着许可的自定义节。
-- **从 MoonBit 里直接调**：`packages/wasm` 导出的就是第 3.4 节那组函数，线性内存的布局在 `packages/core/abi.mbt`。把引擎链接进你自己的模块这条路没有验证过，不算在支持里。
+第 2 步不能省。不写 `moon.work`，登记表来的依赖不会被构建成产物（`moon build` 只给出你的工程自己的东西）；把引擎链接进你自己的模块也不行——wasm-gc 上引擎的导出被裁掉，只剩 `_start`；wasm 上依赖包的链接选项到不了最终的模块，内存从 1 页起，而引擎自己构建时是 2562 页（它按固定的地址读写线性内存）。这是 `moon 0.1.20261218` / `moonc v1.0.0-rc3` 上的做法；工具链换了，以 `node scripts/check/native.mjs` 为准——它就是按一个登记表用户的做法核的。
+
+- **只支持 wasm**（`wasm` 与 `wasm-gc`）：包里是 `packages/core`（`fixed`、`assets`、`ml`）与 `packages/wasm`，wasm 包声明的是 `wasm+wasm-gc`。JavaScript 后端与原生后端都不在支持里——接网页用的 `runtime.js` 是给 JavaScript 后端的桥，不在包里，仍从发布页、CDN 或 npm 的 archive 取。
+- **同一份引擎**：用仓库钉住的同一套工具链（`.toolchain-version`）构建，得到的 wasm 与仓库自己构建的同一个包逐字节相同；经仓库的运行时跑同一批命令，状态哈希与计划哈希也相同（2026-12-24 从登记表取包实测，两个目标都是）。发布页上的那两个文件比它多一个写着许可的自定义节。
+- **从 MoonBit 里直接调**：`packages/wasm` 导出的就是第 3.4 节那组函数，线性内存的布局在 `packages/core/abi.mbt`。做法就是上面这三步——让引擎作为它自己的模块构建出来，再从 JavaScript 那一侧按第 2 节接。
 
 ## 2. 接进网页
 

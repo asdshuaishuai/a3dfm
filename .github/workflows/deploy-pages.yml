@@ -1,6 +1,6 @@
 name: Build, Test & Deploy Demo to GitHub Pages
 
-# `dev` is built and tested on every push but never deployed: only `main` publishes.
+# The demo site is published from `dev` alone; a push to `main` is built and tested only.
 on:
   push:
     branches: ["main", "dev"]
@@ -65,13 +65,13 @@ jobs:
         run: npm run bake
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
         uses: actions/upload-pages-artifact@v3
         with:
           path: demo/web
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

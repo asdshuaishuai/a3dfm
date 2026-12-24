@@ -3,8 +3,9 @@
 // the heap: a scene's stream is tens of MiB, and the heap a scene of that size
 // leaves has not room for a second copy of it. The stream is the world, the two
 // stores, the tick and the three canonical digests; read back, the digests are
-// worked out again and a stream that does not reproduce its own is refused, which
-// is what says a scene loaded from storage is the one that was modelled
+// worked out again and a stream that does not reproduce the two that are the
+// scene's is refused, which is what says a scene loaded from storage is the one
+// that was modelled
 
 ///|
 // the stream's sections, each a tag and a length in words
@@ -25,6 +26,13 @@ const BUNDLE_DIGESTS : Int32 = 14
 ///|
 // the words of the three digests, as canonical_digest writes them after its header
 const BUNDLE_DIGEST_WORDS : Int32 = 24
+
+///|
+// the digests that judge a bundle: the world's and the install's, eight words each.
+// The plan's eight words ride behind them as the baker's record and are not
+// required: a plan is laid out for the frame the engine is in, and a visitor's
+// frame is not the one the bundle was baked in
+const BUNDLE_JUDGED_WORDS : Int32 = 16
 
 ///|
 // the window's room: the texture input's 64 MiB
@@ -132,9 +140,10 @@ pub fn bundle_size() -> Int32 {
 ///|
 // the window's stream becomes the scene, whole: `length` words of it. A stream
 // that is not one, ends early, names a protocol or a plan this engine does not
-// speak, or does not reproduce its own digests is ERR_MALFORMED and the scene
-// stays as it was, the one before coming back by reference; one longer than the
-// window is ERR_CAPACITY; a staged revision is ERR_BUSY
+// speak, or does not reproduce its own world and install digests is
+// ERR_MALFORMED and the scene stays as it was, the one before coming back by
+// reference; one longer than the window is ERR_CAPACITY; a staged revision is
+// ERR_BUSY
 #export_name("bundle_commit")
 pub fn bundle_commit(length : Int32) -> Int32 {
   if staged() {
@@ -218,7 +227,7 @@ pub fn bundle_commit(length : Int32) -> Int32 {
   runtime.tick = tick
   bundle_forget_frames()
   ignore(canonical_digest())
-  for index in 8..<(BUNDLE_DIGEST_WORDS + 8) {
+  for index in 8..<(BUNDLE_JUDGED_WORDS + 8) {
     if memory_load_u32(CANONICAL_ADDRESS + index * 4).reinterpret_as_int() !=
       expected[index - 8] {
       // not the scene it says it is: the one before comes back whole

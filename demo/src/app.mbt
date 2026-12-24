@@ -1599,7 +1599,10 @@ fn finish_setup(state : AppState) -> Unit {
   js_set(
     api,
     "loadScene",
-    to_js(fn(id : String) -> JsValue { load_scene(state, id) }),
+    to_js(fn(id : String) -> JsValue {
+      bundle_modelled()
+      load_scene(state, id)
+    }),
   )
   js_set(api, "currentScene", to_js(fn() -> String { state.current_scene }))
   js_set(

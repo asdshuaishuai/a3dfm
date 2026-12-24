@@ -108,5 +108,5 @@ SHA-256（FIPS 180-4），实现在 `packages/core/fixed/sha256.mbt`，由 FIPS 
 ### 5.7 复核一份回执时要记住的
 
 - **资源 id 是流的一部分。** 原始 `uploadMesh` / `uploadTexture` 每次调用都新建一个资源，同一段命令在另一段资源历史之后重放会得到不同的 id，于是 world 与 install 摘要都不同；`buildMesh` 与 `uploadProceduralTexture` 按规格去重，是幂等的。要可复核，先把场景里的资源释放干净，或者只用幂等的构建。
-- **`engine.frameSize` 是一条命令**，会花掉一个 `sequence`，所以改画幅会动三份摘要（world 与 install 经由 `sequence`，plan 经由画幅）。这是它现在的语义。
+- **`engine.frameSize` 是一条命令**，会花掉一个 `sequence`，所以改画幅会动三份摘要（world 与 install 经由 `sequence`，plan 经由画幅）。这是它现在的语义。页面层的自动质量档每降一级就发一条 `frameSize`，所以慢机器上访客读到的状态哈希会随档位变（2026-12-24 在 Firefox 上查出：`a5909506e8f3eb8d` 就是 `solar` 多一条命令的样子）；读回工具 `release.mjs live` 因此在只有状态哈希不一致时说出两边的命令计数。`frameSize` 要不要继续花掉一个 `sequence`，待用户定。
 - **流的布局变了就升 `CANONICAL_VERSION`**（现在是 1），旧回执据此知道该按哪一版复核。

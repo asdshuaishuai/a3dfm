@@ -1,0 +1,504 @@
+{
+  "kit": "a3dfm-criteria",
+  "version": 1,
+  "at": "2026-12-24T13:17:07.350Z",
+  "commit": "313909381c949e4276655368981bdf43af0710b2",
+  "dirty": true,
+  "environment": {
+    "node": "v22.23.3",
+    "platform": "linux x64",
+    "browser": false
+  },
+  "summary": {
+    "pass": 15,
+    "fail": 0,
+    "todo": 7,
+    "needs-browser": 3,
+    "absent": 35
+  },
+  "results": [
+    {
+      "id": "TM-01",
+      "family": "TM",
+      "status": "现有",
+      "method": "N",
+      "result": "pass",
+      "ms": 378
+    },
+    {
+      "id": "TM-02",
+      "family": "TM",
+      "status": "部分",
+      "method": "N、S",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "TM-03",
+      "family": "TM",
+      "status": "部分",
+      "method": "N",
+      "result": "pass",
+      "ms": 196564
+    },
+    {
+      "id": "TM-04",
+      "family": "TM",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "TM-05",
+      "family": "TM",
+      "status": "不排",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "TM-06",
+      "family": "TM",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "TM-07",
+      "family": "TM",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "TM-08",
+      "family": "TM",
+      "status": "现有",
+      "method": "N",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "TM-09",
+      "family": "TM",
+      "status": "现有",
+      "method": "N",
+      "result": "pass",
+      "ms": 49481
+    },
+    {
+      "id": "TM-10",
+      "family": "TM",
+      "status": "现有",
+      "method": "N",
+      "result": "pass",
+      "ms": 648
+    },
+    {
+      "id": "TM-11",
+      "family": "TM",
+      "status": "需补",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "TM-12",
+      "family": "TM",
+      "status": "现有",
+      "method": "N、G",
+      "result": "needs-browser",
+      "ms": 620467,
+      "frames": "hardware, vulkan"
+    },
+    {
+      "id": "TM-13",
+      "family": "TM",
+      "status": "现有",
+      "method": "N、G",
+      "result": "needs-browser",
+      "ms": 690,
+      "oracle": "temporalRest, temporalConverge, temporalReplay, temporalReset, temporalOff, temporalMotion"
+    },
+    {
+      "id": "PH-01",
+      "family": "PH",
+      "status": "现有",
+      "method": "N",
+      "result": "pass",
+      "ms": 1206
+    },
+    {
+      "id": "PH-02",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-03",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-04",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-05",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-06",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-07",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-08",
+      "family": "PH",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "PH-09",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-10",
+      "family": "PH",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "PH-11",
+      "family": "PH",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "PH-12",
+      "family": "PH",
+      "status": "现有",
+      "method": "G",
+      "result": "needs-browser",
+      "ms": 0,
+      "oracle": "particleCollide"
+    },
+    {
+      "id": "PH-13",
+      "family": "PH",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "PH-14",
+      "family": "PH",
+      "status": "现有",
+      "method": "N",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "MO-01",
+      "family": "MO",
+      "status": "部分",
+      "method": "N",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "MO-02",
+      "family": "MO",
+      "status": "部分",
+      "method": "N",
+      "result": "pass",
+      "ms": 324
+    },
+    {
+      "id": "MO-03",
+      "family": "MO",
+      "status": "现无",
+      "method": "S、N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "MO-04",
+      "family": "MO",
+      "status": "部分",
+      "method": "S",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "MO-05",
+      "family": "MO",
+      "status": "部分",
+      "method": "S、N",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "MO-06",
+      "family": "MO",
+      "status": "现无",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "MO-07",
+      "family": "MO",
+      "status": "部分",
+      "method": "N",
+      "result": "pass",
+      "ms": 49084
+    },
+    {
+      "id": "MO-08",
+      "family": "MO",
+      "status": "部分",
+      "method": "S",
+      "result": "pass",
+      "ms": 242
+    },
+    {
+      "id": "MO-09",
+      "family": "MO",
+      "status": "需补",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "MO-10",
+      "family": "MO",
+      "status": "现无",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-01",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-02",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-03",
+      "family": "CC",
+      "status": "部分",
+      "method": "N",
+      "result": "pass",
+      "ms": 1402
+    },
+    {
+      "id": "CC-04",
+      "family": "CC",
+      "status": "现无",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-05",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-06",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-07",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-08",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-09",
+      "family": "CC",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "CC-10",
+      "family": "CC",
+      "status": "需补",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-11",
+      "family": "CC",
+      "status": "先红",
+      "method": "N",
+      "result": "todo",
+      "ms": 0
+    },
+    {
+      "id": "CC-12",
+      "family": "CC",
+      "status": "现无",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-13",
+      "family": "CC",
+      "status": "不排",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-14",
+      "family": "CC",
+      "status": "不排",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-15",
+      "family": "CC",
+      "status": "不排",
+      "method": "N",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-16",
+      "family": "CC",
+      "status": "现无",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-17",
+      "family": "CC",
+      "status": "现无",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-18",
+      "family": "CC",
+      "status": "需补",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-19",
+      "family": "CC",
+      "status": "现无",
+      "method": "G",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-20",
+      "family": "CC",
+      "status": "现无",
+      "method": "N、S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-21",
+      "family": "CC",
+      "status": "现无",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-22",
+      "family": "CC",
+      "status": "现无",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    },
+    {
+      "id": "CC-23",
+      "family": "CC",
+      "status": "现无",
+      "method": "S",
+      "result": "absent",
+      "ms": 0
+    }
+  ]
+}

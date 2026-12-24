@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { brotliCompress, brotliDecompress, constants, gunzip, gzip } from "node:zlib";
 
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";
-import { headless_bundle_entries, headless_bundle_fetch, headless_export_scene } from "../_build/js/release/build/demo/src/src.js";
+import { headless_bundle_entries, headless_bundle_fetch, headless_bundle_report, headless_export_scene } from "../_build/js/release/build/demo/src/src.js";
 import { bytes, sameBytes, sameText } from "./helpers.mjs";
 
 const pack = promisify(gzip);
@@ -337,6 +337,29 @@ test("a kept copy that cannot be unpacked is not trusted: the file is fetched ag
     giveBack();
   }
 });
+
+test("the page's report says while a chapter's bundle is on its way, and keeps the engine's code when it refuses one", () => {
+  // before anything was asked for, nothing is on its way and no chapter is said to have come from a bundle
+  const quiet = headless_bundle_report("solar", 0);
+  assert.equal(quiet.asked.pending, "solar");
+  assert.deepEqual(pick(quiet.answered, ["id", "code", "pending"]), { id: "solar", code: 0, pending: "" });
+  // a refusal is the engine's code in the report and one line in the console: the chapter is modelled instead
+  const said = [];
+  const warn = console.warn;
+  console.warn = (line) => said.push(line);
+  try {
+    const refused = headless_bundle_report("rain", -1);
+    assert.equal(refused.asked.pending, "rain");
+    assert.deepEqual(pick(refused.answered, ["id", "code", "pending"]), { id: "", code: -1, pending: "" });
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(said, ["bundle refused (-1): rain is modelled instead"]);
+});
+
+function pick(value, keys) {
+  return Object.fromEntries(keys.map((key) => [key, value[key]]));
+}
 
 test("a line that is not one chapter of an index fails the fetch", async () => {
   const giveBack = page({ caches: undefined });

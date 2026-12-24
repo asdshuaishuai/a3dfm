@@ -125,6 +125,9 @@ priv struct BundleReport {
   // whether the bytes were held against the digest the index names before the
   // engine was handed them
   mut proved : Bool
+  // the chapter whose bundle is on its way: until it comes, nothing is known of
+  // how that chapter will open
+  mut pending : String
 }
 
 ///|
@@ -137,6 +140,7 @@ let bundle_report : BundleReport = {
   kept: false,
   wire: 0,
   proved: false,
+  pending: "",
 }
 
 ///|
@@ -150,6 +154,7 @@ fn bundle_report_js() -> JsValue {
   js_set(report, "kept", to_js(bundle_report.kept))
   js_set(report, "wire", to_js(bundle_report.wire))
   js_set(report, "proved", to_js(bundle_report.proved))
+  js_set(report, "pending", to_js(bundle_report.pending))
   to_js(report)
 }
 
@@ -535,6 +540,46 @@ fn import_code(result : JsValue) -> Int32 {
 }
 
 ///|
+// a chapter's bundle asked for: the report says it is on its way, and the page
+// says so too, for the chapter before stays on the canvas until it comes
+fn bundle_asked(state : AppState, id : String) -> Unit {
+  bundle_list.asked += 1
+  bundle_report.pending = id
+  set_stage(state, "write", "active")
+  dom_set_text(
+    state.render_state,
+    "正在载入「\{find_scene(id).title}」的 bundle…",
+  )
+}
+
+///|
+// the answer to a chapter's bundle is in: nothing is on its way any more
+fn bundle_answered() -> Unit {
+  bundle_report.pending = ""
+}
+
+///|
+// the chapter modelled on purpose: a bundle on its way is not waited for, and the
+// report does not go on saying the chapter came from one
+fn bundle_modelled() -> Unit {
+  bundle_list.asked += 1
+  bundle_answered()
+  bundle_report.id = ""
+}
+
+///|
+// the engine refused a chapter's bundle: the report keeps its code and the page's
+// console says so, for the chapter is modelled instead and nothing else shows it
+fn bundle_refused(id : String, code : Int32) -> Unit {
+  bundle_report.id = ""
+  bundle_report.code = code
+  bundle_report.ms = 0.0
+  bundle_report.host_ms = 0.0
+  bundle_report.total_ms = 0.0
+  console_warn("bundle refused (\{code}): \{id} is modelled instead")
+}
+
+///|
 // A chapter opened the way a visitor sees it: from its bundle where one was
 // baked, modelled again where none was. The scene around the engine's state is
 // made the same either way, by `scene_load`
@@ -553,7 +598,7 @@ fn open_scene(state : AppState, id : String) -> Unit {
 // handed to the engine inside the scene's own load
 fn open_bundled(state : AppState, id : String, entry : BundleEntry) -> Unit {
   let started = performance_now()
-  bundle_list.asked += 1
+  bundle_asked(state, id)
   let asked = bundle_list.asked
   let fetched = fetch_bundle(entry, "./")
   ignore(
@@ -563,6 +608,7 @@ fn open_bundled(state : AppState, id : String, entry : BundleEntry) -> Unit {
         if bundle_list.asked != asked {
           return js_undefined()
         }
+        bundle_answered()
         let bytes = js_get(delivery, "bytes")
         bundle_report.kept = js_int_or(js_get(delivery, "kept"), 0) == 1
         bundle_report.wire = js_int_or(js_get(delivery, "wire"), 0)
@@ -570,9 +616,10 @@ fn open_bundled(state : AppState, id : String, entry : BundleEntry) -> Unit {
         ignore(
           scene_load(state, id, fn() -> Unit {
             let result = call_engine(state, "importBundle", [bytes])
-            if import_code(result) < 0 {
+            let code = import_code(result)
+            if code < 0 {
               // refused: the chapter is modelled instead, as if nothing was baked
-              bundle_report.id = ""
+              bundle_refused(id, code)
               ignore(
                 transact(state, fn() -> Unit { build_showcase_scene(state, id) }),
               )
@@ -590,6 +637,7 @@ fn open_bundled(state : AppState, id : String, entry : BundleEntry) -> Unit {
       },
       fn(_ : JsValue) -> JsValue {
         if bundle_list.asked == asked {
+          bundle_answered()
           bundle_report.id = ""
           ignore(load_scene(state, id))
         }
@@ -597,6 +645,27 @@ fn open_bundled(state : AppState, id : String, entry : BundleEntry) -> Unit {
       },
     ),
   )
+}
+
+///|
+// the page's report through the opening of a chapter's bundle, for a test of the
+// report without a page: asked for, then answered by the engine with a code
+#export_name("headless_bundle_report")
+pub fn headless_bundle_report(id : String, code : Int32) -> JsValue {
+  let state = new_app_state(headless_element, "")
+  bundle_asked(state, id)
+  let asked = bundle_report_js()
+  bundle_answered()
+  if code < 0 {
+    bundle_refused(id, code)
+  } else {
+    bundle_report.id = id
+    bundle_report.code = 0
+  }
+  let shown = js_object_new()
+  js_set(shown, "asked", asked)
+  js_set(shown, "answered", bundle_report_js())
+  to_js(shown)
 }
 
 ///|

@@ -572,7 +572,7 @@ export async function publicAddresses({ pluginDir, work = resolve(ROOT, "tmp/rel
 // hand a value back in two different shapes. The panel a visitor reads — the chapter, the
 // backend, the tick and the state hash — and whether the page's script is up. A reading is taken
 // with the page stopped and shown at a tick, so it does not depend on when it is looked at
-export const PAGE_READ = `() => JSON.stringify({ scene: window.agentfield?.currentScene?.() ?? "", backend: document.getElementById("stat-backend")?.textContent?.trim() ?? "", entities: document.getElementById("stat-entities")?.textContent?.trim() ?? "", tick: document.getElementById("stat-tick")?.textContent?.trim() ?? "", hash: document.getElementById("stat-state-hash")?.textContent?.trim() ?? "", error: document.getElementById("stat-error")?.textContent?.trim() ?? "", ready: typeof window.agentfield?.seek === "function" })`;
+export const PAGE_READ = `() => { const observation = window.agentfield?.engine?.observe?.() ?? null; return JSON.stringify({ sequence: observation ? String(observation.sequence) : "", frame: observation ? observation.frameWidth + "x" + observation.frameHeight : "", scene: window.agentfield?.currentScene?.() ?? "", backend: document.getElementById("stat-backend")?.textContent?.trim() ?? "", entities: document.getElementById("stat-entities")?.textContent?.trim() ?? "", tick: document.getElementById("stat-tick")?.textContent?.trim() ?? "", hash: document.getElementById("stat-state-hash")?.textContent?.trim() ?? "", error: document.getElementById("stat-error")?.textContent?.trim() ?? "", ready: typeof window.agentfield?.seek === "function" }); }`;
 export const PAGE_SEEK = (tick) => `() => { const plan = window.agentfield.seek(${tick}); return JSON.stringify({ snapshot: plan?.snapshotHashHex ?? null, plan: plan?.hashHex ?? null }); }`;
 export const PAGE_SCENES = `() => JSON.stringify((window.agentfield?.scenes ?? []).map((scene) => typeof scene === "string" ? scene : scene.id))`;
 
@@ -833,7 +833,12 @@ export async function live({ site, scenes = PLACES, tick = TICK, against = null,
       const was = before.places?.find((item) => item.query === place.query);
       // the backend is the browser's to choose; the rest is the engine's answer
       const differs = ["scene", "entities", "tick", "hash"].filter((key) => was?.[key] !== place[key]);
-      found.add(`${place.query || "the bare page"} is what the reading kept before saw`, !!was && !differs.length, was ? `different: ${list(differs)}` : "the reading kept before has no such place");
+      // the state hash moves with every frameSize the page sends, and a quality tier that steps
+      // sends one a step: a hash that differs alone says how many commands each side had counted
+      const counted = differs.includes("hash") && differs.length === 1
+        ? ` (the commands counted: ${was?.sequence || "?"} there, ${place.sequence || "?"} here; frame ${was?.frame || "?"} there, ${place.frame || "?"} here)`
+        : "";
+      found.add(`${place.query || "the bare page"} is what the reading kept before saw`, !!was && !differs.length, was ? `different: ${list(differs)}${counted}` : "the reading kept before has no such place");
     }
   }
   return { ...found, reading: { site: origin, tick, meta, places: readings } };

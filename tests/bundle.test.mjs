@@ -87,6 +87,56 @@ test("a bundle that is cut, foreign or speaks another protocol is refused and ch
   assert.equal(engine.importBundle(Array.from(whole)).code, 0, "a plain array of bytes");
 });
 
+test("a bundle is judged by the world and the install, so it imports into an engine at another frame size", () => {
+  const baker = create_agent_field(bytes);
+  const exported = headless_export_scene(baker, "solar");
+  assert.equal(exported.code, 0, "export");
+  const before = identity(baker, [0]);
+  // a visitor's engine: its canvas is not the baker's 768x480
+  const visitor = create_agent_field(bytes);
+  visitor.frameSize(792, 488);
+  const imported = visitor.importBundle(exported.bytes);
+  assert.equal(imported.code, 0, "import at another frame size");
+  // the scene is the modelled one
+  const after = visitor.observe();
+  assert.equal(after.stateHashHex, before.state, "the state hash");
+  assert.equal(visitor.installManifest().hashHex, before.installHash, "the install hash");
+  const digest = visitor.canonicalDigest();
+  assert.equal(digest.worldSha256, before.world, "the world's digest");
+  assert.equal(digest.installSha256, before.install, "the install's digest");
+  // the plan is laid out for the visitor's frame, so its digest is the frame's own
+  assert.equal(after.frameWidth, 792);
+  assert.equal(after.frameHeight, 488);
+  assert.notEqual(digest.planSha256, before.plan, "the plan's digest is the frame's");
+  assert.match(visitor.renderAt(0).hashHex, /^[0-9a-f]{16}$/);
+});
+
+test("the world's or the install's digest is required at any frame size; the plan's is the baker's record", () => {
+  const baker = create_agent_field(bytes);
+  const exported = headless_export_scene(baker, "blackhole");
+  const whole = exported.bytes;
+  // the last 96 bytes are the three digests: the world's, the install's, the plan's
+  const digests = whole.byteLength - 96;
+  for (const frame of [[768, 480], [792, 488]]) {
+    const visitor = create_agent_field(bytes);
+    visitor.frameSize(frame[0], frame[1]);
+    visitor.spawn({ shape: "cube", position: [0, 0, 0], scale: [0.5, 0.5, 0.5] });
+    const kept = visitor.observe().stateHashHex;
+    const withDigest = (at, value) => {
+      const copy = whole.slice();
+      new DataView(copy.buffer).setUint32(digests + at, value, true);
+      return copy;
+    };
+    for (const at of [0, 40]) {
+      const result = visitor.importBundle(withDigest(at, 0xDEADBEEF));
+      assert.ok(result.code < 0, `${frame}: the digest at ${at} is not reproduced: code`);
+      assert.equal(visitor.observe().stateHashHex, kept, `${frame}: the digest at ${at}: the scene stays`);
+    }
+    // the plan's digest says what frame the bundle was baked in; it is not what the scene is judged by
+    assert.equal(visitor.importBundle(withDigest(80, 0xDEADBEEF)).code, 0, `${frame}: the plan's digest is a record`);
+  }
+});
+
 test("no bundle is written or read while a revision is staged", () => {
   const engine = create_agent_field(bytes);
   engine.transact(() => headless_build_scene(engine, "physics"));

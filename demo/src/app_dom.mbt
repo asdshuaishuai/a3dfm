@@ -170,6 +170,10 @@ extern "js" fn console_error(value : JsValue) -> Unit =
   #| (value) => console.error(value)
 
 ///|
+extern "js" fn console_warn(text : String) -> Unit =
+  #| (text) => console.warn(text)
+
+///|
 extern "js" fn js_error_message(value : JsValue) -> String =
   #| (value) => value instanceof Error ? value.message : String(value)
 

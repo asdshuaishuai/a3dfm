@@ -294,7 +294,13 @@ rain        3f274bd8d035d52e / b583692cb7f52766   383a63e49c9cc9da / fa1ccafa5df
 - **jsDelivr 上旧标签的地址**：能做的都做了，结果是“两个地址要等 CDN 自己忘掉”。`purge.jsdelivr.net` 对八个路径与两个版本根各清了两遍（都报完成）。CDN 的版本索引起初仍把已删的标签列为版本，清掉的文件一被问到就又被缓存；到傍晚索引已同步（只列 `alpha.26.12.23` 与 `alpha.26.12.23.ver1`），再清一遍之后 `alpha-2026.12.23-engine/dist/` 与 `alpha-0.1-dist/dist/` 下的 `engine-gc.wasm`、`engine.wasm`、`runtime.js`（后者还有 `SHA256SUMS`）仍答 200，`x-jsd-version-type: branch`——它的解析器还认得这两个名字，按它自己的存活期过期，从外面没法强清。GitHub 上这些引用都没有了；仓库、插件的 `engine.json`、线上展厅都不再指它们（两个发布页的正文与插件的更新记录提到它们，只是记述）。`node scripts/check/release.mjs public <插件附件目录> --gone alpha-2026.12.23-engine,alpha-0.1-dist` 把这件事变成可读的一项：傍晚读是 200，等它读出 404。
 - **没有环境的，写成边界**：Safari、手机 WebView、Metal、D3D 要这台机器上没有的硬件与系统，没有实测，也没有可装的替代；`gpu.mjs` 的 `wgsl` / `physics` / `compare` 只会说 DevTools 协议，Firefox 上跑不了（`live` 会）。
 
-**Firefox 上查出的两件（开着的，不用用户定）。** ① `solar` 这一章在 Firefox 上搭出来的状态不同：tick 0 与 tick 120 都是 `a5909506e8f3eb8d`，Chromium 上是 `1861a6c70d7500a6`；`studio`、`rain`、`city` 三章两边相同。Chromium 走 WebGL2 时 `solar` 仍是 `1861…`，所以与后端无关——这一章的搭建（或导入）依赖了浏览器的 JavaScript 引擎，要查到是哪一个值。② 页面打开一章之后 `agentfield.lastBundle()` 报的 `id` 是空串（线上与本地的 Chromium、Firefox 上都一样），也就是页面没有把这一章报成“从 bundle 打开”；bundle 在访客的加载里到底有没有被导入，这次没有查清——手工把 bundle 交给 `importBundle` 得到 −1，但那次交接未必符合它要的形式。
+**Firefox 上查出的两件（发布当晚开着；当夜查清，见下面“两件查清”）。** ① `solar` 这一章在 Firefox 上搭出来的状态不同：tick 0 与 tick 120 都是 `a5909506e8f3eb8d`，Chromium 上是 `1861a6c70d7500a6`；`studio`、`rain`、`city` 三章两边相同。Chromium 走 WebGL2 时 `solar` 仍是 `1861…`，所以与后端无关——这一章的搭建（或导入）依赖了浏览器的 JavaScript 引擎，要查到是哪一个值。② 页面打开一章之后 `agentfield.lastBundle()` 报的 `id` 是空串（线上与本地的 Chromium、Firefox 上都一样），也就是页面没有把这一章报成“从 bundle 打开”；bundle 在访客的加载里到底有没有被导入，这次没有查清——手工把 bundle 交给 `importBundle` 得到 −1，但那次交接未必符合它要的形式。
+
+**两件查清（2026-12-24 夜里；用户：“你在哪里查这两个问题呢？”）。** 上面写的“在查”当时并不属实——没有任何人在查。这一段是实际查到的。
+
+- **① bundle 只能导入帧大小为 768×480 的引擎**——引擎的缺陷，与浏览器无关。`bundle_commit` 读完全部字节后重算三份摘要并与 bundle 自带的核对，其中计划摘要依赖帧大小（计划头第 5、6 个字是帧的宽高），所以只有恰好站在烤制尺寸上的引擎能导入。手工实例化引擎的 wasm、把 physics 的字节写进窗口再提交，Chromium 158 与 Firefox 162.0.1 读数相同：提交前帧是 768×480 答 0，是 792×488 答 −1。Chromium 上“页面从 bundle 打开”读起来一切正常，只是无头窗口的画布恰好是 768×480；Firefox 162.0.2 的窗口是 792×488，16 章全部被拒、页面退回建模（世界树先下载 13 MB 的 brotli，再在页面里搭 12.5 秒）。
+- **上面的“`id` 是空串”**，在 Chromium 上是读在大章节的 bundle 还在下载的时候：线上的 rain（gzip 6 083 030 字节）在当时的链路上下了 572 秒才导入，页面在这段时间里什么都不显示，报告也说不清。线上 solar、lens、rain 的网络路径与留存路径在 Chromium 上都导入成功；线上与本机烤出的 16 份 bundle 逐个摘要相同。
+- **`solar` 的 `a5909506e8f3eb8d`**：不是 Firefox 与 Chromium 的差别，也不是这一章的搭建依赖了 JavaScript 引擎。命令计数（`sequence`）在三份摘要里（《哈希规范》5.7），`engine.frameSize` 是一条命令，而页面的自动质量档每降一级就发一条——Firefox 走软件 WebGL，帧慢，档位降了一级（792×488 → 692×428），solar 就从 241 条命令变成 242 条。Chromium 上手工调一次 `agentfield.frameBase(692, 428)` 就得到同一个 `a5909506e8f3eb8d`；Firefox 162 冷启动 8 次访问里 7 次是 `1861…`、1 次是 `a590…`，那一次的调用记录里多出的正是第二次 `frameSize`。tick 0 与 tick 120 的 3245 个叶子值里，52 个实体的每一个值都与 Chromium 相同。
 
 ## 5. `alpha.26.12.24` 与 `alpha.26.12.24.ver1`（2026-12-24）：新的一天，新的引擎版本
 
@@ -335,3 +341,11 @@ rain        3f274bd8d035d52e / b583692cb7f52766   383a63e49c9cc9da / fa1ccafa5df
 - 线上读回 42 项成立（`release.mjs live`，真机浏览器，对着推送之前取的本地读数）：页面 200（16 109 字节），`<meta name="a3dfm-engine">` 指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/`；`demo.js` 7 234 525 字节（CI 构建的是推送的提交，与标签的检出只差“对应源代码”一行）；`NOTICE` 17 388 字节，写的是同一套工具链；十六章都已烘成包；页面带着空图标的声明。默认页与 `?scene=studio`、`rain`、`solar`、`city`、`flange` 六处都是 WebGPU，没有控制台报错、异常、失败的请求或 HTTP 错误，引擎只从新标签的 `dist/` 取：默认页与 `studio` 17 个实体、`978b6e9a84d793d4`；`rain` 499 个、`0b717e54b082cdce`；`solar` 52 个、`1861a6c70d7500a6`；`city` 232 个、`c471d4f965089fae`；`flange` 26 个、`94c9f7e2027f937a`——与本地读数逐项相同，计划哈希也相同。
 
 写回本身就是发布的最后一步（《分支与发布》第 3.3 节第 13 步），发布一做完就做；这个读数提交只推 `dev`（用户 2026-12-24），`main`、归档分支与两个标签留在发布提交 `1ae9b32` 上。
+
+**发布之后查清并改掉的（2026-12-24 夜里；第 4 节“两件查清”）。** 改动都在 `dev` 上：
+
+- **引擎**（规范卡 `specs/bundle-frame`，一轮）：`bundle_commit` 由世界摘要与安装摘要判定 bundle，计划摘要随 bundle 留作烤制方的记录。`tests/bundle.test.mjs` 增两条（另一帧大小下导入；世界或安装摘要重现不了的仍然被拒，计划摘要是记录），对着改动前的引擎是红的（`expected 0, actual -1`），改后 5/5；16 章烤出的 bundle `--check` 仍是当前的，字节不变。Firefox 161 与 162.0.1 的页面在 792×488 下报 `lastBundle() = {id: "solar", code: 0}`（改前 `{id: "", code: -1}`）。**线上要等下一次引擎发布才生效**：`alpha.26.12.24` 的两个 wasm 已经发出去，不改；在那之前，线上只有画布恰好是 768×480 的访客用得上 bundle，其余的照旧下载之后被拒、退回建模。
+- **页面层**（页面的 `demo.js` 自带整个运行时，随 `dev` 推送即上线）：`agentfield.lastBundle()` 多一个 `pending`（哪一章的 bundle 在路上），引擎拒收时报告留下它的 `code`，控制台有一行 `bundle refused (-1): <章> is modelled instead`；下载期间状态行写着“正在载入「…」的 bundle…”；`loadScene` 之后 `id` 清空。`tests/transport.test.mjs` 增一条。
+- **读回工具**：`release.mjs live` 的读数带上命令计数与帧大小；只有状态哈希不一致时，说出两边各数到多少条命令。
+- **边界**：展厅的 `demo.js`（含运行时）与 bundle 由 CI 用 `dev` 的头构建和烤制，核对它们的却是标签引擎的两个 wasm——`dev` 上任何让摘要或 bundle 格式变动的引擎改动，在下一次发布之前都会让线上的 bundle 被标签引擎拒收。这次的改动不动格式，也不动烤出的字节。
+- **待用户定的两件**：`engine.frameSize` 要不要继续花掉一个 `sequence`（它让访客看到的状态哈希随质量档变）；计划摘要要不要跟着 bundle 带上烤制时的帧大小（格式的下一版）。

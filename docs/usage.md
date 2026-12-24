@@ -65,7 +65,7 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 
 ### 2.1 最小示例
 
-要什么：一个带 WebGPU 或 WebGL2 的浏览器（验证过 Chromium 内核：Chrome / Edge；Firefox 162 在 WebGL2 上读过展厅，`solar` 一章的状态哈希与 Chromium 上的不同，见第 9 节），一个静态服务器（模块脚本、`fetch` 与 wasm 不能从 `file://` 加载）。把 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放在同一个目录：
+要什么：一个带 WebGPU 或 WebGL2 的浏览器（验证过 Chromium 内核：Chrome / Edge；Firefox 161 与 162 在 WebGL2 上也读过展厅，见第 9 节），一个静态服务器（模块脚本、`fetch` 与 wasm 不能从 `file://` 加载）。把 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放在同一个目录：
 
 ```html
 <!doctype html>
@@ -181,8 +181,8 @@ const { code, bytes } = engine.exportBundle("暮光港湾");   // 存成文件
 const loaded = engine.importBundle(bytes);                 // 整个替换当前场景
 ```
 
-- 一个 bundle 是世界、网格与贴图存储的内容、tick、三份规范化摘要与标签。读回时引擎把摘要重算一遍：不是 bundle、被截短、对着别的协议或计划号、或者算不出自己的摘要的，一律拒绝（`ERR_MALFORMED`），场景原样不动。
-- 加载来的场景保有它被写出时的身份：`stateHashHex`、`installHashHex` 与三份规范化摘要都是建模当时的。
+- 一个 bundle 是世界、网格与贴图存储的内容、tick、三份规范化摘要与标签。读回时引擎把摘要重算一遍：不是 bundle、被截短、对着别的协议或计划号、或者算不出自己的**世界摘要与安装摘要**的，一律拒绝（`ERR_MALFORMED`），场景原样不动；计划摘要随 bundle 留作烤制方的记录，不要求重现——计划是帧的，导入方的帧是导入方自己的。（`alpha.26.12.24` 及之前的引擎连计划摘要也要求重现，所以只有帧大小恰好是 768×480 的引擎能导入；2026-12-24 修在 `dev` 上，随下一次发布。）
+- 加载来的场景保有它被写出时的身份：`stateHashHex`、`installHashHex` 与世界、安装两份规范化摘要都是建模当时的，与帧大小无关；计划摘要在烤制时的那个帧里也是。
 - **不要手改 bundle**；引擎或场景变了之后重新烘焙。它说的是制作它时的协议与计划号。
 - 仓库的 `npm run bake` 给展厅的每一章写 bundle（逐章读回校验后才落盘），线上页面从产物加载（世界树在页面里 9.7 s → 1.85 s）。自己的网页要缓存，自己存（页面用的是 Cache Storage）。
 
@@ -653,7 +653,7 @@ node scripts/check/release.mjs quickstart <quickstart.zip>   # 快速开始自�
 
 `live` 读的是访客看到的页面：每处停下、走到同一个 tick、读状态哈希，外加控制台、网络和引擎的来源。推送之前，先在发布提交自己的检出上（`npm run build`、`npm run bake` 之后起 `npm run dev`）取一份读数（`--reading`）；部署之后对着它读线上（`--against`）——线上等于发布的那一份，是这样说的。
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 547 项（57 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 550 项（57 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）
@@ -669,7 +669,7 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 ## 9. 兼容性与已知问题
 
 1. **帧率**：核显上离 60 fps 远（第 6 节）；页面有自动质量档。
-2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 162.0.2 上读过一次线上展厅（无头、软件 WebGL、WebGL2 后端）：展厅能开、能播，`studio`、`rain`、`city` 的状态哈希与 Chromium 上的相同，**`solar` 的不同**（`a5909506e8f3eb8d` 对 `1861a6c70d7500a6`，tick 0 就不同）——这一章的搭建依赖了浏览器的 JavaScript 引擎，在查。Firefox 上的 WebGPU、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建在 Chrome 158、Firefox 162 与 Node 22 上跑过（Safari 18.2+ 的实现没有试过）。
+2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（`releases.md` 第 4 节“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`dev` 上已修、随下一次发布。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建在 Chrome 158、Firefox 162 与 Node 22 上跑过（Safari 18.2+ 的实现没有试过）。
 3. **两个后端之间有差异**：真机上像素相差超过 48 级的份额，`pelican` 1.6%、`gallery` 0.5%、`atrium` 0.3%，其余在 0.1% 以下；真机上 `solar` 的 WebGL2 有一个像素在跳。
 4. **没有资产导入**：网格与贴图只能在引擎里程序化生成，或逐顶点、逐像素上传。
 5. **角色建模到不了参考图的精度**：能出人形，做不了游戏级的主角；人物建模暂停。

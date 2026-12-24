@@ -295,7 +295,7 @@ fn bundle_host_sync(state : EngineState) -> Unit {
 ///|
 // engine.importBundle: the bytes of a bundle become the scene, whole. A staged
 // revision is refused, and so is a bundle that is not one, is cut short or does
-// not reproduce its own digests; the scene then stays as it was
+// not reproduce its own world and install digests; the scene then stays as it was
 fn import_bundle(state : EngineState, value : JsValue) -> BundleImport {
   note_config(state, "importBundle", js_undefined())
   let started = performance_now()

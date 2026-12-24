@@ -652,7 +652,7 @@ node scripts/check/release.mjs live <站点> [--against <读数.json>] [--readin
 
 `live` 读的是访客看到的页面：每处停下、走到同一个 tick、读状态哈希，外加控制台、网络和引擎的来源。推送之前，先在发布提交自己的检出上（`npm run build`、`npm run bake` 之后起 `npm run dev`）取一份读数（`--reading`）；部署之后对着它读线上（`--against`）——线上等于发布的那一份，是这样说的。
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 546 项（57 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 545 项（57 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）
@@ -663,7 +663,7 @@ CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 127 条解�
 node scripts/check/budget.mjs                  # 十五章逐一打开后的存储预算
 ```
 
-推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `main` 另外部署展厅。仓库只有三个长期分支：`main`、`dev`，和发布自己的归档分支 `archive/<版本>`，当前基线是一条；发布只在用户允许的时候做——什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束；做法见[《分支与发布》](branches-and-releases.md)。
+推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `dev` 另外部署展厅（随 `94ad327`，只从 `dev` 发布）——线上展厅的页面层跟 `dev` 的头，引擎取自 `plugin/engine.json` 指的标签。仓库只有三个长期分支：`main`、`dev`，和发布自己的归档分支 `archive/<版本>`，当前基线是一条；发布只在用户允许的时候做——什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束；做法见[《分支与发布》](branches-and-releases.md)。
 
 ## 9. 兼容性与已知问题
 

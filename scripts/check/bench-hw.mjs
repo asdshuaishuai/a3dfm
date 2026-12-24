@@ -32,7 +32,7 @@ const OUT_MD = flag("--md", null);
 
 // every chapter the page lists, in its order (until 2026-12-21 the list stopped at the twelfth,
 // so the harbour, the ash and the rain were never read here)
-const CHAPTERS = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
+const CHAPTERS = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain", "flange"];
 const HD_CHAPTERS = ["studio", "gallery", "atrium", "pelican", "blackhole"];
 
 function gitHead() {

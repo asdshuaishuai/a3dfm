@@ -797,6 +797,22 @@
      }
     }
    }
+  },
+  "flange": {
+   "tick": 240,
+   "size": [
+    768,
+    480
+   ],
+   "model": {
+    "webgl2": 90,
+    "webgpu": 120
+   },
+   "plan": {
+    "wasm-gc": 30,
+    "wasm": 60
+   },
+   "measured": {}
   }
  }
 }

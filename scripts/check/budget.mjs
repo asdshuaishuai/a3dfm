@@ -17,7 +17,7 @@ import { headless_build_scene, headless_open_scene } from "../../_build/js/relea
 import { engineBytes } from "../../plugin/lib/engine.mjs";
 
 const bytes = await engineBytes();
-const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
+const chapters = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain", "flange"];
 const pad = (text, width) => String(text).padStart(width);
 
 function caps(tier) {

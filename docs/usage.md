@@ -642,7 +642,7 @@ CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 127 条解�
 node scripts/check/budget.mjs                  # 十五章逐一打开后的存储预算
 ```
 
-推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `main` 另外部署展厅。仓库只有四个长期分支：`main`、`dev`、发布线 `alpha-2`，和每次发布一个的 `archive/alpha-<年-月-日>`；做法见[《分支与发布》](branches-and-releases.md)。
+推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `main` 另外部署展厅。仓库只有四个长期分支：`main`、`dev`、发布线 `alpha-2`，和每个引擎版本一个的 `archive/<引擎版本>`；发布只在用户允许的时候做；做法见[《分支与发布》](branches-and-releases.md)。
 
 ## 9. 兼容性与已知问题
 

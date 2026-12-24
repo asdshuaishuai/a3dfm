@@ -777,7 +777,7 @@ async function checkCompare() {
       return 2;
     }
     await browser.evaluate(() => { Object.defineProperty(Navigator.prototype, "gpu", window.__gpuDescriptor); });
-    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
+    const scenes = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain", "flange"];
     const leversOff = process.argv.includes("--levers-off");
     const flagValue = (flag) => { const at = process.argv.indexOf(flag); return at < 0 ? undefined : process.argv[at + 1]; };
     const only = flagValue("--only");

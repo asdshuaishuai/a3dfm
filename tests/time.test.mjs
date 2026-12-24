@@ -937,7 +937,7 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
     if (out.code !== 0) refused.push(`${config.width}x${config.height}: ${out.code}`);
     return out;
   };
-  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain"];
+  const ids = ["studio", "lens", "forge", "gallery", "orrery", "physics", "atmosphere", "atrium", "solar", "assembly", "pelican", "blackhole", "city", "yggdrasil", "rain", "flange"];
   const held = [];
   for (const [index, id] of ids.entries()) {
     assert.doesNotThrow(() => all.transact(() => (index === 0 ? headless_build_scene(all, id) : headless_open_scene(all, id))), id);
@@ -954,8 +954,8 @@ test("the pelican rides a closed loop: wheels matched to the road, cranks matche
   }
   // the last chapter after the rest before it is what it is alone
   const alone = create_agent_field(bytes);
-  headless_build_scene(alone, "rain");
-  assert.equal(held.at(-1).meshes, alone.installManifest().meshes.length, "the rain lists the same meshes after the others as alone");
+  headless_build_scene(alone, "flange");
+  assert.equal(held.at(-1).meshes, alone.installManifest().meshes.length, "the flange lists the same meshes after the others as alone");
   assert.equal(held.at(-1).textures, (alone.installManifest().textures ?? []).length, "and the same textures");
   assert.deepEqual(refused, [], "every texture the chapters upload is taken");
   // A visitor who comes back to a chapter finds it as they left it. The harbour's ground is
@@ -1148,9 +1148,9 @@ test("the castle stands on a plateau of its own: flat under its walls, and the h
   assert.ok(tops.every((top, index) => index === 0 || Math.abs(tops[index - 1] - top - 0.22) < 0.005), "each a hand's breadth lower than the one behind it");
 });
 
-test("the page lists fifteen chapters, the rain last", () => {
+test("the page lists sixteen chapters, the flange last", () => {
   const scenes = headless_scene_list();
-  assert.equal(scenes.length, 15);
+  assert.equal(scenes.length, 16);
   // nothing is hidden: every chapter the page can build is on its list
   assert.deepEqual(scenes.filter((item) => item.hidden).map((item) => item.id), []);
   assert.equal(scenes[12].id, "city");
@@ -1166,6 +1166,17 @@ test("the page lists fifteen chapters, the rain last", () => {
   assert.equal(scenes[14].frameScale, 1.25);
   assert.equal(scenes[14].autoQuality, false);
   assert.equal(scenes[14].stillAperture, 0);
+  assert.equal(scenes[15].id, "flange");
+  assert.equal(scenes[15].code, "16");
+  assert.equal(scenes[15].playLength, 720);
+  assert.equal(scenes[15].defaultTick, 0);
+  assert.equal(scenes[15].compareTick, 240);
+  assert.equal(scenes[15].stillSamples, 24);
+  assert.ok(Math.abs(scenes[15].stillAperture - 0.02) < 1e-4);
+  assert.equal(scenes[15].stillFocus, 5.5);
+  assert.equal(scenes[15].frameScale, 1);
+  assert.equal(scenes[15].autoQuality, true);
+  assert.equal(scenes[15].indirectStride, 6);
   // the page's cards are the chapters, in order
   const page = readFileSync(new URL("../demo/web/index.html", import.meta.url), "utf8");
   const cards = [...page.matchAll(/class="scene-card" data-scene="([^"]+)"/g)].map((match) => match[1]);
@@ -1185,8 +1196,10 @@ test("the page lists fifteen chapters, the rain last", () => {
   }
   assert.equal(scenes[headless_scene_step(12, 1)].id, "yggdrasil");
   assert.equal(scenes[headless_scene_step(13, 1)].id, "rain");
+  assert.equal(scenes[headless_scene_step(14, 1)].id, "flange");
   assert.equal(scenes[headless_scene_step(14, -1)].id, "yggdrasil");
-  assert.equal(scenes[headless_scene_step(14, 1)].id, "studio");
+  assert.equal(scenes[headless_scene_step(15, -1)].id, "rain");
+  assert.equal(scenes[headless_scene_step(15, 1)].id, "studio");
 });
 
 test("the rain chapter is a 48-second, nine-shot CG short with a rigged father, Sleipnir, a shadow swarm and volumetric weather", () => {
@@ -3436,4 +3449,152 @@ test("bakeIK holds a contact window and returns tracks without moving the world"
   assert.ok(poledBake.samples.every((sample) => sample.positions[1][2] > 0.5));
   assert.ok(poledBake.samples.every((sample) => Math.abs(sample.positions[2][0] - 1) < 1e-3 && Math.abs(sample.positions[2][1]) < 1e-3));
   assert.equal(engine.bakeIK({ bones: bent, windows: [{ start: 0, length: 10, target: [1, 0, 0] }], step: 5, pole: [0, 0, NaN] }).code, -5);
+});
+
+test("the flange chapter is an industrial weld-neck ring: twelve through holes, raised face, forged hub, gasket, tray hardware and a camera that closes its loop", () => {
+  const engine = create_agent_field(bytes);
+  engine.transact(() => headless_build_scene(engine, "flange"));
+  const observation = engine.observe();
+  const labels = observation.entities.map((entity) => entity.label);
+  for (const label of ["flange-body", "flange-hub", "flange-pedestal", "flange-gasket-centering-ring", "flange-gasket-sealing-element", "flange-parts-tray", "flange-stud-1", "flange-stud-2", "flange-surface-plate", "flange-backdrop", "flange-floor"]) {
+    assert.ok(labels.includes(label), label);
+  }
+  assert.equal(observation.lampCount, 2);
+  assert.equal(observation.scatterCount, 0);
+  assert.ok(observation.entityCount >= 20 && observation.entityCount <= 48, `the entity count: ${observation.entityCount}`);
+  const samples = engine.sampleTracks(240);
+  const ids = samples.map((sample) => sample.id);
+  assert.equal(new Set(ids).size, ids.length, "track ids are distinct");
+  assert.equal(ids.length, observation.trackCount, "every track reports a sample");
+  assert.deepEqual(samples.map((sample) => sample.property).sort(), ["cameraPosition", "cameraTarget"]);
+  const manifest = engine.installManifest();
+  const meshOf = (label) => {
+    const entity = observation.entities.find((item) => item.label === label);
+    return manifest.meshes.find((mesh) => mesh.id === entity.meshId);
+  };
+  const positions = (mesh) => {
+    const list = [];
+    for (let index = 0; index < mesh.vertices.length; index += 8) {
+      list.push([mesh.vertices[index], mesh.vertices[index + 1], mesh.vertices[index + 2]]);
+    }
+    return list;
+  };
+  const radius = (point) => Math.hypot(point[0], point[2]);
+  // the hero flange: outer diameter, raised face, bore and the twelve real through holes
+  const body = meshOf("flange-body");
+  const bodyVertices = positions(body);
+  assert.ok(body.vertexCount > 9000 && body.vertexCount < 60000, `the body's vertices: ${body.vertexCount}`);
+  assert.ok(Math.abs(Math.max(...bodyVertices.map((point) => radius(point))) - 1.62) < 0.003, "outer diameter");
+  assert.ok(Math.abs(Math.max(...bodyVertices.map((point) => point[1])) - 1.205) < 0.002, "raised face stands at 1.205");
+  assert.ok(Math.abs(Math.min(...bodyVertices.map((point) => point[1])) - 0.16) < 0.002, "the bore runs down to the pedestal");
+  let raised = 0;
+  let rim = 0;
+  let bore = 0;
+  let topFace = 0;
+  for (let index = 0; index < body.vertices.length; index += 8) {
+    const x = body.vertices[index];
+    const y = body.vertices[index + 1];
+    const z = body.vertices[index + 2];
+    const ny = body.vertices[index + 4];
+    const r = Math.hypot(x, z);
+    if (Math.abs(y - 1.205) < 0.001 && ny > 0.99 && r > 0.81 && r < 1.05) raised += 1;
+    if (Math.abs(r - 1.62) < 0.001 && y > 0.93 && y < 1.13) rim += 1;
+    if (Math.abs(r - 0.80) < 0.001 && y > 0.15 && y < 1.20 && ny < 0.2 && ny > -0.2) bore += 1;
+    if (Math.abs(y - 1.16) < 0.0005 && ny > 0.99) topFace += 1;
+  }
+  assert.ok(raised > 200, `raised face annulus: ${raised}`);
+  assert.ok(rim > 200, `turned outer rim: ${rim}`);
+  assert.ok(bore > 200, `machined bore: ${bore}`);
+  assert.ok(topFace > 3000, `top face grid: ${topFace}`);
+  for (let hole = 0; hole < 12; hole += 1) {
+    const angle = hole * Math.PI * 2 / 12;
+    const cx = 1.36 * Math.cos(angle);
+    const cz = 1.36 * Math.sin(angle);
+    let wall = 0;
+    let inside = 0;
+    for (let index = 0; index < body.vertices.length; index += 8) {
+      const x = body.vertices[index];
+      const y = body.vertices[index + 1];
+      const z = body.vertices[index + 2];
+      const ny = body.vertices[index + 4];
+      const d = Math.hypot(x - cx, z - cz);
+      if (Math.abs(d - 0.092) < 0.002 && y > 0.89 && y < 1.15 && Math.abs(ny) < 0.2) wall += 1;
+      if (Math.abs(y - 1.16) < 0.0005 && ny > 0.99 && d < 0.092) inside += 1;
+    }
+    assert.ok(wall >= 30, `bolt hole ${hole} wall: ${wall}`);
+    assert.equal(inside, 0, `bolt hole ${hole} is open through the top face`);
+  }
+  // the forged hub: turned neck, cone and fillet reaching the plate underside at radius 1.16
+  const hub = meshOf("flange-hub");
+  const hubVertices = positions(hub);
+  assert.ok(Math.abs(Math.max(...hubVertices.map((point) => point[1])) - 0.88) < 0.003, "hub meets the plate underside");
+  assert.ok(Math.abs(Math.min(...hubVertices.map((point) => point[1])) - 0.16) < 0.002, "neck reaches the pedestal");
+  let neck = 0;
+  let fillet = 0;
+  for (const point of hubVertices) {
+    if (point[1] > 0.15 && point[1] < 0.53 && Math.abs(radius(point) - 0.90) < 0.001) neck += 1;
+    if (point[1] > 0.85 && point[1] < 0.885 && radius(point) > 1.04 && radius(point) < 1.17) fillet += 1;
+  }
+  assert.ok(neck > 200, `turned neck: ${neck}`);
+  assert.ok(fillet > 100, `plate fillet: ${fillet}`);
+  const pedestal = positions(meshOf("flange-pedestal"));
+  assert.ok(Math.abs(Math.max(...pedestal.map((point) => radius(point))) - 1.32) < 0.003);
+  assert.ok(Math.abs(Math.max(...pedestal.map((point) => point[1])) - 0.16) < 0.002);
+  // the smaller companion gasket: centring ring with eight holes, and the sealing ring inside it
+  const gasket = positions(meshOf("flange-gasket-centering-ring"));
+  assert.ok(Math.abs(Math.max(...gasket.map((point) => radius(point))) - 1.0) < 0.003);
+  assert.ok(Math.abs(Math.max(...gasket.map((point) => point[1])) - 0.045) < 0.001);
+  for (let hole = 0; hole < 8; hole += 1) {
+    const angle = hole * Math.PI * 2 / 8;
+    const cx = 0.86 * Math.cos(angle);
+    const cz = 0.86 * Math.sin(angle);
+    let wall = 0;
+    for (const point of gasket) {
+      const d = Math.hypot(point[0] - cx, point[2] - cz);
+      if (Math.abs(d - 0.062) < 0.0015 && point[1] > 0.007 && point[1] < 0.038) wall += 1;
+    }
+    assert.ok(wall >= 20, `gasket hole ${hole} wall: ${wall}`);
+  }
+  const seal = positions(meshOf("flange-gasket-sealing-element"));
+  assert.ok(Math.abs(Math.max(...seal.map((point) => point[1])) - 0.065) < 0.001);
+  assert.ok(Math.abs(Math.min(...seal.map((point) => radius(point))) - 0.50) < 0.002);
+  assert.ok(Math.abs(Math.max(...seal.map((point) => radius(point))) - 0.64) < 0.002);
+  // a heavy hex nut: across flats 0.32, six flat sides, chamfered, a threaded bore of 0.105
+  const nut = positions(meshOf("flange-nut-0"));
+  assert.ok(Math.abs(Math.max(...nut.map((point) => point[1])) - 0.085) < 0.001);
+  assert.ok(Math.abs(Math.min(...nut.map((point) => point[1])) + 0.085) < 0.001);
+  let corner = 0;
+  let nutHole = 0;
+  for (const point of nut) {
+    const r = radius(point);
+    if (Math.abs(point[1]) > 0.06 && Math.abs(point[1]) < 0.065) corner = Math.max(corner, r);
+    if (Math.abs(r - 0.105) < 0.001) nutHole += 1;
+  }
+  assert.ok(Math.abs(corner - 0.32 / Math.sqrt(3)) < 0.003, `the hex nut's corners: ${corner}`);
+  assert.ok(nutHole >= 40, `the hex nut's bore: ${nutHole}`);
+  // a threaded stud: a rod with crests and roots, chamfered at both ends
+  const stud = positions(meshOf("flange-stud-1"));
+  assert.ok(Math.abs(Math.max(...stud.map((point) => point[1])) - 0.41) < 0.002);
+  assert.ok(Math.abs(Math.min(...stud.map((point) => point[1])) + 0.41) < 0.002);
+  const radii = new Set(stud.filter((point) => point[1] > -0.3 && point[1] < 0.3).map((point) => radius(point).toFixed(3)));
+  assert.ok(radii.has("0.052") && radii.has("0.044"), `threaded stud radii: ${[...radii].slice(0, 8)}`);
+  // the camera sweeps round and closes on itself a loop later, and nothing is linted as an error
+  const camAt = (tick, property) => engine.sampleTracks(tick).find((sample) => sample.property === property).value;
+  const start = camAt(0, "cameraPosition");
+  const high = camAt(240, "cameraPosition");
+  const low = camAt(480, "cameraPosition");
+  assert.ok(high.y > low.y + 1.0, "the sweep lifts over the raised face and drops to a low rim shot");
+  assert.ok(Math.hypot(high.x - start.x, high.z - start.z) > 2.0, "the camera sweeps round the flange");
+  const end = camAt(720, "cameraPosition");
+  assert.ok(Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) < 0.001, `the camera returns: ${JSON.stringify(end)} against ${JSON.stringify(start)}`);
+  for (const tick of [0, 120, 240, 360, 480, 600, 719]) {
+    const point = camAt(tick, "cameraPosition");
+    assert.ok(Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) < 15, `the camera stays inside the box at ${tick}`);
+  }
+  const first = engine.renderAt(0);
+  const again = engine.renderAt(720);
+  assert.equal(again.snapshotHashHex, first.snapshotHashHex, "the chapter closes its loop");
+  assert.equal(again.draws.length, first.draws.length);
+  assert.ok(first.triangles > 12000, `the frame's triangles: ${first.triangles}`);
+  assert.deepEqual(engine.lint().findings.filter((finding) => finding.severity === "error"), []);
 });

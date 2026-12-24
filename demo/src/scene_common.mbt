@@ -310,6 +310,25 @@ fn showcase_scenes() -> Array[SceneMeta] {
       indirect_stride: 6,
       hidden: false,
     },
+    SceneMeta::{
+      index: 15,
+      id: "flange",
+      code: "16",
+      title: "工业级法兰圈 · 精密机加工",
+      tags: "对焊法兰 · 12 螺栓孔 · 车削刀纹 · 密封面 · 金属缠绕垫 · 六角螺母与螺柱 · 花岗岩平板",
+      summary: "深色工业检测台上的工业级对焊法兰圈：12 个真实贯穿的螺栓孔、凸面密封面与倒角、锥形颈部的锻造过渡、车削同心刀纹的钢质贴图，旁边摆放一只较小规格的金属缠绕垫片，以及浅钢托盘里的螺柱、六角螺母与垫圈，全部由本章的程序化网格与贴图现场生成。",
+      animated: true,
+      play_length: 720,
+      default_tick: 0,
+      compare_tick: 240,
+      still_samples: 24,
+      still_aperture: 0.02F,
+      still_focus: 5.5F,
+      frame_scale: 1.0F,
+      auto_quality: true,
+      indirect_stride: 6,
+      hidden: false,
+    },
   ]
 }
 

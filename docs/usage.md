@@ -2,7 +2,7 @@
 
 > **给谁**：想把引擎接进网页的开发者，和用引擎搭场景的 agent（以及写 agent 的人）。这一份只讲**怎么用**：拿到什么、怎么接、接口是什么、规则是什么、工具怎么使、哪里会出问题。为什么这样设计、量出来的数与证据在别处（见文末“去处”）。
 >
-> **对应的版本**：引擎 `alpha.26.12.23`，Protocol 74 / Plan 75，2026-12-23（**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（同一天再发一次引擎是 `alpha.26.12.23.2`，插件再发一次是 `.ver2`）。标签都打在发布线 `alpha-2` 上。规则（版本号、兼容窗口、做法）在[《分支与发布》](branches-and-releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布记录》](releases.md)。
+> **对应的版本**：引擎 `alpha.26.12.23`，Protocol 74 / Plan 75，2026-12-23（**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（同一天再发一次引擎是 `alpha.26.12.23.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《分支与发布》](branches-and-releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布记录》](releases.md)。
 
 ## 0. 三十秒版
 
@@ -642,7 +642,7 @@ CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 127 条解�
 node scripts/check/budget.mjs                  # 十五章逐一打开后的存储预算
 ```
 
-推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `main` 另外部署展厅。仓库只有四个长期分支：`main`、`dev`、发布线 `alpha-2`，和每个引擎版本一个的 `archive/<引擎版本>`；发布只在用户允许的时候做；做法见[《分支与发布》](branches-and-releases.md)。
+推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `main` 另外部署展厅。仓库只有三个长期分支：`main`、`dev`，和发布自己的归档分支 `archive/<版本>`，当前基线是一条；发布只在用户允许的时候做——什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束；做法见[《分支与发布》](branches-and-releases.md)。
 
 ## 9. 兼容性与已知问题
 
@@ -672,4 +672,4 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 - **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`agentfield-engine-design.md`](agentfield-engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md)。
 - **规范**：[`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md)。
 - **哈希**：[`deterministic-hash-spec.md`](deterministic-hash-spec.md)。
-- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.23.ver1`）；标签打在发布线 `alpha-2` 的头上。这次是 [`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23)（引擎）与 [`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（插件）。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。
+- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.23.ver1`）；标签打在发布提交上。这次是 [`alpha.26.12.23`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23)（引擎）与 [`alpha.26.12.23.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.23.ver1)（插件）。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。

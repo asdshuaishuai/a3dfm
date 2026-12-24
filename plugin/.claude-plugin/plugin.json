@@ -1,6 +1,6 @@
 {
   "name": "a3dfm",
-  "version": "alpha.26.12.24.ver1",
+  "version": "alpha.26.12.25.ver1",
   "description": "Guidance and tools for agents using a3dfm, a deterministic 3D engine for the browser (MoonBit, WebGPU with a WebGL2 fallback): skills that say how to build, check and improve scenes, and the MCP server and command line that carry it out. Following one version of the engine and running on the four before it, and carrying none of it: the engine is a package a project brings in from a CDN, npm, GitHub or a download.",
   "author": {
     "name": "kelthas",

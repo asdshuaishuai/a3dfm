@@ -1,6 +1,6 @@
 {
   "name": "a3dfm",
-  "version": "0.0.0-alpha.26.12.24",
+  "version": "0.0.0-alpha.26.12.25",
   "license": "AGPL-3.0-only",
   "private": true,
   "main": "dist/runtime.js",

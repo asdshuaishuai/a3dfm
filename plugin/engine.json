@@ -1,16 +1,29 @@
 {
-  "version": "alpha.26.12.24",
+  "version": "alpha.26.12.25",
   "protocol": 74,
   "plan": 75,
-  "npm": "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.24.tar.gz",
-  "cdn": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/",
-  "github": "https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.24/",
+  "npm": "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz",
+  "cdn": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/",
+  "github": "https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.25/",
   "sha256": {
-    "runtime.js": "3e3b108b79a87e89e8214c8fd86f95fd69191cd956a3ce8ca32295814f62ff4c",
-    "engine-gc.wasm": "742a833c703ca042d4fae9922306e32d5b5f965ca762329a06a118e89f3fc499",
-    "engine.wasm": "3c3bda98333edc4c61b1b679f715bfb1fd6ca5c5aab221c05a3de55d95e8347c"
+    "runtime.js": "e3063cdb46d9113f68fcd87e986a754503c9307ad6d5c5b810fcd6e871e48df9",
+    "engine-gc.wasm": "a6bfeeb7790a4b532aeefdbb433a1dd735c40baf886668b9d40529e3bffe7139",
+    "engine.wasm": "8fb6d1e8c0f4701d84b88fdb02f14d688c24151831c1fea6fb03b348e8cceda5"
   },
   "compatible": [
+    {
+      "version": "alpha.26.12.24",
+      "protocol": 74,
+      "plan": 75,
+      "npm": "https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.24.tar.gz",
+      "cdn": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/",
+      "github": "https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.24/",
+      "sha256": {
+        "runtime.js": "3e3b108b79a87e89e8214c8fd86f95fd69191cd956a3ce8ca32295814f62ff4c",
+        "engine-gc.wasm": "742a833c703ca042d4fae9922306e32d5b5f965ca762329a06a118e89f3fc499",
+        "engine.wasm": "3c3bda98333edc4c61b1b679f715bfb1fd6ca5c5aab221c05a3de55d95e8347c"
+      }
+    },
     {
       "version": "alpha.26.12.23",
       "protocol": 74,

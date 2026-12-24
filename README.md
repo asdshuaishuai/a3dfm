@@ -5,7 +5,7 @@
 **a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写、面向 AI Agent 操控的确定性 3D 空间引擎——更底层的建模、渲染与物理规则保障引擎，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
-  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成新引擎版本的标签——标签就是版本号（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/`，线上展厅加载的也是它），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
+  - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成新引擎版本的标签——标签就是版本号（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`，线上展厅加载的也是它），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。
 - **直达第 09 章 · 太阳系天体系统**：<https://asdshuaishuai.github.io/a3dfm/?scene=solar>
 - **直达第 10 章 · 机械臂自动化封装产线**：<https://asdshuaishuai.github.io/a3dfm/?scene=assembly>
 - **直达第 11 章 · 西海岸鹈鹕骑车**：<https://asdshuaishuai.github.io/a3dfm/?scene=pelican>
@@ -14,7 +14,7 @@
 - **直达第 14 章 · 黑龙尼德霍格与世界之树**：<https://asdshuaishuai.github.io/a3dfm/?scene=yggdrasil>
 - **直达第 15 章 · 雨夜奥丁阻击战 · 父亲断后**：<https://asdshuaishuai.github.io/a3dfm/?scene=rain>
 - **直达第 16 章 · 工业级法兰圈 · 精密机加工**：<https://asdshuaishuai.github.io/a3dfm/?scene=flange>
-- **当前引擎版本 `alpha.26.12.24`**（预发布；引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号）：引擎产物在 [`alpha.26.12.24`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.24)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在这个标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha.26.12.24.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.24.ver1)（`a3dfm-plugin-alpha.26.12.24.ver1.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎）；完整的[《使用说明》](docs/usage.md)。版本号、兼容窗口与发布做法在[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么在[《发布记录》](docs/releases.md)。
+- **当前引擎版本 `alpha.26.12.25`**（预发布；引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号）：引擎产物在 [`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25)（`engine-gc.wasm`、`engine.wasm`、`runtime.js` 与 `SHA256SUMS`——也在这个标签的树里的 `dist/` 下——以及 `llms.txt`、许可文本与 `quickstart.zip`），agent 插件在 [`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（`a3dfm-plugin-alpha.26.12.25.ver1.zip`：命令行 + MCP 服务器 + 技能 + 钩子 + 判据，不内置引擎）；完整的[《使用说明》](docs/usage.md)。版本号、兼容窗口与发布做法在[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么在[《发布记录》](docs/releases.md)。
 
 **当前版本**（Protocol 74 / Plan 75，2026-12-24；`main`、`dev` 与归档分支在同一条基线上——2026-12-24，用户定分支的当前基线是一条；此前这次发布算一个里程碑，`main` 合入了它之后的第 15 章九镜头版、它的加强与这次发布，展厅随之重新部署）：V2.1 开发计划已闭合——阶段一的建模机制（资产预算、骨架声明与绑定、细分与拓扑报告、雕刻、UV 参数域、新轨道与逆运动学）和阶段二的风格化着色都在 `main` 上，其后的加固与深化也在：稳健几何内核、两套着色器的孪生测试与只有一个来源的光照核心、精确的颜色管线与能量守恒的 BRDF（可选）、成本模型、带成本与解析辐射度的逆设计、场景的固化与加载、两个引擎构建、不改画面的块级剔除；每个工作包的终态、读数与留给下一版的输入见 [V2.1 开发计划](docs/archive/v2.1-dev-plan.md) 第十一节；V2 各工作包的进度、剩余内容与 **V2 新计划**（游戏级建模、高清化与多元化建模、引擎内的 3DGS、骨架绑定进引擎）都在[一页纸](docs/agentfield-status-and-plan.md)；游戏级建模的差距评估在[下一版设计文档 §17.38](docs/agentfield-next-version-design.md)。V2 是开发阶段的代号，不是版本号；从 `alpha.26.12.23`（2026-12-23）起引擎按年月日发布、版本号就是标签，agent 插件追随它（`alpha.26.12.23.ver1`）；此前的几次发布按用户的决定删除、从头再来。怎么用见[《使用说明》](docs/usage.md)。
 
@@ -24,8 +24,9 @@
 
 完整的说明在[《使用说明》](docs/usage.md)（随发布物一起发）。三条路：
 
-- **接进网页**：引擎是个普通的 web 依赖包，三种引入任选，接好以后写法一样。**CDN**——页面里一行 import map，指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.24/dist/`；**npm**——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.24.tar.gz`（从 GitHub 的引擎标签装，纯 HTTPS，不需要发包），引擎在 `node_modules/a3dfm/dist/`；**离线**——从[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.24)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放进工程。`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。写法见《使用说明》第 2.1 节与[插件的 README](plugin/README.md)；让 agent 替你接：`node plugin/bin/a3dfm.mjs engine install`。
-- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<插件版本>.zip`，挂在插件标签的发布页上（[`alpha.26.12.24.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.24.ver1)）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件追随引擎的一个版本、兼容窗口里更旧的几个（至多共 5 个；`plugin/engine.json`）而不内置它：项目里的引擎在窗口里就原地用（比跟随的版本旧的，`a3dfm engine install` 按需升上去），在窗口外就拒绝并提醒 agent 该升级哪一边，在引擎仓库自己的检出里则核对构建的 ABI；工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
+- **接进网页**：引擎是个普通的 web 依赖包，三种引入任选，接好以后写法一样。**CDN**——页面里一行 import map，指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`；**npm**——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`（从 GitHub 的引擎标签装，纯 HTTPS，不需要发包），引擎在 `node_modules/a3dfm/dist/`；**离线**——从[引擎的发布页](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25)下载 `engine-gc.wasm`、`engine.wasm` 与 `runtime.js` 放进工程。`load_agent_field` 加载引擎（有 WasmGC 的设备取 `engine-gc.wasm`，其余取 `engine.wasm`），WebGPU 优先、WebGL2 回落，一帧是 `renderAt` → `build_render_graph` → `render` 三步。写法见《使用说明》第 2.1 节与[插件的 README](plugin/README.md)；让 agent 替你接：`node plugin/bin/a3dfm.mjs engine install`。
+- **给 MoonBit 工程**：引擎的 wasm 包在 MoonBit 的包管理（mooncakes.io）上——`asdshuaishuai/a3dfm@0.0.0-alpha.26.12.25`，预发布，发布之后推上去；只支持 wasm（`wasm`、`wasm-gc`）。写法见《使用说明》第 1.4 节。
+- **让 agent 搭场景**：用 agent 插件——`plugin/` 目录，按 [Agent Plugins](https://agent-plugins.org/) 标准，发布时打成 `a3dfm-plugin-<插件版本>.zip`，挂在插件标签的发布页上（[`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)）。把插件目录交给支持这个标准的客户端，或手工把 `node <plugin>/bin/a3dfm.mjs mcp` 配进 MCP 客户端。插件追随引擎的一个版本、兼容窗口里更旧的几个（至多共 5 个；`plugin/engine.json`）而不内置它：项目里的引擎在窗口里就原地用（比跟随的版本旧的，`a3dfm engine install` 按需升上去），在窗口外就拒绝并提醒 agent 该升级哪一边，在引擎仓库自己的检出里则核对构建的 ABI；工具从工程自己的依赖管理里拿引擎（npm 工程、CDN 页面、离线打进工程的文件各走各的），还没有就由 `a3dfm engine install` 按工程的方式集成进去。搭场景的工作流在 [`plugin/skills/a3dfm-scene-authoring/SKILL.md`](plugin/skills/a3dfm-scene-authoring/SKILL.md)，改引擎的在 [`plugin/skills/a3dfm-engine-change/SKILL.md`](plugin/skills/a3dfm-engine-change/SKILL.md)（规范卡、轮次与钩子），每条命令的规格在 [`llms.txt`](llms.txt)，判据与规范在[四条基准线](docs/baselines-and-repair-workflow.md)。
 - **从源码构建**：见下文“本地构建与运行”。
 
 ---
@@ -113,7 +114,7 @@
    - **空间范围**：权威坐标是 Q16.16 定点（最小步长 `1.526e-5`）；实体、相机与主光的世界位置以 `Int64` 存放，量程 ±2^30 单位，相机离开 ±16 的盒子后，计划里的位置改以吸附到整单位的相机位置为原点（V2 工作包 3.1，2026-12-06）。粒子、碰撞体与散点场写在一个 32 位的锚帧里（`engine.anchor`，±16 的盒子），锚可以放在世界任何地方；一个世界只有一个锚；分块索引与逐块的局部帧量过之后暂不做（触发条件见[下一版设计文档 §17.14](docs/agentfield-next-version-design.md)）。实体预算由作者声明（`engine.worldBudget({ entities })`，四档 64 / 256 / 1024 / 4096，不进任何哈希）。
    - **事务回滚**：`engine.transact()` 与 `beginRevision/rollbackRevision` 覆盖 `World` 状态、实体标签以及事务内新建的网格/贴图配额（失败回滚自动回收 ID 与字节配额，双后端 GPU 缓存按内容哈希校验）。
    - **数值校验**：任何不是数的值——`NaN`、`Infinity`、字符串、缺分量的向量、超出 Int32 的整数——在每条命令入口被拒绝（`-5` / `-6`）且不触碰状态，诊断点名参数（`AF202`）；在此之前 `cameraFocal([0, 6, NaN])` 会把相机放到目标正上方并返回 0。
-   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 282 项 MoonBit 内核测试（两个 wasm 目标各一遍，JS 目标上另有定点包 33 项与运行时包 8 项）+ 550 项无头 Node 桥接/协议/契约/场景回归测试（五十七个文件，两个引擎构建各一遍；含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕的闭式生成器在全部 720 个 tick 上有限且循环首尾逐位一致、引擎骨架上的鹈鹕对它逐部件不超出上界（刚体件与双眼精确）、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十三章共用一个资源库仍不超限、目录里的卡片与列出来的章节一致，七类形态参照资产（机械、轴向、多足、人形、有翼、混合肢体、植物）的关节类型/轴/限位/父级图、闭式行波、足端步态、翼尖与手端链由世界矩阵反解逐条验收，逐材质折射率的默认值/边界/分组/提交回滚与规范化哈希由桥接测试覆盖，K1 头/脸体块与 `sculpt` 重算法线的方向由几何判据覆盖，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行，CI 在 SwiftShader 上自动跑 WGSL 编译与物理判据（127 条 × 两个后端，254 条判定）。
+   - **测试分层**：`npm test` 与 GitHub Actions 自动运行 282 项 MoonBit 内核测试（两个 wasm 目标各一遍，JS 目标上另有定点包 33 项与运行时包 8 项）+ 552 项无头 Node 桥接/协议/契约/场景回归测试（五十七个文件，两个引擎构建各一遍；含时空结构与天体物质的校验、哈希、替换与删除保护，周期性轨道（`angles` / `wrap`）的取模边界与循环接缝，骨骼蒙皮的调色板闭式值、阴影随骨骼转动与重建的场景找回自己装饰过的网格，第 11 章断言轮缘弧长等于路面行程、踏板始终在曲柄末端、鹈鹕的闭式生成器在全部 720 个 tick 上有限且循环首尾逐位一致、引擎骨架上的鹈鹕对它逐部件不超出上界（刚体件与双眼精确）、脚始终落在踏板上、皮肤贴图集每个纹素不透明且色阶行是整行纯色、法线贴图逐纹素为单位向量、自发光贴图只在口腔区域亮且喉深舌亮、收拢成点的环各自只有一个法线、循环接缝逐实体重合、十三章共用一个资源库仍不超限、目录里的卡片与列出来的章节一致，七类形态参照资产（机械、轴向、多足、人形、有翼、混合肢体、植物）的关节类型/轴/限位/父级图、闭式行波、足端步态、翼尖与手端链由世界矩阵反解逐条验收，逐材质折射率的默认值/边界/分组/提交回滚与规范化哈希由桥接测试覆盖，K1 头/脸体块与 `sculpt` 重算法线的方向由几何判据覆盖，两个渲染器的自定义网格表随内核上限（128）而不是写死的 64，非数值输入在每条命令入口被拒绝且不触碰状态，`closed / caps / miter` 等布尔构建标志按给定值读取）（含无头构建第 09 章断言各行星自转轴等于 IAU 自转极且金星逆向、第 10 章断言场景预算、地坪以外的材质不参与屏间反射、皮带与产品同速、搬运全程产品落在夹爪中心）（含 `llms.txt` 与 schema 逐字节同步门禁）；GPU 着色器与双后端像素/物理验证由 `scripts/check/gpu.mjs` 在 SwiftShader 与真机上执行，CI 在 SwiftShader 上自动跑 WGSL 编译与物理判据（127 条 × 两个后端，254 条判定）。
 5. **实测性能基准**：
    - **CPU 计划求值与分组**（`node scripts/check/plan-bench.mjs`，Node 22，2026-12-11，Protocol 62 / Plan 66）：16 实体静止 `57 µs/帧`；64 实体静止 `57 µs/帧`、全动态 `225 µs/帧`；1024 实体静止 `0.46 ms/帧`、全动态 `0.93 ms/帧`；4096 实体静止 `2.0 ms/帧`。
    - **真实核显帧时间**（Intel UHD Graphics 730，768×480 `final` 档，页面档位，30 帧中位数，WebGL2 / WebGPU；Protocol 61 / Plan 65，提交 `dd235f8`，由 `node scripts/check/bench-hw.mjs` 采集，完整矩阵见[下一版设计文档附录 A.2](docs/agentfield-next-version-design.md)）：`solar` `9.9 / 19.5 ms`、`forge` `11.9 / 16.4`、`studio` `14.7 / 17.4`、`physics` `15.3 / 17.8`、`orrery` `18.9 / 19.6`、`atmosphere` `27.5 / 20.5`、`lens` `25.9 / 24.3`、`gallery` `30.0 / 27.1`、`pelican` `27.4 / 32.9`、`atrium` `39.8 / 29.3`；`blackhole`（960×600）`24.4 / 26.2`、`assembly`（1536×960）`100.8 / 72.1`。1920×1080：`studio` `52.4 / 45.0 ms`、`blackhole` `67.7 / 65.6`、`pelican` `100.8 / 65.2`、`gallery` `112.7 / 87.4`、`atrium` `122.3 / 82.5`。**如实记**：V2 路线图主线三的目标（核显 768×480 全场景 ≥ 60 fps）没有达到，里程碑里的 `gallery` ≤ 22 ms、`atrium` ≤ 18 ms 也没有达到；重反射、体积与 1080p 仍有余量，逐条见[下一版设计文档 §18.5](docs/agentfield-next-version-design.md)。
@@ -125,6 +126,7 @@
 ```text
 a3dfm/
 ├── moon.mod                 # MoonBit 模块清单（asdshuaishuai/a3dfm）
+├── .moonignore              # 推到包管理（mooncakes.io）的包只装引擎的 wasm 包，其余都留在仓库里
 ├── .toolchain-version       # 仓库用哪一个 MoonBit 工具链构建（官方安装脚本认的版本号）；CI 按它装，门禁核对本机
 ├── package.json             # 根级脚本入口（check / build / test / dev / llms / agent / mcp / bench / tiers / pack / licenses）
 ├── llms.txt                 # Agent API 规格（自动生成，按专题分组，末尾带场景模板与自修复示例）
@@ -138,7 +140,7 @@ a3dfm/
 │   └── web/                 #   静态站点入口（index.html / style.css 是源文件，其余由构建生成）
 ├── docs/                    # 《使用说明》usage.md；在用的设计文档；archive/（已闭合、已实施、被取代的）；releases.md（发布记录）。索引 docs/README.md，每份带状态
 ├── scripts/                 # 工具链：dev（服务、复制、烘焙、打包 agent 插件）/ check（核对与基准，发布的核对 release.mjs 在这里）/ agent（模型行为基准）
-├── tests/                   # Node 领域自动化测试（550 项，五十七个文件）
+├── tests/                   # Node 领域自动化测试（552 项，五十八个文件）
 └── .github/workflows/       # deploy-pages.yml（构建、测试并发布展厅）；gpu-gate.yml（SwiftShader 上的 WGSL 编译与物理判据门禁）
 ```
 
@@ -165,7 +167,7 @@ node scripts/check/release.mjs build|pack|assets|public|live …  # 发布的核
 
 ## 分支与发布
 
-仓库只有三个长期分支：`main`（当前发布的那一个版本与文档，推送只构建与测试）、`dev`（日常开发落在这里，推送即部署展厅——页面层跟 `dev` 的头，引擎取自发布标签的 `dist/`），和发布自己的归档分支 `archive/<版本>`；**分支的当前基线是一条**，三个分支都在同一个提交上。**引擎按年月日发布，版本号就是标签**：`<阶段>.<YY>.<M>.<D>`，如 `alpha.26.12.23`，同一天再发是 `.2`。**agent 插件追随引擎**：引擎发布的时候，插件必然跟着发布一次（`alpha.26.12.23.ver1`，绑定这个引擎版本）；两次引擎发布之间插件可以随时更新（`.ver2`、`.ver3`…），绑定不变——始终是当前最新的那个引擎版本。**插件兼容 5 个版本的引擎迭代**：窗口里更旧的版本照常运行，破坏性改动之前的拒绝并提醒升级。**提交不伴随发布，发布只在用户允许的时候做**：什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束，在那一刻发布新的构建产物和标签；兼容窗口里的旧版本留着。做法见[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么在[《发布记录》](docs/releases.md)。
+仓库只有三个长期分支：`main`（当前发布的那一个版本与文档，推送只构建与测试）、`dev`（日常开发落在这里，推送即部署展厅——页面层跟 `dev` 的头，引擎取自发布标签的 `dist/`），和每次发布自己的归档分支 `archive/<版本>`（归档分支是存档，都留着不删）；**分支的当前基线是一条**，三个分支都在同一个提交上。**引擎按年月日发布，版本号就是标签**：`<阶段>.<YY>.<M>.<D>`，如 `alpha.26.12.23`，同一天再发是 `.2`。**agent 插件追随引擎**：引擎发布的时候，插件必然跟着发布一次（`alpha.26.12.23.ver1`，绑定这个引擎版本）；两次引擎发布之间插件可以随时更新（`.ver2`、`.ver3`…），绑定不变——始终是当前最新的那个引擎版本。**插件兼容 5 个版本的引擎迭代**：窗口里更旧的版本照常运行，破坏性改动之前的拒绝并提醒升级。**提交不伴随发布，发布只在用户允许的时候做**：什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束，在那一刻发布新的构建产物和标签；兼容窗口里的旧版本留着。做法见[《分支与发布》](docs/branches-and-releases.md)，每一次发布了什么在[《发布记录》](docs/releases.md)。
 
 ## 文档
 

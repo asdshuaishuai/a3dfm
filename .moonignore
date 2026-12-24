@@ -1,0 +1,12 @@
+# What travels to the package registry (mooncakes.io): the engine's MoonBit packages for the wasm
+# backends, and the texts that go with them. Everything else in the repository — the page and its
+# runtime (which are built for the JavaScript backend), the tools, the tests, the documents, the
+# released files — is had from the repository, not from the registry.
+/*
+!/moon.mod
+!/packages/
+!/packages/**
+packages/runtime/
+!/README.md
+!/LICENSE
+!/NOTICE

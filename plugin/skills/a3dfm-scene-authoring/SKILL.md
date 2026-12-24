@@ -40,7 +40,7 @@ dependencies, never from a copy of the plugin's own:
 An engine version inside the window is used where it lies; an older one is brought up to the
 version the plugin follows, by the way it came: `a3dfm engine install` runs the project's own
 package manager with the address of the engine tag's archive on GitHub (the tag is the engine's
-version — `alpha.26.12.24`, a day's second release `.2` — and its archive is plain HTTPS, so no
+version — `alpha.26.12.25`, a day's second release `.2` — and its archive is plain HTTPS, so no
 registry is needed), replaces the project's files with the followed version's from its release
 page, or with `--rewrite` changes the address the page loads to it. `--way npm|cdn|offline` says
 which when the project holds none; unsaid, a project with a package.json takes it from npm and

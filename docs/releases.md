@@ -349,3 +349,40 @@ rain        3f274bd8d035d52e / b583692cb7f52766   383a63e49c9cc9da / fa1ccafa5df
 - **读回工具**：`release.mjs live` 的读数带上命令计数与帧大小；只有状态哈希不一致时，说出两边各数到多少条命令。
 - **边界**：展厅的 `demo.js`（含运行时）与 bundle 由 CI 用 `dev` 的头构建和烤制，核对它们的却是标签引擎的两个 wasm——`dev` 上任何让摘要或 bundle 格式变动的引擎改动，在下一次发布之前都会让线上的 bundle 被标签引擎拒收。这次的改动不动格式，也不动烤出的字节。
 - **待用户定的两件**：`engine.frameSize` 要不要继续花掉一个 `sequence`（它让访客看到的状态哈希随质量档变）；计划摘要要不要跟着 bundle 带上烤制时的帧大小（格式的下一版）。
+
+## 6. `alpha.26.12.25` 与 `alpha.26.12.25.ver1`（2026-12-25）：bundle 在任何帧大小下都能导入
+
+**用户定（2026-12-24，夜）。** “适配好firefox之后，适配moon 1.0之后可以直接发25版本哦，同时也归档25版本，目前也是阿尔法阶段和预发布版本，归档分支不要删除哦，这是存档的；前面的搞完之后，顺便将新的引擎推送到moonbit的包管理哦，这个也是，关于moonbit的原生使用，同样只支持wasm版本哦”。三件事落定：Firefox 这一件（第 4 节“两件查清”）已在 `dev` 上收口（`47ab3d1`）；moon 1.0 不需要再适配——官方下载服务的 `version.json` 写着 `latest` 就是仓库钉着的 `moonc v1.0.0-rc3+59b6157b9`；归档分支从此每次发布一条、都留着（`archive/alpha.26.12.25`、`archive/alpha.26.12.24`，按旧规矩删掉的 `archive/alpha.26.12.23` 从它的标签恢复），《分支与发布》3.3 第 12 步与 3.5 跟着改。
+
+**引擎改了一处。** 自 `alpha.26.12.24` 的提交（`1ae9b32`）以来，三个包里变了行为的只有 `packages/wasm/bundle.mbt` 的 `bundle_commit`：由世界摘要与安装摘要判定 bundle，计划摘要随 bundle 留作烤制方的记录（规范卡 `specs/bundle-frame`，`47ab3d1`）。Protocol 74 / Plan 75 不变，bundle 的格式不变，16 章烤出的字节不变，默认帧下的每一个读数不变。两个 wasm 各比上一次多 15 个字节：name 节里写着模块的版本（`moon.mod` 的 `version` 从 `0.1.0` 改成 `0.0.0-alpha.26.12.25`），许可节里的源代码地址跟着标签走。构建它的工具链与 24 相同。
+
+- **展厅**（页面层，随 `dev` 部署）：`agentfield.lastBundle()` 多了 `pending`（哪一章的 bundle 在路上，下载期间状态行写出来），引擎拒收时报告留下它的 `code`；`loadScene` 之后 `id` 清空。Firefox 161 与 162 的窗口是 792×488，此前 16 章都被拒、退回建模，现在从 bundle 打开。
+- **插件**：绑定挪到 `alpha.26.12.25`，`alpha.26.12.24` 与 `alpha.26.12.23` 的记录在 `compatible`（同一对 Protocol / Plan，窗口里三个版本）；插件自己的说明、技能与 `wiring-a-page.md` 里的地址跟着换；成本预算不变。
+- **发布这一侧**：`release.mjs live` 的读数带上命令计数与帧大小，只有状态哈希不一致时说出两边各数到多少条命令；《分支与发布》3.3 第 3 步多了一句——`moon.mod` 的版本要在构建之前写好，编译器把它写进 wasm 的 name 节（第一次构建核对就是在这里红的：给 `dist/` 构建那次模块版本还是 `0.1.0`）。
+- **给 MoonBit 的包管理备好**（《分支与发布》3.6）：`.moonignore` 把 `moon package` 打出来的包收窄到 `moon.mod`、`README.md`、`LICENSE`、`NOTICE` 与 `packages/core`、`packages/wasm`（107 个文件），`moon.mod` 加上 `readme` 与 `keywords`；`scripts/check/native.mjs` 把这个包解到一个 MoonBit 工程旁边、从那里把引擎构建出来，两个 wasm 目标上都与仓库自己的构建逐字节相同，门禁每次都跑（`tests/mooncakes.test.mjs`）。模块清单里不能写 `supported_targets` 是 wasm-only：写了，仓库自己的 JavaScript 后端构建就被取交集取没了。真正的推送要用户先登录（`moon login` 是交互式的），读回记在本节末尾。
+
+**发布物（发布之前就知道的读数）。**
+
+| 文件 | 大小（字节） | SHA-256 |
+| --- | --- | --- |
+| `engine-gc.wasm` | 349 131 | `a6bfeeb7790a4b532aeefdbb433a1dd735c40baf886668b9d40529e3bffe7139` |
+| `engine.wasm` | 445 458 | `8fb6d1e8c0f4701d84b88fdb02f14d688c24151831c1fea6fb03b348e8cceda5` |
+| `runtime.js` | 4 190 133 | `e3063cdb46d9113f68fcd87e986a754503c9307ad6d5c5b810fcd6e871e48df9` |
+| `llms.txt` | 80 524 | `a4416eb1fed86953ac3d3edf84fbe7e9719e8a60acd4812eb71d9dbdbd695639` |
+| `LICENSE` | 34 524 | `8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed` |
+| `NOTICE`（构建写出的那一份） | 17 362 | `5e9daf53bbf883277454a74220ebbaadfa87bd9ab618e6b68b6a87fb911e8a77` |
+| `Apache-2.0.txt` | 11 367 | `86460c45017ffacb9aa9e18850fa9fdb036339dc8851125465f4a3f3442fc894` |
+| `quickstart.zip` | 857 629 | `5ae855ed1f015f48826a54864707b5bc3e10d23595a8342fd5a418497c79dbe5` |
+| `SHA256SUMS` | 236 | `1c31203577ab1b154546d924e21fa683bd2f445e41e78c559dbb09a4375272cb` |
+| `a3dfm-plugin-alpha.26.12.25.ver1.zip` | 156 185 | `d95c3efbec2d9bcf99e320f5c97bfc7086d918dd1f70068d1217bb6a2703d4e6` |
+| `a3dfm-plugin-alpha.26.12.25.ver1.zip.sha256` | 103 | `b743eb84325c73961a6d6ef4744709078bd987a05edd9b548b48b420d720a10c` |
+
+`llms.txt`、`LICENSE` 与 `Apache-2.0.txt` 与 24 的相同；`NOTICE` 换了源代码那一行。
+
+**门禁与打包。** 这个提交的干净检出里：`npm run check` 0 警告，`npm test` 全过——MoonBit 282/282（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33/33，`packages/runtime` 8/8），Node 552/552（58 个文件，两个引擎构建各一遍；比 24 多的五条是 bundle 的两条、页面报告的一条、登记表的包的两条）。`release.mjs build` 6 项成立——本机的工具链是钉着的那一个，在检出里重新构建，三个文件与 `dist/` 逐字节相同，`dist/` 符合 `engine.json`。`release.mjs pack` 3 项成立——HEAD 带着 `alpha.26.12.25.ver1`，插件的 zip 打两遍是同一份，`quickstart.zip` 做两遍是同一份。
+
+**真机（Intel UHD 730，从这个提交的构建）。** `wgsl` 14 个着色器模块有效；`physics` 190 条判定在两个后端上全过（0 条失败，GL error 0，WebGPU 报错 0）；`compare` 十六章两个后端逐章一致，重复与次序 64/64，十六章的像素摘要（两个后端各一个，共 32 个）与第 5 节记录的真机读数逐个相同——`bundle_commit` 的改动没有动到任何像素；第 16 章「法兰圈」仍是 `81afc3028365b6b0 / 9300d258cbdb24fc`（WebGL2 / WebGPU）。`release.mjs quickstart` 18 项成立——`quickstart.zip` 解压后原样打开（《使用说明》2.1 自己的那一页），WebGPU 与 WebGL2、`engine-gc.wasm` 与 `engine.wasm` 四种组合都是 1 个实体，状态哈希与同一批文件在 Node 上所得相同。
+
+**本地的展厅读数（推送之前，同一个检出的开发服）。** `release.mjs live` 35 项成立：默认页与 `?scene=studio`、`rain`、`solar`、`city`、`flange` 六处，都是 WebGPU，停在 tick 120 读状态——studio 17 个实体 `978b6e9a84d793d4`、rain 499 个 `0b717e54b082cdce`、solar 52 个 `1861a6c70d7500a6`、city 232 个 `c471d4f965089fae`、flange 26 个 `94c9f7e2027f937a`，与 24 的线上读数逐个相同；读数里现在带着命令计数（studio 47、rain 2243、solar 241、city 934、flange 125）。
+
+**Firefox 161.0.1 读同一个开发服**（无头、软件 WebGL、WebGL2 后端，画布 792×488）：六处的状态哈希与命令计数都与 Chromium 的读数逐项相同（`live --against` 42 项里 41 项成立；不成立的那一项是“页面把访客送去标签的引擎”——开发服把地址换成了检出自己的构建，本该如此）。`agentfield.lastBundle()` 报 solar、rain、city、yggdrasil 都是从 bundle 打开的（`code 0`；世界树这一章从网络取 13 670 069 字节、1.96 秒导入，不再在页面里搭 12.5 秒）——这就是这次发布要修的那一件事：此前 Firefox 的画布不是 768×480，16 章都被拒。city 那一次访问里自动质量档降了一级（帧 792×488 → 692×428，命令多一条，状态哈希随之换了）：这是《哈希规范》5.7 写明的现行语义。

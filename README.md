@@ -2,7 +2,7 @@
 
 [![Deploy Demo to GitHub Pages](https://github.com/asdshuaishuai/a3dfm/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/asdshuaishuai/a3dfm/actions/workflows/deploy-pages.yml)
 
-**a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写的确定性 3D 引擎。**正式定位**（用户，2026-12-25）：**以时空结构为基础、扩散填充为核心的底层 3D 建模、渲染与设计引擎**——类 Blender 与 three.js 那一类，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构；AI Agent 用类型化的命令与轨道在它上面搭确定性的场景。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
+**a3dfm**（*Agent Operate 3D with Moon*）是一套完全用 **[MoonBit](https://www.moonbitlang.com/)** 从零编写的确定性 3D 引擎。**正式定位**（用户，2026-12-25）：**以时空结构为基础、扩散填充为核心的底层 3D 建模、渲染与设计引擎**，而不是游戏引擎；对它而言静态的内容是空间结构，动态的内容是时空结构；AI Agent 用类型化的命令与轨道在它上面搭确定性的场景。运行于浏览器 **WebAssembly + WebGPU（优先）/ WebGL2（自动降级）**，零第三方 3D 渲染库依赖。
 
 - **在线展厅 Demo（GitHub Pages）**：<https://asdshuaishuai.github.io/a3dfm/>
   - 展厅页面的引擎（两个 wasm 构建）从发布标签在 CDN 上的 `dist/` 取——地址写在 `demo/web/index.html` 里，发版时换成新引擎版本的标签——标签就是版本号（现在是 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`，线上展厅加载的也是它），页面自己只带页面层的代码；仓库里 `npm run dev` 跑的是你这次检出的构建。

@@ -1,61 +1,80 @@
-# docs 索引
+# 文档索引
 
-[《使用说明》](usage.md)与设计文档都在这里，用中文写；标识符、命令与测试名保持英文。仓库自己的英文说明在根目录的 `AGENTS.md`。
+a3dfm 的文档都在 `docs/` 下，用中文写；标识符、命令与测试名保持英文。给 agent 读的两样是英文：根目录的 `AGENTS.md`（操作说明）和 `docs/engine/`（引擎参考）。每份文档标着**状态**。全仓库的叫法以最后的[名词对照表](#名词对照表)为准。
 
-每份文档都标着**状态**（2026-12-23 归档整理时逐份标过）。四类：**在用**的跟着仓库走，随改动一起更新；**已实施、已闭合、被取代**的进了 [`archive/`](archive/README.md)，只进不改；**记录与日志**只追加（或随它记的那一章改）；**参考**是外部资料的分析，不是计划也不是进度。想知道“做到哪了、接下来做什么”，读一页纸就够，其余的只在要查设计与证据时读。
+## 目录
 
-## 一、在用的
+```
+docs/
+├─ README.md                         本索引
+├─ usage.md                          《使用说明》
+├─ releases.md                       《发布说明》：流程 + 历史
+├─ baselines-and-repair-workflow.md  《基准线》
+├─ next-stage-plan.md                《下一阶段开发计划》
+├─ engine/                           《引擎参考》（英文，给 agent），七份按主题分 + 索引
+└─ design/
+   ├─ README.md                      设计目录的索引
+   ├─ engine-design.md               《引擎设计》（正本）
+   ├─ design-record.md               《设计记录》
+   ├─ deterministic-hash-spec.md     《哈希规范》
+   ├─ decisions.md                   《决定表》
+   ├─ pending.md                     《未实行事项的暂存》
+   └─ archive/                       不再变化的文档 + 删掉的文档的记录
+```
 
-| 顺序 | 文档 | 状态 | 它是什么 | 什么时候读 |
-|---|---|---|---|---|
-| 先读 | [`usage.md`](usage.md) | **在用**。对应引擎 `alpha.26.12.25`（Protocol 74 / Plan 75），每次发布更新 | **使用说明**。怎么用：拿到引擎、接进网页、JavaScript 接口、确定性与预算、画面与性能、agent 插件（MCP、命令行、判据与规范）、构建与门禁、兼容性与已知问题。它不讲设计 | 用引擎、接网页、用 agent 插件的时候 |
-| 0 | [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md) | **在用**（状态日期 2026-12-25） | **一页纸：V2 进度、剩余内容与 V2 新计划**。工作包的对照表、没达到的指标、各项能力到了哪一步、V2 还剩什么、V2 新计划（用户 2026-12-11 定向）、已定的事与还开着的；阶段闭合、测试版本与两次发布的摘要 | **先读这个**。想知道“做到哪了、接下来做什么”时 |
-| 0 | [`next-stage-plan.md`](next-stage-plan.md) | **提案，等用户定**（2026-12-25） | **下一阶段开发计划**。定位（面向 AI Agent 操控、以时空结构为基础、扩散填充为核心的底层建模渲染设计引擎，用户 2026-12-25 定）；当前阶段 47 条遗留的逐条去向；十一份参考资料逐项取什么、不取什么；六条线的工作包与三个阶段的顺序；要用户先定的 15 件事，各带建议 | 定下一阶段做什么、挑任务之前；要从参考资料里取东西之前 |
-| 0 | [`branches-and-releases.md`](branches-and-releases.md) | **在用**（2026-12-23 定，2026-12-24 改） | **分支与发布**。三个长期分支（`main`、`dev`、发布自己的归档分支 `archive/<版本>`），当前基线是一条，工作怎么落到分支上，版本号（引擎按年月日、标签就是版本；插件 `<引擎版本>.ver<N>`）、兼容窗口（5 个引擎版本，窗口外拒绝并提醒升级，检出里核对 ABI）、引擎与插件的发布关系（引擎怎么发、插件怎么绑定引擎、插件怎么发）、发布的做法（每一步的核对由 `scripts/check/release.mjs` 执行）、工具链钉在 `.toolchain-version` 与发布留下的尾巴当场收 | 动分支、发版的时候 |
-| 1 | [`agentfield-engine-design.md`](agentfield-engine-design.md) | **在用**，是**权威**。只在 §20.1 追加 | **引擎设计（正本）**。§4–§6 IR 分层、权威状态与生命周期；§9–§13 Wasm/GPU 边界、后端契约、确定性、安全；§20 审计日志（§20.1 已落地并验证、§20.2 未覆盖、§20.3 恢复顺序）。v0.1 已于 2026-12-04 收尾，§20.2 / §20.3 保留为历史与索引 | 任何改动之前。与其它文档冲突时以它为准 |
-| 2 | [`agentfield-next-version-design.md`](agentfield-next-version-design.md) | **在用**：设计与落地记录。阶段 0–4、H、5、5b 与阶段 6 第一刀已完成；§18.5 是 V2 剩余清单 | **下一版本设计与执行计划**（2026-11-30 起，历次增补到 2026-12-11）。主线是时空结构上的扩散填充（散点场 → 扩散算子 → 两个后端把场画出来 → 结构派生的材质场）；§17 是各批落地的设计（泛通用化、公共建造器、时空结构、建模与塑造……）；§18 是 v0.1 收尾与遗留问题清单 | 推进主线、要动核心机制与渲染能力、要挑下一件事时。§12 与 §14 之外的内容是设计提案 |
-| 3 | [`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md) | **在用**（2026-12-15 第三版，是规范） | **四条基准线，与属于 agent 插件的强制流程**。时空结构、物理规则、运动规则、接触与碰撞各自由不变量、带编号的可测判据、参考记录与预算构成；穿模按七对来判；§3 是引擎给插件的判据接口；§4 是规范卡、方向闸、三层递归与规避清单 | 要定某条判据或基线之前；要让任何两个表面靠近或穿过之前；改引擎之前 |
-| 4 | [`deterministic-hash-spec.md`](deterministic-hash-spec.md) | **在用**（规范；算法是现行的，覆盖范围停在 Protocol 46 / Plan 47，见文首的状态行） | **确定性内容哈希规范**。内核 64 位摘要的算法、各层哈希的覆盖范围、与 PNG 交付回执 `SHA-256` 的分工；§5 是规范化 SHA-256 回执摘要（world / install / plan，`engine.canonicalDigest()`） | 校验确定性回归、对接外部回放时 |
-| 5 | [`graphics-math-research.md`](graphics-math-research.md) | **已实施，留作依据**。GM-1 到 GM-21 里十八个落地、三个量过不建 | **图形学与数学深化研究：诊断、读数与方案**（2026-12-17）。按子系统把引擎的数学读清楚并给数值读数（五个读数脚本在 `scripts/check/math/`，按节引用本文）；§十四 是逐包的读数与“没有做的” | 要动数值内核、几何谓词、BRDF、颜色管线、成本契约，或要查某个近似差多少时 |
+四类状态：**在用**的跟着仓库走；**过渡**的是等一件事定下就撤销的；**只追加**的只往末尾加；**只进不改**的进了 `design/archive/`。
 
-## 二、已实施、已闭合、被取代的（归档）
+## 先读哪一份
 
-都在 [`archive/`](archive/README.md)，那里有每份的状态、落在哪、为什么还值得读。这里只列一行。
+| 你要做什么 | 先读 | 再读 |
+| --- | --- | --- |
+| 了解这个项目 | 根目录的 `README.md` | 《使用说明》第 0 节（三十秒版） |
+| 用引擎搭一个页面或一个工程 | [《使用说明》](usage.md) | API 规格在根目录的 `llms.txt` |
+| 让 agent 替你搭场景 | 《使用说明》第 7 节 | 插件自己的 `plugin/README.md` |
+| 作为 agent 改这个仓库的代码 | 根目录的 `AGENTS.md` | [《引擎参考》](engine/README.md)、[《基准线》](baselines-and-repair-workflow.md) |
+| 发一个版本 | [《发布说明》](releases.md)的上半 | [《决定表》](design/decisions.md)里关于发布的行 |
+| 设计下一版本 | [《下一阶段开发计划》](next-stage-plan.md) | [《未实行事项的暂存》](design/pending.md)、[《设计记录》](design/design-record.md) §18 |
+| 查一个机制为什么是这样、量到了什么 | [《引擎设计》](design/engine-design.md) §20.1 | [《设计记录》](design/design-record.md) §17 |
 
-| 文档 | 状态 | 一句话 |
-|---|---|---|
-| [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) | **已闭合**（2026-12-21） | V2.1 开发计划。每个工作包的终态（§11.1）、这个阶段量出来的数（§11.2）、没有落地的去向与留给下一版的输入（§11.3–11.4） |
-| [`archive/agentfield-v2-roadmap.md`](archive/agentfield-v2-roadmap.md) | **被取代** | V2 架构演进与开发路线图（2026-12-03）。它的 §七 是 V2.1 开发计划的前一版 |
-| [`archive/a4-material-schemes.md`](archive/a4-material-schemes.md) | **已实施** | A4 的两份对比方案（2026-12-12）。两份方案定为 A / A，落在 `engine.ior`；多探针未做 |
-| [`archive/performance-plan.md`](archive/performance-plan.md) | **部分实施** | 性能：测量与工作线（2026-12-16）。R1 完成、R4 一半；R2、R5 否定；R3、P2 未开工 |
-| [`archive/research-game-ready-assets.md`](archive/research-game-ready-assets.md) | **已吸收** | 调研：游戏级资产的建模、UV 与材质、绑定与引擎管线（2026-12-11）。15 篇的出处核实与摘录 |
-| [`archive/material-layers-and-character-assets.md`](archive/material-layers-and-character-assets.md) | **未实施**（方案） | 材质分层与人物程序化素材方案（2026-12-14）。人物部分随人物建模挂起 |
+## 每份文档
 
-## 三、记录与日志
-
-| 文档 | 状态 | 它是什么 | 什么时候读 |
-|---|---|---|---|
-| [`releases.md`](releases.md) | **只追加** | **发布记录**。每一次发布一节：定下的事、做法上改了什么、标签落在哪个提交、门禁与读数、每个文件的 SHA-256、发布之后联网核对到的结果。怎么发是规范，在《分支与发布》 | 发版前后；要查某次发布的读数与文件摘要时 |
-| [`agents-long-form.md`](agents-long-form.md) | **只进不改**（2026-12-23 冻结） | **`AGENTS.md` 的长版**：凝练之前的正文，原样（英文）。每条规则的来历、读数与日期都在这里；`AGENTS.md` 现在只留规则本身，节名与顺序和这里相同 | 要查一条规则为什么是这样、当时量到了什么时 |
-| [`snapshot-log.md`](snapshot-log.md) | **只追加** | **快照日志**。`AGENTS.md` 顶部放下不去的快照行，新的在上；每一行是一次落地的改动在写下那天量到的读数与证据（英文） | 查某一次改动当时的读数 |
-| [`chapter-15-rain-storyboard.md`](chapter-15-rain-storyboard.md) | **章节记录**（已实施） | 第十五章：雨夜奥丁阻击战 / 父亲断后 — 分镜脚本。48 秒九镜头的时间码、景别、构图、动作、灯光、FX、转场与声音提示 | 调整第十五章分镜、动态预演或最终合成时 |
-| [`chapter-15-rain-battle.md`](chapter-15-rain-battle.md) | **章节记录**（已实施） | 第十五章美术与工艺记录。美术圣经、英雄资产、城市高架与高楼、动态车流、蒙皮刺客、烟尘与闪光、工艺门禁与测试证据 | 调整第十五章资产、材质、动画或 FX 时 |
-
-## 四、参考
-
-| 文档 | 它是什么 | 什么时候读 |
-|---|---|---|
-| [`vork-source-analysis.md`](vork-source-analysis.md) | vork v0.6.3 的源码级设计分析，引用了 `reference/vork/` 的文件与行号 | 要对照 vork 的做法时。vork 只是哲学参考，不复刻其协议、Slang 或原生运行时 |
-| `AGENTS.md`（仓库根目录）与 [`llms.txt`](../llms.txt) | 前者是仓库自己的英文说明（布局、命令、硬规则、每个机制的规则；2026-12-23 凝练过，长版在 [`agents-long-form.md`](agents-long-form.md)），后者是给模型读的 API 参考（生成的） | 改代码之前；写 agent 的提示词时 |
+| 文档 | 状态 | 它是什么 |
+| --- | --- | --- |
+| [`usage.md`](usage.md) | **在用**，每次发布更新 | **《使用说明》**。拿到引擎、接进网页、JavaScript 接口、确定性与预算、画面与性能、agent 插件、从源码构建、已知问题 |
+| [`releases.md`](releases.md) | **在用**；历史部分**只追加** | **《发布说明》**。上半是流程：三个分支、版本号、兼容窗口、发引擎的 14 步、只发插件、旧版本去留、推到包管理、发布页写什么、核对工具。下半是历史：每一次发布一节 |
+| [`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md) | **在用**，是规范 | **《基准线》**。时空结构、物理规则、运动规则、接触与碰撞四条各自的不变量与判据（`TM-`、`PH-`、`MO-`、`CC-`）；穿模按七对来判；判据表由 `plugin/lib/criteria/registry.mjs` 印出，测试比对 |
+| [`next-stage-plan.md`](next-stage-plan.md) | **提案，等用户定** | **《下一阶段开发计划》**。定位、当前阶段 47 条遗留的去向、参考资料逐项取舍、六条线的工作包、三个阶段的顺序、要用户先定的 15 件事 |
+| [`engine/`](engine/README.md) | **在用**（英文） | **《引擎参考》**。给 agent 的规则手册：布局与命令、硬规则与 ABI、状态与时间与物理、渲染、建模与内容、agent 接口与成本、约定与陷阱 |
+| [`design/`](design/README.md) | 见设计目录的索引 | 设计与规划的全部文档：《引擎设计》《设计记录》《哈希规范》《决定表》《未实行事项的暂存》与归档 |
 
 ## 约定
 
-- **状态要如实**：一份文档不再变化时，给它标上状态、挪进 `archive/`，并在这里与 [`archive/README.md`](archive/README.md) 各留一行。过期到没有独立价值的文档不进归档，直接删，并在归档索引里记一行去处。归档的文档只进不改：发现它哪里不对，在在用的文档里订正。
-- **Agent 插件**：`plugin/` 是 agent 插件（按 Agent Plugins 标准打包，用英文写）：`plugin/skills/a3dfm-scene-authoring/SKILL.md` 是给 MCP 服务器使用者（模型）看的工作流与陷阱清单，内容与 `llms.txt`、工具描述同源；改工具或示例时一起改。插件不内置引擎，追随一个引擎版本、兼容窗口里更旧的几个（《使用说明》第 7 节）。
-- **审计日志只追加**：每个落地的功能在权威文档 §20.1 加一条，带证据（哈希、像素读回、GL error），后面依次是 §20.2（未覆盖）与 §20.3（恢复顺序）。总目标在 §20.2 还有条目时视为未完成，没有证据不要改这一点。**2026-12-04 用户确认当前目标达成（v0.1 收尾）**：§20.2 的条目从此是下一版本的输入，逐项现状以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 的清单为准；此后新发现的缺口写进那份清单，落地时仍在 §20.1 记证据。**发布记录同理只追加**（[`releases.md`](releases.md)）。
-- **引用章节时带文档名**：几份文档都有 §1、§2……，写“设计文档 §20.2”而不是只写“§20.2”。
-- **脚本与测试的路径**以仓库根目录的 `package.json` 和 `AGENTS.md` 的 Commands 为准；文档里的路径改动时一起改。2026-12-03 完成独立根仓 `a3dfm` 目录标准化：拆掉原 `agentfield-min/` 套娃层，划分为 `packages/{core,wasm,runtime}`、`demo/{src,web}`、`docs/`、`scripts/{dev,check,agent}` 与 `tests/`；2026-12-21 起 agent 的工具与技能是 `plugin/` 里的插件，`scripts/agent/` 只留模型行为基准。**文档搬家时，指向它的链接在同一次改动里全部改掉**（`AGENTS.md`、`README.md`、`docs/` 里互相的引用、测试与脚本注释里的路径）。
-- **不改 `reference/vork/`**：`vork-source-analysis.md` 引用了它的行号。
-- **V2 是开发阶段的代号，不是版本号**（用户，2026-12-11）：既不是 2.0 也不是 0.2。“V2 新计划”是 2026-12-11 定向后的计划，在一页纸第 6 节；它的具体开发计划叫 **V2.1 开发计划**（现已闭合，在归档里）。发布怎么命名、怎么做，在[`branches-and-releases.md`](branches-and-releases.md)。
-- **分支与版本**（2026-12-11 定，2026-12-21、2026-12-23、2026-12-24 改；正本在[`branches-and-releases.md`](branches-and-releases.md)）：远端只有三个长期分支——`main`（当前发布的那一个版本与文档，推送只构建与测试）、`dev`（工作落的地方；推送即部署展厅，随 `94ad327`）、发布自己的归档分支 `archive/<版本>`（每次发布一条，都留着不删——用户 2026-12-24：“归档分支不要删除哦，这是存档的”；`alpha-2` 不要了）。**分支的当前基线是一条**，三个分支在同一个提交上。**提交不伴随发布，发布只在用户允许的时候做**（2026-12-24）：什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束，在那一刻发布新的构建产物和标签。工作分支用完即删，不在分支上封存东西。**引擎按年月日发布，版本号就是标签**：`<阶段>.<YY>.<M>.<D>`，如 `alpha.26.12.23`，同一天再发一次是 `.2`。**agent 插件追随引擎**：版本号是引擎版本加序号，`alpha.26.12.23.ver1`、`.ver2`；两次引擎发布之间每次发布插件序号加一，新的引擎版本发布时从 1 起。**插件兼容 5 个版本的引擎迭代**：窗口里更旧的照常运行，破坏性改动之前的拒绝并提醒升级；在检出里开发引擎时核对构建的 ABI。此前的几次发布按用户的决定删除、从头再来。**工具链钉在 `.toolchain-version`**（2026-12-24）：CI 按它装，门禁核对本机，换编译器是一次提交。**发布留下的尾巴当场收**（2026-12-24，用户：“这些尾巴你为什么要落下？”）：能收的收掉——核对入库、清缓存、删临时目录、改过时的句子；这台机器上收不掉的写成边界，不列成“以后再说”。
-- **记录里的“当前”是写下那时的**：归档的文档、发布记录、快照日志不为后来的变动改写——里面的路径与分支名属于那一天（2026-12-03 之前写的 `core/`、`runtime/`、`wasm/`、`web/` 是根上的旧布局；守望者与守灯人的封存分支 2026-12-23 起已经不在）。现在是什么样，以一页纸和 `AGENTS.md` 为准。
+- **状态如实**：一份文档不再变化时，标上状态、挪进 `design/archive/`，在两个索引里各留一行；过期到没有独立价值的直接删，在归档索引的“删掉的”表里记一行去处。
+- **删之前先收**：要删或收短的文档里，没实行的内容先收进《未实行事项的暂存》。
+- **只追加的不改写**：《发布说明》的历史、《决定表》、《引擎设计》§20.1 只往末尾加。记录里的“当前”是写下那时的，不为后来的变动改写。
+- **引用章节带文档名**：写“《引擎设计》§20.1”，不写“§20.1”。
+- **文档搬家，链接同改**：移动或改名一份文档的那次改动里，指向它的链接（文档里的、`AGENTS.md` 里的、脚本与测试注释里的）全部改掉。
+- **路径被代码读的文档不挪**：`usage.md` 的 §2.1 被 `scripts/dev/quickstart.mjs` 读；`baselines-and-repair-workflow.md` 被 `tests/criteria.test.mjs` 读、路径还写在 `llms.txt` 里；根目录的 `README.md` 文件名被 `moon.mod`、`.moonignore` 与 `scripts/check/native.mjs` 点名。
+- **用下面的名字**：写新文档、改旧文档，都按对照表；旧文档里出现旧叫法时，不要把它带到别处。
+
+## 名词对照表
+
+| 旧叫法 | 现名 |
+| --- | --- |
+| AgentField、AgentField-min、agentfield（指项目） | a3dfm |
+| `agentfield-engine-design.md`；权威文档、设计文档、设计正本、正本 | 《引擎设计》`docs/design/engine-design.md` |
+| `agentfield-next-version-design.md`；下一版设计文档、下一版本设计、下一版本设计与执行计划 | 《设计记录》`docs/design/design-record.md` |
+| `agentfield-v2-roadmap.md`；路线图、V2 路线图 | 《V2 路线图》`docs/design/archive/v2-roadmap.md` |
+| V2.1 计划 | 《V2.1 开发计划》`docs/design/archive/v2.1-dev-plan.md` |
+| 一页纸、`agentfield-status-and-plan.md` | 《决定表》`docs/design/decisions.md`；它的 V2 内容在《未实行事项的暂存》 |
+| 规范文档、基准线文档 | 《基准线》`docs/baselines-and-repair-workflow.md` |
+| 发布记录 | 《发布说明》的历史部分 |
+| 《分支与发布》、`branches-and-releases.md` | 《发布说明》`docs/releases.md`（已并入它的上半） |
+| 长版、`agents-long-form.md`、快照日志、`snapshot-log.md` | 已删；规则的来历与读数在《引擎设计》§20.1 |
+| `graphics-math-research.md` | 已删；没建的与没关的在《未实行事项的暂存》第 2 节 |
+| agent 套件、套件、agent 基础设施、agent suite | agent 插件（`plugin/`） |
+| `agent.mjs`、`scripts/agent/agent.mjs` | `a3dfm` 命令行（`plugin/bin/a3dfm.mjs`） |
+| `core/…`、`runtime/…`、`wasm/…`、`web/…`、`runtime/app_*.mbt`（2026-12-03 之前的布局） | `packages/core/…`、`packages/runtime/…`、`packages/wasm/…`、`demo/web/…`、`demo/src/app_*.mbt` |
+| 烤制、烘焙（指 `npm run bake`） | 固化（顶点的 bake 仍叫烘焙） |
+
+**不换的**：代码里的标识符——`agentfield.*`（页面接口）、`load_agent_field`、`create_agent_field`、`agentfield.metric`（宿主导入）都是现行接口；《发布说明》的历史、《决定表》的原话、《引擎设计》§20.1 与归档文档里的旧名、旧路径、旧标签是记录；`AGENTS.md` 里“原名 `AgentField-min`”这一句更名说明。

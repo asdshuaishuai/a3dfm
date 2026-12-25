@@ -81,7 +81,7 @@ is the same: a green tree, committed, and every clipping pair in the card scanne
   fourth is refused: go to R2.
 - **R2, the mechanism round.** Stop patching where the symptom is. Diagnose in one of three
   ways: the criterion itself is wrong (R3); the engine lacks a mechanism — build the general
-  one (the ABI list in `AGENTS.md`, MoonBit tests and analytic oracles, off by default and
+  one (the ABI list in `docs/engine/hard-rules-and-abi.md`, MoonBit tests and analytic oracles, off by default and
   byte-identical); the change sits on the wrong layer — revert the patch and put it where it
   belongs. Then back to R1. After **two R2 rounds** without converging, R3.
 - **R3, the spec round.** `a3dfm spec round start --layer R3`, then `a3dfm spec revise` with the
@@ -93,7 +93,7 @@ The card's budget (12 rounds) is the ceiling: `a3dfm spec round start` refuses p
 ## When the change moves the ABI
 
 A change that adds or moves an entity field, a command, an environment parameter or a header
-bumps `PROTOCOL_VERSION` and `PLAN_VERSION` together (the ABI list in `AGENTS.md`). From that
+bumps `PROTOCOL_VERSION` and `PLAN_VERSION` together (the ABI list in `docs/engine/hard-rules-and-abi.md`). From that
 moment every tool of this plugin refuses the build in the checkout — `the engine's ABI moved…` —
 because the plugin's reference and tools are written against the pair in `plugin/engine.json`
 (`abi`). That refusal is the point, not an obstacle: do not work around it. Bring the plugin up,

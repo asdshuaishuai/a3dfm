@@ -1,7 +1,6 @@
-# AgentField 引擎设计：Space–Time–Render 与受控 RSI
+# 引擎设计（a3dfm）：Space–Time–Render 与受控 RSI
 
-- 状态：**权威文档（正本）**。初版是设计讨论稿；v0.1 已于 2026-12-04 收尾（§20.2 / §20.3 保留为历史与索引），此后每个落地的功能在 §20.1 追加一条带证据的记录。与其它文档冲突时以本文为准。（2026-12-23 归档整理时订正这一行：此前还写着“设计讨论稿，未获实现授权”。）
-- 前置分析：`docs/vork-source-analysis.md`
+- 状态：**《引擎设计》（正本）**。初版是设计讨论稿；v0.1 已于 2026-12-04 收尾（§20.2 / §20.3 保留为历史与索引），此后每个落地的功能在 §20.1 追加一条带证据的记录。与其它文档冲突时以本文为准。（2026-12-23 归档整理时订正这一行：此前还写着“设计讨论稿，未获实现授权”。）
 - 目标平台：WebView
 - 核心：MoonBit / Wasm
 - 渲染：自研 WebGPU/WGSL 优先，自研 WebGL2 兜底；像素只经图形 API 生产，引擎不选择底层是硬件还是软件实现
@@ -10,7 +9,7 @@
 
 ## 1. 设计目标
 
-AgentField 要解决的不是“如何让 Agent 调几个 3D API”，而是：
+a3dfm 要解决的不是“如何让 Agent 调几个 3D API”，而是：
 
 > 让 Agent 用可验证的数学结构描述空间与时间，由 Wasm 编译成确定性执行计划，再由 GPU 完成像素生产，并通过结构化观察持续修订。
 
@@ -48,7 +47,7 @@ AgentField 要解决的不是“如何让 Agent 调几个 3D API”，而是：
 4. **像素与结构同源**：图像、query、bounds、hash、replay 都来自同一个 world/temporal evaluation。
 5. **修订是受控搜索**：Agent 的每次修改都是 candidate revision，经过校验、观察和评分后才发布。
 
-2026-12-04，用户把这条哲学收成一句话，作为此后一切工作的准绳：**时空结构——对我们而言，静态就是空间结构，动态就是时空结构。** 建模是把空间结构做细（网格、材质场、骨骼的绑定姿态），动画与模拟是把姿态写进时空结构（轨道、状态时间、穿过结构的光线），渲染与物理规则是对这两类结构的求值与保障。同日用户定下引擎的定位：不是游戏引擎，而是更底层的建模、渲染和物理规则保障引擎（见 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.1）。
+2026-12-04，用户把这条哲学收成一句话，作为此后一切工作的准绳：**时空结构——对我们而言，静态就是空间结构，动态就是时空结构。** 建模是把空间结构做细（网格、材质场、骨骼的绑定姿态），动画与模拟是把姿态写进时空结构（轨道、状态时间、穿过结构的光线），渲染与物理规则是对这两类结构的求值与保障。同日用户定下引擎的定位：不是游戏引擎，而是更底层的建模、渲染和物理规则保障引擎（见 [`design-record.md`](design-record.md) §18.1）。
 
 对应流程：
 
@@ -208,7 +207,7 @@ Backend Lowering 再把逻辑计划转成：
 
 ## 5. Agent 写入协议
 
-第一版建议使用 **AgentField Intent Protocol**，不复刻 vork 协议。
+第一版建议使用 **a3dfm Intent Protocol**，不复刻 vork 协议。
 
 Intent 应覆盖：
 
@@ -662,7 +661,7 @@ checkpoint 只发生在 tick boundary，并携带 state digest。
 
 ### 12.2.1 状态时间与回放范围的落地语义（2026-12-01 起生效）
 
-权威文档此前只规定“checkpoint 可选、在 tick 边界、带状态摘要”。自状态时间第一刀（§20.1，Protocol 41 / Plan 42）起，以下语义是引擎的契约：
+《引擎设计》此前只规定“checkpoint 可选、在 tick 边界、带状态摘要”。自状态时间第一刀（§20.1，Protocol 41 / Plan 42）起，以下语义是引擎的契约：
 
 **状态表示**。带 `collide: true` 的发射器，其粒子不再是 tick 的闭式函数，而是从 tick 0 出发的确定性迭代 `S(t+1) = Step(S(t), W_eval(t+1), t)`，全部为 Q16.16 定点整数、固定步长 1/60 s，由 wasm 求值（规范真值，不用 GPU compute）。S 是**派生状态**：没有命令可以直接改写某个粒子，它永远由（作者状态 W, tick）唯一决定，也不进 revision 的候选副本。
 
@@ -729,9 +728,9 @@ broker 必须执行 content digest、byte limit、MIME/decompression limit、ori
 | state/plan hash、replay、receipt | vork session 私有协议 |
 | 明确 quality/omission/budget | 原生 OIDN/FFmpeg/native encoder |
 
-AgentField 的“相反方向”是：
+a3dfm 的“相反方向”是：
 
-> vork 让 Agent 编写完整场景与 GPU 程序；AgentField 让 Agent 编写空间/时间意图，由 MoonBit/Wasm 编译成自有 Frame Plan，再由自有 WebGPU/WebGL2 renderer 执行。
+> vork 让 Agent 编写完整场景与 GPU 程序；a3dfm 让 Agent 编写空间/时间意图，由 MoonBit/Wasm 编译成自有 Frame Plan，再由自有 WebGPU/WebGL2 renderer 执行。
 
 ## 15. 建议的分阶段设计路线
 
@@ -836,7 +835,7 @@ AgentField 的“相反方向”是：
 当前主要差距是：
 
 - 解析原语已扩展为 cube/orb/torus/cylinder，三角形统计与保守查询边界一致；
-- 运行时实现已全部迁移到 MoonBit：Wasm bridge、共享网格/颜色/矩阵、WebGPU/WebGL2 renderer、场景 recipe、交互、RSI、ML demo 与交付均为 `.mbt`；`web/` 只保留生成的 `runtime.js`、`engine.wasm` 和静态 HTML/CSS；
+- 运行时实现已全部迁移到 MoonBit：Wasm bridge、共享网格/颜色/矩阵、WebGPU/WebGL2 renderer、场景 recipe、交互、RSI、ML demo 与交付均为 `.mbt`；`demo/web/` 只保留生成的 `runtime.js`、`engine.wasm` 和静态 HTML/CSS；
 - Q16.16 适合确定性协议，不适合通用 PBR/纹理/大坐标渲染；
 - Install Manifest 与 Frame Request 已拆分；有界 retained installation cache、prepare/publish/retire/stats 已完成；
 - backend-neutral Render Graph v1 已定义稳定 hash 与 shadow/color pass IR，WebGPU/WebGL2 均按同一 graph 顺序 lowering；
@@ -849,7 +848,7 @@ AgentField 的“相反方向”是：
 
 因此语言边界、异步帧完成/恢复、installation 生命周期与最小 backend-neutral render graph 已完成，下一步继续材质、网格与 ML 能力扩展。
 
-2026-11-30：本节的清单早于 §20.1 的大部分条目，现状以 §20 为准。下一版本的目标形态见 [`agentfield-next-version-design.md`](agentfield-next-version-design.md)。它的主线是本文 §2 与 §3.4 的核心——**以时空结构为基础构建维度，扩散填充材质**：散点场的 wasm 参考实现已落地（§20.1），接下来是把它经两个图形 API 后端画出来、可替换的扩散算子、结构派生的材质场；通用光影、帧纹理、逐通道计时与质量档作为渲染引擎的基本能力并行推进；agent 闭环是支撑。three.js 与 vork 是目标，不对标。引擎不选择底层是 GPU 还是 CPU（见 §20.1 的决策）。除已落地的散点场外它是设计提案；执行计划在该文 §12。
+2026-11-30：本节的清单早于 §20.1 的大部分条目，现状以 §20 为准。下一版本的目标形态见 [`design-record.md`](design-record.md)。它的主线是本文 §2 与 §3.4 的核心——**以时空结构为基础构建维度，扩散填充材质**：散点场的 wasm 参考实现已落地（§20.1），接下来是把它经两个图形 API 后端画出来、可替换的扩散算子、结构派生的材质场；通用光影、帧纹理、逐通道计时与质量档作为渲染引擎的基本能力并行推进；agent 闭环是支撑。three.js 与 vork 是目标，不对标。引擎不选择底层是 GPU 还是 CPU（见 §20.1 的决策）。除已落地的散点场外它是设计提案；执行计划在该文 §12。
 
 ## 18. 可行性评估
 
@@ -1514,7 +1513,7 @@ AgentField 的“相反方向”是：
 
 ### 20.2 未覆盖项
 
-（2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）
+（2026-12-04 起本节是历史与索引。用户于当日确认当前目标达成，见本节末尾；下列条目逐项的现状与去向以 [`agentfield-next-version-design.md`](design-record.md) §18.3 为准——个别条目写于更早的日期，已被 §20.1 的后续条目部分或全部解决，这里不逐条改写。）
 
 - **演示暴露的引擎缺口（2026-12-02 记录；第 2–5 项已在同日修复，见 20.1；其余仍开）**：
   1. **部分解决（2026-12-04） · 缺少原生线元（`LINE_STRIP` / 宽线）**：~~逐顶点颜色属性~~ **已落地**——`engine.vertexColours`（RGBA8 逐顶点一个字、缩放基色，见 20.1 的“泛通用化（四）”），按 3D 坐标逐顶点着色现在做得到；线元仍没有，画曲线只能用 `buildMesh("tube")` 近似成棱管，带宽线的折线与线框仍做不了。原记录：顶点格式固定 8 浮点（无 `rgba` 通道），画彩色曲线只能用 `buildMesh("tube")` 近似成棱管并以 1D 自发光贴图按弧长 `v` 映射，无法按 3D 坐标 `-x` / `-y` 逐顶点着色（`webgl_lines_colors` 的 4 条按坐标明度着色曲线只能退化为按弧长着色）。
@@ -1581,11 +1580,11 @@ AgentField 的“相反方向”是：
 
 **2026-12-21 V2.1 开发计划闭合**（用户 2026-12-20：“P2整个流程结束后，直接闭合本阶段计划，需要准备一个引擎测试版本了”）：那份计划每个工作包的终态、这个阶段量出来的数、没有落地的去向与留给下一版的输入在 [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) §十一。本节的规矩不变：新发现的缺口写进下一版设计文档 §18.3 的清单，落地时在 §20.1 记证据；上面各包留下的未覆盖项（GM-14 到 GM-19 与焊接修复的那几条）是下一版计划的输入，不在本阶段处理。
 
-**2026-12-04 用户确认当前目标达成**（原话与三项能力的对照见 [`agentfield-next-version-design.md`](agentfield-next-version-design.md) §18.1–18.2）：v0.1 到此收尾，本节的条目不再是当前版本的缺口，而是下一版本的输入——逐项的现状、证据与去向汇总在该文 §18.3，落位在 [`archive/agentfield-v2-roadmap.md`](archive/agentfield-v2-roadmap.md) §五。此后新发现的缺口写进那份清单，落地时在本文件 §20.1 记证据，不再往本节追加。
+**2026-12-04 用户确认当前目标达成**（原话与三项能力的对照见 [`agentfield-next-version-design.md`](design-record.md) §18.1–18.2）：v0.1 到此收尾，本节的条目不再是当前版本的缺口，而是下一版本的输入——逐项的现状、证据与去向汇总在该文 §18.3，落位在 [`archive/agentfield-v2-roadmap.md`](archive/v2-roadmap.md) §五。此后新发现的缺口写进那份清单，落地时在本文件 §20.1 记证据，不再往本节追加。
 
 ### 20.3 恢复顺序
 
-（2026-12-04 起本节不再作为推进顺序：当前目标已由用户确认达成，下一步的顺序在 [`archive/agentfield-v2-roadmap.md`](archive/agentfield-v2-roadmap.md) §五、§六。以下保留为历史。）
+（2026-12-04 起本节不再作为推进顺序：当前目标已由用户确认达成，下一步的顺序在 [`archive/agentfield-v2-roadmap.md`](archive/v2-roadmap.md) §五、§六。以下保留为历史。）
 
 下一版本的依赖顺序提案在 `agentfield-next-version-design.md` 的 §12：先把散点场在 GPU 上画出来并与 wasm 场做等价测试，再做扩散算子；光影与 agent 闭环并行作为支撑。执行的顺序以批准的计划为准（`agentfield-next-version-design.md` §12；阶段 0–4 已全部完成，后续计划在该文 §14，已批准）。涉及通道的改动从现在起在软件渲染与真实硬件各跑一遍 `compare` / `physics`，并附帧时间前后对比。原顺序：阶段 0–4、后续计划的 H、5（结构派生的材质场 + M5 引导双边上采样与高度图法线扰动打磨）、5b（体积着色）、S 的「ABI 单一来源 / 按组快照哈希 / 实体 `label`」以及阶段 6（状态时间）的第一刀 (a) 碰撞粒子与 (b) 外部驱动回放范围均已落地；下一步可按需继续阶段 6b（场跨 tick 延续，取决于扩散求值是否上 GPU）与 S 中剩余支撑项里资源释放路径、网格构建参数与 ML 进规格表、MCP 服务器也已落地（V2 工作包 1.7、1.4、1.3），还差 `updateMesh` 增量上传。
 

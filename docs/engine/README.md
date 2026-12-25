@@ -17,6 +17,6 @@ The rules, the limits, the names and the gotchas of the engine, one file to a su
 Two things to know about the text.
 
 - The scenes named `plume`, `spray`, `splash`, `timeline` and `modeling` (and `runScatterDemo` and its like), which many a reading was taken on, are the demo suite the repository had before the chapters: the scenes are gone, the readings stand as evidence of the engine.
-- Paths are the tree's since the reorganization of 2026-12-03 (`packages/core/`, `packages/wasm/`, `packages/runtime/`, `demo/src/`, `demo/web/`, `plugin/`). A document or a commit message older than that names the earlier layout — `core/`, `wasm/`, `runtime/` and `web/` at the root — and `runtime/app_*.mbt` then are `demo/src/app_*.mbt` now.
+- Paths are the tree's since the reorganization of 2026-12-03 (`packages/core/`, `packages/wasm/`, `packages/runtime/`, `demo/src/`, `demo/web/`, `plugin/`). A document or a commit message older than that names the earlier layout — `packages/core/`, `packages/wasm/`, `packages/runtime/` and `demo/web/` at the root — and `demo/src/app_*.mbt` then are `demo/src/app_*.mbt` now.
 
 A landed change writes what it measured into §20.1 of the engine design (`../design/engine-design.md`), with its evidence. A new rule is written in this reference's form: the rule, its limit, the failure it prevents — never as a story.

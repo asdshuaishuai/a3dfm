@@ -3,7 +3,7 @@
 // value, a spring against the equation it solves from critical damping on, the springs at or
 // below critical damping as they have always been, an orbit on its ellipse. The readings
 // behind the bounds are scripts/check/math/time-numerics.mjs; the bounds and what they
-// leave out are in docs/graphics-math-research.md (section 3.4 and section 8).
+// leave out are recorded in §20.1 of docs/design/engine-design.md.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create_agent_field } from "../_build/js/release/build/packages/runtime/runtime.js";

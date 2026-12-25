@@ -1,6 +1,6 @@
 // The two shader sets against each other, function by function and statement by
 // statement. The engine writes its lighting twice — GLSL for WebGL2 and WGSL for
-// WebGPU — and a reading of both (docs/graphics-math-research.md, appendix B) found
+// WebGPU — and a reading of both (recorded in §20.1 of docs/design/engine-design.md) found
 // six places where they had drifted apart without anyone noticing:
 // an outline decoded twice on one side, a lamp's shadow taken into a highlight's
 // bound differently, a tangent guard on one side only, a ramp sampled two ways, an

@@ -1,7 +1,7 @@
 // What a release is checked by, at every place it reaches — the same checks at every release,
 // kept in the repository. Until 2026-12-24 they were three scripts written anew for each
 // release and deleted with tmp/: the attachments downloaded back, the public addresses, the live
-// showcase. The procedure is docs/branches-and-releases.md 3.3; this is what its steps 7, 10,
+// showcase. The procedure is docs/releases.md, section 8; this is what its steps 7, 10,
 // 11 and 12 run. None of it belongs in `npm test`: `build` runs the build, `pack` writes
 // packages, and `assets`, `public` and `live` want the network or a browser.
 //

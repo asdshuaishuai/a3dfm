@@ -63,7 +63,7 @@ export function faults({ here, version }) {
   return [
     `moonc here is v${here.moonc}, and the repository builds with ${version} (${FILE}): the engine's three files are the version's bytes only for the compiler that made them`,
     `to build what CI builds: ${INSTALLER} ${version}`,
-    `to move the repository to the one here instead: change ${FILE}, and expect the build to differ from dist/ — that is a new engine version (docs/branches-and-releases.md 3.3)`,
+    `to move the repository to the one here instead: change ${FILE}, and expect the build to differ from dist/ — that is a new engine version (docs/releases.md, section 8)`,
   ];
 }
 

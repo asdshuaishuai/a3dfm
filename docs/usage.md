@@ -2,7 +2,7 @@
 
 > **给谁**：想把引擎接进网页的开发者，和用引擎搭场景的 agent（以及写 agent 的人）。这一份只讲**怎么用**：拿到什么、怎么接、接口是什么、规则是什么、工具怎么使、哪里会出问题。为什么这样设计、量出来的数与证据在别处（见文末“去处”）。
 >
-> **对应的版本**：引擎 `alpha.26.12.25`，Protocol 74 / Plan 75，2026-12-24 夜里发布（版本号是用户说的 25；**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（同一天再发一次引擎是 `alpha.26.12.25.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《分支与发布》](branches-and-releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布记录》](releases.md)。
+> **对应的版本**：引擎 `alpha.26.12.25`，Protocol 74 / Plan 75，2026-12-24 夜里发布（版本号是用户说的 25；**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（同一天再发一次引擎是 `alpha.26.12.25.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《发布说明》](releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布说明》](releases.md)。
 
 ## 0. 三十秒版
 
@@ -19,7 +19,7 @@
 | 你是 | 做什么 | 读哪一节 |
 | --- | --- | --- |
 | 把引擎接进网页 | 下载三个文件，照最小示例写 | 第 1、2、3 节 |
-| 写场景（人或 agent） | 用 agent 套件：`inspect` 读规格，一次 `applyScene` 发整张场景，读它指名的毛病 | 第 7 节，配合 `llms.txt` 与 `plugin/skills/a3dfm-scene-authoring/SKILL.md` |
+| 写场景（人或 agent） | 用 agent 插件：`inspect` 读规格，一次 `applyScene` 发整张场景，读它指名的毛病 | 第 7 节，配合 `llms.txt` 与 `plugin/skills/a3dfm-scene-authoring/SKILL.md` |
 | 改引擎 | 克隆仓库，构建，跑门禁 | 第 8 节，配合 `AGENTS.md` |
 
 ## 1. 拿到引擎
@@ -53,17 +53,17 @@ npm run check      # 全目标类型检查，0 警告
 npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布物写进 demo/web/
 ```
 
-工具链没有钉版本：`moon` 总是装最新的，不同版本编出的字节与 `NOTICE` 可能不同，哈希与像素不应变。发布物以标签那次构建为准。
+工具链钉在 `.toolchain-version`：装它写的那一版（`node scripts/check/toolchain.mjs` 核对本机）。换了编译器，三个文件的字节与 `NOTICE` 就不同——那是一次新的引擎发布；哈希与像素不应变。
 
 仓库的开发服务器（`npm run dev`）跑的是你这次检出的构建：它把页面里的引擎地址换成了本地的。提交的页面本身从引擎版本的标签在 CDN 上的 `dist/` 取两个 wasm 构建——地址写在页面的 `<meta name="a3dfm-engine">` 里，和插件 `engine.json` 的 `cdn` 是同一个，发新的引擎版本时一起改。
 
 ### 1.3 两个构建怎么选
 
-同一份源码构建两次。`engine-gc.wasm` 需要 WasmGC，是给当前的浏览器的；`engine.wasm` 在任何 WebAssembly 实现上都能跑。两者给出的摘要、计划与固化的场景逐字节相同，所以选哪个是设备的事：`load_agent_field(gcUrl, plainUrl)` 自己判断；在 Node 里（agent 套件就是这么做的）`plugin/lib/engine.mjs` 的 `engineBytes()` 用同一条规则——这个运行时跑不了 WasmGC 就回落，并说一声。
+同一份源码构建两次。`engine-gc.wasm` 需要 WasmGC，是给当前的浏览器的；`engine.wasm` 在任何 WebAssembly 实现上都能跑。两者给出的摘要、计划与固化的场景逐字节相同，所以选哪个是设备的事：`load_agent_field(gcUrl, plainUrl)` 自己判断；在 Node 里（agent 插件就是这么做的）`plugin/lib/engine.mjs` 的 `engineBytes()` 用同一条规则——这个运行时跑不了 WasmGC 就回落，并说一声。
 
 ### 1.4 给 MoonBit 工程用（wasm）
 
-引擎本身是 MoonBit 写的，它的 wasm 包在 MoonBit 的包管理（[mooncakes.io](https://mooncakes.io)）上：`asdshuaishuai/a3dfm`，版本号与引擎是同一个写法——`0.0.0-alpha.26.12.25`，预发布（2026-12-24 推上去，读数在《发布记录》第 6 节）。在你的工程里三步：
+引擎本身是 MoonBit 写的，它的 wasm 包在 MoonBit 的包管理（[mooncakes.io](https://mooncakes.io)）上：`asdshuaishuai/a3dfm`，版本号与引擎是同一个写法——`0.0.0-alpha.26.12.25`，预发布（2026-12-24 推上去，读数在《发布说明》第 6 节）。在你的工程里三步：
 
 ```
 # 1. moon.mod 的 import 段里写上依赖（moon add asdshuaishuai/a3dfm 写的就是这一行）：
@@ -204,8 +204,8 @@ const { code, bytes } = engine.exportBundle("暮光港湾");   // 存成文件
 const loaded = engine.importBundle(bytes);                 // 整个替换当前场景
 ```
 
-- 一个 bundle 是世界、网格与贴图存储的内容、tick、三份规范化摘要与标签。读回时引擎把摘要重算一遍：不是 bundle、被截短、对着别的协议或计划号、或者算不出自己的**世界摘要与安装摘要**的，一律拒绝（`ERR_MALFORMED`），场景原样不动；计划摘要随 bundle 留作烤制方的记录，不要求重现——计划是帧的，导入方的帧是导入方自己的。（`alpha.26.12.24` 及之前的引擎连计划摘要也要求重现，所以只有帧大小恰好是 768×480 的引擎能导入；`alpha.26.12.25` 起改掉。）
-- 加载来的场景保有它被写出时的身份：`stateHashHex`、`installHashHex` 与世界、安装两份规范化摘要都是建模当时的，与帧大小无关；计划摘要在烤制时的那个帧里也是。
+- 一个 bundle 是世界、网格与贴图存储的内容、tick、三份规范化摘要与标签。读回时引擎把摘要重算一遍：不是 bundle、被截短、对着别的协议或计划号、或者算不出自己的**世界摘要与安装摘要**的，一律拒绝（`ERR_MALFORMED`），场景原样不动；计划摘要随 bundle 留作固化方的记录，不要求重现——计划是帧的，导入方的帧是导入方自己的。（`alpha.26.12.24` 及之前的引擎连计划摘要也要求重现，所以只有帧大小恰好是 768×480 的引擎能导入；`alpha.26.12.25` 起改掉。）
+- 加载来的场景保有它被写出时的身份：`stateHashHex`、`installHashHex` 与世界、安装两份规范化摘要都是建模当时的，与帧大小无关；计划摘要在固化时的那个帧里也是。
 - **不要手改 bundle**；引擎或场景变了之后重新烘焙。它说的是制作它时的协议与计划号。
 - 仓库的 `npm run bake` 给展厅的每一章写 bundle（逐章读回校验后才落盘），线上页面从产物加载（世界树在页面里 9.7 s → 1.85 s）。自己的网页要缓存，自己存（页面用的是 Cache Storage）。
 
@@ -347,7 +347,7 @@ const result = engine.applyScene({
 | `planHashHex` | 当前 tick 的计划（tick 混在里面） | 这一帧的名字 |
 | `canonicalDigest()` | 三份 SHA-256：`worldSha256`、`installSha256`、`planSha256` | **交付时引用的回执**，跨平台同一条字节流 |
 
-前三者是 64 位的名字，不是密码学签名；交付时引用后三者。`canonicalDigest()` 会渲染一次（小场景几毫秒，每 MiB 被引用的贴图字节约 50 ms），在会话末尾要，不要每改一次要一次；`code` 低于 0 的回执不要引用（诊断说原因）。流的定义见 [`deterministic-hash-spec.md`](deterministic-hash-spec.md) §5。
+前三者是 64 位的名字，不是密码学签名；交付时引用后三者。`canonicalDigest()` 会渲染一次（小场景几毫秒，每 MiB 被引用的贴图字节约 50 ms），在会话末尾要，不要每改一次要一次；`code` 低于 0 的回执不要引用（诊断说原因）。流的定义见 [`deterministic-hash-spec.md`](design/deterministic-hash-spec.md) §5。
 
 ### 4.3 修订
 
@@ -405,10 +405,10 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 | MCP 服务器（`bin/a3dfm.mjs mcp`） | 9 个工具，stdio 上的 JSON-RPC 2.0，零依赖 | 模型 |
 | `skills/a3dfm-scene-authoring/SKILL.md` | 搭场景的工作流与常见陷阱（英文，Agent Skills 规范） | 模型 |
 | `skills/a3dfm-engine-change/SKILL.md` | 改引擎：规范先行、方向闸、三层递归、穿模清单 | 模型 |
-| `hooks.json` | 规范文档 §4 的几道闸：没有规范卡不改 `packages/`，没有带回执的通过不提交 | 客户端 |
+| `hooks.json` | 《基准线》 §4 的几道闸：没有规范卡不改 `packages/`，没有带回执的通过不提交 | 客户端 |
 | [`llms.txt`](../llms.txt)（仓库根） | API 规格（与 `inspect` 同源；`a3dfm schema` 打印的就是它） | 模型 |
 | 判据注册表 `plugin/lib/criteria/` | 四条基准线的 60 条判据、它们的状态与背后的测试 | 人与 agent |
-| [四条基准线](baselines-and-repair-workflow.md) | 基准线与属于套件的强制流程（规范） | 人 |
+| [四条基准线](baselines-and-repair-workflow.md) | 基准线与属于插件的强制流程（规范） | 人 |
 | 本说明 | 怎么用 | 人 |
 
 **插件与引擎。** 插件是一组使用说明、指导和管线规范（技能），外加让它们可执行的命令行与 MCP 服务器。引擎不需要插件，插件需要引擎——它的说明和能力都是引擎赋予的，所以**插件追随一个引擎版本**（`plugin/engine.json` 的顶层：版本、三种引入方式各一条地址、三个文件的 SHA-256、它发布时说的 Protocol / Plan），并**兼容窗口里更旧的几个**（`compatible`，连同跟随的一起至多 5 个引擎版本），它的工具只在这些版本上运行：同一条命令，对检查场景的工具和对画面的页面必须是同一个意思。引擎本身是个普通的 web 依赖包，这就是普通的依赖管理——**项目怎么引入引擎，工具就怎么拿引擎**，没有第二份拷贝：
@@ -569,7 +569,7 @@ unchanged: 2 entities and world
 6. 运动写进场景的轨道里，然后 `gym` 的 `step` 看什么动了。
 7. `sheet` 只用来判断取景与光（一帧几秒），不要每改一次就画。
 
-**硬规矩**（引擎与套件一起守的）：
+**硬规矩**（引擎与插件一起守的）：
 
 - 没有什么是逐 tick 挪实体做出来的动画；会动的东西是轨道，`gym` 走时间。
 - 一条被拒绝的命令什么也不改，诊断点名参数与范围；修那一个参数，不要绕。
@@ -616,7 +616,7 @@ node plugin/bin/a3dfm.mjs criteria receipt --out r.json # 全部跑一遍，带�
 
 判据背后的检查是仓库自己的：`node --test` 的测试（按名）、`scripts/check/gpu.mjs physics` 的解析判据、真机上 `gpu.mjs cost --scene all` 的帧（TM-12）。注册表点名了一个测试文件里没有的测试，是一条失败——注册表不能指向空处。一个 `fail` 是引擎的事（或者注册表点名了已经不在的测试），只改注册表修不好它。
 
-`baselines.md` 是规范：四条基准线要什么、接触标准与穿模的七对、属于套件的强制流程（规范卡、方向闸、三层递归）、规避清单，以及套件可以调用的引擎能力。
+`baselines.md` 是规范：四条基准线要什么、接触标准与穿模的七对、属于插件的强制流程（规范卡、方向闸、三层递归）、规避清单，以及插件可以调用的引擎能力。
 
 ### 7.11 改引擎：规范卡、轮次与钩子
 
@@ -663,7 +663,7 @@ curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$(cat .tool
 
 或者改这个文件，把仓库挪到新的编译器上：挪过去，引擎三个文件的字节就跟着变。为什么要钉：三个文件是“某个版本的文件”，只对编出它的那个编译器成立；以前 CI 每次装当天最新的，哪天跑的 CI 就决定页面由哪个编译器构建，换编译器也只是一次没人看见的日期变化。现在换编译器是一次提交，GPU 门禁会为它醒来。
 
-发布时的核对由 `scripts/check/release.mjs` 执行（《分支与发布》3.3 的第 7、10、11、12 步）。退出码：0 全部成立，1 有不成立的（逐条打印读到的是什么），2 用法或环境不可用。
+发布时的核对由 `scripts/check/release.mjs` 执行（《发布说明》3.3 的第 7、10、11、12 步）。退出码：0 全部成立，1 有不成立的（逐条打印读到的是什么），2 用法或环境不可用。
 
 ```sh
 node scripts/check/release.mjs build [--tree <发布提交的检出>] [--no-build]   # 这个提交构建出来就是那个版本：工具链对、三个文件逐字节等于 dist/、dist/ 符合 engine.json
@@ -682,12 +682,12 @@ node scripts/check/release.mjs quickstart <quickstart.zip>   # 快速开始自�
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）
 node scripts/check/browser.mjs hardware        # 真机（9334）
 CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs wgsl      # 每个着色器常量编译通过
-CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs compare   # 十五章两个后端逐章一致，打印像素摘要
-CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 127 条解析判据 × 两个后端
-node scripts/check/budget.mjs                  # 十五章逐一打开后的存储预算
+CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs compare   # 十六章两个后端逐章一致，打印像素摘要
+CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 190 条判定 × 两个后端
+node scripts/check/budget.mjs                  # 十六章逐一打开后的存储预算
 ```
 
-推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `dev` 另外部署展厅（随 `94ad327`，只从 `dev` 发布）——线上展厅的页面层跟 `dev` 的头，引擎取自 `plugin/engine.json` 指的标签。仓库只有三个长期分支：`main`、`dev`，和发布自己的归档分支 `archive/<版本>`，当前基线是一条；发布只在用户允许的时候做——什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束；做法见[《分支与发布》](branches-and-releases.md)。
+推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `dev` 另外部署展厅（随 `94ad327`，只从 `dev` 发布）——线上展厅的页面层跟 `dev` 的头，引擎取自 `plugin/engine.json` 指的标签。仓库只有三个长期分支：`main`、`dev`，和发布自己的归档分支 `archive/<版本>`，当前基线是一条；发布只在用户允许的时候做——什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束；做法见[《发布说明》](releases.md)。
 
 ## 9. 兼容性与已知问题
 
@@ -713,7 +713,7 @@ node scripts/check/budget.mjs                  # 十五章逐一打开后的存�
 ## 去处
 
 - **规格**：`engine.apiSchema()`、`engine.diagnosticCodes()`、`llms.txt`（同一份的三种呈现）。
-- **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`agentfield-engine-design.md`](agentfield-engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`agentfield-status-and-plan.md`](agentfield-status-and-plan.md)。
+- **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`engine-design.md`](design/engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](design/archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`decisions.md`](design/decisions.md)。
 - **规范**：[`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md)。
-- **哈希**：[`deterministic-hash-spec.md`](deterministic-hash-spec.md)。
-- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.25.ver1`）；标签打在发布提交上。这次是 [`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25)（引擎）与 [`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（插件）。怎么做在[`branches-and-releases.md`](branches-and-releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。
+- **哈希**：[`deterministic-hash-spec.md`](design/deterministic-hash-spec.md)。
+- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.25.ver1`）；标签打在发布提交上。这次是 [`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25)（引擎）与 [`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（插件）。怎么做在[`releases.md`](releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。

@@ -23,7 +23,7 @@
 - `kind: "oscillate"` in `loop` mode needs `length × frequency` to be a multiple of 60, else −5 with the pair named; `pingpong` takes any length; an `orbit` in `loop` mode still jumps when the length is not a multiple of its period.
 - **Rotation keys, the short way round**: `interp: "shortest"` rewrites each key at set time to the angle nearest the one before (no jump at keys); a key outside the rotation's ±16 is −5 unless `angles: true`; a whole turn is no turn — use `linear` for a full circle. `interp: "slerp"` (`packages/core/fixed/quat.mbt`): whole orientation along the shortest arc, absolute tracks only (−5 with `relative`, −5 on anything but rotation `keys`), integer fixed-point throughout — whatever a track evaluates is hashed. Rotation velocity reads `wrap(ahead − behind)` in [−π, π) — one speed across the loop seam; faster than half a turn in two ticks an angle aliases.
 - **Known limits**: `linear` / `smooth` interpolate Euler angles component-wise; absolute tracks replace, relative ones add; reported velocity is a central difference — a loop whose first and last keys differ reports the jump at its seam; `World::evaluate` runs on a copy — fresh, or one `World::restore_into` has just put back: with relative tracks, evaluating in place twice is not idempotent.
-- Detail — costs, checkpoint spacing, field-carry weights, storage internals: `docs/agents-long-form.md`, same heading.
+- Detail — costs, checkpoint spacing, field-carry weights, storage internals: §20.1 of `docs/design/engine-design.md`.
 
 ## The world frame and the render origin
 
@@ -38,7 +38,7 @@
 - **Tracks are in the world frame**: absolute tracks of `position` / `cameraPosition` / `cameraTarget` / `lightPosition` name world places, validated against the world; relative tracks of those carry 32-bit offsets (±16).
 - **The anchor bounds all 32-bit work**: emitter, collider, particle field and the position tracks of their carriers must fit within ±`MAX_COORD` of `World::anchor` (`World::near_anchor`, `track_near_anchor`). `World::set_anchor` refuses a place that would not cover what is already there (`anchor_reaches`) or one outside the world. Setting the anchor changes no hash and does not advance the sequence, but the bridge drops its manifest/plan caches and wasm clears the simulation cache. `reset` brings it home; `observe().anchor` reports it. A noise-source field needs none of this — its box is given outright.
 - **Frame output**: a plan is render-frame throughout; anchor-frame data (particle matrices, scatter boxes) is shifted by `anchor − render origin` (`shift_word`); the SCATTER header carries that origin, so `sampleScatter()` returns a world `centre` while `plan.scatters[].centre` stays render-relative. Physics runs on anchor matrices: `outOfBounds` = beyond ±16 around the anchor or below its ground plane.
-- **One anchor a world** — places further apart than one ±16 box wait for the chunked index; lamps and other entity-riding matter need no anchor. Detail: `docs/agents-long-form.md`, same heading.
+- **One anchor a world** — places further apart than one ±16 box wait for the chunked index; lamps and other entity-riding matter need no anchor. Detail: §20.1 of `docs/design/engine-design.md`.
 
 ## The entity budget
 
@@ -47,7 +47,7 @@
 - **A smaller budget is judged by the last slot in use, not the alive count** (entities keep their slots on resize): −5 while any alive entity sits at or past that slot, the diagnostic naming the slot. Bad or missing count: −5 with `AF202`. A full `spawn` / `spawnMesh` reads `AF301` telling the author to raise the budget; 4096 is the largest.
 - **In core**: `World.capacity` sizes the eight per-slot tables; `World.used` is one past the last alive slot, and **every pass over alive entities counts `world.used()`, not the capacity** (`World::copy` carries the slots in use only). Still sized at capacity: validation ranges, per-slot table arrays, parent-chain depth guard. A slot is made alive only by the spawn paths, emptied only by `delete_entity`. `MAX_ENTITIES` (4096) is the command ceiling and the linear-memory layout size. A resize drops the particle simulation cache.
 - **The renderers follow `MAX_ENTITIES` too**: per-draw slots made on demand up to the ceiling (`draw_slot`; first 64 at start), installation check reads `@core.MAX_ENTITIES`.
-- **Tiers are capacity, not a performance promise** — `node scripts/check/plan-bench.mjs` measures the frame path, throws if the engine refuses a spawn or the row's entities are missing. Inside the ±16 box the key light's shadow box keeps most of a world: activation's gains wait on a shadow box that follows what is visible and on worlds of several chunks (see "The plan in words"). Detail: `docs/agents-long-form.md`, same heading.
+- **Tiers are capacity, not a performance promise** — `node scripts/check/plan-bench.mjs` measures the frame path, throws if the engine refuses a spawn or the row's entities are missing. Inside the ±16 box the key light's shadow box keeps most of a world: activation's gains wait on a shadow box that follows what is visible and on worlds of several chunks (see "The plan in words"). Detail: §20.1 of `docs/design/engine-design.md`.
 
 ## The plan in words
 

@@ -1,6 +1,6 @@
 // Analytic readings of the engine's shading math, in double precision and without the engine
 // or a GPU: the formulas as the shaders write them (packages/runtime/renderer/webgl2_shaders.mbt),
-// integrated or tabulated. They are the evidence behind docs/graphics-math-research.md and the
+// integrated or tabulated. They are the evidence behind §20.1 of docs/design/engine-design.md and the
 // references its oracles are written against. Nothing here reads the shaders: when a formula
 // changes, change its copy here in the same commit.
 //

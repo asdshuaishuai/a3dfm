@@ -19,9 +19,9 @@
 | `tests/` | Node tests, one file per area — `ls tests/*.test.mjs` names them (`state`, `time`, `physics`, `mcp`, `plugin`, `hooks`, `spec`, `authoring`, `scatter`, …) — plus `helpers.mjs` (the wasm bytes, the reference `scene`, the content-hash mirrors). One process per file: nothing shared between files through module state. |
 | `llms.txt` | **Generated** by `npm run llms` from the schema table and the criteria register; a Node test fails when stale. Edit `packages/runtime/authoring/schema.mbt` or `plugin/lib/criteria/`, not this file. |
 | `NOTICE`, `licenses/` | Generated reference copies of the third-party notices (`node scripts/dev/licenses.mjs --write`); `npm run licenses` checks them — see "Nothing is published without its licenses". |
-| `docs/` | Chinese design docs; `docs/README.md` the index with each document's status; `usage.md` the user/agent guide; `branches-and-releases.md` the branch model and release procedure; `releases.md` the append-only release log; `archive/` the closed documents (a stopped doc moves there, links rewritten in the same change). See "Read first". |
+| `docs/` | Chinese design docs; `docs/README.md` the index with each document's status; `usage.md` the user/agent guide; `releases.md` the branch model and release procedure; `releases.md` the append-only release log; `archive/` the closed documents (a stopped doc moves there, links rewritten in the same change). See "Read first". |
 
-This directory (`/home/superShuai/code/3dEngie/a3dfm`) is the standalone root git repository for `https://github.com/asdshuaishuai/a3dfm`; work lands on `dev`, and the branches are `main`, `dev` and the archive branch of the release (`archive/<engine version>`), on one baseline while a stage lasts (see the release bullets under Conventions and gotchas, and `docs/branches-and-releases.md`). Commit or push only when asked.
+This directory (`/home/superShuai/code/3dEngie/a3dfm`) is the standalone root git repository for `https://github.com/asdshuaishuai/a3dfm`; work lands on `dev`, and the branches are `main`, `dev` and the archive branch of the release (`archive/<engine version>`), on one baseline while a stage lasts (see the release bullets under Conventions and gotchas, and `docs/releases.md`). Commit or push only when asked.
 
 ## Commands
 
@@ -35,7 +35,7 @@ moon test --target js -p asdshuaishuai/a3dfm/packages/core/fixed   # also on the
 moon test --target js -p asdshuaishuai/a3dfm/packages/runtime  # also on the JS backend (the gate runs it)
 npm run build                # release-build both wasm targets + runtime/demo → demo/web/
 npm test                     # full gate: fmt --check → moon tests → builds → node tests on both engine builds → copy
-ENGINE_TARGET=wasm node --test tests/*.test.mjs   # the other engine build; also switches agent.mjs, gpu.mjs, plan-bench, budget, bake
+ENGINE_TARGET=wasm node --test tests/*.test.mjs   # the other engine build; also switches a3dfm, gpu.mjs, plan-bench, budget, bake
 node --test --test-name-pattern "<part of a test name>" tests/*.test.mjs   # focused; needs a release build
 node scripts/check/plan-bench.mjs   # planning/pick cost; no browser
 node scripts/check/reference.mjs <scene> <label[,label...]> --ref reference.png [--out tmp/reference/<scene>] [--tick N] [--frames full,half,face] [--views front,side] [--ref-crops "full=x,y,w,h;half=...;face=..."]   # the reference ruler; needs CDP_URL, DEMO_URL

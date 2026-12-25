@@ -718,7 +718,7 @@ node scripts/check/budget.mjs                  # 十六章逐一打开后的存�
 ## 9. 兼容性与已知问题
 
 1. **帧率**：核显上离 60 fps 远（第 6 节）；页面有自动质量档。
-2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（`releases.md` 第 4 节“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`alpha.26.12.25` 起修好。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建在 Chrome 158、Firefox 162 与 Node 22 上跑过（Safari 18.2+ 的实现没有试过）。
+2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（《发布说明》历史 4“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`alpha.26.12.25` 起修好。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建在 Chrome 158、Firefox 162 与 Node 22 上跑过（Safari 18.2+ 的实现没有试过）。
 3. **两个后端之间有差异**：真机上像素相差超过 48 级的份额，`pelican` 1.6%、`gallery` 0.5%、`atrium` 0.3%，其余在 0.1% 以下；真机上 `solar` 的 WebGL2 有一个像素在跳。
 4. **没有资产导入**：网格与贴图只能在引擎里程序化生成，或逐顶点、逐像素上传。
 5. **角色建模到不了参考图的精度**：能出人形，做不了游戏级的主角；人物建模暂停。

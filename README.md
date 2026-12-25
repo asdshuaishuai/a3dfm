@@ -140,7 +140,7 @@ npm test          # 完整门禁：格式、MoonBit 测试、构建、Node 测�
 - [MoonBit](https://www.moonbitlang.com/) 及其工具链与标准库（Apache-2.0）。
 - 验证用的软件：Chrome for Testing 与 SwiftShader、Firefox、这台机器上的 Intel UHD 730。
 - 分发用的服务：GitHub Pages、jsDelivr、mooncakes.io。
-- 设计上参考过而并不依赖的项目与论文，列在[《设计记录》](docs/design/design-record.md)与[《下一阶段开发计划》](docs/next-stage-plan.md)里。
+- 设计上参考过而并不依赖的项目与论文，列在[《设计记录》](docs/design/design-record.md)与[《V2.2 开发计划》](docs/design/v2.2-dev-plan.md)里。
 
 ## 许可
 

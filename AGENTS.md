@@ -19,6 +19,7 @@ a3dfm — an engine for AI agents to operate: a foundational, low-level 3D model
 | The four baselines and the criteria register (`TM-`, `PH-`, `MO-`, `CC-`) | `docs/baselines-and-repair-workflow.md` |
 | The three digests and how they are computed | `docs/design/deterministic-hash-spec.md` |
 | What the user has decided | `docs/design/decisions.md` |
+| The stage's plan: its work packages, what each looks like when it is done, what is still open | `docs/design/v2.2-dev-plan.md` |
 | What was planned and never implemented | `docs/design/pending.md` |
 | The API, command by command | `llms.txt` — generated from the schema table |
 

@@ -6,7 +6,7 @@
 
 | 项目怎么引入引擎 | 工具从哪里拿 | 版本不在窗口里，或还没有时 |
 | --- | --- | --- |
-| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`——从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install <引擎标签的 archive 地址>` 这一行（`engine.json` 的 `npm`），把引擎带到跟随的版本；工程里的引擎比插件知道的还新时它不动——那时该更新的是插件 |
+| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`——从 GitHub 的标签或引擎发布页上的 npm 包装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认）：就是 `npm install <引擎标签的 archive 地址>` 这一行（`engine.json` 的 `npm`），把引擎带到跟随的版本；工程里的引擎比插件知道的还新时它不动——那时该更新的是插件 |
 | **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<引擎版本>/dist/runtime.js"` 这样的地址 | **页面里那个地址**，不换成别的；网络断了同一个地址再试一次。取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成跟随的版本（更新的不回退） |
 | **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用跟随版本的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
@@ -14,7 +14,7 @@
 
 **版本不兼容时。** 窗口外的引擎，工具拒绝并提醒 agent 该升级哪一边：比窗口旧，或者跨过了一次引擎的破坏性改动——**升级引擎**，`a3dfm engine install` 按工程自己的方式升；比插件知道的还新——**更新插件**，引擎不降级；名字在窗口里但文件不是——它被改过，或者是从别的源码构建的。在引擎仓库自己的检出里开发引擎时，检出里的构建说的 Protocol / Plan 必须等于 `engine.json` 的 `abi`（这份插件的文字与工具所依据的那一对）：不等，就是引擎做了破坏性改动而插件没跟上，**每个工具都拒绝**，提醒把插件先跟上去（把构建现在说的那一对写进 `abi`，再 `npm run llms`），或者检出插件跟随的那个引擎版本。命令行里是退出码 1 的一行 `error: …`；MCP 里是工具的结果（`isError: true`），服务器照常活着。
 
-> 三种引入都不经过 npm 仓库。**引擎按年月日发布，版本号就是标签**：`<阶段>.<年>.<月>.<日>`，月和日不补零——现在是 `alpha.26.12.25`（预发布；同一天再发一次引擎是 `alpha.26.12.25.2`）。**本插件追随引擎**，版本号是引擎版本加序号：`alpha.26.12.25.ver1`（引擎没变而插件又发了一次，序号加一；新的引擎版本发布时从 1 重新开始）。引擎的三个文件随引擎的标签提交在 `dist/` 里，文件里“对应源代码”一行写的也是这个标签，所以在标签上重新构建，得到的就是 `dist/` 里的字节：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`，纯 HTTPS）。`a3dfm` 至今没有发到 npm 仓库——发的话版本是 `0.0.0-alpha.26.12.25`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
+> 三种引入都不经过 npm 仓库。**引擎按年月日发布，版本号就是标签**：`<阶段>.<年>.<月>.<日>`，月和日不补零——现在是 `alpha.26.12.25`（预发布；同一天再发一次引擎是 `alpha.26.12.25.2`）。**本插件追随引擎**，版本号是引擎版本加序号：`alpha.26.12.25.ver1`（引擎没变而插件又发了一次，序号加一；新的引擎版本发布时从 1 重新开始）。引擎的三个文件随引擎的标签提交在 `dist/` 里，文件里“对应源代码”一行写的也是这个标签，所以在标签上重新构建，得到的就是 `dist/` 里的字节：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`，纯 HTTPS），或引擎发布页上的 npm 包（`a3dfm-0.0.0-alpha.26.12.25.tgz`，`alpha.26.12.25` 起有）。`a3dfm` 至今没有发到 npm 仓库——包的版本就是 `0.0.0-alpha.26.12.25`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
 
 **版本。** 插件的版本号（`plugin.json` 与 `.claude-plugin/plugin.json`）是它追随的引擎版本加自己的序号：引擎发布了，插件跟着发一个 `.ver1`；引擎没变而插件变了，序号加一。`a3dfm version` 把两样分开报：
 
@@ -30,7 +30,7 @@ a3dfm alpha.26.12.25.ver1  plugin a3dfm alpha.26.12.25.ver1  follows engine alph
 | 方式 | 怎么做 | 适合 |
 | --- | --- | --- |
 | **CDN** | 页面里一行 import map，指向发布标签在 CDN 上的 `dist/` | 纯 HTML 页面，什么都不用装 |
-| **npm** | `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`（pnpm / yarn / bun 同理） | 有构建的工具链（Vite、webpack……） |
+| **npm** | `npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`（pnpm / yarn / bun 同理），或引擎发布页上的 npm 包 `a3dfm-0.0.0-alpha.26.12.25.tgz` | 有构建的工具链（Vite、webpack……） |
 | **离线** | 三个文件（`runtime.js`、`engine-gc.wasm`、`engine.wasm`）放进工程 | WebView、内网、不能联网的页面 |
 
 当前追随 `alpha.26.12.25`：引擎的标签就是它，插件的标签是 `alpha.26.12.25.ver1`（本插件的包挂在它的发布页上：`a3dfm-plugin-alpha.26.12.25.ver1.zip`，另挂这个提交的 `llms.txt`）。地址和三个文件的 SHA-256 都在 `engine.json` 里。**让 agent 替你接**：在工程里跑 `node bin/a3dfm.mjs engine install [--way cdn|npm|offline]`，它按工程自己的方式引入跟随的版本（npm 工程跑包管理器、CDN 给出 import map、离线把文件放进 `engine/`），并给出页面要加的几行。
@@ -55,6 +55,8 @@ import plain from "a3dfm/dist/engine.wasm?url";
 
 const engine = await load_agent_field(withGc, plain);
 ```
+
+npm 包里还有一个把引擎嵌进去的单文件（入口 `a3dfm/embedded`），页面上不用再有 wasm 文件：`import { load_agent_field, embedded_engine_url } from "a3dfm/embedded"`，`load_agent_field(embedded_engine_url, embedded_engine_url)`。它只带 WasmGC 构建，没有 WasmGC 的浏览器上用三个文件。`engine install` 装的仍是标签的 archive。
 
 **离线**：`import … from "./engine/runtime.js"`，两个 wasm 用 `./engine/engine-gc.wasm`、`./engine/engine.wasm`。
 

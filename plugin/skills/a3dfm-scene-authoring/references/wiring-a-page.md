@@ -6,7 +6,7 @@ differs afterwards: the same `runtime.js`, the same two wasm builds, the same ca
 | Way | What a project does | Suits |
 | --- | --- | --- |
 | CDN | An import map in the page naming the engine tag's `dist/` on a CDN that mirrors GitHub | Plain HTML, nothing to install |
-| npm | `npm install <the engine tag's archive on GitHub>` (pnpm, yarn and bun the same) | A bundler (Vite, webpack, …) |
+| npm | `npm install <the engine tag's archive on GitHub, or the npm package on its release page>` (pnpm, yarn and bun the same) | A bundler (Vite, webpack, …) |
 | Offline | The three files in the project: `runtime.js`, `engine-gc.wasm`, `engine.wasm` | A WebView, an intranet, a page that must not reach out |
 
 Which engine version, and the SHA-256 of its three files, is `plugin/engine.json`: the engine's
@@ -55,6 +55,21 @@ import plain from "a3dfm/dist/engine.wasm?url";
 
 const engine = await load_agent_field(withGc, plain);
 ```
+
+From `alpha.26.12.25` on, the engine's release page also carries an npm package:
+`npm install https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.25/a3dfm-0.0.0-alpha.26.12.25.tgz`.
+It holds the same three files under `dist/`, and `dist/a3dfm.js` — the runtime with the WasmGC
+build embedded, as the entry `a3dfm/embedded`: one file, no wasm to place. The page gives the
+loader the exported URL twice:
+
+```js
+import { load_agent_field, embedded_engine_url, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm/embedded";
+const engine = await load_agent_field(embedded_engine_url, embedded_engine_url);
+```
+
+It loads only where WasmGC is — the loader falls back to the same bytes and refuses with a
+`CompileError` — so a page that must run elsewhere takes the three files. `a3dfm engine install`
+still installs the tag's archive.
 
 ## Offline
 

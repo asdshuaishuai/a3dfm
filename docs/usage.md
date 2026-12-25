@@ -35,12 +35,13 @@
 | `runtime.js` | 运行时（ESM）：加载器、命令的桥接、两个渲染器 | 带 |
 | `llms.txt` | API 规格：每条命令的参数、范围与规则（插件里 `node bin/a3dfm.mjs schema` 打印的是同一份，逐字节相同） | 用 agent 时 |
 | `quickstart.zip` | 最小示例（`index.html`——第 2.1 节的原文——加上面三个文件） | 可选 |
+| `a3dfm-0.0.0-alpha.26.12.25.tgz` | npm 包（1 597 029 字节）：上面的三个文件与 `SHA256SUMS`、把引擎嵌进去的单文件 `a3dfm.js`（第 2.5 节）、`README.md`、`LICENSE`、`NOTICE`；与它的 `.sha256` 一起挂（2026-12-25 补挂的） | npm 工程、只要一个文件的页面 |
 | `a3dfm-plugin-alpha.26.12.25.ver1.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
 | `LICENSE`、`NOTICE`、`Apache-2.0.txt`、`SHA256SUMS` | AGPL 全文、第三方声明、Apache-2.0 全文（发布页上是平铺的文件名，仓库里它在 `licenses/` 下）、三个引擎文件的校验和 | 再分发时带上 |
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**声明里“对应源代码”一行写的是引擎标签：在它的检出里 `npm run build`，得到的就是这三个文件，逐字节相同。
 
-**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程直接装这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`（纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
+**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程装发布页上的 npm 包，或者这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`（都是纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
 
 ### 1.2 从源码构建
 
@@ -80,7 +81,7 @@ moon build --target wasm-gc --release
 
 第 2 步不能省。不写 `moon.work`，登记表来的依赖不会被构建成产物（`moon build` 只给出你的工程自己的东西）；把引擎链接进你自己的模块也不行——wasm-gc 上引擎的导出被裁掉，只剩 `_start`；wasm 上依赖包的链接选项到不了最终的模块，内存从 1 页起，而引擎自己构建时是 2562 页（它按固定的地址读写线性内存）。这是 `moon 0.1.20261218` / `moonc v1.0.0-rc3` 上的做法；工具链换了，以 `node scripts/check/native.mjs` 为准——它就是按一个登记表用户的做法核的。
 
-- **只支持 wasm**（`wasm` 与 `wasm-gc`）：包里是 `packages/core`（`fixed`、`assets`、`ml`）与 `packages/wasm`，wasm 包声明的是 `wasm+wasm-gc`。JavaScript 后端与原生后端都不在支持里——接网页用的 `runtime.js` 是给 JavaScript 后端的桥，不在包里，仍从发布页、CDN 或 npm 的 archive 取。
+- **只支持 wasm**（`wasm` 与 `wasm-gc`）：包里是 `packages/core`（`fixed`、`assets`、`ml`）与 `packages/wasm`，wasm 包声明的是 `wasm+wasm-gc`。JavaScript 后端与原生后端都不在支持里——接网页用的 `runtime.js` 是给 JavaScript 后端的桥，不在包里，仍从发布页、CDN、npm 的 archive 或 npm 包取。
 - **同一份引擎**：用仓库钉住的同一套工具链（`.toolchain-version`）构建，得到的 wasm 与仓库自己构建的同一个包逐字节相同；经仓库的运行时跑同一批命令，状态哈希与计划哈希也相同（2026-12-24 从登记表取包实测，两个目标都是）。发布页上的那两个文件比它多一个写着许可的自定义节。
 - **从 MoonBit 里直接调**：`packages/wasm` 导出的就是第 3.4 节那组函数，线性内存的布局在 `packages/core/abi.mbt`。做法就是上面这三步——让引擎作为它自己的模块构建出来，再从 JavaScript 那一侧按第 2 节接。
 
@@ -150,10 +151,10 @@ moon build --target wasm-gc --release
 
 地址里是引擎的标签 `alpha.26.12.25`——标签就是版本号：三个文件随它提交在 `dist/` 里，字节与发布页相同，文件里“对应源代码”一行写的也是它。这样接出来的页面在软件渲染的无头 Chromium（WebGL2）上跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`，画面中央一个橙色的球。
 
-**通过 npm 和构建工具。** 有构建的工具链（Vite、webpack……）就从 GitHub 的标签装，不需要发包：
+**通过 npm 和构建工具。** 有构建的工具链（Vite、webpack……）就装发布页上的 npm 包，不需要发包：
 
 ```sh
-npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz
+npm install https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.25/a3dfm-0.0.0-alpha.26.12.25.tgz
 ```
 
 纯 HTTPS：不用 git、不用 ssh、不用 npm 仓库（`github:…` 简写和 `git+https://…` 会让 npm 先用 ssh 去探 GitHub，在有 ssh agent 却没有 GitHub 公钥的机器上直接失败）。装好以后引擎在 `node_modules/a3dfm/dist/`；以 Vite 为例，两个 wasm 用 `?url` 取地址：
@@ -166,7 +167,7 @@ import plain from "a3dfm/dist/engine.wasm?url";
 const engine = await load_agent_field(withGc, plain);
 ```
 
-其余与上面相同。这样接出来的工程（Vite 8）构建后在同一个环境里跑过，读数相同。agent 替你接的话是 `node plugin/bin/a3dfm.mjs engine install`：它在 npm 工程里跑的就是上面那一行安装命令（第 7.1 节）。
+其余与上面相同。这样接出来的工程（Vite 8，装的就是这个包）构建后在真机浏览器里跑过，读数相同。想要页面上没有 wasm 文件，用包里的单文件：第 2.5 节。agent 替你接的话是 `node plugin/bin/a3dfm.mjs engine install`：它在 npm 工程里跑的是同一个标签的 archive（`…/archive/refs/tags/alpha.26.12.25.tar.gz`），装出来的三个文件相同；单文件照第 2.5 节自己装包（第 7.1 节）。
 
 ### 2.2 一帧是三步
 
@@ -208,6 +209,28 @@ const loaded = engine.importBundle(bytes);                 // 整个替换当前
 - 加载来的场景保有它被写出时的身份：`stateHashHex`、`installHashHex` 与世界、安装两份规范化摘要都是建模当时的，与帧大小无关；计划摘要在固化时的那个帧里也是。
 - **不要手改 bundle**；引擎或场景变了之后重新烘焙。它说的是制作它时的协议与计划号。
 - 仓库的 `npm run bake` 给展厅的每一章写 bundle（逐章读回校验后才落盘），线上页面从产物加载（世界树在页面里 9.7 s → 1.85 s）。自己的网页要缓存，自己存（页面用的是 Cache Storage）。
+
+### 2.5 只用一个文件
+
+包里的 `dist/a3dfm.js`（入口 `a3dfm/embedded`）把引擎嵌在运行时里：`runtime.js` 原样在前，末尾多一个导出 `embedded_engine_url`——WasmGC 构建的 `data:` 地址。页面只取这一个文件，不用再说 wasm 在哪：
+
+```html
+<script type="importmap">{ "imports": { "a3dfm/embedded": "./node_modules/a3dfm/dist/a3dfm.js" } }</script>
+<script type="module">
+  import { load_agent_field, embedded_engine_url, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm/embedded";
+  const engine = await load_agent_field(embedded_engine_url, embedded_engine_url);
+  // 其余与上面相同
+</script>
+```
+
+有构建工具的工程不用 import map，`import … from "a3dfm/embedded"` 打出来是一个脚本块，构建产物里没有 wasm 文件。这样接出来的工程（Vite 8）在真机上跑过，读数与三个文件相同。
+
+- **只带 WasmGC 构建**：有 WasmGC 的浏览器才加载得了（第 1.3 节）；没有的地方用三个文件，它们会回落到 `engine.wasm`。
+- **加载仍走引擎自己的加载器**：`fetch` 读 `data:` 地址，WasmGC 的探测与报错和取文件时一样。Node 的 `fetch` 不读 `data:` 地址：在 Node 里从 `embedded_engine_url` 解出字节，交给 `create_agent_field`。
+- **体积**：`a3dfm.js` 4 656 077 字节，gzip 后 711 190 字节，一个请求；`runtime.js` 与 `engine-gc.wasm` 分开传是 667 092 字节、两个请求。经 Vite 打包分别是 510 130 与 465 593 字节。多的那一份是 base64，gzip 压回了大半。
+- 它不在标签的树里，CDN 上没有，只在 npm 包里；`alpha.26.12.25` 起有这个包。给自己检出的构建要一份：`npm run embed` 写出 `demo/web/a3dfm.js`。
+
+照这一节接出来的页面（最小示例改两行——import 的来源、`load_agent_field` 的两个地址——再加一行 import map）在真机上跑过：Intel UHD 730 上的 Chromium 131（WebGPU）与 Firefox 161（WebGL2）都是 1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`、画面中央一个橙色的球，网络上只取了页面和 `a3dfm.js`。
 
 ## 3. 引擎的 JavaScript 接口
 
@@ -415,7 +438,7 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 
 | 项目怎么引入引擎 | 工具从哪里拿 | 版本不在窗口里，或还没有时 |
 | --- | --- | --- |
-| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`，从 GitHub 的标签装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认），把引擎带到跟随的版本；工程里的引擎比插件知道的还新时它不动——那时该更新的是插件 |
+| **npm**：工程里有 `package.json` | `node_modules/a3dfm/dist/`，从 GitHub 的标签或引擎发布页上的 npm 包装进来的，包管理器放哪儿就读哪儿 | `a3dfm engine install` 跑工程自己的包管理器（npm / pnpm / yarn / bun，按 `packageManager` 或锁文件认），把引擎带到跟随的版本；工程里的引擎比插件知道的还新时它不动——那时该更新的是插件 |
 | **CDN**：页面里 `import … "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@<引擎版本>/dist/runtime.js"` 这样的地址 | 页面里那个地址，不换成别的，网络断了同一个地址再试一次；取回后按 SHA-256 核对，缓存在 `PLUGIN_DATA` 下（没有 `PLUGIN_DATA` 就在系统临时目录）；地址里没写版本的，每次工具启动都重新取 | 指出页面引的是哪个版本；`a3dfm engine install --rewrite` 把地址改成跟随的版本（更新的不回退） |
 | **离线**：三个文件打进工程里 | 工程里那三个文件 | `a3dfm engine install` 用跟随版本的文件原地替换；本地已有核对过的拷贝就先用它，没有才去发布页取 |
 
@@ -423,7 +446,7 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 
 **版本不兼容时**（用户 2026-12-23 定：插件兼容 5 个版本的引擎迭代，破坏性升级之后要提醒 agent 去升级）。窗口外的引擎，工具拒绝并提醒该升级哪一边：比窗口旧或跨过了一次引擎的破坏性改动——**升级引擎**，`a3dfm engine install` 按工程自己的方式升；比插件知道的还新——**更新插件**，引擎不降级；名字在窗口里但文件不是——改过了，或从别的源码构建的。检出里的 `_build` 不是任何已发布的版本，所以核对的是它的 ABI：构建说的 Protocol / Plan 必须等于 `engine.json` 的 `abi`（这份插件的文字与工具所依据的那一对）；不等——引擎做了破坏性改动而插件没跟上——每个工具都拒绝，提醒把插件先跟上去（把构建现在说的那一对写进 `abi`，再 `npm run llms`），或者检出插件跟随的那个引擎版本。命令行里是退出码 1 的一行 `error: …`；MCP 里是工具的结果（`isError: true`），服务器照常活着，模型读得到、转述得出。
 
-> 三种引入都不经过 npm 仓库。引擎的三个文件随引擎的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`，纯 HTTPS）。在标签上重新构建得到的是同样的字节。`a3dfm` 至今没有发到 npm 仓库——发的话版本是 `0.0.0-alpha.26.12.25`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
+> 三种引入都不经过 npm 仓库。引擎的三个文件随引擎的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`，纯 HTTPS），或引擎发布页上的 npm 包（`a3dfm-0.0.0-alpha.26.12.25.tgz`，`alpha.26.12.25` 起有）。在标签上重新构建得到的是同样的字节。`a3dfm` 至今没有发到 npm 仓库——包的版本就是 `0.0.0-alpha.26.12.25`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
 
 `node bin/a3dfm.mjs doctor` 说这份插件追随哪个引擎版本、窗口里还有哪些、项目里的引擎在不在窗口里、引擎能不能加载，退出 0 就是好了。
 
@@ -652,6 +675,8 @@ npm run agent -- …   # 第 7.4 节的命令行
 npm run mcp          # MCP 服务器
 node scripts/dev/pack.mjs [--out tmp/pack] [--no-zip] [--allow-dirty]   # 把 agent 插件打成 zip
 node scripts/dev/quickstart.mjs [--out tmp/release]   # 引擎发布页上的快速开始 quickstart.zip
+npm run embed                                          # 引擎并成一个文件：demo/web/a3dfm.js（第 2.5 节）
+node scripts/dev/npm-pack.mjs [--tree <发布提交的检出>] [--out tmp/release]   # 引擎发布页上的 npm 包 a3dfm-0.0.0-<版本>.tgz 与它的 .sha256
 node scripts/check/toolchain.mjs                      # 本机的 moonc 是不是 .toolchain-version 说的那一个
 ```
 
@@ -663,11 +688,12 @@ curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "$(cat .tool
 
 或者改这个文件，把仓库挪到新的编译器上：挪过去，引擎三个文件的字节就跟着变。为什么要钉：三个文件是“某个版本的文件”，只对编出它的那个编译器成立；以前 CI 每次装当天最新的，哪天跑的 CI 就决定页面由哪个编译器构建，换编译器也只是一次没人看见的日期变化。现在换编译器是一次提交，GPU 门禁会为它醒来。
 
-发布时的核对由 `scripts/check/release.mjs` 执行（《发布说明》3.3 的第 7、10、11、12 步）。退出码：0 全部成立，1 有不成立的（逐条打印读到的是什么），2 用法或环境不可用。
+发布时的核对由 `scripts/check/release.mjs` 执行（《发布说明》第 8 节的第 7、10、11、12 步）。退出码：0 全部成立，1 有不成立的（逐条打印读到的是什么），2 用法或环境不可用。
 
 ```sh
 node scripts/check/release.mjs build [--tree <发布提交的检出>] [--no-build]   # 这个提交构建出来就是那个版本：工具链对、三个文件逐字节等于 dist/、dist/ 符合 engine.json
 node scripts/check/release.mjs pack [--tree <检出>] [--out tmp/release]       # 插件 zip 打两遍是同一份、quickstart.zip 做两遍是同一份；列出两个发布页各挂什么
+node scripts/check/release.mjs npm [--tree <检出>] [--out tmp/release]        # npm 包打两遍是同一份、包里只有这个版本的文件与单文件、装进空工程（不联网）带来的是这个版本的；列出引擎页挂什么
 node scripts/check/release.mjs assets <检出> <out> <引擎附件目录> <插件附件目录>   # 附件下载回来逐项核对；解压后的插件对着下载回来的引擎跑一遍
 node scripts/check/release.mjs public <插件附件目录>                             # 公开地址：CDN 上的三个文件，engine install 的 CDN 与 npm 两条路
 node scripts/check/release.mjs live <站点> [--against <读数.json>] [--reading <读数.json>]   # 展厅读回，CDP_URL 指向浏览器
@@ -676,7 +702,7 @@ node scripts/check/release.mjs quickstart <quickstart.zip>   # 快速开始自�
 
 `live` 读的是访客看到的页面：每处停下、走到同一个 tick、读状态哈希，外加控制台、网络和引擎的来源。推送之前，先在发布提交自己的检出上（`npm run build`、`npm run bake` 之后起 `npm run dev`）取一份读数（`--reading`）；部署之后对着它读线上（`--against`）——线上等于发布的那一份，是这样说的。
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 552 项（58 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 560 项（59 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）
@@ -701,6 +727,7 @@ node scripts/check/budget.mjs                  # 十六章逐一打开后的存�
 8. **没有 LOD**：按距离换网格与自动简化都没有；不改画面的块级剔除有。
 9. **判据大半没有检查**：60 条里 18 条有；接触与碰撞那一族几乎都是需补或现无（第 7.10 节）。
 10. **API 会变**（第 3.7 节）。
+11. **单文件只带 WasmGC 构建**：`a3dfm/embedded`（第 2.5 节）在没有 WasmGC 的浏览器上加载不了——加载器回落到的地址还是 WasmGC 那份字节，`load_agent_field` 以 `CompileError` 拒绝；那里用三个文件。CDN 上没有它，只在 npm 包里，`alpha.26.12.25` 起有。
 
 ## 10. 反馈
 

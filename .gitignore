@@ -22,3 +22,6 @@ demo/web/notice.html
 
 # every chapter as it stands, written by `npm run bake`
 demo/web/bundles/
+
+# the engine in one file, written by `npm run embed` (scripts/dev/embed.mjs)
+demo/web/a3dfm.js

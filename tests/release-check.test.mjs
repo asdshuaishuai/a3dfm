@@ -8,6 +8,7 @@ import { PAGE_READ, PAGE_SEEK, PAGE_SCENES, build, contentOf, judgeEngine, judge
 import { DIST_FILES } from "../scripts/dev/dist.mjs";
 import { ZIPPED_IN } from "../scripts/dev/pack.mjs";
 import { quickstart } from "../scripts/dev/quickstart.mjs";
+import { npmPack } from "../scripts/dev/npm-pack.mjs";
 import { midnight } from "../plugin/lib/versions.mjs";
 
 // What a release is checked by (scripts/check/release.mjs): the pages' attachments downloaded
@@ -153,6 +154,38 @@ test("the engine's page, one thing spoilt at a time, fails the checks that name 
   assert.deepEqual(names(dated), ["every file in quickstart.zip carries the version's date", apart]);
   assert.match(dated[0].told, new RegExp(`engine-gc.wasm at ${new Date((STAMP + 86_400) * 1000).toISOString()}`));
 });
+test("the engine's page may carry the npm package with its sums: judged when it does, not waited for when it does not", async () => {
+  const made = await release(scratch("release-check-npm-"));
+  // the package is made from the tree's manifest and readme, which a page's files did not need
+  cpSync("package.json", join(made.tree, "package.json"));
+  cpSync("README.md", join(made.tree, "README.md"));
+  const judge = () => judgeEngine({ tree: made.tree, out: made.out, dir: made.engineDir, version: VERSION });
+  assert.equal((await judge()).checks.length, 19);
+  const packed = await npmPack({ tree: made.tree, out: made.out });
+  cpSync(packed.archive, join(made.engineDir, packed.name));
+  assert.deepEqual(names(failed(await judge())), ["the package's .sha256 says what it is"]);
+  cpSync(`${packed.archive}.sha256`, join(made.engineDir, `${packed.name}.sha256`));
+  const riding = await judge();
+  assert.deepEqual(failed(riding), []);
+  assert.equal(riding.checks.length, 22);
+  // the sums say something else
+  writeFileSync(join(made.engineDir, `${packed.name}.sha256`), `${"0".repeat(64)}  ${packed.name}\n`);
+  assert.deepEqual(names(failed(await judge())), ["the package's .sha256 says what it is"]);
+  // another package under the name: a byte appended. A gzip reads past what follows its stream,
+  // so the package still holds what it was made to hold — it is the sums and the packed one that say it apart
+  writeFileSync(join(made.engineDir, `${packed.name}.sha256`), readFileSync(`${packed.archive}.sha256`));
+  writeFileSync(join(made.engineDir, packed.name), Buffer.concat([readFileSync(packed.archive), Buffer.from([0])]));
+  assert.deepEqual(names(failed(await judge())), ["the package is the one npm made", "the package's .sha256 says what it is"]);
+  // another package under the name, made from another readme: whole and with sums that hold,
+  // and apart from the one this checkout packed
+  writeFileSync(join(made.tree, "README.md"), `${readFileSync("README.md", "utf8")}\n`);
+  const other = await npmPack({ tree: made.tree, out: join(made.out, "elsewhere") });
+  assert.notEqual(other.digest, packed.digest);
+  cpSync(other.archive, join(made.engineDir, packed.name));
+  cpSync(`${other.archive}.sha256`, join(made.engineDir, `${packed.name}.sha256`));
+  assert.deepEqual(names(failed(await judge())), ["the package is the one npm made"]);
+});
+
 
 test("the plugin's page, one thing spoilt at a time, fails the checks that name it and only those", async () => {
   const spoilt = async (options, spoil = null) => {

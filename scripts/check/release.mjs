@@ -12,6 +12,11 @@
 //   pack     the packages. The plugin's zip packed twice is one package (the tag on the commit
 //            says what it must hold — pack.mjs refuses otherwise), and quickstart.zip made twice
 //            is one zip. Prints what each page carries
+//   npm     the engine as an npm package, a release page's attachment (npm-pack.mjs): packed twice
+//            is one tgz; it holds the version's three files and sums, the engine in one file
+//            (embed.mjs), the licence texts and its manifest, and nothing else; installed into an
+//            empty project with nothing fetched (`--offline`), it brings the version's. Prints what
+//            the engine's page carries with it
 //   assets   the pages' attachments, downloaded back into empty directories. The engine's nine:
 //            the three files and their sums are the tag's, llms.txt and the licence texts are the
 //            tree's, NOTICE is the one the build wrote (demo/web/NOTICE — not the reference copy
@@ -78,6 +83,7 @@ import { checkDist, DIST_FILES } from "../dev/dist.mjs";
 import { repository } from "../dev/licenses.mjs";
 import { pack as packPlugin } from "../dev/pack.mjs";
 import { quickstart, quickstartPage } from "../dev/quickstart.mjs";
+import { installedFaults, npmPack, packageFaults, packageName } from "../dev/npm-pack.mjs";
 import { faults as toolchainFaults, installed as toolchainHere, pinned as toolchainPinned } from "./toolchain.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -237,13 +243,35 @@ export async function pack({ tree = ROOT, out = resolve(ROOT, "tmp/release") } =
   return { ...found, plugin, carries: [["engine", "quickstart.zip", page.archive], ...pluginPage.map(([file, from]) => ["plugin", file, from])] };
 }
 
-// **assets, the engine's page.** Nine files, each the tag's
+// **npm.** The engine as an npm package, a release page's attachment: packed twice is one tgz, it
+// holds the version's files and nothing else, and installed into an empty project with nothing
+// fetched it brings the version's
+export async function npmPackage({ tree = ROOT, out = resolve(ROOT, "tmp/release") } = {}) {
+  const { lock, version } = await versionOf(tree);
+  const found = findings();
+  const first = await npmPack({ tree, out });
+  const again = await npmPack({ tree, out: join(out, "again") });
+  found.add("the package, packed twice, is one tgz", first.digest === again.digest, `${first.digest} and ${again.digest}`);
+  const wrong = await packageFaults({ archive: first.archive, version, lock, work: join(out, "npm"), tree });
+  found.add("the package holds the version's files, its one file and its manifest, and nothing else", !wrong.length, wrong.join(" | "));
+  const brought = await installedFaults({ archive: first.archive, lock, work: join(out, "npm") });
+  found.add("installed into an empty project with nothing fetched, the package brings the version's", !brought.length, brought.join(" | "));
+  if (failed(found).length) return found;
+  const name = packageName(version);
+  return { ...found, version, carries: [["engine", name, first.archive], ["engine", `${name}.sha256`, `${first.archive}.sha256`]] };
+}
+
+// **assets, the engine's page.** Nine files, each the tag's — and, when the page carries them, the
+// engine's npm package with its sums
 export async function judgeEngine({ tree, out, dir, version }) {
   const found = findings();
   const stamp = midnight(version);
   const held = (await readdir(dir)).sort();
   const names = [...DIST_FILES, "SHA256SUMS", "llms.txt", "LICENSE", "Apache-2.0.txt", "NOTICE", "quickstart.zip"].sort();
-  found.add("the engine's page holds its nine files", held.join() === names.join(), `${list(held)}: ${list(names)} are waited for`);
+  // the engine's npm package and its sums ride the page since 2026-12-25 (npm-pack.mjs): waited for when the page carries them
+  const packed = packageName(version);
+  const riding = [packed, `${packed}.sha256`];
+  found.add("the engine's page holds its nine files", held.filter((file) => !riding.includes(file)).join() === names.join(), `${list(held)}: ${list(names)} are waited for`);
   for (const [file, from] of enginePage(tree)) {
     if (!held.includes(file)) continue;
     const told = same(await readFile(join(dir, file)), await readFile(from).catch(() => null));
@@ -270,6 +298,16 @@ export async function judgeEngine({ tree, out, dir, version }) {
     if (!bytes) continue;
     const text = file.endsWith(".wasm") ? licenseOf(bytes)?.text : bannerOf(bytes.toString("utf8"));
     found.add(`${file} names the version's tag as its source and the core library it carries`, !!text && text.includes(wanted) && text.includes("MoonBit core library"), text ? `it names ${/Corresponding source: (\S+)/.exec(text)?.[1] ?? "no source"}` : "it carries no licence notice");
+  }
+  if (held.includes(packed)) {
+    const bytes = await readFile(join(dir, packed));
+    const made = await readFile(join(out, "npm", packed)).catch(() => null);
+    found.add("the package is the one npm made", !!made && !same(bytes, made), made ? same(bytes, made) : "nothing was packed in this checkout's tmp/release");
+    const sums = held.includes(`${packed}.sha256`) ? await readFile(join(dir, `${packed}.sha256`), "utf8") : "";
+    found.add("the package's .sha256 says what it is", sums === `${sha256(bytes)}  ${packed}\n`, sums || "it is not on the page");
+    const { lock } = await versionOf(tree);
+    const wrong = await packageFaults({ archive: join(dir, packed), version, lock, work: join(out, "work"), tree });
+    found.add("the package holds the version's files, its one file and its manifest, and nothing else", !wrong.length, wrong.join(" | "));
   }
   if (held.includes("quickstart.zip")) {
     const zip = await readFile(join(dir, "quickstart.zip"));
@@ -924,6 +962,7 @@ export async function quickstartInBrowser({ zip, work = resolve(ROOT, "tmp/relea
 
 const USAGE = `usage: node scripts/check/release.mjs build [--tree <dir>] [--no-build]
        node scripts/check/release.mjs pack [--tree <dir>] [--out tmp/release]
+       node scripts/check/release.mjs npm [--tree <dir>] [--out tmp/release]
        node scripts/check/release.mjs assets <tree> <out> <engine assets> <plugin assets> [--work <dir>]
        node scripts/check/release.mjs public <plugin assets> [--work <dir>] [--gone <version>,<version>]
        node scripts/check/release.mjs live <site> [--scenes studio,rain] [--tick 120] [--against <json>] [--reading <json>]
@@ -960,6 +999,8 @@ async function main(argv) {
     found = await build(options);
   } else if (stage === "pack" && took(0)) {
     found = await pack(options);
+  } else if (stage === "npm" && took(0)) {
+    found = await npmPackage(options);
   } else if (stage === "assets" && took(4)) {
     found = await assets({ tree: positional[0], out: positional[1], engineDir: positional[2], pluginDir: positional[3], work: options.work ?? join(positional[1], "work") });
   } else if (stage === "public" && took(1)) {

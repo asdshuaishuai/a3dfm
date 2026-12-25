@@ -113,7 +113,7 @@ a3dfm 为此从零写了引擎。它的三条根本：
 当前版本是 `alpha.26.12.25`（预发布）。三种引入方式任选，接好以后写法一样：
 
 - **CDN**：页面里一行 import map，指向 `https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/runtime.js`，两个 wasm 从同一个目录取。
-- **npm**：`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`，引擎在 `node_modules/a3dfm/dist/`。
+- **npm**：`npm install https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.25/a3dfm-0.0.0-alpha.26.12.25.tgz`，引擎在 `node_modules/a3dfm/dist/`。包里还有一个把引擎嵌进去的单文件：`import { load_agent_field, embedded_engine_url } from "a3dfm/embedded"`，`load_agent_field(embedded_engine_url, embedded_engine_url)`，页面上不用再有 wasm 文件（[《使用说明》2.5](docs/usage.md)）。
 - **给 MoonBit 工程**（只支持 wasm）：在包管理 [mooncakes.io](https://mooncakes.io/docs/#/asdshuaishuai/a3dfm/) 上依赖 `asdshuaishuai/a3dfm@0.0.0-alpha.26.12.25`。
 
 让 agent 替你接引擎、搭场景，用 [agent 插件 `alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)：MCP 服务器、命令行、技能与钩子。

@@ -24,6 +24,8 @@
     "bench": "node scripts/agent/bench.mjs",
     "tiers": "node plugin/bin/a3dfm.mjs tiers > plugin/lib/tiers.json",
     "pack": "node scripts/dev/pack.mjs",
+    "embed": "node scripts/dev/embed.mjs",
+    "npm-pack": "node scripts/dev/npm-pack.mjs",
     "dist": "node scripts/dev/dist.mjs"
   }
 }

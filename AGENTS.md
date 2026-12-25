@@ -47,6 +47,8 @@ npm test                           # the full gate: fmt, MoonBit tests, release 
 npm run build                      # release-build both wasm targets and the page → demo/web/
 npm run dev                        # serve the showcase on this checkout's own build
 npm run llms                       # regenerate llms.txt after changing the schema table or the criteria register
+npm run embed                      # the engine in one file → demo/web/a3dfm.js (scripts/dev/embed.mjs)
+node scripts/dev/npm-pack.mjs --tree <a release commit's checkout>   # the npm package its release page carries: a3dfm-0.0.0-<version>.tgz and .sha256
 node scripts/check/toolchain.mjs   # is this machine on the toolchain .toolchain-version names
 node plugin/bin/a3dfm.mjs doctor   # the plugin, the engine version it follows, the project's engine
 ```
@@ -58,7 +60,7 @@ node plugin/bin/a3dfm.mjs doctor   # the plugin, the engine version it follows, 
 ## Before you push
 
 - Every commit must pass the gate. Run it in a clean worktree that is git's own checkout of the commit: `git worktree add --detach tmp/<name>/src <commit>`, then `npm run check` and `npm test` there (about 15 minutes). A mirror is not a checkout: the tests under `own()` are skipped in one.
-- The readings to expect: 0 warnings; MoonBit 282/282 on both wasm targets, 33/33, 8/8; Node 552/552 (58 files) on both engine builds. When a count changes, change it here in the same commit.
+- The readings to expect: 0 warnings; MoonBit 282/282 on both wasm targets, 33/33, 8/8; Node 560/560 (59 files) on both engine builds. When a count changes, change it here in the same commit.
 - Push `dev` fast-forward only; a push of `dev` deploys the showcase. Read the remote back with `git ls-remote`, and read both workflow results after the push. Never trust a pushed command's echo: a pipe hides the exit code.
 - Work on `dev`. Cut a short-lived branch when the work needs isolating, and fast-forward it back in the same piece of work. `main`, the archive branches and the tags move only in a release.
 
@@ -72,7 +74,7 @@ node plugin/bin/a3dfm.mjs doctor   # the plugin, the engine version it follows, 
 
 ## Never edit by hand
 
-`demo/web/engine.wasm`, `demo/web/engine-gc.wasm`, `demo/web/runtime.js`, `demo/web/demo.js` and everything else in `demo/web/` except `index.html` and `style.css`; `llms.txt` (`npm run llms`); `NOTICE` and `licenses/` (`npm run licenses -- --write`); the `pkg.generated.mbti` files (`moon fmt`); `dist/` (`npm run dist`).
+`demo/web/engine.wasm`, `demo/web/engine-gc.wasm`, `demo/web/runtime.js`, `demo/web/demo.js`, `demo/web/a3dfm.js` (`npm run embed`) and everything else in `demo/web/` except `index.html` and `style.css`; `llms.txt` (`npm run llms`); `NOTICE` and `licenses/` (`npm run licenses -- --write`); the `pkg.generated.mbti` files (`moon fmt`); `dist/` (`npm run dist`).
 
 ## Writing rules
 

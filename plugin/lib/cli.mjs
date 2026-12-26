@@ -55,7 +55,8 @@
 //                         way it brings the engine in; engine forget drops what a tool kept
 //   a3dfm spec open <slug> | status | round start | round end | revise | close
 //                         the spec card and the rounds of a change to the engine (spec.mjs):
-//                         the flow of docs/baselines-and-repair-workflow.md §4. By action:
+//                         the flow of docs/baselines-and-repair-workflow.md §4; a card opens, and a round
+//                         starts, only once it says enough to work by. By action:
 //                         open <slug> · status [--slug S]
 //                         round start [--slug S] [--layer R1|R2|R3] [--direction "<three answers>"]
 //                         round end [--slug S] --gate pass|fail [--receipt receipt.json] [--worst <id>]

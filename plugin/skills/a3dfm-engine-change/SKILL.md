@@ -46,6 +46,7 @@ kept with the work and committed with it. `a3dfm spec open <slug>` writes it fro
 - **基线记录** — the values measured before the work, with where and when.
 - **预算** — the round ceiling (12 unless said), time, risk.
 
+Until the card says all of this, `a3dfm spec round start` refuses it as `spec open` does.
 A card may be revised: `a3dfm spec revise --reason "…"` raises its version and keeps the
 reason. A criterion is retired, relaxed or rebaselined only by a revision that names it and
 carries the user's confirmation (`--criteria <ids> --confirmed-by-user`), and that is the only

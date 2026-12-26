@@ -703,7 +703,7 @@ node scripts/check/release.mjs quickstart <quickstart.zip>   # 快速开始自�
 
 `live` 读的是访客看到的页面：每处停下、走到同一个 tick、读状态哈希，外加控制台、网络和引擎的来源。推送之前，先在发布提交自己的检出上（`npm run build`、`npm run bake` 之后起 `npm run dev`）取一份读数（`--reading`）；部署之后对着它读线上（`--against`）——线上等于发布的那一份，是这样说的。
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 566 项（59 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 567 项（59 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）

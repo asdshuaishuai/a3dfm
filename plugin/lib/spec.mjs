@@ -21,7 +21,8 @@
 // `round start --layer R3` and `revise` ends it. A criterion is retired, relaxed or rebaselined
 // only by a revision that says so and carries the user's confirmation (§4.6), which is what the
 // hooks look for before they let the register change. A round that ended carries the moment it
-// ended, which is what the hooks hold a later change to.
+// ended, which is what the hooks hold a later change to. A round starts only on a card that
+// says enough to work by — the same five fields `spec open` waits for.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
@@ -38,7 +39,12 @@ const OPEN = "进行中";
 const CLOSED = "关闭";
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-const today = () => new Date().toISOString().slice(0, 10);
+// the day of the clock a card is written on: toISOString() would name the UTC day, which east of
+// London is still yesterday until the morning
+export const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
 // a table cell: one line, with its bars escaped
 const cell = (text) => String(text ?? "").replaceAll("|", "\\|").replaceAll("\n", " ");
 const oneLine = (text) => String(text ?? "").replaceAll("\n", " ");
@@ -206,6 +212,12 @@ const must = (held, project) => {
   return held;
 };
 
+// what a card has left unsaid before it says enough to work by, or nothing
+const unsaid = (held) => {
+  const empty = NEEDED.filter((name) => !held.card.fields[name]);
+  return empty.length ? `the card ${held.card.slug} does not say enough to work by: ${empty.join(", ")} ${empty.length === 1 ? "is" : "are"} empty (${held.path})` : null;
+};
+
 // `spec open`: a card from the template when there is none, refused while it says too little
 // to work by, and open from then on
 export async function openSpec({ project, slug }) {
@@ -217,16 +229,18 @@ export async function openSpec({ project, slug }) {
   }
   const held = readCard(project, slug);
   if (held.card.status !== OPEN) throw new Error(`the card ${slug} is ${held.card.status}: a new round of work starts with a new card`);
-  const empty = NEEDED.filter((name) => !held.card.fields[name]);
-  if (empty.length) throw new Error(`the card ${slug} does not say enough to work by: ${empty.join(", ")} ${empty.length === 1 ? "is" : "are"} empty (${held.path})`);
+  const missing = unsaid(held);
+  if (missing) throw new Error(missing);
   return { code: 0, lines: [`the card ${slug} is open (version ${held.card.version}, budget ${held.card.budget} rounds, ${held.card.rounds.length} used)`], card: held.card };
 }
 
-// `spec round start`: a row in progress. The layer is held to §4.4, and the answers of the
-// direction gate are kept under the table when they are given
+// `spec round start`: a row in progress, on a card that says enough to work by. The layer is
+// held to §4.4, and the answers of the direction gate are kept under the table when they are given
 export async function startRound({ project, slug = null, layer = "R1", direction = null }) {
   if (!LAYERS.includes(layer)) throw new Error(`--layer is one of ${LAYERS.join(", ")}, not ${layer}`);
   const held = must(openCard(project, slug), project);
+  const missing = unsaid(held);
+  if (missing) throw new Error(`${missing}: fill in the fields, then a3dfm spec open ${held.card.slug}`);
   const state = standing(held.card);
   if (state.progress) throw new Error(`round ${state.progress.n} (${state.progress.layer}) is still open: end it with a3dfm spec round end --gate pass|fail`);
   const refused = refusal(state, layer);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { openCard, parseCard, standing, template } from "../plugin/lib/spec.mjs";
+import { openCard, parseCard, standing, template, today } from "../plugin/lib/spec.mjs";
 
 // The spec card and the rounds of a change to the engine (plugin/lib/spec.mjs): the flow of
 // docs/baselines-and-repair-workflow.md §4, driven through the command line in a scratch
@@ -65,6 +65,11 @@ test("a card starts from the template and opens only once it says enough to work
   const again = run(dir, "open", "k1");
   assert.equal(again.status, 1);
   assert.match(out(again), /does not say enough to work by: 目标, 方向, 层级, 不变量, 穿模 are empty/);
+  // a round waits for the same fields: no row is written while the card is still the template
+  const early = run(dir, "round", "start", "--direction", "general; passes the principles; byte-identical by default");
+  assert.equal(early.status, 1);
+  assert.match(out(early), /does not say enough to work by: 目标, 方向, 层级, 不变量, 穿模 are empty \(.*\): fill in the fields, then a3dfm spec open k1/);
+  assert.equal(parseCard(readFileSync(join(dir, "specs", "k1", "card.md"), "utf8")).rounds.length, 0);
   assert.equal(open(dir).status, 0);
   assert.match(open(dir).stdout, /the card k1 is open \(version 1, budget 12 rounds, 0 used\)/);
   assert.equal(run(dir, "open", "Bad Slug").status, 1);
@@ -198,4 +203,23 @@ test("a card whose budget is written lower spends it sooner, and the table is re
   const card = openCard(dir).card;
   assert.equal(card.budget, 2);
   assert.deepEqual(card.rounds.map(({ n, verdict }) => [n, verdict]), [[1, "不过"], [2, "过"]]);
+});
+
+test("a card is dated by the day of the clock it is written on, not by the UTC day", (t) => {
+  // one in the morning in Shanghai is still the day before in UTC
+  const zone = process.env.TZ;
+  process.env.TZ = "Asia/Shanghai";
+  // the clock is replaced here rather than mocked: the mock timers are an experimental API and print a warning
+  const Clock = globalThis.Date;
+  const now = new Clock(2026, 11, 26, 1, 0, 0).getTime();
+  globalThis.Date = class extends Clock {
+    constructor(...args) { if (args.length === 0) { super(now); } else { super(...args); } }
+    static now() { return now; }
+  };
+  t.after(() => {
+    globalThis.Date = Clock;
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  });
+  assert.equal(new Date().toISOString().slice(0, 10), "2026-12-25");
+  assert.equal(today(), "2026-12-26");
 });

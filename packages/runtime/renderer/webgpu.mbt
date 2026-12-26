@@ -1267,6 +1267,17 @@ fn depth_attachment(
 }
 
 ///|
+// a pass that writes depth only has no colour slot at all. A list of one null is the same
+// pass to the specification, but WebKit reads it as a colour attachment, refuses the
+// pipeline that has no fragment stage, and the frame's whole submission is lost
+fn depth_only_descriptor(depth : JsObject) -> JsObject {
+  let descriptor = js_object_new()
+  js_set(descriptor, "colorAttachments", to_js(js_array_new()))
+  js_set(descriptor, "depthStencilAttachment", to_js(depth))
+  descriptor
+}
+
+///|
 fn render_webgpu_lamp_shadow(
   renderer : GpuRenderer,
   encoder : GpuCommandEncoder,
@@ -1275,16 +1286,10 @@ fn render_webgpu_lamp_shadow(
   lamp : Int32,
   groups : Array[DrawGroup],
 ) -> Unit raise {
-  let descriptor = js_object_new()
-  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
-  js_set(
-    descriptor,
-    "depthStencilAttachment",
-    to_js(
-      depth_attachment(
-        renderer.lamp_layer_views[lamp],
-        js_string(pass, "storeOp"),
-      ),
+  let descriptor = depth_only_descriptor(
+    depth_attachment(
+      renderer.lamp_layer_views[lamp],
+      js_string(pass, "storeOp"),
     ),
   )
   let render_pass = gpu_begin_render_pass(encoder, descriptor)
@@ -1338,14 +1343,8 @@ fn render_webgpu_shadow(
   pass : JsValue,
   groups : Array[DrawGroup],
 ) -> Unit raise {
-  let descriptor = js_object_new()
-  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
-  js_set(
-    descriptor,
-    "depthStencilAttachment",
-    to_js(
-      depth_attachment(to_js(renderer.shadow_view), js_string(pass, "storeOp")),
-    ),
+  let descriptor = depth_only_descriptor(
+    depth_attachment(to_js(renderer.shadow_view), js_string(pass, "storeOp")),
   )
   let render_pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(render_pass, renderer.shadow_pipeline)

@@ -13,6 +13,7 @@ import { DIST_FILES, checkDist, stageDist } from "../scripts/dev/dist.mjs";
 import { quickstart, quickstartPage } from "../scripts/dev/quickstart.mjs";
 import { TOOL_LIST } from "../plugin/lib/mcp.mjs";
 import { checkAbi, compatibilityFaults } from "../plugin/lib/engine.mjs";
+import { exit } from "../plugin/lib/exit.mjs";
 import { addresses, compareEngine, engineVersion, fromNpm, midnight, npmVersion, pluginVersion } from "../plugin/lib/versions.mjs";
 import { MCP_MODERN, bytes, mcpClient } from "./helpers.mjs";
 
@@ -1047,6 +1048,37 @@ test("the command line's header is its one description: help prints a command's 
   const linted = run("lint", scene, "--tick", "60", "--json");
   assert.equal(linted.status, 0, linted.stderr);
   assert.equal(JSON.parse(linted.stdout).tick, 60);
+});
+
+test("what a run wrote is waited for before the process goes: a stream that still holds something is waited for, one that holds nothing is not", async () => {
+  // the entry ends every run through exit (plugin/lib/exit.mjs): on macOS a pipe takes what is
+  // written to it after the write returns, and a process that exits at once loses what is still
+  // on its way — `schema`'s answer arrived as the first 65 536 bytes of 80 524, the pipe's room
+  const went = process.exit;
+  const exits = [];
+  process.exit = (code) => exits.push({ code, at: performance.now() });
+  try {
+    let pending = true;
+    let landed = 0;
+    const slow = {
+      destroyed: false,
+      get writableLength() { return pending ? 1 : 0; },
+      write: (chunk, done) => {
+        assert.equal(chunk, "", "what waits for a stream is an empty write, queued behind what is there");
+        setTimeout(() => { pending = false; landed += 1; done(); }, 40);
+      },
+    };
+    const quiet = { destroyed: false, writableLength: 0, write: () => assert.fail("a stream that holds nothing is not written to") };
+    const closed = { destroyed: true, writableLength: 1, write: () => assert.fail("a destroyed stream is not written to") };
+    const started = performance.now();
+    await exit(7, [slow, quiet, closed]);
+    assert.equal(exits.length, 1, "the process goes once");
+    assert.equal(exits[0].code, 7, "with the code it was given");
+    assert.ok(exits[0].at - started >= 35, `the process went ${Math.round(exits[0].at - started)} ms after the start`);
+    assert.equal(landed, 1);
+  } finally {
+    process.exit = went;
+  }
 });
 
 // a repository of one's own holding a plugin — its two manifests, an engine.json and an entry

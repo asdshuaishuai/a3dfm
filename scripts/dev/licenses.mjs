@@ -95,13 +95,19 @@ const apacheHeader = 'Licensed under the Apache License, Version 2.0 (the "Licen
 const anotherLicense = /Permission is hereby granted|Redistribution and use|Licensed under the (?!Apache License)|\b(?:MIT|BSD|Eclipse|GNU|Lesser|General Public) License\b/;
 const ownCopyright = /^Copyright 20\d\d International Digital Economy Academy$/;
 
-// The core library that comes with the installed toolchain: `$MOON_HOME/lib/core`
-// (about every installation), or the one beside the `moon` that answers `--version`
+// The core library that comes with the installed toolchain. The toolchain that builds is the
+// `moon` on PATH, and a `moon` finds the SDK relative to its own executable: the library beside
+// it is the one the build compiled from. A named `MOON_HOME` comes first, since that is where
+// `moon` then looks; `~/.moon/lib/core`, where about every installation keeps it, comes last —
+// on a machine with two toolchains and the newer one on PATH it was read first, and the
+// repository's copies were refused for lacking the older toolchain's notices (2026-12-25)
 export function coreLibrary(explicit) {
-  const beside = spawnSync("moon", ["--version"], { encoding: "utf8" }).stdout.split("\n")[0]?.trim().split(/\s+/).at(-1) ?? "";
+  // what `moon` answers last on its first line is the path of its own executable
+  const moon = spawnSync("moon", ["--version"], { encoding: "utf8" }).stdout.split("\n")[0]?.trim().split(/\s+/).at(-1) ?? "";
   const candidates = explicit ? [explicit] : [
-    join(process.env.MOON_HOME ?? join(homedir(), ".moon"), "lib", "core"),
-    join(beside.replace(/^~/, homedir()), "..", "lib", "core"),
+    ...(process.env.MOON_HOME ? [join(process.env.MOON_HOME, "lib", "core")] : []),
+    join(dirname(moon.replace(/^~/, homedir())), "..", "lib", "core"),
+    join(homedir(), ".moon", "lib", "core"),
   ];
   const found = candidates.find((dir) => existsSync(join(dir, "LICENSE")) && existsSync(join(dir, "NOTICE")));
   if (!found) throw new Error(`no MoonBit core library (LICENSE and NOTICE) under ${candidates.join(", ")}: pass --core <dir>`);

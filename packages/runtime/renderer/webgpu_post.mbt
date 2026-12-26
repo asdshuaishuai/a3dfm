@@ -3383,12 +3383,8 @@ fn render_webgpu_back_depth(
   for index in 0..<16 {
     float_set(renderer.post.depth_data, index, float_get(camera_vp, index))
   }
-  let descriptor = js_object_new()
-  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
-  js_set(
-    descriptor,
-    "depthStencilAttachment",
-    to_js(depth_attachment(renderer.back_depth_view, "store", clear=0.0F)),
+  let descriptor = depth_only_descriptor(
+    depth_attachment(renderer.back_depth_view, "store", clear=0.0F),
   )
   let pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(pass, renderer.post.far_depth_pipeline)
@@ -3436,13 +3432,7 @@ fn render_webgpu_depth(
   for index in 0..<16 {
     float_set(renderer.post.depth_data, index, float_get(camera_vp, index))
   }
-  let descriptor = js_object_new()
-  js_set(descriptor, "colorAttachments", to_js(js_array_from([js_null()])))
-  js_set(
-    descriptor,
-    "depthStencilAttachment",
-    to_js(depth_attachment(target, "store")),
-  )
+  let descriptor = depth_only_descriptor(depth_attachment(target, "store"))
   let pass = gpu_begin_render_pass(encoder, descriptor)
   gpu_pass_set_pipeline(pass, renderer.post.depth_pipeline)
   for index in 0..<count {

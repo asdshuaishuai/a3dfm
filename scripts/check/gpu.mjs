@@ -199,6 +199,18 @@
 //                                        the page must not try to present WebGPU,
 //                                        so pass one of the two there (and take
 //                                        few frames); serve the builds on two ports
+//   node scripts/check/gpu.mjs fallback  the page's way down from WebGPU: with
+//                                        every submit of a frame refused by the
+//                                        device (a script that runs before the
+//                                        page's own breaks each command buffer
+//                                        the page finishes), once when a
+//                                        chapter is switched to after the page
+//                                        came up on WebGPU and once from the
+//                                        page's first frame on, the page must
+//                                        stand on its WebGL2 renderer, its
+//                                        canvas drawn, and say why in its
+//                                        status; a page that is not on WebGPU
+//                                        when it comes up is not measured
 //
 // Parity is judged on what both backends declare: features one backend lacks
 // are switched off before comparing, and textured scenes get a wider tolerance
@@ -1887,11 +1899,140 @@ async function checkPaired() {
   return failed ? 1 : 0;
 }
 
+// ---------------------------------------------------------------- fallback
+
+// Runs before the page's own script, in every document of the tab. While window.__a3dfmBreak is
+// true, each command buffer the page finishes first takes a render pass whose depth attachment is
+// a colour view: the device refuses it, so every submit of the frame is turned down the way one
+// a device cannot execute is, and nothing of that frame reaches the canvas.
+const BREAK_SOURCE = `(() => {
+  window.__a3dfmBreak = false;
+  const createEncoder = GPUDevice.prototype.createCommandEncoder;
+  GPUDevice.prototype.createCommandEncoder = function (...rest) {
+    window.__a3dfmDevice = this;
+    return createEncoder.apply(this, rest);
+  };
+  const finish = GPUCommandEncoder.prototype.finish;
+  GPUCommandEncoder.prototype.finish = function (...rest) {
+    if (window.__a3dfmBreak && window.__a3dfmDevice) {
+      const colour = window.__a3dfmDevice.createTexture({ size: [4, 4], format: "rgba8unorm", usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      const view = colour.createView();
+      this.beginRenderPass({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }], depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" } }).end();
+    }
+    return finish.apply(this, rest);
+  };
+})();`;
+
+// Runs inside the page: which renderer it stands on
+async function pageBackend() {
+  return agentfield?.renderer?.backend ?? null;
+}
+
+// Runs inside the page: what it says of its backend
+async function pageStatus() {
+  const text = (id) => document.getElementById(id)?.textContent ?? "";
+  return { backend: text("backend"), state: text("render-state"), adapter: text("adapter"), renderer: agentfield?.renderer?.backend ?? null };
+}
+
+// Runs inside the page: a frame drawn now, and how many of the canvas's pixels have anything on
+// them (the picture is read in the same task as the draw: a WebGL2 canvas keeps its frame only
+// until the task ends)
+async function pageDrawLit() {
+  agentfield.pause();
+  agentfield.draw(false);
+  const picture = new Image();
+  picture.src = document.getElementById("viewport").toDataURL();
+  await picture.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = picture.width;
+  canvas.height = picture.height;
+  const context = canvas.getContext("2d");
+  context.drawImage(picture, 0, 0);
+  const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  let lit = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index] + data[index + 1] + data[index + 2] > 24) lit += 1;
+  }
+  return { lit, total: canvas.width * canvas.height };
+}
+
+async function waitBackend(browser, want, tries = 80) {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const backend = await browser.evaluate(pageBackend).catch(() => null);
+    if (backend === want) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
+async function checkFallback() {
+  const outcomes = [];
+  // a frame the device refuses when a chapter is switched to, after the page came up on WebGPU
+  {
+    const browser = await connect();
+    try {
+      await browser.send("Page.enable");
+      await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: BREAK_SOURCE });
+      await browser.send("Page.navigate", { url: DEMO_URL });
+      if (!(await waitForPage(browser))) throw new Error("the demo did not start");
+      // the first frames of the page as it came up are left alone: they are the other reading's
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const before = await browser.evaluate(pageBackend);
+      // the way down is measured only where there is a way down: a page that presents no WebGPU
+      // frame before any fault is injected (an adapter that loses the device at the first frame
+      // takes the page's WebGL2 with it) has none here
+      const presenting = before === "webgpu" &&
+        (await browser.evaluate(pageDrawLit).then((reading) => reading.lit > 0, () => false));
+      if (!presenting) {
+        const why = before === "webgpu" ? "delivers no WebGPU frame" : `comes up on ${before ?? "no backend"}`;
+        console.log(`fallback: not measured on this adapter — before any fault the page ${why}, so there is no way down to WebGL2 here; run it on the hardware browser`);
+        return 2;
+      }
+      await browser.evaluate(() => { window.__a3dfmBreak = true; agentfield.loadScene("studio"); });
+      const switched = await waitBackend(browser, "webgl2");
+      // what the page draws while every WebGPU submit is still refused, then with the refusal gone
+      const refused = await browser.evaluate(pageDrawLit);
+      await browser.evaluate(() => { window.__a3dfmBreak = false; });
+      outcomes.push({ name: "a chapter switched to", switched, refused, settled: await browser.evaluate(pageDrawLit), ...(await browser.evaluate(pageStatus)) });
+    } finally {
+      await browser.close();
+    }
+  }
+  // frames the device refuses from the page's first one on
+  {
+    const browser = await connect();
+    try {
+      await browser.send("Page.enable");
+      await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: `${BREAK_SOURCE}\nwindow.__a3dfmBreak = true;` });
+      await browser.send("Page.navigate", { url: DEMO_URL });
+      if (!(await waitForPage(browser))) throw new Error("the demo did not start");
+      const switched = await waitBackend(browser, "webgl2");
+      const refused = await browser.evaluate(pageDrawLit);
+      await browser.evaluate(() => { window.__a3dfmBreak = false; });
+      outcomes.push({ name: "the page's first frame", switched, refused, settled: await browser.evaluate(pageDrawLit), ...(await browser.evaluate(pageStatus)) });
+    } finally {
+      await browser.close();
+    }
+  }
+  // the page stands on its WebGL2 renderer because its own check sent it there: the status says so
+  // in the check's words, and not because the machine gave no WebGPU adapter at all
+  const selfCheck = /WebGPU fallback: (第一帧没有交出来|交得出第一帧之后校验错误)/;
+  const standing = (outcome) => outcome.switched && outcome.renderer === "webgl2" && outcome.refused?.lit > 0 && selfCheck.test(outcome.adapter);
+  let failed = false;
+  for (const outcome of outcomes) {
+    const ok = standing(outcome);
+    failed ||= !ok;
+    console.log(`fallback · ${outcome.name}: ${ok ? "ok" : "FAIL"} · ${outcome.backend} · ${outcome.renderer ?? "no renderer"} · while WebGPU is refused ${outcome.refused?.lit} of ${outcome.refused?.total} pixels lit, after ${outcome.settled?.lit} · ${outcome.state} · ${outcome.adapter}`);
+  }
+  console.log(`fallback: ${outcomes.filter(standing).length} of ${outcomes.length} readings`);
+  return failed ? 1 : 0;
+}
+
 // ---------------------------------------------------------------- entry
 
-const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics, cost: checkCost, paired: checkPaired };
+const modes = { wgsl: checkWgsl, compare: checkCompare, physics: checkPhysics, cost: checkCost, paired: checkPaired, fallback: checkFallback };
 if (!modes[MODE]) {
-  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics|cost|paired>");
+  console.error("usage: node scripts/check/gpu.mjs <wgsl|compare|physics|cost|paired|fallback>");
   process.exit(2);
 }
 try {

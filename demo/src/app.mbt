@@ -19,6 +19,10 @@ priv struct AppState {
   mut webgpu_error : JsValue
   mut recovering : Bool
   mut canvas_tainted : Bool
+  mut guard_left : Int32
+  mut guard_failed : Bool
+  mut uncaptured : Int32
+  mut uncaptured_first : String
   mut render_graph : JsValue
   mut diffusion_result : JsValue
   mut playing : Bool
@@ -108,7 +112,15 @@ fn renderer_do(
 ///|
 fn render_frame(state : AppState, plan : JsValue) -> Unit {
   state.render_graph = to_js(build_render_graph(plan))
+  // a frame the guard looks at is wrapped in a scope that keeps its validation errors
+  let guarded = guard_armed(state)
+  if guarded {
+    ignore(call_device(state, "pushErrorScope", [to_js("validation")]))
+  }
   renderer_do(state, "render", [plan, state.render_graph])
+  if guarded {
+    guard_close(state)
+  }
 }
 
 ///|
@@ -446,6 +458,8 @@ fn scene_load(state : AppState, id : String, install : () -> Unit) -> JsValue {
   if !js_is_null(state.renderer) && !js_is_undefined(state.renderer) {
     apply_quality(state, refresh=false)
   }
+  // the chapter's first frames are the WebGPU renderer's to deliver
+  guard_arm(state)
   let plan = show_tick(state, meta.default_tick)
   set_stage(state, "validate", "done")
   set_stage(state, "render", "done")
@@ -1564,6 +1578,7 @@ fn finish_setup(state : AppState) -> Unit {
   }
   dom_set_text(state.adapter_text, adapter)
   install_device_lost_listener(state)
+  guard_install(state)
   window_on_resize(fn() { follow_window_resize(state) })
   engine_do(state, "setRenderer", [state.renderer])
   apply_quality(state, refresh=false)
@@ -1836,6 +1851,10 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     webgpu_error: js_null(),
     recovering: false,
     canvas_tainted: false,
+    guard_left: 0,
+    guard_failed: false,
+    uncaptured: 0,
+    uncaptured_first: "",
     render_graph: js_null(),
     diffusion_result: js_null(),
     playing: false,
@@ -2015,6 +2034,11 @@ pub fn start_agentfield_app() -> Unit {
   let ready = js_promise_then(
     to_js(webgpu),
     fn(renderer : JsValue) -> JsValue {
+      // no adapter came (the browser has no WebGPU, or gives none on this machine): the WebGL2
+      // fallback says so in the status
+      if js_is_null(renderer) || js_is_undefined(renderer) {
+        state.webgpu_error = js_error("没有可用的 WebGPU 适配器")
+      }
       state.renderer = renderer
       finish_setup(state)
       js_undefined()

@@ -1,10 +1,11 @@
-// What every device guarantees, read off the shader sources. The verification machine
-// reports thirty-two WebGL2 texture units and its WebGPU device is never asked for a
-// limit above the defaults, so neither gate can see a program over the portable floor:
-// a driver that keeps to it (D3D11, Metal, most of Android) refuses such a program at
-// link or pipeline creation, on a visitor's device. These counts need no browser.
+// What every device guarantees, read off the shader sources and the renderer's pass
+// descriptions. The verification machine reports thirty-two WebGL2 texture units and its
+// WebGPU device is never asked for a limit above the defaults, so neither gate can see a
+// program over the portable floor: a driver that keeps to it (D3D11, Metal, most of
+// Android) refuses such a program at link or pipeline creation, on a visitor's device.
+// These counts need no browser.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { wgsl_shaders } from "../_build/js/release/build/packages/runtime/runtime.js";
 import { glslShaderConstants } from "./helpers.mjs";
@@ -119,4 +120,73 @@ test("every WGSL group stays within the default limits of WebGPU", async () => {
     }
   }
   assert.ok(counted > 10, "no binding groups were counted");
+});
+
+// the value an object literal gives a key in the renderer's source, from the parenthesis that
+// opens it to the one that closes it; a string's own parentheses are not counted
+function keyedValues(source, key) {
+  const values = [];
+  for (let at = source.indexOf(key); at >= 0; at = source.indexOf(key, at + key.length)) {
+    const open = source.indexOf("(", at + key.length);
+    let depth = 0;
+    let quoted = false;
+    let end = open;
+    for (; end < source.length; end += 1) {
+      const char = source[end];
+      if (char === '"') quoted = !quoted;
+      else if (quoted) continue;
+      else if (char === "(") depth += 1;
+      else if (char === ")" && (depth -= 1) === 0) break;
+    }
+    values.push(source.slice(open, end + 1));
+  }
+  return values;
+}
+
+// the elements of the list literal a value holds at its top level, or null when the list is made
+// elsewhere; a null a call inside an element takes as an argument is not an element
+function listElements(value) {
+  const start = value.indexOf("js_array_from([");
+  if (start < 0) return null;
+  const elements = [];
+  let element = "";
+  let depth = 1;
+  let quoted = false;
+  for (let at = start + "js_array_from([".length; at < value.length; at += 1) {
+    const char = value[at];
+    if (char === '"') { quoted = !quoted; element += char; }
+    else if (quoted) element += char;
+    else if (char === "(" || char === "[") { depth += 1; element += char; }
+    else if (char === ")" || char === "]") {
+      depth -= 1;
+      if (depth === 0) break;
+      element += char;
+    } else if (char === "," && depth === 1) { elements.push(element.trim()); element = ""; }
+    else element += char;
+  }
+  elements.push(element.trim());
+  return elements;
+}
+
+test("no WebGPU render pass lists a null colour slot: a pass that writes depth only has no colour attachment at all", async () => {
+  // The specification reads a null slot as no attachment and Dawn accepts it; WebKit reads the
+  // list as a colour attachment, refuses the pipeline that has no fragment stage, and the
+  // frame's whole submission is dropped — a black canvas with no error, on every gate that
+  // runs Chromium only. The depth-only passes describe themselves with an empty list.
+  let read = 0;
+  const files = (await readdir(renderer)).filter((file) => /^webgpu.*\.mbt$/.test(file)).sort();
+  assert.ok(files.length >= 2, `the WebGPU backend's files were not found: ${files.join(", ")}`);
+  for (const name of files) {
+    const source = await readFile(new URL(name, renderer), "utf8");
+    for (const value of keyedValues(source, '"colorAttachments"')) {
+      read += 1;
+      const elements = listElements(value);
+      if (elements === null) {
+        assert.ok(value.includes("js_array_new()"), `${name} hands colorAttachments a list this test cannot read: ${value.slice(0, 80)}`);
+        continue;
+      }
+      assert.ok(!elements.includes("js_null()"), `${name} lists a null colour slot: ${elements.join(", ").slice(0, 120)}`);
+    }
+  }
+  assert.ok(read >= 15, `${read} colour attachment lists were read`);
 });

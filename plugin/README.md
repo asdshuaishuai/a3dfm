@@ -146,8 +146,8 @@ a3dfm/
 ├── mcp.json                    MCP 服务器：./bin/a3dfm.mjs mcp
 ├── hooks.json                   钩子：./bin/a3dfm.mjs hook（PreToolUse、PostToolUse）
 ├── engine.json                 跟随的引擎版本与兼容窗口：每个版本三种引入方式各一条地址（npm、镜像 GitHub 标签的 CDN、发布页）与三个文件的 SHA-256；abi 是这份插件的文字与工具所依据的 Protocol / Plan
-├── bin/a3dfm.mjs               命令行（唯一的入口）
-├── lib/                        命令行、MCP 服务器、公共库、判据注册表、引擎定位、规范卡（spec.mjs）、钩子（hook.mjs）
+├── bin/a3dfm.mjs               命令行（唯一的入口）：把参数交给 lib/cli.mjs，进程只经 lib/exit.mjs 结束
+├── lib/                        命令行、MCP 服务器、公共库、判据注册表、引擎定位、规范卡（spec.mjs）、钩子（hook.mjs）、退出（exit.mjs）
 ├── skills/
 │   ├── a3dfm-scene-authoring/  搭场景：循环、读法、常见陷阱
 │   └── a3dfm-engine-change/    改引擎：规范卡、方向闸、三层递归、穿模清单
@@ -161,7 +161,7 @@ a3dfm/
 
 ## 命令行
 
-`bin/a3dfm.mjs <命令>`：`mcp`（服务器）、`schema`（API 规格，与仓库的 `llms.txt` 同一份）、`inspect [专题]`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria list|run|receipt|doc`、`tiers`（页面质量档的 JSON）、`engine [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]`、`spec open|status|round|revise|close`、`hooks status|off|on`、`doctor`、`version`（`hook` 是 `hooks.json` 起的那个进程，不直接用）。每条命令和每个参数写在 `lib/cli.mjs` 的头注释里，也只有那里：`node bin/a3dfm.mjs help <命令>`（或 `<命令> --help`）印出这条命令自己的那几行；命令不收的参数会被拒绝，并给出最接近的那个——所以没有哪个参数会被静默忽略。`--version`（`-v`）和 `--help`（`-h`）在任何命令之前就读。退出码：0 正常，1 有错误发现或场景失败，2 环境不可用或用法错误。
+`bin/a3dfm.mjs <命令>`：`mcp`（服务器）、`schema`（API 规格，与仓库的 `llms.txt` 同一份）、`inspect [专题]`、`lint`、`observe`、`gym`、`rsi`、`sheet`、`diff`、`visual`、`repair`、`criteria list|run|receipt|doc`、`tiers`（页面质量档的 JSON）、`engine [install [--way npm|cdn|offline] [--dir D] [--rewrite] | forget]`、`spec open|status|round|revise|close`、`hooks status|off|on`、`doctor`、`version`（`hook` 是 `hooks.json` 起的那个进程，不直接用）。每条命令和每个参数写在 `lib/cli.mjs` 的头注释里，也只有那里：`node bin/a3dfm.mjs help <命令>`（或 `<命令> --help`）印出这条命令自己的那几行；命令不收的参数会被拒绝，并给出最接近的那个——所以没有哪个参数会被静默忽略。`--version`（`-v`）和 `--help`（`-h`）在任何命令之前就读。退出码：0 正常，1 有错误发现或场景失败，2 环境不可用或用法错误。写出的内容都落地了进程才退出（`lib/exit.mjs`）：经管道读它的脚本、测试和别的命令拿到的是整份回答；逃出命令的失败也在入口报成 `error:` 并返回 1。
 
 ## 这个插件里没有的
 

@@ -400,6 +400,7 @@ const result = engine.applyScene({
 
 - **两个后端由同一份光照核心生成**（GLSL 与 WGSL 各一份，孪生测试逐语句守着）。`compare` 守着两个后端的成片：无贴图的场景平均差不超过 0.5 级且 99% 的像素在 16 级以内，带贴图的不超过 8 级且 88%（两个软件光栅器在缩小贴图时 mip 的舍入不同），相差超过 48 级的像素占比逐章只降不升；物理与光照另有 127 条解析判据，在两个后端上各判一遍，共 254 条判定。
 - **帧时间的读法**：`renderer.render()` 返回只说明提交了，`await renderer.finish()` 之后才是做完了；真机上 WebGPU 一帧多数时间在等 GPU。
+- **WebGPU 交不出帧时，展厅页自己退到 WebGL2**：这是页面层的判断（`demo/src/app_guard.mbt`），不在运行时里。一个渲染器交不交得出帧，只看设备的回答——不看适配器名，不看浏览器名，不做特性探测。WebGPU 渲染器装上之后、每次切章之后（一章的管线在它第一次被画时才建）的头三帧，`render` 包在设备的 `pushErrorScope("validation")` 里：`popErrorScope()` 给出错误，或这段时间里设备自己报了 `uncapturederror`，就是这一帧没交出来——页面换成 WebGL2 渲染器，把这一帧重画一遍，状态栏写成“WebGL2 · GPU 降级”，适配器一行的末尾写 ` · WebGPU fallback: 第一帧没有交出来，设备拒绝了它：<设备的话的第一行>`，控制台得到整段。过了头三帧，设备再报校验错误先记在适配器一行上（` · WebGPU 校验错误 N 次：…`），满三次同样退到 WebGL2。设备丢失仍走它原来那条恢复的路。浏览器没有 WebGPU、或这台机器拿不出适配器时，页面同样是 WebGL2，适配器一行写 ` · WebGPU fallback: 没有可用的 WebGPU 适配器`。自己接引擎的网页要同样的行为，照它写。
 - **成本模型**：`runtime.frame_cost(plan, manifest, tier)` 不渲染就估一帧的账（26 个通道、72 个单位，在一块核显上标定过）；`agentfield.profile()` 是展厅页的逐通道计时，自己的网页要自己计时。
 - **真机上的读数**（Intel UHD 730 核显，`final` 档，一帧的毫秒数，WebGL2 / WebGPU，2026-12-18 记录）：
 
@@ -702,24 +703,28 @@ node scripts/check/release.mjs quickstart <quickstart.zip>   # 快速开始自�
 
 `live` 读的是访客看到的页面：每处停下、走到同一个 tick、读状态哈希，外加控制台、网络和引擎的来源。推送之前，先在发布提交自己的检出上（`npm run build`、`npm run bake` 之后起 `npm run dev`）取一份读数（`--reading`）；部署之后对着它读线上（`--against`）——线上等于发布的那一份，是这样说的。
 
-门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 560 项（59 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
+门禁在这个版本上的读数：MoonBit 282 项（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33 项、`packages/runtime` 8 项），Node 566 项（59 个文件，两个引擎构建各一遍）。着色器与两个后端的像素、物理验证没有自动化测试，要浏览器：
 
 ```sh
 node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器（DevTools 端口 9333）
-node scripts/check/browser.mjs hardware        # 真机（9334）
+node scripts/check/browser.mjs hardware        # 真机（9334）：Linux 上是桌面 GL 加 Dawn 的 Vulkan，macOS 上是 Metal
+node scripts/check/browser.mjs vulkan          # 真机经 Vulkan（9335）；macOS 上没有这条路，拒绝
 CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs wgsl      # 每个着色器常量编译通过
 CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs compare   # 十六章两个后端逐章一致，打印像素摘要
 CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 190 条判定 × 两个后端
+CDP_URL=http://127.0.0.1:9334 node scripts/check/gpu.mjs fallback  # 页面自检（第 6 节）：WebGPU 的提交被设备拒绝时，页面退到 WebGL2、画布有画面、状态栏写明原因；两个读数
 node scripts/check/budget.mjs                  # 十六章逐一打开后的存储预算
 ```
+
+浏览器由启动器找：`CHROME` 指的路径，PATH 上的名字，`/Applications` 里装的 Google Chrome、Chromium、Canary，安装器放在缓存里的 Chrome for Testing 与 Playwright Chromium，取最新的。真机的模式起来之后，启动器问浏览器拿到了哪块 GPU、WebGL 可不可用——没有 GPU 的不算起来（退出码 2），就绪的一行写着它。`fallback` 要在真机上跑：SwiftShader 交不出 WebGPU 的帧，之后连 WebGL2 的上下文也建不出来，那上面的读数是“未测”。`gpu.mjs` 的退出码：0 过，1 不过，2 环境不可用。
 
 推送 `dev` 与 `main` 都跑 CI（构建、测试、SwiftShader 上的着色器与物理判据）；推送 `dev` 另外部署展厅（随 `94ad327`，只从 `dev` 发布）——线上展厅的页面层跟 `dev` 的头，引擎取自 `plugin/engine.json` 指的标签。仓库只有三个长期分支：`main`、`dev`，和发布自己的归档分支 `archive/<版本>`，当前基线是一条；发布只在用户允许的时候做——什么时候三个分支达到一致的基线，什么时候才算当前阶段正式结束；做法见[《发布说明》](releases.md)。
 
 ## 9. 兼容性与已知问题
 
 1. **帧率**：核显上离 60 fps 远（第 6 节）；页面有自动质量档。
-2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（《发布说明》历史 4“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`alpha.26.12.25` 起修好。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、Safari、手机 WebView、其他显卡都没有验证；WebGPU 在 Metal 与 D3D 上没有实测；WasmGC 构建在 Chrome 158、Firefox 162 与 Node 22 上跑过（Safari 18.2+ 的实现没有试过）。
-3. **两个后端之间有差异**：真机上像素相差超过 48 级的份额，`pelican` 1.6%、`gallery` 0.5%、`atrium` 0.3%，其余在 0.1% 以下；真机上 `solar` 的 WebGL2 有一个像素在跳。
+2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（《发布说明》历史 4“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`alpha.26.12.25` 起修好。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、手机 WebView、其他显卡、D3D 都没有验证。Metal 上有一台 Apple M4 的读数：Safari 27.4（WebKit，macOS 27.4）上两个后端都读过本机展厅的 16 章，能开、能播；**`alpha.26.12.25` 的引擎在 Safari 的 WebGPU 后端上不交帧，展厅是黑的**（纯深度通道的颜色槽写法，见《引擎设计》§20.1 的 `webkit-depth-pass`），修法在它之后的版本里，那之后的展厅页在 WebGPU 交不出头几帧时也会自己退到 WebGL2 并写明原因（第 6 节；Chrome 与 Safari 27.4 上都读过）；iOS 27.2 的模拟器（iPhone 17，Safari 27.2）上 `navigator.gpu` 在而 `requestAdapter()` 是空，页面走 WebGL2 回退，16 章都有画面、页面错误 0——模拟器给不出 WebGPU 适配器，iOS 上的 WebGPU 要真机才读得到；更早的 Safari 与 iOS 真机没有读。WasmGC 构建在 Chrome 158、Firefox 162、Safari 27.4 与 Node 22 上跑过。
+3. **两个后端之间有差异**：真机上像素相差超过 48 级的份额，`pelican` 1.6%、`gallery` 0.5%、`atrium` 0.3%，其余在 0.1% 以下；真机上 `solar` 的 WebGL2 有一个像素在跳。Apple M4 上（Chrome，Metal）另有一件：WebGPU 的同一帧重复画不总是逐位相同——切到 `rain`、`yggdrasil` 两章时第一帧与第二帧差几十到几百个只差 1 级的像素，之后一百多帧里约有一帧也差这样一片；Safari 27.4 上同样有，样子更整齐：一块显卡头一回用一套管线画的头一两帧每次都不同（雨夜章 18 个新设备个个偏，12–198 个像素，多为一两级），之后的帧逐位相同。送进 GPU 的每个字节逐帧相同，成因在引擎之外；真机上的 `compare` 比的正是头两帧，因此在世界树章时过时不过（《引擎设计》§20.1 的“macOS 上校验浏览器启动器”一条与“页面自检”一条的补记、§20.2）。
 4. **没有资产导入**：网格与贴图只能在引擎里程序化生成，或逐顶点、逐像素上传。
 5. **角色建模到不了参考图的精度**：能出人形，做不了游戏级的主角；人物建模暂停。
 6. **没有输入系统与存档**：键盘、指针、手柄的事件进不了命令序列——这是定位决定的，不是缺陷；场景由命令与轨道搭成，自己序列化（或者用 bundle）。

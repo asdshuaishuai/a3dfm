@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { engines, scripts, bannerOf, licenseOf, publish, sections, sourceOf, sourcePage, textPage, withBanner, withLicenseSection } from "../scripts/dev/copy-wasm.mjs";
 import { engineBytes } from "../plugin/lib/engine.mjs";
 import { tagKind } from "../plugin/lib/versions.mjs";
@@ -45,6 +45,46 @@ const scratch = () => {
 
 // What a page shows: the text between its <pre> and </pre>, as it was written
 const shownBy = (page) => page.split("<pre>")[1].split("</pre>")[0].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+test("the core library read is the one of the toolchain that builds: beside the moon on PATH, a named MOON_HOME first, the default home last", { skip: process.platform === "win32" }, () => {
+  // two toolchains beside a home directory that keeps a third, each with a core library of its own
+  const room = resolve(scratch());
+  const toolchain = (at) => {
+    mkdirSync(join(at, "bin"), { recursive: true });
+    mkdirSync(join(at, "lib", "core"), { recursive: true });
+    writeFileSync(join(at, "bin", "moon"), `#!/bin/sh\necho "moon 0.1.20260101 (0000000 2026-01-01) ${at}/bin/moon"\n`, { mode: 0o755 });
+    writeFileSync(join(at, "lib", "core", "LICENSE"), "Apache License\nVersion 2.0\n");
+    writeFileSync(join(at, "lib", "core", "NOTICE"), "a core library's notices\n");
+    return join(at, "lib", "core");
+  };
+  const onPath = toolchain(join(room, "beside"));
+  const named = toolchain(join(room, "named"));
+  const home = join(room, "home");
+  const inHome = toolchain(join(home, ".moon"));
+  const kept = { PATH: process.env.PATH, HOME: process.env.HOME, MOON_HOME: process.env.MOON_HOME };
+  const under = (environment, read) => {
+    const set = (values) => {
+      for (const [name, value] of Object.entries(values)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    };
+    set(environment);
+    try {
+      return read();
+    } finally {
+      set(kept);
+    }
+  };
+  try {
+    const first = join(room, "beside", "bin");
+    assert.equal(under({ PATH: `${first}:${kept.PATH}`, HOME: home, MOON_HOME: undefined }, () => coreLibrary()), onPath, "the moon on PATH builds, so its core library is the one read");
+    assert.equal(under({ PATH: `${first}:${kept.PATH}`, HOME: home, MOON_HOME: join(room, "named") }, () => coreLibrary()), named, "a named home is where moon looks first");
+    assert.equal(under({ PATH: `${first}:${kept.PATH}`, HOME: home, MOON_HOME: undefined }, () => coreLibrary(inHome)), inHome, "a directory given is read as given");
+  } finally {
+    rmSync(room, { recursive: true, force: true });
+  }
+});
 
 test("the installed core library's notices are what the publisher knows how to carry", () => {
   const core = readCore(coreLibrary());

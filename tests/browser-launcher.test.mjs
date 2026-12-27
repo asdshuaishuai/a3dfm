@@ -90,18 +90,20 @@ test("CHROME is taken as it is said, a path that is not there is passed over, an
 test("on a macOS the applications are looked through once nothing is named and nothing is on PATH: after a name on PATH, before the caches", () => {
   process.env.HOME = home;
   const applications = scratch();
+  // the platform is named: left to the host, the lookup would be a Linux's wherever the test runs
+  const mac = { platform: "darwin", applications };
   // a PATH of this test's own, with nothing on it yet: the one above was given a browser
   const on = scratch();
   symlinkSync("/bin/sh", join(on, "sh"));
   delete process.env.CHROME;
   process.env.PATH = on;
   // none installed there yet: the caches answer
-  assert.equal(findChrome({ applications }), bundled ?? shell);
+  assert.equal(findChrome(mac), bundled ?? shell);
   const installed = says(join(applications, "Google Chrome.app", "Contents", "MacOS"), "Google Chrome", "Google Chrome 154.0.8037.58");
-  assert.equal(findChrome({ applications }), bundled ?? installed);
+  assert.equal(findChrome(mac), bundled ?? installed);
   // a name on PATH stands before an installed application
   const fromPath = says(on, "google-chrome", "Chromium 140.0.1.1");
-  assert.equal(findChrome({ applications }), bundled ?? fromPath);
+  assert.equal(findChrome(mac), bundled ?? fromPath);
   // and a system that keeps no applications does not look there
   process.env.PATH = join(on, "no-such-directory");
   assert.equal(findChrome({ platform: "linux", applications }), bundled ?? shell);

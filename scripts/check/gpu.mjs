@@ -105,13 +105,25 @@
 //                                        print a digest per frame
 //                                        (the second of two per backend: the
 //                                        WebGPU stand-in lives for the whole run,
-//                                        and the run fails when a chapter's first
-//                                        frame differs from its second by more
-//                                        than eight pixels, or when the chapters
-//                                        drawn again in the opposite order do:
-//                                        "repeat and order"; a tie within the
-//                                        eight prints the pixels it was in: x, y
-//                                        and rgb before -> after, rows from the
+//                                        and on a software adapter the run fails
+//                                        when a chapter's first frame differs
+//                                        from its second by more than eight
+//                                        pixels, or when the chapters drawn
+//                                        again in the opposite order do: "repeat
+//                                        and order". A real GPU does not promise
+//                                        the same pixels for the same commands —
+//                                        a frame there differs from its
+//                                        neighbours now and then while every
+//                                        call the page made on the device is
+//                                        the same, and a chapter's first frames,
+//                                        drawn with freshly made pipelines, differ
+//                                        more often than not (design doc §20.1,
+//                                        2026-12-27) — so on a real GPU the
+//                                        two readings are printed and not
+//                                        judged, and parity between the
+//                                        backends is. A tie within the eight
+//                                        prints the pixels it was in: x, y and
+//                                        rgb before -> after, rows from the
 //                                        top, so that one read in a log can be
 //                                        looked at afterwards); --levers-off
 //                                        first takes the four E6 levers out of
@@ -227,7 +239,11 @@
 //   Start the browser with scripts/check/browser.mjs first: `software` is the
 //   SwiftShader reference on port 9333 (the default below), `hardware` is this
 //   machine's real GPU on port 9334. Pixel digests differ between the two; judge
-//   a change against the record of the environment it runs in.
+//   a change against the record of the environment it runs in. `compare` reads
+//   the adapter its stand-in was given and says which of the two it is: on a
+//   software one a frame that is not the same frame drawn twice is the engine's
+//   doing and fails the run; on a real GPU the same commands do not give the
+//   same pixels, so repeat and order are readings there and parity is judged.
 //   CDP_URL   DevTools endpoint of the browser   (default http://127.0.0.1:9333)
 //   DEMO_URL  demo page as seen by that browser  (default http://127.0.0.1:4173/)
 //   DUMP       with physics: prefix for labelled WebGPU frames written as raw rgba
@@ -421,6 +437,10 @@ async function pageCompare(config) {
     standin.getContext = (kind) => (kind === "webgpu" ? context : null);
     const gpu = await runtime.create_webgpu_renderer(standin);
     if (!gpu) return { fatal: "requestAdapter() returned null, so WebGPU cannot be exercised" };
+    // what the stand-in was given, in the adapter's own words: the report says by
+    // them whether repeat and order are judged here
+    const info = gpu.adapterInfo ?? {};
+    const adapter = [info.vendor, info.architecture, info.description].filter((part) => typeof part === "string" && part !== "").join(" · ");
     const errors = [];
     gpu.device.addEventListener("uncapturederror", (event) => errors.push(String(event.error?.message ?? event.error)));
     let deviceState = "alive";
@@ -448,12 +468,12 @@ async function pageCompare(config) {
       }
       return pixels;
     };
-    return { gpu, readGpu, errors, begin() { current = null; }, state() { return deviceState; } };
+    return { gpu, readGpu, errors, adapter, begin() { current = null; }, state() { return deviceState; } };
   };
   const kit = window.__compareKit ?? await makeStandin(runtime);
   if (kit.fatal) return { fatal: kit.fatal };
   window.__compareKit = kit;
-  const { gpu, readGpu, begin } = kit;
+  const { gpu, readGpu, begin, adapter } = kit;
   const gpuErrors = kit.errors;
   // A frame's identity, for before/after evidence: two FNV-1a lanes over the
   // bytes, so a digest printed by an earlier run can be compared by eye.
@@ -618,6 +638,7 @@ async function pageCompare(config) {
     const textured = plan.draws.some((draw) => [draw.textureId, draw.normalTextureId, draw.roughnessTextureId, draw.emissiveTextureId, draw.metallicTextureId].some((id) => id > 0));
     return {
       name: `${config.scene} scene${hook ? `, ${hook}` : ""}`,
+      adapter,
       neutralized,
       switched,
       textured,
@@ -660,6 +681,7 @@ async function pageCompare(config) {
   const webgpu = await readGpu();
   return {
     name: "reference scene",
+    adapter,
     width,
     height,
     webgl2,
@@ -703,6 +725,7 @@ function pageSummarize(frame) {
   }
   return {
     name: frame.name,
+    adapter: frame.adapter ?? "",
     size: `${frame.width}x${frame.height}`,
     draws: frame.draws,
     triangles: frame.triangles,
@@ -822,21 +845,38 @@ async function checkCompare() {
   let carriedCount = 0;
   let unrepeatCount = 0;
   // Two draws of one plan may part on a few pixels where a sub-pixel edge falls
-  // on a sample point: the real GPU settles those by rounding from one frame to
-  // the next (the solar chapter's innermost guide does it on one pixel). Anything
-  // larger is state carried from one frame into the next.
+  // on a sample point: a real GPU settles those by rounding from one frame to
+  // the next (the solar chapter's innermost guide does it on one pixel). On a
+  // software adapter anything larger is state carried from one frame into the
+  // next.
   const tieAllowance = 8;
+  // The repeat and order rules promise that the same commands give the same
+  // pixels. A software adapter keeps the promise, and there a frame that is not
+  // the same frame drawn twice is the engine's doing. A real GPU does not: on it
+  // a frame differs from its neighbours by a few dozen to a few hundred pixels
+  // now and then while every call the page made on the device is the same, line
+  // for line, and a chapter's first frames, drawn with freshly made pipelines,
+  // differ more often than not (Apple M4 over Metal, 2026-12-27; design doc
+  // §20.1). The two readings are printed there and not judged; parity between
+  // the backends is judged everywhere. An adapter not known to be a real GPU is
+  // judged as a software one.
+  const softwareAdapter = /swiftshader|llvmpipe|softpipe|lavapipe|software|mesa offscreen/i;
+  const adapters = [...new Set([...results, ...again].map((outcome) => outcome.adapter))];
+  const realGpu = adapters.length > 0 && adapters.every((adapter) => adapter !== "" && !softwareAdapter.test(adapter));
+  const judged = !realGpu;
+  console.log(`adapter: ${adapters.join(" | ") || "not named"} — repeat and order ${judged ? "are judged here (a software adapter gives the same pixels for the same commands)" : "are read here and not judged (a real GPU does not give the same pixels for the same commands)"}`);
   const repeatOf = (outcome) => outcome.repeatPixels ?? backends.map((_, index) => (outcome.firstDigests[index] !== outcome.digests[index] ? Infinity : 0));
   // what a backend's first and second frame, or its two passes, differ by, in pixels
   const apart = (counts) => backends.map((backend, index) => ` ${backend} ${counts[index]}`).join(",");
   // what a tie was in, pixel by pixel (x,y and rgb before -> after), so that one seen in a log can be read afterwards
   const tieLines = (ties) => backends.flatMap((backend, index) => (ties?.[index]?.length ? [`    ${backend}: ${ties[index].join("; ")}`] : []));
   const unrepeated = (outcome) => backends.filter((_, index) => repeatOf(outcome)[index] > tieAllowance);
+  const notJudged = judged ? "" : " — read, not judged on a real GPU";
   for (const outcome of again) {
     const repeat = unrepeated(outcome);
     unrepeatCount += repeat.length;
-    failed ||= repeat.length > 0;
-    if (repeat.length > 0) console.log(`${outcome.name} drawn in the opposite order: its first frame differs from the second on ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels`);
+    failed ||= judged && repeat.length > 0;
+    if (repeat.length > 0) console.log(`${outcome.name} drawn in the opposite order: its first frame differs from the second on ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels${notJudged}`);
     else if (repeatOf(outcome).some((count) => count > 0)) {
       console.log(`${outcome.name} drawn in the opposite order, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
       for (const line of tieLines(outcome.repeatTies)) console.log(line);
@@ -860,15 +900,16 @@ async function checkCompare() {
     const order = other?.orderPixels ?? backends.map(() => 0);
     const carried = other ? backends.filter((_, index) => order[index] > tieAllowance) : [];
     carriedCount += carried.length;
-    failed ||= !same || repeat.length > 0 || carried.length > 0;
-    console.log(`${outcome.name}: ${same && repeat.length === 0 && carried.length === 0 ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinFloor}% within 16; at most ${farLimit}% of the pixels over 48 levels apart)`);
-    if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})`);
+    failed ||= !same || (judged && (repeat.length > 0 || carried.length > 0));
+    const clean = same && (!judged || (repeat.length === 0 && carried.length === 0));
+    console.log(`${outcome.name}: ${clean ? "match" : "MISMATCH"} (${outcome.textured ? "textured" : "untextured"} tolerance: mean <= ${meanLimit}, ${withinFloor}% within 16; at most ${farLimit}% of the pixels over 48 levels apart)`);
+    if (repeat.length > 0) console.log(`  drawn again, the first frame differs from the second on: ${repeat.join(", ")}${apart(repeatOf(outcome))} pixels (first webgl2/webgpu ${outcome.firstDigests.join(" / ")})${notJudged}`);
     else if (repeatOf(outcome).some((count) => count > 0)) {
       console.log(`  drawn again, its two frames are${apart(repeatOf(outcome))} pixels apart (within ${tieAllowance}: a rasterization tie)`);
       for (const line of tieLines(outcome.repeatTies)) console.log(line);
     }
     if (carried.length > 0) {
-      console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")}${apart(order)} pixels (then webgl2/webgpu ${other.digests.join(" / ")})`);
+      console.log(`  differs once the other chapters were drawn, on: ${carried.join(", ")}${apart(order)} pixels (then webgl2/webgpu ${other.digests.join(" / ")})${notJudged}`);
       // what the harness itself did to the chapter in each pass, to tell its own doing from a
       // renderer's (on 2026-12-14 both said none, and the harbour's white ground on its return was
       // the page's: a cached "coloured" marker that outlived its mesh)
@@ -887,7 +928,7 @@ async function checkCompare() {
     if (merelyDifferent.length > 0) console.log(`  features whose values differ between the backends (reported, not switched): ${merelyDifferent.join(", ")}`);
     for (const message of outcome.gpuErrors.slice(0, 5)) console.log(`  ${message}`);
   }
-  console.log(`repeat and order: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (${results.length} chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
+  console.log(`repeat and order${notJudged}: ${results.length * 4 - carriedCount - unrepeatCount} of ${results.length * 4} backend pictures (${results.length} chapters, two backends, two passes) are the same frame drawn twice and the same after every other chapter`);
   return failed ? 1 : 0;
 }
 

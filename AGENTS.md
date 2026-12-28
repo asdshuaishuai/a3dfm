@@ -61,7 +61,7 @@ node plugin/bin/a3dfm.mjs doctor   # the plugin, the engine version it follows, 
 ## Before you push
 
 - Every commit must pass the gate. Run it in a clean worktree that is git's own checkout of the commit: `git worktree add --detach tmp/<name>/src <commit>`, then `npm run check` and `npm test` there (about 15 minutes). A mirror is not a checkout: the tests under `own()` are skipped in one.
-- The readings to expect: 0 warnings; MoonBit 282/282 on both wasm targets, 33/33, 8/8; Node 567/567 (59 files) on both engine builds. When a count changes, change it here in the same commit.
+- The readings to expect: 0 warnings; MoonBit 282/282 on both wasm targets, 33/33, 8/8; Node 568/568 (59 files) on both engine builds. When a count changes, change it here in the same commit.
 - Push `dev` fast-forward only; a push of `dev` deploys the showcase. Read the remote back with `git ls-remote`, and read both workflow results after the push. Never trust a pushed command's echo: a pipe hides the exit code.
 - Work on `dev`. Cut a short-lived branch when the work needs isolating, and fast-forward it back in the same piece of work. `main`, the archive branches and the tags move only in a release.
 

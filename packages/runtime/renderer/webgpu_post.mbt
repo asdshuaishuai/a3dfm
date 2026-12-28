@@ -146,6 +146,7 @@ priv struct GpuPost {
   mut volume_filter : GpuTarget
   sky_bg_pipeline : GpuRenderPipeline
   space_time_pipeline : GpuRenderPipeline
+  empty_bind_group : GpuBindGroup
   ssr_trace_pipeline : GpuRenderPipeline
   ssr_replace_pipeline : GpuRenderPipeline
   ssr_replace_single_pipeline : GpuRenderPipeline
@@ -784,6 +785,13 @@ fn create_gpu_post(
   let empty_descriptor = js_object_new()
   js_set(empty_descriptor, "entries", to_js(js_array_from(none)))
   let empty_layout = gpu_create_bind_group_layout(device, empty_descriptor)
+  // what a pass is put back to at the groups a pipeline of fewer groups does not name, and
+  // what the structure pass sets at the empty group of its own layout: one bind group of the
+  // empty layout, made once
+  let empty_group_descriptor = js_object_new()
+  js_set(empty_group_descriptor, "layout", to_js(empty_layout))
+  js_set(empty_group_descriptor, "entries", to_js(js_array_from(none)))
+  let empty_bind_group = gpu_create_bind_group(device, empty_group_descriptor)
   let structure_layouts = js_object_new()
   js_set(
     structure_layouts,
@@ -957,6 +965,7 @@ fn create_gpu_post(
       "spaceTimeMain",
       depth_compare="less-equal",
     ),
+    empty_bind_group,
     ssr_trace_pipeline: create_ssr_trace_pipeline(
       device, ssr_shader, post_pipeline_layout,
     ),
@@ -1335,7 +1344,22 @@ fn render_webgpu_sky_bg(
     0,
     renderer.post.passes[POST_PASS_SKY_BG].bind_group,
   )
+  // the groups this pipeline does not name may still hold what the colour pipelines set (the
+  // light ramp at 1) or the structure pass (the probe at 2): they go back to an empty bind group
+  clear_groups_past(pass, renderer.post.empty_bind_group)
   gpu_pass_draw(pass, 3)
+}
+
+///|
+// what a pass still has set at the groups a pipeline of one group does not name, put back to a
+// bind group of an empty layout before that pipeline draws. The specification does not look
+// past a pipeline layout; an older Dawn (Chrome 131) holds every group that is set to the
+// pipeline's, reads the missing one as an empty layout, and refuses the frame's whole
+// submission. The colour pipelines name two groups and the structure pass three
+fn clear_groups_past(pass : GpuRenderPassEncoder, empty : GpuBindGroup) -> Unit {
+  for index in 1..<3 {
+    gpu_pass_set_bind_group(pass, index, empty)
+  }
 }
 
 ///|
@@ -1454,6 +1478,9 @@ fn render_webgpu_space_time(
     0,
     renderer.post.passes[POST_PASS_SKY_BG].bind_group,
   )
+  // the empty group of its layout is set too: what the colour pipelines left there is another
+  // layout, and an older Dawn holds it to the pipeline's (clear_groups_past)
+  gpu_pass_set_bind_group(pass, 1, renderer.post.empty_bind_group)
   gpu_pass_set_bind_group(pass, 2, renderer.post.probe_group)
   gpu_pass_draw(pass, 3)
 }

@@ -190,3 +190,28 @@ test("no WebGPU render pass lists a null colour slot: a pass that writes depth o
   }
   assert.ok(read >= 15, `${read} colour attachment lists were read`);
 });
+
+test("a pipeline of fewer groups than the colour pipelines draws with the pass's other groups put right: the sky background clears what it does not name, the structure pass sets the empty group of its own layout", async () => {
+  // The specification does not look past a pipeline layout. An older Dawn (Chrome 131) holds
+  // every group that is set to the pipeline's, reads a missing one as an empty layout, and
+  // refuses the frame's whole submission — five chapters with a sky background lost their
+  // WebGPU frame there, on every gate that runs a newer Chromium only.
+  const source = await readFile(new URL("webgpu_post.mbt", renderer), "utf8");
+  const draw = (pipeline) => {
+    const at = source.indexOf(`gpu_pass_set_pipeline(pass, renderer.post.${pipeline})`);
+    assert.ok(at >= 0, `${pipeline} is no longer set on the opaque pass by that line`);
+    const end = source.indexOf("gpu_pass_draw(pass, 3)", at);
+    assert.ok(end > at, `${pipeline} does not draw a fullscreen triangle after that line`);
+    return source.slice(at, end);
+  };
+  const sky = draw("sky_bg_pipeline");
+  assert.match(sky, /clear_groups_past\(pass, renderer\.post\.empty_bind_group\)/, "the sky background draws with the groups it does not name as the colour pipelines left them");
+  assert.match(sky, /gpu_pass_set_bind_group\(\s*pass,\s*0,\s*renderer\.post\.passes\[POST_PASS_SKY_BG\]\.bind_group,?\s*\)/);
+  const structure = draw("space_time_pipeline");
+  assert.match(structure, /gpu_pass_set_bind_group\(pass, 1, renderer\.post\.empty_bind_group\)/, "the structure pass leaves the light ramp where its layout names an empty group");
+  assert.match(structure, /gpu_pass_set_bind_group\(pass, 2, renderer\.post\.probe_group\)/);
+  // the clearing reaches every group the colour pipelines (two) and the structure pass (three) name
+  const clear = source.slice(source.indexOf("fn clear_groups_past("));
+  assert.ok(clear.length > 0 && clear.indexOf("\n}") > 0, "clear_groups_past is gone");
+  assert.match(clear.slice(0, clear.indexOf("\n}")), /for index in 1\.\.<3/);
+});

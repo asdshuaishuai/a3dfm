@@ -710,7 +710,7 @@ node scripts/check/browser.mjs software        # SwiftShader 的验证浏览器�
 node scripts/check/browser.mjs hardware        # 真机（9334）：Linux 上是桌面 GL 加 Dawn 的 Vulkan，macOS 上是 Metal
 node scripts/check/browser.mjs vulkan          # 真机经 Vulkan（9335）；macOS 上没有这条路，拒绝
 CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs wgsl      # 每个着色器常量编译通过
-CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs compare   # 十六章两个后端逐章一致，打印像素摘要
+CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs compare   # 十六章两个后端逐章一致，打印像素摘要；重复与次序在软件环境上判，真机上是读数（--judge-repeat 才判）
 CDP_URL=http://127.0.0.1:9333 node scripts/check/gpu.mjs physics   # 190 条判定 × 两个后端
 CDP_URL=http://127.0.0.1:9334 node scripts/check/gpu.mjs fallback  # 页面自检（第 6 节）：WebGPU 的提交被设备拒绝时，页面退到 WebGL2、画布有画面、状态栏写明原因；两个读数
 node scripts/check/budget.mjs                  # 十六章逐一打开后的存储预算

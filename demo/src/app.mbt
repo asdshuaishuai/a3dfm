@@ -23,6 +23,8 @@ priv struct AppState {
   mut guard_failed : Bool
   mut uncaptured : Int32
   mut uncaptured_first : String
+  mut guard_uncaptured : Int32
+  mut resize_listening : Bool
   mut render_graph : JsValue
   mut diffusion_result : JsValue
   mut playing : Bool
@@ -1579,7 +1581,12 @@ fn finish_setup(state : AppState) -> Unit {
   dom_set_text(state.adapter_text, adapter)
   install_device_lost_listener(state)
   guard_install(state)
-  window_on_resize(fn() { follow_window_resize(state) })
+  // the window's resize is listened to once: a renderer installed later (a device recovered, the
+  // way down to WebGL2) is the same page, and a second listener would draw every resize twice
+  if !state.resize_listening {
+    window_on_resize(fn() { follow_window_resize(state) })
+    state.resize_listening = true
+  }
   engine_do(state, "setRenderer", [state.renderer])
   apply_quality(state, refresh=false)
   if js_is_null(state.render_at_original) {
@@ -1855,6 +1862,8 @@ fn new_app_state(query : (String) -> JsObject, scene : String) -> AppState {
     guard_failed: false,
     uncaptured: 0,
     uncaptured_first: "",
+    guard_uncaptured: 0,
+    resize_listening: false,
     render_graph: js_null(),
     diffusion_result: js_null(),
     playing: false,

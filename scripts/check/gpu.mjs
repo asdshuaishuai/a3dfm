@@ -121,7 +121,14 @@
 //                                        2026-12-27) — so on a real GPU the
 //                                        two readings are printed and not
 //                                        judged, and parity between the
-//                                        backends is. A tie within the eight
+//                                        backends is; --judge-repeat judges
+//                                        them there all the same, for an
+//                                        environment its reader knows to keep
+//                                        the promise (Intel UHD 730 on Mesa
+//                                        has: 64/64) — the tool still decides
+//                                        nothing on an adapter's name, the one
+//                                        who runs it says the environment is
+//                                        one of those. A tie within the eight
 //                                        prints the pixels it was in: x, y and
 //                                        rgb before -> after, rows from the
 //                                        top, so that one read in a log can be
@@ -243,7 +250,9 @@
 //   the adapter its stand-in was given and says which of the two it is: on a
 //   software one a frame that is not the same frame drawn twice is the engine's
 //   doing and fails the run; on a real GPU the same commands do not give the
-//   same pixels, so repeat and order are readings there and parity is judged.
+//   same pixels, so repeat and order are readings there and parity is judged —
+//   unless `compare --judge-repeat` is run, which judges them on an environment
+//   known to keep the promise.
 //   CDP_URL   DevTools endpoint of the browser   (default http://127.0.0.1:9333)
 //   DEMO_URL  demo page as seen by that browser  (default http://127.0.0.1:4173/)
 //   DUMP       with physics: prefix for labelled WebGPU frames written as raw rgba
@@ -791,6 +800,9 @@ async function checkCompare() {
   const browser = await connect();
   const results = [];
   const again = [];
+  // --judge-repeat: on a real GPU the two readings are judged all the same, for an
+  // environment its reader knows keeps the promise; it is the reader who says so
+  const judgeRepeat = process.argv.includes("--judge-repeat");
   try {
     await browser.send("Page.enable");
     await browser.send("Network.enable");
@@ -863,8 +875,8 @@ async function checkCompare() {
   const softwareAdapter = /swiftshader|llvmpipe|softpipe|lavapipe|software|mesa offscreen/i;
   const adapters = [...new Set([...results, ...again].map((outcome) => outcome.adapter))];
   const realGpu = adapters.length > 0 && adapters.every((adapter) => adapter !== "" && !softwareAdapter.test(adapter));
-  const judged = !realGpu;
-  console.log(`adapter: ${adapters.join(" | ") || "not named"} — repeat and order ${judged ? "are judged here (a software adapter gives the same pixels for the same commands)" : "are read here and not judged (a real GPU does not give the same pixels for the same commands)"}`);
+  const judged = !realGpu || judgeRepeat;
+  console.log(`adapter: ${adapters.join(" | ") || "not named"} — repeat and order ${!realGpu ? "are judged here (a software adapter gives the same pixels for the same commands)" : judged ? "are judged here as asked (--judge-repeat: this environment is known to give the same pixels for the same commands)" : "are read here and not judged (a real GPU does not give the same pixels for the same commands)"}`);
   const repeatOf = (outcome) => outcome.repeatPixels ?? backends.map((_, index) => (outcome.firstDigests[index] !== outcome.digests[index] ? Infinity : 0));
   // what a backend's first and second frame, or its two passes, differ by, in pixels
   const apart = (counts) => backends.map((backend, index) => ` ${backend} ${counts[index]}`).join(",");

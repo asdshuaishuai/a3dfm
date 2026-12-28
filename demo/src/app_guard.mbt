@@ -26,6 +26,9 @@ fn guard_armed(state : AppState) -> Bool {
 fn guard_arm(state : AppState) -> Unit {
   if on_webgpu(state) && !state.guard_failed {
     state.guard_left = guard_frames
+    // only what the device reports from here on is held against these frames; an error from
+    // before was counted and shown in the status, and three of those have their own way down
+    state.guard_uncaptured = 0
   }
 }
 
@@ -37,6 +40,7 @@ fn guard_install(state : AppState) -> Unit {
   state.guard_failed = false
   state.uncaptured = 0
   state.uncaptured_first = ""
+  state.guard_uncaptured = 0
   if on_webgpu(state) {
     guard_arm(state)
     let device = js_get(state.renderer, "device")
@@ -84,7 +88,7 @@ fn guard_verdict(state : AppState, device : JsValue, error : JsValue) -> Unit {
     return
   }
   let refused = !js_is_null(error) && !js_is_undefined(error)
-  if refused || state.uncaptured > 0 {
+  if refused || state.guard_uncaptured > 0 {
     let said = if refused {
       js_string(error, "message")
     } else {
@@ -115,11 +119,17 @@ fn uncaptured_error(
   }
   state.uncaptured += 1
   let message = js_string(js_get(event, "error"), "message")
+  // while the frames are looked at, the frame's own verdict decides, and it says the first
+  // error of that time
+  if state.guard_left > 0 {
+    if state.guard_uncaptured == 0 {
+      state.uncaptured_first = message
+    }
+    state.guard_uncaptured += 1
+    return
+  }
   if state.uncaptured_first == "" {
     state.uncaptured_first = message
-  }
-  if state.guard_left > 0 {
-    return
   }
   let brief = first_line(message)
   if state.uncaptured >= uncaptured_limit {

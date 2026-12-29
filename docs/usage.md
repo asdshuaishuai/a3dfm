@@ -81,6 +81,8 @@ moon build --target wasm-gc --release
 
 第 2 步不能省。不写 `moon.work`，登记表来的依赖不会被构建成产物（`moon build` 只给出你的工程自己的东西）；把引擎链接进你自己的模块也不行——wasm-gc 上引擎的导出被裁掉，只剩 `_start`；wasm 上依赖包的链接选项到不了最终的模块，内存从 1 页起，而引擎自己构建时是 2562 页（它按固定的地址读写线性内存）。这是 `moon 0.1.20261218` / `moonc v1.0.0-rc3` 上的做法；工具链换了，以 `node scripts/check/native.mjs` 为准——它就是按一个登记表用户的做法核的。
 
+**顺序照 1、2、3 来。** `moon add` 把包取到工程的 `.mooncakes/` 里，第 2 步指的成员才在。import 段是手写的话，`moon add` 不会再取包（它说这个依赖已经在），`.mooncakes/` 里还没有那个目录——这时先 `moon build` 或 `moon check` 一次把依赖取下来，再加 `moon.work`；反过来，第一次构建报的是 `failed to resolve workspace member .mooncakes/asdshuaishuai/a3dfm`（2026-12-29 实测）。
+
 - **只支持 wasm**（`wasm` 与 `wasm-gc`）：包里是 `packages/core`（`fixed`、`assets`、`ml`）与 `packages/wasm`，wasm 包声明的是 `wasm+wasm-gc`。JavaScript 后端与原生后端都不在支持里——接网页用的 `runtime.js` 是给 JavaScript 后端的桥，不在包里，仍从发布页、CDN、npm 的 archive 或 npm 包取。
 - **同一份引擎**：用仓库钉住的同一套工具链（`.toolchain-version`）构建，得到的 wasm 与仓库自己构建的同一个包逐字节相同；经仓库的运行时跑同一批命令，状态哈希与计划哈希也相同（2026-12-24 从登记表取包实测，两个目标都是）。发布页上的那两个文件比它多一个写着许可的自定义节。
 - **从 MoonBit 里直接调**：`packages/wasm` 导出的就是第 3.4 节那组函数，线性内存的布局在 `packages/core/abi.mbt`。做法就是上面这三步——让引擎作为它自己的模块构建出来，再从 JavaScript 那一侧按第 2 节接。

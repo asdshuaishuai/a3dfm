@@ -20,6 +20,7 @@ a3dfm — an engine for AI agents to operate: a foundational, low-level 3D model
 | The three digests and how they are computed | `docs/design/deterministic-hash-spec.md` |
 | What the user has decided | `docs/design/decisions.md` |
 | The stage's plan: its work packages, what each looks like when it is done, what is still open | `docs/design/v2.2-dev-plan.md` |
+| Milestone one as a brief for the model that develops it: the division of roles, the rules, each package's steps, the delivery note and the acceptance checklist | `docs/design/v2.2-milestone-1.md` |
 | What was planned and never implemented | section 3 of `docs/design/v2.2-dev-plan.md`: 54 leftovers, each with its destination and trigger. The staging document that fed it is archived at `docs/design/archive/pending.md`; new leftovers are appended to the plan's section 3, not to a staging file |
 | The API, command by command | `llms.txt` — generated from the schema table |
 

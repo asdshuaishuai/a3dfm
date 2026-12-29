@@ -1,8 +1,8 @@
-# 使用说明（引擎 `alpha.26.12.25`）
+# 使用说明（引擎 `alpha.26.12.29`）
 
 > **给谁**：想把引擎接进网页的开发者，和用引擎搭场景的 agent（以及写 agent 的人）。这一份只讲**怎么用**：拿到什么、怎么接、接口是什么、规则是什么、工具怎么使、哪里会出问题。为什么这样设计、量出来的数与证据在别处（见文末“去处”）。
 >
-> **对应的版本**：引擎 `alpha.26.12.25`，Protocol 74 / Plan 75，2026-12-24 夜里发布（版本号是用户说的 25；**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（同一天再发一次引擎是 `alpha.26.12.25.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《发布说明》](releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布说明》](releases.md)。
+> **对应的版本**：引擎 `alpha.26.12.29`，Protocol 74 / Plan 75，2026-12-29 发布（**预发布**的 alpha：API 会变，性能与兼容性没有保证）。**引擎按年月日发布，版本号就是标签**：[`alpha.26.12.29`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.29) 是引擎的发布物；**agent 插件追随引擎**，版本号是引擎版本加序号：[`alpha.26.12.29.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.29.ver1)（同一天再发一次引擎是 `alpha.26.12.29.2`，插件再发一次是 `.ver2`）。标签打在发布提交上。规则（版本号、兼容窗口、做法）在[《发布说明》](releases.md)；此前的几次发布按用户的决定删除、从头再来，记在[《发布说明》](releases.md)。
 
 ## 0. 三十秒版
 
@@ -35,13 +35,13 @@
 | `runtime.js` | 运行时（ESM）：加载器、命令的桥接、两个渲染器 | 带 |
 | `llms.txt` | API 规格：每条命令的参数、范围与规则（插件里 `node bin/a3dfm.mjs schema` 打印的是同一份，逐字节相同） | 用 agent 时 |
 | `quickstart.zip` | 最小示例（`index.html`——第 2.1 节的原文——加上面三个文件） | 可选 |
-| `a3dfm-0.0.0-alpha.26.12.25.tgz` | npm 包（1 597 029 字节）：上面的三个文件与 `SHA256SUMS`、把引擎嵌进去的单文件 `a3dfm.js`（第 2.5 节）、`README.md`、`LICENSE`、`NOTICE`；与它的 `.sha256` 一起挂（2026-12-25 补挂的） | npm 工程、只要一个文件的页面 |
-| `a3dfm-plugin-alpha.26.12.25.ver1.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
+| `a3dfm-0.0.0-alpha.26.12.29.tgz` | npm 包（1 580 694 字节）：上面的三个文件与 `SHA256SUMS`、把引擎嵌进去的单文件 `a3dfm.js`（第 2.5 节）、`README.md`、`LICENSE`、`NOTICE`；与它的 `.sha256` 一起挂 | npm 工程、只要一个文件的页面 |
+| `a3dfm-plugin-alpha.26.12.29.ver1.zip` | agent 插件（Agent Plugins 标准：命令行、MCP 服务器、技能、钩子、判据、示例场景；API 规格用它的 `schema` 命令打印；第 7 节）。**它不在这个发布页上**：插件是另一个标签 [`alpha.26.12.29.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.29.ver1) 的发布物，也不内置引擎——引擎就用本页的三个文件 | 用 agent 时 |
 | `LICENSE`、`NOTICE`、`Apache-2.0.txt`、`SHA256SUMS` | AGPL 全文、第三方声明、Apache-2.0 全文（发布页上是平铺的文件名，仓库里它在 `licenses/` 下）、三个引擎文件的校验和 | 再分发时带上 |
 
 三个发布物自身带着许可声明：两个 `engine*.wasm` 的末尾各有一个名为 `license` 的自定义节（引擎忽略自定义节），`runtime.js` 的开头是一段许可注释。**不要剥掉。**声明里“对应源代码”一行写的是引擎标签：在它的检出里 `npm run build`，得到的就是这三个文件，逐字节相同。
 
-**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程装发布页上的 npm 包，或者这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`（都是纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
+**或者不下载。** 这三个文件也随发布的标签提交在 `dist/` 里：页面可以直接从一个镜像 GitHub 的 CDN 加载它们；npm 工程装发布页上的 npm 包，或者这个标签的 archive——`npm install https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.29.tar.gz`（都是纯 HTTPS，不需要发包，装好后在 `node_modules/a3dfm/dist/`）。写法都在第 2.1 节末尾。发布页上附件的地址不带跨域头，只给下载和工具用，页面不能直接 `import` 它。
 
 ### 1.2 从源码构建
 
@@ -49,7 +49,7 @@
 
 ```sh
 git clone https://github.com/asdshuaishuai/a3dfm.git
-cd a3dfm && git checkout alpha.26.12.25
+cd a3dfm && git checkout alpha.26.12.29
 npm run check      # 全目标类型检查，0 警告
 npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布物写进 demo/web/
 ```
@@ -64,12 +64,12 @@ npm run build      # 编译两个引擎构建、runtime.js 与演示页，发布
 
 ### 1.4 给 MoonBit 工程用（wasm）
 
-引擎本身是 MoonBit 写的，它的 wasm 包在 MoonBit 的包管理（[mooncakes.io](https://mooncakes.io)）上：`asdshuaishuai/a3dfm`，版本号与引擎是同一个写法——`0.0.0-alpha.26.12.25`，预发布（2026-12-24 推上去，读数在《发布说明》第 6 节）。在你的工程里三步：
+引擎本身是 MoonBit 写的，它的 wasm 包在 MoonBit 的包管理（[mooncakes.io](https://mooncakes.io)）上：`asdshuaishuai/a3dfm`，版本号与引擎是同一个写法——`0.0.0-alpha.26.12.29`，预发布（推上去与从登记表取回的读数在《发布说明》的历史 7）。在你的工程里三步：
 
 ```
 # 1. moon.mod 的 import 段里写上依赖（moon add asdshuaishuai/a3dfm 写的就是这一行）：
 #   import {
-#     "asdshuaishuai/a3dfm@0.0.0-alpha.26.12.25",
+#     "asdshuaishuai/a3dfm@0.0.0-alpha.26.12.29",
 #   }
 # 2. 工程根上加一个 moon.work，把登记表下来的那份变成工作区成员：
 #   members = [ ".", ".mooncakes/asdshuaishuai/a3dfm" ]
@@ -140,21 +140,21 @@ moon build --target wasm-gc --release
 **直接从 CDN 引入。** 不想把三个文件放进工程，就让页面从一个 CDN 加载它们。发布的三个文件随发布的标签提交在 `dist/` 里，镜像 GitHub 的 jsDelivr 直接取得到，并带着跨域头；最小示例只改三处地址：
 
 ```html
-<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/runtime.js" } }</script>
+<script type="importmap">{ "imports": { "a3dfm": "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.29/dist/runtime.js" } }</script>
 <script type="module">
   import { load_agent_field, create_webgpu_renderer, create_webgl2_renderer, build_render_graph } from "a3dfm";
-  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/";
+  const base = "https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.29/dist/";
   const engine = await load_agent_field(`${base}engine-gc.wasm`, `${base}engine.wasm`);
   // 其余与上面相同
 </script>
 ```
 
-地址里是引擎的标签 `alpha.26.12.25`——标签就是版本号：三个文件随它提交在 `dist/` 里，字节与发布页相同，文件里“对应源代码”一行写的也是它。这样接出来的页面在软件渲染的无头 Chromium（WebGL2）上跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`，画面中央一个橙色的球。
+地址里是引擎的标签 `alpha.26.12.29`——标签就是版本号：三个文件随它提交在 `dist/` 里，字节与发布页相同，文件里“对应源代码”一行写的也是它。这样接出来的页面在软件渲染的无头 Chromium（WebGL2）上跑过：1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`，画面中央一个橙色的球。
 
 **通过 npm 和构建工具。** 有构建的工具链（Vite、webpack……）就装发布页上的 npm 包，不需要发包：
 
 ```sh
-npm install https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.25/a3dfm-0.0.0-alpha.26.12.25.tgz
+npm install https://github.com/asdshuaishuai/a3dfm/releases/download/alpha.26.12.29/a3dfm-0.0.0-alpha.26.12.29.tgz
 ```
 
 纯 HTTPS：不用 git、不用 ssh、不用 npm 仓库（`github:…` 简写和 `git+https://…` 会让 npm 先用 ssh 去探 GitHub，在有 ssh agent 却没有 GitHub 公钥的机器上直接失败）。装好以后引擎在 `node_modules/a3dfm/dist/`；以 Vite 为例，两个 wasm 用 `?url` 取地址：
@@ -167,7 +167,7 @@ import plain from "a3dfm/dist/engine.wasm?url";
 const engine = await load_agent_field(withGc, plain);
 ```
 
-其余与上面相同。这样接出来的工程（Vite 8，装的就是这个包）构建后在真机浏览器里跑过，读数相同。想要页面上没有 wasm 文件，用包里的单文件：第 2.5 节。agent 替你接的话是 `node plugin/bin/a3dfm.mjs engine install`：它在 npm 工程里跑的是同一个标签的 archive（`…/archive/refs/tags/alpha.26.12.25.tar.gz`），装出来的三个文件相同；单文件照第 2.5 节自己装包（第 7.1 节）。
+其余与上面相同。这样接出来的工程（Vite 8，装的就是这个包）构建后在真机浏览器里跑过，读数相同。想要页面上没有 wasm 文件，用包里的单文件：第 2.5 节。agent 替你接的话是 `node plugin/bin/a3dfm.mjs engine install`：它在 npm 工程里跑的是同一个标签的 archive（`…/archive/refs/tags/alpha.26.12.29.tar.gz`），装出来的三个文件相同；单文件照第 2.5 节自己装包（第 7.1 节）。
 
 ### 2.2 一帧是三步
 
@@ -227,7 +227,7 @@ const loaded = engine.importBundle(bytes);                 // 整个替换当前
 
 - **只带 WasmGC 构建**：有 WasmGC 的浏览器才加载得了（第 1.3 节）；没有的地方用三个文件，它们会回落到 `engine.wasm`。
 - **加载仍走引擎自己的加载器**：`fetch` 读 `data:` 地址，WasmGC 的探测与报错和取文件时一样。Node 的 `fetch` 不读 `data:` 地址：在 Node 里从 `embedded_engine_url` 解出字节，交给 `create_agent_field`。
-- **体积**：`a3dfm.js` 4 656 077 字节，gzip 后 711 190 字节，一个请求；`runtime.js` 与 `engine-gc.wasm` 分开传是 667 092 字节、两个请求。经 Vite 打包分别是 510 130 与 465 593 字节。多的那一份是 base64，gzip 压回了大半。
+- **体积**：`a3dfm.js` 4 656 037 字节，gzip 后 711 278 字节，一个请求；`runtime.js` 与 `engine-gc.wasm` 分开传是 667 198 字节、两个请求。经 Vite 8.4.6 打包后 gzip 分别是 510 596 字节（一个脚本块）与 465 821 字节（脚本块 331 527 加 `engine-gc.wasm` 134 294）。多的那一份是 base64，gzip 压回了大半。
 - 它不在标签的树里，CDN 上没有，只在 npm 包里；`alpha.26.12.25` 起有这个包。给自己检出的构建要一份：`npm run embed` 写出 `demo/web/a3dfm.js`。
 
 照这一节接出来的页面（最小示例改两行——import 的来源、`load_agent_field` 的两个地址——再加一行 import map）在真机上跑过：Intel UHD 730 上的 Chromium 131（WebGPU）与 Firefox 161（WebGL2）都是 1 个实体、`stateHashHex` 是 `5288a5ed703e8e6c`、画面中央一个橙色的球，网络上只取了页面和 `a3dfm.js`。
@@ -447,7 +447,7 @@ agent 插件是 agent 使用引擎的标准：一组使用说明、指导和管�
 
 **版本不兼容时**（用户 2026-12-23 定：插件兼容 5 个版本的引擎迭代，破坏性升级之后要提醒 agent 去升级）。窗口外的引擎，工具拒绝并提醒该升级哪一边：比窗口旧或跨过了一次引擎的破坏性改动——**升级引擎**，`a3dfm engine install` 按工程自己的方式升；比插件知道的还新——**更新插件**，引擎不降级；名字在窗口里但文件不是——改过了，或从别的源码构建的。检出里的 `_build` 不是任何已发布的版本，所以核对的是它的 ABI：构建说的 Protocol / Plan 必须等于 `engine.json` 的 `abi`（这份插件的文字与工具所依据的那一对）；不等——引擎做了破坏性改动而插件没跟上——每个工具都拒绝，提醒把插件先跟上去（把构建现在说的那一对写进 `abi`，再 `npm run llms`），或者检出插件跟随的那个引擎版本。命令行里是退出码 1 的一行 `error: …`；MCP 里是工具的结果（`isError: true`），服务器照常活着，模型读得到、转述得出。
 
-> 三种引入都不经过 npm 仓库。引擎的三个文件随引擎的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.25/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.25.tar.gz`，纯 HTTPS），或引擎发布页上的 npm 包（`a3dfm-0.0.0-alpha.26.12.25.tgz`，`alpha.26.12.25` 起有）。在标签上重新构建得到的是同样的字节。`a3dfm` 至今没有发到 npm 仓库——包的版本就是 `0.0.0-alpha.26.12.25`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
+> 三种引入都不经过 npm 仓库。引擎的三个文件随引擎的标签提交在 `dist/` 里：镜像 GitHub 的 CDN 直接取得到（`https://cdn.jsdelivr.net/gh/asdshuaishuai/a3dfm@alpha.26.12.29/dist/`），npm 工程装这个标签的 archive（`https://github.com/asdshuaishuai/a3dfm/archive/refs/tags/alpha.26.12.29.tar.gz`，纯 HTTPS），或引擎发布页上的 npm 包（`a3dfm-0.0.0-alpha.26.12.29.tgz`，`alpha.26.12.25` 起有）。在标签上重新构建得到的是同样的字节。`a3dfm` 至今没有发到 npm 仓库——包的版本就是 `0.0.0-alpha.26.12.29`（npm 只认 semver，`package.json` 里就是这么写的）；不发也三种都能走。
 
 `node bin/a3dfm.mjs doctor` 说这份插件追随哪个引擎版本、窗口里还有哪些、项目里的引擎在不在窗口里、引擎能不能加载，退出 0 就是好了。
 
@@ -723,7 +723,7 @@ node scripts/check/budget.mjs                  # 十六章逐一打开后的存�
 ## 9. 兼容性与已知问题
 
 1. **帧率**：核显上离 60 fps 远（第 6 节）；页面有自动质量档。
-2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（《发布说明》历史 4“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`alpha.26.12.25` 起修好。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、手机 WebView、其他显卡、D3D 都没有验证。Metal 上有一台 Apple M4 的读数：Safari 27.4（WebKit，macOS 27.4）上两个后端都读过本机展厅的 16 章，能开、能播；**`alpha.26.12.25` 的引擎在 Safari 的 WebGPU 后端上不交帧，展厅是黑的**（纯深度通道的颜色槽写法，见《引擎设计》§20.1 的 `webkit-depth-pass`），修法在它之后的版本里，那之后的展厅页在 WebGPU 交不出头几帧时也会自己退到 WebGL2 并写明原因（第 6 节；Chrome 与 Safari 27.4 上都读过）；iOS 27.2 的模拟器（iPhone 17，Safari 27.2）上 `navigator.gpu` 在而 `requestAdapter()` 是空，页面走 WebGL2 回退，16 章都有画面、页面错误 0——模拟器给不出 WebGPU 适配器，iOS 上的 WebGPU 要真机才读得到；更早的 Safari 与 iOS 真机没有读。WasmGC 构建在 Chrome 158、Firefox 162、Safari 27.4 与 Node 22 上跑过。
+2. **浏览器与硬件**：Chromium 内核上验证过（SwiftShader 软件实现，与 Intel UHD 730 的 GL 和 Vulkan 两条路）。Firefox 161 与 162（无头、软件 WebGL、WebGL2 后端）上读过本机的展厅，162.0.2 上读过线上：展厅能开、能播。2026-12-24 在 Firefox 上读出的两件都已查清（《发布说明》历史 4“两件查清”）：`solar` 的 `a5909506e8f3eb8d` 是命令计数多一条的样子（自动质量档降一级时发了一条 `frameSize`，而 `sequence` 在摘要里），不是浏览器之间的差别；bundle 被拒是 `alpha.26.12.24` 的引擎只认 768×480 的帧，`alpha.26.12.25` 起修好。**访客看到的状态哈希随命令计数变**：改窗口大小、切质量档都会让面板上的哈希换一个，这是《哈希规范》5.7 写明的现行语义。Firefox 上的 WebGPU、手机 WebView、其他显卡、D3D 都没有验证。Metal 上有一台 Apple M4 的读数：Safari 27.4（WebKit，macOS 27.4）上两个后端都读过本机展厅的 16 章，能开、能播；**`alpha.26.12.25` 的引擎在 Safari 的 WebGPU 后端上不交帧，展厅是黑的；`alpha.26.12.29` 起修好**（纯深度通道的颜色槽写法，见《引擎设计》§20.1 的 `webkit-depth-pass`），这个版本的展厅页在 WebGPU 交不出头几帧时也会自己退到 WebGL2 并写明原因（第 6 节；Chrome 与 Safari 27.4 上都读过）。同一类还有一处：旧的 Dawn（Chrome 131）上开着天光背景的五章，WebGPU 的帧被判无效，`alpha.26.12.25` 的发布物里就有，`alpha.26.12.29` 起修好（《引擎设计》§20.1 的 `sky-bg-bind-groups`）；iOS 27.2 的模拟器（iPhone 17，Safari 27.2）上 `navigator.gpu` 在而 `requestAdapter()` 是空，页面走 WebGL2 回退，16 章都有画面、页面错误 0——模拟器给不出 WebGPU 适配器，iOS 上的 WebGPU 要真机才读得到；更早的 Safari 与 iOS 真机没有读。WasmGC 构建在 Chrome 158、Firefox 162、Safari 27.4 与 Node 22 上跑过。
 3. **两个后端之间有差异**：真机上像素相差超过 48 级的份额，`pelican` 1.6%、`gallery` 0.5%、`atrium` 0.3%，其余在 0.1% 以下；真机上 `solar` 的 WebGL2 有一个像素在跳。Apple M4 上（Chrome，Metal）另有一件：WebGPU 的同一帧重复画不保证逐位相同——切到 `rain`、`yggdrasil` 两章时第一帧与第二帧差几十到几百个像素（雨夜章 37 个，最大 76 级），之后几十帧里约有一帧换成另一张固定的画面（123 个像素，最大 49 级），再回到原来那一幅；画面不同的那一帧，页面对设备说过的每一条调用都与前后的帧逐行相同，成因在 WebGPU 接口之下，页面一侧能排除的都排除了。Safari 27.4 上同样有（雨夜章 18 个新设备个个偏，12–198 个像素，多为一两级）。所以真机上的 `compare` 只判定两个后端的一致性：“同一帧画两遍相同、倒序画相同”两项读数打印出来、不判定，这两项在软件环境（SwiftShader）上判定（《引擎设计》§20.1 的“compare 的重复与次序规则”一条、§20.2）。
 4. **没有资产导入**：网格与贴图只能在引擎里程序化生成，或逐顶点、逐像素上传。
 5. **角色建模到不了参考图的精度**：能出人形，做不了游戏级的主角；人物建模暂停。
@@ -748,4 +748,4 @@ node scripts/check/budget.mjs                  # 十六章逐一打开后的存�
 - **设计与证据**：[`docs/README.md`](README.md) 是索引。权威设计在 [`engine-design.md`](design/engine-design.md)（§20 是审计日志）；这个阶段的终态与读数在 [`archive/v2.1-dev-plan.md`](design/archive/v2.1-dev-plan.md) 第十一节；进度与计划在 [`decisions.md`](design/decisions.md)。
 - **规范**：[`baselines-and-repair-workflow.md`](baselines-and-repair-workflow.md)。
 - **哈希**：[`deterministic-hash-spec.md`](design/deterministic-hash-spec.md)。
-- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.25.ver1`）；标签打在发布提交上。这次是 [`alpha.26.12.25`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25)（引擎）与 [`alpha.26.12.25.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.25.ver1)（插件）。怎么做在[`releases.md`](releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。
+- **发布**：引擎按年月日发布，版本号就是标签；agent 插件追随它，版本号是引擎版本加序号（`alpha.26.12.29.ver1`）；标签打在发布提交上。这次是 [`alpha.26.12.29`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.29)（引擎）与 [`alpha.26.12.29.ver1`](https://github.com/asdshuaishuai/a3dfm/releases/tag/alpha.26.12.29.ver1)（插件）。怎么做在[`releases.md`](releases.md)，每次发布了什么、量到了什么在[`releases.md`](releases.md)。

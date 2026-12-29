@@ -84,7 +84,7 @@
 5. 更新写着版本号的文档：`README.md`、`docs/README.md`、`docs/usage.md`、插件自己的 `README.md`、`CHANGELOG.md`（新开一节）与 `skills/a3dfm-scene-authoring/references/wiring-a-page.md`，以及 `AGENTS.md`。归档里的文档不跟着发版改。本文的历史新开这次的一节，写进发布之前就知道的读数（定下的事、门禁、真机、每个文件的摘要）。
 6. 以上作为发布准备的提交落在 `dev` 上（`dist/` 一起提交）；在这条基线的最后一个提交上**先只在本地**打两个标签：`<版本号>`（引擎）与 `<版本号>.ver1`（插件），同一个提交。
 7. 在这个提交的干净检出里（`git worktree add --detach tmp/release/src <提交>`，是 git 自己的检出）跑 `npm run check`、`npm test`，再 `node scripts/check/release.mjs build --tree tmp/release/src`：本机的工具链是 `.toolchain-version` 说的那一个，`npm run build` 出来的三个文件与 `dist/` 逐字节相同，`dist/` 符合 `engine.json`。然后在同一个检出里 `node scripts/check/release.mjs pack --tree tmp/release/src`：`node scripts/dev/pack.mjs` 核对**提交说的和标签说的一致**——两份清单的版本就是标签、`engine.json` 跟随的版本就是标签里的引擎版本、`abi` 是那个版本的一对、引擎自己的标签在、树里的 `dist/` 就是那个版本的文件——不一致就拒绝，所以漏改在这一步就会红，标签还没推；zip 打两遍必须是同一份；`quickstart.zip`（《使用说明》2.1 的最小页面加上 `dist/` 的三个文件）做两遍也是同一份；工具列出两个发布页各挂什么。发布包里的文件带的是版本自己的日期，归档程序按世界的时钟，所以在哪台机器、哪个时区打出来都是同一份字节。镜像（`tmp/shadow`）不是 git 自己的检出，`tests/plugin.test.mjs` 里 `own()` 之下的测试在镜像里被跳过，所以这一步不能省。
-8. 在真机上过 `wgsl`、`physics`、`compare`（真机上的 `compare` 只判定两个后端的一致性，重复与次序在那里是读数、不判定（已知逐位可复现的真机——Intel UHD 730 在 Mesa 上——带 `--judge-repeat` 一并判）；这两项在软件环境上判——带 `compare` 手动触发一次 GPU 门禁（`gh workflow run gpu-gate.yml --ref <分支> -f run_compare=true`）并读它的结果，或在软件浏览器上跑同一个命令），再 `node scripts/check/release.mjs quickstart <quickstart.zip>`（《使用说明》2.1 自己的那一页，两个后端 × 两个引擎构建，状态哈希与同一批文件在 Node 上所得相比）。再取一份本地的展厅读数，推送之后拿线上对着它比：检出里 `npm run bake` 之后起开发服（端口要浏览器不禁用的，4190 就是被禁的），`node scripts/check/release.mjs live http://127.0.0.1:<端口>/ --reading tmp/release/live-local.json`（`CDP_URL` 指向浏览器）。
+8. 在真机上过 `wgsl`、`physics`、`compare`（真机上的 `compare` 只判定两个后端的一致性，重复与次序在那里是读数、不判定（已知逐位可复现的真机——Intel UHD 730 在 Mesa 上——带 `--judge-repeat` 一并判）；这两项在软件环境上判——带 `compare` 手动触发一次 GPU 门禁（`gh workflow run gpu-gate.yml --ref <分支> -f run_compare=true`）并读它的结果，或在软件浏览器上跑同一个命令），再 `node scripts/check/release.mjs quickstart <quickstart.zip>`（《使用说明》2.1 自己的那一页，两个后端 × 两个引擎构建，状态哈希与同一批文件在 Node 上所得相比；`CDP_URL` 指向**真机**浏览器——软件适配器的 WebGPU 不往画布上出帧，那一半在它上面读不了，2026-12-29 发 29 时读过）。再取一份本地的展厅读数，推送之后拿线上对着它比：检出里 `npm run bake` 之后起开发服（端口要浏览器不禁用的，4190 就是被禁的），`node scripts/check/release.mjs live http://127.0.0.1:<端口>/ --reading tmp/release/live-local.json`（`CDP_URL` 指向浏览器）。
 9. 全过之后三个分支一起推到这个提交——`dev`（推送即部署）、`main`、归档分支——再推两个标签：三个分支回到同一条基线，这个阶段正式结束。`main` 要写成 `HEAD:main`：本地的 `main` 分支不跟着日常的提交走，写分支名推上去的是它停着的那个提交（2026-12-24 发 25 时就是这样——`dev` 与归档分支到了，`main` 没动，补推了一次，`git ls-remote` 才核出来）。推完 `git ls-remote` 核一遍分支与标签，不看推送命令的回显。
 10. 两个 GitHub 预发布，先存草稿：引擎的（名字是版本号）挂 `dist/` 的四个文件、`llms.txt`、三份许可文本——`LICENSE`、`Apache-2.0.txt`，以及**构建在标签的干净检出里写出的** `NOTICE`（`demo/web/NOTICE`；仓库根目录的那一份是参考副本，不是它）——与 `quickstart.zip`，以及 npm 包 `a3dfm-0.0.0-<版本号>.tgz` 与它的 `.sha256`（同一个检出里 `npm run build` 之后 `node scripts/dev/npm-pack.mjs --tree <检出>`：包里是 `dist/` 的四个文件、把引擎嵌进去的单文件 `a3dfm.js`、`README.md`、`LICENSE` 与构建写出的 `NOTICE`，《使用说明》2.5）；插件的（名字是 `<版本号>.ver1`）挂 `a3dfm-plugin-<版本号>.ver1.zip` 与它的校验和，另挂这个提交的 `llms.txt`。附件下载回空的目录（`gh release download <标签> --dir <空目录>`），`node scripts/check/release.mjs assets <检出> tmp/release/pack <引擎附件目录> <插件附件目录>` 逐项核对：引擎页的十一个文件、插件页的三个，每个都是标签的那一份（NOTICE 是构建写出的那一个——2026-12-24 挂上去的是参考副本，这一项就是为它设的；npm 包是 `npm-pack.mjs` 打的那一份，它的 `.sha256` 说的是它）；再把解压后的插件对着下载回来的引擎跑一遍（命令行、钩子、MCP 服务器）。读回的文件**先核大小**（网络会截断大文件）。全绿再发布为预发布。 **发布页的正文只写四样**：这是什么、变了什么、怎么拿到（发布物与接入）、不保证什么（已知问题）。核对的过程、读回的读数、CI 的运行号不写进发布页——它们在本文的历史里。
 11. 发布之后联网读回：`node scripts/check/release.mjs public <插件附件目录>`——jsDelivr 上三个文件的状态、跨域头与摘要；`a3dfm engine install` 的 CDN 与 npm 两条路（空的 npm 工程里真的跑一次标签 archive 的 `npm install`）。读回的结果写进本文的历史，不写进发布页。删掉旧版本之后加上 `--gone <版本>,<版本>`：CDN 对这些版本的地址应当答 404。
@@ -156,7 +156,8 @@
 | `alpha-2026.12.23.2` | 2026-12-23 | `alpha-2026.12.23.2-plugin`（引擎的标签不动） | `91dea52` | `archive/alpha-2026-12-23.2` | 已删 |
 | `alpha.26.12.23` | 2026-12-24 覆盖发布 | `alpha.26.12.23`、`alpha.26.12.23.ver1` | `bfa9832` | `archive/alpha.26.12.23` | 在兼容窗口里；归档分支发 25 时从标签恢复 |
 | `alpha.26.12.24` | 2026-12-24 | `alpha.26.12.24`、`alpha.26.12.24.ver1` | `1ae9b32` | `archive/alpha.26.12.24` | 在兼容窗口里 |
-| `alpha.26.12.25` | 2026-12-24 夜里（版本号是 25） | `alpha.26.12.25`、`alpha.26.12.25.ver1` | `12809f8` | `archive/alpha.26.12.25` | 当前版本；也在 mooncakes 上（`asdshuaishuai/a3dfm@0.0.0-alpha.26.12.25`） |
+| `alpha.26.12.25` | 2026-12-24 夜里（版本号是 25） | `alpha.26.12.25`、`alpha.26.12.25.ver1` | `12809f8` | `archive/alpha.26.12.25` | 在兼容窗口里；也在 mooncakes 上（`asdshuaishuai/a3dfm@0.0.0-alpha.26.12.25`） |
+| `alpha.26.12.29` | 2026-12-29 | `alpha.26.12.29`、`alpha.26.12.29.ver1` | 发布准备提交（读回之后补记） | `archive/alpha.26.12.29` | 当前版本；wasm 包按用户的话推到 mooncakes（读回在历史 7） |
 
 版本号写法在 2026-12-23 夜里换过一次：此前的三次用的是另一套名字，见第 6 节。
 
@@ -550,3 +551,53 @@ rain        3f274bd8d035d52e / b583692cb7f52766   383a63e49c9cc9da / fa1ccafa5df
 - **发布之后补的：npm 包（2026-12-25）**。引擎页加挂 `a3dfm-0.0.0-alpha.26.12.25.tgz` 与它的 `.sha256`，正文加文件表的两行、npm 包与单文件的用法、已知问题的第 13 条。不发 npm 仓库；引擎的文件、插件、标签与 `dist/` 都不动；24 与 23 不补；插件的 `engine install` 仍装标签的 archive（用户 2026-12-25）。包从发布提交 `12809f8` 的干净检出里打：`npm run build` 出来的三个文件与 `dist/` 逐字节相同，`demo/web/NOTICE` 就是上表那一份；`node scripts/dev/npm-pack.mjs --tree <检出>` 写出 1 597 029 字节的 `a3dfm-0.0.0-alpha.26.12.25.tgz`（`7a7f58b209695d99264cfa310b343d62adbbfbd3c8994b63deceb9fb496647ce`）与 97 字节的 `a3dfm-0.0.0-alpha.26.12.25.tgz.sha256`（`ceb21081748c544315dca92d5792518a8445c99f3ad2d10766d8604a9a764038`）。包里九个文件：`package.json`、`README.md`、`LICENSE`、`NOTICE`，`dist/` 下的 `runtime.js`、`engine-gc.wasm`、`engine.wasm`、`SHA256SUMS`（都是标签的那一份）与单文件 `a3dfm.js`（`runtime.js` 原样，末尾一个导出——WasmGC 构建的 `data:` 地址；4 656 077 字节，gzip 后 711 190 字节，`de00ae664ad1e5c0e5e11ef5c46494acb1e982b7f83d06eeaed1b29a813aa685`）。
   - **核对**：`release.mjs npm` 3 项成立；上传后两个发布页的 14 个附件下载回空的目录，`release.mjs assets` 56 项成立（发布时的 53 项，加 npm 包的三项）。一个空的 npm 工程里 `npm install <发布页地址>` 装得上，`node_modules/a3dfm/dist/` 的三个文件是这一版的；插件的 `doctor` 认得装了这个包的工程。
   - **读数**：只用单文件的页面（`a3dfm/embedded`）在真机 Chromium 131（Intel UHD 730，WebGPU）与 Firefox 161.0.1（WebGL2）上都是 1 个实体、`5288a5ed703e8e6c`、中央一个橙色的球，网络上只取了页面和 `a3dfm.js`；经 Vite 8.4.6 打出来是一个脚本块（gzip 后 510 130 字节），读数相同。没有 WasmGC 时 `load_agent_field` 以 `CompileError` 拒绝——这一条是把 `WebAssembly.validate` 与 `WebAssembly.Module` 两处按那种浏览器的行为替过来读的，这台机器上的浏览器都带 WasmGC。
+
+## 历史 7 · `alpha.26.12.29` 与 `alpha.26.12.29.ver1`（2026-12-29）：mac 的适配——Safari 与旧的 Dawn 上，WebGPU 后端交得出帧
+
+**用户定（2026-12-29）。** “发布29版本吧，本次主要是针对mac的适配修复发布，仍然是pre发布哦”；推到 MoonBit 的包管理这一件问过之后：“推哦，本次修复是适配所有的，moonbit 的推”。三件事落定：这次是预发布；主题是 mac 的适配（Safari 上 WebGPU 交得出帧，展厅在 WebGPU 交不出帧时退到 WebGL2），同一轮查出来的旧 Dawn（Chrome 131）的修复一并带上；wasm 包推到 mooncakes（第 11 节）。决定表第 64 行。
+
+**引擎改了两处，都在 `runtime.js` 的 WebGPU 后端里。** 自 `alpha.26.12.25` 的提交（`12809f8`）以来，`packages/core` 与 `packages/wasm` 一行未动，Protocol 74 / Plan 75 不变，WGSL 与 GLSL 不变，WebGL2 后端不变，三个哈希不变：
+
+- **纯深度通道不写颜色槽**（`packages/runtime/renderer/webgpu.mbt` 的 `depth_only_descriptor`，四个通道改用它；规范卡 `specs/webkit-depth-pass`，`06fc7d8`）：WebKit 把 `colorAttachments: [null]` 读成“通道有颜色附件”，拒收只有顶点阶段的管线，整帧的提交作废——Safari 27.4 上每一章都是黑的，`alpha.26.12.25` 带着这一条。Dawn 画的字节不变。证据在《引擎设计》§20.1。
+- **组数少的管线画之前，通道里多出的组号设回空绑定组**（`webgpu_post.mbt` 的 `clear_groups_past`；规范卡 `specs/sky-bg-bind-groups`，`2458b0f`）：天光背景只声明一个绑定组、画在声明两组的颜色管线后面，Chrome 131 的 Dawn 把设着的第 1 组拿到空布局下去比，判整帧无效——开着天光背景的五章（展厅第 12–16 章：`blackhole`、`city`、`yggdrasil`、`rain`、`flange`）各自报 4 个校验错误、两个后端不一致。`alpha.26.12.25` 的发布物也带着这一条。守卫在 `tests/portability.test.mjs`（读两处绘制的源码，去掉那两行先红）。没读的：Dawn 从哪一版起不再校验布局之外的组号，SwiftShader 上的同一版 Chrome 报不报。
+- **两个 wasm 各只差两个字节**：name 节里模块的版本（`packages/wasm@0.0.0-alpha.26.12.29`）与许可节里的源代码地址（`…/tree/alpha.26.12.29`）各一个数字，大小与 25 相同；`llms.txt`、`LICENSE` 与 `Apache-2.0.txt` 与 25 逐字节相同。
+
+**页面层与工具（随 `dev` 部署，或在插件里；不是引擎的发布物）。**
+
+- **页面自检**（`demo/src/app_guard.mbt`）：WebGPU 渲染器装上之后、每次切章之后的头三帧放在校验作用域里；设备拒绝一帧、`uncapturederror` 满三次、设备丢失或拿不出适配器，页面退到自己的 WebGL2 渲染器，状态栏写明是设备拒绝了哪一帧。交得出帧的渲染器一次绘制都不变。审查后的两处小修（`34d7c22`）：自检只看头三帧期间新报的错误（过时的错误计数曾把下一章以不是它自己的原因送到 WebGL2），窗口的 resize 只监听一次。
+- **验证浏览器**（`scripts/check/browser.mjs`）找得到 macOS 上的浏览器（`/Applications` 与缓存的目录），真机模式在 macOS 上拿 Metal 的适配器；`scripts/dev/licenses.mjs` 先读 `MOON_HOME` 指的那套工具链的核心库。
+- **`compare` 的重复与次序只在软件适配器上判定**（`167bca5`）；真机上带 `--judge-repeat` 才判——已知逐位可复现的 Intel UHD 730 在 Mesa 上是 64/64。第 8 节第 8 步跟着改。Apple M4（Chrome 154 与 Safari 27.4，Metal）上的读数在《引擎设计》§20.1 与 §20.2：真机上同一帧偶尔画出另一张固定的画面，成因在设备的图形栈里。
+- **插件**：绑定挪到 `alpha.26.12.29`，`alpha.26.12.25`、`24` 与 `23` 的记录在 `compatible`（窗口里四个版本，同一对 Protocol / Plan）；`spec round start` 要卡写齐五个字段才开一轮（`daa9d92`）；命令行在 macOS 上经管道输出不再被截断（`plugin/lib/exit.mjs`）；说明里写引擎发布页上的 npm 包与把引擎嵌进去的单文件，`engine install` 装的仍是标签的 archive。判据 60 条里有检查的仍是 18 条。
+- **发布这一侧**：`scripts/dev/npm-pack.mjs` 与 `embed.mjs`（`849cd00`）与 `release.mjs` 的 `npm` 阶段——25 的 npm 包是发布之后补挂的，29 起随发布一起打、一起挂。文档重组（`44a8f09`、`cc7439f`、`f5dd2ff`）与《V2.2 开发计划》（`b925250`）也落在这个窗口里，与发布物无关。
+
+**发布物（发布之前就知道的读数）。**
+
+| 文件 | 大小（字节） | SHA-256 |
+| --- | --- | --- |
+| `engine-gc.wasm` | 349 131 | `fef404c0e5f420672d172e46bbed27c0c7b8313311693a8cb451b874cdace0d6` |
+| `engine.wasm` | 445 458 | `f418959190310f569273dcb710b7afb57b91b7bd259096e1c3fe4d80bb5443f9` |
+| `runtime.js` | 4 190 093 | `86792cf636b16aeb7b8da2eca1b9a7c3d8642dccfb1bcfa7c432593bc3f917a9` |
+| `llms.txt` | 80 524 | `a4416eb1fed86953ac3d3edf84fbe7e9719e8a60acd4812eb71d9dbdbd695639` |
+| `LICENSE` | 34 524 | `8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed` |
+| `NOTICE`（构建写出的那一份） | 17 362 | `8e8b6aaba6b7938a3afc0787f6666d9d843bfdd0b18eac2c5393aaf58151c651` |
+| `Apache-2.0.txt` | 11 367 | `86460c45017ffacb9aa9e18850fa9fdb036339dc8851125465f4a3f34f2fc894` |
+| `quickstart.zip` | 857 752 | `4ccd620ce59f96dc78f5a2e594b240edc4def7c8610184acbc879de66c57a003` |
+| `SHA256SUMS` | 236 | `89cc911565e5542443f7e813f6c41246c6c986f9e22ea45f9391aad77782591a` |
+| `a3dfm-0.0.0-alpha.26.12.29.tgz` | 1 580 694 | `f42e51ab49762eae1169c2a0221190674aac07406eacdeaed4e788f84ab207ac` |
+| `a3dfm-0.0.0-alpha.26.12.29.tgz.sha256` | 97 | `9cde67e5e6b15077cb67a05294dff5ed525a3179d9f1d8911e82aadee33b4d4c` |
+| `a3dfm-plugin-alpha.26.12.29.ver1.zip` | 153 239 | `af73eb637ca0dbfc75bff2c1482ca43373fe417006e5cadda9747db3e5176e48` |
+| `a3dfm-plugin-alpha.26.12.29.ver1.zip.sha256` | 103 | `75be949a4d196480ff674ee70d61fb88f8ff8fc8c1cd4611de55275091cbed42` |
+
+`llms.txt`、`LICENSE` 与 `Apache-2.0.txt` 与 25 的相同；`NOTICE` 换了源代码那一行。包里的单文件 `a3dfm.js`（`runtime.js` 原样，末尾一个导出——WasmGC 构建的 `data:` 地址）是 4 656 037 字节，gzip 后 711 278 字节，`4a22de13a97c6822f85d488998e8e4466ffd0d9c3b648ff055de290b76fbbf2f`。
+
+**门禁与打包。** 发布准备提交的干净检出里：`npm run check` 0 警告，`npm test` 全过——MoonBit 282/282（两个 wasm 目标；`packages/core/fixed` 在 JS 目标上 33/33，`packages/runtime` 8/8），Node 568/568（59 个文件，两个引擎构建各一遍；比 25 多十六条，多的那个文件是 npm 包的）。`release.mjs build` 6 项成立——本机的工具链是钉着的那一个，在检出里重新构建，三个文件与 `dist/` 逐字节相同，`dist/` 符合 `engine.json`。`release.mjs pack` 3 项成立——HEAD 带着两个标签，插件的 zip 打两遍是同一份，`quickstart.zip` 做两遍是同一份。`release.mjs npm` 3 项成立——包打两遍是同一份，包里只有这个版本的文件、单文件与清单，装进一个不联网的空工程带来的是这个版本的。两个标签所在的提交只比它多出这一节、《使用说明》的三个数字与《引擎设计》§20.2 的一条，引擎的文件一字未动：同样的门禁与这三个核对在标签所在的提交的干净检出里再过一遍，包与上表逐字节相同才推。
+
+**真机（Intel UHD 730，HeadlessShell 158，从这个提交的构建，检出自己的开发服）。** `wgsl` 14 个着色器模块有效；`physics` 254 条判定在两个后端上全过（每个后端 127 条，0 条失败，GL error 0，WebGPU 报错 0）；`compare --judge-repeat` 十六章两个后端逐章一致，重复与次序 64/64，三十二章的像素摘要（两个后端各一个）与记录的真机读数逐个相同（前十五章对着历史 3 的表，第 16 章「法兰圈」仍是 `81afc3028365b6b0 / 9300d258cbdb24fc`）——两处修复没有动到任何一个已经交出来的帧。像素相差超过 48 级的份额仍是 `pelican` 1.62%、`gallery` 0.46%、`atrium` 0.28%，其余章在 0.16% 以下。
+
+**Chrome 131.0.6778.33（Dawn 13.1，同一块显卡，同一个构建）。** `compare` 十六章两个后端逐章一致，十六章的 WebGPU 报错都是 0，退出码 0——改前开着天光背景的五章各报 4 个校验错误、五章不一致。三十二章的像素摘要里三十一个与 158 的逐个相同；`blackhole` 的 WebGPU 那一个是 `00c1ea272a322dbd`，158 上是 `3bc9a012e5cda2c4`（这一章两个后端在 131 上仍然一致，统计与 158 上读到的一样：平均相差 0.075 级，0.01% 的像素相差超过 48 级）。差在哪些像素上没有读，记在《引擎设计》§20.2。重复与次序在 131 上读得 64/64，按规则不判。
+
+**软件环境（SwiftShader，HeadlessShell 158，同一个构建）。** `compare` 十六章两个后端逐章一致，重复与次序 64/64；前十五章的像素摘要与历史 3 记下的 CI 读数逐个相同，第 16 章「法兰圈」是 `5e468b52b68083e4 / 3028d497516e0225`（软件环境上的第一次记录）。`physics` 254 条判定在两个后端上全过（0 条失败，GL error 0，WebGPU 报错 0）。`release.mjs quickstart` 在软件浏览器上读不了 WebGPU 那一半：这个软件适配器往画布上不出帧，页面报 `OperationError: A valid external Instance reference no longer exists.`，`alpha.26.12.25` 的三个文件在同一台浏览器上报的是同一句（WebGL2 的八项成立）——所以这一项读在真机浏览器上：18 项成立——`quickstart.zip` 解压后原样打开（《使用说明》2.1 自己的那一页），WebGPU 与 WebGL2、`engine-gc.wasm` 与 `engine.wasm` 四种组合都是 1 个实体，状态哈希 `5288a5ed703e8e6c`，与同一批文件在 Node 上所得相同，没有错误。
+
+**本地的展厅读数（推送之前，同一个检出的开发服，真机浏览器）。** `release.mjs live` 30 项成立：默认页与 `?scene=studio`、`rain`、`solar`、`city` 五处，都是 WebGPU，停在 tick 120 读状态——默认页与 studio 17 个实体 `978b6e9a84d793d4`（命令 47 条）、rain 499 个 `0b717e54b082cdce`（2243）、solar 52 个 `1861a6c70d7500a6`（241）、city 232 个 `c471d4f965089fae`（934），与 25 的读数逐项相同；十六章都已烘成包。
+
+**npm 包与单文件（29 起随发布一起挂）。** 体积：`a3dfm.js` 4 656 037 字节，gzip 后 711 278 字节，一个请求；`runtime.js` 与 `engine-gc.wasm` 分开传是 667 198 字节（532 904 加 134 294）、两个请求。经 Vite 8.4.6 打包：单文件的工程打出来是一个脚本块（1 693 390 字节，gzip 后 510 596 字节），构建产物里没有 wasm 文件；三个文件的工程是脚本块 331 527 字节加 `engine-gc.wasm` 134 294 字节，共 465 821 字节。真机浏览器里的读数（Intel UHD 730，装的就是这个包）：两个 Vite 工程在 HeadlessShell 158（WebGPU）上都是 1 个实体、`5288a5ed703e8e6c`，单文件的那一页网络上只取了页面、脚本块和那个 `data:` 地址，三个文件的那一页只取了 `engine-gc.wasm`。最小示例改两行的那一页（import map 指到 `a3dfm.js`，第 2.5 节）在 Chromium 131（WebGPU）与 Firefox 161.0.1（WebGL2）上都是 1 个实体、`5288a5ed703e8e6c`，画面中央的像素都是 (236, 140, 40)——橙色的球，网络上只取了页面和 `a3dfm.js`。

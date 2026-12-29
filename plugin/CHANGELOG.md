@@ -2,6 +2,13 @@
 
 这是 agent 插件每个版本改了什么的摘要。**发布流程、版本号的写法与兼容窗口**在仓库的《发布说明》（[`docs/releases.md`](https://github.com/asdshuaishuai/a3dfm/blob/dev/docs/releases.md)），每一次发布的完整读数也在那里；这里不复述规则。
 
+## alpha.26.12.29.ver1（追随引擎的 `alpha.26.12.29`）
+
+- 绑定挪到 `alpha.26.12.29`；`alpha.26.12.25`、`alpha.26.12.24` 与 `alpha.26.12.23` 在兼容窗口里（同一对 Protocol / Plan，74 / 75）。
+- 引擎随之生效的修复：Safari（WebKit）上 WebGPU 后端交得出帧；旧的 Dawn（Chrome 131）上开着天光背景的章交得出帧；展厅页在 WebGPU 交不出头几帧时自己退到 WebGL2 并写明原因。
+- 工具：规范卡开一轮之前要写齐五个字段（与 `spec open` 同一组），卡上的日期按本地时钟；命令行在 macOS 上经管道输出不再被截断（`lib/exit.mjs`）；校验浏览器的启动器找得到 macOS 上的浏览器与真机的 GPU。
+- 说明里写明引擎发布页上的 npm 包与把引擎嵌进去的单文件；工具链不变（`moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`）。
+
 ## alpha.26.12.25.ver1（追随引擎的 `alpha.26.12.25`）
 
 - 绑定挪到 `alpha.26.12.25`；`alpha.26.12.24` 与 `alpha.26.12.23` 在兼容窗口里（同一对 Protocol / Plan，74 / 75）。

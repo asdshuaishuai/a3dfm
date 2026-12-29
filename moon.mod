@@ -1,6 +1,6 @@
 name = "asdshuaishuai/a3dfm"
 
-version = "0.0.0-alpha.26.12.25"
+version = "0.0.0-alpha.26.12.29"
 
 preferred_target = "wasm"
 
